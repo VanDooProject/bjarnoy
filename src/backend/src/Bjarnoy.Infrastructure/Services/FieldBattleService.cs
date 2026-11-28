@@ -91,11 +91,7 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
                 && a.WorldId == worldId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var userIds = candidates.Select(a => a.UserId).Append(army.UserId).Distinct().ToList();
-        var guildOf = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => userIds.Contains(u.Id))
-            .ToDictionaryAsync(u => u.Id, u => u.GuildId, cancellationToken).ConfigureAwait(false);
+        var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
 
         (ArmyEntity Other, Army OtherDomain, Movement OtherMovement, HexCoord Hex, DateTimeOffset At)? earliest = null;
 
@@ -108,9 +104,7 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
                 continue;
             }
 
-            if (!FieldBattleResolver.IsHostile(
-                    army.UserId, guildOf.GetValueOrDefault(army.UserId),
-                    other.UserId, guildOf.GetValueOrDefault(other.UserId)))
+            if (!GuildRelations.AreHostile(relationOf, army.UserId, army.OwnerId, other.UserId, other.OwnerId))
             {
                 continue;
             }

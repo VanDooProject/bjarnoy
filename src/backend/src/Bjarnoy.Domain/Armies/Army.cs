@@ -2506,6 +2506,7 @@ public sealed partial record Army
     {
         DispatchRejection.TargetSettlementRequired => FieldOrderRejection.TargetSettlementRequired,
         DispatchRejection.CannotAttackOwnSettlement => FieldOrderRejection.CannotAttackOwnSettlement,
+        DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
         DispatchRejection.CannotSupportOwnSettlement => FieldOrderRejection.CannotSupportOwnSettlement,
         DispatchRejection.NoCampAtDestination => FieldOrderRejection.NoCampAtDestination,
         DispatchRejection.HuntRequiresLandUnits => FieldOrderRejection.HuntRequiresLandUnits,
@@ -2835,6 +2836,9 @@ public enum FieldOrderRejection
     /// <summary>An army cannot attack or raid its own home settlement.</summary>
     CannotAttackOwnSettlement,
 
+    /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the army's own owner, a guildmate or a guild at peace.</summary>
+    CannotAttackFriendlySettlement,
+
     /// <summary>An army cannot support its own home settlement.</summary>
     CannotSupportOwnSettlement,
 
@@ -2932,6 +2936,9 @@ public enum DispatchRejection
 
     /// <summary>An army cannot be sent to attack the settlement it was dispatched from.</summary>
     CannotAttackOwnSettlement,
+
+    /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the sender's own, a guildmate's or a peace partner's.</summary>
+    CannotAttackFriendlySettlement,
 
     /// <summary>A <see cref="ArmyMission.Move"/> dispatch named no destination.</summary>
     DestinationRequired,

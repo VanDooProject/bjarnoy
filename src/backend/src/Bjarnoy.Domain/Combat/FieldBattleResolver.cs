@@ -88,28 +88,13 @@ public sealed record FieldBattlePlan(
 public static class FieldBattleResolver
 {
     /// <summary>
-    /// Whether two armies are hostile at all (issue #206 §1) — same owner or
-    /// same guild never fights, full stop; anything else is hostile by
-    /// default (no peace-treaty check here — see #205, deliberately deferred).
-    /// Evaluated at resolution time, not detection time (guild membership can
-    /// change in between) — callers must re-check this immediately before
-    /// resolving, not trust a value cached from when the encounter was
-    /// predicted.
+    /// Whether two sides are hostile at all (<c>docs/design/combat.md</c> section 3): the same owner, the same guild or two guilds
+    /// with an active peace treaty are friends and never fight — no field battle, no attack on each other's settlements. Anything
+    /// else is hostile. The caller reads the relation from <c>GuildRelations</c> (the one place that knows guild friendship) at the
+    /// moment it decides: guild membership and treaties can change between a dispatch and the arrival.
     /// </summary>
-    public static bool IsHostile(Guid ownerAUserId, Guid? guildAId, Guid ownerBUserId, Guid? guildBId)
-    {
-        if (ownerAUserId == ownerBUserId)
-        {
-            return false;
-        }
-
-        if (guildAId is { } a && guildBId is { } b && a == b)
-        {
-            return false;
-        }
-
-        return true;
-    }
+    public static bool IsHostile(bool sameOwner, bool sameGuild, bool peaceTreaty) =>
+        !(sameOwner || sameGuild || peaceTreaty);
 
     /// <summary>
     /// Whether <paramref name="hex"/> falls inside the claimed territory

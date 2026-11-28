@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Movement;
@@ -85,18 +86,36 @@ public sealed class FieldBattleServiceTests : IDisposable
         return world.Id;
     }
 
-    private Guid AddUser(GameDbContext db, Guid? guildId = null)
+    private Guid AddUser(GameDbContext db)
     {
         var user = new UserEntity
         {
             UserName = $"user-{Guid.NewGuid()}",
             NormalizedUserName = $"user-{Guid.NewGuid()}",
             PasswordHash = "hash",
-            GuildId = guildId,
         };
         db.Users.Add(user);
         return user.Id;
     }
+
+    /// <summary>A guild of <paramref name="worldId"/> with <paramref name="members"/> as real memberships (what <c>GuildRelations</c> reads).</summary>
+    private static Guid AddGuild(GameDbContext db, Guid worldId, params Guid[] members)
+    {
+        var guild = new GuildEntity { WorldId = worldId, Name = $"Guild {Guid.NewGuid()}", Tag = Guid.NewGuid().ToString("N")[..6] };
+        db.Guilds.Add(guild);
+        foreach (var member in members)
+        {
+            db.GuildMemberships.Add(new GuildMembershipEntity { GuildId = guild.Id, UserId = member });
+        }
+
+        return guild.Id;
+    }
+
+    private static void AddPeaceTreaty(GameDbContext db, Guid guildA, Guid guildB, PeaceTreatyStatus status = PeaceTreatyStatus.Active) =>
+        db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
+        {
+            ProposerGuildId = guildA, TargetGuildId = guildB, ProposedByUserId = Guid.NewGuid(), Status = status,
+        });
 
     private Guid AddIsland(GameDbContext db, Guid worldId)
     {
@@ -197,17 +216,20 @@ public sealed class FieldBattleServiceTests : IDisposable
         Assert.Empty(db.FieldBattleReports);
     }
 
-    [Fact]
-    public async Task Same_guild_armies_never_fight()
+    /// <summary>
+    /// Two armies that march through each other's path at hour 3: the user pair is set up by <paramref name="setup"/> (guild
+    /// memberships and treaties) and the result is whether a field battle happened.
+    /// </summary>
+    private async Task<FieldBattleOutcome> MeetAsync(Func<GameDbContext, Guid, Guid, Guid, bool> setup)
     {
         using var db = CreateContext();
         var worldId = AddWorld(db);
         var islandId = AddIsland(db, worldId);
-        var guildId = Guid.NewGuid();
-        var userA = AddUser(db, guildId);
-        var userB = AddUser(db, guildId);
+        var userA = AddUser(db);
+        var userB = AddUser(db);
+        var sameOwner = setup(db, worldId, userA, userB);
         var settlementA = AddSettlement(db, worldId, islandId, userA, -20, 0);
-        var settlementB = AddSettlement(db, worldId, islandId, userB, 20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, sameOwner ? userA : userB, 20, 0);
 
         var armyA = MakeInTransitArmy(
             settlementA, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Axeman, 10));
@@ -218,10 +240,59 @@ public sealed class FieldBattleServiceTests : IDisposable
 
         var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
         var loaded = (await LoadAsync(db, armyA.Id, Ct))!;
-        var resolved = await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(3), Ct);
+        return await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(3), Ct);
+    }
+
+    [Fact]
+    public async Task Armies_of_two_unrelated_players_fight()
+    {
+        var resolved = await MeetAsync((_, _, _, _) => false);
+
+        Assert.NotEqual(FieldBattleOutcome.None, resolved);
+    }
+
+    [Fact]
+    public async Task Same_guild_armies_never_fight()
+    {
+        var resolved = await MeetAsync((db, worldId, a, b) =>
+        {
+            AddGuild(db, worldId, a, b);
+            return false;
+        });
 
         Assert.Equal(FieldBattleOutcome.None, resolved);
-        Assert.Empty(db.FieldBattleReports);
+    }
+
+    [Fact]
+    public async Task Armies_of_guilds_with_an_active_peace_treaty_never_fight()
+    {
+        var resolved = await MeetAsync((db, worldId, a, b) =>
+        {
+            AddPeaceTreaty(db, AddGuild(db, worldId, a), AddGuild(db, worldId, b));
+            return false;
+        });
+
+        Assert.Equal(FieldBattleOutcome.None, resolved);
+    }
+
+    [Fact]
+    public async Task A_peace_treaty_that_is_only_proposed_does_not_stop_the_fight()
+    {
+        var resolved = await MeetAsync((db, worldId, a, b) =>
+        {
+            AddPeaceTreaty(db, AddGuild(db, worldId, a), AddGuild(db, worldId, b), PeaceTreatyStatus.Proposed);
+            return false;
+        });
+
+        Assert.NotEqual(FieldBattleOutcome.None, resolved);
+    }
+
+    [Fact]
+    public async Task Armies_of_the_same_owner_never_fight()
+    {
+        var resolved = await MeetAsync((_, _, _, _) => true);
+
+        Assert.Equal(FieldBattleOutcome.None, resolved);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -43,5 +44,21 @@ public static class GuildRelations
             if (ga == gb) return GuildRelation.SameGuild;
             return atPeace.Contains((ga, gb)) ? GuildRelation.Treaty : GuildRelation.None;
         };
+    }
+
+    /// <summary>
+    /// Whether two sides are hostile (<see cref="FieldBattleResolver.IsHostile"/>): not the same owner, not in the same guild, and no
+    /// peace treaty between their guilds. The owner is the account, or for anonymous play the client-local owner id
+    /// (<see cref="PlayerRealms.PlayerKey"/>).
+    /// </summary>
+    public static bool AreHostile(
+        Func<Guid, Guid, GuildRelation> relationOf, Guid userA, string ownerA, Guid userB, string ownerB)
+    {
+        ArgumentNullException.ThrowIfNull(relationOf);
+        var relation = relationOf(userA, userB);
+        return FieldBattleResolver.IsHostile(
+            PlayerRealms.PlayerKey(userA, ownerA) == PlayerRealms.PlayerKey(userB, ownerB),
+            relation == GuildRelation.SameGuild,
+            relation == GuildRelation.Treaty);
     }
 }

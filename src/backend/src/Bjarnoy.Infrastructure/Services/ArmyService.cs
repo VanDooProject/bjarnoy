@@ -288,7 +288,8 @@ public sealed class ArmyService(
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
-            var resolved = await ResolveTargetSettlementAsync(settlement.WorldId, targetSettlementId, session.Sampler.TerrainAt, cancellationToken).ConfigureAwait(false);
+            var resolved = await ResolveTargetSettlementAsync(
+                settlement.WorldId, targetSettlementId, session.Sampler.TerrainAt, mission, settlement.UserId, settlement.OwnerId, cancellationToken).ConfigureAwait(false);
             if (resolved.Rejection != DispatchRejection.None)
             {
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
@@ -496,11 +497,17 @@ public sealed class ArmyService(
     /// settlement must be named and exist in the army's own world (an army cannot reach another world's map, so a cross-world id
     /// is indistinguishable from one that does not exist). Its centre is the destination, and its connected claim discs
     /// (the centre disc plus the discs of the towers chained to a longhouse of the target's player on that island) come
-    /// along so a fleet Attack/Raid can check the target's whole claimed territory. Whether the target is the army's own
-    /// settlement is <see cref="Army"/>'s rule, not decided here.
+    /// along so a fleet Attack/Raid can check the target's whole claimed territory. Whether the target is the army's own home
+    /// settlement is <see cref="Army"/>'s rule; an Attack or Raid on any other settlement of a friend (the same owner, a guildmate or a
+    /// guild at peace, <see cref="GuildRelations.AreHostile"/>) is refused here (<see cref="DispatchRejection.CannotAttackFriendlySettlement"/>).
     /// </summary>
+    /// <param name="mission">The order's mission; only an Attack or a Raid is refused against a friend (a friend can be supported).</param>
+    /// <param name="attackerUserId">The account sending the army.</param>
+    /// <param name="attackerOwnerId">The sender's owner id (distinguishes anonymous players).</param>
     private async Task<(DispatchRejection Rejection, HexCoord Centre, IReadOnlyList<(HexCoord Centre, int Radius)> ClaimDiscs, IReadOnlyList<GarrisonSpot> Spots)>
-        ResolveTargetSettlementAsync(Guid worldId, Guid? targetSettlementId, Func<HexCoord, Terrain> terrainAt, CancellationToken cancellationToken)
+        ResolveTargetSettlementAsync(
+            Guid worldId, Guid? targetSettlementId, Func<HexCoord, Terrain> terrainAt, ArmyMission mission, Guid attackerUserId,
+            string attackerOwnerId, CancellationToken cancellationToken)
     {
         if (targetSettlementId is not { } targetId)
         {
@@ -515,6 +522,15 @@ public sealed class ArmyService(
         if (target is null)
         {
             return (DispatchRejection.TargetSettlementNotFound, default, [], []);
+        }
+
+        if (mission is ArmyMission.Attack or ArmyMission.Raid)
+        {
+            var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            if (!GuildRelations.AreHostile(relationOf, attackerUserId, attackerOwnerId, target.UserId, target.OwnerId))
+            {
+                return (DispatchRejection.CannotAttackFriendlySettlement, default, [], []);
+            }
         }
 
         var targetRealm = await PlayerRealms.ForStoredSettlementAsync(_dbContext, targetId, cancellationToken).ConfigureAwait(false);
@@ -938,12 +954,16 @@ public sealed class ArmyService(
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
-            var resolved = await ResolveTargetSettlementAsync(worldId, targetSettlementId, sampler.TerrainAt, cancellationToken).ConfigureAwait(false);
+            var resolved = await ResolveTargetSettlementAsync(
+                worldId, targetSettlementId, sampler.TerrainAt, mission, army.UserId, army.OwnerId, cancellationToken).ConfigureAwait(false);
             if (resolved.Rejection != DispatchRejection.None)
             {
-                return await RejectAsync(resolved.Rejection == DispatchRejection.TargetSettlementNotFound
-                    ? FieldOrderRejection.TargetSettlementNotFound
-                    : FieldOrderRejection.TargetSettlementRequired).ConfigureAwait(false);
+                return await RejectAsync(resolved.Rejection switch
+                {
+                    DispatchRejection.TargetSettlementNotFound => FieldOrderRejection.TargetSettlementNotFound,
+                    DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
+                    _ => FieldOrderRejection.TargetSettlementRequired,
+                }).ConfigureAwait(false);
             }
 
             effectiveDestination = resolved.Centre;
@@ -1806,7 +1826,11 @@ public sealed class ArmyService(
                     return ArmySettleOutcome.FoldedHome;
                 }
 
-                if (byCentre)
+                // Only a hostile settlement is attacked: one of a guildmate or a guild at peace is not.
+                if (byCentre
+                    && GuildRelations.AreHostile(
+                        await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false),
+                        army.UserId, army.OwnerId, harbourSettlement.UserId, harbourSettlement.OwnerId))
                 {
                     var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement.Id };
                     return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
@@ -1882,6 +1906,25 @@ public sealed class ArmyService(
         // to that instant, so the stock a raid can loot (all of the group's pooled stock, docs/design/economy.md section 5)
         // is the one that was actually there.
         var battleInstant = movement.ArrivesAt;
+
+        // The relation is read now, not at dispatch: when the target's owner joined the sender's guild (or their guilds made peace) while
+        // the army was on its way, the two are friends and the army turns home on arrival without a fight and without a report.
+        var targetOwner = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.Id == targetId)
+            .Select(s => new { s.UserId, s.OwnerId })
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (targetOwner is not null)
+        {
+            var relationOf = await GuildRelations.LoadAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false);
+            if (!GuildRelations.AreHostile(relationOf, armyEntity.UserId, armyEntity.OwnerId, targetOwner.UserId, targetOwner.OwnerId))
+            {
+                _logger.LogInformation(
+                    "Army {ArmyId} reached {TargetId}, now a friend's settlement; turning home without a battle.", armyEntity.Id, targetId);
+                return await ApplyArmyOutcomeAsync(armyEntity, TurnHomeWithoutBattle(domain, movement), now, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var session = await _settlementService.LoadGroupAsync(targetId, battleInstant, cancellationToken: cancellationToken)
             .ConfigureAwait(false);
 

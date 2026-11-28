@@ -13,27 +13,17 @@ public class FieldBattleResolverTests
     // Provisions already at (or above) the food capacity: there is no room to refill.
     private const double AtCapacity = double.PositiveInfinity;
 
-    [Fact]
-    public void Same_owner_is_never_hostile()
-    {
-        var user = Guid.NewGuid();
-        Assert.False(FieldBattleResolver.IsHostile(user, guildAId: null, user, guildBId: null));
-        Assert.False(FieldBattleResolver.IsHostile(user, guildAId: Guid.NewGuid(), user, guildBId: Guid.NewGuid()));
-    }
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public void Same_owner_same_guild_or_a_peace_treaty_is_never_hostile(bool sameOwner, bool sameGuild, bool peaceTreaty) =>
+        Assert.False(FieldBattleResolver.IsHostile(sameOwner, sameGuild, peaceTreaty));
 
     [Fact]
-    public void Same_guild_is_never_hostile_even_for_different_owners()
-    {
-        var guild = Guid.NewGuid();
-        Assert.False(FieldBattleResolver.IsHostile(Guid.NewGuid(), guild, Guid.NewGuid(), guild));
-    }
-
-    [Fact]
-    public void Different_owners_and_guilds_are_hostile()
-    {
-        Assert.True(FieldBattleResolver.IsHostile(Guid.NewGuid(), null, Guid.NewGuid(), null));
-        Assert.True(FieldBattleResolver.IsHostile(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
-    }
+    public void Anyone_else_is_hostile() =>
+        Assert.True(FieldBattleResolver.IsHostile(sameOwner: false, sameGuild: false, peaceTreaty: false));
 
     [Fact]
     public void ClaimAt_uses_the_specific_towers_own_halved_bonus_inside_its_disc()
