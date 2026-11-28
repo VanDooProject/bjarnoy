@@ -12,7 +12,7 @@
 // requirement that this feature never changes anything outside mobile.
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import TopBar from './TopBar.vue';
 import { useWorldStore } from '../../stores/world';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
@@ -22,12 +22,13 @@ import { hudBarHeightPx, hudRailHeightPx, hudRailWidthPx } from '../../composabl
 import { HUD_COMPACT_QUERY, HUD_RAIL_QUERY } from '../../lib/breakpoints';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
+import enCommon from '../../i18n/locales/en/common.json';
 
 function mountTopBar(props?: Record<string, unknown>, slots?: Record<string, string>) {
   return mount(TopBar, {
     props,
     slots,
-    global: { plugins: [createTestI18n({ hud: enHud })] },
+    global: { plugins: [createTestI18n({ hud: enHud, common: enCommon })], stubs: { transition: false } },
   });
 }
 
@@ -64,21 +65,26 @@ describe('TopBar', () => {
     });
   });
 
-  it('emits focus-home when the settlement name is tapped, inline and in the phone bubble', async () => {
+  it('the hex logo takes you home, inline and in the phone bubble; the name opens the picker', async () => {
     useWorldStore().hud.settlementName = 'Bjørnstad';
     stubCompactMediaQuery(false);
     const inline = mountTopBar();
-    await inline.find('.titles .name-btn').trigger('click');
+    await inline.find('.brand .logo-btn').trigger('click');
     expect(inline.emitted('focus-home')).toHaveLength(1);
+    // The name opens the realm picker; it does not go home.
+    await inline.find('.titles .menu-trigger').trigger('click');
+    expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
+    expect(inline.emitted('focus-home')).toHaveLength(1);
+    inline.unmount();
 
     stubCompactMediaQuery(true);
     const phone = mountTopBar();
     await phone.vm.$nextTick();
-    await phone.find('.settlement-bubble .name-btn').trigger('click');
+    await phone.find('.settlement-bubble .logo-btn').trigger('click');
     expect(phone.emitted('focus-home')).toHaveLength(1);
   });
 
-  it('the hex logo takes you home too, like the name, and the chevron beside the name opens the settlement menu', async () => {
+  it('the hex logo takes you home and the name block opens the realm picker', async () => {
     useWorldStore().hud.settlementName = 'Bjørnstad';
     stubCompactMediaQuery(false);
     const wrapper = mountTopBar();
@@ -98,6 +104,7 @@ describe('TopBar', () => {
     stubCompactMediaQuery(false);
     const wrapper = mountTopBar();
     await wrapper.find('.titles .menu-trigger').trigger('click');
+    await flushPromises();
     [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
     await wrapper.vm.$nextTick();
 
@@ -125,6 +132,7 @@ describe('TopBar', () => {
     stubCompactMediaQuery(false);
     const wrapper = mountTopBar();
     await wrapper.find('.titles .menu-trigger').trigger('click');
+    await flushPromises();
     [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
     await wrapper.vm.$nextTick();
     await wrapper.find('.rename-card input').trigger('keydown', { key: 'Escape' });
@@ -140,7 +148,7 @@ describe('TopBar', () => {
     expect(wrapper.find('.logo-btn').exists()).toBe(false);
   });
 
-  it('phone bubble: hex and name go home, the chevron opens the menu, Rename… turns the bubble into the field', async () => {
+  it('phone bubble: the hex goes home, the name opens the picker sheet, Rename… turns the bubble into the field', async () => {
     const world = useWorldStore();
     world.hud.settlementName = 'Bjørnstad';
     const renameSettlement = vi.spyOn(world, 'renameSettlement').mockResolvedValue();
@@ -150,18 +158,17 @@ describe('TopBar', () => {
     const bubble = wrapper.find('.settlement-bubble');
 
     await bubble.find('.logo-btn').trigger('click');
-    await bubble.find('.name-btn').trigger('click');
-    expect(wrapper.emitted('focus-home')).toHaveLength(2);
+    expect(wrapper.emitted('focus-home')).toHaveLength(1);
 
     expect(bubble.find('.menu-trigger').classes()).toContain('menu-trigger--touch');
     await bubble.find('.menu-trigger').trigger('click');
-    expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="realm-picker-sheet"]')).not.toBeNull();
     [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
     await wrapper.vm.$nextTick();
 
     expect(bubble.classes()).toContain('settlement-bubble--editing');
-    expect(bubble.find('.name-btn').exists()).toBe(false);
-    expect(bubble.find('.menu-trigger').exists()).toBe(false);
+    expect(bubble.find('.menu-trigger').isVisible()).toBe(false);
     expect(wrapper.find('.rename-card').exists()).toBe(false);
     const input = bubble.find('input');
     expect((input.element as HTMLInputElement).value).toBe('Bjørnstad');
@@ -187,6 +194,7 @@ describe('TopBar', () => {
     const wrapper = mountTopBar();
     await wrapper.vm.$nextTick();
     await wrapper.find('.settlement-bubble .menu-trigger').trigger('click');
+    await flushPromises();
     [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
     await wrapper.vm.$nextTick();
     const cancel = wrapper.findAll('.settlement-bubble .bubble-action')[1]!;
@@ -210,28 +218,16 @@ describe('TopBar', () => {
     wrapper.unmount();
   });
 
-  it('names the settlement and its island/longhouse caption from the world store', () => {
+  it('names the settlement on the picker trigger: island line over the name, no Longhouse level', () => {
     const world = useWorldStore();
     world.hud.settlementName = 'Unnamed realm';
     world.hud.level = 4;
 
     const wrapper = mountTopBar();
 
-    expect(wrapper.get('.name').text()).toBe('Unnamed realm');
-    expect(wrapper.get('.caption').text()).toBe('LONGHOUSE 4');
-    wrapper.unmount();
-  });
-
-  it('names a beach camp as what it is in the caption, not with a Longhouse level', () => {
-    const world = useWorldStore();
-    world.selectedSettlementId = 'camp-1';
-    world.hud.settlementName = 'Sandspit';
-    world.hud.level = 0;
-    vi.spyOn(world.model, 'isBeachCamp').mockReturnValue(true);
-
-    const wrapper = mountTopBar();
-
-    expect(wrapper.get('.caption').text()).toBe('BEACH CAMP');
+    expect(wrapper.get('.trigger-name').text()).toBe('Unnamed realm');
+    expect(wrapper.find('.caption').exists()).toBe(false);
+    expect(wrapper.get('.titles').text()).not.toMatch(/longhouse/i);
     wrapper.unmount();
   });
 
@@ -410,8 +406,8 @@ describe('TopBar', () => {
 
       expect(wrapper.find('.titles').exists()).toBe(false); // inline title stays hidden on mobile
       const bubble = wrapper.get('.settlement-bubble');
-      expect(bubble.get('.bubble-name').text()).toBe('Bjørnstad');
-      expect(bubble.get('.bubble-meta').text()).toBe('Lv 4');
+      expect(bubble.get('.trigger-name').text()).toBe('Bjørnstad');
+      expect(bubble.find('.bubble-meta').exists()).toBe(false);
       wrapper.unmount();
     });
 
