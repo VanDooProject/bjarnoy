@@ -81,6 +81,17 @@ export function layoutUnitGraph(
   return { lanes, nodes, width: GRAPH_X0 + GRAPH_COL * GRAPH_MAX_LEVEL + 90, height: top + 6 };
 }
 
+/** Every unit grouped by training building (in the order the buildings first appear in the catalogue), each building's units by building level, then catalogue order. */
+export function unitsInTrainingOrder(definitions: UnitDefinitionResponse[]): UnitDefinitionResponse[] {
+  const buildings: string[] = [];
+  for (const d of definitions) if (!buildings.includes(d.requiredBuildingType)) buildings.push(d.requiredBuildingType);
+  return buildings.flatMap((building) =>
+    definitions
+      .filter((d) => d.requiredBuildingType === building)
+      .sort((a, b) => a.requiredBuildingLevel - b.requiredBuildingLevel),
+  );
+}
+
 /** The units of one building in the order the phone list shows them: by building level, then catalogue order. */
 export function unitsByLevel(
   definitions: UnitDefinitionResponse[],

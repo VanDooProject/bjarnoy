@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The units docs page: the land table holds every unit that is not a ship and the ship table only ships, in catalogue order,
+// The units docs page: the land table holds every unit that is not a ship and the ship table only ships, grouped by training building and level,
 // with the figures read off the unit catalogue; the fight rules render in both languages.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -59,14 +59,17 @@ beforeEach(() => {
 });
 
 describe('UnitsView', () => {
-  it('puts the land units and the ships in separate tables, in catalogue order', async () => {
+  it('puts the land units and the ships in separate tables, grouped by training building and level', async () => {
     const wrapper = await mountPage();
     const land = wrapper.findAll('[data-testid=land-units-table] tbody tr').map((tr) => tr.attributes('data-unit'));
     const ships = wrapper.findAll('[data-testid=ship-units-table] tbody tr').map((tr) => tr.attributes('data-unit'));
-    expect(land).toEqual(catalogue.filter((u) => u.class !== 'ship').map((u) => u.type));
-    expect(ships).toEqual(catalogue.filter((u) => u.class === 'ship').map((u) => u.type));
-    expect(land.length).toBeGreaterThan(0);
-    expect(ships.length).toBeGreaterThan(0);
+    expect(land).toEqual([
+      'thrall', 'spearman', 'axeman', 'berserker',
+      'bowman', 'skirmisher',
+      'provisioner', 'settler', 'campbuilder',
+      'catapult', 'ram',
+    ]);
+    expect(ships).toEqual(['faering', 'byrding', 'karve', 'knarr', 'snekkja', 'fireraft', 'firehulk', 'skeid']);
     wrapper.unmount();
   });
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
+import { unitsInTrainingOrder } from '../lib/docs/unitGraph';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
@@ -16,8 +17,9 @@ const { n } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const units = useUnitCatalogueStore();
 onMounted(() => void units.load());
 
-const landUnits = computed(() => units.definitions.filter((u) => u.class !== 'ship'));
-const ships = computed(() => units.definitions.filter((u) => u.class === 'ship'));
+const ordered = computed(() => unitsInTrainingOrder(units.definitions));
+const landUnits = computed(() => ordered.value.filter((u) => u.class !== 'ship'));
+const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
 </script>
 
 <template>
