@@ -16,9 +16,12 @@ const props = defineProps<{
   row: ArmyRow;
   layout: 'inline' | 'sheet';
   recalling: boolean;
+  halting: boolean;
+  /** Recall or halt is running: both buttons wait. */
+  busy: boolean;
   refusal: string | null;
 }>();
-const emit = defineEmits<{ back: []; 'show-on-map': []; recall: []; 'field-order': [] }>();
+const emit = defineEmits<{ back: []; 'show-on-map': []; recall: []; halt: []; 'field-order': [] }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -139,7 +142,7 @@ const nowKey = computed(() => {
     </div>
 
     <p v-if="refusal" class="army-refusal" data-testid="army-recall-refusal">{{ refusal }}</p>
-    <div v-if="row.canFieldOrder || row.canRecall" class="army-detail-actions">
+    <div v-if="row.canFieldOrder || row.canHalt || row.canRecall" class="army-detail-actions">
       <button
         v-if="row.canFieldOrder"
         type="button"
@@ -151,7 +154,10 @@ const nowKey = computed(() => {
       >
         <span v-if="row.fieldOrderLocked" aria-hidden="true">🔒</span> {{ row.fieldOrderLabel }}
       </button>
-      <button v-if="row.canRecall" type="button" class="army-action is-recall" data-testid="army-recall" :disabled="recalling" @click="emit('recall')">
+      <button v-if="row.canHalt" type="button" class="army-action" data-testid="army-halt" :disabled="busy" @click="emit('halt')">
+        {{ halting ? t('hud.armyPanel.halting') : t('hud.armyPanel.halt') }}
+      </button>
+      <button v-if="row.canRecall" type="button" class="army-action is-recall" data-testid="army-recall" :disabled="busy" @click="emit('recall')">
         {{ recalling ? t('hud.armyPanel.recalling') : t('hud.armyPanel.recall') }}
       </button>
     </div>

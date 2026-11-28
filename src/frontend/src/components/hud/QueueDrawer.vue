@@ -28,7 +28,7 @@ import { peek, pulseHandle, slideDrawer } from '../../lib/hud/queueMotion';
 import axeIconUrl from '../../assets/icons/axe.svg?url';
 import swordIconUrl from '../../assets/icons/sword.svg?url';
 import flagIconUrl from '../../assets/icons/flag.svg?url';
-import { useArmyRecall } from '../../composables/useArmyRecall';
+import { useArmyOrders } from '../../composables/useArmyOrders';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import ArmyRowItem from './ArmyRowItem.vue';
 import ArmyDetail from './ArmyDetail.vue';
@@ -145,7 +145,7 @@ const armyRows = useArmyRows();
 const sortedArmyRows = computed(() => sortArmyRowsByEta(armyRows.value));
 // The player's armies without a home show in every realm's list, under their own heading.
 const armyGroups = computed(() => groupArmyRowsByHome(sortedArmyRows.value, t('hud.armyPanel.withoutHome')));
-const { isRecalling, recall, refusalFor } = useArmyRecall();
+const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
 function beginFieldOrder(armyId: string) {
   close();
   world.startFieldOrder(armyId);
@@ -396,11 +396,14 @@ function onDrawerLeave(el: Element, done: () => void) {
           :row="detailRow"
           layout="sheet"
           :recalling="isRecalling(detailRow.id)"
+          :halting="isHalting(detailRow.id)"
+          :busy="isBusy(detailRow.id)"
           :refusal="refusalFor(detailRow.id)"
           @back="detailArmyId = null"
           @show-on-map="showOnMap(detailRow.id)"
           @field-order="beginFieldOrder(detailRow.id)"
           @recall="recall(detailRow.id)"
+          @halt="halt(detailRow.id)"
         />
 
         <template v-else>

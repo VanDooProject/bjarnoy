@@ -292,6 +292,27 @@ export function canFieldOrderArmy(army: {
   return army.mission === 'move' || army.mission === 'found';
 }
 
+/**
+ * Whether an army can be halted (`docs/design/troop-movement-range.md` section 3a): on its way out and not arrived, on its way
+ * home, fleeing after a lost field battle, or a group of a gathering that has not left home yet. Not standing on its
+ * destination, stranded, supporting or plain at home. Mirrors the backend's `NothingToHalt` rejection.
+ */
+export function canHaltArmy(
+  army: Partial<ArmyGatheringFields> & {
+    atHome: boolean;
+    supporting: boolean;
+    mission: string;
+    movement: (ArmyTimingMovement & { isFleeing?: boolean }) | null;
+  },
+  now: number,
+): boolean {
+  if (army.supporting) return false;
+  if (army.atHome) return !!army.gatheringId;
+  const movement = army.movement;
+  if (movement === null || movement.isStranded) return false;
+  return isFieldOrderMidMarch({ movement }, now) || isArmyHeadingHome(army, now) || movement.isFleeing === true;
+}
+
 /** The most waypoints one order takes (`Army.MaxWaypoints` in the backend). */
 export const MAX_WAYPOINTS = 5;
 /** The most waypoints one order takes for a premium account (`Army.MaxWaypointsPremium` in the backend). */

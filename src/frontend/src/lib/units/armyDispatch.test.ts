@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { UnitDefinitionResponse } from '../../api/types';
 import {
   armyStatusLabel,
+  canHaltArmy,
   isArmyHeadingHome,
   isArmyStanding,
   isArmyWaitingToGather,
@@ -939,5 +940,44 @@ describe('isArmyWaitingToGather', () => {
     expect(isArmyWaitingToGather({ ...group, movement: { ...movement, isStranded: true } }, now)).toBe(false);
     expect(isArmyWaitingToGather({ movement }, now)).toBe(false);
     expect(isArmyWaitingToGather({ movement: null, gatheringId: 'g1', gatherDepartsAt: group.gatherDepartsAt }, now)).toBe(false);
+  });
+});
+
+describe('canHaltArmy', () => {
+  const now = Date.parse('2026-01-01T01:00:00Z');
+  const movement = {
+    arrivesAt: '2026-01-01T02:00:00Z',
+    turnAroundAt: '2026-01-01T03:00:00Z',
+    isReturning: false,
+    isStranded: false,
+    isFleeing: false,
+  };
+  const base = { atHome: false, supporting: false, mission: 'move', movement };
+
+  it('halts an army on its way out that has not arrived', () => {
+    expect(canHaltArmy(base, now)).toBe(true);
+  });
+
+  it('halts an army on its way home, also one past its turn-around the next poll has not reported yet', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isReturning: true } }, now)).toBe(true);
+    expect(canHaltArmy({ ...base, movement: { ...movement, arrivesAt: '2026-01-01T00:10:00Z', turnAroundAt: '2026-01-01T00:30:00Z' } }, now)).toBe(true);
+  });
+
+  it('halts a fleeing army', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isReturning: true, isFleeing: true } }, now)).toBe(true);
+  });
+
+  it('halts a group of a gathering that has not left home', () => {
+    expect(canHaltArmy({ ...base, atHome: true, movement: null, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(true);
+  });
+
+  it('does not halt an army standing on its destination', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, arrivesAt: '2026-01-01T00:30:00Z' } }, now)).toBe(false);
+  });
+
+  it('does not halt a stranded, supporting or plain home army', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isStranded: true } }, now)).toBe(false);
+    expect(canHaltArmy({ ...base, supporting: true, movement: null }, now)).toBe(false);
+    expect(canHaltArmy({ ...base, atHome: true, movement: null }, now)).toBe(false);
   });
 });
