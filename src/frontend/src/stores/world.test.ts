@@ -3050,6 +3050,7 @@ describe('useWorldStore refreshForeignArmies', () => {
     isFleet: false,
     position: { q: 1, r: 2 },
     movement: { departedAt: '2026-01-01T00:00:00Z', path: [{ q: 1, r: 2 }], cumulativeHours: [0], edgeHours: [0], arrivesAt: '2026-01-01T00:00:00Z' },
+    stacks: [{ unit: 'swordsman', count: 3 }],
   };
 
   it('stores what the endpoint returns and refetches it with the army poll', async () => {

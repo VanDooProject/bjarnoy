@@ -717,5 +717,63 @@
     "holdHint": "Hold to enable quick upgrade",
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
+  },
+  "armyCard": {
+    "yourArmy": "Your army",
+    "yourFleet": "Your fleet",
+    "armyOf": {
+      "rival": "Rival army",
+      "guild": "Guild army",
+      "treaty": "Treaty army"
+    },
+    "fleetOf": {
+      "rival": "Rival fleet",
+      "guild": "Guild fleet",
+      "treaty": "Treaty fleet"
+    },
+    "marching": {
+      "north": "Marching north",
+      "northEast": "Marching north-east",
+      "east": "Marching east",
+      "southEast": "Marching south-east",
+      "south": "Marching south",
+      "southWest": "Marching south-west",
+      "west": "Marching west",
+      "northWest": "Marching north-west"
+    },
+    "sailing": {
+      "north": "Sailing north",
+      "northEast": "Sailing north-east",
+      "east": "Sailing east",
+      "southEast": "Sailing south-east",
+      "south": "Sailing south",
+      "southWest": "Sailing south-west",
+      "west": "Sailing west",
+      "northWest": "Sailing north-west"
+    },
+    "standing": "Standing still",
+    "men": "{count} man | {count} men",
+    "ships": "{count} ship | {count} ships",
+    "unknownIntent": "Mission and target unknown",
+    "toTarget": "→ {name}",
+    "toHex": "→ Hex ({q}, {r})",
+    "returningTo": "Returning to {name}",
+    "guestAt": "Guest garrison at {name}",
+    "provisions": "Provisions",
+    "upkeep": "Upkeep",
+    "upkeepValue": "{perHour} food/h",
+    "moreHere": "+{count} more army here · click to choose | +{count} more armies here · click to choose"
+  },
+  "armyRing": {
+    "tile": "Tile",
+    "several": "{count} armies",
+    "hereSheet": "Armies here",
+    "who": {
+      "mine": "Yours",
+      "rival": "Rival",
+      "guild": "Guild",
+      "treaty": "Treaty"
+    },
+    "pick": "{who} · {size}"
   }
 }

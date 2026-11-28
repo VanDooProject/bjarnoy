@@ -507,7 +507,13 @@ export interface HexMapRendererOptions {
    * A tap landed on an army's marker (while the send picker is open, only on its `pick` markers; otherwise on any own marker): the
    * army's id and the marker's canvas position, so the host can show a hint beside it. While the send picker is open the tap does not reach the tile below (`armyTapSwallowed`); otherwise it does.
    */
-  onArmyTap?: (armyId: string, screen: { x: number; y: number }) => void;
+  onArmyTap?: (armyId: string, screen: { x: number; y: number }, hit: ArmyClickHit) => void;
+  /**
+   * Mouse only: the markers under the pointer (every marker, own and foreign, topmost first) changed. An empty list means none (the
+   * pointer left them, moved onto the HUD, or the map is locked or being dragged). `screen` is the topmost marker's canvas position, so the
+   * host can show its card beside it; it is also fired when that marker moves on while the mouse stands still.
+   */
+  onArmyHover?: (armyIds: string[], screen: { x: number; y: number }) => void;
   /**
    * Asked right after `onArmyTap`: true means the marker tap is all there is, it does not also reach the tile below (no ring menu). A
    * query rather than `onArmyTap`'s return value, because hosts forward `onArmyTap` through a component event, which cannot return one.
@@ -611,31 +617,58 @@ export function armyTapSwallowed(armies: readonly ArmyOverlayMarker[]): boolean 
   return armies.some((a) => a.pick);
 }
 
+/**
+ * What a tap on an army marker also tells the host: every marker under the tap (topmost first, the first being the `armyId` of
+ * `onArmyTap`) and the hex the tap landed on, with its tile and ring anchor, for a host that opens the tile's ring from there instead.
+ */
+export interface ArmyClickHit {
+  armyIds: string[];
+  /** Where the first marker's body is on canvas: what an army ring anchors on. */
+  marker: { x: number; y: number };
+  coord: AxialCoord;
+  tile: Tile;
+  anchor: { x: number; y: number };
+}
+
 /** Whether a tap on an army marker ends there instead of reaching the tile: the send picker is open, or the host's `armyTapStopsAtMarker` said so. */
 export function armyTapStopsHere(armies: readonly ArmyOverlayMarker[], handled: boolean | undefined): boolean {
   return handled === true || armyTapSwallowed(armies);
 }
 
 /**
- * The id of the army marker under canvas point `screen`, nearest first. While the send picker marks armies (`pick`) only those are
- * hit; otherwise every own marker is (a foreign army is not ours to select). `placed` are the markers' resolved screen points.
+ * The ids of every army marker under canvas point `screen`, topmost first (nearest to the point; of two equally near, the one drawn
+ * later). While the send picker marks armies (`pick`) only those are hit. `scope` `own` leaves foreign markers out (a foreign army is
+ * not ours to select), `all` keeps them (what the hover card and the army ring are about). `placed` are the markers' resolved
+ * screen points.
  */
+export function armyMarkersAt(
+  armies: readonly ArmyOverlayMarker[],
+  placed: readonly { id: string; x: number; y: number }[],
+  screen: { x: number; y: number },
+  hitCentre: (p: { x: number; y: number }, isFleet: boolean) => { x: number; y: number },
+  scope: 'own' | 'all' = 'all',
+): string[] {
+  const picking = armyTapSwallowed(armies);
+  const hits: { id: string; distance: number; order: number }[] = [];
+  placed.forEach((p, order) => {
+    const army = armies.find((a) => a.id === p.id);
+    if (!army || (picking ? !army.pick : scope === 'own' && army.foreign)) return;
+    const c = hitCentre(p, army.isFleet);
+    const distance = Math.hypot(screen.x - c.x, screen.y - c.y);
+    if (distance <= PICK_RING_RADIUS + 4) hits.push({ id: army.id, distance, order });
+  });
+  hits.sort((a, b) => a.distance - b.distance || b.order - a.order);
+  return hits.map((h) => h.id);
+}
+
+/** The nearest own (or, while picking, pickable) marker under `screen`: the first of `armyMarkersAt`'s own markers. */
 export function armyMarkerAt(
   armies: readonly ArmyOverlayMarker[],
   placed: readonly { id: string; x: number; y: number }[],
   screen: { x: number; y: number },
   hitCentre: (p: { x: number; y: number }, isFleet: boolean) => { x: number; y: number },
 ): string | null {
-  const picking = armyTapSwallowed(armies);
-  let best: { id: string; distance: number } | null = null;
-  for (const p of placed) {
-    const army = armies.find((a) => a.id === p.id);
-    if (!army || (picking ? !army.pick : army.foreign)) continue;
-    const c = hitCentre(p, army.isFleet);
-    const distance = Math.hypot(screen.x - c.x, screen.y - c.y);
-    if (distance <= PICK_RING_RADIUS + 4 && (!best || distance < best.distance)) best = { id: army.id, distance };
-  }
-  return best?.id ?? null;
+  return armyMarkersAt(armies, placed, screen, hitCentre, 'own')[0] ?? null;
 }
 
 /** Whether `army` lifts our fog live: only our own armies on the march (a foreign army's sight is its owner's). */
@@ -2431,6 +2464,10 @@ export class HexMapRenderer {
   // Read back by `lastArmyOverlayFrame()` — recorded by drawArmyOverlay as it
   // draws, so it always describes the frame actually on screen.
   private armyOverlayFrame: ArmyOverlayFrame = { armies: [], waypoints: [], targets: [], iconsReady: false };
+  /** The markers under the mouse pointer, topmost first (`syncArmyHover`): the first wears the hover ring. */
+  private hoveredArmyIds: string[] = [];
+  /** Where the topmost hovered marker was when `onArmyHover` last reported it. */
+  private hoveredArmyAt: { x: number; y: number } | null = null;
   // Issue #94 "keep it poll-tolerant": per army, the world-space point its
   // marker is currently drawn at, plus which leg produced it. Interpolating a
   // frozen leg is already jump-free across polls (same inputs, same answer),
@@ -4129,13 +4166,9 @@ export class HexMapRenderer {
     // Touch/pen has no hover: the HTML markers (construction dials included) reveal themselves from this tap, which still reaches the tile.
     if (e.pointerType !== 'mouse') this.tapObserver?.(screen);
     // An army's marker is a button while the send picker is open: the tap picks it instead of reaching the tile below. Otherwise the
-    // tap also selects the army but still reaches the tile (ring menu, waypoint drafts), so a hex holding an army stays tappable,
-    // unless the host reports the tap as fully handled (a moving army: selection only, no ring).
-    const armyId = this.pickedArmyAt(screen);
-    if (armyId) {
-      this.options.onArmyTap?.(armyId, screen);
-      if (armyTapStopsHere(this.armyOverlay?.armies ?? [], this.options.armyTapStopsAtMarker?.(armyId))) return;
-    }
+    // tap also reports every marker under it (own and foreign) and the host decides: it may fully handle the tap (a ring or sheet for the
+    // army), or let it reach the tile (ring menu, waypoint drafts), so a hex holding an army stays tappable.
+    const armyIds = this.armiesAt(screen, 'all');
     // A tap on an HTML marker (the building HUD's dial or box) means the hex it belongs to, not the one it is drawn over.
     const { coord } = this.hexAtPointer(screen);
     const tile = this.options.worldModel.getTile(coord.q, coord.r);
@@ -4145,6 +4178,12 @@ export class HexMapRenderer {
     // tile regardless of exactly where within it the player clicked.
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     const anchor = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET });
+    if (armyIds.length > 0) {
+      const first = this.armyOverlayFrame.armies.find((a) => a.id === armyIds[0]);
+      const marker = first ? this.armyHitCentre(first, this.armyOverlay?.armies.find((a) => a.id === first.id)?.isFleet ?? false) : screen;
+      this.options.onArmyTap?.(armyIds[0], screen, { armyIds, marker, coord, tile, anchor });
+      if (armyTapStopsHere(this.armyOverlay?.armies ?? [], this.options.armyTapStopsAtMarker?.(armyIds[0]))) return;
+    }
     this.options.onHexClick?.(coord, tile, anchor);
   }
 
@@ -4153,11 +4192,11 @@ export class HexMapRenderer {
     return { x: p.x, y: isFleet ? p.y : p.y - 14 };
   }
 
-  /** The id of the army marker under canvas point `screen` (see `armyMarkerAt`). */
-  private pickedArmyAt(screen: { x: number; y: number }): string | null {
+  /** The ids of the army markers under canvas point `screen`, topmost first (see `armyMarkersAt`). */
+  private armiesAt(screen: { x: number; y: number }, scope: 'own' | 'all'): string[] {
     const overlay = this.armyOverlay;
-    if (!overlay) return null;
-    return armyMarkerAt(overlay.armies, this.armyOverlayFrame.armies, screen, (p, isFleet) => this.armyHitCentre(p, isFleet));
+    if (!overlay) return [];
+    return armyMarkersAt(overlay.armies, this.armyOverlayFrame.armies, screen, (p, isFleet) => this.armyHitCentre(p, isFleet), scope);
   }
 
   /**
@@ -6892,6 +6931,7 @@ export class HexMapRenderer {
     };
     this.armyOverlayFrame = frame;
     if (!overlay) {
+      this.syncArmyHover(frame);
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
       return;
@@ -7059,6 +7099,8 @@ export class HexMapRenderer {
       }
     }
 
+    this.syncArmyHover(frame);
+
     // §1c: pushed every tick, independent of any mask fetch — see
     // FogField.setArmyVisionSources's own remarks on why this stays out
     // of the cached mask texture entirely.
@@ -7073,6 +7115,33 @@ export class HexMapRenderer {
         if (!live.has(id)) this.armyPoints.delete(id);
       }
     }
+  }
+
+  /**
+   * The mouse pointer's army hover: which markers are under it on this frame's placement (every marker, `armyMarkersAt`), re-read every
+   * frame so a marching marker that moves under a still mouse (or a pan/zoom) keeps the hover right. The topmost one wears a ring in its
+   * colour (gold for our own, the realm colour for a foreign one); the host hears `onArmyHover` when the set changes or the topmost moves.
+   */
+  private syncArmyHover(frame: ArmyOverlayFrame) {
+    const overlay = this.armyOverlay;
+    const pointer = this.hoverPointer;
+    const ids =
+      overlay && pointer && !this.dragging && !this.interactionLocked
+        ? armyMarkersAt(overlay.armies, frame.armies, pointer, (p, isFleet) => this.armyHitCentre(p, isFleet), 'all')
+        : [];
+    const top = ids.length ? frame.armies.find((a) => a.id === ids[0]) : undefined;
+    const army = top ? overlay?.armies.find((a) => a.id === top.id) : undefined;
+    const centre = top && army ? this.armyHitCentre(top, army.isFleet) : null;
+    if (centre && army) {
+      const color = army.foreign ? armyMarkerColor(army) : GOLD;
+      this.armyFrameGraphics.circle(centre.x, centre.y, PICK_RING_RADIUS).fill({ color, alpha: 0.12 }).stroke({ width: 2.5, color, alpha: 1 });
+    }
+    const changed = ids.length !== this.hoveredArmyIds.length || ids.some((id, i) => id !== this.hoveredArmyIds[i]);
+    const moved = !!centre && (!this.hoveredArmyAt || Math.hypot(centre.x - this.hoveredArmyAt.x, centre.y - this.hoveredArmyAt.y) >= 1);
+    this.hoveredArmyIds = ids;
+    if (!changed && !moved) return;
+    this.hoveredArmyAt = centre;
+    this.options.onArmyHover?.(ids, centre ?? { x: 0, y: 0 });
   }
 
   /**

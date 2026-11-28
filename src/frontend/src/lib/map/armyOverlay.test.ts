@@ -20,6 +20,7 @@ const army: ForeignArmyResponse = {
     edgeHours: [0, 0.5],
     arrivesAt: '2026-01-01T05:00:00Z',
   },
+  stacks: [{ unit: 'ship', count: 2 }],
 };
 
 describe('foreignArmyMarker', () => {

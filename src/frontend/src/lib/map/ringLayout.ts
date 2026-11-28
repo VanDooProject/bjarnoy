@@ -192,10 +192,10 @@ function arcPlace(
 /** Farthest the inner lane may orbit the tile: past this it stops reading as the tile's own ring. */
 export const LANE1_MAX = 140;
 
-/** `n` bubbles evenly round the whole tile, the first straight up. */
-function fullCircle(n: number, px: number, py: number, r: number): Spot[] {
+/** `n` bubbles evenly round the whole tile, the first straight up; `freeTop` turns the circle half a step so none sits there. */
+function fullCircle(n: number, px: number, py: number, r: number, freeTop = false): Spot[] {
   return Array.from({ length: n }, (_, i) => {
-    const ang = -90 + (360 * i) / n;
+    const ang = -90 + (360 * (freeTop ? i + 0.5 : i)) / n;
     const [x, y] = pt(px, py, ang, r);
     return { x, y, ang };
   });
@@ -209,8 +209,8 @@ function fullCircle(n: number, px: number, py: number, r: number): Spot[] {
  * past LANE1_MAX (a phone-narrow area), wider arcs reaching round the tile, up to the full circle.
  * Always an arc of one circle centred on the tile - never a row or a column.
  */
-export function lane1Arc(n: number, px: number, py: number, area: Rect): Spot[] | null {
-  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1);
+export function lane1Arc(n: number, px: number, py: number, area: Rect, freeTop = false): Spot[] | null {
+  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1, freeTop);
   const base = baseAngle(px, py, area);
   return arcPlace(
     n,
@@ -335,6 +335,13 @@ export interface RingLayoutInput {
    */
   wantsNote?: boolean;
   /**
+   * 12 o'clock is reserved for Build / Upgrade (docs/design/ui-guidelines.md §9): a ring that has neither (an army's) leaves that spot
+   * empty, its bubbles start half a step round instead.
+   */
+  freeTop?: boolean;
+  /** Size of a persistent side card (an army's info card) to dock beside the ring, or absent for none. */
+  sideCardSize?: { w: number; h: number };
+  /**
    * Size of the whole ring (hub, both lanes, bubbles) as a fraction of full size, 1 by default.
    * Below 1 only where no spot on screen has room for the ring at full size (`ringRoomFor`):
    * the ring gets smaller, never a different shape.
@@ -350,6 +357,8 @@ export interface RingLayoutResult {
   /** Dashed line from the hub to a lane displaced away from the tile. */
   leader: { x: number; y: number; len: number; deg: number } | null;
   card: { x: number; y: number } | null;
+  /** The persistent side card's position (`sideCardSize`), or null when none was asked for. */
+  side: { x: number; y: number } | null;
   /** The error note's position, or null when not requested/applicable. */
   note: { x: number; y: number } | null;
   mode: string;
@@ -413,8 +422,8 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
   const scale = input.scale ?? 1;
   const base = baseAngle(x, y, area);
   const ringArea = scaledArea(area, x, y, scale);
-  const arc1 = lane1Arc(lane1Count, x, y, ringArea);
-  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1);
+  const arc1 = lane1Arc(lane1Count, x, y, ringArea, input.freeTop);
+  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1, input.freeTop);
   const toScreen = (spots: Spot[]): Spot[] =>
     scale === 1 ? spots : spots.map((s) => ({ x: x + (s.x - x) * scale, y: y + (s.y - y) * scale, ang: s.ang }));
   let lane2Full = true;
@@ -481,6 +490,8 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
   // build's message) has no bubble to anchor on, so it docks clear of the
   // ring wherever there's room — unless a card is already up.
   if (wantsNote && !card) note = cardSpot(x, y, base, cardArea, everything(), NOTE_W, NOTE_H);
+  // A persistent side card (an army's info) docks the same edge-aware way as the read-out card, on the side with the most room.
+  const side = input.sideCardSize ? cardSpot(x, y, base, cardArea, everything(), input.sideCardSize.w, input.sideCardSize.h) : null;
 
   return {
     lane1,
@@ -489,6 +500,7 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
     showLane2Track,
     leader,
     card,
+    side,
     note,
     mode: placementMode(x, y, area),
     fits: arc1 !== null && lane2Full,
