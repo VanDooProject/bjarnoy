@@ -295,6 +295,62 @@ public sealed class FieldBattleServiceTests : IDisposable
         Assert.Equal(FieldBattleOutcome.None, resolved);
     }
 
+    /// <summary>
+    /// Armies A (axemen) and B (spearmen) meet head-on around hex (0,0), where the settlement of <c>owner</c> stands (a longhouse
+    /// claim). <paramref name="owner"/> picks whose it is relative to A: the same guild, or a stranger. Returns who defended.
+    /// </summary>
+    private async Task<(bool SideADefended, bool SideBDefended)> MeetOnForeignClaimAsync(bool ownerIsAsGuildmate)
+    {
+        using var db = CreateContext();
+        var worldId = AddWorld(db);
+        var islandId = AddIsland(db, worldId);
+        var userA = AddUser(db);
+        var userB = AddUser(db);
+        var owner = AddUser(db);
+        var settlementA = AddSettlement(db, worldId, islandId, userA, -20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, userB, 20, 0);
+        var claimOwner = AddSettlement(db, worldId, islandId, owner, 0, 0);
+        db.PlacedBuildings.Add(new PlacedBuildingEntity { SettlementId = claimOwner, Q = 0, R = 0, Type = Bjarnoy.Domain.Buildings.BuildingType.Longhouse, Level = 3 });
+        if (ownerIsAsGuildmate)
+        {
+            AddGuild(db, worldId, userA, owner);
+        }
+
+        var armyA = MakeInTransitArmy(
+            settlementA, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Axeman, 10));
+        var armyB = MakeInTransitArmy(
+            settlementB, [(2, 0), (1, 0), (0, 0), (-1, 0), (-2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Spearman, 5));
+        db.AddArmyRows(armyA, armyB);
+        await db.SaveChangesAsync(Ct);
+
+        var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
+        var loaded = (await LoadAsync(db, armyA.Id, Ct))!;
+        var resolved = await service.TryResolveAsync(loaded, loaded.ToDomain(), T0 + TimeSpan.FromHours(3), Ct);
+        Assert.NotEqual(FieldBattleOutcome.None, resolved);
+
+        var report = Assert.Single(db.FieldBattleReports.Local);
+        var aIsSideA = report.SideAArmyId == armyA.Id;
+        return (aIsSideA ? report.SideAWasDefending : report.SideBWasDefending, aIsSideA ? report.SideBWasDefending : report.SideAWasDefending);
+    }
+
+    [Fact]
+    public async Task An_army_meeting_on_a_guildmates_territory_defends_there_even_though_it_is_not_its_home()
+    {
+        var (aDefended, bDefended) = await MeetOnForeignClaimAsync(ownerIsAsGuildmate: true);
+
+        Assert.True(aDefended);
+        Assert.False(bDefended);
+    }
+
+    [Fact]
+    public async Task On_a_strangers_territory_neither_army_defends()
+    {
+        var (aDefended, bDefended) = await MeetOnForeignClaimAsync(ownerIsAsGuildmate: false);
+
+        Assert.False(aDefended);
+        Assert.False(bDefended);
+    }
+
     [Fact]
     public async Task Arrivals_on_an_armys_own_home_hex_are_never_treated_as_a_meeting()
     {

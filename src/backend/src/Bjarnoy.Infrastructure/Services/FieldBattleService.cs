@@ -151,14 +151,14 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
         }
 
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
-        var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, cancellationToken).ConfigureAwait(false);
         var bog = await WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var walls = await WorldBridges.RouteIndexAsync(
             _dbContext, worldId, new TerrainSampler(army.World!.ToGenerationOptions()).WithBogOverlay(bog).TerrainAt,
             rivers.IsWide, chosen.At, cancellationToken).ConfigureAwait(false);
         var destroyed = Resolve(
-            army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, giants, bog, rivers, walls, realms);
+            army, domain, movement, chosen.Other, chosen.OtherDomain, chosen.OtherMovement, chosen.Hex, chosen.At, territory, bog, rivers, walls);
         return destroyed ? FieldBattleOutcome.ArmyDestroyed : FieldBattleOutcome.Fought;
     }
 
@@ -236,11 +236,11 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
     private bool Resolve(
         ArmyEntity armyA, Army domainA, Movement movementA,
         ArmyEntity armyB, Army domainB, Movement movementB,
-        HexCoord hex, DateTimeOffset at, IGiantIndex giants, IReadOnlyDictionary<HexCoord, Terrain> bog,
-        RiverIndex rivers, LandRouteIndex walls, IReadOnlyDictionary<Guid, ConnectedRealm> realms)
+        HexCoord hex, DateTimeOffset at, WorldTerritory territory, IReadOnlyDictionary<HexCoord, Terrain> bog,
+        RiverIndex rivers, LandRouteIndex walls)
     {
-        var claimA = ClaimOf(armyA, hex, giants, realms);
-        var claimB = ClaimOf(armyB, hex, giants, realms);
+        var claimA = ClaimOf(armyA, hex, territory);
+        var claimB = ClaimOf(armyB, hex, territory);
 
         var seed = BitConverter.ToInt32(ClaimId(armyA.Id, armyB.Id, at).ToByteArray(), 0);
 
@@ -307,15 +307,13 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
     }
 
     /// <summary>
-    /// The claim <paramref name="army"/> fights with at <paramref name="hex"/>: its home settlement's (<see cref="FieldBattleResolver.ClaimAt"/>).
-    /// An army without a home has no settlement behind it, so no claim.
+    /// The claim <paramref name="army"/> fights with at <paramref name="hex"/>: the hex's holder (<see cref="TerritoryHolders"/>, the
+    /// rule settlement fights use too) when it is the army owner's or a guildmate's settlement, with that claim's full bonus; otherwise
+    /// no claim.
     /// </summary>
-    private static FieldBattleClaim ClaimOf(
-        ArmyEntity army, HexCoord hex, IGiantIndex giants, IReadOnlyDictionary<Guid, ConnectedRealm> realms) =>
-        army.Settlement is { } home
-            ? FieldBattleResolver.ClaimAt(
-                hex, new HexCoord(home.CentreQ, home.CentreR), home.Buildings.Select(b => b.ToPlacedBuilding()).ToList(), giants,
-                realms.GetValueOrDefault(home.Id), home.Id)
+    private static FieldBattleClaim ClaimOf(ArmyEntity army, HexCoord hex, WorldTerritory territory) =>
+        territory.HolderAt(hex) is { } holder && territory.Holds(army.UserId, army.OwnerId, holder)
+            ? new FieldBattleClaim(true, holder.DefenseBonusPercent)
             : FieldBattleClaim.None;
 
     private static DateTimeOffset? Max(DateTimeOffset? a, DateTimeOffset? b) =>
