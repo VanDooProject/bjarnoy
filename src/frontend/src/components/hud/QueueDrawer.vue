@@ -159,6 +159,13 @@ function openDetail(armyId: string) {
   world.selectArmy(armyId);
   detailArmyId.value = armyId;
 }
+/** Opens the drawer straight on an army's detail (a tap on its marker on the map): the same level a row of the list opens. */
+function openArmy(armyId: string) {
+  if (!armyRows.value.some((r) => r.id === armyId)) return;
+  openDetail(armyId);
+  open.value = true;
+}
+defineExpose({ openArmy });
 function showOnMap(armyId: string) {
   close();
   emit('select-army', armyId);

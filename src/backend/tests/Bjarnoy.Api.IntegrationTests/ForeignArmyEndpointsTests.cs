@@ -15,7 +15,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// <c>GET /worlds/{id}/foreign-armies</c> (<c>docs/design/map-fog-v2.md</c> §1g): other players' marching armies inside the caller's
-/// sight, each with only the short stretch of its route ahead — nothing of their mission, target or units.
+/// sight, each with only the short stretch of its route ahead — their exact unit stacks, nothing of their mission or target.
 /// </summary>
 public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
 {
@@ -142,6 +142,29 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_foreign_army_in_sight_comes_with_its_exact_unit_stacks()
+    {
+        var scene = await SceneAsync(4.2);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var army = await db.Armies.Include(a => a.Stacks).SingleAsync(a => a.Id == scene.RivalArmyId, Ct);
+            army.Stacks = [
+                new ArmyUnitStackEntity { ArmyId = army.Id, UnitType = UnitType.Spearman, Count = 7 },
+                new ArmyUnitStackEntity { ArmyId = army.Id, UnitType = UnitType.Bowman, Count = 3 },
+            ];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var (_, armies) = await GetAsync(scene);
+
+        var seen = Assert.Single(armies);
+        Assert.Equal(
+            (IReadOnlyList<ArmyUnitStackResponse>)[new ArmyUnitStackResponse(UnitType.Bowman.ToWireName(), 3), new ArmyUnitStackResponse(UnitType.Spearman.ToWireName(), 7)],
+            [.. seen.Stacks.OrderBy(s => s.Unit)]);
+    }
+
+    [Fact]
     public async Task A_foreign_army_near_the_end_of_its_leg_gets_a_stretch_that_ends_with_the_leg()
     {
         var scene = await SceneAsync(6.2);
@@ -188,7 +211,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         Assert.DoesNotContain(armies, a => a.Id == scene.ViewerArmyId);
         // The owner id is an anonymous player's credential (X-Owner-Id): it must never reach another player.
         Assert.DoesNotContain(scene.RivalOwnerId, json, StringComparison.OrdinalIgnoreCase);
-        foreach (var leaked in new[] { "mission", "target", "stacks", "provisions", "returnPath", "spearman", "unit", "ownerId", "userId" })
+        foreach (var leaked in new[] { "mission", "target", "provisions", "returnPath", "ownerId", "userId" })
         {
             Assert.DoesNotContain(leaked, json, StringComparison.OrdinalIgnoreCase);
         }

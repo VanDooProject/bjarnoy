@@ -409,7 +409,8 @@ hex is explored, otherwise on the nearest visible hex of the realm.
 Troops of other players (and camp beasts) marching inside your sight are shown on the map in their owner's colour, as
 a flag or ship. Sight is your settlements' and towers' visible rings and the vision of your own marching armies. You see
 only a short stretch of their route ahead of them, inside your sight (+1 hex): the marker moves along it, but the route
-itself is not drawn, and you see neither the stretch behind them nor their mission, target or units. Troops standing at
+itself is not drawn, and you see neither the stretch behind them nor their mission or target. You do see their units:
+hovering the marker (desktop) or tapping it (phone) shows the exact unit stacks, as for your own armies. Troops standing at
 home or as a guest garrison are not shown. An army without a home is drawn in its owner's realm colour.
 
 ## 2. Rendering mechanics — inlined (closes the "original plan" gap)

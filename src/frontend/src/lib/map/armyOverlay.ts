@@ -111,3 +111,11 @@ export function campFleetLiveCoord(
   if (!progress) return army.position;
   return progress.arrived || progress.t >= 0.5 ? progress.to : progress.from;
 }
+
+/** The hex a foreign army's marker is on at `now`: the half of its visible step it has reached (same rule as for our own armies). */
+export function foreignArmyLiveCoord(army: ForeignArmyResponse, now: number): { q: number; r: number } {
+  const m = army.movement;
+  const progress = routeProgressAt(m.path, m.cumulativeHours, m.edgeHours, Date.parse(m.departedAt), Date.parse(m.arrivesAt), now);
+  if (!progress) return army.position;
+  return progress.arrived || progress.t >= 0.5 ? progress.to : progress.from;
+}

@@ -415,6 +415,29 @@ export function classifyUnitSelection(
   return 'none';
 }
 
+/** Whether an army of these stacks is a fleet (any ship: its land units are passengers), i.e. its marker is a ship. */
+export function armyStacksAreFleet(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  return classifyUnitSelection(Object.fromEntries(stacks.map((s) => [s.unit, s.count])), byType) === 'fleet';
+}
+
+/** How big an army is: its men (every unit that is not a ship; a unit type the catalogue does not know counts as one) and its ships. */
+export function armyStacksSize(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): { men: number; ships: number } {
+  let men = 0;
+  let ships = 0;
+  for (const s of stacks) {
+    if (s.count <= 0) continue;
+    if (byType[s.unit]?.class === 'ship') ships += s.count;
+    else men += s.count;
+  }
+  return { men, ships };
+}
+
 /**
  * The troop slots of a selection that includes ships: `needed` by the land units aboard against `offered` by the ships
  * (`ShipCargo.SlotsNeeded`/`SlotsOffered` in the backend). `null` when no ship is selected (a land army needs no slots).
