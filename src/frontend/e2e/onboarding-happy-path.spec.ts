@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
 import { buildThroughOpenRing, enterSettlementAfterOnboarding, openHudDrawer } from './helpers';
-import { waitForMapReady } from './support/render';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 /**
  * The full onboarding happy path, driven through the real UI end to end:
@@ -105,7 +105,7 @@ async function foundAndFinishGuidedBuilds(page: Page) {
   await expect(settlement.profileNudge).toBeVisible();
   await expect(settlement.banner).toHaveCount(0);
   await enterSettlementAfterOnboarding(page);
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
   await waitForMapReady(page);
 
   return { settlement, username, password, getRegisterRequestBody: () => registerRequestBody, playerIdAtRegistration };

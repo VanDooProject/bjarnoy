@@ -3,7 +3,7 @@ import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { RING_TIP_GAP_PX } from '../src/lib/map/guidanceArrowGeometry';
 import { bubbleNearestPointerTip } from './helpers';
-import { waitForMapReady } from './support/render';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 import { SettlementPage } from './pages';
 
 test('landing page is the village view, not a marketing page in front of it', { tag: '@g3' }, async ({ page }) => {
@@ -239,7 +239,7 @@ test('onboarding completion leads with the profile nudge, then the completion ba
   await expect(settlement.banner).toContainText('All three placed.');
 
   await settlement.continueButton.click();
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
 });
 
 test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g3' }, async ({ page }) => {
