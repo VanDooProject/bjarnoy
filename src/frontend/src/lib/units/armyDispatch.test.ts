@@ -951,6 +951,7 @@ describe('canHaltArmy', () => {
     isReturning: false,
     isStranded: false,
     isFleeing: false,
+    path: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
   };
   const base = { atHome: false, supporting: false, mission: 'move', movement };
 
@@ -968,7 +969,13 @@ describe('canHaltArmy', () => {
   });
 
   it('halts a group of a gathering that has not left home', () => {
-    expect(canHaltArmy({ ...base, atHome: true, movement: null, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(true);
+    const onItsSpot = { ...movement, arrivesAt: '2026-01-01T00:00:00Z', turnAroundAt: '2026-01-01T00:00:00Z', path: [{ q: 0, r: 0 }] };
+    expect(canHaltArmy({ ...base, movement: onItsSpot, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(true);
+  });
+
+  it('does not halt a group of a gathering that waits on the meeting hex', () => {
+    const waiting = { ...movement, arrivesAt: '2026-01-01T00:30:00Z', turnAroundAt: '2026-01-01T00:40:00Z' };
+    expect(canHaltArmy({ ...base, movement: waiting, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(false);
   });
 
   it('does not halt an army standing on its destination', () => {

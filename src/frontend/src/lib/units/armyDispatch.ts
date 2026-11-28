@@ -295,21 +295,22 @@ export function canFieldOrderArmy(army: {
 /**
  * Whether an army can be halted (`docs/design/troop-movement-range.md` section 3a): on its way out and not arrived, on its way
  * home, fleeing after a lost field battle, or a group of a gathering that has not left home yet. Not standing on its
- * destination, stranded, supporting or plain at home. Mirrors the backend's `NothingToHalt` rejection.
+ * destination, stranded, supporting or at home. Mirrors the backend's `NothingToHalt` rejection (`Army.Halt`). A gathering group
+ * that has not left home is on the move with a route of its own spot alone (`Army.Halt` checks `Path == [HomeSpot]`).
  */
 export function canHaltArmy(
   army: Partial<ArmyGatheringFields> & {
     atHome: boolean;
     supporting: boolean;
     mission: string;
-    movement: (ArmyTimingMovement & { isFleeing?: boolean }) | null;
+    movement: (ArmyTimingMovement & Pick<MovementResponse, 'path'> & { isFleeing?: boolean }) | null;
   },
   now: number,
 ): boolean {
-  if (army.supporting) return false;
-  if (army.atHome) return !!army.gatheringId;
+  if (army.supporting || army.atHome) return false;
   const movement = army.movement;
   if (movement === null || movement.isStranded) return false;
+  if (army.gatheringId && !movement.isReturning && movement.path.length === 1) return true;
   return isFieldOrderMidMarch({ movement }, now) || isArmyHeadingHome(army, now) || movement.isFleeing === true;
 }
 
