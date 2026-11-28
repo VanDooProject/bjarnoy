@@ -141,7 +141,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
   left: 0;
   right: 0;
   bottom: var(--hud-inset-bottom, 0px);
-  z-index: 40;
+  /* Under the queue drawer (37/38) and the HUD drawer (39): those cover a sheet when they open. */
+  z-index: 36;
   max-height: 60%;
   display: flex;
   flex-direction: column;
