@@ -1,11 +1,23 @@
 {
   "focusHome": "Back to your settlement",
   "settlementMenu": {
-    "toggle": "Settlement menu",
-    "goTo": "Go to {name}",
+    "toggle": "Your realms",
+    "centre": "Centre on map",
     "rename": "Rename…",
-    "realms": "Your realms",
-    "longhouse": "Longhouse {level}"
+    "realmCount": "{count} realm | {count} realms",
+    "longhouses": "Longhouses",
+    "building": "Building",
+    "buildingTime": "{order} · {time}",
+    "queueEmpty": "Build queue empty",
+    "armiesOut": "Armies out",
+    "armiesOutCount": "{count} army out | {count} armies out",
+    "none": "none",
+    "garrison": "Garrison",
+    "garrisonCount": "{count} in garrison",
+    "switchTo": "Switch to {name}",
+    "switchCue": "Switch ›",
+    "emptyQueues": "{count} realm with an empty build queue | {count} realms with an empty build queue",
+    "islands": "Islands"
   },
   "settlementRename": {
     "label": "Settlement name",
