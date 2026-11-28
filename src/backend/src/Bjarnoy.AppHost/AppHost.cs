@@ -62,7 +62,12 @@ static string GetOrCreatePersistedDevAdminPassword()
 // keep each test's startup world cheap.
 var defaultWorldRadius = builder.Configuration["World:DefaultRadius"];
 
-var postgres = builder.AddPostgres("postgres", password: postgresPassword);
+var postgres = builder.AddPostgres("postgres", password: postgresPassword)
+    // Same server settings as deploy/docker-compose.yaml: pg_stat_statements
+    // loaded (its view is created by a migration) and slow statements logged.
+    .WithArgs(
+        "-c", "shared_preload_libraries=pg_stat_statements",
+        "-c", "log_min_duration_statement=200");
 
 // Bjarnoy.AppHost.Tests runs on CI, where a persistent volume would carry
 // Postgres state (including whichever run's admin account got seeded first,
