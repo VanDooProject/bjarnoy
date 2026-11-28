@@ -35,7 +35,6 @@ import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
-  campLock,
   foundingLock,
   isCampSite,
   isShorelineHex,
@@ -102,6 +101,7 @@ import { gamePathContext } from '../lib/map/movementContext';
 import { routeProgressAt } from '../lib/units/armyProgress';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
+import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
 import { useHiddenUnderPhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
@@ -486,7 +486,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
   const draftWaypoints =
     world.dispatchDraft?.route ??
     world.fieldOrderDraft?.route ??
-    (world.sendPicker && world.sendPicker.mission === 'move' ? [world.sendPicker.coord] : []);
+    (world.sendPicker && (world.sendPicker.mission === 'move' || isFoundingMission(world.sendPicker.mission)) ? [world.sendPicker.coord] : []);
   return { armies, route, draftWaypoints, targets: overlayTargets(selected) };
 });
 
@@ -1179,16 +1179,12 @@ function razeActionFor(tile: Tile): RingAction {
 }
 
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
-// Settlers standing in the selected settlement's garrison (a founding convoy takes exactly SETTLERS_PER_FOUNDING of them).
-function settlersAtHome(): number {
-  return world.hud.garrison.find((g) => g.unit === 'settler')?.count ?? 0;
-}
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
 function campActions(tile: Tile): RingAction[] {
   if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
-  const buildersAtHome = world.hud.garrison.find((g) => g.unit === 'campbuilder')?.count ?? 0;
-  const lock = campLock(buildersAtHome, world.hud.available);
+  // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
+  const lock = campLockAcross(world.sendRealms);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
   const hint = !lock
     ? undefined
@@ -1240,11 +1236,16 @@ function rootActionList(): RingAction[] {
   }
   if (isUnclaimedTile.value) {
     const onCoast = isShorelineHex(tile, world.model.terrainOf);
-    const lock = foundingLock(settlersAtHome(), world.hud.renown);
+    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
+    const lock = foundingLock(settlersForFoundingLock(world.sendRealms), world.hud.renown);
+    // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
+    const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
     return [
       {
-        id: onCoast ? 'land-here' : 'send-settlers',
-        label: onCoast ? t('hud.ringMenu.actions.landHere') : t('hud.ringMenu.actions.sendSettlers'),
+        id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
+        label: onCoast
+          ? t('hud.ringMenu.actions.landHere')
+          : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
         disabled: lock !== null,
         hint: lock ? foundingLockHint(lock) : undefined,
       },
@@ -1478,13 +1479,13 @@ async function onRingSelect(id: string) {
       return;
     case 'send-settlers':
     case 'land-here':
-      // Same dispatch draft the Hunt / Siege bubbles use: the hex is the destination, five settlers go.
-      if (selectedCoord.value) world.startDispatchAt(selectedCoord.value, { mission: 'found' });
+    case 'settle-here':
+      // The store picks the source (an army standing here, the only one that can, or the picker for several).
+      if (selectedCoord.value) world.startFoundingAt(selectedCoord.value, 'found');
       closeRing();
       return;
     case 'setup-camp':
-      // Same dispatch draft as a founding: the hex is the camp's site, two camp builders go.
-      if (selectedCoord.value) world.startDispatchAt(selectedCoord.value, { mission: 'setupcamp' });
+      if (selectedCoord.value) world.startFoundingAt(selectedCoord.value, 'setupcamp');
       closeRing();
       return;
     case 'hunt':
