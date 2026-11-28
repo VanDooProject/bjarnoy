@@ -65,7 +65,7 @@ describe('PremiumView', () => {
   it('names the numbers from the game: 14 days, 3 waiting orders, 5 and 10 waypoints, 4 weeks', async () => {
     const wrapper = await mountPage();
     expect(wrapper.get('#get').text()).toContain('14 days of Premium');
-    expect(wrapper.get('#queue').text()).toContain('up to 3 orders');
+    expect(wrapper.get('#queue').text()).toContain('at least 3');
     expect(wrapper.get('#army').text()).toContain('up to 5 waypoints for free');
     expect(wrapper.get('#army').text()).toContain('up to 10');
     expect(wrapper.get('#leaderboard').text()).toContain('last 4 closed weeks');

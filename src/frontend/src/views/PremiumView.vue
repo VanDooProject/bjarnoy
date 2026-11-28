@@ -18,7 +18,7 @@ import TrainingSplitPicker from '../components/hud/TrainingSplitPicker.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import {
   ARMY_WAYPOINTS,
-  BUILD_QUEUE_MAX_WAITING,
+  BUILD_QUEUE_MIN_WAITING,
   LEADERBOARD_HISTORY_WEEKS,
   REGISTER_PREMIUM_DAYS,
   demoBattleReport,
@@ -74,7 +74,7 @@ const tocLinks = computed(() =>
 
       <section id="queue" class="block">
         <h2>{{ $t('docs.premium.queue.heading') }}</h2>
-        <p class="text">{{ $t('docs.premium.queue.body', { max: BUILD_QUEUE_MAX_WAITING }) }}</p>
+        <p class="text">{{ $t('docs.premium.queue.body', { min: BUILD_QUEUE_MIN_WAITING }) }}</p>
         <PremiumCompare :free-caption="$t('docs.premium.queue.freeCaption')" :premium-caption="$t('docs.premium.queue.premiumCaption')">
           <template #free><PremiumRingCard :premium="false" scenario="slots" :cost="upgrade.cost" :build-seconds="upgrade.buildSeconds" /></template>
           <template #premium><PremiumRingCard :premium="true" scenario="slots" :cost="upgrade.cost" :build-seconds="upgrade.buildSeconds" /></template>

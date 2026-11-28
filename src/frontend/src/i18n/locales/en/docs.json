@@ -1614,7 +1614,7 @@
     },
     "queue": {
       "heading": "Waiting build queue",
-      "body": "Every settlement has a few construction slots. Without Premium you cannot order another build while every slot is busy. With Premium up to {max} orders wait behind the slots: their costs are set aside right away, and they start in order as slots free up.",
+      "body": "Every settlement has a few construction slots. Without Premium you cannot order another build while every slot is busy. With Premium orders wait behind the slots, as many as the settlement has construction slots but at least {min}: their costs are set aside right away, and they start in order as slots free up.",
       "lapse": "When your Premium ends, the orders already waiting stay and still start. You cannot add a new one until all of them have started.",
       "freeCaption": "Both slots are busy: the card says there is no free slot.",
       "premiumCaption": "The order waits behind the running builds and starts by itself."

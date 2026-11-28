@@ -1614,7 +1614,7 @@
     },
     "queue": {
       "heading": "Warteschlange beim Bauen",
-      "body": "Jede Siedlung hat nur wenige Bauplätze. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Bauplätze belegt sind. Mit Premium warten bis zu {max} Aufträge hinter den Bauplätzen: Ihre Kosten werden sofort zurückgelegt, und sie starten der Reihe nach, sobald Plätze frei werden.",
+      "body": "Jede Siedlung hat nur wenige Bauplätze. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Bauplätze belegt sind. Mit Premium warten Aufträge hinter den Bauplätzen, so viele, wie die Siedlung Bauplätze hat, mindestens aber {min}: Ihre Kosten werden sofort zurückgelegt, und sie starten der Reihe nach, sobald Plätze frei werden.",
       "lapse": "Endet dein Premium, bleiben die wartenden Aufträge bestehen und starten trotzdem. Einen neuen kannst du erst hinzufügen, wenn alle gestartet sind.",
       "freeCaption": "Beide Bauplätze sind belegt: Die Karte sagt, dass kein Bauplatz frei ist.",
       "premiumCaption": "Der Auftrag wartet hinter den laufenden Bauten und startet von selbst."

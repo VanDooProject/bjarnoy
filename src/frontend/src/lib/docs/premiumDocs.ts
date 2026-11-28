@@ -9,8 +9,12 @@ import type { BattleReportCardData } from '../../components/battle/BattleReportC
 
 /** Days of Premium the register quest pays (`Quests.RegisterPremiumDays` in the backend). */
 export const REGISTER_PREMIUM_DAYS = 14;
-/** Orders that can wait behind busy construction slots with Premium (`Settlement.MaxWaitingOrders` in the backend). */
-export const BUILD_QUEUE_MAX_WAITING = 3;
+/**
+ * The fewest orders that can wait behind busy construction slots with Premium (`Settlement.MinWaitingOrders` in the backend). The
+ * queue holds as many as the settlement has slots, at least this many (`Settlement.MaxWaitingOrders = max(MinWaitingOrders, ConstructionSlots)`).
+ * The demo settlement has two slots, so its queue holds exactly this many.
+ */
+export const BUILD_QUEUE_MIN_WAITING = 3;
 /** Closed weeks a premium account can step back through on a weekly board (`LeaderboardService.PremiumHistoryWindows`). */
 export const LEADERBOARD_HISTORY_WEEKS = 4;
 /** Waypoints an order takes for a free and for a premium account. */

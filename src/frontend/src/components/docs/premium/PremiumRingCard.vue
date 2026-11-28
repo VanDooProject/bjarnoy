@@ -10,7 +10,7 @@ import { buildingArt } from '../../../lib/map/buildingArt';
 import { computeAvailability, type RingCost, type RingStock } from '../../../lib/map/ringAvailability';
 import { formatBuildTime } from '../../../lib/map/ringCatalogue';
 import { CARD_W } from '../../../lib/map/ringLayout';
-import { BUILD_QUEUE_MAX_WAITING } from '../../../lib/docs/premiumDocs';
+import { BUILD_QUEUE_MIN_WAITING } from '../../../lib/docs/premiumDocs';
 import RingCardPanel from '../../hud/RingCardPanel.vue';
 import type { RingCard } from '../../hud/RingMenu.vue';
 
@@ -40,8 +40,8 @@ const card = computed<RingCard>(() => {
     slotsNeeded: 1,
     // Both slots busy; with Premium one order already waits behind them.
     construction: slots
-      ? { slots: 2, slotsUsed: 2, maxWaitingOrders: props.premium ? BUILD_QUEUE_MAX_WAITING : 0, waitingOrders: props.premium ? 1 : 0 }
-      : { slots: 2, slotsUsed: 0, maxWaitingOrders: props.premium ? BUILD_QUEUE_MAX_WAITING : 0, waitingOrders: 0 },
+      ? { slots: 2, slotsUsed: 2, maxWaitingOrders: props.premium ? BUILD_QUEUE_MIN_WAITING : 0, waitingOrders: props.premium ? 1 : 0 }
+      : { slots: 2, slotsUsed: 0, maxWaitingOrders: props.premium ? BUILD_QUEUE_MIN_WAITING : 0, waitingOrders: 0 },
     queue: slots ? [{ state: 'building', completesInSeconds: 252 }, { state: 'building', completesInSeconds: 610 }] : [],
     locked: false,
     premium: props.premium,
