@@ -81,6 +81,25 @@ describe('PhoneSheet', () => {
     wrapper.unmount();
   });
 
+  it('renders the header slot between the grip and the body, and leaves Escape inside a text field to the field', async () => {
+    const state = ref(true);
+    const wrapper = mount(
+      {
+        components: { PhoneSheet },
+        setup: () => ({ state }),
+        template: '<PhoneSheet v-model:open="state" label="L" layer-id="h"><template #header><input class="pinned" /></template><p class="content">hi</p></PhoneSheet>',
+      },
+      { attachTo: document.body, global: { stubs: { transition: false }, plugins: [createTestI18n({ common: enCommon })] } },
+    );
+    const children = [...wrapper.get('.phone-sheet').element.children].map((c) => c.className || c.tagName);
+    expect(children).toEqual(['grip', 'pinned', 'body']);
+    wrapper.get('.pinned').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(state.value).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(state.value).toBe(false);
+    wrapper.unmount();
+  });
+
   it('closes when dragged down past 30% of its height, and stays open on a short drag', async () => {
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(400);
     const { wrapper, state } = mountSheet();

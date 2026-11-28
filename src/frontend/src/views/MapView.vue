@@ -1871,7 +1871,7 @@ useQuickUpgradeInput({
     >
       {{ armyHint.text }}
     </div>
-    <MobileDispatchSheet v-if="isMobile && hasActiveDraft" />
+    <MobileDispatchSheet v-if="isMobile" />
   </div>
 </template>
 
