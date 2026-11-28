@@ -84,6 +84,7 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
             .Include(a => a.Stacks)
             .Include(a => a.World)
             .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
+            .AsSplitQuery()
             .Where(a => a.Id != army.Id
                 && !a.AtHome
                 && !a.IsSupporting
