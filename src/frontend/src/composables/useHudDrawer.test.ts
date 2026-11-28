@@ -154,6 +154,16 @@ describe('useHudDrawer', () => {
       expect(drawer.consumeClickSuppression()).toBe(false);
     });
 
+    it('a new mouse press over a pending gesture starts fresh, so a shaky tap does not arm from the stale start', () => {
+      const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
+      drawer.onPointerDown(mouse(30, 0, 1)); // pointerup lost
+      drawer.onPointerDown(mouse(400, 600, 1)); // press on a nav link, no buttonless move in between
+      drawer.onPointerMove(mouse(404, 610, 1)); // a few px of jitter, far from the stale start
+      drawer.onPointerUp(mouse(404, 620, 0));
+      expect(drawer.dragging.value).toBe(false);
+      expect(drawer.consumeClickSuppression()).toBe(false);
+    });
+
     it('a mouse drag with the button held still arms and commits as before', () => {
       const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
       drawer.onPointerDown(mouse(0, 0, 1));
