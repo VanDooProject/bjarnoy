@@ -371,6 +371,63 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_of_ones_armies_standing_on_the_same_hex_join_into_the_one_that_stood_there_first()
+    {
+        using var client = Client();
+        var setup = await SetUpAsync(client);
+        var hex = setup.GrassNeighbours[0];
+        async Task<ArmyResponse> SendAsync(string unit, int count, double provisions)
+        {
+            var response = await client.PostJsonAsync(
+                $"/api/v1/settlements/{setup.Settlement.Id}/armies",
+                new DispatchArmyRequest([new(await client.SpotOfAsync(setup.Settlement.Id, Ct), [new UnitCountRequest(unit, count)])], null, Point(hex), provisions),
+                Ct);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+            return await response.ReadStrictAsync<ArmyResponse>(Ct);
+        }
+
+        var first = await SendAsync("axeman", 6, 60);
+        _factory.Time.Advance(TimeSpan.FromMinutes(5));
+        var second = await SendAsync("axeman", 4, 40);
+        Assert.Equal(2, (await WithDbAsync(db => db.Armies.ToListAsync(Ct))).Count);
+
+        // Both stand on the hex by now (the second arrived 5 minutes later): the second joins the first.
+        _factory.Time.Advance(TimeSpan.FromHours(1));
+        var kept = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{first.Id}", SqliteApiFixture.StrictJson, Ct);
+
+        Assert.Equal(new ArmyUnitStackResponse("axeman", 10), Assert.Single(kept!.Stacks));
+        Assert.Equal(first.Movement!.TurnAroundAt, kept.Movement!.TurnAroundAt);
+        Assert.Equal(first.Movement.Path, kept.Movement.Path);
+        var remaining = await WithDbAsync(db => db.Armies.ToListAsync(Ct));
+        Assert.Equal(first.Id, Assert.Single(remaining).Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{second.Id}", Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task An_army_still_marching_does_not_join_one_standing_on_its_destination()
+    {
+        using var client = Client();
+        var setup = await SetUpAsync(client);
+        var hex = setup.GrassNeighbours[0];
+        var standing = await StandingArmyAsync(client, setup.Settlement.Id, hex, count: 6);
+
+        // Passing through on the way somewhere else (the destination is beyond this hex): never joins.
+        var far = setup.GrassNeighbours[1];
+        var dispatched = await client.PostJsonAsync(
+            $"/api/v1/settlements/{setup.Settlement.Id}/armies",
+            new DispatchArmyRequest([new(await client.SpotOfAsync(setup.Settlement.Id, Ct), [new UnitCountRequest("axeman", 4)])], null, Point(far), 40),
+            Ct);
+        Assert.Equal(HttpStatusCode.Created, dispatched.StatusCode);
+        var other = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
+        _factory.Time.Advance(TimeSpan.FromHours(1));
+        await client.GetAsync($"/api/v1/armies/{other.Id}", Ct);
+        var first = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", SqliteApiFixture.StrictJson, Ct);
+
+        Assert.Equal(new ArmyUnitStackResponse("axeman", 6), Assert.Single(first!.Stacks));
+        Assert.Equal(2, (await WithDbAsync(db => db.Armies.ToListAsync(Ct))).Count);
+    }
+
+    [Fact]
     public async Task A_standing_army_sent_on_a_hunt_fights_the_camp_on_arrival()
     {
         using var client = Client();

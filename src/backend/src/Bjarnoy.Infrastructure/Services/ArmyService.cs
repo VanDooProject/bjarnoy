@@ -1838,10 +1838,18 @@ public sealed class ArmyService(
             }
         }
 
+        // Two of one owner's armies that stand on the same destination join into one (docs/design/combat.md section 3).
+        var (joined, selfGone, afterJoin) = await JoinStandingArmiesAsync(army, domain, now, cancellationToken).ConfigureAwait(false);
+        if (selfGone)
+        {
+            return ArmySettleOutcome.FoldedHome;
+        }
+
+        domain = afterJoin;
         var result = domain.SettleTo(now);
         if (!result.Changed)
         {
-            return ArmySettleOutcome.NoChange;
+            return joined ? ArmySettleOutcome.Updated : ArmySettleOutcome.NoChange;
         }
 
         if (result.Starved)
@@ -1859,6 +1867,82 @@ public sealed class ArmyService(
 
         army.ApplyDomain(result.Army);
         return ArmySettleOutcome.Updated;
+    }
+
+    /// <summary>
+    /// Joins the armies of <paramref name="army"/>'s owner that stand with it on its destination (<see cref="Army.JoinInstant"/>), as
+    /// of <paramref name="now"/>: whichever stood there first keeps its row, order and movement and takes the other's units,
+    /// provisions and loot (<see cref="Army.JoinStanding"/>); the other row is removed, its walked ground moved over. Computed on read
+    /// like a field battle; the removal of the newcomer's row is what makes it happen once (a concurrent settle that joined the same
+    /// pair first makes this save fail and retry, and the retry finds nothing left to join).
+    /// </summary>
+    /// <returns>Whether anything joined, whether <paramref name="army"/> itself was the newcomer (its row is gone), and its state after.</returns>
+    private async Task<(bool Joined, bool SelfGone, Army Domain)> JoinStandingArmiesAsync(
+        ArmyEntity army, Army domain, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (domain.Mission != ArmyMission.Move || domain.GatheringId is not null
+            || domain.Location is not ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } own }
+            || own.ArrivesAt > now)
+        {
+            return (false, false, domain);
+        }
+
+        var move = (int)ArmyMission.Move;
+        var others = (await _dbContext.Armies
+            .Include(a => a.Stacks)
+            .Where(a => a.Id != army.Id && a.WorldId == army.WorldId && a.UserId == army.UserId && a.OwnerId == army.OwnerId
+                && !a.AtHome && !a.IsSupporting && a.Mission == move && a.GatheringId == null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .Where(a => !IsGone(a))
+            .ToList();
+
+        var joined = false;
+        while (true)
+        {
+            (ArmyEntity Entity, Army Domain, DateTimeOffset At)? next = null;
+            foreach (var other in others)
+            {
+                var otherDomain = other.ToDomain();
+                if (Army.JoinInstant(domain, otherDomain) is { } at && at <= now
+                    && (next is null || at < next.Value.At || (at == next.Value.At && other.Id < next.Value.Entity.Id)))
+                {
+                    next = (other, otherDomain, at);
+                }
+            }
+
+            if (next is not { } chosen)
+            {
+                break;
+            }
+
+            others.Remove(chosen.Entity);
+            var ownArrival = ((ArmyLocation.InTransit)domain.Location).Movement.ArrivesAt;
+            var otherArrival = ((ArmyLocation.InTransit)chosen.Domain.Location).Movement.ArrivesAt;
+            var selfStoodFirst = ownArrival < otherArrival || (ownArrival == otherArrival && army.Id < chosen.Entity.Id);
+            var (keeperEntity, keeper, goneEntity, gone) = selfStoodFirst
+                ? (army, domain, chosen.Entity, chosen.Domain)
+                : (chosen.Entity, chosen.Domain, army, domain);
+
+            var merged = Army.JoinStanding(keeper, gone, chosen.At);
+            goneEntity.RecordWalkedToEnd();
+            keeperEntity.WalkedLegs.AddRange(goneEntity.WalkedLegs);
+            goneEntity.WalkedLegs.Clear();
+            _dbContext.Armies.Remove(goneEntity);
+            keeperEntity.ApplyDomain(merged);
+            _logger.LogInformation(
+                "Army {GoneId} joined army {KeeperId} where they stood at {Hex} at {At}.",
+                goneEntity.Id, keeperEntity.Id, ((ArmyLocation.InTransit)keeper.Location).Movement.Path[^1], chosen.At);
+
+            if (!selfStoodFirst)
+            {
+                return (true, true, domain);
+            }
+
+            domain = merged;
+            joined = true;
+        }
+
+        return (joined, false, domain);
     }
 
     /// <summary>
