@@ -70,8 +70,8 @@ public sealed record FogChunksResult(
 /// makes to sources or history is already in the version.
 /// </para>
 /// <para>
-/// Sources are the requesting player's own settlements and towers, not yet
-/// the guild-wide union §1a describes. §1c's real-time army-vision bonus
+/// Sources and history are the requesting player's own plus those of every member of their guild in the world (the union §1a
+/// describes: <see cref="ExploredArea.MemberOwnerIds"/>); only the player's own ground is ever persisted for them. §1c's real-time army-vision bonus
 /// stays out of this entirely, by design — only the ground an army has
 /// actually walked over becomes permanent memory
 /// (<see cref="ExploredAreaService"/>).
@@ -128,11 +128,12 @@ public sealed class FogChunkService(GameDbContext dbContext, IMemoryCache cache,
         // History for the requested rectangle plus its one-chunk ring (the
         // interpolation border reads a texel into each neighbour, and the
         // explored-ground fringe reaches FogMaskGenerator.TrailFringeReachSteps
-        // texels in u / twice that in v, well inside one 64-texel chunk), with this
-        // request's own just-merged chunks laid over it.
+        // texels in u / twice that in v, well inside one 64-texel chunk): every guild member's stored
+        // memory OR-ed, with this request's own just-merged chunks and the guildmates' current walked
+        // ground (in memory only, never stored for the viewer) laid over it.
         var history = await _exploredArea.LoadRectAsync(
             worldId,
-            ownerId,
+            area.MemberOwnerIds,
             new FogChunkCoord(cuMin - 1, cvMin - 1),
             new FogChunkCoord(cuMax + 1, cvMax + 1),
             cancellationToken).ConfigureAwait(false);
@@ -140,7 +141,19 @@ public sealed class FogChunkService(GameDbContext dbContext, IMemoryCache cache,
         {
             if (chunk.U >= cuMin - 1 && chunk.U <= cuMax + 1 && chunk.V >= cvMin - 1 && chunk.V <= cvMax + 1)
             {
-                history[chunk] = data;
+                history[chunk] = history.TryGetValue(chunk, out var stored) ? PersistedExploredBitset.Union(stored, data) : data;
+            }
+        }
+
+        if (area.GuildmateDiscs.Count > 0)
+        {
+            foreach (var (chunk, next, _) in ExploredAreaService.MergeDiscs(
+                ExploredAreaService.GroupDiscsByChunk(area.GuildmateDiscs)
+                    .Where(kv => kv.Key.U >= cuMin - 1 && kv.Key.U <= cuMax + 1 && kv.Key.V >= cvMin - 1 && kv.Key.V <= cvMax + 1)
+                    .ToDictionary(kv => kv.Key, kv => kv.Value),
+                c => history.TryGetValue(c, out var existing) ? existing : ExploredChunkData.None))
+            {
+                history[chunk] = next;
             }
         }
 
