@@ -773,7 +773,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
 
         var after = await GetAsync(client, settlement.Id);
         Assert.Equal(1, after!.Construction.WaitingOrders);
-        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MaxWaitingOrders
+        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MinWaitingOrders (2 slots at longhouse level 1)
         Assert.True(after.Resources.Reserved.Wood > 0);
         Assert.Equal(after.Resources.Stock.Wood - after.Resources.Reserved.Wood, after.Resources.Available.Wood, 0);
     }

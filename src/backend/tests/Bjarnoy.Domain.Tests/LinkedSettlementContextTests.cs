@@ -89,14 +89,14 @@ public sealed class LinkedSettlementContextTests
     [Fact]
     public void PlanBuild_counts_group_waiting_orders_against_the_waiting_limit()
     {
-        var waiting = Enumerable.Range(0, Settlement.MaxWaitingOrders)
+        var waiting = Enumerable.Range(0, Settlement.MinWaitingOrders)
             .Select(i => Order(BuildingType.Farm, new HexCoord(5 + i, 5), waiting: true, queuedSeconds: i)).ToList();
         var full = Enumerable.Range(0, 4).Select(i => Order(BuildingType.Farm, new HexCoord(5 + i, 9))).ToList();
         var s = Found() with { Linked = Context(slots: 0, queue: [.. full, .. waiting]) };
 
         var decision = s.PlanBuild(
             BuildingType.ReindeerHerder, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            maxWaitingOrders: Settlement.MaxWaitingOrders);
+            maxWaitingOrders: s.MaxWaitingOrders);
 
         Assert.Equal(BuildRejection.QueueFull, decision.Rejection);
     }
