@@ -100,6 +100,13 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
 
         foreach (var other in candidates)
         {
+            // Removed earlier in this request (wiped out in another battle or an ambush) but not saved yet: the query still returns
+            // the tracked row, with the units it had before it fell.
+            if (_dbContext.IsGone(other))
+            {
+                continue;
+            }
+
             if (!FieldBattleResolver.IsHostile(
                     army.UserId, guildOf.GetValueOrDefault(army.UserId),
                     other.UserId, guildOf.GetValueOrDefault(other.UserId)))

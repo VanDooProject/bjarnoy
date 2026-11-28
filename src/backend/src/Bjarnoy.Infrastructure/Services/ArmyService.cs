@@ -1385,7 +1385,7 @@ public sealed class ArmyService(
         }
     }
 
-    private bool IsGone(ArmyEntity army) => _dbContext.Entry(army).State is EntityState.Deleted or EntityState.Detached;
+    private bool IsGone(ArmyEntity army) => _dbContext.IsGone(army);
 
     /// <summary>The terrain, rivers and walls of the owner's routes at <paramref name="at"/>, as every route planned from a settle uses them.</summary>
     private async Task<(WorldEntity World, TerrainSampler Sampler, RiverIndex Rivers, WallRules? Walls)> RoutingAsync(

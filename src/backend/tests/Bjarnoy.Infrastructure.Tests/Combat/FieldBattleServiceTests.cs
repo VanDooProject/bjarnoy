@@ -342,6 +342,45 @@ public sealed class FieldBattleServiceTests : IDisposable
         Assert.Equal((int)(loserSettles ? FieldBattleWinner.SideB : FieldBattleWinner.SideA), report.Winner);
     }
 
+    /// <summary>
+    /// The wiped-out army stays tracked (as deleted) until the next save, and a candidate query in the same context still returns it with
+    /// its old units. Neither the winner settled again (same meeting, same claim id: it used to throw on the tracked claim) nor a third
+    /// army crossing its path later may fight it again.
+    /// </summary>
+    [Fact]
+    public async Task An_army_wiped_out_in_a_field_battle_is_not_fought_again_before_the_next_save()
+    {
+        using var db = CreateContext();
+        var worldId = AddWorld(db);
+        var islandId = AddIsland(db, worldId);
+        var settlementA = AddSettlement(db, worldId, islandId, AddUser(db), -20, 0);
+        var settlementB = AddSettlement(db, worldId, islandId, AddUser(db), 20, 0);
+        var settlementC = AddSettlement(db, worldId, islandId, AddUser(db), 0, -20);
+        var winner = MakeInTransitArmy(
+            settlementA, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Axeman, 10));
+        var loser = MakeInTransitArmy(
+            settlementB, [(2, 0), (1, 0), (0, 0), (-1, 0), (-2, 0)], [0, 1, 2, 3, 4], T0, (UnitType.Spearman, 1));
+        // Crosses the loser's route at (-1,0) an hour after the battle at (0,0); the loser would still be there had it lived.
+        var third = MakeInTransitArmy(
+            settlementC, [(-1, -2), (-1, -1), (-1, 0), (-1, 1)], [0, 1, 3, 4], T0, (UnitType.Axeman, 10));
+        db.AddArmyRows(winner, loser, third);
+        await db.SaveChangesAsync(Ct);
+
+        var service = new FieldBattleService(db, NullLogger<FieldBattleService>.Instance);
+        var now = T0 + TimeSpan.FromHours(3.5);
+        var loadedWinner = (await LoadAsync(db, winner.Id, Ct))!;
+        var loadedThird = (await LoadAsync(db, third.Id, Ct))!;
+        Assert.Equal(FieldBattleOutcome.Fought, await service.TryResolveAsync(loadedWinner, loadedWinner.ToDomain(), now, Ct));
+
+        Assert.Equal(FieldBattleOutcome.None, await service.TryResolveAsync(loadedWinner, loadedWinner.ToDomain(), now, Ct));
+        Assert.Equal(FieldBattleOutcome.None, await service.TryResolveAsync(loadedThird, loadedThird.ToDomain(), now, Ct));
+        await db.SaveChangesAsync(Ct);
+
+        using var verify = CreateContext();
+        Assert.Single(await verify.FieldBattleReports.ToListAsync(Ct));
+        Assert.False(await verify.Armies.AnyAsync(a => a.Id == loser.Id, Ct));
+    }
+
     /// <summary>Two hostile armies crossing at (0,0) during [2h, 3h); the weak one is protected until <paramref name="immuneUntilHours"/> (or not at all).</summary>
     private async Task<bool> ResolveCrossingAsync(double? immuneUntilHours)
     {
