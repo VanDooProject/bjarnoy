@@ -338,12 +338,18 @@ export class FogField {
    * min()s them with the mask. Called every tick, never gated on a mask fetch:
    * this is the whole point of keeping §1c out of the cached texture. The field
    * is only marked for a re-render when the sources actually differ from the
-   * last call. Silently truncates past `MAX_ARMY_VISION_SOURCES`.
+   * last call. Past `MAX_ARMY_VISION_SOURCES` it keeps the sources nearest `focus` (the camera centre, world units), so the armies
+   * on screen keep their reveal however many march elsewhere (own and guildmates', §1a).
    */
-  setArmyVisionSources(sources: readonly ArmyVisionSource[], hexSize: { x: number; y: number }): void {
+  setArmyVisionSources(
+    allSources: readonly ArmyVisionSource[],
+    hexSize: { x: number; y: number },
+    focus: { x: number; y: number } = { x: 0, y: 0 },
+  ): void {
     const points = this.uniforms.uniforms.uArmyVisionSources as Float32Array;
     const radii = this.uniforms.uniforms.uArmyVisionRadii as Float32Array;
-    const count = Math.min(sources.length, MAX_ARMY_VISION_SOURCES);
+    const sources = nearestArmyVisionSources(allSources, focus, MAX_ARMY_VISION_SOURCES);
+    const count = sources.length;
     let key = `${count}|${hexSize.x}|${hexSize.y}`;
     for (let i = 0; i < count; i++) {
       points[i * 2] = sources[i].x;
@@ -517,4 +523,21 @@ export class FogField {
     this.mesh.destroy();
     for (const texture of this.textures) texture.destroy(true);
   }
+}
+
+/**
+ * The `max` sources nearest `focus` (world units), in their original order; all of them when there are no more than `max`. The shader
+ * holds a fixed number of army sources, so which ones it keeps must not depend on list order.
+ */
+export function nearestArmyVisionSources(
+  sources: readonly ArmyVisionSource[],
+  focus: { x: number; y: number },
+  max: number,
+): readonly ArmyVisionSource[] {
+  if (sources.length <= max) return sources;
+  const distance = (s: ArmyVisionSource) => (s.x - focus.x) ** 2 + (s.y - focus.y) ** 2;
+  const kept = new Set(
+    sources.map((s, i) => ({ i, d: distance(s) })).sort((a, b) => a.d - b.d).slice(0, max).map((e) => e.i),
+  );
+  return sources.filter((_, i) => kept.has(i));
 }

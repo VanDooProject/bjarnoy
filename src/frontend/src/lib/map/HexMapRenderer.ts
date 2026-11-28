@@ -7106,7 +7106,7 @@ export class HexMapRenderer {
     // §1c: pushed every tick, independent of any mask fetch — see
     // FogField.setArmyVisionSources's own remarks on why this stays out
     // of the cached mask texture entirely.
-    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE);
+    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE, { x: this.camera.x, y: this.camera.y });
     this.syncArmyCullSources(armyCullSourcesOf(armyVisionLegs));
 
     // Armies that have gone away (arrived home and been folded back) would

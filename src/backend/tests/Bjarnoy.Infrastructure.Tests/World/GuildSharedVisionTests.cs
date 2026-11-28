@@ -273,6 +273,24 @@ public class GuildSharedVisionTests : IDisposable
     }
 
     [Fact]
+    public async Task A_guildmates_army_shares_the_same_radius_its_owner_sees_with_Odins_ravens_of_its_home()
+    {
+        AddSettlement(Viewer, HexCoord.Origin);
+        var mate = AddSettlement(Mate, MateHome);
+        mate.Buildings.Add(new PlacedBuildingEntity { Q = MateHome.Q + 1, R = MateHome.R, Type = BuildingType.OdinStatue, Level = 5 });
+        AddGuild(Viewer, Mate);
+        AddMarchingArmy(mate, new HexCoord(-100, 0));
+        await _dbContext.SaveChangesAsync(Ct);
+
+        var seen = await new ForeignArmyService(_dbContext, NewArea()).GetAsync(_worldId, Viewer, DateTimeOffset.UtcNow, Ct);
+
+        // What the mate's own army response and live disc use: a Spearman's 2 rings plus the 10 of Ravens at level 5.
+        var expected = FogVisionRadii.ArmyVisionRadius([new UnitStack(UnitType.Spearman, 1)], mate.ToDomain().VisionBonusRings);
+        Assert.Equal(12, expected);
+        Assert.Equal(expected, seen.Single(a => a.UserId == UserOf(Mate)).SharedVisionRadius);
+    }
+
+    [Fact]
     public async Task Fog_chunks_light_up_around_a_guildmates_settlement_and_their_version_changes_on_joining()
     {
         AddSettlement(Viewer, HexCoord.Origin);

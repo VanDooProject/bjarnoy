@@ -121,8 +121,8 @@ void main() {
  * — see FOG_FRAGMENT's `uArmyVisionSources` array. "A handful of entries —
  * current armies in transit" per §1c; a real GLSL array needs a fixed
  * compile-time size, and 8 is comfortably above what a single settlement
- * view or world map would ever show moving at once. FogField.setArmyVisionSources truncates
- * to this count if HexMapRenderer ever hands it more.
+ * view or world map would ever show moving at once. With guild shared vision (§1a) it can be exceeded:
+ * FogField.setArmyVisionSources then keeps the sources nearest the camera.
  */
 export const MAX_ARMY_VISION_SOURCES = 8;
 

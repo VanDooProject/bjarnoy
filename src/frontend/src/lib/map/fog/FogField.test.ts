@@ -3,7 +3,7 @@
 // as it compiles, so constructing a real FogField needs a DOM.
 import { describe, expect, it, vi } from 'vitest';
 import { BufferImageSource, Texture, type Renderer, type UniformGroup } from 'pixi.js';
-import { FogField } from './FogField';
+import { FogField, nearestArmyVisionSources } from './FogField';
 import { MAX_ARMY_VISION_SOURCES } from './fogShader';
 import { FOG_FIELD_DRIFT_INTERVAL_MS } from './fogFieldPlan';
 
@@ -86,6 +86,34 @@ describe('FogField army vision sources', () => {
     layer.setArmyVisionSources(points, { x: 1, y: 1 });
 
     expect(fogUniformsOf(layer).uniforms.uArmyVisionCount).toBe(MAX_ARMY_VISION_SOURCES);
+  });
+
+  // Guild shared vision (§1a) can put more armies on the march than the shader holds: the ones near the camera must keep their reveal,
+  // whatever their place in the list (own armies come first, guildmates' after them).
+  it('keeps the sources nearest the focus when there are more than the shader holds', () => {
+    const layer = new FogField();
+    const far = Array.from({ length: MAX_ARMY_VISION_SOURCES }, (_, i) => ({ x: 1000 + i, y: 1000, radiusHexes: 2 }));
+    const near = { x: 1, y: 1, radiusHexes: 5 };
+
+    layer.setArmyVisionSources([...far, near], { x: 1, y: 1 }, { x: 0, y: 0 });
+
+    const radii = fogUniformsOf(layer).uniforms.uArmyVisionRadii as Float32Array;
+    expect(Array.from(radii.slice(0, MAX_ARMY_VISION_SOURCES))).toContain(5);
+    expect(fogUniformsOf(layer).uniforms.uArmyVisionCount).toBe(MAX_ARMY_VISION_SOURCES);
+  });
+});
+
+describe('nearestArmyVisionSources', () => {
+  it('returns every source, in order, when they fit', () => {
+    const sources = [{ x: 5, y: 0, radiusHexes: 1 }, { x: 1, y: 0, radiusHexes: 2 }];
+    expect(nearestArmyVisionSources(sources, { x: 0, y: 0 }, 2)).toEqual(sources);
+  });
+
+  it('drops the farthest past the limit and keeps the rest in their order', () => {
+    const a = { x: 9, y: 0, radiusHexes: 1 };
+    const b = { x: 1, y: 0, radiusHexes: 2 };
+    const c = { x: 2, y: 0, radiusHexes: 3 };
+    expect(nearestArmyVisionSources([a, b, c], { x: 0, y: 0 }, 2)).toEqual([b, c]);
   });
 });
 
