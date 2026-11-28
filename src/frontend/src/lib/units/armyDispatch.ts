@@ -220,7 +220,7 @@ export function garrisonCanHunt(
 
 /** What a field order is for, beyond the route: the mission and its target, and which units leave. */
 export interface FieldOrderOptions {
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string | null;
   targetBuildingCoord?: AxialCoord | null;
   /** The units that leave (a standing army splits); omitted or `null` sends the whole army. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_CAMP_COST, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
+import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
 import type { Terrain } from './map/types';
 
 const renown = (canFoundAnother: boolean) => ({ total: 120.7, requiredForNextSettlement: 300.2, canFoundAnother });
@@ -85,5 +85,13 @@ describe('isCampSite', () => {
     expect(isCampSite({ ...sand, camp: { removed: false } }, terrainOf, noGiant)).toBe(false);
     expect(isCampSite({ ...sand, camp: { removed: true } }, terrainOf, noGiant)).toBe(true);
     expect(isCampSite(sand, terrainOf, () => ({ q: 0, r: 0 }))).toBe(false);
+  });
+});
+
+describe('campCostFor', () => {
+  it('is one camp cost per full set of two builders', () => {
+    expect(campCostFor(1)).toEqual({ wood: 0, stone: 0, food: 0, iron: 0 });
+    expect(campCostFor(2)).toEqual({ wood: 200, stone: 100, food: 0, iron: 0 });
+    expect(campCostFor(5)).toEqual({ wood: 400, stone: 200, food: 0, iron: 0 });
   });
 });

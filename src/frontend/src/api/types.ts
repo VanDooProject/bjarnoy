@@ -1702,7 +1702,7 @@ export interface DispatchArmyRequest {
 export interface FieldOrderRequest {
   waypoints?: HexPoint[];
   destination?: HexPoint;
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string;
   targetBuildingCoord?: HexPoint;
   units?: { unit: string; count: number }[];
@@ -1787,6 +1787,8 @@ export interface ArmyResponse {
   supporting: boolean;
   position: HexPoint;
   provisions: number;
+  /** What the army carries off its raids and set-out: a camp builders' army starts with one camp cost per full set of builders. */
+  loot?: ResourceLine;
   totalSpeed: number;
   totalUpkeepPerHour: number;
   /** Rings of the map the army sees around itself while it travels: its best-sighted unit type plus the home settlement's Odin's Ravens (`ArmyResponse.VisionRadius`). The live fog layer draws it as is. */

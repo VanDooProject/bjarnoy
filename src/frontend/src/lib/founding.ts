@@ -11,6 +11,15 @@ export const CAMP_BUILDERS_PER_CAMP = 2;
 /** What a beach camp costs, paid at set-out — mirrors `BeachCamp.Cost` in the backend. */
 export const BEACH_CAMP_COST = { wood: 200, stone: 100, food: 0, iron: 0 } as const;
 
+/**
+ * What the camp builders of one army carry: every full set of `CAMP_BUILDERS_PER_CAMP` builders loads one camp cost into its loot
+ * at set-out, whatever the army's mission (and a split of a field army takes one cost per full set with it). Mirrors the backend.
+ */
+export function campCostFor(builders: number): { wood: number; stone: number; food: number; iron: number } {
+  const sets = Math.max(0, Math.floor(builders / CAMP_BUILDERS_PER_CAMP));
+  return { wood: BEACH_CAMP_COST.wood * sets, stone: BEACH_CAMP_COST.stone * sets, food: 0, iron: 0 };
+}
+
 /** How long the army stands on the site before the camp is up, at world speed 1 — mirrors `BeachCamp.BuildDuration`. */
 export const BEACH_CAMP_BUILD_SECONDS = 10 * 60;
 

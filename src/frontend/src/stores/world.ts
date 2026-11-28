@@ -26,6 +26,7 @@ import type {
   WorldMovementResponse,
   WorldSummaryResponse,
   OwnBuildOrders,
+  ResourceLine,
 } from '../api/types';
 import { DEMO_MODE } from '../config';
 import type { TrainingSplit } from '../lib/units/trainingEconomy';
@@ -51,6 +52,7 @@ import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
 import { useUnitCatalogueStore } from './unitCatalogue';
 import { stackCounts } from '../lib/units/fieldOrderFeasibility';
 import { homeSourceId, isHomeSourceId, missionFor, type SendRealm } from '../lib/units/sendSources';
+import { foundingArmiesStandingAt, foundingSources, isFoundingMission, minLeaving, type FoundingMission } from '../lib/units/foundingSources';
 import { allocateFromSpots, toDispatchFrom } from '../lib/units/garrisonSpots';
 import { DemoTradeError, WorldModel } from '../lib/map/WorldModel';
 import { evaluateDemoQuests, questBit } from '../lib/quests';
@@ -106,7 +108,7 @@ const FOG_OVERVIEW_POLL_MS = 30_000;
  * the food a dispatch from it can load, its buildings (where a land army leaves from) and the armies it has out in the field.
  */
 export interface SendPickerTarget {
-  mission?: 'attack' | 'hunt';
+  mission?: 'attack' | 'hunt' | 'found' | 'setupcamp';
   /** An attack's target settlement. */
   targetSettlementId?: string;
   /** A hex of the player's own realm: that realm moves there, its other realms go as support to the garrison spot `targetBuildingCoord`. */
@@ -121,6 +123,8 @@ export interface OtherRealmSnapshot {
   garrisonSpots: GarrisonSpotResponse[];
   buildings: PlacedBuildingResponse[];
   availableFood: number;
+  /** What the realm has free to spend (a beach camp's cost is loaded from it). */
+  available: ResourceLine;
   armies: ArmyResponse[];
 }
 
@@ -430,7 +434,7 @@ export const useWorldStore = defineStore('world', {
       // What the order is for. The ArmyPanel "Move on"/"Append goal" flow is a plain 'move'; the send picker (`sendPicker`) also
       // sends a field army to attack, support or hunt. An attack/support names its target settlement and its route only holds
       // waypoints (the server derives the destination); a move/hunt route ends on the destination (a hunt's: the camp's hex).
-      mission: 'move' | 'attack' | 'support' | 'hunt';
+      mission: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
       targetSettlementId: string | null;
       // A fleet's attack must name the shore building it sails to, a land attack may prefer one for its siege engines.
       targetBuildingCoord: AxialCoord | null;
@@ -441,7 +445,7 @@ export const useWorldStore = defineStore('world', {
     // menu and which source (`'home'` or a field army's id) is selected. Selecting a field army composes its order in
     // `fieldOrderDraft`; selecting home hands over to a dispatch draft, which closes the picker. `null` while no picker is open.
     sendPicker: null as {
-      mission: 'move' | 'attack' | 'hunt';
+      mission: 'move' | 'attack' | 'hunt' | 'found' | 'setupcamp';
       coord: AxialCoord;
       targetSettlementId: string | null;
       // A hex of the player's own realm: that realm moves there, the player's other realms go as support to it (to the garrison spot
@@ -608,11 +612,12 @@ export const useWorldStore = defineStore('world', {
           name: state.model.getSettlement(open)?.name ?? state.hud.settlementName,
           current: true,
           garrison: state.hud.garrison,
+          available: state.hud.available,
           armies: state.armies,
         },
       ];
       for (const other of state.otherRealms) {
-        realms.push({ realmId: other.realmId, name: other.name, current: false, garrison: other.garrison, armies: other.armies });
+        realms.push({ realmId: other.realmId, name: other.name, current: false, garrison: other.garrison, available: other.available, armies: other.armies });
       }
       return realms;
     },
@@ -1894,6 +1899,7 @@ export const useWorldStore = defineStore('world', {
               garrisonSpots: settlement.garrisonSpots,
               buildings: settlement.buildings,
               availableFood: settlement.resources.available.food,
+              available: settlement.resources.available,
               armies,
             };
           } catch (err) {
@@ -2005,6 +2011,30 @@ export const useWorldStore = defineStore('world', {
         if (picker.mission === 'hunt') this.dropNonHuntUnits();
       }
     },
+    /**
+     * The ring's "Send settlers" / "Land here" / "Settle here" / "Set up camp": starts a founding (`found`) or a beach camp
+     * (`setupcamp`) at `coord` from whoever can do it, the one place that choice lives. An own army standing on the hex goes first
+     * (a lone one is selected at once with all its units); otherwise exactly one source that holds what the mission needs is
+     * started directly (a realm's dispatch form, or a field army in the picker), and two or more open the picker. Which of them can
+     * actually get there is the picker's own verdict.
+     */
+    startFoundingAt(coord: AxialCoord, mission: FoundingMission) {
+      const realms = this.sendRealms;
+      const here = foundingArmiesStandingAt(mission, realms, coord, Date.now());
+      if (here.length === 1) {
+        this.openSendPicker(coord, { mission });
+        this.selectSendSource(here[0]!.id);
+        return;
+      }
+      const sources = here.length === 0 ? foundingSources(mission, realms) : [];
+      const only = sources.length === 1 ? sources[0]! : null;
+      if (only?.kind === 'home') {
+        this.startDispatchAt(coord, { mission, sourceRealmId: only.realmId === this.selectedSettlementId ? undefined : only.realmId });
+        return;
+      }
+      this.openSendPicker(coord, { mission });
+      if (only?.armyId) this.selectSendSource(only.armyId);
+    },
     /** Closes the picker and drops the field order it was composing. */
     closeSendPicker() {
       this.sendPicker = null;
@@ -2041,7 +2071,7 @@ export const useWorldStore = defineStore('world', {
         this.sendPicker = null;
         this.fieldOrderDraft = null;
         this.startDispatchAt(picker.coord, {
-          mission: where.mission === 'move' ? undefined : (where.mission as 'attack' | 'support' | 'hunt'),
+          mission: where.mission === 'move' ? undefined : (where.mission as 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp'),
           targetSettlementId: where.targetSettlementId ?? undefined,
           targetBuildingCoord: where.targetBuildingCoord ?? undefined,
           sourceRealmId: realmId === this.selectedSettlementId ? undefined : realmId,
@@ -2056,7 +2086,7 @@ export const useWorldStore = defineStore('world', {
       const standing = !isFieldOrderMidMarch(army, Date.now());
       this.fieldOrderDraft = {
         armyId: id,
-        route: where.mission === 'move' || where.mission === 'hunt' ? [{ q: where.coord.q, r: where.coord.r }] : [],
+        route: where.mission === 'move' || where.mission === 'hunt' || isFoundingMission(where.mission) ? [{ q: where.coord.q, r: where.coord.r }] : [],
         submitting: false,
         error: null,
         mission: where.mission,
@@ -2087,7 +2117,8 @@ export const useWorldStore = defineStore('world', {
       const army = draft ? this.armyById(draft.armyId) : undefined;
       if (!draft?.units || !army) return;
       const max = army.stacks.find((s) => s.unit === unit)?.count ?? 0;
-      draft.units[unit] = Math.min(max, Math.max(0, Math.floor(count)));
+      // A founding keeps its five settlers, a camp its two builders: they cannot be trimmed away.
+      draft.units[unit] = Math.min(max, Math.max(minLeaving(draft.mission, unit), Math.floor(count), 0));
     },
     /** The preferred or required target building of whichever order is being composed (dispatch from home, or a field order). */
     setActiveTargetBuilding(coord: { q: number; r: number } | null) {
