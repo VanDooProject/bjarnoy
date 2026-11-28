@@ -1782,7 +1782,7 @@ useQuickUpgradeInput({
         <HudPanelDock v-phone-hidden="hudHidden" @select="onQueueSelect" @focus-army="onArmySelect" />
       </template>
       <QuestTray v-if="isMobile && !hasActiveDraft" />
-      <HexTooltip v-if="hoverInfo && !hudHovering" v-phone-hidden="hudHidden" :info="hoverInfo" :friend-owners="guild.friendlyUserIds" />
+      <HexTooltip v-if="hoverInfo && !hudHovering && !hoverInfo.onMarker" v-phone-hidden="hudHidden" :info="hoverInfo" :friend-owners="guild.friendlyUserIds" />
       <QuickUpgradeChip :shown="quickUpgrade.active" @stop="quickUpgrade.stop()" />
       <div v-if="mapHold" class="map-hold" :style="{ left: mapHold.x + 'px', top: mapHold.y + 'px' }"><HoldProgress :size="64" tone="white" /></div>
       <RingMenuHost @retracted="clearRingFootprint">

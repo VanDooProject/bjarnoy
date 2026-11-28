@@ -770,6 +770,14 @@ export type HoverSubject =
   // A Jötun watchtower at its current level: 2 garrisoned, 1 damaged, 0 taken.
   | { kind: 'jotuntower'; level: number };
 
+/** The HTML markers over the map as hover and click see them (the building HUD, `setPointerTarget`). */
+export interface PointerTarget {
+  /** The hex the marker whose dial is at canvas point `screen` belongs to, or null for none. */
+  at(screen: { x: number; y: number }): AxialCoord | null;
+  /** The hex `key` carries a marker that shows its details there (so the tile tooltip stays away). */
+  marksHex(key: string): boolean;
+}
+
 export interface HoverInfo {
   screenX: number;
   screenY: number;
@@ -788,6 +796,8 @@ export interface HoverInfo {
   premiumLocked?: boolean;
   // Only ever set for the viewer's own building — "click to open".
   openable?: boolean;
+  /** The hover is on an HTML marker's dial (the building HUD) or a hex that carries one: the marker shows the details, no tooltip. */
+  onMarker?: true;
 }
 
 /**
@@ -2577,14 +2587,16 @@ export class HexMapRenderer {
   );
   private lastPointer = { x: 0, y: 0 };
   private hoveredKey: string | null = null;
+  /** The hover comes from an HTML marker's dial (`HoverInfo.onMarker`). */
+  private hoverOnMarker = false;
   /** Mouse position in canvas px while hovering the canvas (never set for touch/pen); null otherwise. */
   private hoverPointer: { x: number; y: number } | null = null;
   /** The camera the hover was last worked out under; a camera move under a still mouse works it out again (`refreshHover`). */
   private hoverCamera: Camera | null = null;
   /** Told of every touch/pen tap on the map (canvas px) without taking it over; see `setTapObserver`. */
   private tapObserver: ((screen: { x: number; y: number }) => void) | null = null;
-  /** The hex an HTML marker under the pointer stands for (it covers another hex), for hover and click; see `setPointerTarget`. */
-  private pointerTarget: ((screen: { x: number; y: number }) => AxialCoord | null) | null = null;
+  /** The HTML markers over the map, for hover and click; see `setPointerTarget`. */
+  private pointerTarget: PointerTarget | null = null;
   private frameObserver: (() => void) | null = null;
   /** Screen-space circle (canvas px) of an open ring menu; markers beneath it fade out. See `setMarkerOcclusion`. */
   private markerOcclusion: OcclusionCircle | null = null;
@@ -3639,12 +3651,23 @@ export class HexMapRenderer {
     // Hover (and so the dial's grow-on-hover) is a mouse affordance only.
     this.hoverPointer = e.pointerType === 'mouse' ? screen : null;
     this.hoverCamera = this.camera;
-    this.setHoveredCoord(this.hexAtPointer(screen));
+    this.hoverAt(screen);
   }
 
-  /** The hex the pointer at canvas point `screen` means: over an HTML marker's dial the hex it belongs to (like its click), else the hex under it. */
-  private hexAtPointer(screen: { x: number; y: number }): AxialCoord {
-    return this.pointerTarget?.(screen) ?? this.pickHex(screenToWorld(this.camera, screen, this.viewport));
+  /** Hovers what the pointer at canvas point `screen` means (`hexAtPointer`). */
+  private hoverAt(screen: { x: number; y: number }) {
+    const { coord, onMarker } = this.hexAtPointer(screen);
+    this.setHoveredCoord(coord, onMarker);
+  }
+
+  /**
+   * The hex the pointer at canvas point `screen` means: over an HTML marker's dial the hex it belongs to (like its click), else
+   * the hex under it. `onMarker`: on a dial, or on a hex that carries a marker (the marker shows its details there).
+   */
+  private hexAtPointer(screen: { x: number; y: number }): { coord: AxialCoord; onMarker: boolean } {
+    const marker = this.pointerTarget?.at(screen) ?? null;
+    const coord = marker ?? this.pickHex(screenToWorld(this.camera, screen, this.viewport));
+    return { coord, onMarker: marker !== null || (this.pointerTarget?.marksHex(coordKey(coord)) ?? false) };
   }
 
   /**
@@ -3655,14 +3678,15 @@ export class HexMapRenderer {
     const at = this.hoverPointer;
     if (!at || this.dragging || this.interactionLocked || this.camera === this.hoverCamera) return;
     this.hoverCamera = this.camera;
-    this.setHoveredCoord(this.hexAtPointer(at));
+    this.hoverAt(at);
   }
 
-  private setHoveredCoord(coord: AxialCoord | null) {
+  private setHoveredCoord(coord: AxialCoord | null, onMarker = false) {
     if (!coord) this.hoverPointer = null;
     const key = coord ? coordKey(coord) : null;
-    if (key === this.hoveredKey) return;
+    if (key === this.hoveredKey && onMarker === this.hoverOnMarker) return;
     this.hoveredKey = key;
+    this.hoverOnMarker = onMarker;
     this.hoverLayer.clear();
     if (!coord) {
       this.options.onHoverChange?.(null);
@@ -3702,7 +3726,8 @@ export class HexMapRenderer {
 
     if (mode === 'settlement') {
       const river = worldModel.getRiverTile(coord.q, coord.r);
-      this.options.onHoverChange?.(this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river));
+      const info = this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river);
+      this.options.onHoverChange?.(onMarker ? { ...info, onMarker: true } : info);
     }
   }
 
@@ -4112,7 +4137,7 @@ export class HexMapRenderer {
       if (armyTapStopsHere(this.armyOverlay?.armies ?? [], this.options.armyTapStopsAtMarker?.(armyId))) return;
     }
     // A tap on an HTML marker (the building HUD's dial or box) means the hex it belongs to, not the one it is drawn over.
-    const coord = this.hexAtPointer(screen);
+    const { coord } = this.hexAtPointer(screen);
     const tile = this.options.worldModel.getTile(coord.q, coord.r);
     // Issue #16 "ring menu on click of tile": the ring anchors on the
     // clicked hex's own screen centre (same point the hover tooltip anchors
@@ -6430,11 +6455,11 @@ export class HexMapRenderer {
 
   /**
    * The HTML markers take no pointer input, so hover and clicks on one would land on whatever hex it is drawn over (usually the
-   * one north of its building). `fn` returns the hex the marker under canvas point `screen` belongs to, or null for none: the
+   * one north of its building). `target.at` gives the hex the marker under canvas point `screen` belongs to, or null for none: the
    * hover (outline, tooltip) and a click or tap there then mean that hex (ring menu, quick upgrade) instead. `null` clears it.
    */
-  setPointerTarget(fn: ((screen: { x: number; y: number }) => AxialCoord | null) | null) {
-    this.pointerTarget = fn;
+  setPointerTarget(target: PointerTarget | null) {
+    this.pointerTarget = target;
   }
 
   /**

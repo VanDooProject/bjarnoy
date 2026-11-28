@@ -138,10 +138,33 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     // The pointer goes through the marker to the map: the browser hands the event to the canvas, not to the dial.
     expect(await hud.elementTagAt(at)).toBe('CANVAS');
 
-    await page.mouse.move(at.x, at.y, { steps: 4 });
-    // The marker is hovered (it grows): the tile tooltip does not show while it is.
+    // Count every tile tooltip that mounts from here on: none may, not even for a frame before the marker's hover lands.
+    await expect(settlement.tooltip).toHaveCount(0);
+    await page.evaluate(() => {
+      const w = window as unknown as { __tooltipMounts: number };
+      w.__tooltipMounts = 0;
+      new MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.matches('.hex-tooltip')) w.__tooltipMounts++;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    // One jump, so the mouse crosses no other hex on the way.
+    await page.mouse.move(at.x, at.y);
+    // The marker is hovered (it grows): the tile tooltip does not show while it is (it would be a second box beside the HUD's).
     await expect(hud.marker(hex)).toHaveAttribute('style', /scale\((1\.9|2\.)/);
     await expect(settlement.tooltip).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __tooltipMounts: number }).__tooltipMounts)).toBe(0);
+    // Nor on the longhouse's own hex, below its dial: the marker shows the details there too.
+    const box0 = await settlement.canvasBox();
+    await page.mouse.move(box0.x + 5, box0.y + 5);
+    await expect(settlement.tooltip).toHaveCount(0);
+    // Wait until the marker no longer counts as hovered (it shrinks back), so the jump below starts from a plain map.
+    await expect(hud.marker(hex)).toHaveAttribute('style', /scale\(1\.5/);
+    const own = await page.evaluate((h) => window.__settlementRenderer().hexCenterScreen(h), hex);
+    await page.mouse.move(box0.x + own.x, box0.y + own.y + 12);
+    await expect.poll(() => page.evaluate(() => window.__settlementRenderer().hoveredHexKey)).toBe(`${hex.q},${hex.r}`);
+    await expect(settlement.tooltip).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __tooltipMounts: number }).__tooltipMounts)).toBe(0);
+    await page.mouse.move(at.x, at.y);
     // The map's hovered hex (its outline) is the longhouse's, not the one under the dial.
     const hovered = () => page.evaluate(() => window.__settlementRenderer().hoveredHexKey);
     await expect.poll(hovered).toBe(`${hex.q},${hex.r}`);
