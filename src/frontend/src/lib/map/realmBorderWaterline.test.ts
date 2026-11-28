@@ -45,7 +45,7 @@ function scene(terrain: string[], owners: string[]): Scene {
 const at = (col: number, row: number) => oddQToAxial({ col, row });
 
 function geometryOf(s: Scene, settlement = true): Map<string, HexBorderGeometry> {
-  const g = createWaterlineBorders({ realmBorderOwnerAt: (q, r) => s.owner({ q, r }), isLowered: (q, r) => settlement && s.isSea({ q, r }) }, W, H);
+  const g = createWaterlineBorders({ realmBorderKeyAt: (q, r) => s.owner({ q, r }), isLowered: (q, r) => settlement && s.isSea({ q, r }) }, W, H);
   const out = new Map<string, HexBorderGeometry>();
   for (const c of s.hexes()) {
     const owner = s.owner(c);
@@ -83,7 +83,7 @@ const linesOf = (g: Map<string, HexBorderGeometry>) => [...g.values()].flatMap((
 /** y of the inset top (edge 1) or bottom (edge 4) line of a hex, before any drop. */
 function insetEdgeY(s: Scene, c: AxialCoord, edge: 1 | 4): number {
   const owner = s.owner(c)!;
-  const inset = insetBorderCorners(topOf(c), ownedAcrossEdges({ realmBorderOwnerAt: (q, r) => s.owner({ q, r }) }, c, owner));
+  const inset = insetBorderCorners(topOf(c), ownedAcrossEdges({ realmBorderKeyAt: (q, r) => s.owner({ q, r }) }, c, owner));
   return inset[edge]!.y;
 }
 
@@ -220,7 +220,7 @@ describe('waterline border geometry', () => {
       const geo = geometryOf(s, false).get(`${c.q},${c.r}`)!;
       const top = topOf(c);
       expect(geo.wash).toEqual(top);
-      const owned = ownedAcrossEdges({ realmBorderOwnerAt: (q, r) => s.owner({ q, r }) }, c, owner);
+      const owned = ownedAcrossEdges({ realmBorderKeyAt: (q, r) => s.owner({ q, r }) }, c, owner);
       const inset = insetBorderCorners(top, owned);
       const outline = owned.map((o, e) => (o ? -1 : e)).filter((e) => e >= 0);
       expect(geo.lines).toHaveLength(outline.length);
