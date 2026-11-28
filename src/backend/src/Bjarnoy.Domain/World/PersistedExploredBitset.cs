@@ -196,6 +196,31 @@ public static class PersistedExploredBitset
     }
 
     /// <summary>
+    /// The chunk explored wherever either input is: bit-wise OR (a full chunk wins, an empty one yields the other). Neither input's byte
+    /// array is mutated. Used to read the stored memory of several guild members as one.
+    /// </summary>
+    public static ExploredChunkData Union(ExploredChunkData a, ExploredChunkData b)
+    {
+        if (a.IsFull || b.IsEmpty)
+        {
+            return a;
+        }
+
+        if (b.IsFull || a.IsEmpty)
+        {
+            return b;
+        }
+
+        var bits = new byte[ByteCount];
+        for (var i = 0; i < ByteCount; i++)
+        {
+            bits[i] = (byte)((a.Bits is { Length: ByteCount } ab ? ab[i] : 0) | (b.Bits is { Length: ByteCount } bb ? bb[i] : 0));
+        }
+
+        return IsComplete(bits) ? ExploredChunkData.Full : new ExploredChunkData(bits, false);
+    }
+
+    /// <summary>
     /// Convenience over <see cref="Merge"/>: groups <paramref name="hexes"/> by
     /// chunk.
     /// </summary>
