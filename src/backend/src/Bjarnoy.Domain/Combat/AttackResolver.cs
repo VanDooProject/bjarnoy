@@ -74,7 +74,7 @@ public static class AttackResolver
     /// <param name="attackerStacks">The attacking army as dispatched, at the moment of battle.</param>
     /// <param name="defenderHome">The defender's own garrison, ships included, settled to the battle instant.</param>
     /// <param name="defenderGuests">The guest armies' pooled stacks standing in the settlement, ships included.</param>
-    /// <param name="defenseBonusPercent">The tower bonus; applies to both fights.</param>
+    /// <param name="defenseBonusPercent">The tower bonus of whoever holds the fight hex; applies to both fights.</param>
     /// <param name="lootAvailable">The defender's settled stock at the battle instant.</param>
     /// <param name="raid">A raid caps the losses in both fights (<see cref="BattleResolver.Resolve"/>) and does no land siege: only a won attack damages buildings with catapults and rams.</param>
     /// <param name="landAttackBonusPercent">Applies to the land fight only.</param>
@@ -83,6 +83,7 @@ public static class AttackResolver
     /// <param name="defenderBuildings">The defender's buildings as of the battle instant.</param>
     /// <param name="terrainAt">Needed for a fleet: Fire Ships only burn a building standing on a sea hex.</param>
     /// <param name="provisionsAtBattle">The attacker's provisions at the battle instant: a won land fight refills them from the target's food first.</param>
+    /// <param name="holder">Who holds the fight hex (<see cref="FightHolder"/>); both fights use it. The default is the defender.</param>
     public static AttackPlan Resolve(
         IReadOnlyList<UnitStack> attackerStacks,
         IReadOnlyList<UnitStack> defenderHome,
@@ -96,7 +97,8 @@ public static class AttackResolver
         HexCoord? targetBuildingCoord,
         IReadOnlyList<PlacedBuilding> defenderBuildings,
         Func<HexCoord, Terrain>? terrainAt,
-        double provisionsAtBattle)
+        double provisionsAtBattle,
+        FightHolder holder = FightHolder.Defender)
     {
         ArgumentNullException.ThrowIfNull(attackerStacks);
         ArgumentNullException.ThrowIfNull(defenderHome);
@@ -110,13 +112,13 @@ public static class AttackResolver
         {
             return ResolveLandArmy(
                 attackerStacks, homeLand, guestLand, defenseBonusPercent, lootAvailable, seed, raid, landAttackBonusPercent,
-                targetBuildingCoord, defenderBuildings, provisionsAtBattle);
+                targetBuildingCoord, defenderBuildings, provisionsAtBattle, holder);
         }
 
         ArgumentNullException.ThrowIfNull(terrainAt);
         return ResolveFleet(
             attackerStacks, defenderHome, defenderGuests, homeLand, guestLand, defenseBonusPercent, lootAvailable, seed, raid,
-            landAttackBonusPercent, shipAttackBonusPercent, targetBuildingCoord, defenderBuildings, terrainAt, provisionsAtBattle);
+            landAttackBonusPercent, shipAttackBonusPercent, targetBuildingCoord, defenderBuildings, terrainAt, provisionsAtBattle, holder);
     }
 
     private static AttackPlan ResolveLandArmy(
@@ -130,11 +132,12 @@ public static class AttackResolver
         double landAttackBonusPercent,
         HexCoord? targetBuildingCoord,
         IReadOnlyList<PlacedBuilding> defenderBuildings,
-        double provisionsAtBattle)
+        double provisionsAtBattle,
+        FightHolder holder)
     {
         var landFight = BattleResolver.Resolve(
             attackerStacks, Army.MergeStacksByType(homeLand, guestLand), defenseBonusPercent, ResourceAmounts.Zero, seed,
-            raid, landAttackBonusPercent);
+            raid, landAttackBonusPercent, holder: holder);
 
         // The land army carries the loot itself; the food that refills its provisions comes off the top.
         var (loot, refill) = landFight.Winner == BattleWinner.Attacker
@@ -180,7 +183,8 @@ public static class AttackResolver
         HexCoord? targetBuildingCoord,
         IReadOnlyList<PlacedBuilding> defenderBuildings,
         Func<HexCoord, Terrain> terrainAt,
-        double provisionsAtBattle)
+        double provisionsAtBattle,
+        FightHolder holder)
     {
         var (ships, passengers) = ShipCargo.SplitForFight(attackerStacks);
         var homeShips = ShipCargo.Ships(defenderHome);
@@ -193,7 +197,7 @@ public static class AttackResolver
             ? null
             : BattleResolver.Resolve(
                 ships, defenderShips, defenseBonusPercent, ResourceAmounts.Zero, seed, raid,
-                landAttackBonusPercent, shipAttackBonusPercent);
+                landAttackBonusPercent, shipAttackBonusPercent, holder);
         var shipWon = shipFight is null || shipFight.Winner == BattleWinner.Attacker;
         var shipLosses = shipFight?.AttackerLosses ?? [];
         var shipSurvivors = shipFight?.AttackerSurvivors ?? ships;
@@ -227,7 +231,7 @@ public static class AttackResolver
             ? null
             : BattleResolver.Resolve(
                 kept, Army.MergeStacksByType(homeLand, guestLand), defenseBonusPercent, ResourceAmounts.Zero, seed, raid,
-                landAttackBonusPercent, shipAttackBonusPercent);
+                landAttackBonusPercent, shipAttackBonusPercent, holder);
         var landWon = landFight is not null && landFight.Winner == BattleWinner.Attacker;
         var landLost = landFight is not null && !landWon;
 

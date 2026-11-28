@@ -419,6 +419,76 @@ public class ArmyAttackTests
         Assert.True(withBonus.Battle!.DefensePower > withoutBonus.Battle!.DefensePower);
     }
 
+    private static (Army Army, DateTimeOffset At) AttackerOf(UnitType unit = UnitType.Axeman, int count = 10)
+    {
+        var decision = DispatchAttack(Found(), Guid.CreateVersion7(), provisions: 100, requested: [new UnitStack(unit, count)]);
+        return (decision.Army!, ((ArmyLocation.InTransit)decision.Army!.Location).Movement.ArrivesAt);
+    }
+
+    private static readonly UnitStack[] Spearmen = [new UnitStack(UnitType.Spearman, 10)];
+
+    private static double AttackSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Attack * count;
+
+    private static double DefenseSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Defense * count;
+
+    [Fact]
+    public void The_fight_is_fought_on_the_target_centre_and_the_defender_holding_it_defends_with_its_defense_and_bonus()
+    {
+        var (army, at) = AttackerOf();
+        HexCoord? asked = null;
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: hex =>
+            {
+                asked = hex;
+                return new FightGround(FightHolder.Defender, 20);
+            });
+
+        Assert.Equal(TargetHex, asked);
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(DefenseSum(UnitType.Spearman, 10) * 1.2, arrival.Battle.DefensePower, precision: 6);
+    }
+
+    [Fact]
+    public void An_attacker_holding_the_target_hex_defends_with_its_defense_and_the_defender_attacks()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Attacker, 20));
+
+        Assert.Equal(DefenseSum(UnitType.Axeman, 10) * 1.2, arrival.Battle!.AttackPower, precision: 6);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void When_nobody_holds_the_hex_both_sides_fight_with_their_attack()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void A_tie_goes_to_the_defender_even_when_nobody_holds_the_hex()
+    {
+        var (army, at) = AttackerOf(UnitType.Spearman, 10);
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(arrival.Battle!.AttackPower, arrival.Battle.DefensePower);
+        Assert.Equal(BattleWinner.Defender, arrival.Battle.Winner);
+    }
+
     [Fact]
     public void A_cut_off_tower_gives_no_defense_bonus_and_a_connected_one_does()
     {

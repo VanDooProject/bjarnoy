@@ -948,13 +948,18 @@ public sealed partial record Army
     /// The defender's chain-rule realm (<see cref="ConnectedRealm"/>, including the player's other settlements on the island),
     /// or <see langword="null"/> to resolve the defender alone. Only connected towers count for the defence bonus.
     /// </param>
+    /// <param name="groundAt">
+    /// Who holds a hex and what bonus that gives (the territory rule, <see cref="TerritoryHolders"/>), asked for the fight hex; or
+    /// <see langword="null"/> for the defender holding its own centre with its own realm's bonus.
+    /// </param>
     public static ArmyArrivalResult SettleArrival(
         Army army, Settlement defenderSettlement, double defenderSpeedFactor, DateTimeOffset now, int seed,
         IReadOnlyList<UnitStack>? guestDefenderStacks = null,
         double landAttackBonusPercent = 0,
         double shipAttackBonusPercent = 0,
         ConnectedRealm? defenderRealm = null,
-        Func<HexCoord, Terrain>? terrainAt = null)
+        Func<HexCoord, Terrain>? terrainAt = null,
+        Func<HexCoord, FightGround>? groundAt = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(defenderSettlement);
@@ -990,10 +995,16 @@ public sealed partial record Army
         // ordinary garrison starvation between reads.
         var settledDefender = defenderSettlement.SettleTo(battleInstant, defenderSpeedFactor).Settlement;
 
-        // Only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
-        var towerLevel = (defenderRealm ?? ConnectedRealm.Resolve([settledDefender.AsRealmSettlement()]))
-            .HighestConnectedTowerLevel(settledDefender.Id, settledDefender.Buildings);
-        var defenseBonusPercent = BuildingCatalogue.TowerDefenseBonusPercent(towerLevel);
+        // Who holds the fight hex decides which stat each side fights with (docs/design/combat.md): a land army fights at the target's
+        // centre, a fleet at the building it was sent at. Without a territory lookup (the simulator) the defender holds its own centre,
+        // and only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
+        var fightHex = army.IsFleet && army.TargetBuildingCoord is { } buildingHex ? buildingHex : settledDefender.Centre;
+        var ground = groundAt?.Invoke(fightHex) ?? new FightGround(
+            FightHolder.Defender,
+            BuildingCatalogue.TowerDefenseBonusPercent(
+                (defenderRealm ?? ConnectedRealm.Resolve([settledDefender.AsRealmSettlement()]))
+                    .HighestConnectedTowerLevel(settledDefender.Id, settledDefender.Buildings)));
+        var defenseBonusPercent = ground.BonusPercent;
 
         var lootAvailable = settledDefender.Resources.At(battleInstant);
 
@@ -1013,7 +1024,7 @@ public sealed partial record Army
             raid: army.Mission == ArmyMission.Raid,
             landAttackBonusPercent: landAttackBonusPercent,
             shipAttackBonusPercent: shipAttackBonusPercent,
-            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle);
+            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle, ground.Holder);
         var plan = attack.Overall;
 
         // Loot leaves the defender's stock at the instant of battle even

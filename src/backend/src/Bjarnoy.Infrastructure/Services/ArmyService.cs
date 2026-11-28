@@ -1958,10 +1958,17 @@ public sealed class ArmyService(
 
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, armyEntity.World!, cancellationToken).ConfigureAwait(false);
 
+        // Who holds the fight hex (the territory rule shared with field battles) decides which stat each side fights with.
+        var territory = await WorldTerritory.LoadAsync(
+            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), cancellationToken)
+            .ConfigureAwait(false);
+        var defenderEntity = session.EntityOf(targetId);
+
         var seed = Random.Shared.Next();
         var arrival = Army.SettleArrival(
             domain, session.Store.PooledView(targetId), session.SpeedFactor, battleInstant, seed, guestDefenderStacks,
-            landAttackBonusPercent, shipAttackBonusPercent, session.Store.Realm, sampler.TerrainAt);
+            landAttackBonusPercent, shipAttackBonusPercent, session.Store.Realm, sampler.TerrainAt,
+            hex => territory.GroundAt(hex, armyEntity.UserId, armyEntity.OwnerId, defenderEntity.UserId, defenderEntity.OwnerId));
 
         // Guaranteed true: the caller only reaches this method when the
         // outbound leg's ArrivesAt has already passed for a not-yet-returning
