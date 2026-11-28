@@ -236,6 +236,51 @@ public sealed record Movement
     }
 
     /// <summary>
+    /// The hex centre the army reaches next at <paramref name="now"/>, and the instant it gets there: every order given to an army on the
+    /// move takes effect there (<c>docs/design/troop-movement-range.md</c> §3a). <c>Path[CentreIndexAt + 1]</c> at
+    /// <c>DepartedAt + CumulativeHours[index]</c>; when the army stands exactly on a centre, or has arrived, that centre and
+    /// <paramref name="now"/> itself. The same centre-to-centre picture a client interpolates along, not <see cref="PositionAt"/>
+    /// (which switches at the shared edge and so jumps by up to half a hex).
+    /// </summary>
+    public (HexCoord Hex, DateTimeOffset At, int Index) NextCentre(DateTimeOffset now)
+    {
+        var centre = CentreIndexAt(now);
+        if (now <= DepartedAt || (now - DepartedAt).TotalHours >= CumulativeHours[^1])
+        {
+            return (Path[centre], now, centre);
+        }
+
+        var elapsedHours = (now - DepartedAt).TotalHours;
+        if (Math.Abs(elapsedHours - CumulativeHours[centre]) < 1e-9)
+        {
+            return (Path[centre], now, centre);
+        }
+
+        var next = Math.Min(centre + 1, Path.Count - 1);
+        return (Path[next], DepartedAt + TimeSpan.FromHours(CumulativeHours[next]), next);
+    }
+
+    /// <summary>
+    /// Where an order given at <paramref name="now"/> starts (<see cref="OrderStart"/>): the next hex centre (<see cref="NextCentre"/>), plus
+    /// the stretch of this leg from the centre behind the army to it, so the new leg keeps the army on exactly the point it is on now.
+    /// </summary>
+    public OrderStart OrderStartAt(DateTimeOffset now)
+    {
+        var (hex, at, index) = NextCentre(now);
+        if (at <= now)
+        {
+            // On a centre (or arrived): the order departs from here, now.
+            return new OrderStart(hex, now, now, [], [], []);
+        }
+
+        var behind = index - 1;
+        var behindHours = CumulativeHours[behind];
+        return new OrderStart(
+            hex, at, DepartedAt + TimeSpan.FromHours(behindHours), [Path[behind]],
+            [CumulativeHours[index] - behindHours], [EdgeHours[index] - behindHours]);
+    }
+
+    /// <summary>
     /// Every hex of <see cref="Path"/> the army has stood on by <paramref name="at"/>: <c>Path[0..index]</c> where <c>index</c> is
     /// the one <see cref="PositionAt"/> reports (so the last element is always <see cref="PositionAt"/>). At or after
     /// <see cref="ArrivesAt"/> that is the whole path, before <see cref="DepartedAt"/> just the start hex.
@@ -272,5 +317,85 @@ public sealed record Movement
         }
 
         return index;
+    }
+}
+
+/// <summary>
+/// Where a field order, a recall or a halt given to an army on the move takes effect: <see cref="Hex"/>, the next hex centre on its
+/// route, reached at <see cref="At"/> (<see cref="Movement.NextCentre"/>).
+/// </summary>
+/// <remarks>
+/// The new leg does not depart from <see cref="Hex"/> at <see cref="At"/>: that would put the marker on <see cref="Hex"/> from the
+/// order on (a jump of up to a whole hex edge) before it walks. Instead the new leg is <em>prefixed</em> with the stretch the army is
+/// still walking: it starts at the centre behind the army, <see cref="DepartedAt"/> (an instant before the order, so the marker is on
+/// the same interpolated point at <c>now</c> as the old leg put it), runs to <see cref="Hex"/> with the old leg's own timings, then
+/// goes on as planned (<see cref="Prepend"/>). <c>PositionAt</c>, <c>CentreIndexAt</c> and a client interpolating centre to centre stay
+/// continuous across the order, and the provisions keep burning along the stretch (the caller rebases them to <see cref="DepartedAt"/>,
+/// see <see cref="ProvisionsBaseline"/>). An army that stands on a centre (or has arrived) has no stretch: the leg departs at once.
+/// </remarks>
+/// <param name="Hex">The next hex centre; the first hex of the route the order plans.</param>
+/// <param name="At">When the army is on <paramref name="Hex"/>.</param>
+/// <param name="DepartedAt">When the new leg departs: <paramref name="At"/>'s own instant when there is no stretch, else the instant the army left the centre behind it.</param>
+/// <param name="Lead">The one hex before <paramref name="Hex"/> the stretch starts on, or empty when there is no stretch.</param>
+/// <param name="LeadCumulative">Game-hours the stretch takes from <see cref="Lead"/> to <see cref="Hex"/> (empty without a stretch).</param>
+/// <param name="LeadEdge">Game-hours until the army crosses into <see cref="Hex"/>, from <see cref="Lead"/> (empty without a stretch).</param>
+public sealed record OrderStart(
+    HexCoord Hex,
+    DateTimeOffset At,
+    DateTimeOffset DepartedAt,
+    IReadOnlyList<HexCoord> Lead,
+    IReadOnlyList<double> LeadCumulative,
+    IReadOnlyList<double> LeadEdge)
+{
+    /// <summary>Whether the army is still walking to <see cref="Hex"/> (the new leg starts with a stretch).</summary>
+    public bool HasLead => Lead.Count > 0;
+
+    /// <summary>
+    /// <paramref name="provisionsNow"/> as the figure stored for a leg departing at <see cref="DepartedAt"/>: what the army carries now plus
+    /// what it burns from <see cref="DepartedAt"/> to <paramref name="now"/> at <paramref name="upkeepPerHour"/>, so
+    /// <c>Army.ProvisionsAt(now)</c> still gives <paramref name="provisionsNow"/>.
+    /// </summary>
+    public double ProvisionsBaseline(double provisionsNow, double upkeepPerHour, DateTimeOffset now) =>
+        provisionsNow + (upkeepPerHour * Math.Max(0, (now - DepartedAt).TotalHours));
+
+    /// <summary>
+    /// The route of a leg that starts on <see cref="Hex"/> (<paramref name="path"/>, with its <paramref name="cumulativeHours"/> and
+    /// <paramref name="edgeHours"/> measured from there) with the stretch to <see cref="Hex"/> in front of it. Unchanged when there is no
+    /// stretch.
+    /// </summary>
+    public (IReadOnlyList<HexCoord> Path, IReadOnlyList<double> CumulativeHours, IReadOnlyList<double> EdgeHours) Prepend(
+        IReadOnlyList<HexCoord> path, IReadOnlyList<double> cumulativeHours, IReadOnlyList<double> edgeHours)
+    {
+        if (!HasLead)
+        {
+            return (path, cumulativeHours, edgeHours);
+        }
+
+        var lead = LeadCumulative[0];
+        return (
+            [Lead[0], .. path],
+            [0, .. cumulativeHours.Select(h => lead + h)],
+            [0, LeadEdge[0], .. edgeHours.Skip(1).Select(h => lead + h)]);
+    }
+
+    /// <summary>
+    /// A return leg <paramref name="leg"/> that starts on <see cref="Hex"/> (built from there, departing at <see cref="At"/>) moved back to
+    /// start with the stretch: <see cref="Prepend"/> applied to its route (which is also its own way home).
+    /// </summary>
+    public Movement WithLeadOn(Movement leg)
+    {
+        ArgumentNullException.ThrowIfNull(leg);
+        var (path, cumulative, edge) = Prepend(leg.Path, leg.CumulativeHours, leg.EdgeHours);
+        return leg with
+        {
+            DepartedAt = DepartedAt,
+            Path = path,
+            CumulativeHours = cumulative,
+            EdgeHours = edge,
+            ReturnPath = path,
+            ReturnCumulativeHours = cumulative,
+            ReturnEdgeHours = edge,
+            TurnAroundAt = DepartedAt,
+        };
     }
 }

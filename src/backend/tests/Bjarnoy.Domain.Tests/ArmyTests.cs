@@ -359,7 +359,10 @@ public class ArmyTests
 
         var walked = WalkedLeg.Between(army, recalled!);
         Assert.NotNull(walked);
-        Assert.Equal(movement.Path.Take(4), walked!.Hexes);
+        // The way home departs from the centre behind the army (the order takes effect at the next centre), so the old leg ends there;
+        // hex 3, whose edge the army had crossed, is the second hex of the way home and counts when that leg ends.
+        Assert.Equal(movement.Path.Take(3), walked!.Hexes);
+        Assert.Equal(movement.Path[3], ((ArmyLocation.InTransit)recalled!.Location).Movement.Path[1]);
         Assert.Null(WalkedLeg.Between(army, army));
         Assert.Null(WalkedLeg.Between(army with { Location = new ArmyLocation.AtHome() }, army));
     }

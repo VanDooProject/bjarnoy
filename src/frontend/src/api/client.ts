@@ -723,6 +723,9 @@ export const api = {
     request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
+  // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
+  haltArmy: (armyId: string, ownerId?: string) =>
+    request<ArmyResponse>(`/armies/${armyId}/halt`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // The host's recall of a guest army stationed at its settlement. Mirrors
   // ArmyEndpoints.cs's `/settlements/{id}/guests/{armyId}/send-home`: 204, no
   // body — the guest's full ArmyResponse is owner-only. `ownerId` proves the

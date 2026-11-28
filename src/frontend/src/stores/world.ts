@@ -1922,6 +1922,11 @@ export const useWorldStore = defineStore('world', {
       // The army may belong to another realm (the send picker lists those), whose snapshot holds it.
       await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
     },
+    /** Live mode: halts an army on the move, then refreshes so it shows standing on its hex. Throws `ApiError` on rejection (`NothingToHalt`). */
+    async haltArmyLive(armyId: string) {
+      await api.haltArmy(armyId, this.ownerId ?? undefined);
+      await this.refreshArmies();
+    },
     /** Live mode: the host sends a guest army stationed at the selected settlement home, then refreshes so the row disappears. Throws `ApiError` on rejection (e.g. no route home). */
     async sendGuestHomeLive(armyId: string) {
       if (!this.selectedSettlementId) return;

@@ -95,6 +95,15 @@ public static class ArmyEndpoints
             .AddEndpointFilter<UserActivityEndpointFilter>()
             .WithConcurrencyRetry();
 
+        armies.MapPost("/{armyId:guid}/halt", Halt)
+            .WithName("HaltArmy")
+            .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
+            .WithSummary("Stops an army on the move at the centre of the next hex on its route: it stands there, can be recalled or given a field order, and loses its attack, raid, hunt, support or founding target.")
+            .AddEndpointFilter<ActiveUserEndpointFilter>()
+            .RequireArmyOwner()
+            .AddEndpointFilter<UserActivityEndpointFilter>()
+            .WithConcurrencyRetry();
+
         armies.MapPost("/{armyId:guid}/orders", FieldOrder)
             .WithName("FieldOrderArmy")
             .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
@@ -433,6 +442,39 @@ public static class ArmyEndpoints
 
         // An army recalled while it stands on its home spot (a group of a gathering that stands on its own spot) is home again at
         // once and folded into the garrison by the read above: the answer is the army as it was recalled.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
+    }
+
+    private static async Task<Results<Ok<ArmyResponse>, NotFound, Conflict<ProblemDetails>>> Halt(
+        Guid armyId,
+        ArmyService armies,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var result = await armies.HaltAsync(armyId, cancellationToken);
+
+        // Unknown, or arrived home during this very settle: no such army to halt.
+        if (result.Outcome == HaltOutcome.ArmyNotFound || (result.Outcome == HaltOutcome.NothingToHalt && result.Army is null))
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (!result.Accepted)
+        {
+            return TypedResults.Conflict(new ProblemDetails
+            {
+                Title = "Nothing to halt.",
+                Detail = "The army is not on the move.",
+                Status = StatusCodes.Status409Conflict,
+                Extensions = { ["rejection"] = nameof(HaltOutcome.NothingToHalt) },
+            });
+        }
+
+        var found = await armies.GetAsync(armyId, cancellationToken);
+        var (entity, clock) = found!.Value;
+
+        // A group of a gathering halted while it stands on its home spot is home again at once and folded into the garrison by the read
+        // above: the answer is the army as it was halted.
         return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 

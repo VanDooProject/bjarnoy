@@ -97,16 +97,17 @@ players cannot.
 | At home | ordinary dispatch (unchanged) | free; waypoints free |
 | Standing on its destination hex | **Move on** to a new destination | free; waypoints **premium** |
 | In transit, outbound | **Append goal** — the current destination becomes a waypoint, the march continues | **premium** |
-| Returning home | nothing | — |
+| Returning home | **Halt** | free |
 | Supporting (guest) | Recall only | — |
+| Any army on the move | **Halt** | free |
 | Any field order | must pass the round-trip food check from where it stands | always |
 
 An order takes at most 5 waypoints, or 10 with a premium account.
 
 A waypoint, or a Move's destination, on ground the player has never explored doesn't have to suit the units. If it is water for a land army, or land for a fleet, the order isn't refused. The hex moves to the nearest hex the units can stand on (up to 50 hexes away), so the army marches along the shore. If there is a tie, the hex nearest the previous stop wins. On explored ground, including ground that is explored but out of sight, a hex that doesn't suit the units is still refused. Attack, Support, Raid and Hunt targets are not affected.
 
-A movement always finishes: an in-flight order may only *extend* the route, never
-divert it. That makes **append** the same operation as **move on** with the current
+An in-flight field order may only *extend* the route, never divert it; Halt and
+Recall are the only ways to stop or turn a movement. That makes **append** the same operation as **move on** with the current
 destination auto-prepended as a waypoint — one domain method, one endpoint.
 
 The food check uses `ProvisionsAt(now)` (what is left after the burn so far), not the
@@ -132,6 +133,16 @@ may walk outward indefinitely as long as it can still afford the way home.
 
 Attacking *other armies* in the open field is not in scope — it needs a target type,
 army-vs-army resolution and interception semantics of its own.
+
+## 3a. Halt
+
+- Any army on the move can be halted: on its way out, on its way home, or fleeing after a lost field battle. It walks on to the centre of the next hex on its route and stands there.
+- A halted army stands like an army that has reached its destination: it can be recalled or given a field order, and it turns home on its own when its food only just covers the way back from where it stands.
+- A halted attack, raid, hunt, support or founding march loses its target.
+- Halting an army fleeing after a lost field battle ends its protection.
+- An army in a gathering that has not left home yet leaves the gathering and stays home.
+- There is no time limit: an attack can be halted any time before it arrives.
+- Every order given to an army on the move (halt, recall, field order) takes effect at the centre of the next hex on its route.
 
 ## 4. Guests must be able to walk home (implemented)
 

@@ -13,10 +13,10 @@ import enHud from '../../i18n/locales/en/hud.json';
 import enCatalogue from '../../i18n/locales/en/catalogue.json';
 import { ApiError } from '../../api/client';
 
-const { recallArmy } = vi.hoisted(() => ({ recallArmy: vi.fn() }));
+const { recallArmy, haltArmy } = vi.hoisted(() => ({ recallArmy: vi.fn(), haltArmy: vi.fn() }));
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { ...actual.api, recallArmy } };
+  return { ...actual, api: { ...actual.api, recallArmy, haltArmy } };
 });
 
 function army(overrides: Partial<ArmyResponse> = {}): ArmyResponse {
@@ -281,5 +281,62 @@ describe('ArmyPanel dispatch unit rows', () => {
     const spearman = (unitSnapshot.data as UnitDefinitionResponse[]).find((u) => u.type === 'spearman')!;
     expect(world.dispatchDraft!.provisions).toBe(spearman.foodCarryCapacity * 7);
     expect((all.element as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ArmyPanel halt', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    haltArmy.mockReset();
+  });
+
+  function mountPanel() {
+    return mount(ArmyPanel, {
+      global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
+    });
+  }
+
+  /** Still on its way out: arrives in an hour. */
+  const marching = (id: string) =>
+    army({ id, movement: { ...army().movement!, arrivesAt: new Date(Date.now() + 3600_000).toISOString() } });
+
+  it('shows Halt for an army on the move, not for one standing on its destination', async () => {
+    const world = useWorldStore();
+    world.armies = [marching('army-1')];
+    world.selectArmy('army-1');
+    const wrapper = mountPanel();
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="army-halt"]').exists()).toBe(true));
+    expect(wrapper.find('[data-testid="army-recall"]').exists()).toBe(true);
+
+    world.armies = [army({ id: 'army-1' })];
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="army-halt"]').exists()).toBe(false));
+    expect(wrapper.find('[data-testid="army-recall"]').exists()).toBe(true);
+  });
+
+  it('calls the halt endpoint and refreshes the armies', async () => {
+    const world = useWorldStore();
+    world.armies = [marching('army-1')];
+    world.selectArmy('army-1');
+    haltArmy.mockResolvedValue(army({ id: 'army-1' }));
+    const refresh = vi.spyOn(world, 'refreshArmies').mockResolvedValue(undefined);
+
+    const wrapper = mountPanel();
+    await wrapper.get('[data-testid="army-halt"]').trigger('click');
+
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled());
+    expect(haltArmy).toHaveBeenCalledWith('army-1', undefined);
+  });
+
+  it('a refused halt (409) shows the translated rejection on the row', async () => {
+    const world = useWorldStore();
+    world.armies = [marching('army-1')];
+    world.selectArmy('army-1');
+    haltArmy.mockRejectedValue(new ApiError(409, { title: 'Nothing to halt.', status: 409, rejection: 'NothingToHalt' }));
+
+    const wrapper = mountPanel();
+    await wrapper.get('[data-testid="army-halt"]').trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="army-recall-refusal"]').exists()).toBe(true));
+    expect(wrapper.get('[data-testid="army-recall-refusal"]').text()).toBe('The army is not on the move.');
   });
 });

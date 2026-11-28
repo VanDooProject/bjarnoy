@@ -50,6 +50,22 @@ public sealed record RecallResult(RecallOutcome Outcome, ArmyEntity? Army = null
     public bool Accepted => Outcome == RecallOutcome.Recalled && Army is not null;
 }
 
+/// <summary>Outcome of asking an army on the move to stop (<c>docs/design/troop-movement-range.md</c> §3a).</summary>
+public enum HaltOutcome
+{
+    ArmyNotFound,
+
+    /// <summary>The army is not on the move: home (including "arrived home during this very settle"), standing on its destination, stranded or a guest.</summary>
+    NothingToHalt,
+
+    Halted,
+}
+
+public sealed record HaltResult(HaltOutcome Outcome, ArmyEntity? Army = null)
+{
+    public bool Accepted => Outcome == HaltOutcome.Halted && Army is not null;
+}
+
 /// <summary>The outcome of asking to redirect an in-transit founding convoy — mirrors <see cref="RecallResult"/>.</summary>
 public sealed record RetargetFoundingApiResult(RetargetFoundingRejection Rejection, ArmyEntity? Army = null, bool ArmyNotFound = false)
 {
@@ -752,6 +768,50 @@ public sealed class ArmyService(
         var home = domain.Home;
 
         return domain.Recall(at, home, sampler.TerrainAt, currentHex, world.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls);
+    }
+
+    /// <summary>
+    /// Stops an army on the move at the centre of the next hex on its route (<see cref="Army.Halt"/>); an army of a gathering that still
+    /// stands on its own spot is recalled instead and so stays home. Refused (<see cref="HaltOutcome.NothingToHalt"/>) when the army is not
+    /// on the move, or arrived home during this very settle.
+    /// </summary>
+    public async Task<HaltResult> HaltAsync(Guid armyId, CancellationToken cancellationToken = default)
+    {
+        var army = await LoadArmyAsync(armyId, cancellationToken).ConfigureAwait(false);
+        if (army?.World is null)
+        {
+            return new HaltResult(HaltOutcome.ArmyNotFound);
+        }
+
+        var clock = army.World.ToClock();
+        var now = clock.ToGameTime(_timeProvider.GetUtcNow());
+
+        var outcome = await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false);
+        if (outcome == ArmySettleOutcome.FoldedHome)
+        {
+            await SaveAsync(cancellationToken).ConfigureAwait(false);
+            return new HaltResult(HaltOutcome.NothingToHalt);
+        }
+
+        var domain = army.ToDomain();
+        var (world, sampler, rivers, walls) = await RoutingAsync(army, now, cancellationToken).ConfigureAwait(false);
+        var halted = domain.Halt(now, domain.Home, sampler.TerrainAt, world.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls);
+        if (halted is null)
+        {
+            if (outcome == ArmySettleOutcome.Updated)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            return new HaltResult(HaltOutcome.NothingToHalt, army);
+        }
+
+        army.ApplyDomain(halted);
+        await SaveAsync(cancellationToken).ConfigureAwait(false);
+
+        _logger.LogInformation("Army {ArmyId} halted at {Now}.", armyId, now);
+
+        return new HaltResult(HaltOutcome.Halted, army);
     }
 
     /// <summary>
