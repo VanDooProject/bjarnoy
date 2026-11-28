@@ -3239,6 +3239,17 @@ describe('WorldModel linked realm border', () => {
     // Both hexes sit on the axis between the two longhouses, deep inside the joined realm: no outer edge at all.
     expect(realmEdges(model, aSide).every(Boolean)).toBe(true);
     expect(realmEdges(model, bSide).every(Boolean)).toBe(true);
+    // The joined realm's far rim still has its outline.
+    const rim = along(9);
+    expect(model.realmBorderOwnerAt(rim.q, rim.r)).toBe(b.id);
+    expect(realmEdges(model, rim).some((owned) => !owned)).toBe(true);
+  });
+
+  it('keeps the line between two settlements of the player on different islands whose claims meet', () => {
+    const { model, a, b, along } = setup();
+    a.islandId = 'island-a';
+    b.islandId = 'island-b';
+    expect(model.realmBorderKeyAt(along(3).q, along(3).r)).not.toBe(model.realmBorderKeyAt(along(4).q, along(4).r));
   });
 
   it("keeps a hex inside the realm when B's building stands on ground only A claims", () => {
@@ -3255,7 +3266,6 @@ describe('WorldModel linked realm border', () => {
     expect(model.realmBorderOwnerAt(ground.q, ground.r)).toBe(a.id);
     expect(realmEdges(model, ground).every(Boolean)).toBe(true);
   });
-
 });
 
 // A settlement whose Longhouse is destroyed (level 0) sees nothing around its centre (docs/design/skirmish/realm-takeover.md);

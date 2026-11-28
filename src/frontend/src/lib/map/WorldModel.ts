@@ -2127,15 +2127,16 @@ export class WorldModel {
   /**
    * The realm whose border runs around this hex, as a key only compared between neighbouring hexes: the edge between two hexes with
    * the same key is inside one realm and gets no line. A linked group is one realm (docs/design/economy.md), so its members share a
-   * key: a rival's is the server's `realmId` (its oldest linked member); the player's own settlements share the account's key, since
-   * two of them whose claims touch are linked by that very touch, and own settlements that do not touch never share an edge.
+   * key: a rival's is the server's `realmId` (its oldest linked member); the player's own settlements on one island share one key
+   * (`realmGroupKey`), since two of them whose claims touch are linked by that very touch, and own settlements that do not touch never
+   * share an edge. Settlements on different islands never link, so their claims meeting over the sea keep the line between them.
    */
   realmBorderKeyAt(q: number, r: number): string | undefined {
     const ownerId = this.realmBorderOwnerAt(q, r);
     if (ownerId === undefined) return undefined;
     const settlement = this.settlements.get(ownerId);
     if (!settlement) return ownerId;
-    return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${settlement.ownerId}`;
+    return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${realmGroupKey(settlement)}`;
   }
 
   /**
