@@ -5,7 +5,7 @@
 // SettlementCanvas components against a standalone, backend-free WorldModel
 // (same trick stores/world.ts's own DEMO_MODE model uses), so this page can
 // never go stale relative to what the live renderer actually looks like.
-import { computed, markRaw, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -15,59 +15,20 @@ import MobileHudDrawer from '../components/hud/MobileHudDrawer.vue';
 import WorldMapCanvas from '../components/map/WorldMapCanvas.vue';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import AtlasSprite from '../components/AtlasSprite.vue';
-import { hexDistance } from '../lib/hex/coords';
-import { WorldModel } from '../lib/map/WorldModel';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import {
-  buildShowcaseVillage,
   SHOWCASE_PREVIEW_RADIUS,
   SHOWCASE_RENDER_RADIUS,
   showcaseWorldFrame,
 } from '../lib/showcase/showcaseVillage';
-import { DEFAULT_GENERATION, enumerateIslands } from '../lib/map/worldGenerator';
+import { buildShowcase, DEFAULT_SEED, PLAYER_ID } from '../lib/showcase/showcaseWorld';
 import { buildingArt, terrainArt, type ArtRef } from '../lib/map/buildingArt';
 import type { AtlasFrameRect } from '../lib/map/atlas';
 
 const router = useRouter();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-// A fixed, known-good archipelago rather than a fresh roll on every page load.
-// Picked by scoring 3000 seeds (20260000..20262999) on the "one view" frame, then
-// moved on by hand when the river generator started meandering and again when rivers got more mouths and left the shore: its
-// island frames a big bog lake and moss land, a village between the rivers and
-// the coast (with a harbour), a giant mountain and a sand coast.
-const DEFAULT_SEED = 20261831;
-// The whole default world: islands are ~150 hexes across and ~100+ apart, so a
-// small disc around the origin is usually open sea. Listing the labels costs
-// nothing like DEMO_MASK_RADIUS's fog mask (this page never fogs — see
-// `buildShowcase` below, the village belongs to its own owner id, never the "showcase" player id).
-const SHOWCASE_RADIUS = DEFAULT_GENERATION.worldRadius;
-const PLAYER_ID = 'showcase';
-
 const seed = ref(DEFAULT_SEED);
-
-/**
- * One model per seed, shared by both map frames: the whole archipelago (its
- * labels cost nothing like DEMO_MASK_RADIUS's fog mask) plus a built-up village
- * on the island nearest the origin (where the world-mode camera starts), so the
- * hero map and the "one view" frame show the same place at two zooms. Building
- * the world once also halves the (whole-world) island enumeration.
- */
-function buildShowcase(worldSeed: number) {
-  const model = new WorldModel(worldSeed);
-  const islands = enumerateIslands({ seed: worldSeed, generation: DEFAULT_GENERATION }, SHOWCASE_RADIUS);
-  model.setIslands(islands);
-  const nearest = islands.reduce<(typeof islands)[number] | undefined>(
-    (best, island) =>
-      !best || hexDistance({ q: 0, r: 0 }, island) < hexDistance({ q: 0, r: 0 }, best) ? island : best,
-    undefined,
-  );
-  const { frameCenter: center } = buildShowcaseVillage(model, nearest ?? { q: 0, r: 0 }, worldSeed);
-  // `markRaw`: same reasoning as stores/world.ts's own model — a plain class
-  // meant to be read directly by the renderer, not walked by Vue's reactivity
-  // proxy on every tile access.
-  return { model: markRaw(model), center };
-}
 
 // Built once the building catalogue has loaded: the village is placed under the catalogue's own terrain rules (`lib/map/placementRules.ts`).
 const showcase = ref<ReturnType<typeof buildShowcase> | null>(null);
