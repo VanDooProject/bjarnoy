@@ -8,7 +8,7 @@
     "longhouses": "Langhäuser",
     "building": "Im Bau",
     "buildingTime": "{order} · {time}",
-    "queueEmpty": "Bauschlange leer",
+    "queueEmpty": "Keine Bauaufträge",
     "armiesOut": "Armeen unterwegs",
     "armiesOutCount": "{count} Armee unterwegs | {count} Armeen unterwegs",
     "none": "keine",
@@ -16,7 +16,7 @@
     "garrisonCount": "{count} in der Garnison",
     "switchTo": "Wechseln zu {name}",
     "switchCue": "Wechseln ›",
-    "emptyQueues": "{count} Reich mit leerer Bauschlange | {count} Reiche mit leerer Bauschlange",
+    "emptyQueues": "{count} Reich ohne Bauauftrag | {count} Reiche ohne Bauauftrag",
     "islands": "Inseln"
   },
   "settlementRename": {
