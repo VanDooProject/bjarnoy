@@ -1,11 +1,23 @@
 {
   "focusHome": "Zurück zu deiner Siedlung",
   "settlementMenu": {
-    "toggle": "Siedlungsmenü",
-    "goTo": "Zu {name}",
+    "toggle": "Deine Reiche",
+    "centre": "Auf der Karte zentrieren",
     "rename": "Umbenennen …",
-    "realms": "Deine Reiche",
-    "longhouse": "Langhaus {level}"
+    "realmCount": "{count} Reich | {count} Reiche",
+    "longhouses": "Langhäuser",
+    "building": "Im Bau",
+    "buildingTime": "{order} · {time}",
+    "queueEmpty": "Bauschlange leer",
+    "armiesOut": "Armeen unterwegs",
+    "armiesOutCount": "{count} Armee unterwegs | {count} Armeen unterwegs",
+    "none": "keine",
+    "garrison": "Garnison",
+    "garrisonCount": "{count} in der Garnison",
+    "switchTo": "Wechseln zu {name}",
+    "switchCue": "Wechseln ›",
+    "emptyQueues": "{count} Reich mit leerer Bauschlange | {count} Reiche mit leerer Bauschlange",
+    "islands": "Inseln"
   },
   "settlementRename": {
     "label": "Name der Siedlung",
