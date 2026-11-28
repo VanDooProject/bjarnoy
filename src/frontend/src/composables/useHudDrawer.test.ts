@@ -12,7 +12,7 @@ function fakeEvent(
   clientY: number,
   timeStamp: number,
   pointerId = 1,
-  opts: { isPrimary?: boolean; pointerType?: string; button?: number; target?: object } = {},
+  opts: { isPrimary?: boolean; pointerType?: string; button?: number; buttons?: number; target?: object } = {},
 ) {
   const currentTarget = bar;
   return {
@@ -22,6 +22,7 @@ function fakeEvent(
     isPrimary: opts.isPrimary ?? true,
     pointerType: opts.pointerType ?? 'touch',
     button: opts.button ?? 0,
+    buttons: opts.buttons,
     currentTarget,
     target: opts.target ?? currentTarget,
   } as unknown as PointerEvent;
@@ -129,6 +130,48 @@ describe('useHudDrawer', () => {
     drawer.onPointerDown(fakeEvent(0, 0, 1));
     drawer.onPointerMove(fakeEvent(150, 50, 2)); // different pointerId
     expect(drawer.dragging.value).toBe(false);
+  });
+
+  describe('a mouse pointerup that never arrived', () => {
+    const mouse = (y: number, t: number, buttons: number) => fakeEvent(y, t, 1, { pointerType: 'mouse', buttons });
+
+    it('a later buttonless mouse move drops the pending gesture instead of arming a phantom drag', () => {
+      const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
+      drawer.onPointerDown(mouse(30, 0, 1)); // e.g. the grip tap; its pointerup is lost
+      drawer.onPointerMove(mouse(400, 500, 0)); // the next move, far away, no button down
+      expect(drawer.dragging.value).toBe(false);
+      drawer.onPointerUp(mouse(400, 520, 0));
+      expect(drawer.consumeClickSuppression()).toBe(false);
+      expect(drawer.isOpen.value).toBe(false);
+    });
+
+    it('the click after the next real press is not swallowed', () => {
+      const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
+      drawer.onPointerDown(mouse(30, 0, 1));
+      drawer.onPointerMove(mouse(400, 500, 0));
+      drawer.onPointerDown(mouse(400, 600, 1)); // press on a nav link
+      drawer.onPointerUp(mouse(400, 650, 0));
+      expect(drawer.consumeClickSuppression()).toBe(false);
+    });
+
+    it('a new mouse press over a pending gesture starts fresh, so a shaky tap does not arm from the stale start', () => {
+      const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
+      drawer.onPointerDown(mouse(30, 0, 1)); // pointerup lost
+      drawer.onPointerDown(mouse(400, 600, 1)); // press on a nav link, no buttonless move in between
+      drawer.onPointerMove(mouse(404, 610, 1)); // a few px of jitter, far from the stale start
+      drawer.onPointerUp(mouse(404, 620, 0));
+      expect(drawer.dragging.value).toBe(false);
+      expect(drawer.consumeClickSuppression()).toBe(false);
+    });
+
+    it('a mouse drag with the button held still arms and commits as before', () => {
+      const drawer = useHudDrawer(ref<HudBarPosition>('top'), ref(300));
+      drawer.onPointerDown(mouse(0, 0, 1));
+      drawer.onPointerMove(mouse(150, 50, 1));
+      expect(drawer.dragging.value).toBe(true);
+      drawer.onPointerUp(mouse(150, 50, 0));
+      expect(drawer.isOpen.value).toBe(true);
+    });
   });
 
   describe('consumeClickSuppression', () => {

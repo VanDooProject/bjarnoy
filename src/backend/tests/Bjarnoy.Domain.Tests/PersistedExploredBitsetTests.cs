@@ -167,4 +167,32 @@ public class PersistedExploredBitsetTests
         Assert.All(groups, g => Assert.All(g.Value, h => Assert.Equal(g.Key, FogChunkLayout.ChunkOf(h))));
         Assert.True(groups.Count > 1, "a radius-40 disc must straddle several chunks");
     }
+
+    [Fact]
+    public void Union_ors_two_chunks_without_mutating_either_and_treats_empty_and_full_as_identity_and_absorbing()
+    {
+        var all = HexesOfChunk(Chunk);
+        var a = PersistedExploredBitset.Encode(Chunk, [all[0], all[1]]);
+        var b = PersistedExploredBitset.Encode(Chunk, [all[1], all[2]]);
+        var aBefore = a.Bits!.ToArray();
+
+        var union = PersistedExploredBitset.Union(a, b);
+
+        Assert.Equal(new HashSet<HexCoord> { all[0], all[1], all[2] }, PersistedExploredBitset.Decode(Chunk, union));
+        Assert.Equal(aBefore, a.Bits);
+        Assert.Equal(a, PersistedExploredBitset.Union(a, ExploredChunkData.None));
+        Assert.Equal(b, PersistedExploredBitset.Union(ExploredChunkData.None, b));
+        Assert.True(PersistedExploredBitset.Union(a, ExploredChunkData.Full).IsFull);
+        Assert.True(PersistedExploredBitset.Union(ExploredChunkData.Full, b).IsFull);
+    }
+
+    [Fact]
+    public void Union_of_two_complementary_halves_is_promoted_to_full()
+    {
+        var all = HexesOfChunk(Chunk);
+        var firstHalf = PersistedExploredBitset.Encode(Chunk, all.Take(all.Count / 2));
+        var secondHalf = PersistedExploredBitset.Encode(Chunk, all.Skip(all.Count / 2));
+
+        Assert.True(PersistedExploredBitset.Union(firstHalf, secondHalf).IsFull);
+    }
 }

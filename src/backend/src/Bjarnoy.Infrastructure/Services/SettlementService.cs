@@ -1088,6 +1088,18 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken);
 
     /// <summary>
+    /// Every settlement of the world as plain rows, without buildings or any other navigation: for callers that only read its scalar
+    /// fields (owner, user, id) to pick out some of them before loading the ones they need in full.
+    /// </summary>
+    public Task<List<SettlementEntity>> GetForWorldLightAsync(
+        Guid worldId, CancellationToken cancellationToken = default) =>
+        _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
     /// The settlements standing on one island — backs
     /// <c>GET .../plot-suggestion</c>'s <c>IslandSettlements</c>, so a
     /// landing-page visitor previewing a plot sees who their would-be
@@ -1144,7 +1156,7 @@ public sealed class SettlementService(
         // settlement's owning user (the anchor load includes Owner) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? Settlement.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile) = await RiverSiteAsync(booking.WorldId, coord, cancellationToken)
@@ -1242,7 +1254,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? Settlement.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);

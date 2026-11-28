@@ -612,9 +612,17 @@ public static class WorldEndpoints
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
         var result = new List<OwnBuildOrdersResponse>();
         var seenRealms = new HashSet<Guid>();
-        foreach (var own in (await settlements.GetForWorldAsync(worldId, cancellationToken))
+
+        // A realm's members all load with its group, so a settlement an earlier session already covered needs no group of its own.
+        var covered = new HashSet<Guid>();
+        foreach (var own in (await settlements.GetForWorldLightAsync(worldId, cancellationToken))
                      .Where(s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId)))
         {
+            if (covered.Contains(own.Id))
+            {
+                continue;
+            }
+
             var session = await settlements.GetGroupAsync(own.Id, cancellationToken);
             if (session is null)
             {
@@ -622,6 +630,11 @@ public static class WorldEndpoints
             }
 
             var realmId = session.Store.RealmIdOf(own.Id);
+            foreach (var member in session.Members.Where(m => session.Store.RealmIdOf(m.Id) == realmId))
+            {
+                covered.Add(member.Id);
+            }
+
             if (!seenRealms.Add(realmId))
             {
                 continue;
