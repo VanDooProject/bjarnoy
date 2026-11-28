@@ -220,6 +220,13 @@ export const router = createRouter({
       beforeEnter: () => awaitShowcaseManifests(),
     },
     {
+      path: '/docs/units',
+      name: 'units-docs',
+      component: () => import('../views/UnitsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => awaitShowcaseManifests(),
+    },
+    {
       path: '/docs/founding',
       name: 'founding-docs',
       component: () => import('../views/FoundingView.vue'),
