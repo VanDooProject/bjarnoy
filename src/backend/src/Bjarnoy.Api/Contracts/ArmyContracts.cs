@@ -610,7 +610,7 @@ public sealed record ForeignMovementResponse(
 /// A marching army of another player inside the viewer's sight. Deliberately nothing but identity (to colour by: its home, and
 /// <paramref name="Relation"/>, how its owner stands to the viewer, <see cref="SettlementRelations"/>, so an army without a home
 /// wears its owner's colour too; never the owner's ids, an anonymous owner id is that player's credential), kind of marker and where
-/// it is going next: no mission, target, units or provisions.
+/// it is going next, and its exact unit stacks (<paramref name="Stacks"/>, as for the viewer's own armies): no mission, target or provisions.
 /// </summary>
 public sealed record ForeignArmyResponse(
     Guid Id,
@@ -618,7 +618,8 @@ public sealed record ForeignArmyResponse(
     string Relation,
     bool IsFleet,
     HexPointResponse Position,
-    ForeignMovementResponse Movement)
+    ForeignMovementResponse Movement,
+    IReadOnlyList<ArmyUnitStackResponse> Stacks)
 {
     public static ForeignArmyResponse From(ForeignArmy army, string relation) => new(
         army.Id,
@@ -631,7 +632,8 @@ public sealed record ForeignArmyResponse(
             [.. army.Stretch.Path.Select(HexPointResponse.From)],
             [.. army.Stretch.CumulativeHours],
             [.. army.Stretch.EdgeHours],
-            army.Stretch.ArrivesAt));
+            army.Stretch.ArrivesAt),
+        [.. army.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))]);
 }
 
 /// <summary>One unit type's count in an army report.</summary>

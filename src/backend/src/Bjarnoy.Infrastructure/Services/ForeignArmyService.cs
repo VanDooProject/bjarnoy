@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Movement;
+using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.World;
@@ -8,11 +9,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Bjarnoy.Infrastructure.Services;
 
 /// <summary>
-/// A foreign army a viewer sees marching: where it stands and the short stretch of its route ahead — nothing of its mission, target,
-/// units, provisions or the part of the route behind it.
+/// A foreign army a viewer sees marching: where it stands and the short stretch of its route ahead — its exact unit stacks, and nothing of its mission, target,
+/// provisions or the part of the route behind it.
 /// </summary>
 /// <param name="UserId">The owner's account, for working out how it stands to the viewer; never sent to the viewer.</param>
-public sealed record ForeignArmy(Guid Id, Guid? SettlementId, Guid UserId, bool IsFleet, HexCoord Position, ForeignRouteStretch Stretch);
+public sealed record ForeignArmy(Guid Id, Guid? SettlementId, Guid UserId, bool IsFleet, HexCoord Position, ForeignRouteStretch Stretch,
+    IReadOnlyList<UnitStack> Stacks);
 
 /// <summary>
 /// "Foreign armies in sight" (<c>docs/design/map-fog-v2.md</c> §1g): the marching armies of other players that stand inside the
@@ -63,7 +65,7 @@ public sealed class ForeignArmyService(GameDbContext dbContext, ExploredAreaServ
             }
 
             var stretch = ForeignRouteStretch.Clip(transit.Movement, gameNow, hex => Sight.Contains(sight, hex));
-            seen.Add(new ForeignArmy(entity.Id, entity.SettlementId, entity.UserId, domain.IsFleet, position, stretch));
+            seen.Add(new ForeignArmy(entity.Id, entity.SettlementId, entity.UserId, domain.IsFleet, position, stretch, domain.Stacks));
         }
 
         return seen;
