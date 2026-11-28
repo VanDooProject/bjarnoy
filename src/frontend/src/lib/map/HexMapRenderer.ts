@@ -788,6 +788,8 @@ export interface HoverInfo {
   premiumLocked?: boolean;
   // Only ever set for the viewer's own building — "click to open".
   openable?: boolean;
+  /** The mouse is on an HTML marker's dial (the building HUD), not on the hex itself: the marker shows the details, no tooltip. */
+  onMarker?: true;
 }
 
 /**
@@ -2577,6 +2579,8 @@ export class HexMapRenderer {
   );
   private lastPointer = { x: 0, y: 0 };
   private hoveredKey: string | null = null;
+  /** The hover comes from an HTML marker's dial (`HoverInfo.onMarker`). */
+  private hoverOnMarker = false;
   /** Mouse position in canvas px while hovering the canvas (never set for touch/pen); null otherwise. */
   private hoverPointer: { x: number; y: number } | null = null;
   /** The camera the hover was last worked out under; a camera move under a still mouse works it out again (`refreshHover`). */
@@ -3639,7 +3643,13 @@ export class HexMapRenderer {
     // Hover (and so the dial's grow-on-hover) is a mouse affordance only.
     this.hoverPointer = e.pointerType === 'mouse' ? screen : null;
     this.hoverCamera = this.camera;
-    this.setHoveredCoord(this.hexAtPointer(screen));
+    this.hoverAt(screen);
+  }
+
+  /** Hovers what the pointer at canvas point `screen` means: an HTML marker's hex (flagged `onMarker`), else the hex under it. */
+  private hoverAt(screen: { x: number; y: number }) {
+    const marker = this.pointerTarget?.(screen) ?? null;
+    this.setHoveredCoord(marker ?? this.pickHex(screenToWorld(this.camera, screen, this.viewport)), marker !== null);
   }
 
   /** The hex the pointer at canvas point `screen` means: over an HTML marker's dial the hex it belongs to (like its click), else the hex under it. */
@@ -3655,14 +3665,15 @@ export class HexMapRenderer {
     const at = this.hoverPointer;
     if (!at || this.dragging || this.interactionLocked || this.camera === this.hoverCamera) return;
     this.hoverCamera = this.camera;
-    this.setHoveredCoord(this.hexAtPointer(at));
+    this.hoverAt(at);
   }
 
-  private setHoveredCoord(coord: AxialCoord | null) {
+  private setHoveredCoord(coord: AxialCoord | null, onMarker = false) {
     if (!coord) this.hoverPointer = null;
     const key = coord ? coordKey(coord) : null;
-    if (key === this.hoveredKey) return;
+    if (key === this.hoveredKey && onMarker === this.hoverOnMarker) return;
     this.hoveredKey = key;
+    this.hoverOnMarker = onMarker;
     this.hoverLayer.clear();
     if (!coord) {
       this.options.onHoverChange?.(null);
@@ -3702,7 +3713,8 @@ export class HexMapRenderer {
 
     if (mode === 'settlement') {
       const river = worldModel.getRiverTile(coord.q, coord.r);
-      this.options.onHoverChange?.(this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river));
+      const info = this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river);
+      this.options.onHoverChange?.(onMarker ? { ...info, onMarker: true } : info);
     }
   }
 
