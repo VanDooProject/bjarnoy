@@ -99,6 +99,12 @@ rather than needing a separate mechanism.
   refused if the target guild is itself at its cap.
 - **Break**: `Leader` of either guild, on an `Active` treaty only.
 
+### Shared vision
+
+Members of a guild share vision in their world: each member's settlements, towers and marching armies reveal the map
+for all of them, and each member's explored ground counts as explored for all of them. Ground seen only through
+guildmates is not kept after leaving. Full rules: `map-fog-v2.md` §1a.
+
 ### Map colours
 
 Realm borders, settlement markers and owner names on the map show how that
