@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// The army ring's bubbles and what they hand the map view: our own army offers Field order and Recall (with the Armies panel's gating)
+// The army ring's bubbles and what they hand the map view: our own army offers Field order, Halt and Recall (with the Armies panel's gating)
 // and Tile; a foreign army Send army here and Tile; several armies under the click show as a list (the hub says how many) and picking
 // one swaps to its ring, the hub going back up to the list. 12 o'clock stays empty, the army's info card stands beside the ring.
 import { createPinia, setActivePinia } from 'pinia';
@@ -50,12 +50,12 @@ describe('ArmyRingMenu', () => {
     return found;
   };
 
-  it('own army: Field order, Recall and Tile, the hub names the army and its men, its card stands beside the ring', () => {
+  it('own army: Field order, Halt, Recall and Tile, the hub names the army and its men, its card stands beside the ring', () => {
     useWorldStore().armies = [ownArmy()];
 
     const ring = mountRing(['own-1']);
 
-    expect(labels(ring)).toEqual(['Append goal', 'Recall', 'Tile']);
+    expect(labels(ring)).toEqual(['Append goal', 'Halt', 'Recall', 'Tile']);
     expect(ring.get('.ring-hub').text()).toContain('Your army');
     expect(ring.get('.ring-hub').text()).toContain('77 men');
     expect(ring.get('[data-testid="ring-side-card"] [data-testid="army-info-card"]').attributes('data-kind')).toBe('own');
@@ -109,6 +109,19 @@ describe('ArmyRingMenu', () => {
     expect(ring.emitted('close')).toHaveLength(1);
   });
 
+  it('Halt goes through the world store and closes the ring once the army is halted', async () => {
+    const world = useWorldStore();
+    world.armies = [ownArmy()];
+    const halt = vi.spyOn(world, 'haltArmyLive').mockResolvedValue(undefined as never);
+    const ring = mountRing(['own-1']);
+
+    await bubble(ring, 'Halt').trigger('click');
+    await flushPromises();
+
+    expect(halt).toHaveBeenCalledWith('own-1');
+    expect(ring.emitted('close')).toHaveLength(1);
+  });
+
   it('Recall refused keeps the ring open and shows the refusal in it', async () => {
     const world = useWorldStore();
     world.armies = [ownArmy()];
@@ -122,7 +135,7 @@ describe('ArmyRingMenu', () => {
     expect(ring.find('[data-testid="ring-error"]').exists()).toBe(true);
   });
 
-  it('an army at home has no Recall and no Field order, only Tile', () => {
+  it('an army at home has no Halt, no Recall and no Field order, only Tile', () => {
     useWorldStore().armies = [ownArmy({ atHome: true, movement: null })];
 
     expect(labels(mountRing(['own-1']))).toEqual(['Tile']);
