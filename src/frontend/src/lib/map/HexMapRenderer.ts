@@ -5750,7 +5750,7 @@ export class HexMapRenderer {
     }
 
     const waterline = createWaterlineBorders(
-      { realmBorderOwnerAt: (q, r) => worldModel.realmBorderOwnerAt(q, r), isLowered: this.isLoweredHex },
+      { realmBorderKeyAt: (q, r) => worldModel.realmBorderKeyAt(q, r), isLowered: this.isLoweredHex },
       TILE_W,
       TILE_H,
     );
@@ -5775,7 +5775,7 @@ export class HexMapRenderer {
       // claimed hex, including edges shared with another owned hex, which
       // drew a solid mesh over the whole realm instead of a border around it.
       // On a coast the line sits on the waterline the player sees (sea art's top face is lower than land's), see realmBorderWaterline.
-      const { wash, lines } = waterline.hexGeometry(c, ownerId);
+      const { wash, lines } = waterline.hexGeometry(c, worldModel.realmBorderKeyAt(c.q, c.r)!);
       this.borderLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color, alpha: 0.12 });
 
       // Back edges (and in world mode, which has no tall art, all edges) stay in the layer under the toppings; in
