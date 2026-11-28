@@ -1898,6 +1898,90 @@ public sealed partial record Army
     }
 
     /// <summary>
+    /// Stops this army on the move (<c>docs/design/troop-movement-range.md</c> §3a): on its way out, on its way home, or fleeing after a lost
+    /// field battle. It walks on to the next hex centre (<see cref="Movement.Movement.OrderStartAt"/>) and stands there like an army that has
+    /// reached its destination: an outbound leg that ends on that hex, with the way home planned from it and its turn-around recomputed from
+    /// the food it carries then (<see cref="Movement.Movement.Create"/>, as a dispatch does). <see langword="null"/> when there is nothing to
+    /// halt: the army is not on a movement, is stranded, or already stands (arrived on its destination).
+    /// </summary>
+    /// <remarks>
+    /// The mission becomes <see cref="ArmyMission.Move"/> and every target is dropped (an attack, raid, hunt, support or founding march
+    /// loses it); the new movement has no <see cref="Movement.Movement.FieldBattleImmuneUntil"/>, so halting a fleeing army ends its
+    /// protection. No food check refuses it: the halt hex lies on a route that was checked. An army without a home, or with no route home
+    /// from the halt hex, is stranded there (<see cref="Strand"/>) and starves when its food runs out. An army of a gathering that still
+    /// stands on its own garrison spot is recalled instead: it is home again at once (<see cref="Recall"/>).
+    /// </remarks>
+    /// <param name="home">The hex the army returns to (<see cref="Home"/>); <see langword="null"/> for an army without a home.</param>
+    public Army? Halt(
+        DateTimeOffset now, HexCoord? home, Func<HexCoord, Terrain> terrainAt, double speedFactor = 1.0,
+        Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null, WallRules? walls = null)
+    {
+        ArgumentNullException.ThrowIfNull(terrainAt);
+
+        if (Location is not ArmyLocation.InTransit { Movement: var movement } || movement.IsStranded)
+        {
+            return null;
+        }
+
+        // A group that has not left its own spot yet stays home: leaving the gathering is recalling it from where it stands.
+        if (GatheringId is not null && !movement.IsReturning && movement.Path.Count == 1 && movement.Path[0] == HomeSpot)
+        {
+            return Recall(now, home, terrainAt, null, speedFactor, isRiver, isWideRiver, walls);
+        }
+
+        // Standing on its destination (before it turns home on its own), or arrived home: nothing is moving.
+        if (now >= movement.ArrivesAt)
+        {
+            return null;
+        }
+
+        var start = movement.OrderStartAt(now);
+        var haltHex = start.Hex;
+        var upkeepPerHour = TotalUpkeepPerHour;
+        var provisionsNow = ProvisionsAt(now);
+        var stopped = (this with
+        {
+            Mission = ArmyMission.Move,
+            TargetSettlementId = null,
+            TargetBuildingCoord = null,
+            TargetCampCoord = null,
+        }).LeaveGathering();
+
+        var isLandUnit = !IsFleet;
+        var back = HasHome ? RouteHome(haltHex, home, terrainAt, isLandUnit, isRiver, isWideRiver, walls) : null;
+        if (back is not { Count: > 0 })
+        {
+            // No home, or no way home from here: it stays on the halt hex and starves when its food runs out. Stranded at the instant it
+            // gets there, with the stretch to it in front, so the marker does not jump.
+            var stranded = (ArmyLocation.InTransit)stopped.Strand(start.At, haltHex).Location;
+            var (walk, walkHours, walkEdges) = start.Prepend(stranded.Movement.Path, stranded.Movement.CumulativeHours, stranded.Movement.EdgeHours);
+            return stopped with
+            {
+                Location = new ArmyLocation.InTransit(stranded.Movement with
+                {
+                    DepartedAt = start.DepartedAt,
+                    Path = walk,
+                    CumulativeHours = walkHours,
+                    EdgeHours = walkEdges,
+                    FieldBattleImmuneUntil = null,
+                }),
+                Provisions = start.ProvisionsBaseline(provisionsNow, upkeepPerHour, now),
+            };
+        }
+
+        var speed = TotalSpeed;
+        var (path, cumulativeHours, edgeHours) = start.Prepend([haltHex], [0], [0]);
+        var backHours = HexPathfinder.CumulativeHours(back, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        var backEdges = HexPathfinder.EdgeHours(back, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        var baseline = start.ProvisionsBaseline(provisionsNow, upkeepPerHour, now);
+        var standing = Movement.Movement.Create(
+            start.DepartedAt, path, cumulativeHours, edgeHours, back, backHours, backEdges, baseline, upkeepPerHour)
+            with { RoutePlannedAt = now };
+
+        return stopped with { Location = new ArmyLocation.InTransit(standing), Provisions = baseline };
+    }
+
+    /// <summary>
     /// Puts this army onto an immediate, non-cancellable, direct-path-home
     /// march (issue #206 §5) — the mechanical consequence of losing (or
     /// tying) a <see cref="FieldBattleResolver"/> interception. Deliberately
