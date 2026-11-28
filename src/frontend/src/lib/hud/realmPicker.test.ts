@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   emptyQueueCount,
+  marksEmptyQueue,
   groupRealmsByIsland,
   islandOutline,
   ISLAND_OUTLINES,
@@ -95,8 +96,27 @@ describe('summarizeRealm', () => {
 });
 
 describe('emptyQueueCount', () => {
-  it('counts realms with a known empty queue only', () => {
-    expect(emptyQueueCount([{ queueEmpty: true }, { queueEmpty: false }, { queueEmpty: null }, { queueEmpty: true }])).toBe(2);
+  it('counts realms with a known empty queue only, and never a beach camp', () => {
+    const realms = [
+      { id: 'a', isBeachCamp: false },
+      { id: 'b', isBeachCamp: false },
+      { id: 'c', isBeachCamp: false },
+      { id: 'd', isBeachCamp: false },
+      { id: 'camp', isBeachCamp: true },
+    ];
+    const statuses = new Map([
+      ['a', { queueEmpty: true }],
+      ['b', { queueEmpty: false }],
+      ['c', { queueEmpty: null }],
+      ['d', { queueEmpty: true }],
+      ['camp', { queueEmpty: true }],
+    ]);
+    expect(emptyQueueCount(realms, statuses)).toBe(2);
+  });
+  it('marks no beach camp, whatever its queue', () => {
+    expect(marksEmptyQueue({ isBeachCamp: true }, { queueEmpty: true })).toBe(false);
+    expect(marksEmptyQueue({ isBeachCamp: false }, { queueEmpty: true })).toBe(true);
+    expect(marksEmptyQueue({ isBeachCamp: false }, undefined)).toBe(false);
   });
 });
 

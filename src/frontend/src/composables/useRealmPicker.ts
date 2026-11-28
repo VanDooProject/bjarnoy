@@ -81,7 +81,7 @@ export function useRealmPicker(fallbackName: () => string) {
     return map;
   });
 
-  const emptyCount = computed(() => emptyQueueCount([...statuses.value.values()]));
+  const emptyCount = computed(() => emptyQueueCount(realms.value, statuses.value));
   const currentIslandName = computed(() => islands.value.find((i) => i.current)?.name ?? null);
   const longhouses = (realmId: string) => longhousesOfRealm(world.myRealms, realmId);
 

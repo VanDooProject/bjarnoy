@@ -124,9 +124,20 @@ export function summarizeRealm(input: RealmStatusInput, now: number): RealmStatu
   };
 }
 
-/** How many realms have an empty build queue (realms whose queue is unknown do not count). */
-export function emptyQueueCount(statuses: readonly Pick<RealmStatus, 'queueEmpty'>[]): number {
-  return statuses.filter((s) => s.queueEmpty === true).length;
+/**
+ * Whether the extended view marks a realm for its empty build queue (the row's dot and the trigger's count). Beach camps are left
+ * out: they have no Longhouse, so an idle camp is not a realm waiting for its next build.
+ */
+export function marksEmptyQueue(realm: Pick<PickerRealmInput, 'isBeachCamp'>, status: Pick<RealmStatus, 'queueEmpty'> | undefined): boolean {
+  return !realm.isBeachCamp && status?.queueEmpty === true;
+}
+
+/** How many realms the extended view marks for an empty build queue (realms whose queue is unknown do not count). */
+export function emptyQueueCount(
+  realms: readonly Pick<PickerRealmInput, 'id' | 'isBeachCamp'>[],
+  statuses: ReadonlyMap<string, Pick<RealmStatus, 'queueEmpty'>>,
+): number {
+  return realms.filter((r) => marksEmptyQueue(r, statuses.get(r.id))).length;
 }
 
 /** Hand-made blob outlines for the island icons (viewBox 0 0 36 26): outline only, no inner marks. */

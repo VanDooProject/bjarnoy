@@ -4,7 +4,7 @@
 // pointer or keyboard focus, the open realm by default.
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { LonghouseMember, PickerIsland, PickerRealm, RealmStatus } from '../../lib/hud/realmPicker';
+import { marksEmptyQueue, type LonghouseMember, type PickerIsland, type PickerRealm, type RealmStatus } from '../../lib/hud/realmPicker';
 import type { MessageSchema } from '../../i18n/schema';
 import RealmDetail from './RealmDetail.vue';
 import RealmIslandIcon from './RealmIslandIcon.vue';
@@ -23,7 +23,7 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const hoveredId = ref<string | null>(null);
 const allRealms = computed(() => props.islands.flatMap((island) => island.realms.map((realm) => ({ realm, island }))));
 const shown = computed(() => allRealms.value.find((e) => e.realm.id === hoveredId.value) ?? allRealms.value.find((e) => e.realm.current) ?? allRealms.value[0]);
-const emptyQueue = (realm: PickerRealm) => props.extended && props.statuses.get(realm.id)?.queueEmpty === true;
+const emptyQueue = (realm: PickerRealm) => props.extended && marksEmptyQueue(realm, props.statuses.get(realm.id));
 </script>
 
 <template>
