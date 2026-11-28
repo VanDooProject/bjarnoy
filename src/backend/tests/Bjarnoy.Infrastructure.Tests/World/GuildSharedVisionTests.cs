@@ -263,6 +263,11 @@ public class GuildSharedVisionTests : IDisposable
         Assert.Contains(seen, a => a.Position == new HexCoord(152, 0) && a.UserId == UserOf(Stranger));
         Assert.Contains(seen, a => a.Position == new HexCoord(-100, 0) && a.UserId == UserOf(Mate));
 
+        // Only the guildmate's own army shares its sight with the viewer (a Spearman's radius, no Ravens); a rival's radius is never sent.
+        var expected = FogVisionRadii.ArmyVisionRadius([new UnitStack(UnitType.Spearman, 1)]);
+        Assert.Equal(expected, seen.Single(a => a.UserId == UserOf(Mate)).SharedVisionRadius);
+        Assert.Null(seen.Single(a => a.UserId == UserOf(Stranger)).SharedVisionRadius);
+
         await LeaveGuildAsync(Viewer);
         Assert.Empty(await foreign.GetAsync(_worldId, Viewer, DateTimeOffset.UtcNow, Ct));
     }

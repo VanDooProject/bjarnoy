@@ -1768,6 +1768,11 @@ export interface ForeignArmyResponse {
   movement: ForeignMovementResponse;
   /** The units the army is made of, exact; what a viewer sees when they point at or tap its marker. */
   stacks: ArmyUnitStackResponse[];
+  /**
+   * How far the army sees, for the live fog. Only for an army whose owner shares vision with the viewer (a guildmate,
+   * docs/design/map-fog-v2.md §1a); null otherwise, so a rival's radius never leaks.
+   */
+  visionRadius: number | null;
 }
 
 /**

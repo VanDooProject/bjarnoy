@@ -612,6 +612,10 @@ public sealed record ForeignMovementResponse(
 /// wears its owner's colour too; never the owner's ids, an anonymous owner id is that player's credential), kind of marker and where
 /// it is going next, and its exact unit stacks (<paramref name="Stacks"/>, as for the viewer's own armies): no mission, target or provisions.
 /// </summary>
+/// <param name="VisionRadius">
+/// How far the army sees, for the viewer's live fog layer. Only for an army whose owner shares vision with the viewer (a guildmate,
+/// <c>docs/design/map-fog-v2.md</c> §1a); null otherwise, so a rival's radius never leaks.
+/// </param>
 public sealed record ForeignArmyResponse(
     Guid Id,
     Guid? SettlementId,
@@ -619,7 +623,8 @@ public sealed record ForeignArmyResponse(
     bool IsFleet,
     HexPointResponse Position,
     ForeignMovementResponse Movement,
-    IReadOnlyList<ArmyUnitStackResponse> Stacks)
+    IReadOnlyList<ArmyUnitStackResponse> Stacks,
+    int? VisionRadius = null)
 {
     public static ForeignArmyResponse From(ForeignArmy army, string relation) => new(
         army.Id,
@@ -633,7 +638,8 @@ public sealed record ForeignArmyResponse(
             [.. army.Stretch.CumulativeHours],
             [.. army.Stretch.EdgeHours],
             army.Stretch.ArrivesAt),
-        [.. army.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))]);
+        [.. army.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
+        army.SharedVisionRadius);
 }
 
 /// <summary>One unit type's count in an army report.</summary>

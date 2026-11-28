@@ -55,6 +55,7 @@ export function foreignArmy(overrides: Partial<ForeignArmyResponse> = {}): Forei
       arrivesAt: '2026-01-01T04:00:00Z',
     },
     stacks: [{ unit: 'spearman', count: 62 }],
+    visionRadius: null,
     ...overrides,
   };
 }

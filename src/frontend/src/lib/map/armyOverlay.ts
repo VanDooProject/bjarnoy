@@ -27,7 +27,8 @@ export function armyOverlayMovement(m: {
 /**
  * The marker of another player's army marching inside our sight (docs/design/map-fog-v2.md §1g): in its owner's realm colour (own, guild,
  * treaty or rival, like the realm borders, from the relation the server sends: an army without a home wears it too), never selected, and
- * flagged `foreign` so the renderer gives it no fog vision.
+ * flagged `foreign`. A rival's army lifts none of our fog; a guildmate's (the server sends a `visionRadius` only for those, §1a) does, live,
+ * like our own (`sharesVision`).
  */
 export function foreignArmyMarker(army: ForeignArmyResponse): ArmyOverlayMarker {
   return {
@@ -36,8 +37,9 @@ export function foreignArmyMarker(army: ForeignArmyResponse): ArmyOverlayMarker 
     selected: false,
     returning: false,
     isFleet: army.isFleet,
-    // A foreign army lifts none of our fog, so the radius is never read.
-    visionRadius: 0,
+    // Only a guildmate's army carries a radius; for any other foreign army it is never read.
+    visionRadius: army.visionRadius ?? 0,
+    sharesVision: army.visionRadius != null,
     movement: armyOverlayMovement(army.movement),
     foreign: true,
     color: relationColor(army.relation),
