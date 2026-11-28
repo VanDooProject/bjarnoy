@@ -18,6 +18,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { useWorldStore } from '../../stores/world';
+import ReservedFooter from './ReservedFooter.vue';
 import { useBuildOrders } from '../../composables/useQueueOrders';
 import { useHudPanelContent } from '../../composables/useHudPanelContent';
 import { confirmedBuild, coordKey, heldBuildRows, releaseBuildRow } from '../../composables/buildFeedback';
@@ -88,14 +89,6 @@ watch(confirmedBuild, async (event) => {
   if (heldBuildRows.value.length === 0) revealed.value = false;
 });
 
-// Issue #158: a footer note when any queued order is a waiting one — its
-// cost sits reserved (still in `hud.resources`, still counted against the
-// storage cap) but unspendable elsewhere. Reads `hud.reserved` — the sum of
-// every waiting order's cost — rather than re-deriving it locally.
-const reservedTotal = computed(() => {
-  const r = world.hud.reserved;
-  return r.wood + r.stone + r.food + r.iron;
-});
 </script>
 
 <template>
@@ -134,14 +127,7 @@ const reservedTotal = computed(() => {
         {{ t('hud.buildQueue.cancel') }}
       </button>
     </div>
-    <div v-if="reservedTotal > 0" class="status-subtext reserved-footer">
-      {{ t('hud.buildQueue.reservedFooter', {
-        wood: Math.round(world.hud.reserved.wood),
-        stone: Math.round(world.hud.reserved.stone),
-        food: Math.round(world.hud.reserved.food),
-        iron: Math.round(world.hud.reserved.iron),
-      }) }}
-    </div>
+    <ReservedFooter />
     <div v-if="error" class="status-subtext error">{{ error }}</div>
   </div>
 </template>
@@ -213,11 +199,6 @@ const reservedTotal = computed(() => {
 }
 .status-row.is-waiting .status-row-time {
   color: var(--muted);
-}
-.reserved-footer {
-  padding-top: 8px;
-  margin-top: 4px;
-  border-top: 1px solid var(--panel-border);
 }
 .status-row-top {
   display: flex;
