@@ -863,24 +863,35 @@ export function wastedDepthAt(q: number, r: number, world: WorldSeed): number | 
 }
 
 // Deterministic Norse-flavoured island names, mirroring the backend's
-// `Bjarnoy.Domain.World.IslandNames` (the stem/ending lists are copy-kept in
+// `Bjarnoy.Domain.World.IslandNames` (the prefix/stem/ending lists are copy-kept in
 // sync by eye, not shared code — demo mode has no access to backend code and
 // only ever needs *a* name, not the exact same one a live world would pick).
+const NAME_PREFIXES = [
+  'Litla', 'Stora', 'Ytre', 'Indre', 'Nordre', 'Sudre',
+  'Vestre', 'Austre', 'Svarta', 'Kvita', 'Rauda', 'Helga',
+];
 const NAME_STEMS = [
   'Bjorn', 'Fjord', 'Grim', 'Hav', 'Isa', 'Jarl', 'Kettil', 'Lyng',
   'Mork', 'Nord', 'Orm', 'Rav', 'Sig', 'Thor', 'Ulf', 'Vald',
   'Ymir', 'Aske', 'Brand', 'Dyr', 'Eik', 'Frost', 'Gard', 'Hjalm',
+  'Alf', 'Bard', 'Dag', 'Egil', 'Frey', 'Gunn', 'Hald', 'Kol',
+  'Leif', 'Njord', 'Odd', 'Rune', 'Skog', 'Stein', 'Torv', 'Vind',
 ];
 const NAME_ENDINGS = [
   'ey', 'holm', 'vik', 'nes', 'fjell', 'sund', 'strand', 'berg',
-  'havn', 'skar', 'oy', 'dal',
+  'havn', 'skar', 'oy', 'dal', 'sker', 'stad', 'lund', 'by',
 ];
 
 function islandNameFor(cellCol: number, cellRow: number, seed: number): string {
   const stem = NAME_STEMS[Math.floor(hash2(cellCol, cellRow, seed + 101) * NAME_STEMS.length) % NAME_STEMS.length];
   const ending =
     NAME_ENDINGS[Math.floor(hash2(cellCol, cellRow, seed + 103) * NAME_ENDINGS.length) % NAME_ENDINGS.length];
-  return stem + ending;
+  const name = stem + ending;
+  // Two thirds of the islands get no prefix word (same rule as the backend).
+  const h = hash2(cellCol, cellRow, seed + 107);
+  if (h < 2 / 3) return name;
+  const prefix = NAME_PREFIXES[Math.min(Math.floor((h - 2 / 3) * 3 * NAME_PREFIXES.length), NAME_PREFIXES.length - 1)];
+  return `${prefix} ${name}`;
 }
 
 /**
