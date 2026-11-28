@@ -1599,6 +1599,7 @@
       "army": "Army orders",
       "split": "Fastest training split",
       "simulator": "Fight simulator",
+      "realms": "Realm details",
       "leaderboard": "Leaderboard history",
       "camps": "Camps on the world map"
     },
@@ -1649,6 +1650,14 @@
       "heading": "Fight simulator",
       "body": "With Premium you can simulate a battle between armies you choose without sending anyone. Nothing is saved and nothing in your game changes. You find it at {path}, once you are logged in.",
       "caption": "A simulated fight reads like a real battle report."
+    },
+    "realms": {
+      "heading": "Realm details",
+      "body": "Premium gives you the extended realm picker automatically; there is no setting for it. Without Premium the picker is the plain list of your islands and realms, where you switch realm, centre the map and rename.",
+      "desktop": "With Premium, a detail pane beside the list shows the realm under your pointer: its island and name, every Longhouse with its level, what is being built and the time left, the armies out and the garrison, and a button to switch to it. A gold dot marks a realm whose build queue is empty, and the realm name in the top bar carries a badge that counts them. Beach camps never count.",
+      "phone": "On a phone the realms sit as cards under the island tabs, each with its Longhouses and a status line. An island with only one realm shows its full detail with a Switch button.",
+      "freeCaption": "The plain island list.",
+      "premiumCaption": "The island list, with the details of a realm beside it."
     },
     "leaderboard": {
       "heading": "Leaderboard history",

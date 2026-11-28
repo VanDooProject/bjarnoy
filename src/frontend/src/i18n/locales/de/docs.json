@@ -1599,6 +1599,7 @@
       "army": "Armeebefehle",
       "split": "Aufteilung „Am schnellsten“",
       "simulator": "Kampfsimulator",
+      "realms": "Reichsdetails",
       "leaderboard": "Bestenliste im Rückblick",
       "camps": "Lager auf der Weltkarte"
     },
@@ -1649,6 +1650,14 @@
       "heading": "Kampfsimulator",
       "body": "Mit Premium kannst du eine Schlacht zwischen Armeen, die du selbst zusammenstellst, durchspielen, ohne jemanden loszuschicken. Nichts wird gespeichert, und in deinem Spiel ändert sich nichts. Du findest ihn unter {path}, sobald du angemeldet bist.",
       "caption": "Ein simulierter Kampf liest sich wie ein echter Kampfbericht."
+    },
+    "realms": {
+      "heading": "Reichsdetails",
+      "body": "Mit Premium bekommst du die erweiterte Reichsauswahl automatisch; eine Einstellung dafür gibt es nicht. Ohne Premium ist die Auswahl die schlichte Liste deiner Inseln und Reiche, in der du das Reich wechselst, die Karte zentrierst und umbenennst.",
+      "desktop": "Mit Premium zeigt ein Detailbereich neben der Liste das Reich unter deinem Mauszeiger: seine Insel und seinen Namen, jedes Langhaus mit seiner Stufe, was gerade gebaut wird und wie lange es noch dauert, die Armeen unterwegs und die Besatzung, dazu einen Knopf zum Wechseln. Ein goldener Punkt markiert ein Reich ohne Bauauftrag, und der Reichsname in der oberen Leiste trägt ein Zählerzeichen dafür. Strandlager zählen nie mit.",
+      "phone": "Auf dem Handy erscheinen die Reiche als Karten unter den Inselreitern, jede mit ihren Langhäusern und einer Statuszeile. Hat eine Insel nur ein Reich, zeigt ihre Karte alle Details samt Wechseln-Knopf.",
+      "freeCaption": "Die schlichte Inselliste.",
+      "premiumCaption": "Die Inselliste, daneben die Details eines Reichs."
     },
     "leaderboard": {
       "heading": "Bestenliste im Rückblick",

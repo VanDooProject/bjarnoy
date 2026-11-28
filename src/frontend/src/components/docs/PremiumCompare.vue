@@ -2,11 +2,11 @@
 // One Premium illustration: the game's own component fed with demo data, free on the left and Premium on the right (or just
 // the Premium side when there is no free state). Pure illustration, so it is inert (nothing inside can be clicked or tabbed
 // to) and hidden from screen readers; the text next to it carries the meaning.
-defineProps<{ freeCaption?: string; premiumCaption?: string }>();
+defineProps<{ freeCaption?: string; premiumCaption?: string; /** One column on any width, for an illustration too wide to sit beside another. */ stacked?: boolean }>();
 </script>
 
 <template>
-  <div class="compare" :class="{ single: !$slots.free }" data-testid="premium-compare">
+  <div class="compare" :class="{ single: !$slots.free || stacked }" data-testid="premium-compare">
     <figure v-if="$slots.free" class="side is-free" data-testid="premium-compare-free">
       <figcaption class="label">{{ $t('docs.premium.compare.free') }}</figcaption>
       <div class="frame" inert aria-hidden="true"><slot name="free" /></div>

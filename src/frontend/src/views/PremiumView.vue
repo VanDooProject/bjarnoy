@@ -10,6 +10,7 @@ import PremiumCompare from '../components/docs/PremiumCompare.vue';
 import PremiumRingCard from '../components/docs/premium/PremiumRingCard.vue';
 import PremiumBuildingBox from '../components/docs/premium/PremiumBuildingBox.vue';
 import PremiumArmyDetail from '../components/docs/premium/PremiumArmyDetail.vue';
+import PremiumRealmPicker from '../components/docs/premium/PremiumRealmPicker.vue';
 import PremiumLeaderboardWeek from '../components/docs/premium/PremiumLeaderboardWeek.vue';
 import PremiumWorldMap from '../components/docs/premium/PremiumWorldMap.vue';
 import QuestReward from '../components/onboarding/QuestReward.vue';
@@ -43,7 +44,7 @@ const registerQuest = demoRegisterQuest();
 const report = demoBattleReport();
 
 const tocLinks = computed(() =>
-  ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'leaderboard', 'camps'].map((id) => ({ href: `#${id}`, label: t(`docs.premium.toc.${id}`) })),
+  ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'].map((id) => ({ href: `#${id}`, label: t(`docs.premium.toc.${id}`) })),
 );
 </script>
 
@@ -139,6 +140,17 @@ const tocLinks = computed(() =>
         </i18n-t>
         <PremiumCompare :premium-caption="$t('docs.premium.simulator.caption')">
           <template #premium><BattleReportCard :report="report" side="attacker" /></template>
+        </PremiumCompare>
+      </section>
+
+      <section id="realms" class="block">
+        <h2>{{ $t('docs.premium.realms.heading') }}</h2>
+        <p class="text">{{ $t('docs.premium.realms.body') }}</p>
+        <p class="text">{{ $t('docs.premium.realms.desktop') }}</p>
+        <p class="text">{{ $t('docs.premium.realms.phone') }}</p>
+        <PremiumCompare stacked>
+          <template #free><PremiumRealmPicker :premium="false" /></template>
+          <template #premium><PremiumRealmPicker :premium="true" /></template>
         </PremiumCompare>
       </section>
 

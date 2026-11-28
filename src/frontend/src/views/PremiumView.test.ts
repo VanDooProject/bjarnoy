@@ -19,8 +19,9 @@ import enHud from '../i18n/locales/en/hud.json';
 import enQuests from '../i18n/locales/en/quests.json';
 import enLeaderboard from '../i18n/locales/en/leaderboard.json';
 import enReports from '../i18n/locales/en/reports.json';
+import enCatalogue from '../i18n/locales/en/catalogue.json';
 
-const SECTIONS = ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'leaderboard', 'camps'];
+const SECTIONS = ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'];
 
 let appPinia: Pinia;
 
@@ -33,7 +34,7 @@ async function mountPage() {
     attachTo: document.body,
     global: {
       plugins: [
-        createTestI18n({ docs: enDocs, hud: enHud, quests: enQuests, leaderboard: enLeaderboard, reports: enReports }),
+        createTestI18n({ docs: enDocs, hud: enHud, quests: enQuests, leaderboard: enLeaderboard, reports: enReports, catalogue: enCatalogue }),
         router,
         appPinia,
       ],
@@ -144,6 +145,19 @@ describe('PremiumView', () => {
     const wrapper = await mountPage();
     expect(wrapper.get('#simulator').text()).toContain('/simulator');
     expect(wrapper.get('#simulator .card').text()).toContain('Victory');
+    wrapper.unmount();
+  });
+
+  it('shows the plain realm list for free and the extended picker, with details and the empty-queue dot, for Premium', async () => {
+    const wrapper = await mountPage();
+    const free = wrapper.get('#realms [data-testid="premium-compare-free"]');
+    const premium = wrapper.get('#realms [data-testid="premium-compare-premium"]');
+    expect(free.findAll('[data-testid="realm-row"]').length).toBe(3);
+    expect(free.find('[data-testid="realm-detail"]').exists()).toBe(false);
+    expect(free.find('[data-testid="queue-empty-dot"]').exists()).toBe(false);
+    expect(premium.findAll('[data-testid="realm-row"]').length).toBe(3);
+    expect(premium.get('[data-testid="realm-detail"]').text()).toContain('Hafrsvik');
+    expect(premium.findAll('[data-testid="queue-empty-dot"]').length).toBe(1); // Eikheim, the realm with nothing to build
     wrapper.unmount();
   });
 

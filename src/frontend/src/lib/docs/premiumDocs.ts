@@ -1,6 +1,8 @@
 // What the Premium docs page (/docs/premium) shows: the numbers it names and the demo data its illustrations are fed with.
 // The illustrations are the game's own components; everything they need beyond a prop is built here from pure functions, so
 // nothing on the page reads or writes the player's real game state.
+import type { LonghouseMember, PickerIsland, PickerRealmInput, RealmStatus } from '../hud/realmPicker';
+import { groupRealmsByIsland } from '../hud/realmPicker';
 import type { ArmyResponse, BattleReportAttackerLine, BattleReportDefenderLine, QuestResponse } from '../../api/types';
 import type { BuildingHudViewModel } from '../hud/buildingHud';
 import type { RingCost } from '../map/ringAvailability';
@@ -106,4 +108,43 @@ export function demoBattleReport(): BattleReportCardData {
 export function demoClosedWeekStarts(now: number, weeks = LEADERBOARD_HISTORY_WEEKS): string[] {
   const week = 7 * 24 * 3600 * 1000;
   return Array.from({ length: weeks }, (_, i) => new Date(now - (i + 1) * week).toISOString());
+}
+
+/**
+ * The realm picker's data for a player with three realms on two islands, the open one first: what the picker's components take as
+ * props. Realm two has an empty build queue (the extended view's gold dot). `statuses` is what the extended view reads; the plain
+ * list ignores it.
+ */
+export function demoRealmPicker(): {
+  islands: PickerIsland[];
+  statuses: Map<string, RealmStatus>;
+  longhouses: (realmId: string) => LonghouseMember[];
+} {
+  const realms: PickerRealmInput[] = [
+    { id: 'realm-1', name: 'Hafrsvik', isBeachCamp: false, islandId: 'island-1', q: 0, r: 0 },
+    { id: 'realm-2', name: 'Eikheim', isBeachCamp: false, islandId: 'island-1', q: 9, r: 3 },
+    { id: 'realm-3', name: 'Vindfjord', isBeachCamp: false, islandId: 'island-2', q: 40, r: -6 },
+  ];
+  const islands = groupRealmsByIsland(
+    realms,
+    [
+      { id: 'island-1', name: 'Brandskar' },
+      { id: 'island-2', name: 'Skarnes' },
+    ],
+    'realm-1',
+  );
+  const statuses = new Map<string, RealmStatus>([
+    ['realm-1', { building: { building: 'longhouse', targetLevel: 6, remainingSeconds: 42 * 60 }, queueEmpty: false, armiesOut: 1, garrison: 35 }],
+    ['realm-2', { building: null, queueEmpty: true, armiesOut: 0, garrison: 12 }],
+    ['realm-3', { building: { building: 'lumberjack', targetLevel: 5, remainingSeconds: 13 * 60 }, queueEmpty: false, armiesOut: 0, garrison: 0 }],
+  ]);
+  const members: Record<string, LonghouseMember[]> = {
+    'realm-1': [
+      { id: 's-1', name: 'Hafrsvik', level: 6 },
+      { id: 's-4', name: 'Nordvik', level: 3 },
+    ],
+    'realm-2': [{ id: 's-2', name: 'Eikheim', level: 4 }],
+    'realm-3': [{ id: 's-3', name: 'Vindfjord', level: 2 }],
+  };
+  return { islands, statuses, longhouses: (realmId) => members[realmId] ?? [] };
 }
