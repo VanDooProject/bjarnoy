@@ -1615,7 +1615,7 @@
     },
     "queue": {
       "heading": "Warteschlange beim Bauen",
-      "body": "Jede Siedlung hat nur wenige Bauplätze. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Bauplätze belegt sind. Mit Premium warten Aufträge hinter den Bauplätzen, so viele, wie die Siedlung Bauplätze hat, mindestens aber {min}: Ihre Kosten werden sofort zurückgelegt, und sie starten der Reihe nach, sobald Plätze frei werden.",
+      "body": "Jede Siedlung hat nur wenige Bauplätze. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Bauplätze belegt sind. Mit Premium warten Aufträge hinter den Bauplätzen, so viele, wie die Siedlung Bauplätze hat, mindestens aber {min}. Ihre Kosten legt das Spiel sofort zurück, und sie starten der Reihe nach, sobald Plätze frei werden.",
       "lapse": "Endet dein Premium, bleiben die wartenden Aufträge bestehen und starten trotzdem. Einen neuen kannst du erst hinzufügen, wenn alle gestartet sind.",
       "freeCaption": "Beide Bauplätze sind belegt: Die Karte sagt, dass kein Bauplatz frei ist.",
       "premiumCaption": "Der Auftrag wartet hinter den laufenden Bauten und startet von selbst."
@@ -1653,9 +1653,9 @@
     },
     "realms": {
       "heading": "Reichsdetails",
-      "body": "Mit Premium bekommst du die erweiterte Reichsauswahl automatisch; eine Einstellung dafür gibt es nicht. Ohne Premium ist die Auswahl die schlichte Liste deiner Inseln und Reiche, in der du das Reich wechselst, die Karte zentrierst und umbenennst.",
-      "desktop": "Mit Premium zeigt ein Detailbereich neben der Liste das Reich unter deinem Mauszeiger: seine Insel und seinen Namen, jedes Langhaus mit seiner Stufe, was gerade gebaut wird und wie lange es noch dauert, die Armeen unterwegs und die Besatzung, dazu einen Knopf zum Wechseln. Ein goldener Punkt markiert ein Reich ohne Bauauftrag, und der Reichsname in der oberen Leiste trägt ein Zählerzeichen dafür. Strandlager zählen nie mit.",
-      "phone": "Auf dem Handy erscheinen die Reiche als Karten unter den Inselreitern, jede mit ihren Langhäusern und einer Statuszeile. Hat eine Insel nur ein Reich, zeigt ihre Karte alle Details samt Wechseln-Knopf.",
+      "body": "Mit Premium bekommst du die erweiterte Reichsauswahl automatisch, du musst nichts einstellen. Ohne Premium ist die Auswahl die schlichte Liste deiner Inseln und Reiche, in der du das Reich wechselst, die Karte zentrierst und umbenennst.",
+      "desktop": "Mit Premium zeigt ein Detailbereich neben der Liste das Reich unter deinem Mauszeiger. Du siehst seine Insel und seinen Namen, jedes Langhaus mit seiner Stufe, was gerade gebaut wird und wie lange noch, die Armeen unterwegs und die Besatzung. Mit einem Knopf wechselst du dorthin. Ein goldener Punkt markiert ein Reich ohne Bauauftrag, und neben dem Reichsnamen in der oberen Leiste steht, wie viele Reiche das sind. Strandlager zählen nie mit.",
+      "phone": "Auf dem Handy erscheinen die Reiche als Karten unter den Insel-Tabs, jede mit ihren Langhäusern und einer Statuszeile. Hat eine Insel nur ein Reich, zeigt ihre Karte alle Details samt Wechseln-Knopf.",
       "freeCaption": "Die schlichte Inselliste.",
       "premiumCaption": "Die Inselliste, daneben die Details eines Reichs."
     },
