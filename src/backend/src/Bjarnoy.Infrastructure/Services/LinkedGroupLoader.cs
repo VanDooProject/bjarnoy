@@ -325,5 +325,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
         .Include(s => s.Queue)
         .Include(s => s.Garrison)
         .Include(s => s.TrainingQueue)
-        .Include(s => s.Runes);
+        .Include(s => s.Runes)
+        // Five sibling collections in one JOIN multiply into a cartesian product (buildings x queue x garrison x ...).
+        .AsSplitQuery();
 }

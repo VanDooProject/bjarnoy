@@ -1155,6 +1155,7 @@ public sealed class ArmyService(
             .Include(a => a.Stacks)
             .Include(a => a.TargetSettlement)
             .Include(a => a.Gathering)
+            .AsSplitQuery()
             .Where(a => a.WorldId == worldId)
             .OrderBy(a => a.Id)
             .ToListAsync(cancellationToken);
@@ -2509,6 +2510,7 @@ public sealed class ArmyService(
             .Include(s => s.Garrison)
             .Include(s => s.TrainingQueue)
             .Include(s => s.Runes)
+            .AsSplitQuery()
             .Where(s => s.WorldId == worldId && s.Id != excludeSettlementId
                 && ((s.CentreQ == hex.Q && s.CentreR == hex.R)
                     || s.Buildings.Any(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.Q == hex.Q && b.R == hex.R)))
@@ -2569,6 +2571,7 @@ public sealed class ArmyService(
             .Include(s => s.Garrison)
             .Include(s => s.TrainingQueue)
             .Include(s => s.Runes)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
 
     /// <summary>
@@ -2608,7 +2611,8 @@ public sealed class ArmyService(
             .Include(a => a.Settlement!).ThenInclude(s => s.Queue)
             .Include(a => a.Settlement!).ThenInclude(s => s.Garrison)
             .Include(a => a.Settlement!).ThenInclude(s => s.TrainingQueue)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Runes);
+            .Include(a => a.Settlement!).ThenInclude(s => s.Runes)
+            .AsSplitQuery();
 
     /// <summary>Writes the session back and saves when settling changed anything: a real change worth keeping even if the request was refused.</summary>
     private async Task SaveIfChangedAsync(LinkedGroupSession session, CancellationToken cancellationToken)
