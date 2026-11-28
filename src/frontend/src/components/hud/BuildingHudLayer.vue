@@ -29,6 +29,7 @@ import {
 } from '../../composables/useBuildingHudMotion';
 import { prefersReducedMotion } from '../../lib/motion';
 import type { AxialCoord } from '../../lib/hex/coords';
+import type { PointerTarget } from '../../lib/map/HexMapRenderer';
 import {
   ageViewModel,
   hudMarkerKeys,
@@ -79,7 +80,7 @@ export interface BuildingHudRenderer {
   /** Touch taps on the map, which still reach the map itself: a tap on a marker's dial reveals it. */
   setTapObserver(fn: ((screen: { x: number; y: number }) => void) | null): void;
   /** A click or tap on a marker (dial or box) reaches the hex the marker belongs to, not the one it is drawn over. */
-  setPointerTarget(fn: ((screen: { x: number; y: number }) => AxialCoord | null) | null): void;
+  setPointerTarget(target: PointerTarget | null): void;
   /** Called once per rendered map frame after the camera moved: the markers are placed from it, in the frame the canvas presents. */
   setFrameObserver(fn: (() => void) | null): void;
   /** The open ring menu's footprint (canvas px); markers beneath it fade out like the progress dials do. */
@@ -456,6 +457,16 @@ function pointerTargetAt(screen: { x: number; y: number }): AxialCoord | null {
   const hexKey = placedMarkerAt(screen)?.hexKey;
   return hexKey === undefined ? null : (placeables.value.find((p) => p.hexKey === hexKey)?.coord ?? null);
 }
+
+/** A placed marker (not faded, layer not hidden) stands on hex `key`: hovering that hex hovers the marker, which shows the details. */
+function marksHex(key: string): boolean {
+  if (hudHidden.value) return false;
+  for (const disc of dialDiscs.values()) if (disc.key === key) return true;
+  return false;
+}
+
+/** What the map asks the layer about the pointer (`setPointerTarget`). */
+const pointerTarget: PointerTarget = { at: pointerTargetAt, marksHex };
 
 /**
  * The marker the mouse is directly on (its dial disc; the box takes no pointer), or null. Of several the one stacked on top wins (`stackOrder`:
@@ -841,7 +852,7 @@ onMounted(() => {
   if (root.value) ensureBoxObserver().observe(root.value, { box: 'border-box' });
   window.addEventListener('keydown', onKeyDown);
   props.renderer?.setTapObserver(onMapTap);
-  props.renderer?.setPointerTarget(pointerTargetAt);
+  props.renderer?.setPointerTarget(pointerTarget);
   props.renderer?.setFrameObserver(tick);
   props.renderer?.setSettlementBadgeCovered(badgeCovered.value);
 });
@@ -857,7 +868,7 @@ watch(
     previous?.setFrameObserver(null);
     previous?.setSettlementBadgeCovered(false);
     next?.setTapObserver(onMapTap);
-    next?.setPointerTarget(pointerTargetAt);
+    next?.setPointerTarget(pointerTarget);
     next?.setFrameObserver(tick);
     next?.setSettlementBadgeCovered(badgeCovered.value);
   },
