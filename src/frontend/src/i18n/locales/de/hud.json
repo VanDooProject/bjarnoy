@@ -724,12 +724,12 @@
     "armyOf": {
       "rival": "Feindliche Armee",
       "guild": "Gildenarmee",
-      "treaty": "Armee eines Friedensbündnisses"
+      "treaty": "Verbündete Armee"
     },
     "fleetOf": {
       "rival": "Feindliche Flotte",
       "guild": "Gildenflotte",
-      "treaty": "Flotte eines Friedensbündnisses"
+      "treaty": "Verbündete Flotte"
     },
     "marching": {
       "north": "Marschiert nach Norden",
