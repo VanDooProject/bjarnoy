@@ -98,9 +98,16 @@ describe('resourcesReadyInSeconds', () => {
   });
 
   it('is carried by computeAvailability only while resources are short', () => {
-    const short = computeAvailability(input({ available: { ...RICH, wood: 70 }, rates, storageCap: cap }));
+    const short = computeAvailability(input({ available: { ...RICH, wood: 70 }, rates, storageCap: cap, premium: true }));
     expect(short.resourcesReadyInSeconds).toBe(1800);
-    expect(computeAvailability(input({ rates, storageCap: cap })).resourcesReadyInSeconds).toBeNull();
+    expect(computeAvailability(input({ rates, storageCap: cap, premium: true })).resourcesReadyInSeconds).toBeNull();
+  });
+
+  it('is a premium line: a free account gets no time, only the shortfall', () => {
+    const free = computeAvailability(input({ available: { ...RICH, wood: 70 }, rates, storageCap: cap }));
+    expect(free.resourcesReadyInSeconds).toBeNull();
+    expect(free.shortfall).toEqual({ wood: 30 });
+    expect(computeAvailability(input({ available: { ...RICH, wood: 70 }, rates, storageCap: cap, premium: false })).resourcesReadyInSeconds).toBeNull();
   });
 });
 
