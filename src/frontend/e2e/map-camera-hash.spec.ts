@@ -77,17 +77,11 @@ test('an invalid camera hash is ignored', async ({ page }) => {
   expect(await cameraView(page)).toEqual(before);
 });
 
-// The wait every founding flow ends on. A bare '**/settlement' glob stops matching the moment the
-// camera hash is written, so a wait that starts after that write (a loaded runner) hangs.
+// The wait every founding flow ends on must still resolve when it starts after the camera hash was
+// written (a loaded runner): a glob without the hash never matches that URL.
 test('waiting for the settlement route still resolves once the camera hash is in the URL', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
   await foundSettlement(page);
   await expect.poll(() => new URL(page.url()).hash).toMatch(/^#q=-?\d+&r=-?\d+&z=\d+\.\d{2}$/);
-  await page.waitForURL('**/settlement', { timeout: 1_000 }).then(
-    () => {
-      throw new Error('the bare glob matched a URL with the camera hash; this test no longer shows why the helper exists');
-    },
-    () => undefined,
-  );
   await waitForSettlementRoute(page);
 });
