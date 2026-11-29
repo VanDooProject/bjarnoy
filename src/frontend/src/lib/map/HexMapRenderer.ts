@@ -592,7 +592,7 @@ export interface ArmyOverlayMarker {
   isFleet: boolean;
   /**
    * Rings this army sees around itself while marching (`ArmyResponse.visionRadius`, computed by the backend: its best-sighted unit type plus
-   * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants no vision, so its value is never read.
+   * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants vision only when it `sharesVision`, so otherwise its value is never read.
    */
   visionRadius: number;
   /**
@@ -605,9 +605,11 @@ export interface ArmyOverlayMarker {
   movement?: ArmyOverlayMovement;
   /**
    * A marching army of another player inside our sight (docs/design/map-fog-v2.md §1g). Drawn in `color`, never selected, and it grants no
-   * live fog vision (that is only our own armies'). Its `movement` is the short stretch we may see, not the full leg.
+   * live fog vision unless it `sharesVision`. Its `movement` is the short stretch we may see, not the full leg.
    */
   foreign?: boolean;
+  /** A foreign army whose owner shares vision with us (a guildmate, docs/design/map-fog-v2.md §1a): it lifts our fog live like our own. */
+  sharesVision?: boolean;
   /** The marker's colour for a `foreign` army: its owner's realm colour (`realmColor`). Own armies ignore it. */
   color?: number;
 }
@@ -671,9 +673,9 @@ export function armyMarkerAt(
   return armyMarkersAt(armies, placed, screen, hitCentre, 'own')[0] ?? null;
 }
 
-/** Whether `army` lifts our fog live: only our own armies on the march (a foreign army's sight is its owner's). */
+/** Whether `army` lifts our fog live: our own armies on the march, and a guildmate's (shared vision, §1a); never a rival's. */
 export function grantsArmyVision(army: ArmyOverlayMarker): boolean {
-  return !!army.movement && !army.foreign;
+  return !!army.movement && (!army.foreign || !!army.sharesVision);
 }
 
 /**
@@ -7008,7 +7010,7 @@ export class HexMapRenderer {
       // home or as a guest garrison already sits inside its settlement's own
       // explored/visible rings, same scope as the backend's own in-transit-
       // only condition (FogMaskService.GeneratePlayerMaskAsync).
-      // A foreign army's sight is its owner's, not ours: no live fog reveal from it.
+      // A rival's army lifts none of our fog; a guildmate's does (sharesVision), like our own.
       const vision = fogDebugFlags.armyVisionReveal ? armyVisionEntryOf(army, point) : null;
       if (vision) {
         armyVisionSources.push({ x: vision.x, y: vision.y, radiusHexes: vision.radiusHexes });
@@ -7104,7 +7106,7 @@ export class HexMapRenderer {
     // §1c: pushed every tick, independent of any mask fetch — see
     // FogField.setArmyVisionSources's own remarks on why this stays out
     // of the cached mask texture entirely.
-    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE);
+    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE, { x: this.camera.x, y: this.camera.y });
     this.syncArmyCullSources(armyCullSourcesOf(armyVisionLegs));
 
     // Armies that have gone away (arrived home and been folded back) would

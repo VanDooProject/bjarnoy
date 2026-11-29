@@ -1353,6 +1353,13 @@ describe('foreign army markers', () => {
     expect(grantsArmyVision(foreign)).toBe(false);
   });
 
+  it('lifts our fog live for a marching guildmate army that shares its vision, but not a standing one', () => {
+    const mate = { ...foreign, sharesVision: true, visionRadius: 3 };
+    expect(grantsArmyVision(mate)).toBe(true);
+    expect(grantsArmyVision({ ...mate, movement: undefined })).toBe(false);
+    expect(armyVisionEntryOf(mate, { x: 1, y: 2, hexes: [] })).toMatchObject({ radiusHexes: 3 });
+  });
+
   it('gives every marching army a vision source with its own radius, taken from the army as the backend sent it', () => {
     const fleet = { ...own, id: 'fleet', isFleet: true, visionRadius: 16 };
     const catapults = { ...own, id: 'catapults', visionRadius: 1 };

@@ -130,6 +130,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         Assert.Equal(scene.RivalArmyId, army.Id);
         Assert.Equal(scene.RivalSettlementId, army.SettlementId);
         Assert.Equal("rival", army.Relation);
+        Assert.Null(army.VisionRadius);
         Assert.False(army.IsFleet);
         Assert.Equal(new HexPointResponse(scene.Viewer.Q + 3, scene.Viewer.R), army.Position);
         // Two hexes ahead at most, all of them in sight here; nothing of the nine-hex route behind it.
@@ -267,5 +268,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         var seen = Assert.Single(armies!);
         Assert.Null(seen.SettlementId);
         Assert.Equal("guild", seen.Relation);
+        // A guildmate's army shares its sight, so the viewer's live fog can open around it as it marches.
+        Assert.Equal(FogVisionRadii.ArmyVisionRadius([new UnitStack(UnitType.Spearman, 7)]), seen.VisionRadius);
     }
 }

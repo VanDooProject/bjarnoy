@@ -471,7 +471,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
     movement: a.movement ? armyOverlayMovement(a.movement) : undefined,
   }, a, now));
   // docs/design/map-fog-v2.md §1g: other players' troops marching inside our sight, in their owner's colour (guild/treaty/rival like
-  // the realm borders). Never selected, never returning-grey, and the renderer gives them no vision of their own.
+  // the realm borders). Never selected, never returning-grey; only a guildmate's (shared vision, §1a) lifts our fog live.
   for (const a of world.foreignArmies) {
     armies.push(foreignArmyMarker(a));
   }
