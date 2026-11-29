@@ -3,7 +3,6 @@ import type { BuildingDefinitionResponse, BuildOrderResponse, TrainingOrderRespo
 import {
   HUD_BOX_FONT_PX,
   HUD_TIER,
-  affordableInSeconds,
   ageViewModel,
   buildingHudViewModel,
   hudMarkerKeys,
@@ -85,6 +84,15 @@ describe('upgrade state', () => {
     expect(vm.dial.ring).toBe('blocked');
   });
 
+  it('shows the slowest missing resource\'s time, rounded up like the ring card', () => {
+    const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3, { cost: stock({ wood: 100, stone: 100 }) })], available: stock(), rates: stock({ wood: 3600, stone: 360 }) }));
+    expect(vm.upgrade.affordableInSeconds).toBe(1000);
+  });
+
+  it('shows no time when a missing resource has no income', () => {
+    expect(buildingHudViewModel(input({ available: stock({ wood: 40 }), rates: stock() })).upgrade.affordableInSeconds).toBeNull();
+  });
+
   it('is longhouse-locked when the settlement Longhouse is too low', () => {
     const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3, { requiredLonghouseLevel: 9 })] }));
     expect(vm.upgrade.state).toBe('longhouse');
@@ -153,15 +161,6 @@ describe('upgrade state', () => {
     expect(done.upgrade).toMatchObject({ state: 'max', crown: true });
     // A catalogue whose last level is below the type ceiling: standing there is max.
     expect(buildingHudViewModel(input({ level: 3, definitions: [def(1), def(2), def(3)] })).upgrade.state).toBe('max');
-  });
-});
-
-describe('affordableInSeconds', () => {
-  it('takes the slowest missing resource', () => {
-    expect(affordableInSeconds([{ resource: 'wood', amount: 100 }, { resource: 'stone', amount: 100 }], stock({ wood: 3600, stone: 360 }))).toBe(1000);
-  });
-  it('is null when a missing resource has no income', () => {
-    expect(affordableInSeconds([{ resource: 'iron', amount: 5 }], stock())).toBeNull();
   });
 });
 

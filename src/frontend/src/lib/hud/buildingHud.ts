@@ -199,20 +199,6 @@ export interface BuildingHudInput {
   nowMs?: number;
 }
 
-/** Seconds until `rates` cover every `missing` line: the slowest one counts. Null when a missing resource has no income. */
-export function affordableInSeconds(
-  missing: readonly { resource: RingResourceKey; amount: number }[],
-  rates: Readonly<Record<RingResourceKey, number>>,
-): number | null {
-  let seconds = 0;
-  for (const { resource, amount } of missing) {
-    const rate = rates[resource];
-    if (!(rate > 0)) return null;
-    seconds = Math.max(seconds, (amount / rate) * 3600);
-  }
-  return seconds;
-}
-
 function sameHex(o: AxialCoord, c: AxialCoord): boolean {
   return o.q === c.q && o.r === c.r;
 }
@@ -399,6 +385,8 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
     queue: input.queue,
     locked: requirements.length > 0,
     hexBusy,
+    rates: input.rates,
+    storageCap: input.storageCap,
   });
   const base = {
     targetLevel: verdict.nextLevel,
@@ -417,7 +405,7 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
       resource: key,
       amount: availability.shortfall[key]!,
     }));
-    vm.upgrade = { ...base, state: 'short', missing, affordableInSeconds: affordableInSeconds(missing, input.rates) };
+    vm.upgrade = { ...base, state: 'short', missing, affordableInSeconds: availability.resourcesReadyInSeconds };
   } else {
     // Affordable but maybe unable to start right now (slots busy, hex waits behind an order): still "ready" — it queues.
     vm.upgrade = { ...base, state: 'ready' };

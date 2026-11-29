@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The ring menu of army markers: the one RingMenu, with an army's bubbles instead of a tile's. A click on a marker opens it (MapView).
-//  - Our own army: Field order, Recall (the same actions and gating as ArmyDetail's buttons) and Tile.
+//  - Our own army: Field order, Halt, Recall (the same actions and gating as ArmyDetail's buttons) and Tile.
 //  - A foreign army: Send army here (what the tile ring's bubble does for that hex) and Tile.
 //  - Several markers under the click: the hub says how many and each army is one bubble; picking one swaps to its ring, the hub (or
 //    Escape) goes back up to the list.
@@ -11,7 +11,7 @@ import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../../stores/world';
 import { useUnitCatalogueStore } from '../../stores/unitCatalogue';
 import { useArmyRows } from '../../composables/useArmyRows';
-import { useArmyRecall } from '../../composables/useArmyRecall';
+import { useArmyOrders } from '../../composables/useArmyOrders';
 import { armyStacksAreFleet, armyStacksSize } from '../../lib/units/armyDispatch';
 import type { Rect } from '../../lib/map/ringLayout';
 import type { MessageSchema } from '../../i18n/schema';
@@ -42,7 +42,7 @@ const emit = defineEmits<{
 const world = useWorldStore();
 const unitCatalogue = useUnitCatalogueStore();
 const rows = useArmyRows();
-const { isRecalling, recall, refusalFor } = useArmyRecall();
+const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 /** The army whose own ring is showing; null while the list of several is. */
@@ -105,8 +105,11 @@ const actions = computed<RingAction[]>(() => {
         hint: r.fieldOrderLocked ? t('hud.armyPanel.premiumRedirectTitle') : undefined,
       });
     }
+    if (r.canHalt) {
+      list.push({ id: 'halt', label: isHalting(army.id) ? t('hud.armyPanel.halting') : t('hud.armyPanel.halt'), disabled: isBusy(army.id) });
+    }
     if (r.canRecall) {
-      list.push({ id: 'recall', label: isRecalling(army.id) ? t('hud.armyPanel.recalling') : t('hud.armyPanel.recall'), color: 'var(--rival)', disabled: isRecalling(army.id) });
+      list.push({ id: 'recall', label: isRecalling(army.id) ? t('hud.armyPanel.recalling') : t('hud.armyPanel.recall'), color: 'var(--rival)', disabled: isBusy(army.id) });
     }
   } else if (!army.own) {
     list.push({ id: 'send-here', label: t('hud.ringMenu.actions.sendArmyHere') });
@@ -139,9 +142,10 @@ async function onSelect(id: string) {
     case 'field-order':
       emit('field-order', armyId);
       return;
+    case 'halt':
     case 'recall':
-      // The ring stays up while the request runs: a refusal shows in it. Once the army is recalled there is nothing left to do here.
-      await recall(armyId);
+      // The ring stays up while the request runs: a refusal shows in it. Once the order is taken there is nothing left to do here.
+      await (id === 'halt' ? halt(armyId) : recall(armyId));
       if (!refusalFor(armyId)) emit('close');
       return;
   }
