@@ -48,16 +48,14 @@ public static class GuildRelations
 
     /// <summary>
     /// Whether two sides are hostile (<see cref="FieldBattleResolver.IsHostile"/>): not the same owner, not in the same guild, and no
-    /// peace treaty between their guilds. The owner is the account, or for anonymous play the client-local owner id
-    /// (<see cref="PlayerRealms.PlayerKey"/>).
+    /// peace treaty between their guilds. The owner is the account.
     /// </summary>
-    public static bool AreHostile(
-        Func<Guid, Guid, GuildRelation> relationOf, Guid userA, string ownerA, Guid userB, string ownerB)
+    public static bool AreHostile(Func<Guid, Guid, GuildRelation> relationOf, Guid userA, Guid userB)
     {
         ArgumentNullException.ThrowIfNull(relationOf);
         var relation = relationOf(userA, userB);
         return FieldBattleResolver.IsHostile(
-            PlayerRealms.PlayerKey(userA, ownerA) == PlayerRealms.PlayerKey(userB, ownerB),
+            userA == userB,
             relation == GuildRelation.SameGuild,
             relation == GuildRelation.Treaty);
     }

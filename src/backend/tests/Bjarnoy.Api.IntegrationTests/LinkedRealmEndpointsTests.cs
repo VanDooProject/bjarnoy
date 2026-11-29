@@ -347,7 +347,11 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            (await db.Armies.SingleAsync(a => a.Id == armyId, Ct)).OwnerId = "raider-player";
+            var raider = new UserEntity { UserName = "raider", NormalizedUserName = "RAIDER", PasswordHash = "hash" };
+            db.Users.Add(raider);
+            var raidingArmy = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            raidingArmy.UserId = raider.Id;
+            raidingArmy.OwnerId = "raider-player";
             await db.SaveChangesAsync(Ct);
         }
 

@@ -289,7 +289,7 @@ public sealed class ArmyService(
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
             var resolved = await ResolveTargetSettlementAsync(
-                settlement.WorldId, targetSettlementId, session.Sampler.TerrainAt, mission, settlement.UserId, settlement.OwnerId, cancellationToken).ConfigureAwait(false);
+                settlement.WorldId, targetSettlementId, session.Sampler.TerrainAt, mission, settlement.UserId, cancellationToken).ConfigureAwait(false);
             if (resolved.Rejection != DispatchRejection.None)
             {
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
@@ -503,11 +503,10 @@ public sealed class ArmyService(
     /// </summary>
     /// <param name="mission">The order's mission; only an Attack or a Raid is refused against a friend (a friend can be supported).</param>
     /// <param name="attackerUserId">The account sending the army.</param>
-    /// <param name="attackerOwnerId">The sender's owner id (distinguishes anonymous players).</param>
     private async Task<(DispatchRejection Rejection, HexCoord Centre, IReadOnlyList<(HexCoord Centre, int Radius)> ClaimDiscs, IReadOnlyList<GarrisonSpot> Spots)>
         ResolveTargetSettlementAsync(
             Guid worldId, Guid? targetSettlementId, Func<HexCoord, Terrain> terrainAt, ArmyMission mission, Guid attackerUserId,
-            string attackerOwnerId, CancellationToken cancellationToken)
+            CancellationToken cancellationToken)
     {
         if (targetSettlementId is not { } targetId)
         {
@@ -527,7 +526,7 @@ public sealed class ArmyService(
         if (mission is ArmyMission.Attack or ArmyMission.Raid)
         {
             var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-            if (!GuildRelations.AreHostile(relationOf, attackerUserId, attackerOwnerId, target.UserId, target.OwnerId))
+            if (!GuildRelations.AreHostile(relationOf, attackerUserId, target.UserId))
             {
                 return (DispatchRejection.CannotAttackFriendlySettlement, default, [], []);
             }
@@ -955,7 +954,7 @@ public sealed class ArmyService(
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
             var resolved = await ResolveTargetSettlementAsync(
-                worldId, targetSettlementId, sampler.TerrainAt, mission, army.UserId, army.OwnerId, cancellationToken).ConfigureAwait(false);
+                worldId, targetSettlementId, sampler.TerrainAt, mission, army.UserId, cancellationToken).ConfigureAwait(false);
             if (resolved.Rejection != DispatchRejection.None)
             {
                 return await RejectAsync(resolved.Rejection switch
@@ -1830,7 +1829,7 @@ public sealed class ArmyService(
                 if (byCentre
                     && GuildRelations.AreHostile(
                         await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false),
-                        army.UserId, army.OwnerId, harbourSettlement.UserId, harbourSettlement.OwnerId))
+                        army.UserId, harbourSettlement.UserId))
                 {
                     var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement.Id };
                     return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
@@ -1996,12 +1995,12 @@ public sealed class ArmyService(
         var targetOwner = await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.Id == targetId)
-            .Select(s => new { s.UserId, s.OwnerId })
+            .Select(s => new { s.UserId })
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (targetOwner is not null)
         {
             var relationOf = await GuildRelations.LoadAsync(_dbContext, armyEntity.WorldId, cancellationToken).ConfigureAwait(false);
-            if (!GuildRelations.AreHostile(relationOf, armyEntity.UserId, armyEntity.OwnerId, targetOwner.UserId, targetOwner.OwnerId))
+            if (!GuildRelations.AreHostile(relationOf, armyEntity.UserId, targetOwner.UserId))
             {
                 _logger.LogInformation(
                     "Army {ArmyId} reached {TargetId}, now a friend's settlement; turning home without a battle.", armyEntity.Id, targetId);

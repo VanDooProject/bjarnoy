@@ -104,7 +104,7 @@ public sealed class FieldBattleService(GameDbContext dbContext, ILogger<FieldBat
                 continue;
             }
 
-            if (!GuildRelations.AreHostile(relationOf, army.UserId, army.OwnerId, other.UserId, other.OwnerId))
+            if (!GuildRelations.AreHostile(relationOf, army.UserId, other.UserId))
             {
                 continue;
             }

@@ -177,6 +177,16 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         var setup = await SetUpAsync(client);
         var standing = await StandingArmyAsync(client, setup.Settlement.Id, setup.GrassNeighbours[0]);
         var (rivalId, rivalCentre) = await AddRivalAsync(setup, setup.GrassNeighbours[0]);
+        // Two anonymous players never fight each other, so the rival belongs to a registered account.
+        await WithDbAsync(async db =>
+        {
+            var rivalUser = new UserEntity { UserName = Unique("rival"), NormalizedUserName = Unique("RIVAL").ToUpperInvariant(), PasswordHash = "hash" };
+            db.Users.Add(rivalUser);
+            (await db.Settlements.SingleAsync(x => x.Id == rivalId, Ct)).UserId = rivalUser.Id;
+            await db.SaveChangesAsync(Ct);
+            RealmDirectory.InvalidateWorld(setup.WorldId);
+            return 0;
+        });
 
         var ordered = await OrderAsync(client, standing.Id, new FieldOrderRequest(null, null, "attack", rivalId));
 
