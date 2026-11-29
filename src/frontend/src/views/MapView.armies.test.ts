@@ -186,7 +186,7 @@ describe('MapView army markers', () => {
       expect(world.selectedArmyId).toBe('own-1');
       expect(wrapper.findComponent(ArmyRingMenu).exists()).toBe(true);
       expect(wrapper.findComponent(RingMenu).props('hubLabel')).toBe('Your army');
-      expect(labels()).toEqual(['Append goal', 'Recall', 'Tile']);
+      expect(labels()).toEqual(['Append goal', 'Halt', 'Recall', 'Tile']);
     });
 
     it('a foreign army offers Send army here, which opens the send picker on its hex, and leaves the selection alone', async () => {
