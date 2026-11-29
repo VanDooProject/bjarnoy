@@ -135,6 +135,32 @@ describe('ArmyRingMenu', () => {
     expect(ring.find('[data-testid="ring-error"]').exists()).toBe(true);
   });
 
+  it('Halt refused keeps the ring open and shows the halt refusal in it', async () => {
+    const world = useWorldStore();
+    world.armies = [ownArmy()];
+    vi.spyOn(world, 'haltArmyLive').mockRejectedValue(new Error('no'));
+    const ring = mountRing(['own-1']);
+
+    await bubble(ring, 'Halt').trigger('click');
+    await flushPromises();
+
+    expect(ring.emitted('close')).toBeUndefined();
+    expect(ring.get('[data-testid="ring-error"]').text()).toBe(enHud.armyPanel.haltFailed);
+  });
+
+  it('while one order runs, both Halt and Recall wait', async () => {
+    const world = useWorldStore();
+    world.armies = [ownArmy()];
+    vi.spyOn(world, 'recallArmyLive').mockReturnValue(new Promise(() => {}) as never);
+    const ring = mountRing(['own-1']);
+
+    await bubble(ring, 'Recall').trigger('click');
+    await flushPromises();
+
+    expect(bubble(ring, enHud.armyPanel.recalling).attributes('aria-disabled')).toBe('true');
+    expect(bubble(ring, 'Halt').attributes('aria-disabled')).toBe('true');
+  });
+
   it('an army at home has no Halt, no Recall and no Field order, only Tile', () => {
     useWorldStore().armies = [ownArmy({ atHome: true, movement: null })];
 
