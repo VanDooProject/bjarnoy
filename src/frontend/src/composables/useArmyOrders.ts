@@ -1,6 +1,6 @@
-// The "Recall" and "Halt" actions of an army row, shared by ArmyPanel (desktop) and
-// QueueDrawer (mobile): the pending state while the request runs and the
-// refusal text shown on the row the player clicked when the API says no.
+// The "Recall" and "Halt" actions of an army, shared by ArmyPanel (desktop), QueueDrawer (mobile)
+// and ArmyRingMenu (the army ring on the map): the pending state while the request runs and the
+// refusal text shown for the army the player clicked when the API says no.
 import { ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
