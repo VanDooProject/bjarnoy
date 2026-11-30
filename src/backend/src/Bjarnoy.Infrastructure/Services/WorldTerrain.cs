@@ -22,8 +22,14 @@ public static class WorldTerrain
     /// <summary>How many worlds' overlays are kept in memory.</summary>
     public const int MaxCachedWorlds = PerWorldCache<object>.DefaultMaxCachedWorlds;
 
-    /// <summary>What is kept per world: the bog / lake / inland-lake overlay of its terrain (hidden, and revealed with the wasted islands' inland lakes too), and the kind of every bog hex (moss, shore, creek, ...).</summary>
-    private sealed record BogData(IReadOnlyDictionary<HexCoord, Terrain> Overlay, IReadOnlyDictionary<HexCoord, Terrain> RevealedOverlay, IReadOnlyDictionary<HexCoord, BogTileKind> Kinds);
+    /// <summary>
+    /// What is kept per world: the bog / lake / inland-lake overlay of its terrain, the same overlay with the wasted islands' inland
+    /// lakes added (built on first use, once the endboss has triggered), and the kind of every bog hex (moss, shore, creek, ...).
+    /// </summary>
+    private sealed record BogData(
+        IReadOnlyDictionary<HexCoord, Terrain> Overlay,
+        Lazy<IReadOnlyDictionary<HexCoord, Terrain>> RevealedOverlay,
+        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds);
 
     private static readonly PerWorldCache<BogData> Cache = WorldIslandCaches.Register(new PerWorldCache<BogData>(MaxCachedWorlds));
 
@@ -34,7 +40,7 @@ public static class WorldTerrain
         var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
         // Decided per call from the world entity, so the cache needs no invalidation when the endboss fires.
         var revealed = world.EndbossTriggeredAt is not null;
-        var overlay = revealed ? data.RevealedOverlay : data.Overlay;
+        var overlay = revealed ? data.RevealedOverlay.Value : data.Overlay;
         return new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(overlay).WithWastedRevealed(revealed);
     }
 
@@ -82,18 +88,22 @@ public static class WorldTerrain
             overlay[new HexCoord(tile.Q, tile.R)] = Terrain.InlandLake;
         }
 
-        var wastedLakes = islands.Where(i => i.IsWasted).SelectMany(i => i.InlandLakeTiles).ToList();
-        IReadOnlyDictionary<HexCoord, Terrain> revealedOverlay = overlay;
-        if (wastedLakes.Count > 0)
+        var wastedLakes = islands.Where(i => i.IsWasted).SelectMany(i => i.InlandLakeTiles).Select(t => new HexCoord(t.Q, t.R)).ToList();
+        var revealedOverlay = new Lazy<IReadOnlyDictionary<HexCoord, Terrain>>(() =>
         {
-            var withWasted = new Dictionary<HexCoord, Terrain>(overlay);
-            foreach (var tile in wastedLakes)
+            if (wastedLakes.Count == 0)
             {
-                withWasted[new HexCoord(tile.Q, tile.R)] = Terrain.InlandLake;
+                return overlay;
             }
 
-            revealedOverlay = withWasted;
-        }
+            var withWasted = new Dictionary<HexCoord, Terrain>(overlay);
+            foreach (var coord in wastedLakes)
+            {
+                withWasted[coord] = Terrain.InlandLake;
+            }
+
+            return withWasted;
+        });
 
         return new BogData(overlay, revealedOverlay, kinds);
     }
