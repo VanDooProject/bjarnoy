@@ -244,6 +244,7 @@ const tocLinks = computed(() =>
         <li>{{ $t('docs.landMovement.sendOut.split') }}</li>
         <li>{{ $t('docs.landMovement.sendOut.reach') }}</li>
         <li>{{ $t('docs.landMovement.sendOut.support') }}</li>
+        <li>{{ $t('docs.landMovement.sendOut.halt') }}</li>
       </ul>
     </section>
 

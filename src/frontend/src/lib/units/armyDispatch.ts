@@ -292,6 +292,28 @@ export function canFieldOrderArmy(army: {
   return army.mission === 'move' || army.mission === 'found';
 }
 
+/**
+ * Whether an army can be halted (`docs/design/troop-movement-range.md` section 3a): on its way out and not arrived, on its way
+ * home, fleeing after a lost field battle, or a group of a gathering that has not left home yet. Not standing on its
+ * destination, stranded, supporting or at home. Mirrors the backend's `NothingToHalt` rejection (`Army.Halt`). A gathering group
+ * that has not left home is on the move with a route of its own spot alone (`Army.Halt` checks `Path == [HomeSpot]`).
+ */
+export function canHaltArmy(
+  army: Partial<ArmyGatheringFields> & {
+    atHome: boolean;
+    supporting: boolean;
+    mission: string;
+    movement: (ArmyTimingMovement & Pick<MovementResponse, 'path'> & { isFleeing?: boolean }) | null;
+  },
+  now: number,
+): boolean {
+  if (army.supporting || army.atHome) return false;
+  const movement = army.movement;
+  if (movement === null || movement.isStranded) return false;
+  if (army.gatheringId && !movement.isReturning && movement.path.length === 1) return true;
+  return isFieldOrderMidMarch({ movement }, now) || isArmyHeadingHome(army, now) || movement.isFleeing === true;
+}
+
 /** The most waypoints one order takes (`Army.MaxWaypoints` in the backend). */
 export const MAX_WAYPOINTS = 5;
 /** The most waypoints one order takes for a premium account (`Army.MaxWaypointsPremium` in the backend). */
@@ -413,6 +435,29 @@ export function classifyUnitSelection(
   if (hasShip) return 'fleet';
   if (hasNonShip) return 'land';
   return 'none';
+}
+
+/** Whether an army of these stacks is a fleet (any ship: its land units are passengers), i.e. its marker is a ship. */
+export function armyStacksAreFleet(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  return classifyUnitSelection(Object.fromEntries(stacks.map((s) => [s.unit, s.count])), byType) === 'fleet';
+}
+
+/** How big an army is: its men (every unit that is not a ship; a unit type the catalogue does not know counts as one) and its ships. */
+export function armyStacksSize(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): { men: number; ships: number } {
+  let men = 0;
+  let ships = 0;
+  for (const s of stacks) {
+    if (s.count <= 0) continue;
+    if (byType[s.unit]?.class === 'ship') ships += s.count;
+    else men += s.count;
+  }
+  return { men, ships };
 }
 
 /**

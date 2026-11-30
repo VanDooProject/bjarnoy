@@ -165,6 +165,26 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Own_build_orders_lists_a_linked_realm_once_with_its_merged_queue_next_to_an_unlinked_realm()
+    {
+        var scene = await SetUpAsync();
+        var hex = await QueueBuildingAsync(scene.Oldest, scene.NewestOnlyHexes, new HashSet<HexCoord>());
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", OwnerId);
+
+        var orders = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
+            $"/api/v1/worlds/{scene.WorldId}/own-build-orders", SqliteApiFixture.StrictJson, Ct))!;
+
+        // Three settlements, two realms: the linked pair answers once (named by its oldest member, holding the build booked on the
+        // newer one), the unlinked one on the other island answers with an empty queue.
+        Assert.Equal(2, orders.Count);
+        var linked = Assert.Single(orders, o => o.SettlementId == scene.Oldest);
+        var order = Assert.Single(linked.Queue);
+        Assert.Equal((hex.Q, hex.R), (order.Q, order.R));
+        Assert.Empty(Assert.Single(orders, o => o.SettlementId == scene.Unlinked).Queue);
+    }
+
+    [Fact]
     public async Task A_linked_realms_construction_slots_are_the_members_added_up()
     {
         var scene = await SetUpAsync();
@@ -322,6 +342,18 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
         var armyId = await PlantArmyAsync(
             scene.Unlinked, ArmyMission.Raid, scene.Newest, gameNow - TimeSpan.FromHours(2), returning: false,
             scene.OldestCentre, scene.NewestCentre, legHours: 1, returnLegHours: 2, ResourceAmounts.Zero, new UnitStack(UnitType.Axeman, 500));
+
+        // The raider is another player's army: a raid on one's own settlement is refused and its army turns home without a fight.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var raider = new UserEntity { UserName = "raider", NormalizedUserName = "RAIDER", PasswordHash = "hash" };
+            db.Users.Add(raider);
+            var raidingArmy = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            raidingArmy.UserId = raider.Id;
+            raidingArmy.OwnerId = "raider-player";
+            await db.SaveChangesAsync(Ct);
+        }
 
         await using (var scope = _factory.Services.CreateAsyncScope())
         {

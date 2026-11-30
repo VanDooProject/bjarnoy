@@ -158,6 +158,27 @@ public class FleetShoreAttackTests
     }
 
     [Fact]
+    public void A_fleet_fight_is_fought_on_the_shore_building_and_uses_that_hexs_bonus()
+    {
+        var harbour = new PlacedBuilding(ShoreHex, BuildingType.Harbour, 9);
+        var defender = Found(TargetCentre, [new UnitStack(UnitType.Snekkja, 2)], harbour);
+        var army = Send(ArmyMission.Attack, ShoreHex).Army!;
+        HexCoord? asked = null;
+
+        var arrival = Army.SettleArrival(
+            army, defender, 1.0, MovementOf(army).ArrivesAt, seed: 1, terrainAt: Strait,
+            groundAt: hex =>
+            {
+                asked = hex;
+                return new FightGround(FightHolder.Defender, 15);
+            });
+
+        Assert.Equal(ShoreHex, asked);
+        var snekkja = UnitCatalogue.Get(UnitType.Snekkja);
+        Assert.Equal(snekkja.Defense * 2 * 1.15, arrival.Attack!.ShipFight!.DefensePower, precision: 6);
+    }
+
+    [Fact]
     public void A_lost_fleet_fight_damages_nothing()
     {
         var harbour = new PlacedBuilding(ShoreHex, BuildingType.Harbour, 9);

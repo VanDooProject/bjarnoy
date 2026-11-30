@@ -832,4 +832,46 @@ public sealed partial record Army
 
         return members[0] with { Stacks = stacks, Provisions = provisions, Loot = loot };
     }
+
+    /// <summary>
+    /// Whether this army stands on its destination at <paramref name="at"/> and so can be joined there: a plain move (not part of a
+    /// gathering) that has arrived (<see cref="Movement.Movement.ArrivesAt"/>) and has not yet turned around
+    /// (<see cref="Movement.Movement.TurnAroundAt"/>). One that is only passing through, still marching, returning or stranded does not stand.
+    /// </summary>
+    public bool StandsAtDestination(DateTimeOffset at) =>
+        Mission == ArmyMission.Move
+        && GatheringId is null
+        && Location is ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } movement }
+        && movement.ArrivesAt <= at
+        && at < movement.TurnAroundAt;
+
+    /// <summary>
+    /// The instant two of one owner's armies join (<c>docs/design/combat.md</c> section 3), or <see langword="null"/> when they do not:
+    /// both stand on the same destination hex at the same time (the second one's arrival), both land armies or both fleets.
+    /// </summary>
+    public static DateTimeOffset? JoinInstant(Army a, Army b)
+    {
+        ArgumentNullException.ThrowIfNull(a);
+        ArgumentNullException.ThrowIfNull(b);
+        if (a.IsFleet != b.IsFleet
+            || a.Location is not ArmyLocation.InTransit { Movement: var ma }
+            || b.Location is not ArmyLocation.InTransit { Movement: var mb })
+        {
+            return null;
+        }
+
+        var at = ma.ArrivesAt > mb.ArrivesAt ? ma.ArrivesAt : mb.ArrivesAt;
+        return a.StandsAtDestination(at) && b.StandsAtDestination(at) && ma.Path[^1] == mb.Path[^1] ? at : null;
+    }
+
+    /// <summary>
+    /// <paramref name="standing"/> after <paramref name="newcomer"/> joined it at <paramref name="at"/>: the army that stood there first
+    /// keeps its order, movement (return time and path) and home spot; the newcomer's units (by type, passengers beyond the ships' slots
+    /// drown), provisions as of <paramref name="at"/> and loot are added. Shares the merge of <see cref="MergeGatheringMembers"/>.
+    /// </summary>
+    public static Army JoinStanding(Army standing, Army newcomer, DateTimeOffset at)
+    {
+        var merged = MergeGatheringMembers([standing, newcomer], at);
+        return merged.WithProvisionsAt(at, merged.Provisions);
+    }
 }

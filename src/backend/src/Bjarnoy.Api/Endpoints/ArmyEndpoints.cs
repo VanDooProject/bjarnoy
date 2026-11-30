@@ -95,6 +95,15 @@ public static class ArmyEndpoints
             .AddEndpointFilter<UserActivityEndpointFilter>()
             .WithConcurrencyRetry();
 
+        armies.MapPost("/{armyId:guid}/halt", Halt)
+            .WithName("HaltArmy")
+            .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
+            .WithSummary("Stops an army on the move at the centre of the next hex on its route: it stands there, can be recalled or given a field order, and loses its attack, raid, hunt, support or founding target.")
+            .AddEndpointFilter<ActiveUserEndpointFilter>()
+            .RequireArmyOwner()
+            .AddEndpointFilter<UserActivityEndpointFilter>()
+            .WithConcurrencyRetry();
+
         armies.MapPost("/{armyId:guid}/orders", FieldOrder)
             .WithName("FieldOrderArmy")
             .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
@@ -436,6 +445,39 @@ public static class ArmyEndpoints
         return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 
+    private static async Task<Results<Ok<ArmyResponse>, NotFound, Conflict<ProblemDetails>>> Halt(
+        Guid armyId,
+        ArmyService armies,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var result = await armies.HaltAsync(armyId, cancellationToken);
+
+        // Unknown, or arrived home during this very settle: no such army to halt.
+        if (result.Outcome == HaltOutcome.ArmyNotFound || (result.Outcome == HaltOutcome.NothingToHalt && result.Army is null))
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (!result.Accepted)
+        {
+            return TypedResults.Conflict(new ProblemDetails
+            {
+                Title = "Nothing to halt.",
+                Detail = "The army is not on the move.",
+                Status = StatusCodes.Status409Conflict,
+                Extensions = { ["rejection"] = nameof(HaltOutcome.NothingToHalt) },
+            });
+        }
+
+        var found = await armies.GetAsync(armyId, cancellationToken);
+        var (entity, clock) = found!.Value;
+
+        // A group of a gathering halted while it stands on its home spot is home again at once and folded into the garrison by the read
+        // above: the answer is the army as it was halted.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
+    }
+
     private static async Task<Results<Ok<ArmyResponse>, NotFound, Conflict<ProblemDetails>>> RetargetFounding(
         Guid armyId,
         RetargetFoundingRequest request,
@@ -556,6 +598,10 @@ public static class ArmyEndpoints
         return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
     }
 
+    /// <summary>Why an attack or raid on a friend is refused.</summary>
+    private const string FriendlyTargetMessage =
+        "An army cannot attack or raid a settlement of its own owner, a guildmate or a guild at peace with its guild.";
+
     /// <summary>Why a land army has no route: mountains and wide rivers stop it (streams and open land do not).</summary>
     private const string NoLandRoute = "No land route: mountains and wide rivers can't be crossed.";
 
@@ -582,6 +628,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 FieldOrderRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                FieldOrderRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 FieldOrderRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 FieldOrderRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 FieldOrderRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
@@ -830,6 +877,7 @@ public static class ArmyEndpoints
                 DispatchRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 DispatchRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 DispatchRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                DispatchRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 DispatchRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 DispatchRejection.DestinationRequired => "A move mission requires a destination.",
                 DispatchRejection.TargetBuildingRequiresAttackMission =>

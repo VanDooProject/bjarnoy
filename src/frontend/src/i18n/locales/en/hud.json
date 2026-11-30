@@ -1,11 +1,23 @@
 {
   "focusHome": "Back to your settlement",
   "settlementMenu": {
-    "toggle": "Settlement menu",
-    "goTo": "Go to {name}",
+    "toggle": "Your realms",
+    "centre": "Centre on map",
     "rename": "Rename…",
-    "realms": "Your realms",
-    "longhouse": "Longhouse {level}"
+    "realmCount": "{count} realm | {count} realms",
+    "longhouses": "Longhouses",
+    "building": "Building",
+    "buildingTime": "{order} · {time}",
+    "queueEmpty": "Build queue empty",
+    "armiesOut": "Armies out",
+    "armiesOutCount": "{count} army out | {count} armies out",
+    "none": "none",
+    "garrison": "Garrison",
+    "garrisonCount": "{count} in garrison",
+    "switchTo": "Switch to {name}",
+    "switchCue": "Switch ›",
+    "emptyQueues": "{count} realm with an empty build queue | {count} realms with an empty build queue",
+    "islands": "Islands"
   },
   "settlementRename": {
     "label": "Settlement name",
@@ -472,6 +484,9 @@
     "recalling": "Recalling…",
     "recallFailed": "Recall failed.",
     "recall": "Recall",
+    "halting": "Halting…",
+    "haltFailed": "Halt failed.",
+    "halt": "Halt",
     "fieldOrderInstructions": "Click hexes on the map to plot where this army should go next — the last click is the new destination. {count} {hexWord} plotted.",
     "hexWord": "hex | hexes",
     "freeAccountWaypoints": "Free with the account: one destination, no stops along the way.",
@@ -717,5 +732,63 @@
     "holdHint": "Hold to enable quick upgrade",
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
+  },
+  "armyCard": {
+    "yourArmy": "Your army",
+    "yourFleet": "Your fleet",
+    "armyOf": {
+      "rival": "Rival army",
+      "guild": "Guild army",
+      "treaty": "Treaty army"
+    },
+    "fleetOf": {
+      "rival": "Rival fleet",
+      "guild": "Guild fleet",
+      "treaty": "Treaty fleet"
+    },
+    "marching": {
+      "north": "Marching north",
+      "northEast": "Marching north-east",
+      "east": "Marching east",
+      "southEast": "Marching south-east",
+      "south": "Marching south",
+      "southWest": "Marching south-west",
+      "west": "Marching west",
+      "northWest": "Marching north-west"
+    },
+    "sailing": {
+      "north": "Sailing north",
+      "northEast": "Sailing north-east",
+      "east": "Sailing east",
+      "southEast": "Sailing south-east",
+      "south": "Sailing south",
+      "southWest": "Sailing south-west",
+      "west": "Sailing west",
+      "northWest": "Sailing north-west"
+    },
+    "standing": "Standing still",
+    "men": "{count} man | {count} men",
+    "ships": "{count} ship | {count} ships",
+    "unknownIntent": "Mission and target unknown",
+    "toTarget": "→ {name}",
+    "toHex": "→ Hex ({q}, {r})",
+    "returningTo": "Returning to {name}",
+    "guestAt": "Guest garrison at {name}",
+    "provisions": "Provisions",
+    "upkeep": "Upkeep",
+    "upkeepValue": "{perHour} food/h",
+    "moreHere": "+{count} more army here · click to choose | +{count} more armies here · click to choose"
+  },
+  "armyRing": {
+    "tile": "Tile",
+    "several": "{count} armies",
+    "hereSheet": "Armies here",
+    "who": {
+      "mine": "Yours",
+      "rival": "Rival",
+      "guild": "Guild",
+      "treaty": "Treaty"
+    },
+    "pick": "{who} · {size}"
   }
 }

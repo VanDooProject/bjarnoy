@@ -2727,6 +2727,35 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
+  it('trackPoll does not start a poll again while the previous one of the same key is still pending', async () => {
+    const { store } = await loadWithConnection();
+    let finish!: () => void;
+    const first = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const second = vi.fn().mockResolvedValue(undefined);
+
+    const running = store.trackPoll('armies', first);
+    await store.trackPoll('armies', second);
+    expect(second).not.toHaveBeenCalled();
+    // Another key is independent.
+    await store.trackPoll('trade', second);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    finish();
+    await running;
+    await store.trackPoll('armies', second);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it('trackPoll frees its key after a failing poll', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store } = await loadWithConnection();
+    await store.trackPoll('renown', vi.fn().mockRejectedValue(new Error('x')));
+    const again = vi.fn().mockResolvedValue(undefined);
+    await store.trackPoll('renown', again);
+    expect(again).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('startHudSync records a failing settlement poll under the "settlement" key', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store, connection } = await loadWithConnection();
@@ -3050,6 +3079,7 @@ describe('useWorldStore refreshForeignArmies', () => {
     isFleet: false,
     position: { q: 1, r: 2 },
     movement: { departedAt: '2026-01-01T00:00:00Z', path: [{ q: 1, r: 2 }], cumulativeHours: [0], edgeHours: [0], arrivesAt: '2026-01-01T00:00:00Z' },
+    stacks: [{ unit: 'swordsman', count: 3 }],
   };
 
   it('stores what the endpoint returns and refetches it with the army poll', async () => {
@@ -3065,6 +3095,26 @@ describe('useWorldStore refreshForeignArmies', () => {
 
     expect(getForeignArmies).toHaveBeenCalledWith('world-1', expect.any(String));
     expect(store.foreignArmies).toEqual([foreign]);
+  });
+
+  it('refreshArmies reads only the open realm\'s armies and guests plus the foreign armies: no camps, no other realms', async () => {
+    getForeignArmies.mockReset().mockResolvedValue([]);
+    getSettlementArmies.mockReset().mockResolvedValue([]);
+    getSettlementGuests.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getSettlement.mockReset();
+    listMySettlements.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'settlement-1';
+
+    await store.refreshArmies();
+
+    expect(getWorldCamps).not.toHaveBeenCalled();
+    expect(listMySettlements).not.toHaveBeenCalled();
+    expect(getSettlement).not.toHaveBeenCalled();
+    expect(getSettlementArmies).toHaveBeenCalledTimes(1);
+    expect(getForeignArmies).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the previous list when the fetch fails and never throws', async () => {
@@ -3557,6 +3607,8 @@ describe('useWorldStore linked realms', () => {
     const poll = vi.spyOn(store, 'refreshLiveSettlement');
     store.dispatchDraft = { stale: true } as never;
     store.selectedArmyId = 'army-a';
+    // The army poll the restore of A started has to be done: a poll still running would swallow the one of the switch (trackPoll's in-flight guard).
+    await vi.waitFor(() => expect(store.armiesFetchedAt).toBeGreaterThan(0));
 
     await store.switchToSettlement('B');
 

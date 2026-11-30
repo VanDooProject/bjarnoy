@@ -445,7 +445,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
 
         Assert.Equal(scene.HomeId, army.SettlementId);
         Assert.True(army.Movement!.IsReturning);
-        Assert.Equal(orderedAt, army.Movement.DepartedAt, TimeSpan.FromSeconds(1));
+        AssertOrderTookEffectFrom(orderedAt, army.Movement);
     }
 
     [Fact]
@@ -458,7 +458,18 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
 
         Assert.Null(army.SettlementId);
         Assert.True(army.Movement!.IsStranded);
-        Assert.Equal(orderedAt, army.Movement.DepartedAt, TimeSpan.FromSeconds(1));
+        AssertOrderTookEffectFrom(orderedAt, army.Movement);
+    }
+
+    /// <summary>
+    /// An order given to an army on the move takes effect at the next hex centre, and its leg starts with the stretch the army was
+    /// still walking: it departs from the centre behind the army, at most one step before the order, never at the battle.
+    /// </summary>
+    private static void AssertOrderTookEffectFrom(DateTimeOffset orderedAt, MovementResponse movement)
+    {
+        var firstStepHours = movement.CumulativeHours.Count > 1 ? movement.CumulativeHours[1] : 0;
+        Assert.True(movement.DepartedAt <= orderedAt.AddSeconds(1), $"departed {movement.DepartedAt}, ordered {orderedAt}");
+        Assert.True((orderedAt - movement.DepartedAt).TotalHours <= firstStepHours + (1.0 / 3600), $"departed {movement.DepartedAt}, ordered {orderedAt}");
     }
 
     [Fact]

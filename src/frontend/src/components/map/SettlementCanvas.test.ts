@@ -23,10 +23,19 @@ function mountCanvas(props: Record<string, unknown> = {}) {
 }
 
 describe('SettlementCanvas army tap', () => {
-  it('emits army-tap for a marker tap', () => {
+  it('emits army-tap for a marker tap, with every marker under it and the hex it landed on', () => {
     const wrapper = mountCanvas();
-    (capturedOptions.onArmyTap as (id: string, screen: { x: number; y: number }) => void)('a1', { x: 3, y: 4 });
-    expect(wrapper.emitted('army-tap')).toEqual([['a1', { x: 3, y: 4 }]]);
+    const hit = { armyIds: ['a1', 'a2'], marker: { x: 3, y: 5 }, coord: { q: 1, r: 2 }, tile: {}, anchor: { x: 3, y: 6 } };
+    (capturedOptions.onArmyTap as (...args: unknown[]) => void)('a1', { x: 3, y: 4 }, hit);
+    expect(wrapper.emitted('army-tap')).toEqual([['a1', { x: 3, y: 4 }, hit]]);
+  });
+
+  it('emits army-hover for the markers under the mouse, none as an empty list', () => {
+    const wrapper = mountCanvas();
+    const onArmyHover = capturedOptions.onArmyHover as (ids: string[], screen: { x: number; y: number }) => void;
+    onArmyHover(['a1', 'a2'], { x: 7, y: 8 });
+    onArmyHover([], { x: 0, y: 0 });
+    expect(wrapper.emitted('army-hover')).toEqual([[['a1', 'a2'], { x: 7, y: 8 }], [[], { x: 0, y: 0 }]]);
   });
 
   it('hands the renderer the host answer on whether the tap stops at the marker (an emit could not carry it)', () => {

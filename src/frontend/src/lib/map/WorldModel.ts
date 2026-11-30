@@ -2107,13 +2107,36 @@ export class WorldModel {
 
   /**
    * The settlement whose realm border is drawn on this hex, ignoring the fog: for the player's own settlements the tile's owner
-   * as `syncClaim` left it, but only where the hex is inside that settlement's claim; for a rival the owner by claim only
+   * as `syncClaim` left it, but only where the hex is inside that settlement's claim (else the one of the player's settlements whose
+   * claim covers it, if any); for a rival the owner by claim only
    * (`rivalClaimOwners`). A building standing outside every claim disc of its realm (a cut-off tower) gets no border of its own.
    */
   realmBorderOwnerAt(q: number, r: number): string | undefined {
     const ownerId = this.getTile(q, r).ownerId;
-    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) return this.ownClaimKeys.get(ownerId)?.has(coordKey({ q, r })) ? ownerId : undefined;
+    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) {
+      const key = coordKey({ q, r });
+      if (this.ownClaimKeys.get(ownerId)?.has(key)) return ownerId;
+      // The tile's owner does not claim it (its building stands on ground another of the player's settlements claims, e.g. in a
+      // linked realm): the hex is inside the realm of the settlement that does claim it, not a hole in it.
+      for (const [id, claimed] of this.ownClaimKeys) if (claimed.has(key)) return id;
+      return undefined;
+    }
     return this.rivalClaimOwners().get(coordKey({ q, r }));
+  }
+
+  /**
+   * The realm whose border runs around this hex, as a key only compared between neighbouring hexes: the edge between two hexes with
+   * the same key is inside one realm and gets no line. A linked group is one realm (docs/design/economy.md), so its members share a
+   * key: a rival's is the server's `realmId` (its oldest linked member); the player's own settlements on one island share one key
+   * (`realmGroupKey`), since two of them whose claims touch are linked by that very touch, and own settlements that do not touch never
+   * share an edge. Settlements on different islands never link, so their claims meeting over the sea keep the line between them.
+   */
+  realmBorderKeyAt(q: number, r: number): string | undefined {
+    const ownerId = this.realmBorderOwnerAt(q, r);
+    if (ownerId === undefined) return undefined;
+    const settlement = this.settlements.get(ownerId);
+    if (!settlement) return ownerId;
+    return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${realmGroupKey(settlement)}`;
   }
 
   /**

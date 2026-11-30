@@ -62,7 +62,8 @@ namespace Bjarnoy.AppHost.Tests;
 /// player's session on reload) — it never goes through <c>LoginView</c> or a
 /// JWT at all, since a plain anonymous player never does either. The rival
 /// settlement is founded the same way, under an unrelated <c>ownerId</c>, so
-/// it is never adopted by the same browser.
+/// it is never adopted by the same browser, and then claimed by registering an account for it (players without an account
+/// never fight each other).
 /// </para>
 /// <para>
 /// Both settlements are founded directly against
@@ -206,6 +207,14 @@ public class ReportsModalTests(AppHostFixture fixture)
         rivalFoundResponse.EnsureSuccessStatusCode();
         var rivalSettlement =
             (await rivalFoundResponse.Content.ReadFromJsonAsync<SettlementResponse>(cancellationToken))!;
+
+        // The rival then registers, claiming Rivaltown for its account: players without an account never fight each other, so the
+        // anonymous attacker may only attack a settlement that belongs to an account.
+        var rivalRegisterResponse = await rivalHttpClient.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest($"rival{Guid.NewGuid():N}"[..20], "rival-password-1", rivalOwnerId),
+            cancellationToken);
+        rivalRegisterResponse.EnsureSuccessStatusCode();
 
         playerHttpClient.DefaultRequestHeaders.Add("X-Owner-Id", playerOwnerId);
 

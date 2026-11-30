@@ -45,14 +45,18 @@ public readonly record struct PlacedBuilding(
 public sealed record Settlement
 {
     /// <summary>
-    /// Waiting-queue depth for a premium settlement (issue #158) — orders
-    /// queued behind whatever is already occupying every construction slot.
-    /// Zero for non-premium and anonymous settlements
-    /// (<c>SettlementService.QueueBuildAsync</c> passes 0 for those), which is
-    /// how a client tells "queue is premium-locked" apart from "queue is
-    /// full" — see <see cref="BuildRejection.NoFreeSlot"/>.
+    /// Smallest waiting-queue depth a premium settlement gets (issue #158), however few construction slots it has.
     /// </summary>
-    public const int MaxWaitingOrders = 3;
+    public const int MinWaitingOrders = 3;
+
+    /// <summary>
+    /// Waiting-queue depth for a premium settlement — orders queued behind whatever is already occupying every
+    /// construction slot: as many as it has <see cref="ConstructionSlots"/>, at least <see cref="MinWaitingOrders"/>.
+    /// The callers pass 0 instead for non-premium and anonymous settlements (<c>SettlementService.QueueBuildAsync</c>),
+    /// which is how a client tells "queue is premium-locked" apart from "queue is full" — see
+    /// <see cref="BuildRejection.NoFreeSlot"/>.
+    /// </summary>
+    public int MaxWaitingOrders => Math.Max(MinWaitingOrders, ConstructionSlots);
 
     /// <summary>
     /// Default cap on simultaneously queued/building orders on one hex

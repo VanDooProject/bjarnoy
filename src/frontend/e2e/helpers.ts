@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { SettlementPage } from './pages/SettlementPage';
-import { waitForMapReady } from './support/render';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 /**
  * Switches the map to world mode and waits for its renderer to be ready.
@@ -187,7 +187,7 @@ export async function foundSettlement(page: Page): Promise<void> {
   await placeGuidedBuildings(page);
 
   await enterSettlementAfterOnboarding(page);
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
   // The click navigates to a *new* SettlementCanvas mount (a fresh renderer,
   // not the landing page's preview one) — wait for its own mount-complete
   // signal instead of guessing how long that takes.

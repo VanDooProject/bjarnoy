@@ -68,14 +68,19 @@ reading only one tier's code:
   the shipped renderer is the stack. Deliberate — noted here because the
   two are easy to mistake for each other.
 
-### 1a. Guild shared vision — new requirement, not in the original plan
+### 1a. Guild shared vision
 
-As long as a player is in a guild, they share vision with guildmates. This
-means the fog mask's visibility sources are **not** just the requesting
-player's own settlements — they're the union of every settlement owned by
-every member of the requesting player's guild (guilds already exist
-server-side: `GuildEntity`, `GuildService`, `GuildRules`,
-`Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+While you are in a guild, you share vision with every member of that guild in the same world:
+
+- **Live sight:** every member's settlements, connected towers and marching armies count as your own vision sources.
+- **Memory:** every member's stored explored ground counts as explored for you.
+- Everything that depends on vision uses this shared view: the fog mask, rival settlements and buildings (§1h) and
+  foreign troops (§1g).
+- What you see only through guildmates is not saved into your own explored history. When you leave the guild (or are
+  kicked, or it disbands), you are left with your own sight and your own memory.
+
+Guilds live server-side (`GuildEntity`, `GuildService`, `GuildRules`, `Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+`ExploredAreaService` resolves the members and is the one place the union is built; every fog-gated read goes through it.
 
 Consequences for the plan:
 
@@ -87,7 +92,7 @@ Consequences for the plan:
 - Leaving/joining a guild must force a mask refetch (bump `fogVersion` in
   the store) even though the player's own settlements didn't change.
 
-**Option B — per-player cache, cheap merge.** A guild-wide BFS re-run on every single member's
+**Option B — per-player cache, cheap merge (not built yet: the per-chunk cache keyed by the sources and history in reach covers the guild union today).** A guild-wide BFS re-run on every single member's
 level-up is wasteful — the expensive step (the distance transform) doesn't
 need to redo for every member just because one of them changed. Instead:
 
@@ -404,7 +409,8 @@ hex is explored, otherwise on the nearest visible hex of the realm.
 Troops of other players (and camp beasts) marching inside your sight are shown on the map in their owner's colour, as
 a flag or ship. Sight is your settlements' and towers' visible rings and the vision of your own marching armies. You see
 only a short stretch of their route ahead of them, inside your sight (+1 hex): the marker moves along it, but the route
-itself is not drawn, and you see neither the stretch behind them nor their mission, target or units. Troops standing at
+itself is not drawn, and you see neither the stretch behind them nor their mission or target. You do see their units:
+hovering the marker (desktop) or tapping it (phone) shows the exact unit stacks, as for your own armies. Troops standing at
 home or as a guest garrison are not shown. An army without a home is drawn in its owner's realm colour.
 
 ## 2. Rendering mechanics — inlined (closes the "original plan" gap)
