@@ -77,6 +77,7 @@ const tocLinks = computed(() =>
       <h2>{{ $t('docs.landMovement.cost.heading') }}</h2>
       <p class="text">{{ $t('docs.landMovement.cost.body') }}</p>
       <p class="text">{{ $t('docs.landMovement.cost.summary') }}</p>
+      <p class="text" data-testid="ford">{{ $t('docs.landMovement.cost.ford') }}</p>
       <DocsAdminNote>
         <div class="table-scroll">
           <table data-testid="ground-table">
