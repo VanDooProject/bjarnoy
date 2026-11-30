@@ -598,6 +598,10 @@ public static class ArmyEndpoints
         return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
     }
 
+    /// <summary>Why an attack or raid on a friend is refused.</summary>
+    private const string FriendlyTargetMessage =
+        "An army cannot attack or raid a settlement of its own owner, a guildmate or a guild at peace with its guild.";
+
     /// <summary>Why a land army has no route: mountains and wide rivers stop it (streams and open land do not).</summary>
     private const string NoLandRoute = "No land route: mountains and wide rivers can't be crossed.";
 
@@ -624,6 +628,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 FieldOrderRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                FieldOrderRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 FieldOrderRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 FieldOrderRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 FieldOrderRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
@@ -872,6 +877,7 @@ public static class ArmyEndpoints
                 DispatchRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 DispatchRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 DispatchRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                DispatchRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 DispatchRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 DispatchRejection.DestinationRequired => "A move mission requires a destination.",
                 DispatchRejection.TargetBuildingRequiresAttackMission =>

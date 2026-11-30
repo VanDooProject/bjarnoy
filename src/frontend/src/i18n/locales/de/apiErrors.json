@@ -62,6 +62,7 @@
     "TargetSettlementRequired": "Für diese Mission wird eine Zielsiedlung benötigt.",
     "TargetSettlementNotFound": "Diese Zielsiedlung existiert nicht.",
     "CannotAttackOwnSettlement": "Du kannst deine eigene Siedlung nicht angreifen.",
+    "CannotAttackFriendlySettlement": "Du kannst keine Siedlung von dir, von Gildenmitgliedern oder von einer befriedeten Gilde angreifen oder plündern.",
     "CannotSupportOwnSettlement": "Du kannst deine eigene Siedlung nicht unterstützen.",
     "DestinationRequired": "Ein Ziel wird benötigt.",
     "TargetBuildingRequiresAttackMission": "Ein Gebäude als Ziel erfordert eine Angriffsmission.",

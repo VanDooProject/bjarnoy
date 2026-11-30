@@ -57,6 +57,20 @@ public class VolleyTests
     }
 
     [Fact]
+    public void The_volley_measures_losses_against_the_bonus_only_for_the_side_that_holds_the_hex()
+    {
+        UnitStack[] bowmen = [new(UnitType.Bowman, 40)];
+        UnitStack[] spearmen = [new(UnitType.Spearman, 100)];
+
+        var held = BattleResolver.Resolve(bowmen, spearmen, defenseBonusPercent: 100, Abundant, seed: 1, holder: FightHolder.Defender);
+        var unheld = BattleResolver.Resolve(bowmen, spearmen, defenseBonusPercent: 100, Abundant, seed: 1, holder: FightHolder.Neither);
+
+        var heldLoss = held.DefenderVolleyLosses.Sum(s => s.Count);
+        var unheldLoss = unheld.DefenderVolleyLosses.Sum(s => s.Count);
+        Assert.True(unheldLoss > heldLoss, $"{unheldLoss} should exceed {heldLoss}");
+    }
+
+    [Fact]
     public void The_volley_takes_at_most_a_third_of_the_other_side()
     {
         // 30 Bowmen throw 600; ten Spearmen have 350 defence: 600 / 350 is far above the cap, so a third of them (3 of 10) fall.

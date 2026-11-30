@@ -62,6 +62,7 @@
     "TargetSettlementRequired": "A target settlement is required for that mission.",
     "TargetSettlementNotFound": "That target settlement doesn't exist.",
     "CannotAttackOwnSettlement": "You can't attack your own settlement.",
+    "CannotAttackFriendlySettlement": "You can't attack or raid a settlement of yours, a guildmate's or a guild at peace with yours.",
     "CannotSupportOwnSettlement": "You can't support your own settlement.",
     "DestinationRequired": "A destination is required.",
     "TargetBuildingRequiresAttackMission": "Targeting a building requires an attack mission.",

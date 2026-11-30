@@ -343,6 +343,18 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
             scene.Unlinked, ArmyMission.Raid, scene.Newest, gameNow - TimeSpan.FromHours(2), returning: false,
             scene.OldestCentre, scene.NewestCentre, legHours: 1, returnLegHours: 2, ResourceAmounts.Zero, new UnitStack(UnitType.Axeman, 500));
 
+        // The raider is another player's army: a raid on one's own settlement is refused and its army turns home without a fight.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var raider = new UserEntity { UserName = "raider", NormalizedUserName = "RAIDER", PasswordHash = "hash" };
+            db.Users.Add(raider);
+            var raidingArmy = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            raidingArmy.UserId = raider.Id;
+            raidingArmy.OwnerId = "raider-player";
+            await db.SaveChangesAsync(Ct);
+        }
+
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var armies = scope.ServiceProvider.GetRequiredService<ArmyService>();
