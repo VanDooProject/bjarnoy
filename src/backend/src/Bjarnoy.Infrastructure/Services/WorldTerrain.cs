@@ -8,8 +8,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// <summary>
 /// The terrain the game rules see: the seed's terrain with every island's persisted bogland and inland lakes laid over it (bog
 /// moss, bog lakes and inland lakes are placed per island by <see cref="BogGenerator"/>, not derivable from the seed). The overlay
-/// holds the inland lakes of green islands only: a wasted island's terrain, its lakes included, stays sea to the rules, revealed or
-/// not. Everything that decides where an army walks, where a ship sails or what may be built asks a sampler from here.
+/// holds the inland lakes of green islands only until the world's endboss has triggered: before that a wasted island's terrain, its
+/// lakes included, is sea to the rules; from then on the sampler answers the wasted layer and lays the wasted islands' inland lakes
+/// over it too. Everything that decides where an army walks, where a ship sails or what may be built asks a sampler from here.
 /// </summary>
 /// <remarks>
 /// The overlay of a world is loaded once and kept (a world's bog only changes when it is reseeded, which calls
@@ -21,8 +22,14 @@ public static class WorldTerrain
     /// <summary>How many worlds' overlays are kept in memory.</summary>
     public const int MaxCachedWorlds = PerWorldCache<object>.DefaultMaxCachedWorlds;
 
-    /// <summary>What is kept per world: the bog / lake / inland-lake overlay of its terrain, and the kind of every bog hex (moss, shore, creek, ...).</summary>
-    private sealed record BogData(IReadOnlyDictionary<HexCoord, Terrain> Overlay, IReadOnlyDictionary<HexCoord, BogTileKind> Kinds);
+    /// <summary>
+    /// What is kept per world: the bog / lake / inland-lake overlay of its terrain, the same overlay with the wasted islands' inland
+    /// lakes added (built on first use, once the endboss has triggered), and the kind of every bog hex (moss, shore, creek, ...).
+    /// </summary>
+    private sealed record BogData(
+        IReadOnlyDictionary<HexCoord, Terrain> Overlay,
+        Lazy<IReadOnlyDictionary<HexCoord, Terrain>> RevealedOverlay,
+        IReadOnlyDictionary<HexCoord, BogTileKind> Kinds);
 
     private static readonly PerWorldCache<BogData> Cache = WorldIslandCaches.Register(new PerWorldCache<BogData>(MaxCachedWorlds));
 
@@ -30,8 +37,11 @@ public static class WorldTerrain
     public static async Task<TerrainSampler> SamplerAsync(GameDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(world);
-        var overlay = await OverlayAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
-        return new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(overlay);
+        var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
+        // Decided per call from the world entity, so the cache needs no invalidation when the endboss fires.
+        var revealed = world.EndbossTriggeredAt is not null;
+        var overlay = revealed ? data.RevealedOverlay.Value : data.Overlay;
+        return new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(overlay).WithWastedRevealed(revealed);
     }
 
     /// <summary>The overlay (bog / lake / inland lake per hex) of a world's islands.</summary>
@@ -72,12 +82,29 @@ public static class WorldTerrain
             kinds[coord] = (BogTileKind)tile.Kind;
         }
 
-        // A wasted island's terrain is plain sea to the rules until it is revealed, so its inland lakes are not laid over it.
+        // A wasted island's terrain is plain sea to the rules until it is revealed, so its inland lakes go into the revealed overlay only.
         foreach (var tile in islands.Where(i => !i.IsWasted).SelectMany(i => i.InlandLakeTiles))
         {
             overlay[new HexCoord(tile.Q, tile.R)] = Terrain.InlandLake;
         }
 
-        return new BogData(overlay, kinds);
+        var wastedLakes = islands.Where(i => i.IsWasted).SelectMany(i => i.InlandLakeTiles).Select(t => new HexCoord(t.Q, t.R)).ToList();
+        var revealedOverlay = new Lazy<IReadOnlyDictionary<HexCoord, Terrain>>(() =>
+        {
+            if (wastedLakes.Count == 0)
+            {
+                return overlay;
+            }
+
+            var withWasted = new Dictionary<HexCoord, Terrain>(overlay);
+            foreach (var coord in wastedLakes)
+            {
+                withWasted[coord] = Terrain.InlandLake;
+            }
+
+            return withWasted;
+        });
+
+        return new BogData(overlay, revealedOverlay, kinds);
     }
 }
