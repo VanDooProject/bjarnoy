@@ -53,6 +53,11 @@
         "ships": "Schiffe bildest du im Hafen und in der Werft aus.",
         "realm": "Gebäude außerhalb deines Gebiets bilden nichts mehr aus."
       },
+      "units": {
+        "training": "Wo und auf welcher Stufe du jede Einheit ausbildest.",
+        "ships": "Die Schiffe haben eine eigene Seite, mit Hafen und Werft.",
+        "landMovement": "Wie schnell eine Armee über jedes Gelände kommt."
+      },
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
         "wildlifeCamps": "Starke Lager können Siedler unterwegs überfallen.",
@@ -154,6 +159,10 @@
       "training": {
         "title": "Truppen ausbilden",
         "description": "Welches Gebäude welche Einheiten ausbildet, Warteschlangen und das Verteilen eines Auftrags auf mehrere Gebäude."
+      },
+      "units": {
+        "title": "Einheiten",
+        "description": "Alle Einheiten und Schiffe mit ihren Werten – und wie ein Kampf entschieden wird."
       },
       "founding": {
         "title": "Siedlungen gründen",
@@ -1119,6 +1128,57 @@
       "refund": "Verlässt ein Gebäude das Gebiet, wird zerstört oder ist auf Stufe 0 verfallen, bricht es seine Warteschlange ab und erstattet jeden Auftrag voll."
     },
     "history": "Nordische Schlachten begannen auf Distanz, bevor die Reihen aufeinandertrafen: erst Pfeile, Wurfspeere und Steine, dann der Nahkampf oder das Entern. Die Sagas nennen Bogenschützen, etwa Einar Thambarskelfir auf Olaf Tryggvasons Ormen Lange bei Svolder (1000). Die Sagas wurden erst etwa zwei Jahrhunderte später aufgeschrieben; solche Einzelheiten sind Überlieferung, keine Aufzeichnung."
+  },
+  "units": {
+    "title": "Einheiten",
+    "intro": "Alle Einheiten und Schiffe mit ihren Werten – und wie ein Kampf entschieden wird.",
+    "land": {
+      "heading": "Landeinheiten",
+      "cols": {
+        "unit": "Einheit",
+        "attack": "Angriff",
+        "defense": "Verteidigung",
+        "speed": "Tempo",
+        "vision": "Sicht",
+        "loot": "Beute",
+        "food": "Proviant",
+        "upkeep": "Unterhalt/h",
+        "slots": "Schiffsplätze",
+        "ranged": "Fernkampf",
+        "cost": "Kosten",
+        "time": "Ausbildung"
+      },
+      "ranged": "✓",
+      "melee": "–"
+    },
+    "ships": {
+      "heading": "Schiffe",
+      "cols": {
+        "unit": "Schiff",
+        "attack": "Angriff",
+        "defense": "Verteidigung",
+        "speed": "Tempo",
+        "vision": "Sicht",
+        "slots": "Truppenplätze",
+        "loot": "Beute",
+        "food": "Proviant",
+        "upkeep": "Unterhalt/h",
+        "cost": "Kosten",
+        "time": "Ausbildung"
+      }
+    },
+    "fight": {
+      "heading": "So läuft ein Kampf",
+      "where": "Wo gekämpft wird, entscheidet, wie du kämpfst. Im Gebiet deines Reichs oder deiner Gilde verteidigen deine Einheiten: Sie kämpfen mit ihrer Verteidigung, dazu kommt der Bonus deiner Türme. Außerhalb kämpfen sie mit ihrem Angriff. Beansprucht keine oder jede Seite das Feld, kämpfen beide mit ihrem Angriff.",
+      "winner": "Die stärkere Seite gewinnt. Steht es bei deinem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger. Endet ein Kampf unterwegs unentschieden, ziehen beide Seiten heim.",
+      "losses": "Am Ziel eines Angriffs verliert der Verlierer alles, der Sieger einen Teil seiner Truppen – je knapper der Kampf, desto mehr. Bei einem Überfall und bei jedem Kampf unterwegs verliert keine Seite mehr als die Hälfte.",
+      "volley": "Vor einem Landkampf schlagen die Bogenschützen und Speerwerfer beider Seiten einmal zu. Mehr dazu unter {training}.",
+      "trainingLink": "Truppen ausbilden",
+      "ships": "Schiffe kämpfen gegen Schiffe, Landtruppen gegen Landtruppen, die Schiffe zuerst. Mehr dazu unter {ships}.",
+      "shipsLink": "Schiffe und Wasser",
+      "friends": "Armeen deiner Gilde oder einer Gilde, mit der deine Gilde Frieden geschlossen hat, kämpfen nie gegen deine.",
+      "retreat": "Verliert deine Armee unterwegs, zieht sie heim und ist bis zu 6 Stunden vor weiteren Kämpfen sicher."
+    }
   },
   "founding": {
     "title": "Siedlungen gründen",

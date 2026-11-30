@@ -53,6 +53,11 @@
         "ships": "Ships are trained at the Harbour and the Shipyard.",
         "realm": "Buildings outside your realm stop training."
       },
+      "units": {
+        "training": "Where and at which level each unit is trained.",
+        "ships": "The ships have a page of their own, with the harbour and the shipyard.",
+        "landMovement": "How fast an army crosses each ground."
+      },
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
@@ -154,6 +159,10 @@
       "training": {
         "title": "Training troops",
         "description": "Which building trains which units, queues, and spreading an order over several buildings."
+      },
+      "units": {
+        "title": "Units",
+        "description": "Every unit and ship with its values, and how a fight is decided."
       },
       "founding": {
         "title": "Founding settlements",
@@ -1119,6 +1128,57 @@
       "refund": "A building that leaves the realm, is destroyed or has decayed to level 0 cancels its queue and refunds every order in full."
     },
     "history": "Norse battles opened at range before the lines closed: arrows, thrown spears and stones first, then hand-to-hand fighting or boarding. The sagas name archers, such as Einar Thambarskelfir on Olaf Tryggvason's Ormen Lange at Svolder (1000). The sagas were written down about two centuries later, so such details are tradition, not record."
+  },
+  "units": {
+    "title": "Units",
+    "intro": "Every unit and ship with its values, and how a fight is decided.",
+    "land": {
+      "heading": "Land units",
+      "cols": {
+        "unit": "Unit",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "slots": "Ship slots",
+        "ranged": "Ranged",
+        "cost": "Cost",
+        "time": "Training"
+      },
+      "ranged": "✓",
+      "melee": "–"
+    },
+    "ships": {
+      "heading": "Ships",
+      "cols": {
+        "unit": "Ship",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "slots": "Troop slots",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "cost": "Cost",
+        "time": "Training"
+      }
+    },
+    "fight": {
+      "heading": "How a fight works",
+      "where": "Where the fight happens decides how you fight. Inside the territory of your realm or your guild your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
+      "winner": "The stronger side wins. When you attack a settlement and it is a tie, the defender wins. A tie on the road sends both sides home.",
+      "losses": "On the target of an Attack, the loser loses everything and the winner loses a share that grows the closer the fight was. On a Raid, and in every fight on the way, neither side loses more than half.",
+      "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once. See {training}.",
+      "trainingLink": "Training troops",
+      "ships": "Ships fight ships and land troops fight land troops, ships first. See {ships}.",
+      "shipsLink": "Ships",
+      "friends": "Armies of your guild, or of a guild you have a peace treaty with, never fight yours.",
+      "retreat": "An army that loses on the road goes home and is safe from further fights for up to 6 hours."
+    }
   },
   "founding": {
     "title": "Founding settlements",
