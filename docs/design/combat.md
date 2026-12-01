@@ -2,12 +2,12 @@
 
 ## 1. Location sets the values
 
-- In every fight between players, the fight hex decides which stat each side uses. A side whose territory covers the hex
-  defends with its Defense plus the tower bonus. A side whose territory does not cover it fights with its Attack.
+- In every fight between players, the fight hex decides which stat each side uses. A side whose realm covers the hex
+  defends with its Defense plus the tower bonus. A side whose realm does not cover it fights with its Attack.
 - When neither side or both sides claim the hex, both fight with their Attack.
-- "Its territory" is the territory of the side's own realm and of its guildmates' realms.
+- "Its realm" here means the side's own realm and its guildmates' realms.
 - This holds for attacks, raids, ship fights and field battles alike.
-- Where the territories of two realms overlap, the hex belongs to the older settlement. A beach camp always holds its own hex.
+- Where two realms overlap, the hex belongs to the older settlement. A beach camp always holds its own hex.
 
 ## 2. The order sets the losses on the target hex
 

@@ -439,7 +439,7 @@ const isTouch = useMediaQuery(TOUCH_QUERY);
 // screen competes with the tutorial. It comes back the moment onboarding
 // finishes (`guidance.complete`), when the completion banner hands off to
 // the full game. Desktop, and the pre-founding column/floating
-// "I already have a realm" menu, are unaffected — this only ever swaps the *founded*-branch
+// "I have a settlement" menu, are unaffected — this only ever swaps the *founded*-branch
 // TopBar below.
 const hideBarForTutorial = computed(
   () => isCompactHudLanding.value && player.hasFoundedSettlement && !guidance.value.complete,
@@ -679,7 +679,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   if (!player.hasFoundedSettlement) {
     // Player logout/login gate: a click on the preview must not found a
     // throwaway settlement while ReturningLoginPanel is offering to log
-    // back into a real one — the panel's own "Start a new realm instead"
+    // back into a real one — the panel's own "Start a new settlement instead"
     // button is the only way to fall through to founding here.
     if (showReturningLoginGate.value) return;
     if (tile.terrain === 'sea' || tile.terrain === 'lake' || tile.terrain === 'inlandlake' || founding.value || joinBlocked.value) return;
@@ -972,14 +972,14 @@ watch(
     <!-- landing-page-defects.md L1: a visitor with no settlement yet gets a
          village view (not a marketing page), but the header around it must
          not pretend they're already in-game. The full HudNav is
-         `WORLD MAP · LEADERBOARDS · REPORTS · ALLIANCE · DOCS · LANDING` —
+         `WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS · LANDING` —
          two of those are dead clicks pre-founding (`/world` bounces straight
          back to `/` per the router guard above; `LANDING` is a self-link),
-         and `REPORTS`/`ALLIANCE` are multiplayer surfaces with nothing in
+         and `REPORTS`/`GUILD` are multiplayer surfaces with nothing in
          them for someone who hasn't founded anything (the account-creation
          deferral rule in docs/design/zip-brainstorms.md:44). The mockup
          (docs/design/img/but_building_on_map.png) has exactly one thing on
-         the right pre-founding: "I already have a realm". Once founded, the
+         the right pre-founding: "I have a settlement". Once founded, the
          view flips into settlement mode in place (see foundHere below, no
          route change) and the in-game nav becomes correct again — hence the
          switch on the same flag that gates everything else in this view. -->

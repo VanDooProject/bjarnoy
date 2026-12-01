@@ -55,7 +55,7 @@
       "training": {
         "founding": "Siedler bildet die Wagnerei aus.",
         "ships": "Schiffe bildest du im Hafen und in der Werft aus.",
-        "realm": "Gebäude außerhalb deines Gebiets bilden nichts mehr aus."
+        "realm": "Gebäude außerhalb deines Reichs bilden nichts mehr aus."
       },
       "units": {
         "training": "Wo und auf welcher Stufe du jede Einheit ausbildest.",
@@ -65,16 +65,16 @@
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
         "wildlifeCamps": "Starke Lager können Siedler unterwegs überfallen.",
-        "realm": "Eine neue Siedlung hält Abstand zu deinem Gebiet, Wachtürme eingerechnet."
+        "realm": "Eine neue Siedlung hält Abstand zu deinem Reich, Wachtürme eingerechnet."
       },
       "beachCamp": {
         "founding": "Lagerbauer bildest du in derselben Wagnerei aus wie Siedler.",
         "ships": "Das Lager entsteht vom Meer aus, und die Schiffe warten draußen auf dem Wasser.",
-        "realm": "Ein Lager beansprucht ein Feld und schließt sich deinem Gebiet an, wenn es es berührt."
+        "realm": "Ein Lager beansprucht ein Feld und schließt sich deinem Reich an, wenn es es berührt."
       },
       "realm": {
-        "founding": "Wo eine neue Siedlung landen darf, wird von jeder Gebietsgrenze aus gemessen, Wachtürme eingerechnet.",
-        "walls": "Auch Mauern stehen innerhalb deines Gebiets und brauchen einen Wachturm der Stufe 5.",
+        "founding": "Wo eine neue Siedlung landen darf, wird von jeder Reichsgrenze aus gemessen, Wachtürme eingerechnet.",
+        "walls": "Auch Mauern stehen innerhalb deines Reichs und brauchen einen Wachturm der Stufe 5.",
         "wildlifeCamps": "Starke Lager greifen Wachtürme an."
       },
       "landMovement": {
@@ -177,7 +177,7 @@
         "description": "Lagerbauer, ein Lager am Sandstrand und was es fasst."
       },
       "realm": {
-        "title": "Das Gebiet erweitern",
+        "title": "Das Reich erweitern",
         "description": "Wie weit dein Anspruch reicht, wie Wachtürme die Grenze hinausschieben und wie viele du bauen darfst."
       },
       "landMovement": {
@@ -283,13 +283,13 @@
       "longhouse": "Das Herz der Siedlung. Seine Stufe bestimmt Claim-Radius, Bauplätze und welche Gebäude freigeschaltet sind. Außerdem liefert es ein wenig Holz und Nahrung und erweitert das Lager. Jede Siedlung beginnt mit einem Langhaus auf Gras oder, wenn sie vom Meer aus gegründet wurde, auf dem Sandstrand.",
       "lumberjack": "Schlägt Holz auf bewaldetem Boden – das Holz hinter jeder Wand und jedem Dach.",
       "quarry": "Bricht Ziegel aus einem Bergkamm – die Knochen jeder Festung.",
-      "odinstatue": "Odins Statue steht auf Gras und wird ab Langhaus 25 hinter einer Druidenhütte der Stufe 10 freigeschaltet. Weisheit: Jeder Bau in dieser Siedlung dauert pro Stufe 2 % kürzer (auf Stufe 5 sind es 10 %). Raben: Das Gebiet, die Türme und die Armeen der Siedlung sehen pro Stufe 2 Ringe weiter (auf Stufe 5 sind es 10). Sie zählt als der eine Schrein der Siedlung.",
-      "palisade": "Ein Feld der Siedlungsmauer auf Gras, Wald oder Sand im eigenen Gebiet. Es wird ab Langhaus 7 hinter einem Turm der Stufe 5 freigeschaltet (Palisade und Tor teilen sich eine Karte im Techbaum). Mauern verzweigen sich nie: Kein Feld darf drei Mauernachbarn haben. Ob ein Feld als Gerade, Kurve oder Ende gezeichnet wird, hängt von den benachbarten Mauerfeldern ab. Jedes Mauerfeld hält jede Landarmee auf, auch die des Besitzers. Ein einzelnes Mauerende (mit einem Mauernachbarn) ist nur halb offen: Jede Armee überquert es, nur langsamer, es sei denn, es grenzt an einen Berg oder einen breiten Fluss. An der Küste endet die Mauer auf einem Flachwasserfeld, dem Seeende, und das Meer bleibt Meer. Gewinnt ein Angreifer eine Belagerung, die ein Mauerfeld zum Ziel hat, nimmt sie ihm eine Stufe, egal wie viele Rammböcke übrig sind (an Land beschädigen nur Rammböcke eine Mauer, das Seeende nur ein Brandschiff). Feuer wird das später auch tun.",
+      "odinstatue": "Odins Statue steht auf Gras und wird ab Langhaus 25 hinter einer Druidenhütte der Stufe 10 freigeschaltet. Weisheit: Jeder Bau in dieser Siedlung dauert pro Stufe 2 % kürzer (auf Stufe 5 sind es 10 %). Raben: Der Anspruch der Siedlung, ihre Türme und ihre Armeen sehen pro Stufe 2 Ringe weiter (auf Stufe 5 sind es 10). Sie zählt als der eine Schrein der Siedlung.",
+      "palisade": "Ein Feld der Siedlungsmauer auf Gras, Wald oder Sand im eigenen Reich. Es wird ab Langhaus 7 hinter einem Turm der Stufe 5 freigeschaltet (Palisade und Tor teilen sich eine Karte im Techbaum). Mauern verzweigen sich nie: Kein Feld darf drei Mauernachbarn haben. Ob ein Feld als Gerade, Kurve oder Ende gezeichnet wird, hängt von den benachbarten Mauerfeldern ab. Jedes Mauerfeld hält jede Landarmee auf, auch die des Besitzers. Ein einzelnes Mauerende (mit einem Mauernachbarn) ist nur halb offen: Jede Armee überquert es, nur langsamer, es sei denn, es grenzt an einen Berg oder einen breiten Fluss. An der Küste endet die Mauer auf einem Flachwasserfeld, dem Seeende, und das Meer bleibt Meer. Gewinnt ein Angreifer eine Belagerung, die ein Mauerfeld zum Ziel hat, nimmt sie ihm eine Stufe, egal wie viele Rammböcke übrig sind (an Land beschädigen nur Rammböcke eine Mauer, das Seeende nur ein Brandschiff). Feuer wird das später auch tun.",
       "palisadegate": "Ein Mauerfeld mit Tor. Es lässt sich nur dort setzen, wo die Mauer gerade zwischen zwei gegenüberliegenden Mauerfeldern verläuft. Die Armeen des Besitzers und seiner Freunde (dieselbe Gilde oder eine Gilde, die mit ihr im Frieden ist) passieren es so schnell wie den Boden darunter. Jede andere Armee wird wie an jedem Mauerfeld aufgehalten. Freischaltung, Voraussetzung, Stufen und Kosten sind dieselben wie bei der Palisade, beide teilen sich eine Karte im Techbaum.",
       "reindeerherder": "Eine Hirtenhütte mit Rentiergehege auf offenem Grasland. Es ist das erste Nahrungsgebäude der Siedlung und von Anfang an verfügbar.",
       "farm": "Baut auf offenem Grasland Nahrung an und hält den Tisch des Langhauses gefüllt. Den Bauernhof baust du nur auf einer Insel mit Weizenboden (auf Kürbisboden wächst stattdessen die Kürbisfarm). Er wird ab Langhaus 4 hinter einem Rentierhirten der Stufe 3 freigeschaltet (Bauernhof und Kürbisfarm teilen sich eine Karte im Techbaum).",
       "storagehouse": "Schafft auf Gras zusätzlichen Platz für die Ernte. Erreicht ein Rohstoff das Lagerlimit, stoppt seine Produktion – ein volles Lager verschenkt also Ertrag.",
-      "tower": "Ein Wachturm an der Grenze, der das beanspruchte Gebiet weiter nach außen schiebt. Ein Turm beansprucht Land und sieht nur dann etwas, wenn er mit einem deiner Langhäuser verbunden ist: Er muss auf Land stehen, das ein Langhaus oder ein anderer verbundener Turm beansprucht. Fällt ein Turm der Kette, sind alle Türme dahinter abgeschnitten und beanspruchen nichts, bis du die Verbindung wieder aufbaust. Abgeschnittene Türme zählen nicht zu deinem Turmlimit. Du baust ihn auf Gras, Sand, Wald oder schlichtem Moorboden. Gebäude, die dein Reich nicht mehr erreicht, arbeiten nicht mehr und verlieren mit der Zeit Stufen, bis dein Reich sie wieder erreicht. Auf Stufe 0 sind sie weg.",
+      "tower": "Ein Wachturm an der Grenze, der dein Reich weiter nach außen schiebt. Ein Turm beansprucht Land und sieht nur dann etwas, wenn er mit einem deiner Langhäuser verbunden ist: Er muss auf Land stehen, das ein Langhaus oder ein anderer verbundener Turm beansprucht. Fällt ein Turm der Kette, sind alle Türme dahinter abgeschnitten und beanspruchen nichts, bis du die Verbindung wieder aufbaust. Abgeschnittene Türme zählen nicht zu deinem Turmlimit. Du baust ihn auf Gras, Sand, Wald oder schlichtem Moorboden. Gebäude, die dein Reich nicht mehr erreicht, arbeiten nicht mehr und verlieren mit der Zeit Stufen, bis dein Reich sie wieder erreicht. Auf Stufe 0 sind sie weg.",
       "fishinghut": "Ein Steg über flachem Wasser, von dem aus du Untiefen befischst, die ein Bauernhof nie erreichen könnte. Die Hütte steht auch auf Pfählen am Ufer eines Moorsees, auf einem Feld, das an einer, zwei oder drei Seiten ans Wasser grenzt.",
       "pumpkinfarm": "Kürbisse statt Getreide auf Gras, ertragreicher als der Bauernhof. Du baust sie nur auf einer Insel mit Kürbisboden (den Boden jeder Insel bestimmt das Spiel, nicht du). Dort ersetzt sie den Bauernhof.",
       "shrineofthor": "Für Thor auf Gras errichtet, hinter einer Waffenschmiede der Stufe 5. Die Gunst des Kriegsgottes stärkt den Angriff deiner Landeinheiten (+10 % auf Stufe 1, +22 % auf Stufe 5). Eine Siedlung kann insgesamt nur einen Schrein haben, gleich welches Gottes, und jeder Gott höchstens einen Schrein pro Insel.",
@@ -950,7 +950,7 @@
     },
     "where": {
       "heading": "Wo Mauern stehen können",
-      "body": "Mauern stehen auf Gras, Wald, Sand und einfachem Moorboden, innerhalb deines Gebiets. Die Mauer behält den Boden, auf dem sie steht: Im Wald werden die Bäume gerodet, der Waldboden bleibt. Auf Flüssen, Bächen, Bergen, Moorwasser und Seen kannst du keine Mauer bauen. Die Ausnahme ist das Seeende, das auf Küstenwasser steht.",
+      "body": "Mauern stehen auf Gras, Wald, Sand und einfachem Moorboden, innerhalb deines Reichs. Die Mauer behält den Boden, auf dem sie steht: Im Wald werden die Bäume gerodet, der Waldboden bleibt. Auf Flüssen, Bächen, Bergen, Moorwasser und Seen kannst du keine Mauer bauen. Die Ausnahme ist das Seeende, das auf Küstenwasser steht.",
       "grounds": {
         "grass": "Gras",
         "forest": "Waldboden",
@@ -1117,7 +1117,7 @@
       "speed": "Mit jeder Gebäudestufe geht die Ausbildung {percent} % schneller, auf Stufe {level} sind es {max} %. Die Dauer steht fest, sobald du den Auftrag erteilst. Baust du das Gebäude danach aus, ändert sie sich nicht mehr.",
       "pay": "Den ganzen Auftrag bezahlst du sofort.",
       "cancel": "Verlässt ein Gebäude dein {realm} oder wird es zerstört, werden seine Aufträge abgebrochen und du bekommst alles zurück. Die Aufträge in deinen anderen Gebäuden laufen weiter.",
-      "realmLink": "Gebiet",
+      "realmLink": "Reich",
       "cancelOrder": "Du kannst jeden Auftrag in der Warteschlange eines Gebäudes abbrechen, auch den laufenden. Einheiten, die noch nicht fertig sind, bringen die Hälfte ihrer Kosten zurück. Einheiten des laufenden Auftrags, die schon fertig sind, bleiben bei dir."
     },
     "distribute": {
@@ -1135,7 +1135,7 @@
     },
     "adminNote": {
       "time": "Ausbildungszeit pro Einheit = Katalogzeit × (1 − {percent} × Gebäudestufe) ÷ Weltgeschwindigkeit, festgelegt beim Erteilen des Auftrags.",
-      "refund": "Verlässt ein Gebäude das Gebiet, wird zerstört oder ist auf Stufe 0 verfallen, bricht es seine Warteschlange ab und erstattet jeden Auftrag voll."
+      "refund": "Verlässt ein Gebäude das Reich, wird zerstört oder ist auf Stufe 0 verfallen, bricht es seine Warteschlange ab und erstattet jeden Auftrag voll."
     },
     "history": "Nordische Schlachten begannen auf Distanz, bevor die Reihen aufeinandertrafen: erst Pfeile, Wurfspeere und Steine, dann der Nahkampf oder das Entern. Die Sagas nennen Bogenschützen, etwa Einar Thambarskelfir auf Olaf Tryggvasons Ormen Lange bei Svolder (1000). Die Sagas wurden erst etwa zwei Jahrhunderte später aufgeschrieben; solche Einzelheiten sind Überlieferung, keine Aufzeichnung."
   },
@@ -1179,7 +1179,7 @@
     },
     "fight": {
       "heading": "So läuft ein Kampf",
-      "where": "Wo gekämpft wird, entscheidet, wie du kämpfst. Im Gebiet deines Reichs oder deiner Gilde verteidigen deine Einheiten: Sie kämpfen mit ihrer Verteidigung, dazu kommt der Bonus deiner Türme. Außerhalb kämpfen sie mit ihrem Angriff. Beansprucht keine oder jede Seite das Feld, kämpfen beide mit ihrem Angriff.",
+      "where": "Wo gekämpft wird, entscheidet, wie du kämpfst. In deinem Reich oder im Reich deiner Gilde verteidigen deine Einheiten: Sie kämpfen mit ihrer Verteidigung, dazu kommt der Bonus deiner Türme. Außerhalb kämpfen sie mit ihrem Angriff. Beansprucht keine oder jede Seite das Feld, kämpfen beide mit ihrem Angriff.",
       "winner": "Die stärkere Seite gewinnt. Steht es bei deinem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger. Endet ein Kampf unterwegs unentschieden, ziehen beide Seiten heim.",
       "losses": "Am Ziel eines Angriffs verliert der Verlierer alles, der Sieger einen Teil seiner Truppen – je knapper der Kampf, desto mehr. Bei einem Überfall und bei jedem Kampf unterwegs verliert keine Seite mehr als die Hälfte.",
       "volley": "Vor einem Landkampf schlagen die Bogenschützen und Speerwerfer beider Seiten einmal zu. Mehr dazu unter {training}.",
@@ -1232,7 +1232,7 @@
       "slots": "Jeder Siedler belegt an Bord einen Platz. Eine Karve nimmt also alle fünf auf und hat noch Platz für Begleitschutz. Brauchen die Truppen mehr Plätze, als die Schiffe haben, kann der Zug nicht aufbrechen. Wie viele Plätze jede Einheit braucht, steht auf der Seite {ships}.",
       "speed": "Auf See ist der Zug so schnell wie sein langsamstes Schiff. Die Siedler bremsen ihn nicht.",
       "camps": "Lager an Land überfallen einen Zug auf See nie. Der Walweg schon (siehe {camps}).",
-      "camp": "Willst du nur einen Brückenkopf am Ufer und kein neues Gebiet, errichte stattdessen ein {camp}.",
+      "camp": "Willst du nur einen Brückenkopf am Ufer und keine neue Siedlung, errichte stattdessen ein {camp}.",
       "ships": "Auch die Schiffe bleiben mit dem Begleitschutz in der neuen Siedlung.",
       "shipsLink": "Schiffe und Wasser",
       "campLink": "Strandlager"
@@ -1257,7 +1257,7 @@
       "heading": "Wo eine Siedlung landen kann",
       "land": "Auf jedem Landfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen.",
       "sea": "Über das Meer auf einem Landfeld direkt am Meer.",
-      "spacing": "Mindestens {hexes} Felder jenseits der Gebietsgrenze jeder Siedlung der Welt, egal ob deiner eigenen oder der anderer Spieler.",
+      "spacing": "Mindestens {hexes} Felder jenseits der Reichsgrenze jeder Siedlung der Welt, egal ob deiner eigenen oder der anderer Spieler.",
       "twice": "Das wird beim Aufbruch geprüft und noch einmal bei der Ankunft.",
       "taken": "Hat inzwischen jemand anderes den Platz besetzt, warten die Siedler dort. Du kannst sie weiterschicken oder zurückrufen, und sie kehren von allein heim, wenn ihnen die Nahrung ausgeht."
     },
@@ -1277,7 +1277,7 @@
       "what": "Wofür",
       "setup": "Aufbauen",
       "holds": "Was es fasst",
-      "claim": "Gebiet",
+      "claim": "Reich",
       "risks": "Gefahren"
     },
     "what": {
@@ -1289,7 +1289,7 @@
       "body": "Du brauchst genau {count} {builders} aus der {workshop} und {cost}. Die Kosten zahlst du, sobald die Armee aufbricht. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an und wähle „Strandlager errichten“.",
       "rules": {
         "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
-        "inside": "Es darf auch im Gebiet eines anderen Spielers stehen, selbst im Gebiet eines Feindes.",
+        "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",
         "waiting": "Solange das Lager entsteht, warten die Truppen auf seinem Feld und die Schiffe ein Feld weit draußen auf dem Wasser.",
         "garrison": "Die Lagerbauer werden dabei verbraucht. Alles andere, was du mitgeschickt hast, bleibt als Besatzung im Lager.",
         "home": "Rufst du die Armee zurück oder besetzt jemand die Stelle, während das Lager entsteht, kommen Lagerbauer und Rohstoffe wieder heim."
@@ -1301,9 +1301,9 @@
       "nothing": "Es produziert nichts, und du kannst darin nichts bauen."
     },
     "claim": {
-      "heading": "Gebiet",
-      "body": "Ein Lager beansprucht nur sein eigenes Feld. Berührt dieses Feld eines deiner Gebiete, schließt sich das Lager ihm an: Beide teilen sich einen Vorrat, und das Lager erscheint unter dem Namen des Gebiets (siehe {realm}).",
-      "realmLink": "Das Gebiet erweitern",
+      "heading": "Reich",
+      "body": "Ein Lager beansprucht nur sein eigenes Feld. Berührt dieses Feld eines deiner Reiche, schließt sich das Lager ihm an: Beide teilen sich einen Vorrat, und das Lager erscheint unter dem Namen des Reichs (siehe {realm}).",
+      "realmLink": "Das Reich erweitern",
       "limit": "Ein Lager zählt nicht zu deiner Obergrenze an Siedlungen."
     },
     "risks": {
@@ -1318,19 +1318,19 @@
     }
   },
   "realm": {
-    "title": "Das Gebiet erweitern",
-    "intro": "Alles Land, das du beanspruchst, ist dein Gebiet. Auf der Karte umgibt es eine blaue Grenze. Andere Gebiete erkennst du an ihrer Farbe: Grün gehört Mitgliedern deiner Gilde, Lila Gilden mit Friedensvertrag und Rot allen anderen. Wo zwei Gebiete aneinanderstoßen, siehst du beide Grenzen nebeneinander. Das Langhaus beansprucht die ersten Ringe um sich herum. Darüber hinaus wächst dein Gebiet nur durch Wachtürme an seiner Grenze.",
+    "title": "Das Reich erweitern",
+    "intro": "Alles Land, das du beanspruchst, ist dein Reich. Auf der Karte umgibt es eine blaue Grenze. Andere Reiche erkennst du an ihrer Farbe: Grün gehört Mitgliedern deiner Gilde, Lila Gilden mit Friedensvertrag und Rot allen anderen. Wo zwei Reiche aneinanderstoßen, siehst du beide Grenzen nebeneinander. Das Langhaus beansprucht die ersten Ringe um sich herum. Darüber hinaus wächst dein Reich nur durch Wachtürme an seiner Grenze.",
     "claim": {
       "heading": "Der Anspruch deines Langhauses",
       "body": "Dein {longhouse} beansprucht auf Stufe 1 alle Felder im Umkreis von {level1}, ab Stufe 2 im Umkreis von {level2}. Weiter reicht es nie: Höhere Langhaus-Stufen schieben die Grenze nicht weiter hinaus.",
-      "destroyed": "Wird das Langhaus einer Siedlung zerstört, beansprucht diese Siedlung gar kein Land mehr. Ihre Wachtürme behalten ihren Anspruch nur, wenn sie im Gebiet eines anderen deiner Langhäuser stehen. Auch die Sicht ist weg: Rund um den Siedlungsmittelpunkt siehst du nichts mehr. Wachtürme im Gebiet eines anderen deiner Langhäuser behalten ihre Sicht."
+      "destroyed": "Wird das Langhaus einer Siedlung zerstört, beansprucht diese Siedlung gar kein Land mehr. Ihre Wachtürme behalten ihren Anspruch nur, wenn sie im Reich eines anderen deiner Langhäuser stehen. Auch die Sicht ist weg: Rund um den Siedlungsmittelpunkt siehst du nichts mehr. Wachtürme im Reich eines anderen deiner Langhäuser behalten ihre Sicht."
     },
     "towers": {
       "heading": "Wachtürme schieben die Grenze hinaus",
       "body": "Ab Langhaus-Stufe {level} kannst du einen {tower} bauen. Er beansprucht die Felder rund um sich selbst, so viele Ringe wie seine Stufe: Stufe 1 seine Nachbarfelder, Stufe 2 zwei Ringe und so weiter.",
       "rules": {
-        "inside": "Ein Wachturm muss innerhalb deines Gebiets stehen. Baust du ihn an der Grenze, rückt die Grenze rund um ihn nach außen.",
-        "chain": "Er darf auch auf Boden stehen, den erst ein anderer Wachturm beansprucht. Seine Ringe reichen dann noch weiter, und dein Gebiet wächst Turm für Turm über die Insel.",
+        "inside": "Ein Wachturm muss innerhalb deines Reichs stehen. Baust du ihn an der Grenze, rückt die Grenze rund um ihn nach außen.",
+        "chain": "Er darf auch auf Boden stehen, den erst ein anderer Wachturm beansprucht. Seine Ringe reichen dann noch weiter, und dein Reich wächst Turm für Turm über die Insel.",
         "cut": "Ein Wachturm beansprucht nur Land, solange er über eine Kette von Türmen mit einem deiner Langhäuser verbunden ist. Fällt ein Turm in der Kette, beanspruchen und sehen die Türme dahinter nichts mehr, bis du die Lücke schließt – es sei denn, ein anderes deiner Langhäuser auf der Insel erreicht sie noch. Ein abgeschnittener Turm zählt nicht zu deinem Turmlimit.",
         "built": "Land beansprucht ein Wachturm erst, wenn er steht. Eine Baustelle bringt noch nichts."
       }
@@ -1341,7 +1341,7 @@
       "step": "Schritt",
       "steps": {
         "1": "Schritt 1: ein Langhaus der Stufe 2 allein. Sein Anspruch reicht 3 Felder weit, dort endet die Grenze.",
-        "2": "Schritt 2: ein Wachturm der Stufe 2 auf einem Waldfeld am Rand des Gebiets. Er beansprucht zwei Ringe um sich, die Grenze wächst um ihn herum.",
+        "2": "Schritt 2: ein Wachturm der Stufe 2 auf einem Waldfeld am Rand des Reichs. Er beansprucht zwei Ringe um sich, die Grenze wächst um ihn herum.",
         "3": "Schritt 3: ein Wachturm der Stufe 1 auf schlichtem Moorboden, im Land des ersten Turms. Er beansprucht einen Ring mehr, und die Grenze rückt weiter hinaus."
       }
     },
@@ -1353,7 +1353,7 @@
     },
     "where": {
       "heading": "Wo ein Wachturm steht",
-      "body": "Ein Wachturm steht auf Gras, Sand, Wald oder schlichtem Moorboden, innerhalb deines Gebiets. Auf Flüssen, Bergen und Wasser kannst du keinen bauen, ebenso wenig auf Moorufer, Moorbach, Moorquelle oder Moorsee. Der Wachturm ersetzt das Feld, auf dem er steht, und behält den Boden um sich: Jeder Boden hat deshalb seinen eigenen Turm.",
+      "body": "Ein Wachturm steht auf Gras, Sand, Wald oder schlichtem Moorboden, innerhalb deines Reichs. Auf Flüssen, Bergen und Wasser kannst du keinen bauen, ebenso wenig auf Moorufer, Moorbach, Moorquelle oder Moorsee. Der Wachturm ersetzt das Feld, auf dem er steht, und behält den Boden um sich: Jeder Boden hat deshalb seinen eigenen Turm.",
       "alt": "Ein Wachturm auf {ground}.",
       "grounds": {
         "grass": "Gras",
@@ -1364,11 +1364,11 @@
     },
     "giants": {
       "heading": "Riesen",
-      "body": "Ein Riese füllt sieben Felder. Du nimmst ihn nur in dein Gebiet auf, wenn dein Anspruch alle sieben abdeckt. Reicht er nur über einen Teil, bekommst du keines davon."
+      "body": "Ein Riese füllt sieben Felder. Du nimmst ihn nur in dein Reich auf, wenn dein Anspruch alle sieben abdeckt. Reicht er nur über einen Teil, bekommst du keines davon."
     },
     "linked": {
-      "heading": "Verbundene Gebiete",
-      "body": "Berühren sich die Gebiete zweier deiner Siedlungen auf einer Insel, verbinden sie sich zu einem Gebiet. Es trägt den Namen deiner ältesten Siedlung darin und hat einen gemeinsamen Vorrat: Alles, was du produzierst, fließt hinein, und alles, was du dort baust, ausbildest oder handelst, bezahlst du daraus. Seine Lagerkapazität ist die aller Siedlungen zusammen, ebenso seine Bauplätze, die sich alle Bauaufträge teilen. Du verwaltest das Gebiet von deiner ältesten Siedlung aus und kannst von dort auf jedem seiner Felder bauen. Deine übrigen Siedlungen darin tauchen in keiner Liste mehr auf, und Rivalen sehen auf jedem Langhaus den Namen der ältesten. Ein Überfall auf eines seiner Langhäuser kann den ganzen Vorrat plündern. Reißt die Verbindung ab, behält jede Siedlung ihren Anteil am Vorrat – im Verhältnis zu ihrer Lagerkapazität."
+      "heading": "Verbundene Siedlungen",
+      "body": "Berühren sich die Reiche zweier deiner Siedlungen auf einer Insel, verbinden sie sich zu einem Reich. Es trägt den Namen deiner ältesten Siedlung darin und hat einen gemeinsamen Vorrat: Alles, was du produzierst, fließt hinein, und alles, was du dort baust, ausbildest oder handelst, bezahlst du daraus. Seine Lagerkapazität ist die aller Siedlungen zusammen, ebenso seine Bauplätze, die sich alle Bauaufträge teilen. Du verwaltest das Reich von deiner ältesten Siedlung aus und kannst von dort auf jedem seiner Felder bauen. Deine übrigen Siedlungen darin tauchen in keiner Liste mehr auf, und Rivalen sehen auf jedem Langhaus den Namen der ältesten. Ein Überfall auf eines seiner Langhäuser kann den ganzen Vorrat plündern. Reißt die Verbindung ab, behält jede Siedlung ihren Anteil am Vorrat – im Verhältnis zu ihrer Lagerkapazität."
     },
     "switching": {
       "heading": "Zwischen deinen Reichen wechseln",
@@ -1479,7 +1479,7 @@
     },
     "bridges": {
       "heading": "Brücken über breite Flüsse",
-      "body": "Ein breiter Fluss ist für Landarmeen kein Weg, es sei denn, eine {bridge} führt darüber. Du baust sie auf dem Flussfeld selbst, in deinem Gebiet, ab Langhaus {longhouse} hinter einem {townsquare} der Stufe {level}. Kosten und Bauzeiten jeder Stufe stehen im Techbaum.",
+      "body": "Ein breiter Fluss ist für Landarmeen kein Weg, es sei denn, eine {bridge} führt darüber. Du baust sie auf dem Flussfeld selbst, in deinem Reich, ab Langhaus {longhouse} hinter einem {townsquare} der Stufe {level}. Kosten und Bauzeiten jeder Stufe stehen im Techbaum.",
       "columns": {
         "level": "Brückenstufe",
         "cost": "Kosten",
@@ -1555,7 +1555,7 @@
     },
     "battles": {
       "heading": "Kämpfe",
-      "same": "Flotten kämpfen nach denselben Regeln wie Armeen an Land: In deinem Gebiet verteidigen deine Schiffe mit ihrer Verteidigung, außerhalb kämpfen sie mit ihrem Angriff. Steht es bei einem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger.",
+      "same": "Flotten kämpfen nach denselben Regeln wie Armeen an Land: In deinem Reich verteidigen deine Schiffe mit ihrer Verteidigung, außerhalb kämpfen sie mit ihrem Angriff. Steht es bei einem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger.",
       "shipsOnly": "Ein Angriff besteht aus zwei Kämpfen: zuerst Schiffe gegen Schiffe, dann Landtruppen gegen Landtruppen. Schiffe und Landtruppen kämpfen nie gegeneinander. Deine Schiffe im Hafen verteidigen den Hafen oder die Werft, in der sie liegen (oder dein Langhaus, wenn es am Ufer auf Sand steht), verbündete Flotten kämpfen mit ihnen. Hat das Ziel keine Schiffe, entfällt der Schiffskampf und gilt als gewonnen. Verlierst du ihn, gibt es keinen Landkampf.",
       "shore": "Schiffe beschädigen keine Gebäude an Land. Nur Brander und Brandfloß beschädigen Gebäude, und nur solche im Wasser: einen Hafen, eine Werft, eine Fischerhütte, den Schrein des Njörd und das Seeende einer Mauer. Dabei verbrennen sie: 10 Brander oder 50 Brandflöße nehmen eine Stufe, und mehr Stufen, als ein gewonnener Angriff erlaubt, verliert ein Gebäude nie.",
       "damage": "Beute gibt es nur nach einem gewonnenen Landkampf: Ein Angriff auf ein Gebäude im Wasser (Hafen, Werft, Fischerhütte, Schrein des Njörd, das Seeende einer Mauer) ist nur ein Schiffskampf und bringt keine Beute, denn deine Truppen an Bord kommen nicht heran. Gebäude an Land beschädigen nur die Belagerungswaffen an Bord (Katapulte, Rammböcke), und zwar im Landkampf eines Angriffs. Bei einem Raubzug zerstören die Belagerungswaffen nichts.",
@@ -1643,7 +1643,7 @@
       "Der Jarl setzt sein ganzes Geschlecht auf seinen einzigen Sohn, noch ein Kind. Du hast geschworen, ihn zu leiten und sein Reich aufzubauen.",
       "Die Raben kehren zurück. Bjarnøy ist nicht leer – unter dem Meer schlafen die Riesen.",
       "Das Langschiff rudert durch den Nebel, vorbei am Rauch und an den Lichtern anderer Siedlungen.",
-      "„Land!“ Der Nebel hebt sich, und dein Reich beginnt."
+      "„Land!“ Der Nebel hebt sich, und deine Siedlung beginnt."
     ],
     "watch": "Intro ansehen"
   },

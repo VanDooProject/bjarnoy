@@ -2,7 +2,7 @@
   "rejections": {
     "UnknownBuildingLevel": "Diese Gebäudestufe gibt es nicht.",
     "TerrainNotAllowed": "Dieses Gebäude kann dort nicht platziert werden.",
-    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Siedlungsgebiets.",
+    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Reichs.",
     "HexOccupied": "Dieses Feld ist bereits belegt.",
     "NotEnoughResources": "Nicht genug Ressourcen auf Lager dafür.",
     "LonghouseTooLow": "Das Langhaus ist noch nicht hoch genug ausgebaut.",

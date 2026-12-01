@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Issue #16 "header": "nav links WORLD MAP / REPORTS / ALLIANCE, and a
-// round avatar badge" — Alliance now links to GuildView (the guild/alliance
+// round avatar badge" — Guild now links to GuildView (the guild
 // system) and Reports to ReportsView (issue #41's moderation-report inbox),
 // both real features now. The avatar carries the player's nickname initials
 // (or the game's own initials as a fallback), replacing the plain nickname

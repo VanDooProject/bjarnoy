@@ -33,7 +33,7 @@
     "leaderboards": "Leaderboards",
     "messages": "Messages",
     "reports": "Reports",
-    "alliance": "Alliance",
+    "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
     "profileTitle": "Your profile",
@@ -41,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Settings",
-    "trigger": "I already have a realm",
+    "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
     "nameJarlTrigger": "Name your jarl",
-    "nameJarlTriggerSub": "or I already have a realm"
+    "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
     "profile": "Profile",

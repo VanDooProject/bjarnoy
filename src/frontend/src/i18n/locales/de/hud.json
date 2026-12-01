@@ -33,7 +33,7 @@
     "leaderboards": "Ranglisten",
     "messages": "Nachrichten",
     "reports": "Meldungen",
-    "alliance": "Allianz",
+    "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
     "profileTitle": "Dein Profil",
@@ -41,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Einstellungen",
-    "trigger": "Ich habe schon ein Reich",
+    "trigger": "Ich habe eine Siedlung",
     "triggerSub": "oder möchte einer anderen Welt beitreten",
     "logIn": "Anmelden",
     "nameJarlTrigger": "Jarl benennen",
-    "nameJarlTriggerSub": "oder ich habe schon ein Reich"
+    "nameJarlTriggerSub": "oder ich habe eine Siedlung"
   },
   "accountMenu": {
     "profile": "Profil",
@@ -126,7 +126,7 @@
     "towerLevel0": "Eingenommen"
   },
   "ringMenu": {
-    "shrineLimitLock": "Dein Gebiet hat bereits einen Schrein",
+    "shrineLimitLock": "Dein Reich hat bereits einen Schrein",
     "greatStorehouseLock": "Benötigt {count} Lagerhaus auf Stufe {level} | Benötigt {count} Lagerhäuser auf Stufe {level}",
     "occupiedLock": {
       "giant": "Von einem Riesenwahrzeichen belegt",

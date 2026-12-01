@@ -3,7 +3,7 @@
   "hero": {
     "eyebrow": "A real-time viking island game",
     "title": "Bjarnoy",
-    "pitch": "Sail out, claim a plot, and build a realm that keeps growing while you're offline — build queues run, fleets sail, and raids land on a wall clock, not a turn counter.",
+    "pitch": "Sail out, claim a plot, and build a settlement that keeps growing while you're offline — build queues run, fleets sail, and raids land on a wall clock, not a turn counter.",
     "playCta": "Play now",
     "docsCta": "Read the docs",
     "seed": "World seed {seed}",
@@ -11,7 +11,7 @@
   },
   "oneView": {
     "title": "One view — map and village",
-    "body": "The world map and your village are the same hex lattice, not two screens. Zoom in on an island and the same rendered surface turns from territory and terrain into huts, farms and people — nothing ever \"opens\" a separate view."
+    "body": "The world map and your village are the same hex lattice, not two screens. Zoom in on an island and the same rendered surface turns from realm and terrain into huts, farms and people — nothing ever \"opens\" a separate view."
   },
   "features": {
     "title": "Built to play, not just to look at",
@@ -23,7 +23,7 @@
       },
       "borders": {
         "title": "Borders that grow",
-        "body": "Territory follows Settlers-II logic: your claim radius grows with your Longhouse and border towers, and contracts if they fall."
+        "body": "Your realm follows Settlers-II logic: your claim radius grows with your Longhouse and border towers, and contracts if they fall."
       },
       "realTime": {
         "title": "Real time, always running",
@@ -42,7 +42,7 @@
         "body": "Nothing is pooled — caravans and ships move goods between settlements, yours and anyone else's you strike a deal with."
       },
       "guilds": {
-        "title": "Guilds & alliances",
+        "title": "Guilds",
         "body": "Band together with other jarls to share vision, coordinate landings, and hold islands jointly."
       },
       "battles": {

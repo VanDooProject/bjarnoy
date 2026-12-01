@@ -13,7 +13,7 @@ test('landing page is the village view, not a marketing page in front of it', { 
   // zip 6a: a real plot of terrain is on screen immediately — no world map,
   // no click-through, no separate marketing page.
   await expect(page.locator('canvas')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /choose where your realm begins/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toBeVisible();
   await expect(page.getByText('Longhouse & yard')).toBeVisible();
 
   // Founding, then the 2 guided onboarding buildings, then the completion
@@ -271,10 +271,10 @@ test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g
 });
 
 // landing-page-defects.md L1: a visitor with no settlement used to see the
-// full in-game HudNav (WORLD MAP · LEADERBOARDS · REPORTS · ALLIANCE · DOCS ·
+// full in-game HudNav (WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS ·
 // LANDING) plus a locale switcher and an avatar — the mockup
 // (docs/design/img/but_building_on_map.png) has only a wordmark and
-// "I already have a realm" pre-founding.
+// "I have a settlement" pre-founding.
 //
 // Returning-player nav work replaced that bare link with
 // ReturningPlayerMenu.vue — so this now drives the trigger/panel instead of
@@ -317,7 +317,7 @@ test('the pre-founding view has no header band or dead in-game nav, only How to 
   await SettlementPage.openLanding(page);
 
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Alliance', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Guild', exact: true })).toHaveCount(0);
 
   await expect(page.locator('.hud-bar')).toHaveCount(0);
   const howTo = page.getByTestId('map-how-to-play');
@@ -345,7 +345,7 @@ test('the pre-founding view has no header band or dead in-game nav, only How to 
 });
 
 // Returning-player nav work: Leaderboards requires `auth.isAuthenticated`
-// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Reports/Alliance stay
+// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Reports/Guild stay
 // unconditioned, and the returning-player menu doesn't disappear once
 // founded — it just moves from being the pre-founding header's only content
 // into HudNav's own anonymous-state slot (HudNav.vue's `v-else`).
@@ -354,13 +354,13 @@ test('founding a settlement swaps the pre-founding header for the real in-game n
   const settlement = await SettlementPage.openLanding(page);
   await settlement.claimLandfall();
 
-  // Reports/Alliance live in the returning-player menu, not inline.
+  // Reports/Guild live in the returning-player menu, not inline.
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
   await page.getByTestId('returning-player-trigger').click();
   const menu = page.getByTestId('returning-player-menu');
   await expect(menu.getByRole('menuitem', { name: 'Reports', exact: true })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Alliance', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Guild', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Leaderboards', exact: true })).toHaveCount(0);
   // Founded: the landing page is no destination any more.
   await expect(menu.getByRole('menuitem', { name: 'Landing', exact: true })).toHaveCount(0);

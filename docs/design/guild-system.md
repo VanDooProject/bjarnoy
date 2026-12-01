@@ -1,6 +1,6 @@
-# Guild / alliance system
+# Guild system
 
-Design for Bjarnoy's guild (alliance) system: a world-scoped group of players
+Design for Bjarnoy's guild system: a world-scoped group of players
 that runs a small message board, and can make peace with other guilds. Drafted with Fable, then scoped down to a buildable
 v1 slice for this repo's current state (no trade/market system, no army/unit
 system, no invites/applications infrastructure yet).
