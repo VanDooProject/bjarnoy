@@ -232,7 +232,7 @@ for (const size of SCREEN_SIZES) {
         // The founding hero and the guided-onboarding UI must not reappear
         // underneath the gate — a visitor who just logged out of a real account
         // must not be nudged toward starting a throwaway new realm on top of it.
-        await expect(page.getByRole('heading', { name: /choose where your realm begins/i })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toHaveCount(0);
         await expect(settlement.guidancePointer).toHaveCount(0);
         await expect(settlement.checklist).toHaveCount(0);
 
@@ -283,7 +283,7 @@ for (const size of SCREEN_SIZES) {
         // which is exactly what
         // Bjarnoy.AppHost.Tests/OnboardingHappyPathTests.cs (the companion
         // real-backend test for this same flow) asserts instead.
-        await expect(page.getByRole('heading', { name: /choose where your realm begins/i })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toBeVisible();
         await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
         await expect(settlement.accountMenuTrigger).toHaveCount(0);
       },
@@ -292,7 +292,7 @@ for (const size of SCREEN_SIZES) {
   /**
    * The same onboarding, but the player answers the "Name your jarl" nudge
    * with "Later". The HUD must then still lead with "Name your jarl" (not
-   * "I already have a realm" — the realm is the one on screen, the jarl is
+   * "I already have a settlement" — the realm is the one on screen, the jarl is
    * what's missing): on desktop the top-right trigger and the first row of
    * its panel, on a phone the drawer's account section. Either way it must
    * reach a real registration and land back in the game authenticated.
@@ -331,7 +331,7 @@ for (const size of SCREEN_SIZES) {
       } else {
         const trigger = page.getByTestId('returning-player-trigger');
         await expect(trigger).toContainText('Name your jarl');
-        await expect(trigger).toContainText('or I already have a realm');
+        await expect(trigger).toContainText('or I already have a settlement');
 
         await trigger.click();
         const menu = page.getByTestId('returning-player-menu');

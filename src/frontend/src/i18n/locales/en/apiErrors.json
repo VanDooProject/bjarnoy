@@ -2,7 +2,7 @@
   "rejections": {
     "UnknownBuildingLevel": "That building level doesn't exist.",
     "TerrainNotAllowed": "This building can't be placed on that terrain.",
-    "HexNotInSettlement": "That hex is outside your settlement's territory.",
+    "HexNotInSettlement": "That hex is outside your realm.",
     "HexOccupied": "That hex is already occupied.",
     "NotEnoughResources": "Not enough resources in stock for that.",
     "LonghouseTooLow": "The longhouse is not high enough level yet.",

@@ -101,7 +101,7 @@ const isCompact = useMediaQuery(HUD_COMPACT_QUERY);
 // Group C decision (finding #9): the grip/drag/drawer trio is only ever
 // warranted when the caller actually gave this bar something to show inside
 // the drawer — a bare `<TopBar>` with no `#drawer` slot (the pre-founding
-// landing page: just a locale switcher and "I already have a realm") would
+// landing page: just a locale switcher and "I already have a settlement") would
 // otherwise get a grip that opens an empty sheet. `docked` no longer gates
 // this at all (finding #8): every docs-style page that renders `<HudNav>`
 // passes a `#drawer` slot of its own now (see those views), so this reduces

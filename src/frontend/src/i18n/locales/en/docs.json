@@ -948,7 +948,7 @@
     },
     "where": {
       "heading": "Where walls can stand",
-      "body": "On grass, forest, sand and plain bog moss, inside your territory. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
+      "body": "On grass, forest, sand and plain bog moss, inside your realm. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
       "grounds": {
         "grass": "Grass",
         "forest": "Forest floor",
@@ -1177,7 +1177,7 @@
     },
     "fight": {
       "heading": "How a fight works",
-      "where": "Where the fight happens decides how you fight. Inside the territory of your realm or your guild your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
+      "where": "Where the fight happens decides how you fight. Inside your realm or your guild's realms your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
       "winner": "The stronger side wins. When you attack a settlement and it is a tie, the defender wins. A tie on the road sends both sides home.",
       "losses": "On the target of an Attack, the loser loses everything and the winner loses a share that grows the closer the fight was. On a Raid, and in every fight on the way, neither side loses more than half.",
       "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once. See {training}.",
@@ -1230,7 +1230,7 @@
       "slots": "Each settler takes 1 slot aboard, so one Karve carries all five and still has room for escorts. If the troops need more slots than the ships have, the convoy cannot set out. The slots of every unit are on the {ships} page.",
       "speed": "At sea the convoy moves at the speed of its slowest ship. The settlers do not slow it down.",
       "camps": "Land camps never ambush a convoy at sea. The whale road does (see {camps}).",
-      "camp": "If you only want a foothold on a shore and not a new realm, set up a {camp} instead.",
+      "camp": "If you only want a foothold on a shore and not a new settlement, set up a {camp} instead.",
       "ships": "The ships stay at the new settlement too, with the escorts.",
       "shipsLink": "Ships and water",
       "campLink": "beach camp"
@@ -1365,7 +1365,7 @@
       "body": "A giant fills seven hexes. You only take it into your realm when your claim covers all seven. A claim that reaches just some of them takes none."
     },
     "linked": {
-      "heading": "Linked realms",
+      "heading": "Linked settlements",
       "body": "When the realms of two of your settlements on an island touch, they link into one realm. A linked realm has one name, that of your oldest settlement in it, and one stock: everything you produce goes into it, and everything you build, train or trade there is paid from it. Its storage is that of all its settlements added up, and so are its construction slots, which all its builds share. You run it from your oldest settlement and can build on any of its hexes from there. Your other settlements in it no longer show up in lists, and rivals see the oldest one's name on every longhouse. A raid on any of its longhouses can loot the whole stock. If the link breaks, each settlement keeps its share of the stock, in proportion to its storage."
     },
     "switching": {
@@ -1552,7 +1552,7 @@
     },
     "battles": {
       "heading": "Battles",
-      "same": "Fleets fight by the same rules as armies on land: inside your territory your ships defend with their defence, outside it they fight with their attack, and when you attack a settlement a tie goes to the defender.",
+      "same": "Fleets fight by the same rules as armies on land: inside your realm your ships defend with their defence, outside it they fight with their attack, and when you attack a settlement a tie goes to the defender.",
       "shipsOnly": "An attack is two fights: first ships against ships, then land troops against land troops. Ships and land troops never fight each other. Your ships at home defend the Harbour or Shipyard they lie at (or your Longhouse, if it stands on sand at the shore), and allied fleets fight alongside them. If the target has no ships, the ship fight is skipped and counts as won. If you lose the ship fight, there is no land fight.",
       "shore": "Ships do no damage to buildings on land. Only the Fire Hulk and the Fire Raft damage buildings, and only those in the water: a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd and a wall's sea end. They burn up doing so: 10 Fire Hulks or 50 Fire Rafts take one level off, and a building never loses more levels than a won siege allows.",
       "damage": "Loot needs a won land fight: an attack on a building in the water (a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd, a wall's sea end) is a ship fight only and takes no loot, since the troops aboard can't reach it. Buildings on land are damaged only by the siege engines aboard (catapults, rams), in the land fight of an attack. On a raid the siege engines destroy nothing.",
@@ -1640,7 +1640,7 @@
       "The jarl stakes his whole line on his only son, still a child. You are sworn to guide him and build his realm.",
       "The ravens return. Bjarnøy is not empty: giants sleep beneath the sea.",
       "The longship rows through the fog, past the smoke and lights of other settlements.",
-      "“Land!” The fog lifts, and your realm begins."
+      "“Land!” The fog lifts, and your settlement begins."
     ],
     "watch": "Watch the intro"
   },
