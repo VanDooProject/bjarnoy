@@ -86,7 +86,7 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 
 /// <summary>
 /// Sends an army already out in the field onward (issue #156) — "move on" when it is standing at its current
-/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt or raid, against the
+/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt, raid or found, against the
 /// same targets and with the same checks as a dispatch from home. A standing army can send only part of itself. See
 /// <see cref="Army.PlanFieldOrder"/> for the exact rules, including when waypoints and continuing a march require a premium
 /// account.
@@ -97,8 +97,9 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 /// <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>, whose destination is always the target settlement's own hex.
 /// </param>
 /// <param name="Mission">
-/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c> or <c>"raid"</c>; <c>"found"</c> is refused
-/// (founding from the field is a retarget).
+/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c>, <c>"raid"</c> or <c>"found"</c>. A <c>"found"</c> order
+/// needs at least five settlers among the units that leave (five are used up, the rest garrison the new settlement) and
+/// the destination hex as the settlement's site.
 /// </param>
 /// <param name="TargetSettlementId">Required for <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>.</param>
 /// <param name="TargetBuildingCoord">For <c>"attack"</c>/<c>"raid"</c>: required when the army that leaves is a fleet. For <c>"support"</c>: the garrison spot of the target to join (required).</param>

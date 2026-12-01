@@ -341,38 +341,23 @@ public sealed class ArmyService(
         var renownAndSlotAllowed = true;
         if (mission == ArmyMission.Found)
         {
-            if (settlement.UserId == SystemUserIds.Abandoned)
+            var foundingRules = await ResolveFoundingRulesAsync(settlement, now, dispatchGiantIndex, cancellationToken).ConfigureAwait(false);
+            if (foundingRules.OwnerAbandoned)
             {
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
                 return new ArmyDispatchResult(DispatchRejection.RenownOrSettlementSlotRequirementNotMet);
             }
 
-            var existingSettlementCount = await _settlementService
-                .GetSettlementCountAsync(settlement.UserId, settlement.WorldId, cancellationToken)
-                .ConfigureAwait(false);
-            // Accrue first, against this world's own game time, rather than
-            // trusting whatever RenownTotal happens to already be sitting in
-            // the row — same "settle before deciding" discipline
-            // QueueBuildAsync/TrainUnitsAsync apply to a settlement's own
-            // resource pool before every decision.
-            var renownTotal = await _renownService
-                .AccrueAsync(settlement.UserId, settlement.WorldId, now, cancellationToken)
-                .ConfigureAwait(false);
-            renownAndSlotAllowed = RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal);
+            renownAndSlotAllowed = foundingRules.RenownAndSlotAllowed;
+            isHexFoundable = foundingRules.IsHexFoundable;
             // Not a race workaround, and the concurrency token cannot replace
-            // it: AccrueAsync zeroes PendingFeastRenown on the *same tracked
+            // it: ResolveFoundingRulesAsync's accrual zeroes PendingFeastRenown on the *same tracked
             // entity* in this same DbContext, while `settled` is a domain
             // snapshot taken before that. ApplyDomain would write the old
             // value straight back within this one request, crediting the
             // feast a second time on the next accrual. There is no second
             // writer here for a version check to catch.
             settled = settled with { PendingFeastRenown = 0 };
-
-            var claimedSettlements = await _settlementService
-                .GetClaimedSettlementsAsync(settlement.WorldId, cancellationToken)
-                .ConfigureAwait(false);
-            isHexFoundable = target =>
-                Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, dispatchGiantIndex);
         }
 
         // SetUpCamp-specific: what stands on the camp hex is database state Army.PlanDispatch cannot see.
@@ -471,6 +456,47 @@ public sealed class ArmyService(
             ((ArmyLocation.InTransit)reported.Location).Movement.ArrivesAt);
 
         return new ArmyDispatchResult(DispatchRejection.None, reportedEntity);
+    }
+
+    /// <summary>
+    /// What a <see cref="ArmyMission.Found"/> dispatch or field order needs from the database, resolved once when the order is
+    /// given (issue #55 §6): whether the owner's renown and settlement count allow another settlement, and the spacing check for a
+    /// target hex. <paramref name="OwnerAbandoned"/>: the realm belongs to nobody, which can never found (the other members are
+    /// then meaningless).
+    /// </summary>
+    private sealed record FoundingRules(bool OwnerAbandoned, bool RenownAndSlotAllowed, Func<HexCoord, bool>? IsHexFoundable);
+
+    /// <summary>
+    /// The one place the renown/slot rule and the hex-foundable lookup of a founding are resolved, for a dispatch from home and for a
+    /// field order alike. <paramref name="settlement"/> is the settlement the founding is for: the dispatching one, or the army's home.
+    /// </summary>
+    private async Task<FoundingRules> ResolveFoundingRulesAsync(
+        SettlementEntity settlement, DateTimeOffset now, IGiantIndex giants, CancellationToken cancellationToken)
+    {
+        if (settlement.UserId == SystemUserIds.Abandoned)
+        {
+            return new FoundingRules(OwnerAbandoned: true, RenownAndSlotAllowed: false, IsHexFoundable: null);
+        }
+
+        var existingSettlementCount = await _settlementService
+            .GetSettlementCountAsync(settlement.UserId, settlement.WorldId, cancellationToken)
+            .ConfigureAwait(false);
+        // Accrue first, against this world's own game time, rather than
+        // trusting whatever RenownTotal happens to already be sitting in
+        // the row — same "settle before deciding" discipline
+        // QueueBuildAsync/TrainUnitsAsync apply to a settlement's own
+        // resource pool before every decision.
+        var renownTotal = await _renownService
+            .AccrueAsync(settlement.UserId, settlement.WorldId, now, cancellationToken)
+            .ConfigureAwait(false);
+
+        var claimedSettlements = await _settlementService
+            .GetClaimedSettlementsAsync(settlement.WorldId, cancellationToken)
+            .ConfigureAwait(false);
+        return new FoundingRules(
+            OwnerAbandoned: false,
+            RenownAndSlotAllowed: RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal),
+            IsHexFoundable: target => Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, giants));
     }
 
     /// <summary>
@@ -971,6 +997,14 @@ public sealed class ArmyService(
                 worldId, effectiveDestination, standingHex, now, sampler.TerrainAt, cancellationToken).ConfigureAwait(false);
         }
 
+        // A founding order is held to the renown/slot and hex rules of a dispatch from home, resolved once for the army's home
+        // settlement; an army without a home has none, and Army.PlanFieldOrder refuses it.
+        FoundingRules? foundingRules = null;
+        if (mission == ArmyMission.Found && army.Settlement is { } foundingHome)
+        {
+            foundingRules = await ResolveFoundingRulesAsync(foundingHome, now, giants, cancellationToken).ConfigureAwait(false);
+        }
+
         var isFleetOrder = units is { } leavingUnits
             ? leavingUnits.Any(u => u.Count > 0 && UnitCatalogue.Get(u.Type).Class == UnitClass.Ship)
             : domain.IsFleet;
@@ -981,7 +1015,8 @@ public sealed class ArmyService(
             domain, waypoints, effectiveDestination, home, now, sampler.TerrainAt, isPremium,
             army.World.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,
             mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, targetCampCoord, targetCampIsWater, targetCampIsSand,
-            giants, units, Guid.CreateVersion7(), targetSpots, isUnexplored: isUnexplored);
+            giants, units, Guid.CreateVersion7(), targetSpots, isUnexplored: isUnexplored,
+            isHexFoundable: foundingRules?.IsHexFoundable, renownAndSlotAllowed: foundingRules?.RenownAndSlotAllowed ?? true);
 
         if (!result.Accepted)
         {

@@ -507,7 +507,7 @@ public static class ArmyEndpoints
             return TypedResults.BadRequest(new ProblemDetails
             {
                 Title = "Unknown mission.",
-                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, hunt.",
+                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, found, hunt.",
                 Status = StatusCodes.Status400BadRequest,
             });
         }
@@ -577,7 +577,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.MissionNotFieldOrderable =>
                     "Only an army on a move (or a founding convoy standing at its target) can take a field order; one that is attacking, hunting, supporting or raiding has to finish that or be recalled.",
                 FieldOrderRejection.MissionNotAllowed =>
-                    "A field order can be a move, attack, support, hunt or raid; a founding convoy is redirected with its own retarget.",
+                    "A field order can be a move, attack, support, hunt, raid or found.",
                 FieldOrderRejection.DestinationRequired => "A move or hunt order requires a destination.",
                 FieldOrderRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
@@ -610,6 +610,14 @@ public static class ArmyEndpoints
                 FieldOrderRejection.TooManyWaypoints => TooManyWaypoints,
                 FieldOrderRejection.InsufficientProvisionsForRoundTrip =>
                     "The provisions remaining (for a split, the share that goes with the leaving units) would not cover the round trip to the new destination.",
+                FieldOrderRejection.WrongSettlerCount =>
+                    $"Founding needs at least {Founding.RequiredSettlers} settlers among the units that leave.",
+                FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet =>
+                    "Your renown does not allow another settlement yet.",
+                FieldOrderRejection.TargetHexNotFoundable =>
+                    "That hex is too close to another settlement (or inside a giant) to found a settlement on.",
+                FieldOrderRejection.FoundingRequiresHome =>
+                    "An army without a home settlement cannot found a settlement.",
                 FieldOrderRejection.PremiumRequired =>
                     "Waypoints on a field order, and continuing a march already under way, require a premium account.",
                 _ => "Refused.",

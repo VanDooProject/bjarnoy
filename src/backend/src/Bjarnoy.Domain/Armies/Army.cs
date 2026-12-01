@@ -1484,17 +1484,26 @@ public sealed partial record Army
 
         var targetHex = inTransit.Movement.Path[^1];
 
-        // Exactly RequiredSettlers were required at dispatch (PlanDispatch's
-        // WrongSettlerCount rejection), so every Settler stack present
-        // is consumed entire; whatever else travelled along (ships that
-        // carried them, any escort) is what the new settlement starts with —
-        // "undefended except for any escort units that travelled with the
+        // Exactly RequiredSettlers are used up. A dispatch from home carries exactly that many; a field order may carry more,
+        // and the extra settlers join whatever else travelled along (ships that carried them, any escort) as the new
+        // settlement's starting garrison — "undefended except for any escort units that travelled with the
         // convoy" (issue #55 §5). Ships are not a sensible land garrison, but
         // this deliberately does not special-case them out: a player who
         // sailed settlers over with no other escort ends up with the ships
         // themselves as the only "defenders", exactly as reasonable a v1
         // reading of "leaves it undefended except escorts" as any other.
-        var garrisonForNewSettlement = army.Stacks.Where(s => s.Type != UnitType.Settler).ToList();
+        var settlers = army.Stacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count);
+        if (settlers < Founding.RequiredSettlers)
+        {
+            // Casualties on the way left too few settlers to found anything: the convoy stands like a Move army.
+            return new FoundingArrivalResult(Arrived: true, ShouldFound: false, army, [], default);
+        }
+
+        List<UnitStack> garrisonForNewSettlement = [.. army.Stacks.Where(s => s.Type != UnitType.Settler)];
+        if (settlers > Founding.RequiredSettlers)
+        {
+            garrisonForNewSettlement.Add(new UnitStack(UnitType.Settler, settlers - Founding.RequiredSettlers));
+        }
 
         return new FoundingArrivalResult(
             Arrived: true, ShouldFound: true, Army: null, GarrisonForNewSettlement: garrisonForNewSettlement, FoundedAt: targetHex);
@@ -2120,8 +2129,8 @@ public sealed partial record Army
     /// or an already-returning <see cref="ArmyLocation.InTransit"/> — none of
     /// those have anywhere left to extend from (recall/re-dispatch cover them
     /// instead). Restricted by the caller (<c>ArmyService</c>) to armies whose current mission is
-    /// <see cref="ArmyMission.Move"/>/<see cref="ArmyMission.Found"/>; <see cref="ArmyMission.Found"/> is not an order
-    /// mission (founding from the field is <c>RetargetFounding</c>).
+    /// <see cref="ArmyMission.Move"/>/<see cref="ArmyMission.Found"/>. An order may itself be a
+    /// <see cref="ArmyMission.Found"/> order: see the remarks.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -2130,6 +2139,13 @@ public sealed partial record Army
     /// leaving units become a new army (<paramref name="splitArmyId"/>, same home settlement) departing from here, and the
     /// rest stay standing where they are with their existing <see cref="Movement"/> (the result's
     /// <see cref="FieldOrderResult.Remainder"/>). For a fleet, both parts must still have ship slots for their passengers.
+    /// </para>
+    /// <para>
+    /// <b>Founding.</b> A <see cref="ArmyMission.Found"/> order is allowed when the leaving units hold at least
+    /// <see cref="Founding.RequiredSettlers"/> settlers (<see cref="FieldOrderRejection.WrongSettlerCount"/>), the army has a
+    /// home (<see cref="FieldOrderRejection.FoundingRequiresHome"/>), and the same renown/slot and hex rules hold as for a dispatch
+    /// from home, resolved by the caller when the order is given. On arrival <see cref="PlanFoundingArrival"/> uses up exactly
+    /// <see cref="Founding.RequiredSettlers"/> settlers; every other unit garrisons the new settlement.
     /// </para>
     /// <para>
     /// <b>Provisions.</b> The food on hand now is split by upkeep share: the leaving part takes
@@ -2160,7 +2176,9 @@ public sealed partial record Army
     /// <param name="home">The army's home settlement's own hex — needed to price the new return leg, exactly as <see cref="Recall"/> needs it.</param>
     /// <param name="isRiver">Optional river-tile lookup (issue #159 part A), threaded into every <see cref="HexPathfinder"/> call this makes.</param>
     /// <param name="isWideRiver">Optional wide-river lookup (impassable to a land army), threaded alongside <paramref name="isRiver"/>.</param>
-    /// <param name="mission">What the ordered army does on arrival; <see cref="ArmyMission.Found"/> is refused.</param>
+    /// <param name="mission">What the ordered army does on arrival.</param>
+    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination clears the spacing rule, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="renownAndSlotAllowed">Only consulted for <see cref="ArmyMission.Found"/>: whether the player's renown allows another settlement, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
     /// <param name="targetBuildingCoord">Attack/Raid only; always required for a fleet (see <see cref="PlanDispatch"/>).</param>
     /// <param name="targetClaimDiscs">The target's claim discs, for the fleet shore rule — see <see cref="PlanDispatch"/>.</param>
@@ -2197,7 +2215,9 @@ public sealed partial record Army
         Guid? splitArmyId = null,
         IReadOnlyList<GarrisonSpot>? targetSpots = null,
         int routeSearchBudget = HexPathfinder.MaxExpandedNodes,
-        Func<HexCoord, bool>? isUnexplored = null)
+        Func<HexCoord, bool>? isUnexplored = null,
+        Func<HexCoord, bool>? isHexFoundable = null,
+        bool renownAndSlotAllowed = true)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(waypoints);
@@ -2217,7 +2237,7 @@ public sealed partial record Army
             return FieldOrderResult.Rejected(FieldOrderRejection.NoActiveJourney);
         }
 
-        if (mission is ArmyMission.Found or ArmyMission.SetUpCamp)
+        if (mission == ArmyMission.SetUpCamp)
         {
             return FieldOrderResult.Rejected(FieldOrderRejection.MissionNotAllowed);
         }
@@ -2272,6 +2292,15 @@ public sealed partial record Army
         if (target.Rejection != DispatchRejection.None)
         {
             return FieldOrderResult.Rejected(ToFieldOrderRejection(target.Rejection));
+        }
+
+        if (mission == ArmyMission.Found)
+        {
+            var foundingRejection = ValidateFieldFounding(army, leavingStacks, destination, isHexFoundable, renownAndSlotAllowed);
+            if (foundingRejection != FieldOrderRejection.None)
+            {
+                return FieldOrderResult.Rejected(foundingRejection);
+            }
         }
 
         // The route's first stop is reached from where the order starts: the hex the army stands on, or the end of its running leg.
@@ -2396,6 +2425,33 @@ public sealed partial record Army
         }).LeaveGathering();
 
         return FieldOrderResult.Accept(ordered, remainder);
+    }
+
+    /// <summary>
+    /// The founding rules a <see cref="ArmyMission.Found"/> field order is held to, the same ones a dispatch from home meets
+    /// (<see cref="ValidateDispatchRequest"/>) except that more than <see cref="Founding.RequiredSettlers"/> settlers may leave.
+    /// </summary>
+    private static FieldOrderRejection ValidateFieldFounding(
+        Army army, IReadOnlyList<UnitStack> leavingStacks, HexCoord destination, Func<HexCoord, bool>? isHexFoundable, bool renownAndSlotAllowed)
+    {
+        if (!army.HasHome)
+        {
+            return FieldOrderRejection.FoundingRequiresHome;
+        }
+
+        if (leavingStacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count) < Founding.RequiredSettlers)
+        {
+            return FieldOrderRejection.WrongSettlerCount;
+        }
+
+        if (!renownAndSlotAllowed)
+        {
+            return FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet;
+        }
+
+        return isHexFoundable is not null && !isHexFoundable(destination)
+            ? FieldOrderRejection.TargetHexNotFoundable
+            : FieldOrderRejection.None;
     }
 
     /// <summary>
@@ -2759,8 +2815,8 @@ public sealed record ArmySupportArrivalResult(Army Army, bool Arrived);
 /// every other case.
 /// </param>
 /// <param name="GarrisonForNewSettlement">
-/// Non-settler stacks (any escort, and any ships that carried a sea convoy)
-/// that become the new settlement's starting garrison — empty (and
+/// Everything but the <see cref="Founding.RequiredSettlers"/> used-up settlers (any extra settlers, any escort, and any ships
+/// that carried a sea convoy): the new settlement's starting garrison — empty (and
 /// meaningless) unless <paramref name="ShouldFound"/>.
 /// </param>
 /// <param name="FoundedAt">The target hex — meaningless unless <paramref name="ShouldFound"/>.</param>
@@ -2820,7 +2876,7 @@ public enum FieldOrderRejection
     /// </summary>
     MissionNotFieldOrderable,
 
-    /// <summary>The order's mission is <see cref="ArmyMission.Found"/>; founding from the field is a retarget, not a field order.</summary>
+    /// <summary>The order's mission is none a field order can carry.</summary>
     MissionNotAllowed,
 
     /// <summary>A <see cref="ArmyMission.Move"/> or <see cref="ArmyMission.Hunt"/> order named no destination.</summary>
@@ -2893,6 +2949,18 @@ public enum FieldOrderRejection
 
     /// <summary>The order carries more waypoints than <see cref="Army.MaxWaypointsFor"/> allows.</summary>
     TooManyWaypoints,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's leaving units hold fewer than <see cref="Founding.RequiredSettlers"/> settlers.</summary>
+    WrongSettlerCount,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's player has not the renown (or the free settlement slot) for another settlement.</summary>
+    RenownOrSettlementSlotRequirementNotMet,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex breaks the spacing rule or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
+    TargetHexNotFoundable,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order was given to an army without a home settlement: it has no settlement to found for.</summary>
+    FoundingRequiresHome,
 }
 
 /// <summary>The outcome of asking to send an already-fielded army onward — mirrors <see cref="RetargetFoundingResult"/>.</summary>

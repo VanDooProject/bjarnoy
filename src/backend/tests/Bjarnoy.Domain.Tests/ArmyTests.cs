@@ -1018,17 +1018,6 @@ public class ArmyTests
     }
 
     [Fact]
-    public void FieldOrder_found_is_not_an_order_mission()
-    {
-        var army = Standing(new HexCoord(10, 0));
-
-        var result = Army.PlanFieldOrder(
-            army, [], Beyond, Home, ArrivedAt(army), AllGrass(), isPremium: true, mission: ArmyMission.Found);
-
-        Assert.Equal(FieldOrderRejection.MissionNotAllowed, result.Rejection);
-    }
-
-    [Fact]
     public void FieldOrder_attack_or_support_without_a_target_settlement_is_rejected()
     {
         var army = Standing(new HexCoord(10, 0));
