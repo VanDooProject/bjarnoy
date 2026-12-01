@@ -237,6 +237,7 @@ describe('KEY_FAMILY new building families (map fix #1)', () => {
 
   it('maps the new Bend60 sawmill composite to its own family', () => {
     expect(KEY_FAMILY.sawmillbend60).toBe('sawmillbend60');
+    expect(KEY_FAMILY.cropmillbend).toBe('cropmillbend');
   });
 
   it('never maps the grass/inland sawmill family — see textureKeyFor/riverBuildingArtFor\'s "never grass" guard', () => {
@@ -310,8 +311,14 @@ describe('riverBuildingArtFor', () => {
     expect(result).toEqual({ key: 'cropmill', orientation: expected.orientation });
   });
 
-  it('refuses a Crop Mill on a bend river tile — its art has no bend composite (riverBuildingAllowedHere already keeps this from being placed)', () => {
+  it('resolves a Crop Mill on a (gentle) bend river tile to cropmillbend, at the river art\'s own orientation', () => {
     const river = riverTile('bend', 'NW', 'SW');
+    const expected = riverArtFor(river, null);
+    expect(riverBuildingArtFor('cropmill', river)).toEqual({ key: 'cropmillbend', orientation: expected.orientation });
+  });
+
+  it('refuses a Crop Mill on a tight (bend60) river tile — its art has no composite for it', () => {
+    const river = riverTile('bend60', 'NW', 'SW');
     expect(riverBuildingArtFor('cropmill', river)).toBeUndefined();
   });
 

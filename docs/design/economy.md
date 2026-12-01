@@ -337,7 +337,7 @@ play.
   rest) stands on grass only. A stream, a widening or a river spring takes no
   building. A full-width river hex takes only what has art for its shape:
   the Sawmill on a straight or a bend (not the hairpin loop), the Crop Mill on
-  a straight only, and the bridge on a wide straight or bend. A bog creek
+  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A bog creek
   takes only the Hammer Forge. Walls never stand on rivers, streams or creeks.
   Where a river hex takes a river building in general but this stretch bends
   too much for it, the ring shows the building disabled with the hint that it

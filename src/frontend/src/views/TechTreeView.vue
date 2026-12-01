@@ -154,6 +154,10 @@ const ART_VARIANTS: Partial<Record<string, { id: string; family: string; labelKe
     { id: 'bend', family: 'sawmillbend', labelKey: 'docs.techTree.sawmillVariants.bend' },
     { id: 'bend60', family: 'sawmillbend60', labelKey: 'docs.techTree.sawmillVariants.bend60' },
   ],
+  cropmill: [
+    { id: 'river', family: 'cropmill', labelKey: 'docs.techTree.cropmillVariants.river' },
+    { id: 'bend', family: 'cropmillbend', labelKey: 'docs.techTree.cropmillVariants.bend' },
+  ],
   // The two mountain landforms the pack carves a quarry into.
   quarry: [
     { id: 'corrie', family: 'quarry_corrie', labelKey: 'docs.techTree.quarryVariants.corrie' },

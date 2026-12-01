@@ -14708,6 +14708,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []

@@ -827,7 +827,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       "208",
     );
     await expect(page.locator('[data-mill="cropmill"]')).toContainText(
-      "Straight river",
+      "River (straight or bend)",
     );
     // The first mention of a building is the link, and that is its row in the first table.
     await expect(

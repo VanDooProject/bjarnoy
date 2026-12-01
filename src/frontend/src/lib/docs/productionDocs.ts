@@ -43,7 +43,7 @@ export const BASE_STORAGE = 500;
  */
 export const MILLS = [
   { type: 'sawmill', boosts: ['lumberjack'], stands: 'river' },
-  { type: 'cropmill', boosts: ['farm'], stands: 'straightRiver' },
+  { type: 'cropmill', boosts: ['farm'], stands: 'straightOrBendRiver' },
   { type: 'hammerschmiede', boosts: ['bogoreworks'], stands: 'bogCreek' },
 ] as const satisfies readonly { type: BuildingKind; boosts: readonly BuildingKind[]; stands: string }[];
 
