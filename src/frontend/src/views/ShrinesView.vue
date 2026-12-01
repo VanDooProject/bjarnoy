@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -79,7 +80,7 @@ const slotRows = [
       <h2>{{ $t('docs.shrines.gods.heading') }}</h2>
       <p v-if="catalogue.loading" class="muted">{{ $t('docs.status.loading') }}</p>
       <p v-else-if="catalogue.error" class="muted">{{ catalogue.error }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table class="gods" data-testid="gods-table">
           <thead>
             <tr>
@@ -108,7 +109,7 @@ const slotRows = [
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.shrines.gods.costs" tag="p" class="muted" scope="global">
         <template #link>
           <RouterLink to="/docs/tech-tree">{{ $t('docs.shrines.gods.costsLink') }}</RouterLink>
@@ -178,11 +179,6 @@ const slotRows = [
 }
 .muted a {
   color: var(--gold);
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

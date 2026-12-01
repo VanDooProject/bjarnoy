@@ -4,6 +4,10 @@
     "toggle": "Admin-Hinweise anzeigen",
     "label": "Admin-Hinweis"
   },
+  "wideTables": {
+    "widen": "Tabellen verbreitern",
+    "narrow": "Tabellen schmaler"
+  },
   "nav": {
     "breadcrumb": "Brotkrumennavigation",
     "docs": "Docs",
