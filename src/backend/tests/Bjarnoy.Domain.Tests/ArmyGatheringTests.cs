@@ -153,6 +153,7 @@ public class ArmyGatheringTests
             settlement, 100, [], target, Grass, longest - 1, false, (Centre, Spearmen(10)), (tower, Spearmen(10)));
 
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
+        Assert.InRange(decision.RouteProgress, 0.5, 1);
         Assert.True(Send(settlement, 100, [], target, Grass, (Centre, Spearmen(10)), (tower, Spearmen(10))).Accepted);
     }
 

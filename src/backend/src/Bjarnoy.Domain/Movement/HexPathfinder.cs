@@ -376,6 +376,7 @@ public static class HexPathfinder
 
         open.Enqueue(from, OpenKey.For(from, 0, from, to));
         var expanded = 0;
+        var nearest = from.DistanceTo(to);
 
         while (open.TryDequeue(out var current, out _))
         {
@@ -389,9 +390,10 @@ public static class HexPathfinder
                 return new PathSearch(Smooth(Reconstruct(cameFrom, current), StepCost), false, expanded);
             }
 
+            nearest = Math.Min(nearest, current.DistanceTo(to));
             if (++expanded > maxExpandedNodes)
             {
-                return new PathSearch(null, true, maxExpandedNodes);
+                return new PathSearch(null, true, maxExpandedNodes, ProgressOf(from, to, nearest));
             }
 
             foreach (var neighbour in current.Neighbours())
@@ -419,6 +421,13 @@ public static class HexPathfinder
         }
 
         return new PathSearch(null, false, expanded);
+    }
+
+    /// <summary>How far a search that gave up got: the share of the straight-line distance from <paramref name="from"/> to <paramref name="to"/> its nearest expanded hex covered, in [0, 1].</summary>
+    private static double ProgressOf(HexCoord from, HexCoord to, int nearestDistance)
+    {
+        var total = from.DistanceTo(to);
+        return total <= 0 ? 0 : Math.Clamp(1.0 - ((double)nearestDistance / total), 0, 1);
     }
 
     /// <summary>
@@ -671,4 +680,8 @@ public static class HexPathfinder
 /// <see langword="true"/> when the search stopped because its expansion budget ran out, so a route may exist but is too long to plan.
 /// </param>
 /// <param name="Expanded">How many nodes the search expanded (the budget itself when <paramref name="LimitReached"/>).</param>
-public readonly record struct PathSearch(IReadOnlyList<HexCoord>? Path, bool LimitReached, int Expanded);
+/// <param name="Progress">
+/// When <paramref name="LimitReached"/>: the best share of the straight-line distance from start to goal that any expanded hex covered
+/// (<c>1 - nearest distance to the goal / start-to-goal distance</c>, between 0 and 1); 0 otherwise.
+/// </param>
+public readonly record struct PathSearch(IReadOnlyList<HexCoord>? Path, bool LimitReached, int Expanded, double Progress = 0);

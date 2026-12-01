@@ -51,7 +51,7 @@
     "WaypointNotLand": "Ein Wegpunkt muss an Land liegen.",
     "UnreachableLeg": "Kein Landweg: Berge und breite Flüsse lassen sich nicht überqueren.",
     "NoSeaRoute": "Kein Seeweg: Dorthin kommen deine Schiffe übers Wasser nicht.",
-    "RouteTooLong": "Die Reise ist zu weit. Wähle ein näheres Ziel.",
+    "RouteTooLong": "Diese Fahrt sprengt das Routenlimit des Servers. Die Planung hat bei {percent} % der Luftlinie aufgehört.",
     "NothingToRecall": "Die Armee ist schon auf dem Heimweg.",
     "NothingToHalt": "Die Armee ist nicht unterwegs.",
     "NoHome": "Die Armee hat kein Zuhause mehr, in das sie zurückkehren kann. Schick sie stattdessen zu einem deiner Garnisonsorte.",

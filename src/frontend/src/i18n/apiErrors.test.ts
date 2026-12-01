@@ -26,6 +26,19 @@ describe('apiErrors', () => {
     expect(apiErrorMessage(err, 'fallback text')).toBe(apiErrorsEn.rejections.RouteRateLimited);
   });
 
+  it('says how far the route search got when a trip is too long to plan', () => {
+    const err = new ApiError(409, { detail: 'too long', rejection: 'RouteTooLong', routeProgressPercent: 42 });
+    expect(apiErrorMessage(err, 'fallback text')).toBe(
+      "This trip exceeded the server's route limit. Planning stopped at 42% of the straight-line distance.",
+    );
+  });
+
+  it('still renders a too-long trip when the server sent no progress', () => {
+    const message = apiErrorMessage(apiError('RouteTooLong'), 'fallback text');
+    expect(message).toContain('route limit');
+    expect(message).not.toContain('{percent}');
+  });
+
   it('reads the rejection code off an ApiError problem', () => {
     expect(rejectionCodeOf(apiError('NotEnoughResources'))).toBe('NotEnoughResources');
   });

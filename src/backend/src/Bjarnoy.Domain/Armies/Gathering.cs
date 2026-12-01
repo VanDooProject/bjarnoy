@@ -75,11 +75,14 @@ public sealed record GatheredDispatchDecision(
     Settlement? Settlement = null,
     IReadOnlyList<Army>? Armies = null,
     IReadOnlyList<Gathering>? Gatherings = null,
-    Army? Reported = null)
+    Army? Reported = null,
+    double RouteProgress = 0)
 {
     public bool Accepted => Rejection == DispatchRejection.None && Settlement is not null && Armies is { Count: > 0 } && Reported is not null;
 
-    public static GatheredDispatchDecision Rejected(DispatchRejection reason) => new(reason);
+    /// <param name="routeProgress">For <see cref="DispatchRejection.RouteTooLong"/>: how far the failing leg's search got (<see cref="PathSearch.Progress"/>).</param>
+    public static GatheredDispatchDecision Rejected(DispatchRejection reason, double routeProgress = 0) =>
+        new(reason, RouteProgress: routeProgress);
 }
 
 public sealed partial record Army
@@ -97,6 +100,10 @@ public sealed partial record Army
     {
         private readonly int fullBudget = searchBudget;
         private int remaining = searchBudget;
+
+        /// <summary>How far the leg that ran out of budget got (<see cref="PathSearch.Progress"/>): what a <c>RouteTooLong</c> refusal reports; 0 until a search gave up.</summary>
+        public double LimitProgress { get; private set; }
+
         /// <summary>One search of this order, drawn from the order's budget: it runs against what earlier searches left and subtracts what it used.</summary>
         public PathSearch Find(
             HexCoord from, HexCoord to, bool isLandUnit,
@@ -107,6 +114,11 @@ public sealed partial record Army
             if (!ownBudget)
             {
                 remaining -= search.Expanded;
+            }
+
+            if (search.LimitReached)
+            {
+                LimitProgress = search.Progress;
             }
 
             return search;
@@ -513,13 +525,13 @@ public sealed partial record Army
             var (meeting, rejection) = PlanMeeting(router, walkers, land, firstStop, routeDestination, hasWaypoints);
             if (meeting is null)
             {
-                return GatheredDispatchDecision.Rejected(rejection);
+                return GatheredDispatchDecision.Rejected(rejection, router.LimitProgress);
             }
 
             var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land, spots[0].Spot, meeting.OnwardLeg);
             if (planned.Rejection != DispatchRejection.None)
             {
-                return GatheredDispatchDecision.Rejected(planned.Rejection);
+                return GatheredDispatchDecision.Rejected(planned.Rejection, router.LimitProgress);
             }
 
             var departAt = now + TimeSpan.FromHours(meeting.Hours);
@@ -595,7 +607,7 @@ public sealed partial record Army
 
             if (dock is null || passengerWalks is null)
             {
-                return GatheredDispatchDecision.Rejected(failure);
+                return GatheredDispatchDecision.Rejected(failure, router.LimitProgress);
             }
 
             var boardingHours = bestHours;
@@ -609,7 +621,7 @@ public sealed partial record Army
                 var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, dock.Spot, StopsAfter(dock.Spot, waypoints, routeDestination), land: false, dock.Spot);
                 if (planned.Rejection != DispatchRejection.None)
                 {
-                    return GatheredDispatchDecision.Rejected(planned.Rejection);
+                    return GatheredDispatchDecision.Rejected(planned.Rejection, router.LimitProgress);
                 }
 
                 finalGathering = OrderGathering(dock.Spot, boardingDepartAt, planned.Stops!, planned.Home, dockBoarding);
@@ -627,13 +639,13 @@ public sealed partial record Army
                 var (meeting, rejection) = PlanMeeting(router, walkers, isLandUnit: false, firstStop, routeDestination, hasWaypoints);
                 if (meeting is null)
                 {
-                    return GatheredDispatchDecision.Rejected(rejection);
+                    return GatheredDispatchDecision.Rejected(rejection, router.LimitProgress);
                 }
 
                 var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land: false, dock.Spot, meeting.OnwardLeg);
                 if (planned.Rejection != DispatchRejection.None)
                 {
-                    return GatheredDispatchDecision.Rejected(planned.Rejection);
+                    return GatheredDispatchDecision.Rejected(planned.Rejection, router.LimitProgress);
                 }
 
                 finalGathering = OrderGathering(meeting.Join, now + TimeSpan.FromHours(meeting.Hours), planned.Stops!, planned.Home);
