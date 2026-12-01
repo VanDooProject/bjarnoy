@@ -191,16 +191,19 @@ public static class AdminSettlementEndpoints
         // hex is exactly what an admin wants to click on, and terrain is what decides whether anything may go there. Only
         // this settlement's own connected discs (its longhouse disc and its connected towers' discs, ConnectedRealm.DiscsOf),
         // not the whole linked realm: the other settlements of the player on the island have their own editor, and their
-        // ground painted here showed up empty because only this settlement's buildings are listed. Giant hexes are filtered
-        // out by the same territory rule PlaceBuilding enforces (Territory.Claims): a giant only paints as claimable once
-        // every one of its 7 footprint hexes is covered by these discs.
+        // ground painted here showed up empty because only this settlement's buildings are listed. Every hex one of its own
+        // buildings stands on is painted too: the realm-wide claim rule lets a building stand on a sibling's disc (and a
+        // destroyed longhouse or a lost tower shrinks the own discs under standing buildings), and those must stay editable
+        // here. Giant hexes are filtered out by the same territory rule PlaceBuilding enforces (Territory.Claims): a giant
+        // only paints as claimable once every one of its 7 footprint hexes is covered by these discs.
         var discs = (await settlements.LoadRealmAsync(entity, domain, cancellationToken)).DiscsOf(entity.Id).ToList();
         IReadOnlyList<AdminSettlementHexResponse> hexes =
         [
             .. discs
                 .SelectMany(disc => disc.Centre.WithinRadius(disc.Radius))
-                .Distinct()
                 .Where(coord => !giants.TryGetGiant(coord, out var giant) || Territory.IsFullyCovered(discs, giant))
+                .Concat(domain.Buildings.Select(b => b.Coord))
+                .Distinct()
                 .OrderBy(c => c.R).ThenBy(c => c.Q)
                 .Select(coord =>
                 {
