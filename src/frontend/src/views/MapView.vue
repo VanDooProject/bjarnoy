@@ -92,6 +92,7 @@ import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
+  isArmyStanding,
   totalSpeed,
   totalUpkeepPerHour,
   trainingSite,
@@ -629,7 +630,10 @@ const sendBlockText = useSendBlockText();
  */
 function armyTapStopsAtMarker(armyId: string): boolean {
   if (world.sendPicker || world.dispatchDraft || world.fieldOrderDraft) return false;
-  return !!world.armies.find((a) => a.id === armyId)?.movement;
+  // An army standing at its destination still carries its movement (until it turns home): only one on the road stops the tap, so the
+  // ring opens on a standing army's hex (its Settle here / Set up camp, see foundingArmiesStandingAt).
+  const army = world.armies.find((a) => a.id === armyId);
+  return !!army?.movement && !isArmyStanding(army, Date.now());
 }
 function onArmyTap(armyId: string, screen: { x: number; y: number }) {
   if (armyHintTimer) clearTimeout(armyHintTimer);
