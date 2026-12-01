@@ -1544,6 +1544,32 @@ public sealed class ArmyService(
         ArmyEntity army, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var changed = false;
+
+        // The wasted islands rising is dealt with before everything else: a fleet under way at that instant re-plans from where it is then.
+        if (await RisenLandEncounterAsync(army, now, cancellationToken).ConfigureAwait(false) is { } risen)
+        {
+            for (var step = 0; step < MaxStepsBeforeWall; step++)
+            {
+                var before = await SettleStepAsync(army, risen.At, cancellationToken).ConfigureAwait(false);
+                if (before == ArmySettleOutcome.FoldedHome)
+                {
+                    return ArmySettleOutcome.FoldedHome;
+                }
+
+                if (before == ArmySettleOutcome.NoChange)
+                {
+                    break;
+                }
+
+                changed = true;
+            }
+
+            if (await LeaveRisenLandAsync(army, risen, cancellationToken).ConfigureAwait(false))
+            {
+                changed = true;
+            }
+        }
+
         for (var round = 0; round < MaxWallEncountersPerSettle; round++)
         {
             if (await FindWallEncounterAsync(army, now, cancellationToken).ConfigureAwait(false) is not { } encounter)
@@ -1600,6 +1626,75 @@ public sealed class ArmyService(
 
         var outcome = await SettleStepAsync(army, now, cancellationToken).ConfigureAwait(false);
         return outcome == ArmySettleOutcome.NoChange && changed ? ArmySettleOutcome.Updated : outcome;
+    }
+
+    /// <summary>The instant the wasted islands rose and the rule for which hexes are the new land, for a fleet that was under way then.</summary>
+    private sealed record RisenLandEncounter(DateTimeOffset At, DateTimeOffset RevealAt, Func<HexCoord, bool> IsRisenLand);
+
+    /// <summary>
+    /// The instant <paramref name="army"/> meets the land that rose when the endboss fired (<see cref="WorldEntity.EndbossTriggeredGameAt"/>, game
+    /// time like the army's movement; <see cref="Movement.Movement.RisenLandEncounterAt"/>) when that is <paramref name="now"/> or earlier and the
+    /// army is a fleet whose movement was planned before the reveal; otherwise <see langword="null"/>. Costs nothing for a world whose endboss has
+    /// not fired and for land armies.
+    /// </summary>
+    private async Task<RisenLandEncounter?> RisenLandEncounterAsync(ArmyEntity army, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var world = army.World!;
+        if (world.EndbossTriggeredGameAt is not { } revealAt || revealAt > now)
+        {
+            return null;
+        }
+
+        var domain = army.ToDomain();
+        if (!domain.IsFleet || domain.Location is not ArmyLocation.InTransit { Movement: var movement } || movement.PlannedAt >= revealAt)
+        {
+            return null;
+        }
+
+        var isRisenLand = await WorldTerrain.RisenLandAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
+        return isRisenLand is not null && movement.RisenLandEncounterAt(revealAt, isRisenLand) is { } at && at <= now
+            ? new RisenLandEncounter(at, revealAt, isRisenLand)
+            : null;
+    }
+
+    /// <summary>
+    /// <see cref="Army.LeaveRisenLand"/> for <paramref name="army"/> (settled to the encounter): a fleet that cannot go on as ordered gets its
+    /// owner a "fleet stuck" report. Does not save. Returns whether the army's movement changed.
+    /// </summary>
+    private async Task<bool> LeaveRisenLandAsync(ArmyEntity army, RisenLandEncounter risen, CancellationToken cancellationToken)
+    {
+        var world = army.World!;
+        var domain = army.ToDomain();
+        if (!domain.IsFleet || domain.Location is not ArmyLocation.InTransit { Movement.PlannedAt: var plannedAt } || plannedAt >= risen.RevealAt)
+        {
+            return false;
+        }
+
+        // A leg that began after the encounter instant (planned before the reveal) is re-planned from its own start, not rewound.
+        var at = domain.NotBeforeItsOrder(risen.At);
+        var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
+        var result = domain.LeaveRisenLand(at, domain.Home, sampler.TerrainAt, risen.IsRisenLand, world.SpeedFactor);
+        if (SameMovement(domain, result.Army))
+        {
+            return false;
+        }
+
+        army.ApplyDomain(result.Army);
+
+        if (result.StuckAt is { } stuck)
+        {
+            _armyReportService.Add(army, ArmyReportKind.FleetStuck, at, army.Id, stuck, domain.Mission, domain.Stacks);
+            _logger.LogInformation(
+                "Fleet {ArmyId} was under way when the wasted islands rose at {Reveal} and cannot go on as ordered at {At}: it stops at {Hex}{Stranded}.",
+                army.Id, risen.RevealAt, at, stuck, result.Army.CannotGetHome ? " and cannot get home" : string.Empty);
+        }
+        else
+        {
+            _logger.LogInformation(
+                "Fleet {ArmyId} was under way when the wasted islands rose at {Reveal} and takes another route at {At}.", army.Id, risen.RevealAt, at);
+        }
+
+        return true;
     }
 
     private readonly Dictionary<Guid, WallTimeline> _wallTimelines = [];

@@ -207,12 +207,13 @@ export interface ArmyReportUnitLine {
 }
 
 /**
- * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way)
- * or `starved` (it could not get home and its food ran out). `units` are the troops lost (`starved`) or in the army (`stuck`).
+ * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way),
+ * `fleetstuck` (the wasted lands rose in a fleet's way) or `starved` (it could not get home and its food ran out). `units` are the
+ * troops lost (`starved`) or in the army (`stuck`, `fleetstuck`).
  */
 export interface ArmyReportResponse {
   id: string;
-  kind: 'stuck' | 'starved';
+  kind: 'stuck' | 'starved' | 'fleetstuck';
   occurredAt: string;
   armyId: string;
   hex: { q: number; r: number };

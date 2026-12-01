@@ -54,6 +54,14 @@ describe('ArmyReportCard', () => {
     w.unmount();
   });
 
+  it('shows a stuck fleet: where it stopped because the wasted lands rose, and the ships in the fleet', () => {
+    const w = mountCard({ ...base, kind: 'fleetstuck', units: [{ type: 'karve', count: 5 }] });
+    expect(w.find('.banner').text()).toBe('Fleet stuck');
+    expect(w.find('[data-testid="army-report-text"]').text()).toBe('Fleet stuck: the wasted lands rose in its way. It stopped at (4, -2).');
+    expect(w.find('[data-testid="army-report-units"] h3').text()).toBe('Troops in the army');
+    w.unmount();
+  });
+
   it('shows the hex as a link that centres the map on it', async () => {
     const map = useMapFocus();
     map.clear();

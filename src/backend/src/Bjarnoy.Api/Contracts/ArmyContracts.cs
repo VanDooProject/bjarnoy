@@ -648,10 +648,10 @@ public sealed record ArmyReportUnitLineResponse(string Type, int Count);
 /// <summary>
 /// An army report, as read from the player's inbox (it belongs to the player, not to a settlement).
 /// </summary>
-/// <param name="Kind"><c>"stuck"</c> or <c>"starved"</c>.</param>
+/// <param name="Kind"><c>"stuck"</c>, <c>"starved"</c> or <c>"fleetstuck"</c>.</param>
 /// <param name="Hex">Where the army stood.</param>
 /// <param name="Mission">The army's mission when it happened, as the army responses name it.</param>
-/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c>.</param>
+/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c> and <c>"fleetstuck"</c>.</param>
 public sealed record ArmyReportResponse(
     Guid Id,
     string Kind,

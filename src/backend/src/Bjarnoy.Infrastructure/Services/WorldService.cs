@@ -1042,6 +1042,7 @@ public sealed class WorldService(
         foreach (var world in due)
         {
             world.EndbossTriggeredAt = now;
+            world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);

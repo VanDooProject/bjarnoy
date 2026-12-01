@@ -495,6 +495,7 @@
       "status": "Planned: these rules are being built step by step and are not all in the game yet.",
       "body": "When the endboss rises, the wasted islands appear. Guilds wear down the jötnar together, hold their towers with armies, break Utgard's walls with rams and storm the fortress. The army that clears Utgard ends the age.",
       "rules": {
+        "reveal": "When the wasted islands rise, fleets at sea make way. A fleet caught on the new land is moved to the nearest open water, and a fleet whose route crosses the new land takes a new route around it. If it finds none, it stops where it is and you get a report.",
         "fullBattles": "Every endgame fight is a full battle: the loser loses everything, the winner loses a share that grows the closer the fight was. There is no raid cap here.",
         "towers": "Each wasted island with Utgard has three to six jötun watchtowers spread over it, and Utgard itself, each with a jötunn garrison.",
         "assault": "Send an army to assault a watchtower or Utgard. The jötnar you kill stay dead; the garrison only regrows slowly, so a guild can wear it down over several attacks.",
