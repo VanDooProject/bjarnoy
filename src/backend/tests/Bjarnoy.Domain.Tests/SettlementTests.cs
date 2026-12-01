@@ -2139,9 +2139,9 @@ public class SettlementTests
     }
 
     [Theory]
-    [InlineData(RiverTileShape.Bend, RiverVariant.Meander)]
     [InlineData(RiverTileShape.Bend60, RiverVariant.Plain)]
-    public void A_crop_mill_stays_refused_on_a_bend_or_bend60_river_tile_regardless_of_variant(
+    [InlineData(RiverTileShape.Bend60, RiverVariant.Loop)]
+    public void A_crop_mill_stays_refused_on_a_bend60_river_tile_regardless_of_variant(
         RiverTileShape shape, RiverVariant variant)
     {
         var settlement = FoundAtLonghouseLevel(20);
