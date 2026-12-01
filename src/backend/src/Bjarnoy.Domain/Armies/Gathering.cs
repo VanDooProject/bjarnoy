@@ -123,7 +123,7 @@ public sealed partial record Army
 
             if (search.LimitReached)
             {
-                LimitProgress = search.Progress;
+                LimitProgress = Math.Max(LimitProgress, search.Progress);
             }
 
             return search;
