@@ -291,6 +291,34 @@ public sealed record Movement
         return [.. Path.Take(index + 1)];
     }
 
+    /// <summary>
+    /// The instant a fleet on this movement meets the land that rose at <paramref name="revealAt"/> (<paramref name="isRisen"/>), like a wall
+    /// encounter ("the way home of an outbound army counts from its turn-around"): <paramref name="revealAt"/> when the leg it walks then still
+    /// has a risen hex ahead (<see cref="Path"/> from <see cref="ReachedIndexAt"/> on, which is the destination alone once arrived);
+    /// <see cref="TurnAroundAt"/> when only the way home of an outbound fleet that has not turned yet touches it; <see langword="null"/> when
+    /// nothing in its way rose.
+    /// </summary>
+    public DateTimeOffset? RisenLandEncounterAt(DateTimeOffset revealAt, Func<HexCoord, bool> isRisen)
+    {
+        ArgumentNullException.ThrowIfNull(isRisen);
+        if (IsReturning || IsStranded)
+        {
+            return Path.Skip(ReachedIndexAt(revealAt)).Any(isRisen) ? revealAt : null;
+        }
+
+        if (revealAt < TurnAroundAt)
+        {
+            if (Path.Skip(ReachedIndexAt(revealAt)).Any(isRisen))
+            {
+                return revealAt;
+            }
+
+            return ReturnPath.Any(isRisen) ? TurnAroundAt : null;
+        }
+
+        return ReturnPath.Any(isRisen) ? revealAt : null;
+    }
+
     /// <summary>The index into <see cref="Path"/> of the hex <see cref="PositionAt"/> reports (the last edge crossed).</summary>
     public int ReachedIndexAt(DateTimeOffset now)
     {

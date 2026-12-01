@@ -174,6 +174,23 @@ describe('inboxTone', () => {
     expect(inboxTone(won!)).toBe('win');
   });
 
+  it('a stuck army or fleet is a tie, a starved army a loss', () => {
+    const army = (kind: ArmyReportResponse['kind']): ArmyReportResponse => ({
+      id: kind,
+      kind,
+      occurredAt: '2026-01-01T00:00:00Z',
+      armyId: 'a1',
+      hex: { q: 0, r: 0 },
+      mission: 'move',
+      units: [],
+      read: false,
+    });
+    const tone = (kind: ArmyReportResponse['kind']) => inboxTone(mergeInbox([], [], [], [], [army(kind)])[0]!);
+    expect(tone('stuck')).toBe('tie');
+    expect(tone('fleetstuck')).toBe('tie');
+    expect(tone('starved')).toBe('loss');
+  });
+
   it('a trade is its own tone', () => {
     const [t] = mergeInbox([], [trade('t1', '2026-01-01T00:00:00Z')]);
     expect(inboxTone(t!)).toBe('trade');

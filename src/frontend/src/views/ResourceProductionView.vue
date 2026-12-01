@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -150,7 +151,7 @@ const tocLinks = computed(() =>
     <section id="producers" class="block">
       <h2>{{ $t('docs.production.producers.heading') }}</h2>
       <p class="text">{{ $t('docs.production.producers.growth') }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="producers-table">
           <thead>
             <tr>
@@ -184,7 +185,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <p class="muted">{{ $t('docs.production.producers.perHour') }}</p>
       <p class="text">{{ $t('docs.production.producers.longhouse', { amounts: longhouseRow.perLevel.map((a) => n(a)).join(' / ') }) }}</p>
       <i18n-t keypath="docs.production.producers.soil" tag="p" class="text" scope="global">
@@ -198,7 +199,7 @@ const tocLinks = computed(() =>
     <section id="boost" class="block">
       <h2>{{ $t('docs.production.boost.heading') }}</h2>
       <p class="text">{{ $t('docs.production.boost.body', { per: boost.perNeighbour, max: boost.max }) }}</p>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table class="small" data-testid="boost-table">
           <thead>
             <tr>
@@ -213,7 +214,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.production.boost.none" tag="p" class="text" scope="global">
         <template #herder><BuildingLink type="reindeerherder" /></template>
         <template #farm><BuildingLink type="farm" /></template>
@@ -225,7 +226,7 @@ const tocLinks = computed(() =>
     <section id="mills" class="block">
       <h2>{{ $t('docs.production.mills.heading') }}</h2>
       <p class="text">{{ $t('docs.production.mills.body', { max: millMax }) }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="mills-table">
           <thead>
             <tr>
@@ -256,7 +257,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.production.mills.notPumpkin" tag="p" class="text" scope="global">
         <template #crop><BuildingLink type="cropmill" /></template>
         <template #pumpkin><BuildingLink type="pumpkinfarm" /></template>
@@ -266,7 +267,7 @@ const tocLinks = computed(() =>
     <section id="storage" class="block">
       <h2>{{ $t('docs.production.storage.heading') }}</h2>
       <p class="text">{{ $t('docs.production.storage.body', { base: n(BASE_STORAGE) }) }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="storage-table">
           <thead>
             <tr>
@@ -290,7 +291,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.production.storage.levelCap" tag="p" class="text" scope="global">
         <template #great><BuildingLink type="greatstorehouse" /></template>
         <template #longhouse><BuildingLink type="longhouse" /></template>
@@ -346,11 +347,6 @@ const tocLinks = computed(() =>
 .muted {
   color: var(--muted);
   line-height: 1.6;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

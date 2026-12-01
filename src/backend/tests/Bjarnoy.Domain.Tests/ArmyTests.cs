@@ -175,7 +175,9 @@ public class ArmyTests
 
         // Each leg alone fits in the budget, together they do not.
         Assert.True(Math.Max(firstLeg, secondLeg) <= total - 1);
-        Assert.Equal(DispatchRejection.RouteTooLong, PlanWith(total - 1).Rejection);
+        var refused = PlanWith(total - 1);
+        Assert.Equal(DispatchRejection.RouteTooLong, refused.Rejection);
+        Assert.InRange(refused.RouteProgress, 0.01, 1);
         Assert.True(PlanWith(total).Accepted);
     }
 
@@ -906,6 +908,7 @@ public class ArmyTests
             requested: [new UnitStack(UnitType.Karve, 5)], terrainAt: TerrainAt);
 
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
+        Assert.InRange(decision.RouteProgress, 0.01, 1);
     }
 
     [Fact]

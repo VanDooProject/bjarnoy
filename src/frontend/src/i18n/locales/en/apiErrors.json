@@ -51,7 +51,7 @@
     "WaypointNotLand": "A waypoint must be on land.",
     "UnreachableLeg": "No land route: mountains and wide rivers can't be crossed.",
     "NoSeaRoute": "No sea route: the ships can't reach that by water.",
-    "RouteTooLong": "That trip is too long. Choose a closer destination.",
+    "RouteTooLong": "This trip exceeded the server's route limit. Planning stopped at {percent}% of the straight-line distance.",
     "NothingToRecall": "The army is already heading home.",
     "NothingToHalt": "The army is not on the move.",
     "NoHome": "The army has no home to return to. Send it to one of your garrison spots instead.",

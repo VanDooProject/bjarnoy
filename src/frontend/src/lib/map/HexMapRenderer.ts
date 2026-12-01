@@ -7177,6 +7177,17 @@ export class HexMapRenderer {
   }
 
   /**
+   * Points the renderer at another of the player's realms after a realm switch, without moving the camera: the camera's home
+   * (`settlementCameraOrigin`, `focusSettlementCamera`, `focusWorldCamera`) and everything drawn for "the open settlement" follow
+   * the new id from here on. Unlike `updateOptions` it never re-aims the camera, so the caller decides whether to centre.
+   */
+  setSettlementId(settlementId: string | undefined) {
+    if (this.options.settlementId === settlementId) return;
+    this.options = { ...this.options, settlementId };
+    if (this.app) this.rebuildAll();
+  }
+
+  /**
    * Switches the world map's camp paw symbols on or off (`showCampMarkers`). Unlike `updateOptions` it does not
    * re-aim the camera or rebuild the terrain: world mode redraws its markers every tick.
    */

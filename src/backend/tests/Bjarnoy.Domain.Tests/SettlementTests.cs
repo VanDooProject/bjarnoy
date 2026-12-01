@@ -729,10 +729,10 @@ public class BuildingCatalogueTests
     }
 
     [Fact]
-    public void CropMill_only_stands_on_a_straight_river_tile()
+    public void CropMill_stands_on_a_straight_or_bend_river_tile()
     {
         var definition = BuildingCatalogue.Get(BuildingType.CropMill, 1);
-        Assert.Equal(new HashSet<RiverTileShape> { RiverTileShape.Straight }, definition.RequiresRiverShape);
+        Assert.Equal(new HashSet<RiverTileShape> { RiverTileShape.Straight, RiverTileShape.Bend }, definition.RequiresRiverShape);
     }
 
     [Fact]
@@ -2043,32 +2043,36 @@ public class SettlementTests
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
 
-    [Theory]
-    [InlineData(RiverTileShape.Bend)]
-    [InlineData(RiverTileShape.Bend60)]
-    public void A_crop_mill_is_refused_on_a_bend_or_bend60_river_tile_unlike_the_sawmill(RiverTileShape shape)
+    [Fact]
+    public void A_crop_mill_is_refused_on_a_bend60_river_tile_unlike_the_sawmill()
     {
-        // Unlike the Sawmill (which has both a Bend and a Bend60 composite —
-        // see A_sawmill_may_be_built_on_a_straight_bend_or_bend60_river_tile
-        // above), the Crop Mill's vendor art only has a Straight-river
-        // composite: its waterwheel stands directly in the current.
+        // Unlike the Sawmill (which also has a Bend60 composite — see
+        // A_sawmill_may_be_built_on_a_straight_bend_or_bend60_river_tile
+        // above), the Crop Mill's art covers only the full-width Straight and
+        // the gentler Bend: its waterwheel stands directly in the current.
         var settlement = FoundAtLonghouseLevel(20);
 
         var decision = settlement.PlanBuild(
             BuildingType.CropMill, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            riverShapeAt: shape);
+            riverShapeAt: RiverTileShape.Bend60);
 
         Assert.Equal(BuildRejection.TerrainNotAllowed, decision.Rejection);
     }
 
-    [Fact]
-    public void A_crop_mill_may_be_built_on_a_straight_river_tile()
+    [Theory]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Plain)]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Meander)]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Island)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Plain)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Meander)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Island)]
+    public void A_crop_mill_may_be_built_on_a_straight_or_bend_river_tile_in_any_variant(RiverTileShape shape, RiverVariant variant)
     {
         var settlement = FoundAtLonghouseLevel(20, (BuildingType.Farm, 10));
 
         var decision = settlement.PlanBuild(
             BuildingType.CropMill, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            riverShapeAt: RiverTileShape.Straight);
+            riverShapeAt: shape, riverVariantAt: variant);
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -2135,9 +2139,9 @@ public class SettlementTests
     }
 
     [Theory]
-    [InlineData(RiverTileShape.Bend, RiverVariant.Meander)]
     [InlineData(RiverTileShape.Bend60, RiverVariant.Plain)]
-    public void A_crop_mill_stays_refused_on_a_bend_or_bend60_river_tile_regardless_of_variant(
+    [InlineData(RiverTileShape.Bend60, RiverVariant.Loop)]
+    public void A_crop_mill_stays_refused_on_a_bend60_river_tile_regardless_of_variant(
         RiverTileShape shape, RiverVariant variant)
     {
         var settlement = FoundAtLonghouseLevel(20);

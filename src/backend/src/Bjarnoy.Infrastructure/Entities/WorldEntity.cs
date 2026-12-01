@@ -184,6 +184,12 @@ public class WorldEntity
     /// </summary>
     public DateTimeOffset? EndbossTriggeredAt { get; set; }
 
+    /// <summary>
+    /// The game instant the endboss fired (<see cref="EndbossTriggeredAt"/> through the world's clock): what the army rules compare
+    /// against, since armies move on game time. Null until it has fired.
+    /// </summary>
+    public DateTimeOffset? EndbossTriggeredGameAt { get; set; }
+
     public List<IslandEntity> Islands { get; set; } = [];
 
     public List<SettlementEntity> Settlements { get; set; } = [];

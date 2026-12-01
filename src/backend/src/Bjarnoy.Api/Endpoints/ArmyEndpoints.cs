@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth.ApiKeys;
@@ -267,7 +268,7 @@ public static class ArmyEndpoints
                 ArmyResponse.From(entity, clock.ToGameTime(time.GetUtcNow())));
         }
 
-        var problem = Problem(result.Rejection);
+        var problem = Problem(result.Rejection, result.RouteProgress);
         return result.Rejection is DispatchRejection.SettlementNotFound or DispatchRejection.TargetSettlementNotFound
             ? TypedResults.NotFound()
             : TypedResults.Conflict(problem);
@@ -589,7 +590,7 @@ public static class ArmyEndpoints
 
         if (!result.Accepted)
         {
-            return TypedResults.Conflict(FieldOrderProblem(result.Rejection));
+            return TypedResults.Conflict(FieldOrderProblem(result.Rejection, result.RouteProgress));
         }
 
         // The army that left: the new army when only part of a standing one was sent.
@@ -609,9 +610,12 @@ public static class ArmyEndpoints
     private const string NoSeaRoute = "No sea route: the ships can't reach that by water.";
 
     /// <summary>The route search gave up: the trip is too long to plan, so a shorter one has to be picked.</summary>
-    private const string RouteTooLong = "That trip is too long to plan. Choose a closer destination.";
+    private const string RouteTooLong = "This trip exceeded the server's route limit. Planning stopped at {0}% of the straight-line distance.";
 
-    private static ProblemDetails FieldOrderProblem(FieldOrderRejection rejection)
+    /// <summary>The percent of the straight-line distance a refused search got (floored), reported as the <c>routeProgressPercent</c> extension.</summary>
+    private static int RouteProgressPercent(double progress) => (int)Math.Floor(Math.Clamp(progress, 0, 1) * 100);
+
+    private static ProblemDetails FieldOrderProblem(FieldOrderRejection rejection, double routeProgress = 0)
     {
         var problem = new ProblemDetails
         {
@@ -653,7 +657,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.WaypointNotSea => "A waypoint is not sea; fleets can only path over water.",
                 FieldOrderRejection.UnreachableLeg => NoLandRoute,
                 FieldOrderRejection.NoSeaRoute => NoSeaRoute,
-                FieldOrderRejection.RouteTooLong => RouteTooLong,
+                FieldOrderRejection.RouteTooLong => string.Format(CultureInfo.InvariantCulture, RouteTooLong, RouteProgressPercent(routeProgress)),
                 FieldOrderRejection.TooManyWaypoints => TooManyWaypoints,
                 FieldOrderRejection.InsufficientProvisionsForRoundTrip =>
                     "The provisions remaining (for a split, the share that goes with the leaving units) would not cover the round trip to the new destination.",
@@ -665,6 +669,10 @@ public static class ArmyEndpoints
         };
 
         problem.Extensions["rejection"] = rejection.ToString();
+        if (rejection == FieldOrderRejection.RouteTooLong)
+        {
+            problem.Extensions["routeProgressPercent"] = RouteProgressPercent(routeProgress);
+        }
         return problem;
     }
 
@@ -852,7 +860,7 @@ public static class ArmyEndpoints
         return false;
     }
 
-    private static ProblemDetails Problem(DispatchRejection rejection)
+    private static ProblemDetails Problem(DispatchRejection rejection, double routeProgress = 0)
     {
         var problem = new ProblemDetails
         {
@@ -870,7 +878,7 @@ public static class ArmyEndpoints
                 DispatchRejection.WaypointNotLand => "A waypoint is not land; sea pathing is not supported yet.",
                 DispatchRejection.UnreachableLeg => NoLandRoute,
                 DispatchRejection.NoSeaRoute => NoSeaRoute,
-                DispatchRejection.RouteTooLong => RouteTooLong,
+                DispatchRejection.RouteTooLong => string.Format(CultureInfo.InvariantCulture, RouteTooLong, RouteProgressPercent(routeProgress)),
                 DispatchRejection.TooManyWaypoints => TooManyWaypoints,
                 DispatchRejection.InsufficientProvisionsForRoundTrip =>
                     "The loaded provisions would not cover the full round trip's upkeep.",
@@ -910,6 +918,10 @@ public static class ArmyEndpoints
         };
 
         problem.Extensions["rejection"] = rejection.ToString();
+        if (rejection == DispatchRejection.RouteTooLong)
+        {
+            problem.Extensions["routeProgressPercent"] = RouteProgressPercent(routeProgress);
+        }
         return problem;
     }
 }

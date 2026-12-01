@@ -44,6 +44,25 @@ public static class WorldTerrain
         return new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(overlay).WithWastedRevealed(revealed);
     }
 
+    /// <summary>
+    /// Which hexes rise from the sea when the endboss fires: sea before the reveal, not sea after (the wasted islands' land and inland lakes).
+    /// <see langword="null"/> while the endboss has not triggered, when nothing rises.
+    /// </summary>
+    public static async Task<Func<HexCoord, bool>?> RisenLandAsync(GameDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.EndbossTriggeredAt is null)
+        {
+            return null;
+        }
+
+        var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
+        var options = world.ToGenerationOptions();
+        var hidden = new TerrainSampler(options).WithBogOverlay(data.Overlay);
+        var revealed = new TerrainSampler(options).WithBogOverlay(data.RevealedOverlay.Value).WithWastedRevealed(true);
+        return hex => revealed.TerrainAt(hex) != Terrain.Sea && hidden.TerrainAt(hex) == Terrain.Sea;
+    }
+
     /// <summary>The overlay (bog / lake / inland lake per hex) of a world's islands.</summary>
     public static async Task<IReadOnlyDictionary<HexCoord, Terrain>> OverlayAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).Overlay;

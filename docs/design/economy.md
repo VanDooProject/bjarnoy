@@ -337,7 +337,7 @@ play.
   rest) stands on grass only. A stream, a widening or a river spring takes no
   building. A full-width river hex takes only what has art for its shape:
   the Sawmill on a straight or a bend (not the hairpin loop), the Crop Mill on
-  a straight only, and the bridge on a wide straight or bend. A bog creek
+  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A bog creek
   takes only the Hammer Forge. Walls never stand on rivers, streams or creeks.
   Where a river hex takes a river building in general but this stretch bends
   too much for it, the ring shows the building disabled with the hint that it
@@ -398,7 +398,7 @@ and a level the atlas does not have yet shows the richest rung it has (level 3 s
 `level002` until the fourth stage is rendered).
 
 **Movement** (land armies; fleets are unaffected). The rules apply in this order in
-`HexPathfinder` and in the frontend's `hexPath.ts`: wide river and mountain
+`HexPathfinder` and in the frontend's `hexPath.ts`: wide river (except a bear rapids ford, `troop-movement-range.md` section 5) and mountain
 impassable, then stream flat 9, then half-open end (ground + 3), then blocked (unless a
 friendly gate), then the terrain cost.
 
@@ -482,7 +482,7 @@ The admin building editor places a wall hex without the placement rules.
 
 A bridge over a **wide river** (`BuildingType.Bridge` 32, wire id `bridge`). A wide river
 is impassable to every land army (`troop-movement-range.md` section 5); a bridge is the
-only way to open one. It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
+only way to open one (except a bear rapids ford, `troop-movement-range.md` section 5). It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
 levels** (a causeway, a footbridge, a king's bridge and a guarded bridge), and no
 production, storage or claim. Costs are set per level (no cost growth), times follow the tech curve, wood-heavy,
 with brick from level 3 and no iron:
@@ -504,7 +504,7 @@ art variant is allowed (the bridge swaps it for the plain channel), and so is an
 under the river (grass, forest or sand).
 
 **Movement** (land armies; fleets are unaffected). Only standing bridges count (level 1
-or more): a foundation leaves the river shut. The bridge's price replaces the
+or more): a foundation leaves the river shut (except a bear rapids ford, `troop-movement-range.md` section 5). The bridge's price replaces the
 impassable wide river in `HexPathfinder.LandStepCost`; streams keep their own price.
 A build or raze order is applied when its owner's settlement is next settled, but the river opens
 or shuts for every army from the instant the order **completes**: a finished build order counts at

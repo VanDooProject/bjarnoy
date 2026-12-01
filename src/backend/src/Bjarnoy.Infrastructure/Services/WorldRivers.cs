@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
 
-/// <summary>The river tiles a land army's pathfinding needs (wide rivers are impassable, streams cost a flat crossing).</summary>
+/// <summary>The river tiles a land army's pathfinding needs (wide rivers are impassable except at a bear rapids ford, streams cost a flat crossing).</summary>
 public static class WorldRivers
 {
     /// <summary>What is kept per world: the river index, and the hexes of the river tiles that lie on wasted islands.</summary>
@@ -38,7 +38,7 @@ public static class WorldRivers
         var islands = await db.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
-            .Select(i => new { i.IsWasted, i.RiverTiles })
+            .Select(i => new { i.IsWasted, i.RiverTiles, i.Camps })
             .ToListAsync(CancellationToken.None).ConfigureAwait(false);
 
         var wasted = islands
@@ -54,7 +54,11 @@ public static class WorldRivers
                 (RiverTileShape)t.Shape,
                 [.. t.InDirections.Select(d => (TileOrientation)d)],
                 t.OutDirection is { } o ? (TileOrientation)o : null,
-                (RiverWidth)t.Width)));
+                (RiverWidth)t.Width)),
+            islands
+                .SelectMany(i => i.Camps)
+                .Where(c => c.Family == CampFamilies.Bearrapids)
+                .Select(c => new HexCoord(c.Q, c.R)));
         return new RiverData(index, wasted);
     }
 }

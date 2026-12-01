@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -87,7 +88,7 @@ const loaded = computed(() => ships.value.length > 0 && harbour.value.longhouse 
           <DocsPageLink to="/docs/training">{{ $t('docs.ships.table.trainingLink') }}</DocsPageLink>
         </template>
       </i18n-t>
-      <div v-if="ships.length > 0" class="table-scroll">
+      <DocsTableScroll v-if="ships.length > 0">
         <table data-testid="ships-table">
           <thead>
             <tr>
@@ -121,7 +122,7 @@ const loaded = computed(() => ships.value.length > 0 && harbour.value.longhouse 
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <DocsHistoryNote class="block">
@@ -160,7 +161,7 @@ const loaded = computed(() => ships.value.length > 0 && harbour.value.longhouse 
     <section id="troops" class="block">
       <h2>{{ $t('docs.ships.troops.heading') }}</h2>
       <p class="text">{{ $t('docs.ships.troops.slots') }}</p>
-      <div v-if="passengers.length > 0" class="table-scroll">
+      <DocsTableScroll v-if="passengers.length > 0">
         <table data-testid="slots-table">
           <thead>
             <tr>
@@ -175,7 +176,7 @@ const loaded = computed(() => ships.value.length > 0 && harbour.value.longhouse 
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <ul class="rules">
         <li>{{ $t('docs.ships.troops.anyTrip') }}</li>
         <li>{{ $t('docs.ships.troops.speed') }}</li>
@@ -242,11 +243,6 @@ const loaded = computed(() => ships.value.length > 0 && harbour.value.longhouse 
 .group {
   color: #fff;
   background: rgba(255, 255, 255, 0.04);
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

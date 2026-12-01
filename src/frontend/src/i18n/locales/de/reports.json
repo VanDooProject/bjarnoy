@@ -25,9 +25,11 @@
   "army": {
     "kind": {
       "stuck": "Armee steckt fest",
-      "starved": "Armee verhungert"
+      "starved": "Armee verhungert",
+      "fleetstuck": "Flotte steckt fest"
     },
     "stuck": "Armee steckt fest: Eine Mauer versperrt den Weg. Sie hat bei {hex} angehalten.",
+    "fleetstuck": "Flotte steckt fest: Die verwüsteten Inseln sind aufgetaucht und versperren ihr den Weg. Sie hat bei {hex} angehalten.",
     "starved": "Armee bei {hex} verhungert. Ihr ging die Nahrung aus, und sie fand keinen Weg nach Hause.",
     "lost": "Verlorene Truppen",
     "inArmy": "Truppen der Armee"

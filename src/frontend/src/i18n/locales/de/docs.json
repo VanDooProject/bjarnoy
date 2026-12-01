@@ -4,6 +4,10 @@
     "toggle": "Admin-Hinweise anzeigen",
     "label": "Admin-Hinweis"
   },
+  "wideTables": {
+    "widen": "Tabellen verbreitern",
+    "narrow": "Tabellen wieder schmal"
+  },
   "nav": {
     "breadcrumb": "Brotkrumennavigation",
     "docs": "Docs",
@@ -258,6 +262,10 @@
       "bend": "Flussbiegung",
       "bend60": "Enge Flussbiegung"
     },
+    "cropmillVariants": {
+      "river": "Fluss",
+      "bend": "Flussbiegung"
+    },
     "quarryVariants": {
       "corrie": "Kar",
       "saddleback": "Sattel"
@@ -296,7 +304,7 @@
       "sawmill": "Verarbeitet Holz direkt auf einem geraden, sanft gebogenen oder eng gebogenen Flussfeld – ein Wasserrad, das sich mit der Strömung dreht, wie bei der Getreidemühle. Sie liefert kein eigenes Holz, sondern steigert jeden Holzfäller im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus.",
       "meadery": "Züchtet Bienen auf Gras – Bienenkörbe, eine Honigpresse und ein Metkeller. Auf einer Insel mit Weizenboden brauchst du dafür einen Bauernhof der Stufe 5, auf Kürbisboden eine Kürbisfarm der Stufe 5. Sie hat noch keine eigene Wirkung, der Met ist für einen künftigen Moralbonus gedacht.",
       "townsquare": "Der eigene Marktplatz des Dorfes auf Gras. Er hat noch keine eigene Wirkung, ist aber als künftige Voraussetzung oder künftiger Bonus vorgesehen.",
-      "cropmill": "Mahlt auf einem geraden Flussfeld das Getreide eines Bauernhofs, der bis Stufe 10 ausgebaut ist – ein Mühlstein unter freiem Himmel, dessen Wasserrad sich mit der Strömung dreht. Sie erzeugt keine eigene Nahrung, sondern steigert jeden Bauernhof im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus. Du baust sie nur auf einer Insel mit Weizenboden. Kürbisse mahlt eine Mühle nicht – darum gibt es auf Kürbisboden keine Getreidemühle, und die Kürbisfarm profitiert nicht von ihr.",
+      "cropmill": "Mahlt auf einem geraden oder sanft gebogenen Flussfeld das Getreide eines Bauernhofs, der bis Stufe 10 ausgebaut ist – ein Mühlstein unter freiem Himmel, dessen Wasserrad sich mit der Strömung dreht. Sie erzeugt keine eigene Nahrung, sondern steigert jeden Bauernhof im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus. Du baust sie nur auf einer Insel mit Weizenboden. Kürbisse mahlt eine Mühle nicht – darum gibt es auf Kürbisboden keine Getreidemühle, und die Kürbisfarm profitiert nicht von ihr.",
       "smithy": "Die Schmiede der Siedlung mit Amboss, auf Gras hinter einer Kaserne der Stufe 10. Sie ist der Gipfelpunkt der Militärlinie und Voraussetzung für den Schrein des Thor. Sie erzeugt nichts: Hier sollen später einmal Truppen aufgewertet werden, die Mechanik dafür kommt noch.",
       "druidhut": "Ein Rundhaus mit Rasendach im Wald hinter einem Dorfplatz, umgeben von einem Ring aus Runensteinen. Es hat noch keine eigene Wirkung, ist aber für eine künftige Gunst- oder Runenmechanik gedacht.",
       "cartworkshop": "Baut auf Gras hinter einem Dorfplatz die Karren der Siedlung. Sie bildet Furiere und Siedler aus. Eigene Lagerkapazität hat sie nicht.",
@@ -487,6 +495,7 @@
       "status": "Geplant: Diese Regeln werden Schritt für Schritt gebaut und sind noch nicht alle im Spiel.",
       "body": "Wenn der Endboss erwacht, tauchen die verwüsteten Inseln auf. Gilden zermürben gemeinsam die Jötnar, besetzen deren Türme mit Armeen, brechen Utgards Mauern mit Rammböcken und stürmen die Festung. Die Armee, die Utgard leert, beendet das Zeitalter.",
       "rules": {
+        "reveal": "Tauchen die verwüsteten Inseln auf, weichen deine Flotten aus. Liegt eine Flotte dort, wo neues Land entsteht, kommt sie aufs nächste offene Wasser. Führt ihre Route über das neue Land, sucht sie sich einen Weg darum herum. Findet sie keinen, bleibt sie, wo sie ist, und du bekommst einen Bericht.",
         "fullBattles": "Jeder Kampf im Endspiel ist eine volle Schlacht: Der Verlierer verliert alles, der Sieger einen Anteil – je knapper der Kampf, desto größer. Eine Raubzug-Grenze gibt es hier nicht.",
         "towers": "Jede verwüstete Insel mit Utgard trägt drei bis sechs Jötun-Wachtürme, die über die Insel verteilt stehen, und dazu Utgard selbst. Jeder dieser Orte hat eine Jötunn-Besatzung.",
         "assault": "Schick eine Armee, um einen Wachturm oder Utgard zu stürmen. Getötete Jötnar bleiben tot, die Besatzung wächst nur langsam nach. So kann eine Gilde sie über mehrere Angriffe zermürben.",
@@ -690,7 +699,8 @@
       },
       "bearrapids": {
         "name": "Bärenstromschnelle",
-        "guards": "Ein Bär fischt von einem Felsen im Fluss, ein weiterer Bär mit Jungem steht am Nordufer, ein zweites Junges am anderen Ufer."
+        "guards": "Ein Bär fischt von einem Felsen im Fluss, ein weiterer Bär mit Jungem steht am Nordufer, ein zweites Junges am anderen Ufer.",
+        "ford": "Hier ist der Fluss seicht: Deine Armeen können ihn durchwaten, so langsam wie einen Bach, ganz gleich, ob die Bären noch dort sind oder nicht."
       },
       "sealhaulout": {
         "name": "Robbenbank",
@@ -1054,7 +1064,7 @@
       },
       "stands": {
         "river": "Fluss (gerade, Kurve oder enge Kurve)",
-        "straightRiver": "Gerader Fluss",
+        "straightOrBendRiver": "Fluss (gerade oder Kurve)",
         "bogCreek": "Moorbach"
       },
       "onlySoil": {
@@ -1403,7 +1413,7 @@
     "cost": {
       "heading": "Was ein Feld kostet",
       "body": "Jedes Feld hat Kosten, die vom Gelände abhängen. Für ein Feld braucht deine Armee die Kosten geteilt durch ihr Tempo in Stunden – ein Feld mit Kosten 2 dauert also doppelt so lang wie Gras. Ein Schritt zum Nachbarfeld kostet zur Hälfte das Feld, das du verlässt, und zur Hälfte das Feld, das du betrittst. So zieht deine Armee immer im Tempo des Geländes, auf dem sie gerade steht.",
-      "summary": "Gras ist das schnellste Gelände. Sand und Wald bremsen eine Armee etwas, Moor deutlich. Einen Bach kannst du durchwaten, er kostet aber weit mehr als jedes Gelände. Ein breiter Fluss öffnet sich nur über eine Brücke, und Berge, Seen und das Meer kannst du gar nicht betreten.",
+      "summary": "Gras ist das schnellste Gelände. Sand und Wald bremsen eine Armee etwas, Moor deutlich. Einen Bach kannst du durchwaten, er kostet aber weit mehr als jedes Gelände. Ein breiter Fluss öffnet sich meist nur über eine Brücke, und Berge, Seen und das Meer kannst du gar nicht betreten.",
       "columns": {
         "ground": "Gelände",
         "cost": "Kosten"
@@ -1417,7 +1427,8 @@
       "blocked": "Nicht betretbar",
       "walls": "Ein Mauerfeld hält jede Landarmee auf, ein Tor lässt Freunde durch. Die ganzen Regeln stehen unter {walls}.",
       "wallsLink": "Mauern",
-      "wideRiverBridge": "Nur über eine Brücke"
+      "wideRiverBridge": "Nur über eine Brücke",
+      "ford": "An einer Bärenstromschnelle kann deine Armee den Fluss durchwaten – so langsam wie einen Bach, ganz gleich, ob die Bären noch dort sind oder nicht."
     },
     "pace": {
       "heading": "Wie schnell Armeen ziehen",

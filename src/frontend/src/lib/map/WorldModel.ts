@@ -2740,6 +2740,18 @@ export class WorldModel {
     return changed;
   }
 
+  /**
+   * The ford hexes: every bear rapids camp's hex, whether the camp is guarded, cleared or removed (the twin of the backend's
+   * `RiverIndex.Fords`). A wide river hex in it is crossable at the stream price (`bridgeRestrictions`).
+   */
+  fords(): ReadonlySet<string> {
+    const fords = new Set<string>();
+    for (const [key, camp] of this.campByHex) {
+      if (camp.family === 'bearrapids') fords.add(key);
+    }
+    return fords;
+  }
+
   /** Every tagged camp (live state included once `setCampStates` has run). */
   camps() {
     return [...this.campByHex.values()];

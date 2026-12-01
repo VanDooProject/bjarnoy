@@ -91,9 +91,11 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
     open.value = true;
   }
 
+  /** The menu items the arrow keys can reach: an item that is hidden right now (e.g. a row's hover-only buttons) can't take focus. */
   function items(): HTMLElement[] {
     const panel = options.panel.value;
-    return panel ? Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
+    if (!panel) return [];
+    return Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter((el) => getComputedStyle(el).visibility !== 'hidden');
   }
 
   function onKeydown(e: KeyboardEvent) {

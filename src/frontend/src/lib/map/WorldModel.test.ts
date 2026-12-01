@@ -1715,6 +1715,17 @@ describe('WorldModel wildlife camps', () => {
     expect(model.getTile(3, 4).camp?.family).toBe('wolfden');
   });
 
+  it('fords lists the bear rapids camps only, cleared or not', () => {
+    const model = new WorldModel();
+    model.terrainOf = () => 'grass';
+    model.setCamps([
+      { family: 'bearrapids', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'otterslide', coord: { q: 5, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'wolfden', coord: { q: 7, r: 4 }, level: 2, orientation: 'SE' },
+    ]);
+    expect([...model.fords()]).toEqual(['3,4']);
+  });
+
   it('setCamps gives a whale road (a water camp) no guard range and no start-position exclusion', () => {
     const model = new WorldModel(1);
     model.setCamps([{ family: 'whaleroad', coord: { q: 3, r: 4 }, level: 5, orientation: 'SE' }]);
