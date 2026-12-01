@@ -8,6 +8,7 @@ import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
 import { isModalRouteName } from '../lib/modalRoute';
+import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
@@ -227,13 +228,10 @@ function onFocusHome() {
   else renderer.focusSettlementCamera();
 }
 
-// A realm switch (the realm picker, a tap on another own realm) changes the open settlement under a mounted canvas: the renderer
-// is pointed at it right away (sync, before a following focus-home), so centring and everything drawn for "the open settlement"
-// follow the new realm instead of the one the canvas was mounted with.
-watch(
+// A realm switch changes the open settlement under the mounted canvas: keep the renderer's camera home on the open realm.
+useRendererFollowsRealm(
   () => world.selectedSettlementId,
-  (id) => canvasRef.value?.renderer?.setSettlementId(id ?? undefined),
-  { flush: 'sync' },
+  () => canvasRef.value?.renderer ?? null,
 );
 
 /** Centres the camera on another of the player's realms (its longhouse) without switching to it. */

@@ -193,6 +193,8 @@ describe('SettlementMenu', () => {
       other().querySelector<HTMLElement>('[data-action="rename"]')!.click();
       await flushPromises();
       expect(switchTo).toHaveBeenCalledWith('s2');
+      // Switched to and centred on, like a row click, then the rename field opens for it.
+      expect(wrapper.emitted('focus-home')).toHaveLength(1);
       expect(wrapper.emitted('rename')).toHaveLength(1);
       expect(body('[role="menu"]')).toBeNull();
     });
