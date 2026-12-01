@@ -227,6 +227,15 @@ function onFocusHome() {
   else renderer.focusSettlementCamera();
 }
 
+// A realm switch (the realm picker, a tap on another own realm) changes the open settlement under a mounted canvas: the renderer
+// is pointed at it right away (sync, before a following focus-home), so centring and everything drawn for "the open settlement"
+// follow the new realm instead of the one the canvas was mounted with.
+watch(
+  () => world.selectedSettlementId,
+  (id) => canvasRef.value?.renderer?.setSettlementId(id ?? undefined),
+  { flush: 'sync' },
+);
+
 /** Centres the camera on another of the player's realms (its longhouse) without switching to it. */
 function onFocusRealm(at: { q: number; r: number }) {
   canvasRef.value?.renderer?.panTo(at);

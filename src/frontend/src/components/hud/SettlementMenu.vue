@@ -1,8 +1,9 @@
 <script setup lang="ts">
 // The top bar's realm picker. Its trigger is the name block of the header: the island's name on top, the realm's name below with
 // a small chevron. It opens the player's realms grouped by island: a dropdown that hangs from the brand on the desktop bar, a
-// bottom sheet on the phone (`touch`). The open realm's row carries Centre on map and Rename; a click on another realm switches
-// to it and centres on it. Premium accounts get the extended view (a detail pane / realm cards, and a count of realms with an
+// bottom sheet on the phone (`touch`). Islands and realms keep a fixed order by name. The open realm's row carries Centre on map
+// and Rename; with a mouse every other row shows them on hover (Centre pans there without switching, Rename switches first). A
+// click on another realm switches to it and centres on it. Premium accounts get the extended view (a detail pane / realm cards, and a count of realms with an
 // empty build queue on the trigger). The one picker for both the desktop bar and the phone bubble; the dropdown renders through
 // a teleport so no stacking context of the bar or the bubble can put the queue drawer over it.
 import { computed, onMounted, ref } from 'vue';
@@ -91,12 +92,13 @@ async function pick(realm: PickerRealm) {
 
 /** Centre on a realm: the open one through focus-home, another one by panning there without switching to it. */
 function centre(realm: PickerRealm) {
+  if (busy.value) return;
   close();
   if (realm.current) emit('focus-home');
   else emit('focus-realm', { q: realm.q, r: realm.r });
 }
 
-/** Rename a realm: another realm is switched to first, since the rename field edits the open realm. */
+/** Rename a realm: another realm is switched to (and centred on) first, since the rename field edits the open realm. */
 async function rename(realm: PickerRealm) {
   if (busy.value) return;
   if (!realm.current) {
@@ -110,6 +112,7 @@ async function rename(realm: PickerRealm) {
       return;
     }
     busy.value = false;
+    emit('focus-home');
   }
   close();
   emit('rename');
