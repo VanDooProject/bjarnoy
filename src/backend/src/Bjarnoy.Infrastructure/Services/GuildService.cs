@@ -66,7 +66,7 @@ public sealed record GuildCapsSummary(int MemberCap, int MaxActivePeaceTreaties)
 
 /// <summary>
 /// Guilds: founding, membership, the message board, and
-/// peace treaties between guilds. See docs/design/guild-alliance-system.md for
+/// peace treaties between guilds. See docs/design/guild-system.md for
 /// the full design and what v1 deliberately defers (invites/applications,
 /// audit log, a shared guild bank, and more).
 /// </summary>

@@ -5,7 +5,7 @@ namespace Bjarnoy.Infrastructure.Entities;
 /// <summary>
 /// A guild (alliance): a world-scoped group of players sharing a message
 /// board and diplomacy. See
-/// docs/design/guild-alliance-system.md for the full design and what is
+/// docs/design/guild-system.md for the full design and what is
 /// deliberately deferred past this v1 slice.
 /// </summary>
 public class GuildEntity
@@ -39,7 +39,7 @@ public class GuildEntity
 /// <summary>
 /// A player's current standing in a guild. Removed outright on leave/kick
 /// rather than soft-left — v1 keeps no membership history (no rejoin
-/// cooldowns, no audit log; see docs/design/guild-alliance-system.md).
+/// cooldowns, no audit log; see docs/design/guild-system.md).
 /// </summary>
 public class GuildMembershipEntity
 {
@@ -102,7 +102,7 @@ public class GuildBoardPostEntity
 /// <summary>
 /// A proposed or active non-aggression pact between two guilds. Purely
 /// informational in v1 — there is no combat system yet for it to gate (see
-/// docs/design/guild-alliance-system.md).
+/// docs/design/guild-system.md).
 /// </summary>
 public class GuildPeaceTreatyEntity
 {
