@@ -733,6 +733,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (_, settlement, player, site, army, _, before, after) = await DispatchCampBuildersAsync(client);
 
         Assert.Equal("setupcamp", army.Mission);
+        Assert.Equal(ResourceAmountsResponse.From(BeachCamp.Cost), army.Loot);
         // 200 wood and 100 brick left the stock (80 food went with the army as provisions).
         Assert.InRange(before.Resources.Stock.Wood - after.Resources.Stock.Wood, 199, 201);
         Assert.InRange(before.Resources.Stock.Stone - after.Resources.Stock.Stone, 99, 101);
@@ -1160,6 +1161,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var army = await sent.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal("move", army.Mission);
         Assert.Equal(BeachCamp.Cost * 2, await LootOfAsync(army.Id));
+        Assert.Equal(new ResourceAmountsResponse(400, 200, 0, 0), army.Loot);
         var after = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
         Assert.InRange(before!.Resources.Stock.Wood - after!.Resources.Stock.Wood, 399, 401);
         Assert.InRange(before.Resources.Stock.Stone - after.Resources.Stock.Stone, 199, 201);
@@ -1244,6 +1246,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var army = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal("setupcamp", army.Mission);
         Assert.Equal(BeachCamp.Cost * 2, await LootOfAsync(army.Id));
+        // The response shows the loot the field army carries.
+        Assert.Equal(new ResourceAmountsResponse(400, 200, 0, 0), army.Loot);
 
         _factory.Time.Advance(OutboundTime(army) + BeachCamp.BuildDuration + TimeSpan.FromMinutes(1));
         await RefreshAsync(client, tokens.RefreshToken);

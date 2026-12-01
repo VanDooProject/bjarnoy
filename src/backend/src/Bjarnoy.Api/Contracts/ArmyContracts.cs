@@ -196,6 +196,10 @@ public sealed record MovementResponse(
 /// When the army's provisions run out and the whole army dies; only set while it cannot get home (<see cref="MovementResponse.IsStranded"/>,
 /// or it has no home).
 /// </param>
+/// <param name="Loot">
+/// What the army carries in its loot: plunder from a won fight, and the camp materials its camp builders took along (one
+/// camp cost per full set of builders). Zero when it carries nothing.
+/// </param>
 /// <param name="Position">
 /// Current hex: the home settlement's centre while <paramref name="AtHome"/>,
 /// the host settlement's centre while <paramref name="Supporting"/>, else the
@@ -216,6 +220,7 @@ public sealed record ArmyResponse(
     IReadOnlyList<ArmyUnitStackResponse> Stacks,
     MovementResponse? Movement,
     DateTimeOffset? StarvesAt,
+    ResourceAmountsResponse Loot,
     Guid? GatheringId = null,
     HexPointResponse? GatherHex = null,
     DateTimeOffset? GatherDepartsAt = null)
@@ -260,6 +265,7 @@ public sealed record ArmyResponse(
             [.. domain.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
             movement is null ? null : MovementResponse.From(movement),
             domain.StarvesAt,
+            ResourceAmountsResponse.From(domain.Loot),
             domain.GatheringId,
             gathering is null ? null : HexPointResponse.From(gathering.Hex),
             gathering?.DepartAt);
