@@ -115,11 +115,18 @@ the remainder. Provisions only ever decrease, except when an army sets out from 
 garrison spot (a settlement or a beach camp) or picks up food in a won fight (§1b), so chained hops cannot be gamed: an army
 may walk outward indefinitely as long as it can still afford the way home.
 
-- A field order carries a mission: Move, Attack, Support or Hunt, against the same targets
+- A field order carries a mission: Move, Attack, Support, Hunt, Found or Set up camp, against the same targets
   and with the same checks as a dispatch from home (`PlanDispatch`'s target-settlement,
   shoreline, catapult-building and camp validation). Its premium gate is the one in the
   table: a standing army's order is free and waypoints are premium; an order for an army
   still marching is premium.
+- A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
+  sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
+  on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's
+  garrison. An army without a home can't found.
+- A field order can also set up a beach camp if the units that leave include at least two camp builders and the army carries
+  one camp cost (200 wood, 100 brick) in its loot. Two builders and one camp cost are used up, extra builders join the camp's
+  garrison and the rest of the loot goes into the camp's piles.
 - A field order to a standing army can take only part of it: the chosen units leave as a
   new army, and the rest keep standing where they are. The provisions are split by upkeep
   share, so the part that stays keeps its turn-around time. A marching army always moves

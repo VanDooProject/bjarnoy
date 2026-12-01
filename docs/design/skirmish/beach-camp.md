@@ -30,9 +30,14 @@ Part of [Skirmish](README.md). The base for landing from the sea (see [Conquest 
 Starting values, to be tuned.
 - Camp builders are trained at the Cart Workshop: 80 wood, 40 brick, 40 food, 20 iron, 12 min each. Their price does not grow
   with the number of settlements.
-- A camp needs 2 camp builders, costs 200 wood and 100 brick (paid when the fleet sets out) and takes 10 min to build.
+- A camp is set up with 2 camp builders and one camp cost (200 wood and 100 brick) from the army's loot, and takes 10 min to
+  build. Every army that sets out with camp builders, on any mission, takes one camp cost per full set of two builders out of
+  the realm's stock into its loot, using its loot capacity (on a fleet, the ships' storage). It can't set out if the realm
+  can't pay or the loot doesn't fit. If the loot no longer holds a full camp cost when the camp is due (it was plundered), the
+  builders can't set up a camp. Materials that are not used go into the camp's piles; an army coming home unloads them into
+  the stock like any loot.
 - If the fleet is recalled before the camp is built, or the shore is no longer free when it arrives, the camp builders and the
-  200 wood and 100 brick come home with it into the stock. They are lost only if the ships carrying them sink.
+  materials in the loot come home with it into the stock. They are lost only if the ships carrying them sink.
 - A camp holds up to 2,000 of each resource: wood, stone, food and iron, each in its own pile. When an army reaches the camp, its
   loot and leftover provisions are deposited into the camp's piles. What does not fit under a pile's limit is wasted. An army
   setting out from the camp refills its provisions to full from the camp's food pile, unless the player sets another amount in the
