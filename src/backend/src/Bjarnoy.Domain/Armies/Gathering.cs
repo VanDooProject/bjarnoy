@@ -95,15 +95,20 @@ public sealed partial record Army
         Func<HexCoord, Terrain> terrainAt, double speedFactor, Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver, WallRules? walls,
         int searchBudget = HexPathfinder.MaxExpandedNodes)
     {
-        private int budget = searchBudget;
-
+        private readonly int fullBudget = searchBudget;
+        private int remaining = searchBudget;
         /// <summary>One search of this order, drawn from the order's budget: it runs against what earlier searches left and subtracts what it used.</summary>
         public PathSearch Find(
             HexCoord from, HexCoord to, bool isLandUnit,
-            Func<HexCoord, bool>? blocked, Func<HexCoord, bool>? friendlyGate, Func<HexCoord, bool>? halfOpen)
+            Func<HexCoord, bool>? blocked, Func<HexCoord, bool>? friendlyGate, Func<HexCoord, bool>? halfOpen, bool ownBudget = false)
         {
-            var search = HexPathfinder.Search(from, to, terrainAt, isLandUnit, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, walls?.BridgeCost, budget);
-            budget -= search.Expanded;
+            var search = HexPathfinder.Search(
+                from, to, terrainAt, isLandUnit, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, walls?.BridgeCost, ownBudget ? fullBudget : remaining);
+            if (!ownBudget)
+            {
+                remaining -= search.Expanded;
+            }
+
             return search;
         }
 
@@ -112,7 +117,12 @@ public sealed partial record Army
             Find(from, to, isLandUnit, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen);
 
         /// <param name="avoid">A hex no route may enter (the target when the groups only meet next to it, so no group walks through it).</param>
-        public (IReadOnlyList<HexCoord>? Path, DispatchRejection Rejection) Search(HexCoord from, HexCoord to, bool isLandUnit, HexCoord? avoid = null)
+        /// <param name="ownBudget">
+        /// A repeat of a leg the order's budget already paid for once (another group's way to the same stop): it runs with a full budget of
+        /// its own and draws nothing from the order's, so the number of groups does not decide whether the leg can be planned.
+        /// </param>
+        public (IReadOnlyList<HexCoord>? Path, DispatchRejection Rejection) Search(
+            HexCoord from, HexCoord to, bool isLandUnit, HexCoord? avoid = null, bool ownBudget = false)
         {
             var blocked = walls?.Blocked;
             var friendlyGate = walls?.FriendlyGate;
@@ -127,7 +137,7 @@ public sealed partial record Army
                 halfOpen = hex => hex != closed && (wallHalfOpen?.Invoke(hex) ?? false);
             }
 
-            var search = Find(from, to, isLandUnit, blocked, friendlyGate, halfOpen);
+            var search = Find(from, to, isLandUnit, blocked, friendlyGate, halfOpen, ownBudget);
             if (search.Path is { Count: > 0 } path)
             {
                 return (path, DispatchRejection.None);
@@ -139,13 +149,17 @@ public sealed partial record Army
         }
 
         /// <summary>The route from <paramref name="start"/> through every one of <paramref name="stops"/> in turn (joint hexes once).</summary>
-        public (IReadOnlyList<HexCoord>? Path, DispatchRejection Rejection) Chain(HexCoord start, IReadOnlyList<HexCoord> stops, bool isLandUnit)
+        /// <param name="knownFirstLeg">The way from <paramref name="start"/> to the first stop when it is already known (a meeting's anchor route): used instead of a search.</param>
+        public (IReadOnlyList<HexCoord>? Path, DispatchRejection Rejection) Chain(
+            HexCoord start, IReadOnlyList<HexCoord> stops, bool isLandUnit, IReadOnlyList<HexCoord>? knownFirstLeg = null)
         {
             List<HexCoord> full = [start];
             var from = start;
-            foreach (var stop in stops)
+            for (var i = 0; i < stops.Count; i++)
             {
-                var (leg, rejection) = Search(from, stop, isLandUnit);
+                var stop = stops[i];
+                var known = i == 0 && knownFirstLeg is { Count: > 0 } && knownFirstLeg[0] == from && knownFirstLeg[^1] == stop;
+                var (leg, rejection) = known ? (knownFirstLeg, DispatchRejection.None) : Search(from, stop, isLandUnit);
                 if (leg is null)
                 {
                     return (null, rejection);
@@ -164,9 +178,9 @@ public sealed partial record Army
         /// then from <paramref name="join"/> to <paramref name="home"/> (joint hex once), both timed at <paramref name="pace"/>.
         /// </summary>
         public (RouteTimes? Out, RouteTimes? Back, DispatchRejection Rejection) Round(
-            HexCoord join, IReadOnlyList<HexCoord> stops, HexCoord home, double pace, bool isLandUnit)
+            HexCoord join, IReadOnlyList<HexCoord> stops, HexCoord home, double pace, bool isLandUnit, IReadOnlyList<HexCoord>? knownFirstLeg = null)
         {
-            var (outbound, rejection) = Chain(join, stops, isLandUnit);
+            var (outbound, rejection) = Chain(join, stops, isLandUnit, knownFirstLeg);
             if (outbound is null)
             {
                 return (null, null, rejection);
@@ -204,7 +218,7 @@ public sealed partial record Army
     /// <summary>One group walking to a meeting: where it starts, what it is and how long it starts late (a ship group waiting for its passengers).</summary>
     private sealed record Walker(HexCoord Spot, IReadOnlyList<UnitStack> Stacks, double DelayHours);
 
-    private sealed record MeetingPlan(HexCoord Join, IReadOnlyList<RouteTimes> Walks, IReadOnlyList<double> Arrivals, double Hours);
+    private sealed record MeetingPlan(HexCoord Join, IReadOnlyList<RouteTimes> Walks, IReadOnlyList<double> Arrivals, double Hours, IReadOnlyList<HexCoord> OnwardLeg);
 
     /// <summary>
     /// Where the <paramref name="walkers"/> meet on their way to <paramref name="firstStop"/>: the first hex of the longest route (the
@@ -217,7 +231,8 @@ public sealed partial record Army
         var routes = new List<RouteTimes>();
         foreach (var walker in walkers)
         {
-            var (route, rejection) = router.Search(walker.Spot, firstStop, isLandUnit);
+            // The first search runs under the order's budget; once it has succeeded the others (the same leg from another spot) get their own.
+            var (route, rejection) = router.Search(walker.Spot, firstStop, isLandUnit, ownBudget: routes.Count > 0);
             if (route is null)
             {
                 return (null, rejection);
@@ -254,10 +269,19 @@ public sealed partial record Army
         var arrivals = new List<double>();
         for (var i = 0; i < walkers.Count; i++)
         {
-            var (walk, rejection) = router.Search(walkers[i].Spot, join, isLandUnit, avoid);
+            // The walk to the join hex is the first part of the group's own route, which holds it by construction. Only when the
+            // groups meet short of the target, a route that does not hold that hex is searched again (avoiding the target).
+            var own = routes[i].Path;
+            var at = own.ToList().IndexOf(join);
+            IReadOnlyList<HexCoord>? walk = at >= 0 && (avoid is null || at < own.Count - 1) ? own.Take(at + 1).ToList() : null;
             if (walk is null)
             {
-                return (null, rejection);
+                DispatchRejection rejection;
+                (walk, rejection) = router.Search(walkers[i].Spot, join, isLandUnit, avoid, ownBudget: true);
+                if (walk is null)
+                {
+                    return (null, rejection);
+                }
             }
 
             var times = router.Times(walk, ShipCargo.Pace(walkers[i].Stacks), isLandUnit);
@@ -265,7 +289,9 @@ public sealed partial record Army
             arrivals.Add(walkers[i].DelayHours + times.Hours);
         }
 
-        return (new MeetingPlan(join, walks, arrivals, arrivals.Max()), DispatchRejection.None);
+        // The merged army's way from the join hex to the first stop is the rest of the anchor's route.
+        var onward = anchorPath.Skip(anchorPath.ToList().IndexOf(join)).ToList();
+        return (new MeetingPlan(join, walks, arrivals, arrivals.Max(), onward), DispatchRejection.None);
     }
 
     /// <summary>The hexes the merged army walks after the join hex <paramref name="join"/>: what is left of the waypoints, then the route's destination.</summary>
@@ -490,7 +516,7 @@ public sealed partial record Army
                 return GatheredDispatchDecision.Rejected(rejection);
             }
 
-            var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land, spots[0].Spot);
+            var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land, spots[0].Spot, meeting.OnwardLeg);
             if (planned.Rejection != DispatchRejection.None)
             {
                 return GatheredDispatchDecision.Rejected(planned.Rejection);
@@ -604,7 +630,7 @@ public sealed partial record Army
                     return GatheredDispatchDecision.Rejected(rejection);
                 }
 
-                var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land: false, dock.Spot);
+                var planned = PlanContinuation(router, dispatchedFrom, union, paceAll, meeting.Join, StopsAfter(meeting.Join, waypoints, routeDestination), land: false, dock.Spot, meeting.OnwardLeg);
                 if (planned.Rejection != DispatchRejection.None)
                 {
                     return GatheredDispatchDecision.Rejected(planned.Rejection);
@@ -731,11 +757,11 @@ public sealed partial record Army
     /// </summary>
     private static ContinuationPlan PlanContinuation(
         Router router, Settlement settlement, IReadOnlyList<UnitStack> union, double pace, HexCoord join, IReadOnlyList<HexCoord> stops,
-        bool land, HexCoord fallbackHome)
+        bool land, HexCoord fallbackHome, IReadOnlyList<HexCoord>? knownFirstLeg = null)
     {
         // A fleet's home is a spot for its ships; the land troops aboard come off there (garrison.md).
         var home = settlement.NearestSpotFor(join, land ? union : ShipCargo.Ships(union))?.Coord ?? fallbackHome;
-        var (outbound, back, rejection) = router.Round(join, stops, home, pace, land);
+        var (outbound, back, rejection) = router.Round(join, stops, home, pace, land, knownFirstLeg);
         return outbound is null || back is null
             ? new ContinuationPlan(rejection, null, home, 0, 0)
             : new ContinuationPlan(DispatchRejection.None, stops, home, outbound.Hours, back.Hours);

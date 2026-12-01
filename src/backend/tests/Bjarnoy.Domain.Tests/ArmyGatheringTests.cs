@@ -125,16 +125,32 @@ public class ArmyGatheringTests
     }
 
     [Fact]
-    public void Every_route_search_of_a_gathered_dispatch_draws_from_one_budget()
+    public void A_gathered_dispatch_fits_when_its_first_search_does_however_many_groups_search_the_same_leg()
     {
         var tower = new HexCoord(3, 0);
         var target = new HexCoord(10, 0);
         var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
         var longest = HexPathfinder.Search(Centre, target, Grass, isLandUnit: true).Expanded;
 
-        // Enough for the longest single search, not for all the searches the order makes together.
+        // The budget is exactly the longest single search: the other group's search to the same stop and the merged army's way on
+        // (the rest of the anchor's route) must not be paid for again out of the order's budget.
         var decision = Send(
             settlement, 100, [], target, Grass, longest, false, (Centre, Spearmen(10)), (tower, Spearmen(10)));
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(tower, Assert.Single(decision.Gatherings!).Hex);
+    }
+
+    [Fact]
+    public void A_gathered_dispatch_whose_first_search_is_too_long_is_refused()
+    {
+        var tower = new HexCoord(3, 0);
+        var target = new HexCoord(10, 0);
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var longest = HexPathfinder.Search(Centre, target, Grass, isLandUnit: true).Expanded;
+
+        var decision = Send(
+            settlement, 100, [], target, Grass, longest - 1, false, (Centre, Spearmen(10)), (tower, Spearmen(10)));
 
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
         Assert.True(Send(settlement, 100, [], target, Grass, (Centre, Spearmen(10)), (tower, Spearmen(10))).Accepted);
