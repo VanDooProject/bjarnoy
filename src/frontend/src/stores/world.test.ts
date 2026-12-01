@@ -4105,6 +4105,7 @@ describe('useWorldStore other realms as send sources', () => {
         garrisonSpots: [expect.objectContaining({ kind: 'longhouse' })],
         buildings: [],
         availableFood: 77,
+        available: expect.objectContaining({ food: 77 }),
         armies: [{ id: 'fa', settlementId: 'far', stacks: [] }],
       },
     ]);

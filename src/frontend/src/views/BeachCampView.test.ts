@@ -42,7 +42,8 @@ describe('BeachCampView', () => {
     const wrapper = await mountPage();
 
     const setup = wrapper.get('#setup').text();
-    expect(setup).toContain('exactly 2 Camp builder');
+    expect(setup).toContain('You need 2 Camp builder');
+    expect(setup).toContain('Every set of 2 builders that sets out carries 200 Wood · 100 Brick');
     expect(setup).toContain('200 Wood · 100 Brick');
     expect(setup).toContain('10 minutes');
     expect(wrapper.find('#setup a[href]').exists()).toBe(true); // the Cart Workshop link
@@ -53,11 +54,13 @@ describe('BeachCampView', () => {
     const wrapper = await mountPage();
 
     const rules = wrapper.findAll('#setup li').map((li) => li.text());
-    expect(rules).toHaveLength(5);
+    expect(rules).toHaveLength(7);
     expect(rules[0]).toContain('sand hex');
     expect(rules[1]).toContain('enemy');
     expect(rules[2]).toContain('one hex out on the water');
     expect(rules[4]).toContain('recall');
+    expect(rules[5]).toContain('already out in the field');
+    expect(rules[6]).toContain('plundered');
     wrapper.unmount();
   });
 

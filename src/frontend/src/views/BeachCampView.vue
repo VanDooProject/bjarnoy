@@ -53,12 +53,12 @@ const tocLinks = computed(() =>
         </i18n-t>
         <ul class="rules">
           <li>{{ $t('docs.beachCamp.setup.rules.site') }}</li>
-          <li>{{ $t('docs.beachCamp.setup.rules.field') }}</li>
-          <li>{{ $t('docs.beachCamp.setup.rules.plundered') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.inside') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.waiting') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.garrison') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.home') }}</li>
+          <li>{{ $t('docs.beachCamp.setup.rules.field') }}</li>
+          <li>{{ $t('docs.beachCamp.setup.rules.plundered') }}</li>
         </ul>
       </section>
 
