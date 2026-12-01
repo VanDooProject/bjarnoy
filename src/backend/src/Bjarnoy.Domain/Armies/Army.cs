@@ -2175,9 +2175,10 @@ public sealed partial record Army
     }
 
     /// <summary>
-    /// What a fleet under way does at the instant the wasted islands rise (<paramref name="at"/>, the endboss's trigger;
+    /// What a fleet under way does when the wasted islands rise in its way (<paramref name="at"/>: the reveal, or, for a fleet standing on its
+    /// destination whose only problem is the way home, its turn-around, see <see cref="Movement.Movement.RisenLandEncounterAt"/>;
     /// <c>docs/design/endgame.md</c>, "Movement"). The army must be settled to <paramref name="at"/> already. A land army, or a fleet whose
-    /// route ahead touches no <paramref name="isRisenLand"/> hex, is returned unchanged. Otherwise the fleet is first moved off the new land
+    /// active leg ahead touches no <paramref name="isRisenLand"/> hex, is returned unchanged. Otherwise the fleet is first moved off the new land
     /// to the nearest sea hex, then re-plans from there like an army whose way a wall closes (<see cref="RerouteAroundWall"/>): a fresh
     /// route to its target and home when its food covers both, else home; with no way on it drops its target and stands where it is until
     /// its food sends it home; on its way home it takes a new way home; with no way home it is stranded where it is.
@@ -2189,10 +2190,14 @@ public sealed partial record Army
     {
         ArgumentNullException.ThrowIfNull(terrainAt);
         ArgumentNullException.ThrowIfNull(isRisenLand);
-        if (!IsFleet || Location is not ArmyLocation.InTransit { Movement: var movement } || !movement.HexesAheadAt(at).Any(isRisenLand))
+        if (!IsFleet || Location is not ArmyLocation.InTransit { Movement: var movement }
+            || !movement.Path.Skip(movement.ReachedIndexAt(at)).Any(isRisenLand))
         {
             return new WallRerouteResult(this, null);
         }
+
+        var wasOutbound = !movement.IsReturning && !movement.IsStranded;
+        var withoutTarget = this with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null, TargetCampCoord = null };
 
         var pos = movement.PositionAt(at);
         HexCoord from;
@@ -2200,7 +2205,7 @@ public sealed partial record Army
         {
             if (NearestSea(pos, terrainAt) is not { } sea)
             {
-                return new WallRerouteResult(Strand(at, pos), pos);
+                return new WallRerouteResult((wasOutbound ? withoutTarget : this).Strand(at, pos), pos);
             }
 
             from = sea;
@@ -2212,13 +2217,14 @@ public sealed partial record Army
 
         if (ReplanFrom(movement, from, at, home, terrainAt, speedFactor, null, null, null, isRisenLand) is { } replanned)
         {
-            return new WallRerouteResult(replanned, null);
+            // An outbound fleet that turned home because its food no longer covers the detour cannot go on as ordered.
+            var turnedHome = wasOutbound && replanned.Location is ArmyLocation.InTransit { Movement.IsReturning: true };
+            return new WallRerouteResult(replanned, turnedHome ? from : null);
         }
 
         // It cannot go on as ordered: it stops where it is (on `from`, not before the land).
-        if (!movement.IsReturning && !movement.IsStranded)
+        if (wasOutbound)
         {
-            var army = this with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null, TargetCampCoord = null };
             var speed = TotalSpeed;
             if (RouteHome(from, home, terrainAt, false, null, null, null) is { Count: > 0 } back)
             {
@@ -2227,15 +2233,10 @@ public sealed partial record Army
                 var standing = Movement.Movement.Create(
                     at, [from], [0], [0], back, backHours, backEdges, ProvisionsAt(at), TotalUpkeepPerHour)
                     with { RoutePlannedAt = at };
-                if (standing.TurnAroundAt < at)
-                {
-                    standing = standing with { TurnAroundAt = at };
-                }
-
-                return new WallRerouteResult(army with { Location = new ArmyLocation.InTransit(standing), Provisions = ProvisionsAt(at) }, from);
+                return new WallRerouteResult(withoutTarget with { Location = new ArmyLocation.InTransit(standing), Provisions = ProvisionsAt(at) }, from);
             }
 
-            return new WallRerouteResult(army.Strand(at, from), from);
+            return new WallRerouteResult(withoutTarget.Strand(at, from), from);
         }
 
         return new WallRerouteResult(Strand(at, from), from);
@@ -2249,24 +2250,10 @@ public sealed partial record Army
     {
         for (var radius = 1; radius <= 256; radius++)
         {
-            HexCoord? best = null;
-            var hex = centre + new HexCoord(HexCoord.Directions[4].Q * radius, HexCoord.Directions[4].R * radius);
-            for (var side = 0; side < 6; side++)
+            var sea = Ring(centre, radius).Where(h => terrainAt(h) == Terrain.Sea).OrderBy(h => h.Q).ThenBy(h => h.R).Cast<HexCoord?>().FirstOrDefault();
+            if (sea is not null)
             {
-                for (var step = 0; step < radius; step++)
-                {
-                    if (terrainAt(hex) == Terrain.Sea && (best is not { } b || hex.Q < b.Q || (hex.Q == b.Q && hex.R < b.R)))
-                    {
-                        best = hex;
-                    }
-
-                    hex += HexCoord.Directions[side];
-                }
-            }
-
-            if (best is not null)
-            {
-                return best;
+                return sea;
             }
         }
 

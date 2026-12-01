@@ -292,20 +292,31 @@ public sealed record Movement
     }
 
     /// <summary>
-    /// The hexes this movement still covers from <paramref name="at"/> on, as stored, <see cref="PositionAt"/> first: the rest of
-    /// <see cref="Path"/> and, on an outbound leg, the <see cref="ReturnPath"/> after it. An outbound movement that already stands on its
-    /// destination covers that hex and its way home; a returning or stranded one only the rest of its path.
+    /// The instant a fleet on this movement meets the land that rose at <paramref name="revealAt"/> (<paramref name="isRisen"/>), like a wall
+    /// encounter ("the way home of an outbound army counts from its turn-around"): <paramref name="revealAt"/> when the leg it walks then still
+    /// has a risen hex ahead (<see cref="Path"/> from <see cref="ReachedIndexAt"/> on, which is the destination alone once arrived);
+    /// <see cref="TurnAroundAt"/> when only the way home of an outbound fleet that has not turned yet touches it; <see langword="null"/> when
+    /// nothing in its way rose.
     /// </summary>
-    public IReadOnlyList<HexCoord> HexesAheadAt(DateTimeOffset at)
+    public DateTimeOffset? RisenLandEncounterAt(DateTimeOffset revealAt, Func<HexCoord, bool> isRisen)
     {
+        ArgumentNullException.ThrowIfNull(isRisen);
         if (IsReturning || IsStranded)
         {
-            return [.. Path.Skip(ReachedIndexAt(at))];
+            return Path.Skip(ReachedIndexAt(revealAt)).Any(isRisen) ? revealAt : null;
         }
 
-        return at < ArrivesAt
-            ? [.. Path.Skip(ReachedIndexAt(at)), .. ReturnPath]
-            : [Path[^1], .. ReturnPath];
+        if (revealAt < TurnAroundAt)
+        {
+            if (Path.Skip(ReachedIndexAt(revealAt)).Any(isRisen))
+            {
+                return revealAt;
+            }
+
+            return ReturnPath.Any(isRisen) ? TurnAroundAt : null;
+        }
+
+        return ReturnPath.Any(isRisen) ? revealAt : null;
     }
 
     /// <summary>The index into <see cref="Path"/> of the hex <see cref="PositionAt"/> reports (the last edge crossed).</summary>

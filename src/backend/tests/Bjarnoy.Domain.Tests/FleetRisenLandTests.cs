@@ -199,4 +199,77 @@ public sealed class FleetRisenLandTests
         Assert.Same(army, result.Army);
         Assert.Null(result.StuckAt);
     }
+
+    [Fact]
+    public void A_fleet_standing_on_its_destination_keeps_its_leg_and_gets_a_new_way_home_at_its_turn_around()
+    {
+        var fleet = Fleet(Target);
+        var old = MovementOf(fleet);
+        var at = old.ArrivesAt.AddHours(1);
+        Assert.True(at < old.TurnAroundAt);
+        Assert.Contains(old.ReturnPath, Risen);
+
+        // Standing there is not in the land's way: nothing happens at the reveal, the way home counts from the turn-around.
+        Assert.Equal(old.TurnAroundAt, old.RisenLandEncounterAt(at, Risen));
+        var untouched = fleet.LeaveRisenLand(at, Home, After, Risen);
+        Assert.Same(fleet, untouched.Army);
+
+        var turned = fleet.SettleTo(old.TurnAroundAt).Army;
+        var result = turned.LeaveRisenLand(old.TurnAroundAt, Home, After, Risen);
+        Assert.Null(result.StuckAt);
+        var movement = MovementOf(result.Army);
+        Assert.True(movement.IsReturning);
+        Assert.Equal(old.TurnAroundAt, movement.DepartedAt);
+        Assert.Equal(Target, movement.Path[0]);
+        Assert.Equal(Home, movement.Path[^1]);
+        Assert.DoesNotContain(movement.Path, Risen);
+    }
+
+    [Fact]
+    public void The_encounter_instant_is_the_reveal_while_the_active_leg_is_touched_and_the_turn_around_for_the_way_home_alone()
+    {
+        var old = MovementOf(Fleet(Target));
+        var early = AtHex(old, new HexCoord(2, 0));
+
+        Assert.Equal(early, old.RisenLandEncounterAt(early, Risen));
+        Assert.Equal(old.TurnAroundAt, old.RisenLandEncounterAt(old.ArrivesAt, h => h == Home));
+        var afterTurn = old.TurnAroundAt.AddMinutes(5);
+        Assert.Equal(afterTurn, old.RisenLandEncounterAt(afterTurn, Risen));
+        Assert.Null(old.RisenLandEncounterAt(early, h => h.Q >= 40));
+
+        var returning = MovementOf(Fleet(Target).Recall(T0.AddHours(1), Home, Before)!);
+        Assert.Null(returning.RisenLandEncounterAt(AtHex(returning, new HexCoord(2, 0)), Risen));
+    }
+
+    [Fact]
+    public void An_outbound_fleet_that_turns_home_because_its_food_does_not_cover_the_detour_gets_a_report_hex()
+    {
+        var fleet = Fleet(Target, provisions: 19);
+        var old = MovementOf(fleet);
+        var at = AtHex(old, new HexCoord(2, 0));
+
+        var result = fleet.LeaveRisenLand(at, Home, After, Risen);
+
+        Assert.Equal(new HexCoord(2, 0), result.StuckAt);
+        var movement = MovementOf(result.Army);
+        Assert.True(movement.IsReturning);
+        Assert.Equal(Home, movement.Path[^1]);
+    }
+
+    [Fact]
+    public void An_outbound_fleet_with_no_way_on_and_no_way_home_is_stranded_where_it_is_with_its_target_dropped()
+    {
+        var walledIn = new HashSet<HexCoord>(Home.Neighbours());
+        Terrain Enclosed(HexCoord c) => walledIn.Contains(c) ? Terrain.Grass : Terrain.Sea;
+        var target = new HexCoord(5, 0);
+        var fleet = Fleet(target) with { Mission = ArmyMission.Attack, TargetSettlementId = Guid.CreateVersion7() };
+        var at = AtHex(MovementOf(fleet), new HexCoord(2, 0));
+
+        var result = fleet.LeaveRisenLand(at, Home, Enclosed, h => h == target);
+
+        Assert.Equal(new HexCoord(2, 0), result.StuckAt);
+        Assert.True(MovementOf(result.Army).IsStranded);
+        Assert.Equal(ArmyMission.Move, result.Army.Mission);
+        Assert.Null(result.Army.TargetSettlementId);
+    }
 }

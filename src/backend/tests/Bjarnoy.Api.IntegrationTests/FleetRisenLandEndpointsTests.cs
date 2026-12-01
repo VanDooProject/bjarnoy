@@ -78,12 +78,24 @@ public sealed class FleetRisenLandEndpointsTests : IAsyncLifetime
     private sealed record Scene(Guid WorldId, Guid ArmyId, DateTimeOffset Start, DateTimeOffset RevealAt);
 
     /// <summary>The fleet sails the row from <paramref name="home"/> to <paramref name="target"/> one hex an hour; the endboss fires one hour after it sets out.</summary>
-    private async Task<Scene> PlantAsync(Row row, HexCoord target, bool attack)
+    /// <param name="offset">The world's accumulated clock offset (game time = wall time minus it); the fleet sails on game time.</param>
+    /// <param name="revealAfter">Game time after departure at which the endboss fires (default one hour).</param>
+    /// <param name="turnAroundAfterArrival">How long the fleet stands on its destination before it turns home (default: never within the test).</param>
+    private async Task<Scene> PlantAsync(
+        Row row, HexCoord target, bool attack, TimeSpan offset = default, TimeSpan? revealAfter = null, TimeSpan? turnAroundAfterArrival = null)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var start = _factory.Time.GetUtcNow();
-        var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100, EndbossTriggeredAt = start + TimeSpan.FromHours(1) };
+        var start = _factory.Time.GetUtcNow() - offset;
+        var revealAt = start + (revealAfter ?? TimeSpan.FromHours(1));
+        var world = new WorldEntity
+        {
+            Name = $"w-{Guid.CreateVersion7():N}",
+            MaxPlayers = 100,
+            ClockOffsetTicks = offset.Ticks,
+            EndbossTriggeredGameAt = revealAt,
+            EndbossTriggeredAt = revealAt + offset,
+        };
         world.ApplyGenerationOptions(TestWorlds.For(2, 300));
         db.Worlds.Add(world);
         var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0 };
@@ -135,13 +147,13 @@ public sealed class FleetRisenLandEndpointsTests : IAsyncLifetime
             ReturnPath = back,
             ReturnCumulativeHours = hours,
             ReturnEdgeHours = hours,
-            TurnAroundAt = start + TimeSpan.FromHours(path.Count + 200),
+            TurnAroundAt = start + TimeSpan.FromHours(path.Count - 1) + (turnAroundAfterArrival ?? TimeSpan.FromHours(200)),
             IsReturning = false,
             Stacks = [new ArmyUnitStackEntity { UnitType = UnitType.Karve, Count = 5 }],
         };
         db.AddArmyRows(army);
         await db.SaveChangesAsync(Ct);
-        return new Scene(world.Id, army.Id, start, world.EndbossTriggeredAt!.Value);
+        return new Scene(world.Id, army.Id, start, revealAt);
     }
 
     private HttpClient Client()
@@ -212,5 +224,52 @@ public sealed class FleetRisenLandEndpointsTests : IAsyncLifetime
         Assert.Equal(P(stoppedAt), report.Hex);
         Assert.Equal(scene.RevealAt, report.OccurredAt);
         Assert.Equal([new ArmyReportUnitLineResponse("karve", 5)], report.Units);
+    }
+
+    [Fact]
+    public async Task On_a_world_with_a_clock_offset_the_fleet_is_dealt_with_at_the_game_instant_not_the_wall_instant()
+    {
+        var row = FindRow(TestWorlds.For(2, 300));
+        var offset = TimeSpan.FromHours(10);
+        var scene = await PlantAsync(row, row.Far, attack: false, offset);
+        using var client = Client();
+
+        // 3 game hours after departure: the endboss fired 1 game hour in, but only 11 wall hours after departure.
+        _factory.Time.Advance(TimeSpan.FromHours(3));
+        var army = await ArmyAsync(client, scene.ArmyId);
+
+        var movement = army.Movement!;
+        Assert.Equal(scene.RevealAt, movement.DepartedAt);
+        Assert.Equal(P(new HexCoord(row.Home.Q + 1, row.Home.R)), movement.Path[0]);
+        Assert.Equal(P(row.Far), movement.Path[^1]);
+        Assert.All(movement.Path.Concat(movement.ReturnPath), h => Assert.Equal(Terrain.Sea, row.Revealed.TerrainAt(new HexCoord(h.Q, h.R))));
+    }
+
+    [Fact]
+    public async Task A_fleet_standing_on_its_destination_keeps_its_stand_and_takes_a_new_way_home_when_it_turns_around()
+    {
+        var row = FindRow(TestWorlds.For(2, 300));
+        var hoursOut = row.Far.Q - row.Home.Q;
+        // The endboss fires half an hour after it arrives; it turns home four hours after arriving.
+        var scene = await PlantAsync(
+            row, row.Far, attack: false, revealAfter: TimeSpan.FromHours(hoursOut + 0.5), turnAroundAfterArrival: TimeSpan.FromHours(4));
+        using var client = Client();
+
+        _factory.Time.Advance(TimeSpan.FromHours(hoursOut + 2));
+        var standing = (await ArmyAsync(client, scene.ArmyId)).Movement!;
+        Assert.False(standing.IsReturning);
+        Assert.Equal(scene.Start, standing.DepartedAt);
+        Assert.Equal(P(row.Far), standing.Path[^1]);
+
+        _factory.Time.Advance(TimeSpan.FromHours(3));
+        var army = await ArmyAsync(client, scene.ArmyId);
+
+        var movement = army.Movement!;
+        Assert.True(movement.IsReturning);
+        Assert.Equal(scene.Start + TimeSpan.FromHours(hoursOut + 4), movement.DepartedAt);
+        Assert.Equal(P(row.Far), movement.Path[0]);
+        Assert.Equal(P(row.Home), movement.Path[^1]);
+        Assert.All(movement.Path, h => Assert.Equal(Terrain.Sea, row.Revealed.TerrainAt(new HexCoord(h.Q, h.R))));
+        Assert.Empty(await ReportsAsync(client, scene.WorldId));
     }
 }

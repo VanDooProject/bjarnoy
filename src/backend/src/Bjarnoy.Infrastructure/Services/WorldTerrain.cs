@@ -60,7 +60,7 @@ public static class WorldTerrain
         var options = world.ToGenerationOptions();
         var hidden = new TerrainSampler(options).WithBogOverlay(data.Overlay);
         var revealed = new TerrainSampler(options).WithBogOverlay(data.RevealedOverlay.Value).WithWastedRevealed(true);
-        return hex => hidden.TerrainAt(hex) == Terrain.Sea && revealed.TerrainAt(hex) != Terrain.Sea;
+        return hex => revealed.TerrainAt(hex) != Terrain.Sea && hidden.TerrainAt(hex) == Terrain.Sea;
     }
 
     /// <summary>The overlay (bog / lake / inland lake per hex) of a world's islands.</summary>
