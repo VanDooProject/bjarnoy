@@ -94,9 +94,13 @@ public sealed partial record Army
     /// (default <see cref="HexPathfinder.MaxExpandedNodes"/>), so an order with many legs cannot cost a full search per leg; a search that
     /// finds the budget used up reports <see cref="PathSearch.LimitReached"/> (refused as <c>RouteTooLong</c>).
     /// </summary>
+    /// <param name="everySearchOwnBudget">
+    /// Every search runs with a full budget of its own and draws nothing from the shared one: the departure re-plan of a gathering runs at a
+    /// server tick, not on a player request, and must not fail where the plan (which did not pay for every leg) succeeded.
+    /// </param>
     private sealed class Router(
         Func<HexCoord, Terrain> terrainAt, double speedFactor, Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver, WallRules? walls,
-        int searchBudget = HexPathfinder.MaxExpandedNodes)
+        int searchBudget = HexPathfinder.MaxExpandedNodes, bool everySearchOwnBudget = false)
     {
         private readonly int fullBudget = searchBudget;
         private int remaining = searchBudget;
@@ -109,6 +113,7 @@ public sealed partial record Army
             HexCoord from, HexCoord to, bool isLandUnit,
             Func<HexCoord, bool>? blocked, Func<HexCoord, bool>? friendlyGate, Func<HexCoord, bool>? halfOpen, bool ownBudget = false)
         {
+            ownBudget |= everySearchOwnBudget;
             var search = HexPathfinder.Search(
                 from, to, terrainAt, isLandUnit, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, walls?.BridgeCost, ownBudget ? fullBudget : remaining);
             if (!ownBudget)
@@ -819,7 +824,7 @@ public sealed partial record Army
         }
 
         var land = !merged.IsFleet;
-        var router = new Router(terrainAt, speedFactor, isRiver, isWideRiver, walls);
+        var router = new Router(terrainAt, speedFactor, isRiver, isWideRiver, walls, everySearchOwnBudget: true);
         var (outbound, back, _) = router.Round(gathering.Hex, gathering.Stops, gathering.HomeSpot, merged.TotalSpeed, land);
         if (outbound is null || back is null)
         {

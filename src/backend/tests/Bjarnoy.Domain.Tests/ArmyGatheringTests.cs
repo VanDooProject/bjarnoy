@@ -526,6 +526,31 @@ public class ArmyGatheringTests
     }
 
     [Fact]
+    public void The_departure_gives_every_search_its_own_budget_so_it_does_not_fail_where_the_plan_succeeded()
+    {
+        // Two walls, each with its gap far out: the way on to the stop and the way home each need a long detour (~150k expansions, under one
+        // budget of 250k), together over one. The plan does not pay for the join -> first stop leg again, so the departure must not either.
+        const int d = 280;
+        static Terrain Walled(HexCoord c) =>
+            Math.Abs(c.Q) == d / 2 && Math.Abs(c.R) < d ? Terrain.Sea : Terrain.Grass;
+
+        var tower = new HexCoord(3, 0);
+        var stop = new HexCoord(d, 0);
+        var home = new HexCoord(-d, 0);
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var decision = Send(settlement, 100, [], new HexCoord(10, 0), Grass, (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var gathering = Assert.Single(decision.Gatherings!) with { Hex = Centre, Stops = [stop], HomeSpot = home };
+        var merged = Army.MergeGatheringMembers([GroupAt(decision, Centre), GroupAt(decision, tower)], gathering.DepartAt);
+
+        var onward = HexPathfinder.Search(Centre, stop, Walled, isLandUnit: true).Expanded;
+        var homeward = HexPathfinder.Search(Centre, home, Walled, isLandUnit: true).Expanded;
+        Assert.InRange(Math.Max(onward, homeward), 1, HexPathfinder.MaxExpandedNodes);
+        Assert.True(onward + homeward > HexPathfinder.MaxExpandedNodes, $"searches too cheap to exceed one budget: {onward} + {homeward}");
+
+        Assert.NotNull(Army.PlanGatheringDeparture(merged, gathering, gathering.DepartAt, Walled));
+    }
+
+    [Fact]
     public void The_merged_army_carries_out_the_order_of_the_gathering()
     {
         var tower = new HexCoord(3, 0);
