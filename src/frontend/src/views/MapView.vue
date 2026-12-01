@@ -8,6 +8,7 @@ import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
 import { isModalRouteName } from '../lib/modalRoute';
+import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
@@ -225,6 +226,17 @@ function onFocusHome() {
   if (!renderer) return;
   if (mode.value === 'world') renderer.focusWorldCamera();
   else renderer.focusSettlementCamera();
+}
+
+// A realm switch changes the open settlement under the mounted canvas: keep the renderer's camera home on the open realm.
+useRendererFollowsRealm(
+  () => world.selectedSettlementId,
+  () => canvasRef.value?.renderer ?? null,
+);
+
+/** Centres the camera on another of the player's realms (its longhouse) without switching to it. */
+function onFocusRealm(at: { q: number; r: number }) {
+  canvasRef.value?.renderer?.panTo(at);
 }
 
 let flashTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1832,7 +1844,7 @@ useQuickUpgradeInput({
          top-bar gradient) keeps the logo/resources/nav readable regardless
          of what's under them. -->
     <div v-phone-hidden="hudHidden" class="hud-scrim" :class="{ 'hud-scrim--bottom': hudBarAtBottom }" />
-    <TopBar @focus-home="onFocusHome">
+    <TopBar @focus-home="onFocusHome" @focus-realm="onFocusRealm">
       <ResourceBar :ring-open="ringOpen" />
       <HudNav has-resource-bar />
       <template #drawer="{ close }">

@@ -17,7 +17,7 @@ const props = defineProps<{
   longhouses: (realmId: string) => LonghouseMember[];
   busy: boolean;
 }>();
-const emit = defineEmits<{ (e: 'pick', realm: PickerRealm): void; (e: 'centre'): void; (e: 'rename'): void }>();
+const emit = defineEmits<{ (e: 'pick', realm: PickerRealm): void; (e: 'centre', realm: PickerRealm): void; (e: 'rename', realm: PickerRealm): void }>();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const hoveredId = ref<string | null>(null);
@@ -44,8 +44,8 @@ const emptyQueue = (realm: PickerRealm) => props.extended && marksEmptyQueue(rea
               :queue-empty="emptyQueue(realm)"
               :busy="busy"
               @pick="emit('pick', realm)"
-              @centre="emit('centre')"
-              @rename="emit('rename')"
+              @centre="emit('centre', realm)"
+              @rename="emit('rename', realm)"
               @hover="hoveredId = realm.id"
             />
           </div>
@@ -58,8 +58,8 @@ const emptyQueue = (realm: PickerRealm) => props.extended && marksEmptyQueue(rea
           :queue-empty="emptyQueue(island.realms[0]!)"
           :busy="busy"
           @pick="emit('pick', island.realms[0]!)"
-          @centre="emit('centre')"
-          @rename="emit('rename')"
+          @centre="emit('centre', island.realms[0]!)"
+          @rename="emit('rename', island.realms[0]!)"
           @hover="hoveredId = island.realms[0]!.id"
         />
       </template>

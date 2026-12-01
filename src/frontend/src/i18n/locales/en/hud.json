@@ -6,6 +6,7 @@
     "rename": "Rename…",
     "realmCount": "{count} realm | {count} realms",
     "longhouses": "Longhouses",
+    "coords": "Coordinates",
     "building": "Building",
     "buildingTime": "{order} · {time}",
     "queueEmpty": "Build queue empty",

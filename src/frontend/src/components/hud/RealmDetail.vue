@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A realm's detail in the realm picker's extended view: its Longhouses, what is being built, the armies out and the garrison,
+// A realm's detail in the realm picker's extended view: its coordinates, its Longhouses, what is being built, the armies out and the garrison,
 // and a button to switch to it. The desktop pane shows it for the hovered realm (with the header); the phone shows it on the card
 // of an island's only realm. A line whose data is unknown (no snapshot yet) is left out.
 import { useI18n } from 'vue-i18n';
@@ -33,6 +33,10 @@ const { buildingText, armiesText } = useRealmText();
       <RealmLonghouses :longhouses="longhouses" />
     </section>
     <dl class="lines">
+      <div class="line" data-testid="realm-coords">
+        <dt>{{ t('hud.settlementMenu.coords') }}</dt>
+        <dd>{{ t('common.reportLocation.coord', { q: realm.q, r: realm.r }) }}</dd>
+      </div>
       <div v-if="status.queueEmpty !== null" class="line">
         <dt>{{ t('hud.settlementMenu.building') }}</dt>
         <dd v-if="status.building">{{ buildingText(status.building) }}</dd>
