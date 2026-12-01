@@ -14753,6 +14753,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -14798,6 +14799,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -14843,6 +14845,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -14888,6 +14891,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -14933,6 +14937,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -14978,6 +14983,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15023,6 +15029,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15068,6 +15075,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15113,6 +15121,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15158,6 +15167,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15203,6 +15213,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15248,6 +15259,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15293,6 +15305,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15338,6 +15351,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15383,6 +15397,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15428,6 +15443,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15473,6 +15489,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15518,6 +15535,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []
@@ -15563,6 +15581,7 @@
       "alsoOnBogKinds": [],
       "lakeShoreKinds": [],
       "requiresRiverShapes": [
+        "bend",
         "straight"
       ],
       "excludedRiverVariants": []

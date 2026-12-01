@@ -1072,9 +1072,9 @@ public static class BuildingCatalogue
     /// <summary>
     /// A river building may only stand where its art matches the hex's river
     /// art: Sawmill on Straight/the gentler 60°-off Bend/the tight 60°
-    /// Bend60, Crop Mill on Straight only. River art variants
-    /// (bend180_island/meander, bend120_island/meander) count as their base
-    /// shape; bend60_loop does not allow a Sawmill — see
+    /// Bend60, Crop Mill on Straight/the gentler Bend (never Bend60). River art
+    /// variants (bend180_island/meander, bend120_island/meander) count as their
+    /// base shape; bend60_loop does not allow a Sawmill — see
     /// <see cref="SawmillExcludedRiverVariants"/>. See
     /// <see cref="BuildingDefinition.RequiresRiverShape"/>/
     /// <see cref="BuildingDefinition.ExcludedRiverVariants"/> and the
@@ -1099,12 +1099,14 @@ public static class BuildingCatalogue
         new HashSet<RiverVariant> { RiverVariant.Loop };
 
     /// <summary>
-    /// Unlike the Sawmill, the Crop Mill's vendor art only has a Straight-
-    /// river composite — its waterwheel stands directly in the current. See
-    /// <see cref="SawmillRiverShapes"/>'s doc comment for the general rule.
+    /// Unlike the Sawmill, the Crop Mill's vendor art has no composite for the
+    /// tight Bend60 — its waterwheel stands directly in the current, which
+    /// needs the full-width Straight or the gentler Bend (art family
+    /// <c>cropmillbend</c>). See <see cref="SawmillRiverShapes"/>'s doc comment
+    /// for the general rule.
     /// </summary>
     private static readonly IReadOnlySet<RiverTileShape> CropMillRiverShapes =
-        new HashSet<RiverTileShape> { RiverTileShape.Straight };
+        new HashSet<RiverTileShape> { RiverTileShape.Straight, RiverTileShape.Bend };
 
     /// <summary>
     /// A shrine contributes no flat production or storage of its own — its
