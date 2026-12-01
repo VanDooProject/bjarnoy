@@ -466,6 +466,32 @@ public class ArmyGatheringTests
     }
 
     [Fact]
+    public void A_fleet_gathered_from_two_docks_fits_the_budget_a_single_dock_dispatch_to_the_same_target_needs()
+    {
+        // The far dock's way to the target runs through the near dock, where the fleets meet and which is also the home spot.
+        var near = new HexCoord(3, 0);
+        var far = new HexCoord(3, 4);
+        var target = new HexCoord(3, -4);
+        UnitStack[] ships = [new UnitStack(UnitType.Karve, 1)];
+        var settlement = WithUnits(Found((near, BuildingType.Harbour), (far, BuildingType.Shipyard)), (near, ships), (far, ships));
+
+        // The budget one-dock dispatches to the target need: the dearer of the two just fits, one less is refused.
+        var budget = Math.Max(
+            HexPathfinder.Search(near, target, Strait, isLandUnit: false).Expanded,
+            HexPathfinder.Search(far, target, Strait, isLandUnit: false).Expanded);
+        Assert.True(Send(settlement, 200, [], target, Strait, budget, false, (far, ships)).Accepted);
+        Assert.Equal(
+            DispatchRejection.RouteTooLong, Send(settlement, 200, [], target, Strait, budget - 1, false, (far, ships)).Rejection);
+
+        // Both docks' searches to the stop together cost more than that; the repeat from the second dock and the merged fleet's way on
+        // must not be paid for out of the order's budget again.
+        var decision = Send(settlement, 200, [], target, Strait, budget, false, (near, ships), (far, ships));
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(2, decision.Armies!.Count);
+    }
+
+    [Fact]
     public void The_dock_is_chosen_by_free_slots_before_the_walk()
     {
         // 12 spearmen need 12 slots: the near dock's single karve offers 10, the far dock's two offer 20.
