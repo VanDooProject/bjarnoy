@@ -41,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Settings",
-    "trigger": "I already have a settlement",
+    "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
     "nameJarlTrigger": "Name your jarl",
-    "nameJarlTriggerSub": "or I already have a settlement"
+    "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
     "profile": "Profile",

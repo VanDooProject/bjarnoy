@@ -292,7 +292,7 @@ for (const size of SCREEN_SIZES) {
   /**
    * The same onboarding, but the player answers the "Name your jarl" nudge
    * with "Later". The HUD must then still lead with "Name your jarl" (not
-   * "I already have a settlement" — the realm is the one on screen, the jarl is
+   * "I have a settlement" — the realm is the one on screen, the jarl is
    * what's missing): on desktop the top-right trigger and the first row of
    * its panel, on a phone the drawer's account section. Either way it must
    * reach a real registration and land back in the game authenticated.
@@ -331,7 +331,7 @@ for (const size of SCREEN_SIZES) {
       } else {
         const trigger = page.getByTestId('returning-player-trigger');
         await expect(trigger).toContainText('Name your jarl');
-        await expect(trigger).toContainText('or I already have a settlement');
+        await expect(trigger).toContainText('or I have a settlement');
 
         await trigger.click();
         const menu = page.getByTestId('returning-player-menu');

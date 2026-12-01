@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "I already have a settlement" / "or want to join another world" — the entry
+// "I have a settlement" / "or want to join another world" — the entry
 // point for a returning/anonymous visitor to either log in or pick a
 // different world to join. Replaces two previous, separate things:
 // LandingView's pre-founding `.have-realm-link` and HudNav's anonymous-state
@@ -32,7 +32,7 @@ import { introMounted } from '../../intro/introSignal';
 import { mountLandingIntro } from '../../intro/startLandingIntro';
 
 // `unclaimedRealm`: the player already founded a realm but hasn't named a
-// jarl (registered) yet — for them "I already have a settlement" as the headline
+// jarl (registered) yet — for them "I have a settlement" as the headline
 // reads wrong, since the realm they have is the one on screen. The trigger
 // then leads with "Name your jarl" (same /register route as ProfileNudge's
 // CTA, so it stays reachable after that nudge is dismissed with "Later"),

@@ -396,7 +396,7 @@ describe('HudNav account menu', () => {
 });
 
 // After "Later" on the nudge, the top-right trigger must not fall back to
-// "I already have a settlement" — the player's realm is the one on screen, what
+// "I have a settlement" — the player's realm is the one on screen, what
 // they lack is a jarl (account), so the trigger keeps leading with that.
 describe('HudNav unclaimed-realm trigger label', () => {
   beforeEach(() => {
@@ -411,17 +411,17 @@ describe('HudNav unclaimed-realm trigger label', () => {
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
     expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
     expect(trigger.text()).toContain('Name your jarl');
-    expect(trigger.text()).toContain('or I already have a settlement');
+    expect(trigger.text()).toContain('or I have a settlement');
   });
 
-  it('keeps "I already have a settlement" before founding', async () => {
+  it('keeps "I have a settlement" before founding', async () => {
     const wrapper = await mountHudNav();
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
-    expect(trigger.text()).toContain('I already have a settlement');
+    expect(trigger.text()).toContain('I have a settlement');
     expect(trigger.text()).not.toContain('Name your jarl');
   });
 
-  it('keeps "I already have a settlement" once a nickname is set', async () => {
+  it('keeps "I have a settlement" once a nickname is set', async () => {
     const player = usePlayerStore();
     foundAndOnboarded(player);
     player.nickname = 'Ragnar';

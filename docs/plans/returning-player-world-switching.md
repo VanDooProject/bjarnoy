@@ -2,7 +2,7 @@
 
 Design notes captured from product direction on PR #235 (`ReturningPlayerMenu.vue`,
 `WorldPickerView.vue`) — the entry point that replaced the anonymous avatar in
-`HudNav.vue` and PR #232's pre-founding "I already have a settlement" link.
+`HudNav.vue` and PR #232's pre-founding "I have a settlement" link.
 
 ## Shipped in #235
 

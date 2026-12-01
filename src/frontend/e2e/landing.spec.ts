@@ -274,7 +274,7 @@ test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g
 // full in-game HudNav (WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS ·
 // LANDING) plus a locale switcher and an avatar — the mockup
 // (docs/design/img/but_building_on_map.png) has only a wordmark and
-// "I already have a settlement" pre-founding.
+// "I have a settlement" pre-founding.
 //
 // Returning-player nav work replaced that bare link with
 // ReturningPlayerMenu.vue — so this now drives the trigger/panel instead of

@@ -41,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Einstellungen",
-    "trigger": "Ich habe schon eine Siedlung",
+    "trigger": "Ich habe eine Siedlung",
     "triggerSub": "oder möchte einer anderen Welt beitreten",
     "logIn": "Anmelden",
     "nameJarlTrigger": "Jarl benennen",
-    "nameJarlTriggerSub": "oder ich habe schon eine Siedlung"
+    "nameJarlTriggerSub": "oder ich habe eine Siedlung"
   },
   "accountMenu": {
     "profile": "Profil",

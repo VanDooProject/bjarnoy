@@ -225,7 +225,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
 test.describe('docs top bar on a phone', { tag: '@g2' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
-  // The compact bar ellipsised "I already have a settlement" to "I already hav…";
+  // The compact bar ellipsised "I already have a realm" to "I already hav…";
   // it shows the short "Log in" there instead, in full.
   test('the returning-player trigger reads in full', async ({ page }) => {
     await page.goto('/docs');
