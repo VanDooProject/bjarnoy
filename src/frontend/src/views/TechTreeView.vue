@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -346,7 +347,7 @@ function formatAmount(value: number): string {
             </div>
           </div>
         </div>
-        <div class="table-scroll">
+        <DocsTableScroll>
           <table @mouseleave="resetThumb(type)">
             <thead>
               <tr>
@@ -411,7 +412,7 @@ function formatAmount(value: number): string {
               </tr>
             </tbody>
           </table>
-        </div>
+        </DocsTableScroll>
       </section>
     </div>
   </DocsPageLayout>
@@ -565,9 +566,6 @@ function formatAmount(value: number): string {
   color: #20160a;
   background: var(--gold);
   border-color: var(--gold);
-}
-.table-scroll {
-  overflow-x: auto;
 }
 table {
   width: 100%;

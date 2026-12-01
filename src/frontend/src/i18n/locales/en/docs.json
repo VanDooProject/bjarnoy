@@ -4,6 +4,10 @@
     "toggle": "Show admin notes",
     "label": "Admin note"
   },
+  "wideTables": {
+    "widen": "Widen tables",
+    "narrow": "Narrow tables"
+  },
   "nav": {
     "breadcrumb": "Breadcrumb",
     "docs": "Docs",

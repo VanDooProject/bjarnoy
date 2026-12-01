@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { unitsInTrainingOrder } from '../lib/docs/unitGraph';
 import { useI18n } from 'vue-i18n';
@@ -26,7 +27,7 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
   <DocsPageLayout class="units" :title="$t('docs.units.title')" caption="DOCS · UNITS" :intro="$t('docs.units.intro')">
     <section v-if="landUnits.length > 0" id="land" class="block">
       <h2>{{ $t('docs.units.land.heading') }}</h2>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table data-testid="land-units-table">
           <thead>
             <tr>
@@ -61,12 +62,12 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section v-if="ships.length > 0" id="ships" class="block">
       <h2>{{ $t('docs.units.ships.heading') }}</h2>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table data-testid="ship-units-table">
           <thead>
             <tr>
@@ -99,7 +100,7 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section id="fight" class="block">
@@ -141,11 +142,6 @@ const ships = computed(() => ordered.value.filter((u) => u.class === 'ship'));
 }
 .rules li {
   margin-bottom: 6px;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;
