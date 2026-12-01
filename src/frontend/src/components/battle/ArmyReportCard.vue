@@ -1,5 +1,6 @@
 <script setup lang="ts">
-// An army report — an army that is stuck behind a wall, or that starved because it could not get home
+// An army report — an army that is stuck behind a wall, a fleet the rising wasted lands stopped, or an army that starved because it
+// could not get home
 // (`ArmyReportResponse`). Same visual shape as CampReportCard: banner, what happened and where, then the
 // troops (lost for a starved army, in the army for a stuck one).
 import { computed } from 'vue';

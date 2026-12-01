@@ -2090,6 +2090,30 @@ public sealed partial record Army
 
         var at = encounter.At;
         var from = movement.PositionAt(at);
+        if (ReplanFrom(movement, from, at, home, terrainAt, speedFactor, isRiver, isWideRiver, walls) is { } replanned)
+        {
+            return new WallRerouteResult(replanned, null);
+        }
+
+        var isLandUnit = !IsFleet;
+        var speed = TotalSpeed;
+        return StopBeforeWall(
+            movement, encounter, at,
+            a => RouteHome(a, home, terrainAt, isLandUnit, isRiver, isWideRiver, walls) is { Count: > 0 } path ? path : null,
+            path => HexPathfinder.CumulativeHours(path, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost),
+            path => HexPathfinder.EdgeHours(path, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost));
+    }
+
+    /// <summary>
+    /// Plans this army's current order afresh from <paramref name="from"/> at <paramref name="at"/> (the army is settled to <paramref name="at"/>
+    /// already): outbound, a fresh leg to its destination and home from there when its food covers both, else a turn home from <paramref name="from"/>;
+    /// returning or stranded, a fresh way home. <see langword="null"/> when there is no way (no way on or home, or the destination is
+    /// <paramref name="targetBlocked"/>, or the turn home has no route), which each caller handles its own way.
+    /// </summary>
+    private Army? ReplanFrom(
+        Movement.Movement movement, HexCoord from, DateTimeOffset at, HexCoord? home, Func<HexCoord, Terrain> terrainAt, double speedFactor,
+        Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver, WallRules? walls, Func<HexCoord, bool>? targetBlocked = null)
+    {
         var isLandUnit = !IsFleet;
         var speed = TotalSpeed;
         var upkeep = TotalUpkeepPerHour;
@@ -2107,7 +2131,7 @@ public sealed partial record Army
         if (!movement.IsReturning && !movement.IsStranded)
         {
             var target = movement.Path[^1];
-            if (Route(from, target) is { } onward && WayHomeFrom(target) is { } back)
+            if (targetBlocked?.Invoke(target) != true && Route(from, target) is { } onward && WayHomeFrom(target) is { } back)
             {
                 var onwardHours = Hours(onward);
                 var backHours = Hours(back);
@@ -2115,14 +2139,14 @@ public sealed partial record Army
                 {
                     var rerouted = Movement.Movement.Create(
                         at, onward, onwardHours, Edges(onward), back, backHours, Edges(back), provisionsNow, upkeep);
-                    return new WallRerouteResult(this with { Location = new ArmyLocation.InTransit(rerouted), Provisions = provisionsNow }, null);
+                    return this with { Location = new ArmyLocation.InTransit(rerouted), Provisions = provisionsNow };
                 }
 
                 // The detour costs more food than it carries: it turns home at once.
                 if (HasHome && home is { } homeNow
                     && RecallFrom(new OrderStart(from, at, at, [], [], []), at, homeNow, terrainAt, speedFactor, isRiver, isWideRiver, walls) is { } recalled)
                 {
-                    return new WallRerouteResult(recalled, null);
+                    return recalled;
                 }
             }
         }
@@ -2144,10 +2168,109 @@ public sealed partial record Army
                 FieldBattleImmuneUntil = movement.FieldBattleImmuneUntil,
                 RoutePlannedAt = at,
             };
-            return new WallRerouteResult(this with { Location = new ArmyLocation.InTransit(returning), Provisions = provisionsNow }, null);
+            return this with { Location = new ArmyLocation.InTransit(returning), Provisions = provisionsNow };
         }
 
-        return StopBeforeWall(movement, encounter, at, WayHomeFrom, Hours, Edges);
+        return null;
+    }
+
+    /// <summary>
+    /// What a fleet under way does at the instant the wasted islands rise (<paramref name="at"/>, the endboss's trigger;
+    /// <c>docs/design/endgame.md</c>, "Movement"). The army must be settled to <paramref name="at"/> already. A land army, or a fleet whose
+    /// route ahead touches no <paramref name="isRisenLand"/> hex, is returned unchanged. Otherwise the fleet is first moved off the new land
+    /// to the nearest sea hex, then re-plans from there like an army whose way a wall closes (<see cref="RerouteAroundWall"/>): a fresh
+    /// route to its target and home when its food covers both, else home; with no way on it drops its target and stands where it is until
+    /// its food sends it home; on its way home it takes a new way home; with no way home it is stranded where it is.
+    /// </summary>
+    /// <param name="isRisenLand">Whether a hex was sea before the reveal and is land (or a lake) now.</param>
+    /// <returns>The army afterwards, and the hex it stopped on when it cannot go on as ordered (the "fleet stuck" report's hex).</returns>
+    public WallRerouteResult LeaveRisenLand(
+        DateTimeOffset at, HexCoord? home, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isRisenLand, double speedFactor = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(terrainAt);
+        ArgumentNullException.ThrowIfNull(isRisenLand);
+        if (!IsFleet || Location is not ArmyLocation.InTransit { Movement: var movement } || !movement.HexesAheadAt(at).Any(isRisenLand))
+        {
+            return new WallRerouteResult(this, null);
+        }
+
+        var pos = movement.PositionAt(at);
+        HexCoord from;
+        if (isRisenLand(pos))
+        {
+            if (NearestSea(pos, terrainAt) is not { } sea)
+            {
+                return new WallRerouteResult(Strand(at, pos), pos);
+            }
+
+            from = sea;
+        }
+        else
+        {
+            from = pos;
+        }
+
+        if (ReplanFrom(movement, from, at, home, terrainAt, speedFactor, null, null, null, isRisenLand) is { } replanned)
+        {
+            return new WallRerouteResult(replanned, null);
+        }
+
+        // It cannot go on as ordered: it stops where it is (on `from`, not before the land).
+        if (!movement.IsReturning && !movement.IsStranded)
+        {
+            var army = this with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null, TargetCampCoord = null };
+            var speed = TotalSpeed;
+            if (RouteHome(from, home, terrainAt, false, null, null, null) is { Count: > 0 } back)
+            {
+                var backHours = HexPathfinder.CumulativeHours(back, terrainAt, speed, false, speedFactor);
+                var backEdges = HexPathfinder.EdgeHours(back, terrainAt, speed, false, speedFactor);
+                var standing = Movement.Movement.Create(
+                    at, [from], [0], [0], back, backHours, backEdges, ProvisionsAt(at), TotalUpkeepPerHour)
+                    with { RoutePlannedAt = at };
+                if (standing.TurnAroundAt < at)
+                {
+                    standing = standing with { TurnAroundAt = at };
+                }
+
+                return new WallRerouteResult(army with { Location = new ArmyLocation.InTransit(standing), Provisions = ProvisionsAt(at) }, from);
+            }
+
+            return new WallRerouteResult(army.Strand(at, from), from);
+        }
+
+        return new WallRerouteResult(Strand(at, from), from);
+    }
+
+    /// <summary>
+    /// The nearest hex of sea around <paramref name="centre"/>: the first ring (distance 1 to 256) that holds one, and in it the lowest
+    /// <c>Q</c>, then the lowest <c>R</c>. <see langword="null"/> when there is none that close.
+    /// </summary>
+    private static HexCoord? NearestSea(HexCoord centre, Func<HexCoord, Terrain> terrainAt)
+    {
+        for (var radius = 1; radius <= 256; radius++)
+        {
+            HexCoord? best = null;
+            var hex = centre + new HexCoord(HexCoord.Directions[4].Q * radius, HexCoord.Directions[4].R * radius);
+            for (var side = 0; side < 6; side++)
+            {
+                for (var step = 0; step < radius; step++)
+                {
+                    if (terrainAt(hex) == Terrain.Sea && (best is not { } b || hex.Q < b.Q || (hex.Q == b.Q && hex.R < b.R)))
+                    {
+                        best = hex;
+                    }
+
+                    hex += HexCoord.Directions[side];
+                }
+            }
+
+            if (best is not null)
+            {
+                return best;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

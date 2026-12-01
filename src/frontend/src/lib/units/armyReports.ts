@@ -1,4 +1,4 @@
-// Pure helpers behind the army report card and the reports inbox rows (army stuck / army starved —
+// Pure helpers behind the army report card and the reports inbox rows (army stuck / fleet stuck / army starved —
 // `ArmyReportResponse`). Kept dependency-free beside `campReports.ts` so the logic is testable without Pinia or a DOM.
 import type { ArmyReportResponse } from '../../api/types';
 

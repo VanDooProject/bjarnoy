@@ -291,6 +291,23 @@ public sealed record Movement
         return [.. Path.Take(index + 1)];
     }
 
+    /// <summary>
+    /// The hexes this movement still covers from <paramref name="at"/> on, as stored, <see cref="PositionAt"/> first: the rest of
+    /// <see cref="Path"/> and, on an outbound leg, the <see cref="ReturnPath"/> after it. An outbound movement that already stands on its
+    /// destination covers that hex and its way home; a returning or stranded one only the rest of its path.
+    /// </summary>
+    public IReadOnlyList<HexCoord> HexesAheadAt(DateTimeOffset at)
+    {
+        if (IsReturning || IsStranded)
+        {
+            return [.. Path.Skip(ReachedIndexAt(at))];
+        }
+
+        return at < ArrivesAt
+            ? [.. Path.Skip(ReachedIndexAt(at)), .. ReturnPath]
+            : [Path[^1], .. ReturnPath];
+    }
+
     /// <summary>The index into <see cref="Path"/> of the hex <see cref="PositionAt"/> reports (the last edge crossed).</summary>
     public int ReachedIndexAt(DateTimeOffset now)
     {

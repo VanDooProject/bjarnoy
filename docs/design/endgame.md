@@ -73,6 +73,16 @@ Existing worlds get them on their next reseed.
 
 ### Movement
 
+Once the endboss has fired, the wasted islands are land to every movement rule: fleets sail round them and land on
+their coasts, armies walk on them, and their inland lakes are lakes. Before that they are sea.
+
+A fleet already under way when the endboss fires is dealt with at that instant. If it is on wasted land, it is moved
+to the nearest sea hex. If its route from there, on its way out or home, crosses wasted land, it looks for a new route
+from where it is, like an army whose way a new wall closes (`troop-movement-range.md` §5): on its way out it gets a
+fresh route to its target and home when its food covers both, otherwise it turns home; with no way on it drops its
+target and stands where it is until its food sends it home. On its way home it takes a new way home. With no way home
+at all it is stranded where it is. Whenever it cannot go on as ordered, its owner gets a "fleet stuck" report.
+
 Utgard walls feed the same `PalisadeIndex` the pathfinder already uses, under a fixed jötnar owner key: a
 standing wall hex (level ≥ 1) blocks land armies, gates are never friendly to players, half-open land ends cost
 the ground + 3 like palisade ends. A breached wall hex (level 0) is passable.

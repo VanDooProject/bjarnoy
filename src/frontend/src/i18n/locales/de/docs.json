@@ -487,6 +487,7 @@
       "status": "Geplant: Diese Regeln werden Schritt für Schritt gebaut und sind noch nicht alle im Spiel.",
       "body": "Wenn der Endboss erwacht, tauchen die verwüsteten Inseln auf. Gilden zermürben gemeinsam die Jötnar, besetzen deren Türme mit Armeen, brechen Utgards Mauern mit Rammböcken und stürmen die Festung. Die Armee, die Utgard leert, beendet das Zeitalter.",
       "rules": {
+        "reveal": "Tauchen die verwüsteten Inseln auf, weichen deine Flotten aus. Liegt eine Flotte dort, wo neues Land entsteht, kommt sie aufs nächste offene Wasser. Führt ihre Route über das neue Land, sucht sie sich einen Weg darum herum. Findet sie keinen, bleibt sie, wo sie ist, und du bekommst einen Bericht.",
         "fullBattles": "Jeder Kampf im Endspiel ist eine volle Schlacht: Der Verlierer verliert alles, der Sieger einen Anteil – je knapper der Kampf, desto größer. Eine Raubzug-Grenze gibt es hier nicht.",
         "towers": "Jede verwüstete Insel mit Utgard trägt drei bis sechs Jötun-Wachtürme, die über die Insel verteilt stehen, und dazu Utgard selbst. Jeder dieser Orte hat eine Jötunn-Besatzung.",
         "assault": "Schick eine Armee, um einen Wachturm oder Utgard zu stürmen. Getötete Jötnar bleiben tot, die Besatzung wächst nur langsam nach. So kann eine Gilde sie über mehrere Angriffe zermürben.",
