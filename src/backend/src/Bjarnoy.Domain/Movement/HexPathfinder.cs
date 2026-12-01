@@ -129,7 +129,7 @@ public static class HexPathfinder
     /// <summary>
     /// What a land army pays to enter a hex, or <see langword="null"/> if it cannot: the single
     /// rule both <see cref="FindPath"/> and <see cref="CumulativeHours"/> price a step with, in the same precedence as the frontend's
-    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable; a stream is a flat
+    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable unless <paramref name="bridgeCost"/> prices it (a bridge, or a bear rapids ford at the stream price); a stream is a flat
     /// <c>1.0 + <see cref="RiverCrossingCost"/></c> over any land terrain (mountain included); a plain mountain is impassable; a
     /// <paramref name="halfOpen"/> palisade end costs its ground (a stream's flat price included) plus <see cref="HalfOpenEndCost"/>; a <paramref name="blocked"/> hex (a palisade) is
     /// impassable unless <paramref name="friendlyGate"/> holds for it; anything else costs its terrain.
