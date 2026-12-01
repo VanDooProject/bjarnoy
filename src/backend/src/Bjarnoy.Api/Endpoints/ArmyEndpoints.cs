@@ -507,7 +507,7 @@ public static class ArmyEndpoints
             return TypedResults.BadRequest(new ProblemDetails
             {
                 Title = "Unknown mission.",
-                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, found, hunt.",
+                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, found, hunt, setupcamp.",
                 Status = StatusCodes.Status400BadRequest,
             });
         }
@@ -577,7 +577,7 @@ public static class ArmyEndpoints
                 FieldOrderRejection.MissionNotFieldOrderable =>
                     "Only an army on a move (or a founding convoy standing at its target) can take a field order; one that is attacking, hunting, supporting or raiding has to finish that or be recalled.",
                 FieldOrderRejection.MissionNotAllowed =>
-                    "A field order can be a move, attack, support, hunt, raid or found.",
+                    "A field order can be a move, attack, support, hunt, raid, found or setupcamp.",
                 FieldOrderRejection.DestinationRequired => "A move or hunt order requires a destination.",
                 FieldOrderRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
@@ -618,6 +618,15 @@ public static class ArmyEndpoints
                     "That hex is too close to another settlement (or inside a giant) to found a settlement on.",
                 FieldOrderRejection.FoundingRequiresHome =>
                     "An army without a home settlement cannot found a settlement.",
+                FieldOrderRejection.WrongCampBuilderCount =>
+                    $"Setting up a beach camp needs at least {BeachCamp.RequiredBuilders} camp builders among the units that leave.",
+                FieldOrderRejection.CampCostNotCarried =>
+                    "The units that leave don't carry a full camp cost (200 wood, 100 brick) in their loot.",
+                FieldOrderRejection.CampSiteNotSandShore => "A beach camp can only be set up on a sand hex on the shore.",
+                FieldOrderRejection.CampSiteNotFree =>
+                    "That hex is taken: a building, a settlement, a wildlife camp or a giant stands on it.",
+                FieldOrderRejection.CampRequiresHome =>
+                    "An army without a home settlement cannot set up a beach camp.",
                 FieldOrderRejection.PremiumRequired =>
                     "Waypoints on a field order, and continuing a march already under way, require a premium account.",
                 _ => "Refused.",
@@ -864,6 +873,8 @@ public static class ArmyEndpoints
                 DispatchRejection.CampSiteNotSandShore => "A beach camp can only be set up on a sand hex on the shore.",
                 DispatchRejection.CampSiteNotFree =>
                     "That hex is taken: a building, a settlement, a wildlife camp or a giant stands on it.",
+                DispatchRejection.InsufficientLootCapacityForCampCost =>
+                    "The camp builders take 200 wood and 100 brick per two builders along in the loot, and these units can't carry that much (on a fleet, the ships carry it).",
                 _ => "Refused.",
             },
             Status = StatusCodes.Status409Conflict,

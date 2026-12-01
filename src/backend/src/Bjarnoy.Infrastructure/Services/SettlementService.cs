@@ -569,9 +569,9 @@ public sealed class SettlementService(
     /// <summary>
     /// Sets up a beach camp from a camp-builder army that has stood on its site for the whole build time
     /// (<c>ArmyService.ResolveCampAsync</c> has re-checked the site): a one-hex settlement with a <see cref="BuildingType.BeachCamp"/>
-    /// at its centre and no Longhouse. <paramref name="garrison"/> is what came along (the camp builders are used up) and
-    /// <paramref name="food"/> the army's leftover provisions, which become the camp's food pile (clamped to its capacity). The
-    /// camp's cost was in the army's loot and is consumed. Like a founded settlement it joins the player's linked realm.
+    /// at its centre and no Longhouse. <paramref name="garrison"/> is what came along (two camp builders are used up),
+    /// <paramref name="food"/> the army's leftover provisions and <paramref name="materials"/> its loot less the one camp cost used
+    /// up; both go into the camp's piles (clamped to their capacity). Like a founded settlement it joins the player's linked realm.
     /// </summary>
     public async Task<SettlementEntity> FoundCampFromConvoyAsync(
         Guid worldId,
@@ -582,6 +582,7 @@ public sealed class SettlementService(
         string name,
         IReadOnlyList<UnitStack> garrison,
         double food,
+        ResourceAmounts materials,
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default)
     {
@@ -608,7 +609,7 @@ public sealed class SettlementService(
             Centre = coord,
             Buildings = [new PlacedBuilding(coord, BuildingType.BeachCamp, 1)],
             SpotStacks = [.. garrison.Select(s => new SpotStack(coord, s.Type, s.Count))],
-            Resources = ResourcePool.Create(new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
+            Resources = ResourcePool.Create(materials + new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
         });
 
         _dbContext.Settlements.Add(settlement);

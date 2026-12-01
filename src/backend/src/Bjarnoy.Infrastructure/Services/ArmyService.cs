@@ -361,13 +361,9 @@ public sealed class ArmyService(
         }
 
         // SetUpCamp-specific: what stands on the camp hex is database state Army.PlanDispatch cannot see.
-        Func<HexCoord, bool>? isCampSiteOccupied = null;
-        if (mission == ArmyMission.SetUpCamp)
-        {
-            var campSiteOccupied = await IsCampSiteOccupiedAsync(settlement.WorldId, effectiveDestination, now, cancellationToken).ConfigureAwait(false);
-            var campSite = effectiveDestination;
-            isCampSiteOccupied = hex => campSiteOccupied && hex == campSite;
-        }
+        var isCampSiteOccupied = mission == ArmyMission.SetUpCamp
+            ? await CampSiteLookupAsync(settlement.WorldId, effectiveDestination, now, cancellationToken).ConfigureAwait(false)
+            : null;
 
         var isPremium = await IsPremiumAsync(callerUserId, cancellationToken).ConfigureAwait(false);
         var isFleetOrder = groups.SelectMany(g => g.Units).Any(u => u.Count > 0 && UnitCatalogue.Get(u.Type).Class == UnitClass.Ship);
@@ -497,6 +493,16 @@ public sealed class ArmyService(
             OwnerAbandoned: false,
             RenownAndSlotAllowed: RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal),
             IsHexFoundable: target => Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, giants));
+    }
+
+    /// <summary>
+    /// The <c>isCampSiteOccupied</c> lookup <see cref="Army.PlanDispatch"/> and <see cref="Army.PlanFieldOrder"/> take for a
+    /// <see cref="ArmyMission.SetUpCamp"/> order at <paramref name="site"/>: resolved once from the database (<see cref="IsCampSiteOccupiedAsync"/>).
+    /// </summary>
+    private async Task<Func<HexCoord, bool>> CampSiteLookupAsync(Guid worldId, HexCoord site, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var occupied = await IsCampSiteOccupiedAsync(worldId, site, now, cancellationToken).ConfigureAwait(false);
+        return hex => occupied && hex == site;
     }
 
     /// <summary>
@@ -1005,6 +1011,10 @@ public sealed class ArmyService(
             foundingRules = await ResolveFoundingRulesAsync(foundingHome, now, giants, cancellationToken).ConfigureAwait(false);
         }
 
+        var isCampSiteOccupied = mission == ArmyMission.SetUpCamp
+            ? await CampSiteLookupAsync(worldId, effectiveDestination, now, cancellationToken).ConfigureAwait(false)
+            : null;
+
         var isFleetOrder = units is { } leavingUnits
             ? leavingUnits.Any(u => u.Count > 0 && UnitCatalogue.Get(u.Type).Class == UnitClass.Ship)
             : domain.IsFleet;
@@ -1016,7 +1026,8 @@ public sealed class ArmyService(
             army.World.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,
             mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, targetCampCoord, targetCampIsWater, targetCampIsSand,
             giants, units, Guid.CreateVersion7(), targetSpots, isUnexplored: isUnexplored,
-            isHexFoundable: foundingRules?.IsHexFoundable, renownAndSlotAllowed: foundingRules?.RenownAndSlotAllowed ?? true);
+            isHexFoundable: foundingRules?.IsHexFoundable, renownAndSlotAllowed: foundingRules?.RenownAndSlotAllowed ?? true,
+            isCampSiteOccupied: isCampSiteOccupied);
 
         if (!result.Accepted)
         {
@@ -2331,9 +2342,10 @@ public sealed class ArmyService(
     /// <summary>
     /// Settles an <see cref="ArmyMission.SetUpCamp"/> army once it has stood on its site for the whole build time: re-checks the
     /// site as of now (<see cref="BeachCamp.CheckSite"/>, the same facts as at dispatch) and either sets the camp up
-    /// (<see cref="SettlementService.FoundCampFromConvoyAsync"/>, consuming the army: the builders are used up, the cost in its
-    /// <see cref="Army.Loot"/> is spent, the rest garrisons the camp and the leftover provisions fill its food pile) or — when the
-    /// site was taken in the meantime — recalls it as of the completion instant, so the builders and the cost (its loot) come home.
+    /// (<see cref="SettlementService.FoundCampFromConvoyAsync"/>, consuming the army: two builders and one camp cost from its
+    /// <see cref="Army.Loot"/> are used up, the rest garrisons the camp, the rest of the loot and the leftover provisions fill its piles) or —
+    /// when the site was taken in the meantime, or the army no longer holds the builders or a full camp cost — recalls it as of the
+    /// completion instant, so the builders and the loot come home.
     /// </summary>
     private async Task<ArmySettleOutcome> ResolveCampAsync(
         ArmyEntity armyEntity, Army domain, DateTimeOffset now, CancellationToken cancellationToken)
@@ -2344,14 +2356,15 @@ public sealed class ArmyService(
 
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
-        var occupied = await IsCampSiteOccupiedAsync(world.Id, site, now, cancellationToken).ConfigureAwait(false);
-        var siteStillFree = BeachCamp.CheckSite(site, sampler.TerrainAt, giants, hex => occupied && hex == site) == DispatchRejection.None;
+        var isOccupied = await CampSiteLookupAsync(world.Id, site, now, cancellationToken).ConfigureAwait(false);
+        var siteStillFree = BeachCamp.CheckSite(site, sampler.TerrainAt, giants, isOccupied) == DispatchRejection.None;
 
         var plan = Army.PlanCampBuild(domain, now, world.SpeedFactor, siteStillFree);
         if (!plan.ShouldBuild)
         {
-            // The shore is no longer free: the builders and the camp's cost (the loot) come home. The army is recalled as of the
-            // completion instant, so it is returning afterwards and this branch can never fire for it again.
+            // The shore is no longer free, or the builders or a full camp cost were lost on the way: the army and its loot come
+            // home. The army is recalled as of the completion instant, so it is returning afterwards and this branch can never
+            // fire for it again.
             var recalled = await PlanRecallAsync(armyEntity, domain, plan.CompletesAt, null, cancellationToken).ConfigureAwait(false);
             if (recalled is not null)
             {
@@ -2373,6 +2386,7 @@ public sealed class ArmyService(
             $"{originSettlement.OwnerName}'s Camp",
             plan.GarrisonForCamp,
             plan.FoodForCamp,
+            plan.MaterialsForCamp,
             plan.CompletesAt,
             cancellationToken).ConfigureAwait(false);
 

@@ -74,9 +74,9 @@ public enum ArmyMission
 
     /// <summary>
     /// Travel to a free sand shore hex and, once the army has stood there for <see cref="BeachCamp.BuildDuration"/>, set up a
-    /// beach camp: a one-hex settlement (<c>ArmyService.ResolveCampAsync</c>, <see cref="Army.PlanCampBuild"/>). The two camp
-    /// builders are used up. The camp's cost rides in <see cref="Army.Loot"/> until then, so a recall or an invalid site brings
-    /// it home with the army. See <c>docs/design/skirmish/beach-camp.md</c>.
+    /// beach camp: a one-hex settlement (<c>ArmyService.ResolveCampAsync</c>, <see cref="Army.PlanCampBuild"/>). Two camp
+    /// builders and one <see cref="BeachCamp.Cost"/> from <see cref="Army.Loot"/> are used up; the materials ride in the loot until
+    /// then, so a recall or an invalid site brings them home with the army. See <c>docs/design/skirmish/beach-camp.md</c>.
     /// </summary>
     SetUpCamp = 6,
 }
@@ -217,6 +217,12 @@ public sealed partial record Army
     public double TotalUpkeepPerHour => Stacks.Sum(s => UnitCatalogue.Get(s.Type).UpkeepPerHour * s.Count);
 
     public double TotalFoodCarryCapacity => Stacks.Sum(s => UnitCatalogue.Get(s.Type).FoodCarryCapacity * s.Count);
+
+    /// <summary>
+    /// How much loot (all resources together, <see cref="ResourceAmounts.Total"/>) this army can carry: its ships' storage
+    /// when it has ships, else every unit's carry capacity (<see cref="BattleResolver.LootCapacity"/>).
+    /// </summary>
+    public double LootCapacity => BattleResolver.LootCapacity(Stacks);
 
     /// <summary>Provisions remaining at <paramref name="now"/>, burned at <see cref="TotalUpkeepPerHour"/> since the active leg departed.</summary>
     public double ProvisionsAt(DateTimeOffset now)
@@ -467,17 +473,11 @@ public sealed partial record Army
             return DispatchDecision.Rejected(settlementDecision.Rejection);
         }
 
-        // The camp's cost leaves the stock now, like the provisions (and not out of what the build queue has reserved), and
-        // rides in the army's Loot.
-        var dispatchedFrom = settlementDecision.Settlement!;
-        if (isCampMission)
+        // Camp builders take their camp materials along, on any mission.
+        var (campRejection, dispatchedFrom, campMaterials) = LoadCampMaterials(settlementDecision.Settlement!, settlementDecision.Stacks!, now);
+        if (campRejection != DispatchRejection.None)
         {
-            if (!dispatchedFrom.TrySpendAvailable(BeachCamp.Cost, now, out var paidForCamp))
-            {
-                return DispatchDecision.Rejected(DispatchRejection.InsufficientResources);
-            }
-
-            dispatchedFrom = dispatchedFrom with { Resources = paidForCamp };
+            return DispatchDecision.Rejected(campRejection);
         }
 
         // A fleet needs every hex of its route to be open sea; a land army
@@ -548,10 +548,39 @@ public sealed partial record Army
             TargetSettlementId = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetSettlementId : null,
             TargetBuildingCoord = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetBuildingCoord : null,
             TargetCampCoord = mission == ArmyMission.Hunt ? targetCampCoord : null,
-            Loot = isCampMission ? BeachCamp.Cost : default,
+            Loot = campMaterials,
         };
 
         return DispatchDecision.Accept(dispatchedFrom, army);
+    }
+
+    /// <summary>
+    /// The camp materials an army setting out from a realm takes along: one <see cref="BeachCamp.Cost"/> per full set of camp
+    /// builders among <paramref name="travelling"/> (<see cref="BeachCamp.CostFor"/>), whatever its mission. They leave the stock now,
+    /// like the provisions (and not out of what the build queue has reserved), and ride in the army's <see cref="Loot"/>, so they
+    /// must fit its <see cref="LootCapacity"/>. Refused with <see cref="DispatchRejection.InsufficientResources"/> when the realm
+    /// can't pay, <see cref="DispatchRejection.InsufficientLootCapacityForCampCost"/> when the loot doesn't fit.
+    /// </summary>
+    private static (DispatchRejection Rejection, Settlement Settlement, ResourceAmounts Materials) LoadCampMaterials(
+        Settlement launching, IReadOnlyList<UnitStack> travelling, DateTimeOffset now)
+    {
+        var materials = BeachCamp.CostFor(travelling);
+        if (materials.IsZero)
+        {
+            return (DispatchRejection.None, launching, default);
+        }
+
+        if (!launching.TrySpendAvailable(materials, now, out var paid))
+        {
+            return (DispatchRejection.InsufficientResources, launching, default);
+        }
+
+        if (materials.Total > BattleResolver.LootCapacity(travelling))
+        {
+            return (DispatchRejection.InsufficientLootCapacityForCampCost, launching, default);
+        }
+
+        return (DispatchRejection.None, launching with { Resources = paid }, materials);
     }
 
     /// <summary>
@@ -1515,7 +1544,10 @@ public sealed partial record Army
     /// whether the site is still free. A pure decision; creating the settlement is <c>ArmyService.ResolveCampAsync</c>'s job.
     /// A recalled army (<see cref="Movement.IsReturning"/>) is never due: recalling during the build cancels the camp.
     /// When the site is no longer free the caller settles the army the ordinary way: it stands, auto-returns and can be
-    /// recalled, and its <see cref="Loot"/> (the camp's cost) comes home with it.
+    /// recalled, and its <see cref="Loot"/> (the camp materials) comes home with it. The same happens when the army no longer
+    /// holds <see cref="BeachCamp.RequiredBuilders"/> builders or one full <see cref="BeachCamp.Cost"/> in its loot (lost or plundered
+    /// in a fight on the way). Otherwise two builders and one camp cost are used up; extra builders garrison the camp with the
+    /// rest, and the rest of the loot goes into the camp's piles.
     /// </summary>
     /// <param name="siteStillFree">The site rule (<see cref="BeachCamp.CheckSite"/>) re-checked as of the completion instant.</param>
     public static CampBuildResult PlanCampBuild(Army army, DateTimeOffset now, double speedFactor, bool siteStillFree)
@@ -1535,14 +1567,22 @@ public sealed partial record Army
             return new CampBuildResult(false, false, site, completesAt, [], 0);
         }
 
-        if (!siteStillFree)
+        var builders = BeachCamp.BuildersIn(army.Stacks);
+        if (!siteStillFree || builders < BeachCamp.RequiredBuilders || !army.Loot.Covers(BeachCamp.Cost))
         {
             return new CampBuildResult(true, false, site, completesAt, [], 0);
         }
 
-        // The camp builders are used up; whatever else travelled along (troops, the ships that carried them) garrisons the camp.
-        var garrison = army.Stacks.Where(s => s.Type != UnitType.CampBuilder).ToList();
-        return new CampBuildResult(true, true, site, completesAt, garrison, army.ProvisionsAt(completesAt));
+        // Two camp builders are used up; whatever else travelled along (extra builders, troops, the ships that carried them)
+        // garrisons the camp.
+        List<UnitStack> garrison = [.. army.Stacks.Where(s => s.Type != UnitType.CampBuilder)];
+        if (builders > BeachCamp.RequiredBuilders)
+        {
+            garrison.Add(new UnitStack(UnitType.CampBuilder, builders - BeachCamp.RequiredBuilders));
+        }
+
+        return new CampBuildResult(
+            true, true, site, completesAt, garrison, army.ProvisionsAt(completesAt), army.Loot - BeachCamp.Cost);
     }
 
     /// <summary>
@@ -2148,6 +2188,13 @@ public sealed partial record Army
     /// <see cref="Founding.RequiredSettlers"/> settlers; every other unit garrisons the new settlement.
     /// </para>
     /// <para>
+    /// <b>Beach camp.</b> A <see cref="ArmyMission.SetUpCamp"/> order needs at least <see cref="BeachCamp.RequiredBuilders"/> camp
+    /// builders among the leaving units (<see cref="FieldOrderRejection.WrongCampBuilderCount"/>), one full <see cref="BeachCamp.Cost"/>
+    /// in the leaving part's loot (<see cref="FieldOrderRejection.CampCostNotCarried"/>), a home and a free sand shore
+    /// (<see cref="BeachCamp.CheckSite"/>). On a split the camp materials follow the builders: the leaving part takes
+    /// <see cref="BeachCamp.CostFor"/> its units, as far as the loot holds it, whatever its mission.
+    /// </para>
+    /// <para>
     /// <b>Provisions.</b> The food on hand now is split by upkeep share: the leaving part takes
     /// <c>upkeepLeaving / upkeepTotal</c> of it. <see cref="Provisions"/> of an in-transit army is the figure at departure
     /// and its burn is derived from <see cref="TotalUpkeepPerHour"/>, so scaling the remainder's stored figure by its
@@ -2179,6 +2226,7 @@ public sealed partial record Army
     /// <param name="mission">What the ordered army does on arrival.</param>
     /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination clears the spacing rule, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="renownAndSlotAllowed">Only consulted for <see cref="ArmyMission.Found"/>: whether the player's renown allows another settlement, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="isCampSiteOccupied">Only consulted for <see cref="ArmyMission.SetUpCamp"/>: whether the site holds anything, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
     /// <param name="targetBuildingCoord">Attack/Raid only; always required for a fleet (see <see cref="PlanDispatch"/>).</param>
     /// <param name="targetClaimDiscs">The target's claim discs, for the fleet shore rule — see <see cref="PlanDispatch"/>.</param>
@@ -2217,7 +2265,8 @@ public sealed partial record Army
         int routeSearchBudget = HexPathfinder.MaxExpandedNodes,
         Func<HexCoord, bool>? isUnexplored = null,
         Func<HexCoord, bool>? isHexFoundable = null,
-        bool renownAndSlotAllowed = true)
+        bool renownAndSlotAllowed = true,
+        Func<HexCoord, bool>? isCampSiteOccupied = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(waypoints);
@@ -2235,11 +2284,6 @@ public sealed partial record Army
             || (inTransit.Movement.IsReturning && !inTransit.Movement.IsFleeing))
         {
             return FieldOrderResult.Rejected(FieldOrderRejection.NoActiveJourney);
-        }
-
-        if (mission == ArmyMission.SetUpCamp)
-        {
-            return FieldOrderResult.Rejected(FieldOrderRejection.MissionNotAllowed);
         }
 
         var movement = inTransit.Movement;
@@ -2303,6 +2347,19 @@ public sealed partial record Army
             }
         }
 
+        // The camp materials follow the builders: the leaving part of a split takes what its full sets of builders need, as far
+        // as the loot holds it (per resource); the rest stays with the part that keeps standing.
+        var leavingLoot = isSplit ? army.Loot.ClampTo(BeachCamp.CostFor(leavingStacks)) : army.Loot;
+
+        if (mission == ArmyMission.SetUpCamp)
+        {
+            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied);
+            if (campRejection != FieldOrderRejection.None)
+            {
+                return FieldOrderResult.Rejected(campRejection);
+            }
+        }
+
         // The route's first stop is reached from where the order starts: the hex the army stands on, or the end of its running leg.
         var orderStart = arrived ? movement.PositionAt(now) : movement.Path[^1];
         var (endpointRejection, routeWaypoints, routeDestination) = ResolveStops(
@@ -2342,6 +2399,7 @@ public sealed partial record Army
             if (isSplit)
             {
                 (provisionsAtDeparture, remainder) = SplitStanding(army, leavingStacks, remainingStacks, now);
+                remainder = remainder with { Loot = army.Loot - leavingLoot };
             }
 
             List<HexCoord> stops = [fromHex, .. routeWaypoints, routeDestination];
@@ -2399,8 +2457,10 @@ public sealed partial record Army
         var returnCumulativeHours = HexPathfinder.CumulativeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
         var returnEdgeHours = HexPathfinder.EdgeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
 
-        // The leaving part's own share of the food must carry it there and back from where it stands.
-        var totalFoodNeeded = (cumulativeHours[^1] + returnCumulativeHours[^1]) * upkeepPerHour;
+        // The leaving part's own share of the food must carry it there and back from where it stands (and, for a camp, through
+        // the build time it stands on the site, as for a dispatch).
+        var standingHours = mission == ArmyMission.SetUpCamp ? BeachCamp.ScaledBuildDuration(speedFactor).TotalHours : 0;
+        var totalFoodNeeded = (cumulativeHours[^1] + standingHours + returnCumulativeHours[^1]) * upkeepPerHour;
         if (provisionsAtDeparture < totalFoodNeeded)
         {
             return FieldOrderResult.Rejected(FieldOrderRejection.InsufficientProvisionsForRoundTrip);
@@ -2417,7 +2477,7 @@ public sealed partial record Army
             Id = isSplit ? splitArmyId ?? Guid.CreateVersion7() : army.Id,
             Location = new ArmyLocation.InTransit(newMovement),
             Provisions = provisionsAtDeparture,
-            Loot = isSplit ? default : army.Loot,
+            Loot = leavingLoot,
             Mission = mission,
             TargetSettlementId = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetSettlementId : null,
             TargetBuildingCoord = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetBuildingCoord : null,
@@ -2452,6 +2512,33 @@ public sealed partial record Army
         return isHexFoundable is not null && !isHexFoundable(destination)
             ? FieldOrderRejection.TargetHexNotFoundable
             : FieldOrderRejection.None;
+    }
+
+    /// <summary>
+    /// The rules a <see cref="ArmyMission.SetUpCamp"/> field order is held to: a home, at least <see cref="BeachCamp.RequiredBuilders"/>
+    /// builders leaving, one camp cost in the leaving part's loot, and the site rule a dispatch from home meets.
+    /// </summary>
+    private static FieldOrderRejection ValidateFieldCamp(
+        Army army, IReadOnlyList<UnitStack> leavingStacks, ResourceAmounts leavingLoot, HexCoord destination,
+        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied)
+    {
+        if (!army.HasHome)
+        {
+            return FieldOrderRejection.CampRequiresHome;
+        }
+
+        if (BeachCamp.BuildersIn(leavingStacks) < BeachCamp.RequiredBuilders)
+        {
+            return FieldOrderRejection.WrongCampBuilderCount;
+        }
+
+        if (!leavingLoot.Covers(BeachCamp.Cost))
+        {
+            return FieldOrderRejection.CampCostNotCarried;
+        }
+
+        var siteRejection = BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
+        return siteRejection == DispatchRejection.None ? FieldOrderRejection.None : ToFieldOrderRejection(siteRejection);
     }
 
     /// <summary>
@@ -2557,7 +2644,7 @@ public sealed partial record Army
         return (leavingFood, remainder);
     }
 
-    /// <summary>The field-order name of a rule <see cref="ValidateMissionTarget"/> or <see cref="ResolveStops"/> broke (the names match the dispatch ones).</summary>
+    /// <summary>The field-order name of a rule <see cref="ValidateMissionTarget"/>, <see cref="ResolveStops"/> or <see cref="BeachCamp.CheckSite"/> broke (the names match the dispatch ones).</summary>
     private static FieldOrderRejection ToFieldOrderRejection(DispatchRejection rejection) => rejection switch
     {
         DispatchRejection.TargetSettlementRequired => FieldOrderRejection.TargetSettlementRequired,
@@ -2576,6 +2663,8 @@ public sealed partial record Army
         DispatchRejection.DestinationNotSea => FieldOrderRejection.DestinationNotSea,
         DispatchRejection.WaypointNotLand => FieldOrderRejection.WaypointNotLand,
         DispatchRejection.WaypointNotSea => FieldOrderRejection.WaypointNotSea,
+        DispatchRejection.CampSiteNotSandShore => FieldOrderRejection.CampSiteNotSandShore,
+        DispatchRejection.CampSiteNotFree => FieldOrderRejection.CampSiteNotFree,
         _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule ValidateMissionTarget can break."),
     };
 
@@ -2833,10 +2922,12 @@ public sealed record FoundingArrivalResult(
 /// <param name="ShouldBuild">Due and the site is still free: the camp is set up and the army row goes.</param>
 /// <param name="Site">The camp's hex.</param>
 /// <param name="CompletesAt">When the camp was finished: arrival plus build time.</param>
-/// <param name="GarrisonForCamp">Every stack but the used-up camp builders (troops and ships that came along).</param>
+/// <param name="GarrisonForCamp">Every stack but the two used-up camp builders (extra builders, troops and ships that came along).</param>
 /// <param name="FoodForCamp">The army's leftover provisions at <paramref name="CompletesAt"/>, for the camp's food pile.</param>
+/// <param name="MaterialsForCamp">The army's loot less the one camp cost used up, for the camp's piles.</param>
 public sealed record CampBuildResult(
-    bool Due, bool ShouldBuild, HexCoord Site, DateTimeOffset CompletesAt, IReadOnlyList<UnitStack> GarrisonForCamp, double FoodForCamp);
+    bool Due, bool ShouldBuild, HexCoord Site, DateTimeOffset CompletesAt, IReadOnlyList<UnitStack> GarrisonForCamp, double FoodForCamp,
+    ResourceAmounts MaterialsForCamp = default);
 
 /// <summary>Why <see cref="Army.RetargetFounding"/> was refused.</summary>
 public enum RetargetFoundingRejection
@@ -2961,6 +3052,21 @@ public enum FieldOrderRejection
 
     /// <summary>A <see cref="ArmyMission.Found"/> order was given to an army without a home settlement: it has no settlement to found for.</summary>
     FoundingRequiresHome,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's leaving units hold fewer than <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
+    WrongCampBuilderCount,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's leaving part does not carry one full <see cref="BeachCamp.Cost"/> in its loot.</summary>
+    CampCostNotCarried,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's target hex is not a sand hex on the shoreline.</summary>
+    CampSiteNotSandShore,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's target hex holds a building, a settlement centre, a wildlife camp or a giant.</summary>
+    CampSiteNotFree,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order was given to an army without a home settlement: it has no realm for the camp to belong to.</summary>
+    CampRequiresHome,
 }
 
 /// <summary>The outcome of asking to send an already-fielded army onward — mirrors <see cref="RetargetFoundingResult"/>.</summary>
@@ -3083,7 +3189,7 @@ public enum DispatchRejection
     /// <summary>The order carries more waypoints than <see cref="Army.MaxWaypointsFor"/> allows.</summary>
     TooManyWaypoints,
 
-    /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch did not name exactly <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
+    /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch from home did not name exactly <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
     WrongCampBuilderCount,
 
     /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch's target hex is not a sand hex on the shoreline.</summary>
@@ -3100,6 +3206,12 @@ public enum DispatchRejection
 
     /// <summary>The garrison spot a <see cref="ArmyMission.Support"/> dispatch named is none of the target's, or cannot hold the army's units.</summary>
     SupportSpotCannotHold,
+
+    /// <summary>
+    /// The camp materials the army's camp builders take along (<see cref="BeachCamp.CostFor"/>) do not fit its loot capacity
+    /// (<see cref="Army.LootCapacity"/>: on a fleet, the ships' storage).
+    /// </summary>
+    InsufficientLootCapacityForCampCost,
 }
 
 /// <summary>The outcome of asking to dispatch an army — mirrors <see cref="BuildDecision"/>.</summary>

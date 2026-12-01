@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.Movement;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -588,5 +589,36 @@ public class ArmyGatheringTests
         Assert.True(order.Accepted, $"expected accept, got {order.Rejection}");
         Assert.Null(order.Army!.GatheringId);
         Assert.Equal(standing.GatheringId, order.Remainder!.GatheringId);
+    }
+
+    [Fact]
+    public void A_gathered_dispatch_takes_one_camp_cost_per_full_set_of_builders_over_all_groups_in_the_first_armys_loot()
+    {
+        // One builder at each spot: together a full set, so one camp cost, carried within the whole army's loot capacity.
+        var tower = new HexCoord(3, 0);
+        UnitStack[] centreGroup = [new UnitStack(UnitType.CampBuilder, 1), new UnitStack(UnitType.Thrall, 5)];
+        UnitStack[] towerGroup = [new UnitStack(UnitType.CampBuilder, 1)];
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, centreGroup), (tower, towerGroup));
+
+        var decision = Send(settlement, 100, [], new HexCoord(10, 0), Grass, (Centre, centreGroup), (tower, towerGroup));
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(BeachCamp.Cost, decision.Armies!.Aggregate(ResourceAmounts.Zero, (sum, a) => sum + a.Loot));
+        var paid = settlement.Resources.At(T0) - decision.Settlement!.Resources.At(T0);
+        Assert.Equal(200, paid.Wood, 6);
+        Assert.Equal(100, paid.Stone, 6);
+    }
+
+    [Fact]
+    public void A_gathered_dispatch_is_refused_when_the_whole_army_cannot_carry_its_camp_materials()
+    {
+        var tower = new HexCoord(3, 0);
+        UnitStack[] centreGroup = [new UnitStack(UnitType.CampBuilder, 1), new UnitStack(UnitType.Thrall, 4)];
+        UnitStack[] towerGroup = [new UnitStack(UnitType.CampBuilder, 1)];
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, centreGroup), (tower, towerGroup));
+
+        var decision = Send(settlement, 100, [], new HexCoord(10, 0), Grass, (Centre, centreGroup), (tower, towerGroup));
+
+        Assert.Equal(DispatchRejection.InsufficientLootCapacityForCampCost, decision.Rejection);
     }
 }
