@@ -32,6 +32,10 @@ function mountMenu(touch = false) {
 const body = (selector: string) => document.body.querySelector<HTMLElement>(selector);
 const bodyAll = (selector: string) => [...document.body.querySelectorAll<HTMLElement>(selector)];
 
+/** A realm's row or an island's tab by its text: the order is alphabetical, so tests don't count positions. */
+const rowOf = (name: string) => bodyAll('.realm-line').find((row) => row.querySelector('.realm-name')?.textContent === name || row.querySelector('.realm-sub')?.textContent === name)!;
+const tabOf = (name: string) => bodyAll('[data-testid="island-tab"]').find((tab) => tab.textContent!.trim() === name)!;
+
 async function openMenu(wrapper: ReturnType<typeof mountMenu>) {
   await wrapper.find('.menu-trigger').trigger('click');
   await flushPromises();
@@ -125,15 +129,21 @@ describe('SettlementMenu', () => {
       expect(single.querySelector('.realm-sub')!.textContent).toBe('Sandspit · Beach camp');
     });
 
-    it('lists the current realm island first, the others by name', async () => {
+    it('keeps islands and realms in the same order whichever realm is open (switching never moves a row)', async () => {
       useWorldStore().myRealms = [summary('s1', 'Bjornstad', 'i1', 3), summary('s2', 'Nyhavn', 'i2', 2)];
+      const order = async () => {
+        const wrapper = mountMenu();
+        await openMenu(wrapper);
+        const names = bodyAll('.realm-line .realm-name').map((n) => n.textContent);
+        wrapper.unmount();
+        return names;
+      };
+      useWorldStore().selectedSettlementId = 's1';
+      const fromFirst = await order();
       useWorldStore().selectedSettlementId = 's2';
-      const wrapper = mountMenu();
-      await openMenu(wrapper);
-      expect(bodyAll('.realm-line .realm-name').map((n) => n.textContent)).toEqual(['Arnes', 'Skeld']);
-      const picks = bodyAll('.realm-pick');
-      expect(picks[0]!.getAttribute('aria-current')).toBe('true');
-      expect(document.activeElement).toBe(picks[0]);
+      const fromSecond = await order();
+      expect(fromFirst).toEqual(['Arnes', 'Skeld']);
+      expect(fromSecond).toEqual(fromFirst);
     });
 
     it('Centre emits focus-home and closes; Rename emits rename and closes', async () => {
@@ -151,14 +161,40 @@ describe('SettlementMenu', () => {
       expect(body('[role="menu"]')).toBeNull();
     });
 
-    it('only the open realm has Centre and Rename; another realm has neither and no Go to', async () => {
+    it('every row has Centre and Rename; another realm shows them on hover', async () => {
       useWorldStore().myRealms = [summary('s1', 'Bjornstad', 'i1', 3), summary('s2', 'Nyhavn', 'i2', 2)];
       const wrapper = mountMenu();
       await openMenu(wrapper);
       const rows = bodyAll('.realm-line');
-      expect(rows[0]!.querySelectorAll('.icon-btn')).toHaveLength(2);
-      expect(rows[1]!.querySelectorAll('.icon-btn')).toHaveLength(0);
+      expect(rows.map((row) => row.querySelectorAll('.icon-btn').length)).toEqual([2, 2]);
+      expect(rows.find((row) => !row.classList.contains('current'))!.querySelector('.row-actions')).not.toBeNull();
       expect(body('[data-action="go-to"]')).toBeNull();
+    });
+
+    it("Centre on another realm pans there without switching; Rename switches to it first, then asks for the rename", async () => {
+      useWorldStore().myRealms = [
+        { ...summary('s1', 'Bjornstad', 'i1', 3), q: 1, r: 2 },
+        { ...summary('s2', 'Nyhavn', 'i2', 2), q: 7, r: -3 },
+      ];
+      const world = useWorldStore();
+      const switchTo = vi.spyOn(world, 'switchToSettlement').mockResolvedValue();
+      const wrapper = mountMenu();
+      const other = () => bodyAll('.realm-line').find((row) => !row.classList.contains('current'))!;
+
+      await openMenu(wrapper);
+      other().querySelector<HTMLElement>('[data-action="centre"]')!.click();
+      await flushPromises();
+      expect(wrapper.emitted('focus-realm')).toEqual([[{ q: 7, r: -3 }]]);
+      expect(wrapper.emitted('focus-home')).toBeUndefined();
+      expect(switchTo).not.toHaveBeenCalled();
+      expect(body('[role="menu"]')).toBeNull();
+
+      await openMenu(wrapper);
+      other().querySelector<HTMLElement>('[data-action="rename"]')!.click();
+      await flushPromises();
+      expect(switchTo).toHaveBeenCalledWith('s2');
+      expect(wrapper.emitted('rename')).toHaveLength(1);
+      expect(body('[role="menu"]')).toBeNull();
     });
 
     it('a click on another realm switches to it, centres on it and closes', async () => {
@@ -166,7 +202,7 @@ describe('SettlementMenu', () => {
       const switchTo = vi.spyOn(useWorldStore(), 'switchToSettlement').mockResolvedValue();
       const wrapper = mountMenu();
       await openMenu(wrapper);
-      bodyAll('.realm-pick')[1]!.click();
+      bodyAll('.realm-pick').find((b) => b.getAttribute('aria-current') !== 'true')!.click();
       await flushPromises();
       expect(switchTo).toHaveBeenCalledWith('s2');
       expect(wrapper.emitted('focus-home')).toHaveLength(1);
@@ -178,7 +214,7 @@ describe('SettlementMenu', () => {
       const switchTo = vi.spyOn(useWorldStore(), 'switchToSettlement').mockResolvedValue();
       const wrapper = mountMenu();
       await openMenu(wrapper);
-      bodyAll('.realm-pick')[0]!.click();
+      bodyAll('.realm-pick').find((b) => b.getAttribute('aria-current') === 'true')!.click();
       await flushPromises();
       expect(switchTo).not.toHaveBeenCalled();
       expect(wrapper.emitted('focus-home')).toBeUndefined();
@@ -210,6 +246,14 @@ describe('SettlementMenu', () => {
       world.otherRealms = [{ realmId: 's2', name: 'Nyhavn', garrison: [{ unit: 'spear', count: 9 }], garrisonSpots: [], buildings: [], availableFood: 0, armies: [] }];
     });
 
+    it("shows the realm's coordinates in the detail", async () => {
+      const world = useWorldStore();
+      world.myRealms = world.myRealms.map((r) => (r.id === 's1' ? { ...r, q: 12, r: -4 } : r));
+      const wrapper = mountMenu();
+      await openMenu(wrapper);
+      expect(body('[data-testid="realm-coords"]')!.textContent).toContain('(12, -4)');
+    });
+
     it('opens a wider panel with the detail of the open realm: Longhouses highest level first, build, armies, garrison', async () => {
       const wrapper = mountMenu();
       await openMenu(wrapper);
@@ -222,8 +266,9 @@ describe('SettlementMenu', () => {
         ['3', 'Bjornstad'],
       ]);
       const lines = [...detail.querySelectorAll('.line')].map((l) => `${l.querySelector('dt')!.textContent}|${l.querySelector('dd')!.textContent}`);
-      expect(lines[0]).toMatch(/^Building\|.+ → 4 · \d:\d\d$/);
-      expect(lines.slice(1)).toEqual(['Armies out|1', 'Garrison|7']);
+      expect(lines[0]).toBe('Coordinates|(0, 0)');
+      expect(lines[1]).toMatch(/^Building\|.+ → 4 · \d:\d\d$/);
+      expect(lines.slice(2)).toEqual(['Armies out|1', 'Garrison|7']);
       expect(detail.querySelector('[data-action="switch"]')).toBeNull();
     });
 
@@ -232,13 +277,12 @@ describe('SettlementMenu', () => {
       world.otherRealms = [];
       const wrapper = mountMenu();
       await openMenu(wrapper);
-      const rows = bodyAll('.realm-line');
-      rows[1]!.dispatchEvent(new Event('mouseenter'));
+      rowOf('Arnes').dispatchEvent(new Event('mouseenter'));
       await flushPromises();
       const detail = body('[data-testid="realm-detail"]')!;
       expect(detail.querySelector('.detail-name')!.textContent).toBe('Nyhavn');
       expect(detail.querySelector('.line dd.gold')!.textContent).toBe('Build queue empty');
-      expect([...detail.querySelectorAll('.line dt')].map((n) => n.textContent)).toEqual(['Building']);
+      expect([...detail.querySelectorAll('.line dt')].map((n) => n.textContent)).toEqual(['Coordinates', 'Building']);
       expect(detail.querySelector('[data-action="switch"]')!.textContent!.trim()).toBe('Switch to Nyhavn');
     });
 
@@ -246,7 +290,7 @@ describe('SettlementMenu', () => {
       const switchTo = vi.spyOn(useWorldStore(), 'switchToSettlement').mockResolvedValue();
       const wrapper = mountMenu();
       await openMenu(wrapper);
-      bodyAll('.realm-line')[1]!.dispatchEvent(new Event('mouseenter'));
+      rowOf('Arnes').dispatchEvent(new Event('mouseenter'));
       await flushPromises();
       body('[data-action="switch"]')!.click();
       await flushPromises();
@@ -286,8 +330,8 @@ describe('SettlementMenu', () => {
       expect(body('[role="menu"]')).toBeNull();
       expect(body('[data-testid="realm-picker-sheet"]')).not.toBeNull();
       const tabs = bodyAll('[data-testid="island-tab"]');
-      expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Skeld', 'Arnes']);
-      expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+      expect(tabs.map((t) => t.textContent!.trim())).toEqual(['Arnes', 'Skeld']);
+      expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true']);
       expect(bodyAll('.realm-name').map((n) => n.textContent)).toEqual(['Bjornstad']);
       expect(body('[data-action="centre"]')).not.toBeNull();
     });
@@ -296,7 +340,7 @@ describe('SettlementMenu', () => {
       const switchTo = vi.spyOn(useWorldStore(), 'switchToSettlement').mockResolvedValue();
       const wrapper = mountMenu(true);
       await openMenu(wrapper);
-      bodyAll('[data-testid="island-tab"]')[1]!.click();
+      tabOf('Arnes').click();
       await flushPromises();
       expect(bodyAll('.realm-name').map((n) => n.textContent)).toEqual(['Hrafn', 'Nyhavn']);
       expect(bodyAll('.cue').map((n) => n.textContent)).toEqual(['Switch ›', 'Switch ›']);
@@ -341,7 +385,7 @@ describe('SettlementMenu', () => {
       expect(body('[data-testid="realm-card"]')!.textContent).toContain('Build queue empty');
       expect(body('[data-action="switch"]')).toBeNull();
 
-      bodyAll('[data-testid="island-tab"]')[1]!.click();
+      tabOf('Arnes').click();
       await flushPromises();
       const cards = bodyAll('[data-testid="realm-card"]');
       expect(cards).toHaveLength(2);
@@ -356,7 +400,7 @@ describe('SettlementMenu', () => {
       useWorldStore().myRealms = [summary('s1', 'Bjornstad', 'i1', 3), summary('s2', 'Nyhavn', 'i2', 2)];
       const wrapper = mountMenu(true);
       await openMenu(wrapper);
-      bodyAll('[data-testid="island-tab"]')[1]!.click();
+      tabOf('Arnes').click();
       await flushPromises();
       const button = body('[data-action="switch"]')!;
       expect(button.textContent!.trim()).toBe('Switch to Nyhavn');

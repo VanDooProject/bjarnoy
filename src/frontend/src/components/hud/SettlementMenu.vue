@@ -19,7 +19,7 @@ import RealmPickerPanel from './RealmPickerPanel.vue';
 import RealmPickerSheet from './RealmPickerSheet.vue';
 
 const props = defineProps<{ name: string; /** The phone bubble's picker: a bottom sheet instead of the dropdown. */ touch?: boolean }>();
-const emit = defineEmits<{ (e: 'focus-home'): void; (e: 'rename'): void }>();
+const emit = defineEmits<{ (e: 'focus-home'): void; (e: 'focus-realm', at: { q: number; r: number }): void; (e: 'rename'): void }>();
 
 const world = useWorldStore();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -89,12 +89,28 @@ async function pick(realm: PickerRealm) {
   }
 }
 
-function centre() {
+/** Centre on a realm: the open one through focus-home, another one by panning there without switching to it. */
+function centre(realm: PickerRealm) {
   close();
-  emit('focus-home');
+  if (realm.current) emit('focus-home');
+  else emit('focus-realm', { q: realm.q, r: realm.r });
 }
 
-function rename() {
+/** Rename a realm: another realm is switched to first, since the rename field edits the open realm. */
+async function rename(realm: PickerRealm) {
+  if (busy.value) return;
+  if (!realm.current) {
+    busy.value = true;
+    try {
+      await world.switchToSettlement(realm.id);
+    } catch {
+      // The old realm stays; nothing to rename.
+      busy.value = false;
+      close();
+      return;
+    }
+    busy.value = false;
+  }
   close();
   emit('rename');
 }
