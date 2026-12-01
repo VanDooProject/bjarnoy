@@ -902,7 +902,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal(["half", "inlet", "shore"], Of("fishinghut").LakeShoreKinds);
         Assert.Equal(["bend", "bend60", "straight"], Of("sawmill").RequiresRiverShapes);
         Assert.Equal(["loop"], Of("sawmill").ExcludedRiverVariants);
-        Assert.Equal(["straight"], Of("cropmill").RequiresRiverShapes);
+        Assert.Equal(["bend", "straight"], Of("cropmill").RequiresRiverShapes);
         Assert.True(Of("quarry").NewPlacementDisabled);
         Assert.False(Of("farm").NewPlacementDisabled);
         Assert.True(Of("palisade").AlsoOnCoastalWater);

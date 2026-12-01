@@ -98,7 +98,7 @@ export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
  */
 export const TILE_ART_SEA_TOPFACE_DROP_FRAC = 12 / 200;
 
-// 'sawmillriver'/'sawmillbend'/'sawmillbend60' aren't real
+// 'sawmillriver'/'sawmillbend'/'sawmillbend60'/'cropmillbend' aren't real
 // `Tile['buildingType']` values — a Sawmill's wire building type always
 // stays 'sawmill' (see `riverBuildingArtFor`) — they're purely extra
 // texture-lookup keys for its river-adjacent art families (one per river
@@ -117,6 +117,8 @@ export type TextureKey =
   | 'sawmillriver'
   | 'sawmillbend'
   | 'sawmillbend60'
+  // The Crop Mill on the 120° bend (3D_assets hextile171); on a straight river it keeps the plain 'cropmill' family.
+  | 'cropmillbend'
   // The river bridge (3D_assets hextile135-137), one family per river shape it spans: like the Sawmill's keys these are texture-lookup keys
   // (a bridge's wire type stays 'bridge').
   | 'riverbridge'
@@ -258,6 +260,7 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   sawmillriver: 'sawmillriver',
   sawmillbend: 'sawmillbend',
   sawmillbend60: 'sawmillbend60',
+  cropmillbend: 'cropmillbend',
   // hextile135_riverbridge (straight, 180), hextile136_riverbridge_bend (120), hextile137_riverbridge_bend60 (60): level000 the building site, level001-004 the bridges.
   riverbridge: 'riverbridge',
   riverbridgebend: 'riverbridge_bend',
@@ -2349,7 +2352,7 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
   if (buildingType === 'sawmill') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else if (buildingType === 'cropmill') {
-    if (river.shape !== 'straight') return undefined;
+    if (river.shape !== 'straight' && river.shape !== 'bend') return undefined;
   } else if (buildingType === 'bridge') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else {
@@ -2368,7 +2371,9 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
     if (shape === 'bend60') return { key: 'sawmillbend60', orientation };
     return undefined;
   }
-  return { key: 'cropmill', orientation };
+  if (shape === 'straight') return { key: 'cropmill', orientation };
+  if (shape === 'bend') return { key: 'cropmillbend', orientation };
+  return undefined;
 }
 
 /**

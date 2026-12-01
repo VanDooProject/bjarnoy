@@ -89,7 +89,7 @@ export function greatStorehouseLock(greatStorehousesHeld: number, storageHouseLe
  * Whether `type` can be placed on this specific Grass hex at all — Sawmill
  * and Crop Mill are built directly on a river tile
  * (`WorldModel.placeBuilding` follows the catalogue's `requiresRiverShapes`/`excludedRiverVariants`: the Sawmill on a straight, a bend or a
- * tight bend but not the hairpin loop, the Crop Mill on a straight only, the bridge on a straight or a bend),
+ * tight bend but not the hairpin loop, the Crop Mill on a straight or a bend (not the tight bend), the bridge on a straight or a bend),
  * and only some shapes have matching art (see `riverBuildingAllowedHere`) —
  * `riverShape` is this hex's own river tile's shape, if it has one, and
  * `riverVariant` its river-art variant (`'plain'` when omitted, matching
@@ -127,7 +127,7 @@ function buildableRiverShapes(): Set<string> {
 /**
  * Why a river building can't take this river hex although the hex itself can host one, in the player's words, or `undefined`: the
  * hex is a full-width tile of a shape some river building stands on, but this building has no art for its curve (the Crop Mill needs a
- * straight piece, the Sawmill no hairpin loop). Shown as an explained, disabled bubble; a stream, a widening, a spring, a confluence
+ * straight or gentle-bend piece, the Sawmill no hairpin loop). Shown as an explained, disabled bubble; a stream, a widening, a spring, a confluence
  * or a mouth gets no bubble at all (`riverBuildingAllowedHere`). The player is never told degrees. The bridge has its own lock.
  */
 export function riverFitLock(type: string, riverShape: string | undefined, riverVariant: RiverVariant = 'plain', riverWidth: string = 'river'): string | undefined {

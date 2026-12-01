@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildingPrerequisiteResponse } from '../../api/types';
-import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isWaterOnlyBuilding, tileIsBuildable, hexOccupant, soilAllowsBuilding, prerequisitesForSoil, formatBuildTime, formatMissingResources, scaledBuildSeconds, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, shrineLimitLock, greatStorehouseLock, towerLimitLock } from './ringCatalogue';
+import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isWaterOnlyBuilding, tileIsBuildable, hexOccupant, soilAllowsBuilding, prerequisitesForSoil, formatBuildTime, formatMissingResources, scaledBuildSeconds, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, riverFitLock, shrineLimitLock, greatStorehouseLock, towerLimitLock } from './ringCatalogue';
 
 describe('scaledBuildSeconds', () => {
   it('divides the catalogue time by the world speed factor and applies Odin\'s Wisdom', () => {
@@ -126,11 +126,25 @@ describe('riverBuildingAllowedHere', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight', 'island')).toBe(true);
   });
 
-  it('only allows a crop mill on a straight river hex, unlike the sawmill', () => {
+  it('allows a crop mill on every bend river variant', () => {
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'plain')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'meander')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'island')).toBe(true);
+  });
+
+  it('allows a crop mill on a straight or a bend river hex but not the tight bend, unlike the sawmill', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight')).toBe(true);
-    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(false);
+    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(true);
     expect(riverBuildingAllowedHere('cropmill', 'bend60')).toBe(false);
     expect(riverBuildingAllowedHere('cropmill', undefined)).toBe(false);
+  });
+
+  it('locks a crop mill only on the tight bend, with the too-curved hint', () => {
+    expect(riverFitLock('cropmill', 'straight')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend', 'meander')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend60')).toContain('bends too much');
+    expect(riverFitLock('sawmill', 'bend60', 'loop')).toContain('bends too much');
   });
 
   it('is a no-op for every other buildable type', () => {
