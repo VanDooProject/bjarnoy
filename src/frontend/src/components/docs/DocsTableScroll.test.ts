@@ -69,6 +69,15 @@ describe('DocsTableScroll', () => {
     expect((await mountTable()).find('[data-testid=docs-table-scroll]').classes()).not.toContain('wide');
   });
 
+  it('pins the name column only while the table actually scrolls', async () => {
+    let contentWidth = COLUMN;
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => contentWidth);
+    expect((await mountTable()).find('[data-testid=docs-table-scroll]').classes()).not.toContain('scrollable');
+
+    contentWidth = COLUMN + 200;
+    expect((await mountTable()).find('[data-testid=docs-table-scroll]').classes()).toContain('scrollable');
+  });
+
   it('flips the wide class and aria-pressed on click, and stores the choice', async () => {
     const wrapper = await mountTable();
     const button = wrapper.find('[data-testid=docs-wide-tables-toggle]');

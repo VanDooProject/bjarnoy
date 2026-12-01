@@ -4,7 +4,7 @@ import { useDocsWideTables } from '../../composables/useDocsWideTables';
 
 // The one wrapper for a table on a docs page (default slot: the `<table>`).
 // - Scrolls sideways when the table is wider than its column. The first column (the row's name) stays put
-//   (sticky), gets a shadow on its right edge while the table is scrolled, and the right edge fades while more
+//   (sticky, only while the table actually scrolls), gets a shadow on its right edge while the table is scrolled, and the right edge fades while more
 //   is hidden there.
 // - On a wide screen a table that does not fit the reading column offers a "Widen tables" button above it. It
 //   is one choice for every docs table (useDocsWideTables), so all tables of the page widen together; the text
@@ -19,6 +19,7 @@ const wideScreen = ref(false);
 const overflowing = ref(false);
 const scrolled = ref(false);
 const moreRight = ref(false);
+const scrollable = ref(false);
 
 const showToggle = computed(() => wideScreen.value && overflowing.value);
 const widened = computed(() => showToggle.value && wideSetting.enabled.value);
@@ -35,6 +36,7 @@ function naturalWidth(table: HTMLElement): number {
 function updateScrollState(): void {
   const el = scroller.value;
   if (!el) return;
+  scrollable.value = el.scrollWidth > el.clientWidth + 1;
   scrolled.value = el.scrollLeft > 0;
   moreRight.value = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
 }
@@ -103,7 +105,7 @@ function toggle(): void {
     <div
       ref="scroller"
       class="scroll"
-      :class="{ wide: widened, scrolled, more: moreRight }"
+      :class="{ wide: widened, scrollable, scrolled, more: moreRight }"
       data-testid="docs-table-scroll"
       @scroll.passive="updateScrollState"
     >
@@ -150,8 +152,9 @@ function toggle(): void {
   -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
   mask-image: linear-gradient(90deg, #000 calc(100% - 48px), transparent);
 }
-/* The name column stays in view while the rest scrolls. */
-.scroll :deep(tr > :first-child) {
+/* The name column stays in view while the rest scrolls (only then: a table that fits keeps its rows' own
+   backgrounds, e.g. a highlighted row). */
+.scroll.scrollable :deep(tr > :first-child) {
   position: sticky;
   left: 0;
   z-index: 1;
