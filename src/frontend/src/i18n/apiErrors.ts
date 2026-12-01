@@ -33,5 +33,8 @@ export function apiErrorMessage(err: unknown, fallback: string): string {
     return fallback;
   }
   const path = `apiErrors.rejections.${code}`;
-  return i18n.global.te(path) ? (i18n.global.t(path) as string) : fallback;
+  if (!i18n.global.te(path)) return fallback;
+  // The rejections that name a number (RouteTooLong: how far the search got) read it off the problem's extension.
+  const percent = err instanceof ApiError ? (err.problem?.routeProgressPercent ?? 0) : 0;
+  return i18n.global.t(path, { percent }) as string;
 }

@@ -15,7 +15,7 @@ using Movement = Bjarnoy.Domain.Movement.Movement;
 
 namespace Bjarnoy.Infrastructure.Services;
 
-public sealed record ArmyDispatchResult(DispatchRejection Rejection, ArmyEntity? Army = null, bool WorldPaused = false)
+public sealed record ArmyDispatchResult(DispatchRejection Rejection, ArmyEntity? Army = null, bool WorldPaused = false, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == DispatchRejection.None && Army is not null;
 }
@@ -73,7 +73,7 @@ public sealed record RetargetFoundingApiResult(RetargetFoundingRejection Rejecti
 }
 
 /// <summary>The outcome of asking to send an already-fielded army onward (issue #156) — mirrors <see cref="RetargetFoundingApiResult"/>. <c>Army</c> is the army that left (the new one for a split).</summary>
-public sealed record FieldOrderApiResult(FieldOrderRejection Rejection, ArmyEntity? Army = null, bool ArmyNotFound = false)
+public sealed record FieldOrderApiResult(FieldOrderRejection Rejection, ArmyEntity? Army = null, bool ArmyNotFound = false, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == FieldOrderRejection.None && Army is not null;
 }
@@ -427,7 +427,7 @@ public sealed class ArmyService(
                 // Even a refused dispatch may have completed queued work while
                 // settling, which is a real change worth keeping.
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-                return new ArmyDispatchResult(decision.Rejection);
+                return new ArmyDispatchResult(decision.Rejection, RouteProgress: decision.RouteProgress);
             }
 
             dispatchedFrom = decision.Settlement!;
@@ -445,7 +445,7 @@ public sealed class ArmyService(
             if (!decision.Accepted)
             {
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
-                return new ArmyDispatchResult(decision.Rejection);
+                return new ArmyDispatchResult(decision.Rejection, RouteProgress: decision.RouteProgress);
             }
 
             dispatchedFrom = decision.Settlement!;
@@ -979,14 +979,14 @@ public sealed class ArmyService(
         }
 
         // A refused order may still have advanced the army's own journey while settling above, which is a real change worth keeping.
-        async Task<FieldOrderApiResult> RejectAsync(FieldOrderRejection reason)
+        async Task<FieldOrderApiResult> RejectAsync(FieldOrderRejection reason, double routeProgress = 0)
         {
             if (outcome == ArmySettleOutcome.Updated)
             {
                 await SaveAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            return new FieldOrderApiResult(reason, army);
+            return new FieldOrderApiResult(reason, army, RouteProgress: routeProgress);
         }
 
         var domain = army.ToDomain();
@@ -1064,7 +1064,7 @@ public sealed class ArmyService(
 
         if (!result.Accepted)
         {
-            return await RejectAsync(result.Rejection).ConfigureAwait(false);
+            return await RejectAsync(result.Rejection, result.RouteProgress).ConfigureAwait(false);
         }
 
         var left = army;

@@ -500,7 +500,7 @@ public sealed partial record Army
         var (fullPath, routeRejection) = router.Chain(fromSpot, [.. routeWaypoints, routeDestination], isLandUnit);
         if (fullPath is null)
         {
-            return DispatchDecision.Rejected(routeRejection);
+            return DispatchDecision.Rejected(routeRejection, router.LimitProgress);
         }
 
         var stacks = settlementDecision.Stacks!;
@@ -2459,7 +2459,7 @@ public sealed partial record Army
                 var search = router.Find(stops[i], stops[i + 1], isLandUnit);
                 if (search.Path is not { Count: > 0 } leg)
                 {
-                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit));
+                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit), search.Progress);
                 }
 
                 fullPath.AddRange(leg.Skip(1));
@@ -2480,7 +2480,7 @@ public sealed partial record Army
                 var search = router.Find(stops[i], stops[i + 1], isLandUnit);
                 if (search.Path is not { Count: > 0 } leg)
                 {
-                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit));
+                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit), search.Progress);
                 }
 
                 fullPath.AddRange(leg.Skip(1));
@@ -2494,7 +2494,7 @@ public sealed partial record Army
             var returnSearch = router.Find(routeDestination, homeHex, isLandUnit);
             if (returnSearch.Path is not { Count: > 0 } found)
             {
-                return FieldOrderResult.Rejected(NoRouteRejection(returnSearch, isLandUnit));
+                return FieldOrderResult.Rejected(NoRouteRejection(returnSearch, isLandUnit), returnSearch.Progress);
             }
 
             returnPath = found;
@@ -3047,11 +3047,12 @@ public enum FieldOrderRejection
 /// <param name="Remainder">
 /// For a split, the part that stays where it is (same id as the army that was ordered); <see langword="null"/> when the whole army was ordered.
 /// </param>
-public sealed record FieldOrderResult(FieldOrderRejection Rejection, Army? Army = null, Army? Remainder = null)
+public sealed record FieldOrderResult(FieldOrderRejection Rejection, Army? Army = null, Army? Remainder = null, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == FieldOrderRejection.None && Army is not null;
 
-    public static FieldOrderResult Rejected(FieldOrderRejection reason) => new(reason);
+    /// <param name="routeProgress">For <see cref="FieldOrderRejection.RouteTooLong"/>: how far the failing leg's search got (<see cref="PathSearch.Progress"/>).</param>
+    public static FieldOrderResult Rejected(FieldOrderRejection reason, double routeProgress = 0) => new(reason, RouteProgress: routeProgress);
 
     public static FieldOrderResult Accept(Army army, Army? remainder = null) => new(FieldOrderRejection.None, army, remainder);
 }
@@ -3184,11 +3185,12 @@ public enum DispatchRejection
 }
 
 /// <summary>The outcome of asking to dispatch an army — mirrors <see cref="BuildDecision"/>.</summary>
-public sealed record DispatchDecision(DispatchRejection Rejection, Settlement? Settlement = null, Army? Army = null)
+public sealed record DispatchDecision(DispatchRejection Rejection, Settlement? Settlement = null, Army? Army = null, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == DispatchRejection.None && Settlement is not null && Army is not null;
 
-    public static DispatchDecision Rejected(DispatchRejection reason) => new(reason);
+    /// <param name="routeProgress">For <see cref="DispatchRejection.RouteTooLong"/>: how far the failing leg's search got (<see cref="PathSearch.Progress"/>).</param>
+    public static DispatchDecision Rejected(DispatchRejection reason, double routeProgress = 0) => new(reason, RouteProgress: routeProgress);
 
     public static DispatchDecision Accept(Settlement settlement, Army army) => new(DispatchRejection.None, settlement, army);
 }

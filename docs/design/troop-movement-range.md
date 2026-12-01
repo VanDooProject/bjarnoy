@@ -210,11 +210,19 @@ Consequences:
   axis-straight leg) into one straight line. `HexPathfinder.Smooth` and `smooth` in `hexPath.ts`
   do the same, on the same `HexCoord.Line` / `hexLine` hex line, so both sides return identical routes.
 - **The search is capped.** `HexPathfinder` expands at most 250,000 nodes per order, shared by
-  all the searches the order makes: every leg through its waypoints, and a field order's way
+  the searches the order makes (exceptions below): every leg through its waypoints, and a field order's way
   home (the TS twin `MAX_EXPANDED_NODES` in `hexPath.ts` matches for a single search); a long sea
   route that detours around land can need ~100,000 (a 534-hex fleet route against a 345-hex
   straight distance took 93,000, ~50 ms). Past the cap the search reports `LimitReached` and
   the order is refused as `RouteTooLong`.
+  A dispatch from several garrison spots runs the first group's search to the first stop under
+  the order's budget; once that has succeeded, the other groups' searches to the same stop each
+  get a budget of their own. The departure re-plan of a gathering (it runs at a server tick, not on
+  a player request) gives every search a full budget of its own. Routes already known are not searched again: a group's walk to the
+  join hex is the first part of its own route, and the merged army's way from the join hex to the
+  first stop is the rest of the anchor route. A refusal as `RouteTooLong` reports how far the
+  planning got: the percent (floored) of the straight-line distance from start to goal that the
+  nearest expanded hex covered, for the leg that ran out (API extension `routeProgressPercent`).
 - **Route planning is rate-limited per player.** The endpoints that run the search (dispatch,
   recall, field orders, founding retarget, sending a guest home) share one sliding-window limit
   of 30 requests per minute per player (user id; the owner id without an account); the next one
