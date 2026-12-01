@@ -439,7 +439,7 @@ const isTouch = useMediaQuery(TOUCH_QUERY);
 // screen competes with the tutorial. It comes back the moment onboarding
 // finishes (`guidance.complete`), when the completion banner hands off to
 // the full game. Desktop, and the pre-founding column/floating
-// "I already have a settlement" menu, are unaffected — this only ever swaps the *founded*-branch
+// "I have a settlement" menu, are unaffected — this only ever swaps the *founded*-branch
 // TopBar below.
 const hideBarForTutorial = computed(
   () => isCompactHudLanding.value && player.hasFoundedSettlement && !guidance.value.complete,
@@ -979,7 +979,7 @@ watch(
          them for someone who hasn't founded anything (the account-creation
          deferral rule in docs/design/zip-brainstorms.md:44). The mockup
          (docs/design/img/but_building_on_map.png) has exactly one thing on
-         the right pre-founding: "I already have a settlement". Once founded, the
+         the right pre-founding: "I have a settlement". Once founded, the
          view flips into settlement mode in place (see foundHere below, no
          route change) and the in-game nav becomes correct again — hence the
          switch on the same flag that gates everything else in this view. -->
