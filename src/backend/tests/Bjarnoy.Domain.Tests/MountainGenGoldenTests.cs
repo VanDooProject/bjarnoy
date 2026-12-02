@@ -25,8 +25,8 @@ public class MountainGenGoldenTests
     /// <summary>The presets the fixture covers: name, the options of a seed.</summary>
     private static readonly (string Name, Func<int, WorldGenerationOptions> Options, int[] Seeds)[] Presets =
     [
-        ("compact", seed => WorldGenerationOptions.Compact(seed, 300), [1, 7, 42]),
-        ("normal", TestWorlds.Options, [1, 2]),
+        ("compact", seed => WorldGenerationOptions.Compact(seed, 300) with { MountainGenVersion = MountainGenVersions.V1 }, [1, 7, 42]),
+        ("normal", seed => TestWorlds.Options(seed) with { MountainGenVersion = MountainGenVersions.V1 }, [1, 2]),
     ];
 
     private static WorldGenerationOptions OptionsOf(string preset, int seed) =>

@@ -38,6 +38,7 @@ public sealed record WorldResponse(
     DateTimeOffset? StartsAt,
     bool EndbossTriggered,
     bool FrozenIslesEnabled,
+    string MountainStyle,
     double SpeedFactor,
     WorldGenerationResponse Generation,
     WorldMovementResponse Movement)
@@ -62,6 +63,7 @@ public sealed record WorldResponse(
             world.StartsAt,
             world.EndbossTriggeredAt is not null,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
             world.SpeedFactor,
             WorldGenerationResponse.From(world.ToGenerationOptions()),
             WorldMovementResponse.Current);
@@ -192,7 +194,8 @@ public sealed record WorldGenerationResponse(
     double BeachThreshold,
     double MountainThreshold,
     double MountainRockiness,
-    double ForestRockiness)
+    double ForestRockiness,
+    int MountainGenVersion)
 {
     public static WorldGenerationResponse From(WorldGenerationOptions options)
     {
@@ -221,7 +224,8 @@ public sealed record WorldGenerationResponse(
             options.BeachThreshold,
             options.MountainThreshold,
             options.MountainRockiness,
-            options.ForestRockiness);
+            options.ForestRockiness,
+            options.MountainGenVersion);
     }
 }
 
