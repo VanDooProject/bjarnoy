@@ -240,14 +240,14 @@ async function saveSettings(world: AdminWorldResponse) {
   }
 }
 
-// The run states a world can be put in, with the backend action that gets
-// it there (POST /admin/worlds/{id}/run-state).
 const MOUNTAIN_STYLES: readonly MountainStyle[] = ['singleTile', 'peak'];
 
 function mountainStyleName(style: MountainStyle): string {
   return t(`adminWorlds.mountainStyles.${style}`);
 }
 
+// The run states a world can be put in, with the backend action that gets
+// it there (POST /admin/worlds/{id}/run-state).
 const RUN_STATES = ['running', 'paused', 'maintenance', 'locked'] as const;
 const ACTION_FOR_STATE: Record<string, string> = {
   running: 'resume',
