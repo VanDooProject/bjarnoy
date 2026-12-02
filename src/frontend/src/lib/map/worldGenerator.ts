@@ -40,6 +40,13 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
   return a + (b - a) * ty;
 }
 
+/** Mountain generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
+export const MOUNTAIN_GEN_V1 = 1;
+/** The version a new world gets; the peak-rule port flips this to 2. Mirrors `MountainGenVersions.NewWorldDefault`. */
+export const MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT = MOUNTAIN_GEN_V1;
+/** The highest version this build generates. Mirrors `MountainGenVersions.Latest`. */
+export const MOUNTAIN_GEN_VERSION_LATEST = MOUNTAIN_GEN_V1;
+
 /**
  * The generation constants a world was created with — mirrors the backend's
  * `WorldGenerationOptions`/`WorldGenerationResponse` (issue #159 part B).
@@ -84,12 +91,14 @@ export interface WorldGenerationConstants {
   islandSmallShare: number;
   islandLargeShare: number;
   beachThreshold: number;
-  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the chain rule). */
+  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the mountain generation version). */
   mountainThreshold: number;
   /** Wasted islands only: the noise a hex must beat to be mountain. */
   mountainRockiness: number;
   /** Wasted islands only: the noise a hex must beat to be forest (green islands use the grove rule). */
   forestRockiness: number;
+  /** Which green-island mountain rule the world was generated with (`MOUNTAIN_GEN_V1`, ...). Changes only through a reseed. */
+  mountainGenVersion: number;
 }
 
 /** `WorldGenerationOptions`'s own C# defaults — demo mode's world (no backend to ask). */
@@ -117,6 +126,7 @@ export const DEFAULT_GENERATION: WorldGenerationConstants = {
   mountainThreshold: 0.4,
   mountainRockiness: 0.72,
   forestRockiness: 0.52,
+  mountainGenVersion: MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT,
 };
 
 /**
@@ -963,13 +973,22 @@ function seesSea(q: number, r: number, world: WorldSeed, wasted: boolean): boole
   return false;
 }
 
+function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null): boolean {
+  switch (world.generation.mountainGenVersion) {
+    case MOUNTAIN_GEN_V1:
+      return mountainV1At(q, r, t, world.seed, sp);
+    default:
+      throw new Error(`Mountain generation version ${world.generation.mountainGenVersion} is not implemented.`);
+  }
+}
+
 export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   const { col, row } = axialToOddQ({ q, r });
   const island = closestIsland(col, row, world, false);
   if (!island) return 'sea';
   if (island.t > world.generation.beachThreshold && seesSea(q, r, world, false)) return 'sand';
   const sp = island.t > MOUNTAIN_MAX_DEPTH ? null : spineAt(island.is, island.qx, island.qy, world.seed);
-  if (chainMountainAt(q, r, island.t, world.seed, sp)) return 'mountain';
+  if (mountainAt(q, r, island.t, world, sp)) return 'mountain';
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
 }
 
@@ -1132,9 +1151,9 @@ function crestAt(sp: Spine, seed: number, crest: number, offFrac: number, passBe
 /**
  * Whether green-island hex `(q, r)` at depth `t` is mountain: chains along the island's spine
  * (a second parallel chain on wide islands) with passes, a rough rim, and tapered spur arms off the
- * massifs. Mirrors `TerrainSampler.ChainMountainAt`.
+ * massifs. Mirrors `TerrainSampler.MountainV1At`.
  */
-export function chainMountainAt(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
+export function mountainV1At(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
   if (!sp || t > MOUNTAIN_MAX_DEPTH) return false;
   const x = 1.5 * q;
   const y = SQRT3 * (r + q / 2);

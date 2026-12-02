@@ -8,6 +8,7 @@ import goldenFixtureJson from '../../../../shared/mountain-gen-v1-golden.json';
 import { neighbors } from '../hex/coords';
 import {
   COMPACT_GENERATION,
+  MOUNTAIN_GEN_V1,
   DEFAULT_GENERATION,
   springMountainShapeAt,
   terrainAt,
@@ -30,8 +31,8 @@ const fixture = goldenFixtureJson as unknown as {
 
 /** The backend's `WorldGenerationOptions.Compact(seed, 300)` and `TestWorlds.Options(seed)` (the defaults at radius 1000). */
 const PRESETS: Record<string, WorldGenerationConstants> = {
-  compact: COMPACT_GENERATION,
-  normal: { ...DEFAULT_GENERATION, worldRadius: 1000 },
+  compact: { ...COMPACT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 },
+  normal: { ...DEFAULT_GENERATION, worldRadius: 1000, mountainGenVersion: MOUNTAIN_GEN_V1 },
 };
 
 async function sha256(text: string): Promise<string> {
