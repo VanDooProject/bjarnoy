@@ -142,6 +142,6 @@
     "server": "The server ran into an error. Try again in a moment."
   },
   "hints": {
-    "UnreachableLegAddShips": "No land route: mountains and wide rivers can't be crossed. Add ships to sail there."
+    "addShips": "Add ships to sail there."
   }
 }

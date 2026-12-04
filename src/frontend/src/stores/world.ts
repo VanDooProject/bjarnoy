@@ -2466,11 +2466,18 @@ export const useWorldStore = defineStore('world', {
         await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
         await this.refreshLiveSettlement(); // garrison shrank by the dispatched units
       } catch (err) {
-        const garrison = source.garrisonSpots.flatMap((spot) => spot.stacks);
-        draft.error =
-          rejectionCodeOf(err) === 'UnreachableLeg' && shipsCouldCarry(draft.unitCounts, garrison, useUnitCatalogueStore().byType)
-            ? i18n.global.t('apiErrors.hints.UnreachableLegAddShips')
-            : apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const message = apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const camp = draft.targetCamp ? this.model.campAt(draft.targetCamp) : undefined;
+        const addShips =
+          rejectionCodeOf(err) === 'UnreachableLeg' &&
+          shipsCouldCarry(
+            draft.mission,
+            !!camp && isSandCampFamily(camp.family),
+            draft.unitCounts,
+            source.garrisonSpots.flatMap((spot) => spot.stacks),
+            useUnitCatalogueStore().byType,
+          );
+        draft.error = addShips ? `${message} ${i18n.global.t('apiErrors.hints.addShips')}` : message;
       } finally {
         draft.submitting = false;
       }

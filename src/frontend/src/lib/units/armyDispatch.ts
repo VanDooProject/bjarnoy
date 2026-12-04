@@ -207,14 +207,18 @@ export function fleetLacksLandTroops(
 }
 
 /**
- * Whether ships could carry a dispatch the server refused for want of a land route: the selection has no ship, and the garrison
- * it leaves from has one to add.
+ * Whether ships could carry a dispatch the server refused for want of a land route: the mission is one a fleet can sail
+ * (not a move, which a fleet ends on water, nor a hunt at a land camp other than sand, which takes no ships), the selection
+ * has no ship, and the garrison it leaves from has one to add.
  */
 export function shipsCouldCarry(
+  mission: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp',
+  campOnSand: boolean,
   unitCounts: Record<string, number>,
   garrison: ReadonlyArray<{ unit: string; count: number }>,
   byType: Record<string, UnitDefinitionResponse>,
 ): boolean {
+  if (mission === 'move' || (mission === 'hunt' && !campOnSand)) return false;
   const isShip = (type: string) => byType[type]?.class === 'ship';
   if (Object.entries(unitCounts).some(([type, count]) => count > 0 && isShip(type))) return false;
   return garrison.some((g) => g.count > 0 && isShip(g.unit));

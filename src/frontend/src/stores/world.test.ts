@@ -315,28 +315,80 @@ describe('useWorldStore confirmDispatch with no land route', () => {
     expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
   });
 
-  it('suggests adding ships when the order has none and the garrison does', async () => {
+  const NO_LAND_ROUTE = "No land route: mountains and wide rivers can't be crossed.";
+  const ADD_SHIPS = `${NO_LAND_ROUTE} Add ships to sail there.`;
+
+  async function refusedNoLandRoute() {
     const store = await loadStoreModule(false);
     const { ApiError } = await import('../api/client');
     const { useUnitCatalogueStore } = await import('./unitCatalogue');
     useUnitCatalogueStore().definitions = [
       { type: 'settler', class: 'civilian' },
+      { type: 'spearman', class: 'infantry' },
       { type: 'karve', class: 'ship' },
     ] as unknown as UnitDefinitionResponse[];
     dispatchArmy.mockReset().mockRejectedValue(new ApiError(409, { title: 'The dispatch was refused.', rejection: 'UnreachableLeg' }));
     store.selectedSettlementId = 'home-1';
+    return store;
+  }
+
+  it('suggests adding ships when a founding party has none and the garrison does', async () => {
+    const store = await refusedNoLandRoute();
     store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
     store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
 
     await store.confirmDispatch();
 
-    expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed. Add ships to sail there.");
+    expect(store.dispatchDraft!.error).toBe(ADD_SHIPS);
 
     // With a ship aboard the order sails, so a refusal is not about ships missing.
     store.setDispatchUnitCount('karve', 1);
     await store.confirmDispatch();
 
-    expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships the garrison does not have', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships for a move, which a fleet ends on water', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'spearman', count: 2 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 });
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+    store.dispatchDraft!.provisions = 10;
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it("reads the ships from the garrison of the realm the dispatch leaves from", async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.otherRealms = [
+      {
+        realmId: 'far',
+        name: 'Vik',
+        garrison: [{ unit: 'settler', count: 5 }],
+        garrisonSpots: [{ ...LONGHOUSE_SPOT, q: 20, r: 20, stacks: [{ unit: 'settler', count: 5 }] }],
+        buildings: [],
+        availableFood: 77,
+        armies: [],
+      },
+    ] as never;
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found', sourceRealmId: 'far' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
   });
 });
 

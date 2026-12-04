@@ -142,6 +142,6 @@
     "server": "Auf dem Server ist ein Fehler aufgetreten. Versuch es gleich noch einmal."
   },
   "hints": {
-    "UnreachableLegAddShips": "Kein Landweg: Berge und breite Flüsse lassen sich nicht überqueren. Mit Schiffen kommst du übers Wasser hin."
+    "addShips": "Nimm Schiffe mit, dann kommst du übers Wasser dorthin."
   }
 }
