@@ -1,0 +1,1378 @@
+{
+ "kind": "study-snapshot",
+ "generator": "scripts/peak-share-snapshot/generate.py",
+ "source": {
+  "repo": "VanDooProject/3D_assets",
+  "checkoutHead": "a4d141c27a56c7521ceea9ec3a819e2a307ce991",
+  "refs": {
+   "feat/peak-tarn-study": "acdf09e74c3efaeee82ee9683a30b295154b1fe1",
+   "feat/peak-springs-study": "73d8bc9b54ca88a2781f4c8c1b0dd4b8209ffc53",
+   "feat/peak-waterfall-study": "9a16e30f33be07011307ce3ea9894d1403370e1e"
+  },
+  "rule": "compose_peakstyle.ChainPlan + compose_peak_water.WaterPlan"
+ },
+ "seeds": {
+  "from": 1,
+  "to": 100,
+  "count": 100
+ },
+ "map": {
+  "columns": 22,
+  "rows": 32,
+  "hexes": 704
+ },
+ "totals": {
+  "placements": 10726,
+  "mountainHexes": 28424,
+  "mapHexes": 70400
+ },
+ "pieces": {
+  "peaks_grove": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_knoll": {
+   "placements": 793,
+   "placementShare": 0.07393,
+   "hexes": 793,
+   "mapHexShare": 0.01126,
+   "mountainHexShare": 0.0279,
+   "rangePlacements": 0,
+   "foothillPlacements": 793,
+   "byOrientation": {
+    "W": 131,
+    "NW": 129,
+    "NE": 142,
+    "E": 152,
+    "SE": 114,
+    "SW": 125
+   }
+  },
+  "peaks_massif3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_massif7": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_pair": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_pair_b": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_range3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_l": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_m": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_s": {
+   "placements": 823,
+   "placementShare": 0.07673,
+   "hexes": 823,
+   "mapHexShare": 0.01169,
+   "mountainHexShare": 0.02895,
+   "rangePlacements": 0,
+   "foothillPlacements": 823,
+   "byOrientation": {
+    "W": 147,
+    "NW": 136,
+    "NE": 121,
+    "E": 150,
+    "SE": 139,
+    "SW": 130
+   }
+  },
+  "peaks_twin": {
+   "placements": 790,
+   "placementShare": 0.07365,
+   "hexes": 790,
+   "mapHexShare": 0.01122,
+   "mountainHexShare": 0.02779,
+   "rangePlacements": 0,
+   "foothillPlacements": 790,
+   "byOrientation": {
+    "W": 128,
+    "NW": 135,
+    "NE": 136,
+    "E": 135,
+    "SE": 131,
+    "SW": 125
+   }
+  },
+  "peaksc_bar": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_bend": {
+   "placements": 110,
+   "placementShare": 0.01026,
+   "hexes": 110,
+   "mapHexShare": 0.00156,
+   "mountainHexShare": 0.00387,
+   "rangePlacements": 110,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 21,
+    "NW": 20,
+    "NE": 20,
+    "E": 14,
+    "SE": 13,
+    "SW": 22
+   }
+  },
+  "peaksc_bend60": {
+   "placements": 357,
+   "placementShare": 0.03328,
+   "hexes": 357,
+   "mapHexShare": 0.00507,
+   "mountainHexShare": 0.01256,
+   "rangePlacements": 357,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 40,
+    "NW": 55,
+    "NE": 69,
+    "E": 83,
+    "SE": 45,
+    "SW": 65
+   }
+  },
+  "peaksc_ell": {
+   "placements": 181,
+   "placementShare": 0.01687,
+   "hexes": 724,
+   "mapHexShare": 0.01028,
+   "mountainHexShare": 0.02547,
+   "rangePlacements": 181,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 48,
+    "NW": 24,
+    "NE": 34,
+    "E": 31,
+    "SE": 24,
+    "SW": 20
+   }
+  },
+  "peaksc_ell_m": {
+   "placements": 176,
+   "placementShare": 0.01641,
+   "hexes": 704,
+   "mapHexShare": 0.01,
+   "mountainHexShare": 0.02477,
+   "rangePlacements": 176,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 43,
+    "NW": 29,
+    "NE": 21,
+    "E": 21,
+    "SE": 31,
+    "SW": 31
+   }
+  },
+  "peaksc_end_a": {
+   "placements": 1667,
+   "placementShare": 0.15542,
+   "hexes": 1667,
+   "mapHexShare": 0.02368,
+   "mountainHexShare": 0.05865,
+   "rangePlacements": 1667,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 239,
+    "NW": 257,
+    "NE": 299,
+    "E": 296,
+    "SE": 310,
+    "SW": 266
+   }
+  },
+  "peaksc_end_b": {
+   "placements": 1596,
+   "placementShare": 0.1488,
+   "hexes": 1596,
+   "mapHexShare": 0.02267,
+   "mountainHexShare": 0.05615,
+   "rangePlacements": 1596,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 242,
+    "NW": 250,
+    "NE": 269,
+    "E": 300,
+    "SE": 260,
+    "SW": 275
+   }
+  },
+  "peaksc_flower_fork": {
+   "placements": 437,
+   "placementShare": 0.04074,
+   "hexes": 3059,
+   "mapHexShare": 0.04345,
+   "mountainHexShare": 0.10762,
+   "rangePlacements": 437,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 78,
+    "NW": 128,
+    "NE": 83,
+    "E": 58,
+    "SE": 51,
+    "SW": 39
+   }
+  },
+  "peaksc_flower_link": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_flower_turn": {
+   "placements": 117,
+   "placementShare": 0.01091,
+   "hexes": 819,
+   "mapHexShare": 0.01163,
+   "mountainHexShare": 0.02881,
+   "rangePlacements": 117,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 15,
+    "NW": 27,
+    "NE": 6,
+    "E": 26,
+    "SE": 21,
+    "SW": 22
+   }
+  },
+  "peaksc_fork1": {
+   "placements": 327,
+   "placementShare": 0.03049,
+   "hexes": 327,
+   "mapHexShare": 0.00464,
+   "mountainHexShare": 0.0115,
+   "rangePlacements": 327,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 52,
+    "NW": 50,
+    "NE": 53,
+    "E": 67,
+    "SE": 55,
+    "SW": 50
+   }
+  },
+  "peaksc_line": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_line_fork": {
+   "placements": 224,
+   "placementShare": 0.02088,
+   "hexes": 672,
+   "mapHexShare": 0.00955,
+   "mountainHexShare": 0.02364,
+   "rangePlacements": 224,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 46,
+    "NW": 32,
+    "NE": 32,
+    "E": 48,
+    "SE": 40,
+    "SW": 26
+   }
+  },
+  "peaksc_line_turn": {
+   "placements": 188,
+   "placementShare": 0.01753,
+   "hexes": 564,
+   "mapHexShare": 0.00801,
+   "mountainHexShare": 0.01984,
+   "rangePlacements": 188,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 47,
+    "NW": 27,
+    "NE": 16,
+    "E": 48,
+    "SE": 38,
+    "SW": 12
+   }
+  },
+  "peaksc_link": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_massif10": {
+   "placements": 95,
+   "placementShare": 0.00886,
+   "hexes": 950,
+   "mapHexShare": 0.01349,
+   "mountainHexShare": 0.03342,
+   "rangePlacements": 95,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 13,
+    "NW": 11,
+    "NE": 15,
+    "E": 21,
+    "SE": 18,
+    "SW": 17
+   }
+  },
+  "peaksc_massif12": {
+   "placements": 319,
+   "placementShare": 0.02974,
+   "hexes": 3828,
+   "mapHexShare": 0.05437,
+   "mountainHexShare": 0.13467,
+   "rangePlacements": 319,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 47,
+    "NW": 58,
+    "NE": 54,
+    "E": 48,
+    "SE": 59,
+    "SW": 53
+   }
+  },
+  "peaksc_massif12_turn": {
+   "placements": 72,
+   "placementShare": 0.00671,
+   "hexes": 864,
+   "mapHexShare": 0.01227,
+   "mountainHexShare": 0.0304,
+   "rangePlacements": 72,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 10,
+    "NW": 7,
+    "NE": 16,
+    "E": 14,
+    "SE": 12,
+    "SW": 13
+   }
+  },
+  "peaksc_massif19": {
+   "placements": 130,
+   "placementShare": 0.01212,
+   "hexes": 2470,
+   "mapHexShare": 0.03509,
+   "mountainHexShare": 0.0869,
+   "rangePlacements": 130,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 23,
+    "NW": 20,
+    "NE": 18,
+    "E": 18,
+    "SE": 18,
+    "SW": 33
+   }
+  },
+  "peaksc_massif19_turn": {
+   "placements": 20,
+   "placementShare": 0.00186,
+   "hexes": 380,
+   "mapHexShare": 0.0054,
+   "mountainHexShare": 0.01337,
+   "rangePlacements": 20,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 4,
+    "NW": 5,
+    "NE": 4,
+    "E": 2,
+    "SE": 1,
+    "SW": 4
+   }
+  },
+  "peaksc_pair": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_pair_fork": {
+   "placements": 133,
+   "placementShare": 0.0124,
+   "hexes": 266,
+   "mapHexShare": 0.00378,
+   "mountainHexShare": 0.00936,
+   "rangePlacements": 133,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 21,
+    "NW": 17,
+    "NE": 29,
+    "E": 21,
+    "SE": 29,
+    "SW": 16
+   }
+  },
+  "peaksc_pair_side": {
+   "placements": 289,
+   "placementShare": 0.02694,
+   "hexes": 578,
+   "mapHexShare": 0.00821,
+   "mountainHexShare": 0.02033,
+   "rangePlacements": 289,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 30,
+    "NW": 38,
+    "NE": 61,
+    "E": 47,
+    "SE": 41,
+    "SW": 72
+   }
+  },
+  "peaksc_pair_side_m": {
+   "placements": 312,
+   "placementShare": 0.02909,
+   "hexes": 624,
+   "mapHexShare": 0.00886,
+   "mountainHexShare": 0.02195,
+   "rangePlacements": 312,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 35,
+    "NW": 87,
+    "NE": 53,
+    "E": 32,
+    "SE": 58,
+    "SW": 47
+   }
+  },
+  "peaksc_pair_spur": {
+   "placements": 137,
+   "placementShare": 0.01277,
+   "hexes": 274,
+   "mapHexShare": 0.00389,
+   "mountainHexShare": 0.00964,
+   "rangePlacements": 137,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 35,
+    "NW": 21,
+    "NE": 10,
+    "E": 35,
+    "SE": 21,
+    "SW": 15
+   }
+  },
+  "peaksc_pair_spur_m": {
+   "placements": 140,
+   "placementShare": 0.01305,
+   "hexes": 280,
+   "mapHexShare": 0.00398,
+   "mountainHexShare": 0.00985,
+   "rangePlacements": 140,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 36,
+    "NW": 16,
+    "NE": 23,
+    "E": 28,
+    "SE": 15,
+    "SW": 22
+   }
+  },
+  "peaksc_pair_turn": {
+   "placements": 185,
+   "placementShare": 0.01725,
+   "hexes": 370,
+   "mapHexShare": 0.00526,
+   "mountainHexShare": 0.01302,
+   "rangePlacements": 185,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 45,
+    "NW": 35,
+    "NE": 21,
+    "E": 40,
+    "SE": 19,
+    "SW": 25
+   }
+  },
+  "peaksc_pair_turn_m": {
+   "placements": 293,
+   "placementShare": 0.02732,
+   "hexes": 586,
+   "mapHexShare": 0.00832,
+   "mountainHexShare": 0.02062,
+   "rangePlacements": 293,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 84,
+    "NW": 27,
+    "NE": 44,
+    "E": 54,
+    "SE": 26,
+    "SW": 58
+   }
+  },
+  "peaksc_rhomb": {
+   "placements": 200,
+   "placementShare": 0.01865,
+   "hexes": 800,
+   "mapHexShare": 0.01136,
+   "mountainHexShare": 0.02815,
+   "rangePlacements": 200,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 35,
+    "NW": 50,
+    "NE": 39,
+    "E": 34,
+    "SE": 13,
+    "SW": 29
+   }
+  },
+  "peaksc_tri": {
+   "placements": 145,
+   "placementShare": 0.01352,
+   "hexes": 435,
+   "mapHexShare": 0.00618,
+   "mountainHexShare": 0.0153,
+   "rangePlacements": 145,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 34,
+    "NW": 22,
+    "NE": 22,
+    "E": 16,
+    "SE": 30,
+    "SW": 21
+   }
+  },
+  "peaksc_tri_turn": {
+   "placements": 58,
+   "placementShare": 0.00541,
+   "hexes": 174,
+   "mapHexShare": 0.00247,
+   "mountainHexShare": 0.00612,
+   "rangePlacements": 58,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 9,
+    "NW": 10,
+    "NE": 15,
+    "E": 8,
+    "SE": 9,
+    "SW": 7
+   }
+  },
+  "peakt_cirque7": {
+   "placements": 55,
+   "placementShare": 0.00513,
+   "hexes": 385,
+   "mapHexShare": 0.00547,
+   "mountainHexShare": 0.01354,
+   "rangePlacements": 55,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 7,
+    "NW": 15,
+    "NE": 7,
+    "E": 12,
+    "SE": 14,
+    "SW": 0
+   }
+  },
+  "peakt_gorge1": {
+   "placements": 3,
+   "placementShare": 0.00028,
+   "hexes": 3,
+   "mapHexShare": 4e-05,
+   "mountainHexShare": 0.00011,
+   "rangePlacements": 3,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 1,
+    "NW": 1,
+    "NE": 0,
+    "E": 1,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakt_meltwater7": {
+   "placements": 252,
+   "placementShare": 0.02349,
+   "hexes": 1764,
+   "mapHexShare": 0.02506,
+   "mountainHexShare": 0.06206,
+   "rangePlacements": 252,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 37,
+    "NW": 0,
+    "NE": 47,
+    "E": 51,
+    "SE": 48,
+    "SW": 69
+   }
+  },
+  "peakt_paternoster3": {
+   "placements": 20,
+   "placementShare": 0.00186,
+   "hexes": 60,
+   "mapHexShare": 0.00085,
+   "mountainHexShare": 0.00211,
+   "rangePlacements": 20,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 2,
+    "NW": 5,
+    "NE": 0,
+    "E": 2,
+    "SE": 4,
+    "SW": 7
+   }
+  },
+  "peakt_saddle4": {
+   "placements": 82,
+   "placementShare": 0.00764,
+   "hexes": 328,
+   "mapHexShare": 0.00466,
+   "mountainHexShare": 0.01154,
+   "rangePlacements": 82,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 19,
+    "NW": 0,
+    "NE": 12,
+    "E": 14,
+    "SE": 20,
+    "SW": 17
+   }
+  },
+  "peakspring_bend_crook": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakspring_end_mouth": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakspring_flower_snowmelt": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakspring_pair_hollow": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakspring_seep": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakfall_melt1": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakfall_ribbon7": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakfall_saddle3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakfall_steps3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  }
+ },
+ "slots": [
+  {
+   "id": "bend",
+   "pieces": [
+    "peaksc_bend"
+   ],
+   "placements": 113,
+   "looks": {
+    "peakspring_bend_crook": 0,
+    "peakt_gorge1": 3
+   },
+   "fallback": 110,
+   "fallbackShare": 0.97345
+  },
+  {
+   "id": "end_a+end_b",
+   "pieces": [
+    "peaksc_end_a",
+    "peaksc_end_b"
+   ],
+   "placements": 3263,
+   "looks": {
+    "peakfall_melt1": 0,
+    "peakspring_end_mouth": 0,
+    "peakspring_seep": 0
+   },
+   "fallback": 3263,
+   "fallbackShare": 1.0
+  },
+  {
+   "id": "flower_fork",
+   "pieces": [
+    "peaksc_flower_fork"
+   ],
+   "placements": 689,
+   "looks": {
+    "peakt_meltwater7": 252
+   },
+   "fallback": 437,
+   "fallbackShare": 0.63425
+  },
+  {
+   "id": "flower_turn",
+   "pieces": [
+    "peaksc_flower_turn"
+   ],
+   "placements": 172,
+   "looks": {
+    "peakfall_ribbon7": 0,
+    "peakspring_flower_snowmelt": 0,
+    "peakt_cirque7": 55
+   },
+   "fallback": 117,
+   "fallbackShare": 0.68023
+  },
+  {
+   "id": "pair_turn",
+   "pieces": [
+    "peaksc_pair_turn"
+   ],
+   "placements": 185,
+   "looks": {
+    "peakspring_pair_hollow": 0
+   },
+   "fallback": 185,
+   "fallbackShare": 1.0
+  },
+  {
+   "id": "rhomb",
+   "pieces": [
+    "peaksc_rhomb"
+   ],
+   "placements": 282,
+   "looks": {
+    "peakt_saddle4": 82
+   },
+   "fallback": 200,
+   "fallbackShare": 0.70922
+  },
+  {
+   "id": "tri_turn",
+   "pieces": [
+    "peaksc_tri_turn"
+   ],
+   "placements": 78,
+   "looks": {
+    "peakfall_saddle3": 0,
+    "peakfall_steps3": 0,
+    "peakt_paternoster3": 20
+   },
+   "fallback": 58,
+   "fallbackShare": 0.74359
+  }
+ ],
+ "looks": {
+  "peakt_cirque7": {
+   "kind": "tarn",
+   "slot": "flower_turn",
+   "inRule": true,
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakt_gorge1": {
+   "kind": "gorge",
+   "slot": "bend",
+   "inRule": true,
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakt_meltwater7": {
+   "kind": "tarn",
+   "slot": "flower_fork",
+   "inRule": true,
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakt_paternoster3": {
+   "kind": "tarn",
+   "slot": "tri_turn",
+   "inRule": true,
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakt_saddle4": {
+   "kind": "tarn",
+   "slot": "rhomb",
+   "inRule": true,
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakspring_bend_crook": {
+   "kind": "spring",
+   "slot": "bend",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "full",
+     "percent": 100
+    },
+    "NW": {
+     "rating": "good",
+     "percent": 61
+    },
+    "NE": {
+     "rating": "none",
+     "percent": 0
+    },
+    "E": {
+     "rating": "none",
+     "percent": 0
+    },
+    "SE": {
+     "rating": "none",
+     "percent": 0
+    },
+    "SW": {
+     "rating": "good",
+     "percent": 62
+    }
+   },
+   "readabilitySource": "docs/peak-springs.md, How much of the spring a rotation shows"
+  },
+  "peakspring_end_mouth": {
+   "kind": "spring",
+   "slot": "end_a+end_b",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "full",
+     "percent": 100
+    },
+    "NW": {
+     "rating": "full",
+     "percent": 91
+    },
+    "NE": {
+     "rating": "partial",
+     "percent": 53
+    },
+    "E": {
+     "rating": "none",
+     "percent": 4
+    },
+    "SE": {
+     "rating": "none",
+     "percent": 7
+    },
+    "SW": {
+     "rating": "partial",
+     "percent": 44
+    }
+   },
+   "readabilitySource": "docs/peak-springs.md, How much of the spring a rotation shows"
+  },
+  "peakspring_flower_snowmelt": {
+   "kind": "spring",
+   "slot": "flower_turn",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "good",
+     "percent": 71
+    },
+    "NW": {
+     "rating": "partial",
+     "percent": 26
+    },
+    "NE": {
+     "rating": "none",
+     "percent": 0
+    },
+    "E": {
+     "rating": "none",
+     "percent": 14
+    },
+    "SE": {
+     "rating": "partial",
+     "percent": 47
+    },
+    "SW": {
+     "rating": "full",
+     "percent": 99
+    }
+   },
+   "readabilitySource": "docs/peak-springs.md, How much of the spring a rotation shows"
+  },
+  "peakspring_pair_hollow": {
+   "kind": "spring",
+   "slot": "pair_turn",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "good",
+     "percent": 88
+    },
+    "NW": {
+     "rating": "none",
+     "percent": 13
+    },
+    "NE": {
+     "rating": "none",
+     "percent": 0
+    },
+    "E": {
+     "rating": "partial",
+     "percent": 28
+    },
+    "SE": {
+     "rating": "partial",
+     "percent": 38
+    },
+    "SW": {
+     "rating": "full",
+     "percent": 91
+    }
+   },
+   "readabilitySource": "docs/peak-springs.md, How much of the spring a rotation shows"
+  },
+  "peakspring_seep": {
+   "kind": "spring",
+   "slot": "end_a+end_b",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "full",
+     "percent": 99
+    },
+    "NW": {
+     "rating": "good",
+     "percent": 86
+    },
+    "NE": {
+     "rating": "partial",
+     "percent": 36
+    },
+    "E": {
+     "rating": "none",
+     "percent": 18
+    },
+    "SE": {
+     "rating": "partial",
+     "percent": 32
+    },
+    "SW": {
+     "rating": "good",
+     "percent": 79
+    }
+   },
+   "readabilitySource": "docs/peak-springs.md, How much of the spring a rotation shows"
+  },
+  "peakfall_melt1": {
+   "kind": "waterfall",
+   "slot": "end_a+end_b",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "none"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "partial"
+    },
+    "E": {
+     "rating": "full"
+    },
+    "SE": {
+     "rating": "good"
+    },
+    "SW": {
+     "rating": "none"
+    }
+   },
+   "readabilitySource": "docs/peak-waterfalls.md, Facing"
+  },
+  "peakfall_ribbon7": {
+   "kind": "waterfall",
+   "slot": "flower_turn",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "none"
+    },
+    "NW": {
+     "rating": "partial"
+    },
+    "NE": {
+     "rating": "full"
+    },
+    "E": {
+     "rating": "partial"
+    },
+    "SE": {
+     "rating": "none"
+    },
+    "SW": {
+     "rating": "none"
+    }
+   },
+   "readabilitySource": "docs/peak-waterfalls.md, Facing"
+  },
+  "peakfall_saddle3": {
+   "kind": "waterfall",
+   "slot": "tri_turn",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "partial"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "full"
+    },
+    "SW": {
+     "rating": "full"
+    }
+   },
+   "readabilitySource": "docs/peak-waterfalls.md, Facing"
+  },
+  "peakfall_steps3": {
+   "kind": "waterfall",
+   "slot": "tri_turn",
+   "inRule": false,
+   "readability": {
+    "W": {
+     "rating": "good"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "full"
+    }
+   },
+   "readabilitySource": "docs/peak-waterfalls.md, Facing"
+  }
+ }
+}
