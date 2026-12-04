@@ -140,5 +140,8 @@
   "transport": {
     "network": "Couldn't reach the server. Check your connection and try again.",
     "server": "The server ran into an error. Try again in a moment."
+  },
+  "hints": {
+    "addShips": "Add ships to sail there."
   }
 }

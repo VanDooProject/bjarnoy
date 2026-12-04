@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
-import { apiErrorMessage } from '../i18n/apiErrors';
+import { apiErrorMessage, rejectionCodeOf } from '../i18n/apiErrors';
 import { i18n } from '../i18n';
 import type {
   ArmyResponse,
@@ -45,6 +45,7 @@ import {
   isHuntUnit,
   wouldExceedWaypointLimit,
   maxAffordableProvisions,
+  shipsCouldCarry,
 } from '../lib/units/armyDispatch';
 import { CAMP_BUILDERS_PER_CAMP, SETTLERS_PER_FOUNDING } from '../lib/founding';
 import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
@@ -2465,7 +2466,18 @@ export const useWorldStore = defineStore('world', {
         await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
         await this.refreshLiveSettlement(); // garrison shrank by the dispatched units
       } catch (err) {
-        draft.error = apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const message = apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const camp = draft.targetCamp ? this.model.campAt(draft.targetCamp) : undefined;
+        const addShips =
+          rejectionCodeOf(err) === 'UnreachableLeg' &&
+          shipsCouldCarry(
+            draft.mission,
+            !!camp && isSandCampFamily(camp.family),
+            draft.unitCounts,
+            source.garrisonSpots.flatMap((spot) => spot.stacks),
+            useUnitCatalogueStore().byType,
+          );
+        draft.error = addShips ? `${message} ${i18n.global.t('apiErrors.hints.addShips')}` : message;
       } finally {
         draft.submitting = false;
       }
