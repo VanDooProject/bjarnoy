@@ -11,18 +11,25 @@ the shares measured from that Python rule, written here into two JSON files:
   spring or pool hex) and the chain piece whose place it takes. The page
   lists its entries from this file.
 - ``peakShareSnapshot.json``: placements and map hexes per piece and look
-  over a seed set, per orientation; per water-look slot, how often each look
-  was placed and how often the plain piece stayed (the fallback); each look's
-  readability per orientation as the study docs rate it.
+  over a seed set, per orientation; per water-look slot, which readability
+  tier the placed rotations allowed, how often each look was placed, how
+  often the rule's plain-spring fallback was used, and how often the plain
+  chain piece stayed; each look's readability per orientation (from its
+  catalogue).
 
 Run it against a 3D_assets checkout that has the chain rule
 (``scripts/compose_peakstyle.py``) and the water rule
 (``scripts/compose_peak_water.py``) plus the springs and waterfalls
-catalogues, e.g. a scratch merge of #215, #213 and #214:
+catalogues (3D_assets main since #215):
 
     python3 scripts/peak-share-snapshot/generate.py /path/to/3d_assets \
-        --seeds 1-100 --ref feat/peak-tarn-study --ref feat/peak-springs-study \
-        --ref feat/peak-waterfall-study
+        --seeds 1-100 --ref main
+
+With ``--coverage DIR`` it also takes the rock-coverage study
+(3D_assets ``docs/peak-coverage.md``): ``DIR/coverage.json`` from
+``scripts/peak_coverage.py pieces`` and ``DIR/world_coverage.txt`` from
+``scripts/peak_coverage.py world`` (seeds 1-6), and rates every piece
+against the study's recommended rule (``COVERAGE_RULE``).
 
 The source commits (the checkout's HEAD and every ``--ref``'s sha) go into
 the snapshot, so the numbers can be traced back to the rule they came from.
@@ -31,6 +38,7 @@ Replace this with live numbers once the rule port lands.
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -42,34 +50,54 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
 # The atlas frames are named by these cameras, so the page keys by them too.
 CAM = ["W", "NW", "NE", "E", "SE", "SW"]
 
-# Readability per rotation, transcribed from the study docs: the code has no
-# such table yet. Springs: share of the spring's water pixels still visible
-# under the topping (docs/peak-springs.md, "How much of the spring a rotation
-# shows"), rated full >= 90 %, good >= 60 %, partial >= 25 %, else none.
-# Waterfalls: the by-eye rating (docs/peak-waterfalls.md, "Facing"): "best"
-# is full, "well" good, "partly"/"only the lowest step" partial, the rest none.
-# Tarns and the gorge are not rated per rotation in docs/peak-tarns.md.
-SPRING_VISIBLE = {
-    "peakspring_end_mouth": [100, 91, 53, 4, 7, 44],
-    "peakspring_flower_snowmelt": [71, 26, 0, 14, 47, 99],
-    "peakspring_pair_hollow": [88, 13, 0, 28, 38, 91],
-    "peakspring_bend_crook": [100, 61, 0, 0, 0, 62],
-    "peakspring_seep": [99, 86, 36, 18, 32, 79],
-}
-FALL_RATING = {
-    "peakfall_ribbon7": {2: "full", 1: "partial", 3: "partial"},
-    "peakfall_saddle3": {4: "full", 5: "full", 0: "partial"},
-    "peakfall_steps3": {5: "full", 0: "good", 4: "partial"},
-    "peakfall_melt1": {3: "full", 4: "good", 2: "partial"},
-}
-READABILITY_SOURCE = {
-    "spring": "docs/peak-springs.md, How much of the spring a rotation shows",
-    "waterfall": "docs/peak-waterfalls.md, Facing",
-}
+# The coverage rule the owner keeps (docs/peak-coverage.md, "Recommendation"):
+# piece mean >= 60 % over all hexes and cameras; every hex >= 45 % in every
+# camera, cameras with an exit toward the viewer left out; 1-hex pieces exempt.
+# The third point, "hex centre not grass", is not in coverage.json: the tool's
+# centre test fails a tree too, so its cameras are listed, not rated.
+COVERAGE_RULE = {"pieceMean": 0.60, "hexFloor": 0.45, "exemptHexes": 1}
+WORLD_SEED = re.compile(r"seed (\d+): (\d+) land hexes, (\d+) mountain-piece hexes; mountain hexes rock mean "
+                        r"(\d+)%, median (\d+)%, under 60%: (\d+) \((\d+)%\); whole map faces: grass (\d+)%, "
+                        r"rock (\d+)%, snow (\d+)%, trees (\d+)%")
+WORLD_FAMILY = re.compile(r"^  (.+?)\s+(\d+)  mean (\d+)%  under 60%: (\d+)%$")
 
 
-def rate_percent(p):
-    return "full" if p >= 90 else "good" if p >= 60 else "partial" if p >= 25 else "none"
+def coverage_of(cov_dir):
+    pieces = json.load(open(os.path.join(cov_dir, "coverage.json")))
+    out = {}
+    for name, p in pieces.items():
+        hexes = {}
+        for label, h in p["hexes"].items():
+            q, r = label.split(",")
+            hexes[f"q{q}_r{r}"] = {
+                "mean": h["mean"], "min": h["min"], "minNoArch": h["min_noarch"], "archCameras": h["arch"],
+                "tree": h["tree"], "snow": h["snow"], "rockByCamera": h["rock"],
+                "centreNotRockCameras": h["centre_fails"], "exit": h["exit"],
+            }
+        exempt = p["n"] <= COVERAGE_RULE["exemptHexes"]
+        mean_ok = p["mean"] >= COVERAGE_RULE["pieceMean"]
+        floor_ok = all(h["minNoArch"] >= COVERAGE_RULE["hexFloor"] for h in hexes.values())
+        out[name] = {
+            "family": p["family"], "mean": p["mean"], "min": p["min"], "tree": p["tree"], "snow": p["snow"],
+            "hexes": hexes,
+            "rule": {"exempt": exempt, "meanOk": mean_ok, "floorOk": floor_ok,
+                     "pass": exempt or (mean_ok and floor_ok)},
+        }
+    seeds, families = [], []
+    for line in open(os.path.join(cov_dir, "world_coverage.txt")).read().splitlines():
+        m = WORLD_SEED.match(line)
+        if m:
+            v = [int(x) for x in m.groups()]
+            seeds.append({"seed": v[0], "landHexes": v[1], "mountainHexes": v[2], "rockMean": v[3] / 100,
+                          "rockMedian": v[4] / 100, "under60": v[5], "under60Share": v[6] / 100,
+                          "faces": {"grass": v[7] / 100, "rock": v[8] / 100, "snow": v[9] / 100, "trees": v[10] / 100}})
+            continue
+        m = WORLD_FAMILY.match(line)
+        if m:
+            families.append({"family": m.group(1), "hexes": int(m.group(2)), "rockMean": int(m.group(3)) / 100,
+                             "under60Share": int(m.group(4)) / 100})
+    return {"tool": "scripts/peak_coverage.py", "doc": "docs/peak-coverage.md", "rule": COVERAGE_RULE,
+            "pieces": out, "world": {"seeds": seeds, "families": families}}
 
 
 def git(repo, *args):
@@ -90,6 +118,8 @@ def main():
     ap.add_argument("--seeds", default="1-100")
     ap.add_argument("--ref", action="append", default=[], help="a 3D_assets ref the checkout is built from")
     ap.add_argument("--out", default=OUT_DIR)
+    ap.add_argument("--coverage", help="peak_coverage.py output dir (coverage.json + world_coverage.txt)")
+    ap.add_argument("--coverage-note", default="", help="how the coverage renders/maps were made, kept in the snapshot")
     args = ap.parse_args()
 
     assets = os.path.abspath(args.assets)
@@ -152,6 +182,7 @@ def main():
         def place_water(self):
             self.before_water = list(self.pieces)
             super().place_water()
+            self.slot_tiers = [(self.before_water[i][0], t) for i, t in self.slots.items()]
 
     seeds = parse_seeds(args.seeds)
     placements = Counter()
@@ -159,6 +190,8 @@ def main():
     range_pl, foot_pl = Counter(), Counter()
     by_orient = defaultdict(Counter)
     before = Counter()
+    slot_tier = defaultdict(Counter)     # chain piece -> the tier its rotation allowed (reads/partial/plain/none)
+    look_tier = defaultdict(Counter)     # look -> the tier it was placed in
     land_total = 0
     mountain_total = 0
     for seed in seeds:
@@ -174,6 +207,10 @@ def main():
             (range_pl if rid >= 0 else foot_pl)[name] += 1
         for name, *_ in p.before_water:
             before[name] += 1
+        for name, tier in p.slot_tiers:
+            slot_tier[name][tier] += 1
+        for tier, look in p.choices:
+            look_tier[look][tier] += 1
     total_pl = sum(placements.values())
 
     pieces = {}
@@ -191,23 +228,37 @@ def main():
         }
 
     # ------------------------------------------------------------ slots
-    in_rule = set(cw.LOOKS.values()) | set(cw.GORGE_OF.values())
+    # A slot is the chain piece(s) a set of looks fits. Per slot placement, the
+    # rule rates the looks for the rotation the chain placed it in: "reads"
+    # (full or good), "partial" (only when nothing reads), "plain" (the plain
+    # spring of that shape, when nothing shows: the fallback), "none". Caps and
+    # gaps (sources per map and range, distance) then leave most slots as the
+    # plain chain piece ("kept").
+    in_rule = set(cw.LOOKS) | set(cw.GORGE_OF.values())
+    water = cw.water_looks()
     slot_looks = defaultdict(list)
     for name, e in catalogue.items():
         if "slotPieces" in e:
             slot_looks[tuple(e["slotPieces"])].append(name)
     slots = []
-    for bases, looks in sorted(slot_looks.items()):
+    for bases, names in sorted(slot_looks.items()):
         total = sum(before[b] for b in bases)
-        placed = {lk: placements[lk] for lk in sorted(looks)}
-        fallback = total - sum(placed.values())
+        placed = {lk: placements[lk] for lk in sorted(names)}
+        tiers = Counter()
+        for b in bases:
+            tiers.update(slot_tier[b])
+        fallback = sum(look_tier[lk]["plain"] for lk in names)
+        kept = total - sum(placed.values())
         slots.append({
             "id": "+".join(b.replace("peaksc_", "") for b in bases),
             "pieces": list(bases),
             "placements": total,
             "looks": placed,
+            "rotationTiers": {t: tiers[t] for t in ("reads", "partial", "plain", "none")},
             "fallback": fallback,
             "fallbackShare": round(fallback / total, 5) if total else None,
+            "kept": kept,
+            "keptShare": round(kept / total, 5) if total else None,
         })
     slot_of = {lk: s["id"] for s in slots for lk in s["looks"]}
 
@@ -215,20 +266,14 @@ def main():
     for name, e in catalogue.items():
         if "slotPieces" not in e:
             continue
-        kind = e["group"]
-        if name in SPRING_VISIBLE:
-            vis = SPRING_VISIBLE[name]
-            read = {CAM[r]: {"rating": rate_percent(vis[r]), "percent": vis[r]} for r in range(6)}
-        elif name in FALL_RATING:
-            read = {CAM[r]: {"rating": FALL_RATING[name].get(r, "none")} for r in range(6)}
-        else:
-            read = None
+        rated = water.get(name, {}).get("readability")
         looks[name] = {
-            "kind": kind,
+            "kind": e["group"],
             "slot": slot_of[name],
             "inRule": name in in_rule,
-            "readability": read,
-            "readabilitySource": READABILITY_SOURCE.get(kind) if read else None,
+            "placedByTier": {t: look_tier[name][t] for t in ("reads", "partial", "plain")},
+            "readability": {CAM[r]: {"rating": rated[r]} for r in range(6)} if rated else None,
+            "readabilitySource": "readability in the look's catalogue.json" if rated else None,
         }
 
     source = {
@@ -248,6 +293,8 @@ def main():
         "slots": slots,
         "looks": looks,
     }
+    if args.coverage:
+        snapshot["coverage"] = {**coverage_of(args.coverage), "note": args.coverage_note}
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "peakCatalogue.json"), "w") as f:
         json.dump({"source": source, "pieces": catalogue}, f, indent=1)

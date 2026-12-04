@@ -488,7 +488,7 @@
       "slot": "Slot: {slot} (Kettenstücke: {pieces})",
       "competing": "Konkurrierende Varianten im Slot",
       "noCompeting": "keine",
-      "placedAs": "{count}-mal platziert; im Slot blieb das schlichte Stück {fallback}-mal ({share})",
+      "placedAs": "{count}-mal platziert ({reads}-mal gut lesbar, {partial}-mal teilweise lesbar, {plain}-mal als schlichte Quelle im Rückfall); im Slot blieb {kept}-mal das schlichte Stück ({share})",
       "notInRule": "Von der Regel noch nicht platziert",
       "readability": "Lesbarkeit je Ausrichtung",
       "notRated": "nicht bewertet",
@@ -500,9 +500,9 @@
         "none": "keine"
       },
       "chip": "{cam}: {rating}",
-      "chipPercent": "{cam}: {rating}, {percent}",
       "waterBase": "Wasserboden: {family}, am Teil {part}",
       "fallbackCell": "{count} ({share})",
+      "tiersCell": "{reads} / {partial} / {plain} / {none}",
       "tableAll": "Alle Stücke und Varianten",
       "tableSlots": "Wasser-Slots",
       "coverage": {
@@ -556,7 +556,9 @@
         "placementShare": "% der Platzierungen",
         "mapShare": "% der Kartenfelder",
         "slot": "Slot",
-        "fallback": "Schlichtes Stück behalten"
+        "tiers": "Drehungen: lesbar / teilweise / schlicht / keine",
+        "fallback": "Rückfall auf schlichte Quelle",
+        "kept": "Schlichtes Stück behalten"
       },
       "groups": {
         "base": "Einzeln",

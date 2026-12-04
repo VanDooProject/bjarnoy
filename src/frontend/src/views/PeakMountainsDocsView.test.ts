@@ -145,24 +145,25 @@ describe('PeakMountainsDocsView', () => {
       competing.map((other) => `#${other}`),
     );
     expect(note.get('[data-testid=peak-fallback]').text()).toBe(
-      `Placed ${count(slot.looks[name]!)} times; the slot kept its plain piece ${count(slot.fallback)} times (${percent(slot.fallbackShare)})`,
+      `Placed ${count(slot.looks[name]!)} times (${count(look.placedByTier.reads)} where it reads, ${count(look.placedByTier.partial)} partly, ` +
+        `${count(look.placedByTier.plain)} as the plain-spring fallback); the slot kept its plain piece ${count(slot.kept)} times (${percent(slot.keptShare)})`,
     );
-    expect(look.inRule).toBe(false);
-    expect(note.find('[data-testid=peak-not-in-rule]').exists()).toBe(true);
+    expect(look.inRule).toBe(true);
+    expect(note.find('[data-testid=peak-not-in-rule]').exists()).toBe(false);
     const chips = note.findAll('[data-testid=peak-readability] .chip').map((c) => c.text());
     expect(chips).toHaveLength(6);
-    expect(chips[0]).toBe('E: none, 0%');
+    expect(chips[0]).toBe(`E: ${look.readability!.E!.rating}`);
     expect(note.text()).toContain(look.readabilitySource!);
     expect(note.text()).toContain('Water base');
     wrapper.unmount();
   });
 
-  it('says "not rated" for a look without readability and leaves the not-in-rule line off a look the rule places', async () => {
+  it('says "not rated" for a look without readability (the gorge)', async () => {
     asRole('admin', true);
     const wrapper = await mountPage();
 
-    const note = wrapper.get('[data-testid=peak-admin-peakt_cirque7]');
-    expect(PEAK_SNAPSHOT.looks['peakt_cirque7']!.readability).toBeNull();
+    const note = wrapper.get('[data-testid=peak-admin-peakt_gorge1]');
+    expect(PEAK_SNAPSHOT.looks['peakt_gorge1']!.readability).toBeNull();
     expect(note.get('[data-testid=peak-readability]').text()).toContain('not rated');
     expect(note.find('[data-testid=peak-not-in-rule]').exists()).toBe(false);
     wrapper.unmount();

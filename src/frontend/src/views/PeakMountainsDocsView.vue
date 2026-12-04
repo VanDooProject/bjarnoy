@@ -86,9 +86,7 @@ function readabilityChips(name: string): string[] {
     const entry = readability[cam];
     if (!entry) return [];
     const rating = t(`docs.peakMountains.admin.ratings.${entry.rating}`);
-    return entry.percent === undefined
-      ? [t('docs.peakMountains.admin.chip', { cam, rating })]
-      : [t('docs.peakMountains.admin.chipPercent', { cam, rating, percent: n(entry.percent / 100, { style: 'percent', maximumFractionDigits: 0 }) })];
+    return [t('docs.peakMountains.admin.chip', { cam, rating })];
   });
 }
 function slotCount(looks: Record<string, number>, look: string): string {
@@ -190,7 +188,9 @@ function lookPlacements(name: string): number {
               <th v-for="look in slotLookNames" :key="look">
                 <code>{{ look }}</code>
               </th>
+              <th>{{ $t('docs.peakMountains.admin.cols.tiers') }}</th>
               <th>{{ $t('docs.peakMountains.admin.cols.fallback') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.cols.kept') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -200,7 +200,18 @@ function lookPlacements(name: string): number {
               </td>
               <td>{{ n(slot.placements) }}</td>
               <td v-for="look in slotLookNames" :key="look">{{ slotCount(slot.looks, look) }}</td>
+              <td>
+                {{
+                  $t('docs.peakMountains.admin.tiersCell', {
+                    reads: n(slot.rotationTiers.reads),
+                    partial: n(slot.rotationTiers.partial),
+                    plain: n(slot.rotationTiers.plain),
+                    none: n(slot.rotationTiers.none),
+                  })
+                }}
+              </td>
               <td>{{ $t('docs.peakMountains.admin.fallbackCell', { count: n(slot.fallback), share: percent(slot.fallbackShare) }) }}</td>
+              <td>{{ $t('docs.peakMountains.admin.fallbackCell', { count: n(slot.kept), share: percent(slot.keptShare) }) }}</td>
             </tr>
           </tbody>
         </table>
@@ -358,8 +369,11 @@ function lookPlacements(name: string): number {
                   {{
                     $t('docs.peakMountains.admin.placedAs', {
                       count: n(lookPlacements(name)),
-                      fallback: n(slotOfLook(name)!.fallback),
-                      share: percent(slotOfLook(name)!.fallbackShare),
+                      reads: n(PEAK_SNAPSHOT.looks[name]!.placedByTier.reads),
+                      partial: n(PEAK_SNAPSHOT.looks[name]!.placedByTier.partial),
+                      plain: n(PEAK_SNAPSHOT.looks[name]!.placedByTier.plain),
+                      kept: n(slotOfLook(name)!.kept),
+                      share: percent(slotOfLook(name)!.keptShare),
                     })
                   }}
                 </li>

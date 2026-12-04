@@ -33,7 +33,7 @@ export interface PeakCatalogue {
 }
 
 export type PeakReadabilityRating = 'full' | 'good' | 'partial' | 'none';
-export type PeakReadability = Partial<Record<TileOrientation, { rating: PeakReadabilityRating; percent?: number }>>;
+export type PeakReadability = Partial<Record<TileOrientation, { rating: PeakReadabilityRating }>>;
 
 export interface PeakPieceShare {
   placements: number;
@@ -51,14 +51,24 @@ export interface PeakSlotShare {
   pieces: string[];
   placements: number;
   looks: Record<string, number>;
+  /** Per slot placement, the best readability tier the rule had for the rotation the chain placed it in. */
+  rotationTiers: Record<PeakTier | 'none', number>;
+  /** Placements of a look through the rule's plain-spring fallback (no look of the slot showed in that rotation). */
   fallback: number;
   fallbackShare: number;
+  /** Slot placements that kept the plain chain piece (caps, gaps, no stream route). */
+  kept: number;
+  keptShare: number;
 }
+
+/** The rule's readability tiers: `reads` (full or good), `partial`, `plain` (the plain-spring fallback). */
+export type PeakTier = 'reads' | 'partial' | 'plain';
 
 export interface PeakLookShare {
   kind: string;
   slot: string;
   inRule: boolean;
+  placedByTier: Record<PeakTier, number>;
   readability: PeakReadability | null;
   readabilitySource: string | null;
 }

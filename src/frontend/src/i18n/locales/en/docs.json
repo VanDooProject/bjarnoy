@@ -488,7 +488,7 @@
       "slot": "Slot: {slot} (chain pieces: {pieces})",
       "competing": "Competing looks in the slot",
       "noCompeting": "none",
-      "placedAs": "Placed {count} times; the slot kept its plain piece {fallback} times ({share})",
+      "placedAs": "Placed {count} times ({reads} where it reads, {partial} partly, {plain} as the plain-spring fallback); the slot kept its plain piece {kept} times ({share})",
       "notInRule": "Not placed by the rule yet",
       "readability": "Readability by orientation",
       "notRated": "not rated",
@@ -500,9 +500,9 @@
         "none": "none"
       },
       "chip": "{cam}: {rating}",
-      "chipPercent": "{cam}: {rating}, {percent}",
       "waterBase": "Water base: {family}, on part {part}",
       "fallbackCell": "{count} ({share})",
+      "tiersCell": "{reads} / {partial} / {plain} / {none}",
       "tableAll": "All pieces and looks",
       "tableSlots": "Water slots",
       "coverage": {
@@ -556,7 +556,9 @@
         "placementShare": "% of placements",
         "mapShare": "% of map hexes",
         "slot": "Slot",
-        "fallback": "Plain piece kept"
+        "tiers": "Rotations: reads / partial / plain / none",
+        "fallback": "Plain-spring fallback",
+        "kept": "Plain piece kept"
       },
       "groups": {
         "base": "Free-standing",

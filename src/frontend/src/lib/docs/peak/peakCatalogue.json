@@ -1,11 +1,9 @@
 {
  "source": {
   "repo": "VanDooProject/3D_assets",
-  "checkoutHead": "a4d141c27a56c7521ceea9ec3a819e2a307ce991",
+  "checkoutHead": "833782fafd4e6e5c0b6fc107cf8aa2056495345a",
   "refs": {
-   "feat/peak-tarn-study": "acdf09e74c3efaeee82ee9683a30b295154b1fe1",
-   "feat/peak-springs-study": "73d8bc9b54ca88a2781f4c8c1b0dd4b8209ffc53",
-   "feat/peak-waterfall-study": "9a16e30f33be07011307ce3ea9894d1403370e1e"
+   "main": "f46893552af0e9a833cb958c5da8fd5fee70c3ae"
   },
   "rule": "compose_peakstyle.ChainPlan + compose_peak_water.WaterPlan"
  },
