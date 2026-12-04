@@ -808,8 +808,7 @@ them so the levels match. *Implemented:*
 ### Bog-ore works numbers (Economy lab)
 
 The bog-ore works follow the producer formulas (§3): cost 42 / 34 / 20 (its own mix, §3),
- each level adds `I₁ · 1.20^(L−1)`, terrain boost +10% per
-neighbouring bog, creek or lake hex up to +50%, storage-capped (§4). **I₁ = 4
+ each level adds `I₁ · 1.20^(L−1)`, no terrain boost, storage-capped (§4). **I₁ = 4
 iron/h** (the other producers: 8 to 13). The lab places a producer that unlocks late
 (a level-1 gate above Longhouse 1) when its Longhouse level, prerequisites, a
 free slot and the stock allow, instead of assuming it stands from minute 0.

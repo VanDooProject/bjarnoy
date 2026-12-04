@@ -309,7 +309,7 @@
       "druidhut": "Ein Rundhaus mit Rasendach im Wald hinter einem Dorfplatz, umgeben von einem Ring aus Runensteinen. Es hat noch keine eigene Wirkung, ist aber für eine künftige Gunst- oder Runenmechanik gedacht.",
       "cartworkshop": "Baut auf Gras hinter einem Dorfplatz die Karren der Siedlung. Sie bildet Furiere und Siedler aus. Eigene Lagerkapazität hat sie nicht.",
       "claybrickworks": "Gräbt und brennt Lehm auf Moorboden. Eine Grube, ein Trockengestell und ein Brennofen verwandeln rote Erde in Ziegel, wo kein Berg steht.",
-      "bogoreworks": "Der Eisenproduzent auf einfachem Moorboden (nicht auf Ufer, Bach oder See), hinter einer Ziegelei der Stufe 3: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet. Jedes angrenzende Moor-, Bach- oder Seefeld steigert die Ausbeute um 10 %, bis zu +50 %.",
+      "bogoreworks": "Der Eisenproduzent auf einfachem Moorboden (nicht auf Ufer, Bach oder See), hinter einer Ziegelei der Stufe 3: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet.",
       "hammerschmiede": "Ein wassergetriebenes Hammerwerk an einem Moorbach, hinter einer Raseneisenerz-Grube der Stufe 10. Es liefert kein eigenes Eisen, sondern steigert jede Raseneisenerz-Grube in der Reichweite seiner Stufe (höhere Stufen: größere Reichweite und stärkerer Bonus).",
       "bridge": "Öffnet einen breiten Fluss für Landarmeen. Es beginnt mit einem Damm, dann folgen ein Steg, die Königsbrücke und schließlich eine Wehrbrücke mit Wehranlagen, die nur du und deine Freunde überqueren dürft. Angreifer brennen eine Wehrbrücke Stufe um Stufe nieder.",
       "siegeworkshop": "Bildet auf Gras die Belagerungswaffen aus: Katapulte und Rammböcke. Du schaltest sie ab Langhaus 18 frei, wenn ein Schießplatz der Stufe 3 steht. Nur Rammböcke brechen Mauern (Türme treffen sie auch); Katapulte brennen Türme und alle anderen Gebäude nieder."
@@ -827,7 +827,7 @@
       "body": "Vier Gebäude gehören zum Moor. Blättere durch die Stufen, die jedes beim Ausbau durchläuft.",
       "bogoreworks": {
         "name": "Raseneisenerz-Grube",
-        "body": "Der Eisenproduzent auf einfachem Moorboden: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet. Jedes angrenzende Moor-, Bach- oder Seefeld steigert die Ausbeute."
+        "body": "Der Eisenproduzent auf einfachem Moorboden: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet."
       },
       "fisherhut": {
         "name": "Fischerhütte (Halbufer)",
@@ -1021,7 +1021,6 @@
     "intro": "Woher Holz, Ziegel, Nahrung und Eisen kommen und wie Mühlen sie steigern.",
     "toc": {
       "producers": "Produzenten",
-      "boost": "Nachbarbonus",
       "mills": "Mühlen",
       "storage": "Lager",
       "upkeep": "Unterhalt und Schreine"
@@ -1036,7 +1035,7 @@
         "standsOn": "Steht auf",
         "unlock": "Freigeschaltet ab"
       },
-      "perHour": "Alle Angaben gelten pro Stunde und ohne Bonus von Nachbarfeldern, Mühlen oder Schreinen. Nur Gebäude in deinem Reich liefern etwas: Eines außerhalb steht still und verliert Stufen, bis dein Reich es wieder erreicht.",
+      "perHour": "Alle Angaben gelten pro Stunde und ohne Bonus von Mühlen oder Schreinen. Nur Gebäude in deinem Reich liefern etwas: Eines außerhalb steht still und verliert Stufen, bis dein Reich es wieder erreicht.",
       "longhouseUnlock": "Von Anfang an",
       "notes": {
         "farm": "Nur auf einer Insel mit Weizenboden",
@@ -1047,12 +1046,6 @@
       },
       "longhouse": "Das Langhaus ist die Ausnahme: Es liefert mit jeder Stufe dieselbe feste Menge dazu ({amounts} pro Stunde: Holz / Nahrung), statt jedes Mal 20 % mehr zu bringen.",
       "soil": "Jede Insel hat Weizen- oder Kürbisboden, etwa die Hälfte von jedem. Eine {pumpkin} passt nur auf Kürbisboden und bringt auf Stufe 1 {pumpkinRate} Nahrung, wo ein {farm} {farmRate} bringt. Ein {farm} passt nur auf Weizenboden."
-    },
-    "boost": {
-      "heading": "Nachbarbonus",
-      "body": "Jedes der sechs Felder um einen Produzenten, das passt, bringt ihm {per} % mehr, höchstens aber {max} % (bei fünf passenden Feldern). Was passt, hängt vom Gebäude ab.",
-      "boostedBy": "Gesteigert durch",
-      "none": "{herder}, {farm}, {pumpkin} und {brickworks} bekommen keinen Nachbarbonus."
     },
     "mills": {
       "heading": "Mühlen",
@@ -1092,7 +1085,7 @@
       "shrinesLink": "Schreine"
     },
     "adminNote": {
-      "tooltips": "Die Produktionswerte in Tooltips und im Baumenü enthalten den Nachbarbonus, aber keine Mühlen und Schreine. Die Tabellen auf dieser Seite zeigen die Grundwerte."
+      "tooltips": "Die Produktionswerte in Tooltips und im Baumenü enthalten den Bonus der Mühlen, aber nicht den der Schreine. Die Tabellen auf dieser Seite zeigen die Grundwerte."
     }
   },
   "training": {

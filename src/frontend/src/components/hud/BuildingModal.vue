@@ -229,7 +229,7 @@ const sub = computed(() => {
 });
 const level = computed(() => props.tile.buildingLevel ?? 0);
 
-// Same terrain-adjacency helper hoverInfoFor/buildingStats uses in
+// Same stats helper hoverInfoFor/buildingStats uses in
 // HexMapRenderer.ts, so the modal's "current stats" match whatever the hover
 // tooltip just showed.
 const getTile = (q: number, r: number): Tile => world.model.getTile(q, r);
