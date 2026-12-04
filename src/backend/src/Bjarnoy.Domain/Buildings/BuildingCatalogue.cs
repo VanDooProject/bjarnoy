@@ -688,14 +688,14 @@ public static class BuildingCatalogue
 
     /// <summary>
     /// Terrain-bound producers boosted by their matching neighbour terrain.
-    /// Deliberately excludes <see cref="BuildingType.Farm"/> and
-    /// <see cref="BuildingType.PumpkinFarm"/> — they work a fixed field, not
-    /// a resource that concentrates nearby the way trees, ore and fish do.
+    /// Deliberately excludes <see cref="BuildingType.Lumberjack"/>,
+    /// <see cref="BuildingType.Farm"/> and <see cref="BuildingType.PumpkinFarm"/>:
+    /// they get no neighbour boost (the Lumberjack is boosted by a Sawmill
+    /// instead, see <see cref="RadiusBoostTargets"/>).
     /// </summary>
     private static readonly IReadOnlyDictionary<BuildingType, TerrainBoost> Boosts =
         new Dictionary<BuildingType, TerrainBoost>
         {
-            [BuildingType.Lumberjack] = new(Forest, PerTilePercent: 0.10, CapPercent: 0.50),
             [BuildingType.Quarry] = new(Ridge, PerTilePercent: 0.10, CapPercent: 0.50),
             // The hut itself already stands on coastal water; more open sea
             // around it (rather than the land it backs onto) is what makes a
@@ -704,10 +704,8 @@ public static class BuildingCatalogue
             [BuildingType.FishingHut] = new(FishingWater, PerTilePercent: 0.10, CapPercent: 0.50),
             // The bog around a bog-ore works: any bog hex (moss, shore, creek, spring, mouth) or lake water.
             [BuildingType.BogOreWorks] = new(BogOrLake, PerTilePercent: 0.10, CapPercent: 0.50),
-            // Sawmill no longer has an entry here — it produces nothing of
-            // its own to boost with terrain any more, see RadiusBoostTargets
-            // below for its replacement mechanic (boosting Lumberjack
-            // instead of being boosted by Forest).
+            // Sawmill has no entry here — it produces nothing of its own,
+            // see RadiusBoostTargets below (it boosts Lumberjacks in range).
         };
 
     /// <summary>

@@ -65,21 +65,21 @@ describe('isNearAnyOf', () => {
 });
 
 describe('buildingStatsFor terrain-adjacency boost (mirrors BuildingCatalogue.cs)', () => {
-  it('lumberjack scales 10%/matching neighbour with no boost at zero', () => {
-    expect(buildingStatsFor('lumberjack', 1, 0)).toEqual({
-      output: { kind: 'resourceRate', resource: 'wood', amount: 8 },
-      modifier: undefined,
-    });
+  it('lumberjack gets no neighbour boost, however many forest hexes surround it', () => {
+    for (const n of [0, 3, 6]) {
+      expect(buildingStatsFor('lumberjack', 1, n)).toEqual({
+        output: { kind: 'resourceRate', resource: 'wood', amount: 8 },
+      });
+    }
   });
 
-  it('lumberjack caps at +50% (5 neighbours), same as 6', () => {
-    const five = buildingStatsFor('lumberjack', 1, 5);
-    const six = buildingStatsFor('lumberjack', 1, 6);
+  it('quarry caps at +50% (5 neighbours), same as 6', () => {
+    const five = buildingStatsFor('quarry', 1, 5);
     expect(five).toEqual({
-      output: { kind: 'resourceRate', resource: 'wood', amount: 12 },
-      modifier: { kind: 'terrainBoost', terrain: 'forest', percent: 50 },
+      output: { kind: 'resourceRate', resource: 'stone', amount: 12 },
+      modifier: { kind: 'terrainBoost', terrain: 'mountain', percent: 50 },
     });
-    expect(six).toEqual(five);
+    expect(buildingStatsFor('quarry', 1, 6)).toEqual(five);
   });
 
   it('quarry scales the same curve off stone', () => {
@@ -336,7 +336,7 @@ describe('bog buildings', () => {
     expect(buildingStatsAt('lumberjack', 1, tile(0, 0, 'forest'), terrainMap('forest', 4)).output).toEqual({
       kind: 'resourceRate',
       resource: 'wood',
-      amount: 11,
+      amount: 8,
     });
   });
 

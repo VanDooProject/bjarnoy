@@ -71,12 +71,12 @@ describe('productionDocs', () => {
     expect(millBoostAt(20)).toEqual({ percent: 100, rings: 5 });
   });
 
-  it('adds 10% per matching neighbour up to 50%, only for the four terrain producers', () => {
+  it('adds 10% per matching neighbour up to 50%, only for the three terrain producers', () => {
     expect(neighbourBoost()).toEqual({ perNeighbour: 10, max: 50 });
-    expect(boostTerrainsOf('lumberjack')).toEqual(['forest']);
+    expect(boostTerrainsOf('quarry')).toEqual(['mountain']);
     expect(boostTerrainsOf('fishinghut')).toEqual(['sea', 'lake', 'inlandlake']);
     expect(boostTerrainsOf('bogoreworks')).toEqual(['bog', 'lake']);
-    for (const none of ['farm', 'pumpkinfarm', 'reindeerherder', 'claybrickworks'] as const) {
+    for (const none of ['lumberjack', 'farm', 'pumpkinfarm', 'reindeerherder', 'claybrickworks'] as const) {
       expect(boostTerrainsOf(none), none).toEqual([]);
     }
   });

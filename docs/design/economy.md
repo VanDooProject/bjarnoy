@@ -54,6 +54,10 @@ keys); it can be renamed to brick or clay when we work on those parts. The Germa
   the bog-ore works there is no iron source, so buildings cost no iron;
   iron is a military resource (units).
 
+**Neighbour boost.** Quarry (mountain), Fishing Hut (sea and lake) and Bog-ore works (bog and lake) gain +10 % per matching
+neighbouring hex, up to +50 %. The Lumberjack and the Farms get no neighbour boost (the Sawmill and the Crop Mill raise
+them instead).
+
 The **Magic Tower is removed**. The **Smithy** is renamed **Weaponsmith**
 (Waffenschmiede; its art has an anvil) so it doesn't clash with the
 Hammer Forge. It produces nothing and is a troop-upgrade building only.

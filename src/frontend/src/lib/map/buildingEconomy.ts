@@ -19,7 +19,7 @@ export type BuildingModifier =
   | { kind: 'trainsLandTroops' }
   | { kind: 'trainsShips' }
   | { kind: 'trainsCivilians' }
-  | { kind: 'terrainBoost'; terrain: 'forest' | 'mountain' | 'bog' | 'lake'; percent: number }
+  | { kind: 'terrainBoost'; terrain: 'mountain' | 'bog' | 'lake'; percent: number }
   | { kind: 'coastal'; percent?: number }
   | { kind: 'shrineFavour'; percent: number; domain: 'landAttack' | 'food' | 'wood' | 'shipAttack' }
   | { kind: 'odinFavour'; buildTimePercent: number; visionRings: number }
@@ -55,13 +55,12 @@ export function towerExploredRadius(level: number): number {
  * The terrain a building's production is boosted by adjacency to, mirroring
  * the server-authoritative table in `BuildingCatalogue.cs`'s `Boosts`
  * dictionary (10% per matching direct neighbour, capped at 50% — see
- * `boostMultiplier` below). A building with no entry here (Farm/PumpkinFarm
- * included) gets no such bonus. Sawmill has no entry either — it has no
+ * `boostMultiplier` below). A building with no entry here (Lumberjack, Farm
+ * and PumpkinFarm included) gets no such bonus. Sawmill has no entry either — it has no
  * production of its own to be terrain-boosted any more, see
  * `RADIUS_BOOST_TARGETS`/`radiusBoostPercent`/`radiusBoostRange` below.
  */
 export const BOOST_TERRAIN: Partial<Record<BuildingKind, Terrain | readonly Terrain[]>> = {
-  lumberjack: 'forest',
   quarry: 'mountain',
   // The hut itself already stands on coastal water; more open sea around it
   // is what the backend rewards, not the land it backs onto. A hut on a bog
@@ -366,17 +365,9 @@ export function buildingStatsFor(
       return { output: { kind: 'storageCapacity', amount: geometricCapacity(50000, 1.25, level) } };
     case 'pumpkinfarm':
       return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(13, level) } };
-    case 'lumberjack': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(8, level, multiplier);
-      return {
-        output: { kind: 'resourceRate', resource: 'wood', amount: output },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'forest', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
-      };
-    }
+    // No neighbour boost: only a Sawmill in range raises a Lumberjack.
+    case 'lumberjack':
+      return { output: { kind: 'resourceRate', resource: 'wood', amount: producerOutput(8, level) } };
     case 'quarry': {
       const multiplier = boostMultiplier(matchingNeighbours);
       const output = producerOutput(8, level, multiplier);
@@ -391,7 +382,7 @@ export function buildingStatsFor(
     // Placed on coastal water itself (BuildingCatalogue.cs's FishingHut),
     // not merely built near it — but real, server-authoritative production
     // still scales with how much open sea (not the land it backs onto)
-    // surrounds it, same 10%-per-neighbour/50%-cap curve as lumberjack/quarry.
+    // surrounds it, same 10%-per-neighbour/50%-cap curve as the quarry.
     case 'fishinghut': {
       const multiplier = boostMultiplier(matchingNeighbours);
       const output = producerOutput(16, level, multiplier);

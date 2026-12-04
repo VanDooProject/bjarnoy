@@ -96,10 +96,10 @@ describe('ResourceProductionView', () => {
 
     expect(wrapper.get('#boost').text()).toContain('adds 10% to its output, up to 50%');
     expect(wrapper.findAll('[data-testid=boost-table] tbody tr').map((r) => r.attributes('data-boost'))).toEqual([
-      'lumberjack',
       'fishinghut',
       'bogoreworks',
     ]);
+    expect(wrapper.get('#boost').text()).toContain('The Lumberjack, ');
     expect(wrapper.get('[data-boost=fishinghut]').text()).toContain('Open water, Bog lake');
     wrapper.unmount();
   });
@@ -133,8 +133,8 @@ describe('ResourceProductionView', () => {
   it('links a building only at its first mention and links the shrines page', async () => {
     const wrapper = await mountPage();
 
-    // Table subjects (first column) always link: the producers row and the boost row, plus the page's one first-mention link.
-    expect(wrapper.findAll('th [data-building-link=link][data-type=lumberjack]')).toHaveLength(2);
+    // Table subjects (first column) always link: the producers row (the boost table no longer lists the Lumberjack), plus the page's one first-mention link.
+    expect(wrapper.findAll('th [data-building-link=link][data-type=lumberjack]')).toHaveLength(1);
     expect(wrapper.findAll(':not(th) > [data-building-link=link][data-type=lumberjack]')).toHaveLength(1);
     expect(wrapper.findAll('[data-building-link=plain]').length).toBeGreaterThan(0);
     // The Longhouse row's own name links although the Longhouse was already named in row 1's "Unlocks at" cell.

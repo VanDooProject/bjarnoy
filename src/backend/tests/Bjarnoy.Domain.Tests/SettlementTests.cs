@@ -486,7 +486,15 @@ public class BuildingCatalogueTests
     [Fact]
     public void BoostMultiplier_is_neutral_when_terrainAt_is_null()
     {
-        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(BuildingType.Lumberjack, Origin, terrainAt: null));
+        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(BuildingType.Quarry, Origin, terrainAt: null));
+    }
+
+    [Fact]
+    public void A_lumberjack_surrounded_by_forest_gets_no_neighbour_boost()
+    {
+        var allForest = TerrainWithMatchingNeighbours(Terrain.Forest, 6);
+
+        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(BuildingType.Lumberjack, Origin, allForest));
     }
 
     [Fact]
@@ -506,13 +514,12 @@ public class BuildingCatalogueTests
     public void BoostMultiplier_scales_10_percent_per_matching_neighbour_up_to_the_cap(
         int matchingNeighbours, double expected)
     {
-        var terrainAt = TerrainWithMatchingNeighbours(Terrain.Forest, matchingNeighbours);
+        var terrainAt = TerrainWithMatchingNeighbours(Terrain.Mountain, matchingNeighbours);
 
-        Assert.Equal(expected, BuildingCatalogue.BoostMultiplier(BuildingType.Lumberjack, Origin, terrainAt), 6);
+        Assert.Equal(expected, BuildingCatalogue.BoostMultiplier(BuildingType.Quarry, Origin, terrainAt), 6);
     }
 
     [Theory]
-    [InlineData(BuildingType.Lumberjack, Terrain.Forest)]
     [InlineData(BuildingType.Quarry, Terrain.Mountain)]
     [InlineData(BuildingType.FishingHut, Terrain.Sea)]
     public void BoostMultiplier_only_counts_each_buildings_own_matching_terrain(BuildingType type, Terrain matching)
@@ -522,7 +529,7 @@ public class BuildingCatalogueTests
         Assert.Equal(1.50, BuildingCatalogue.BoostMultiplier(type, Origin, terrainAt), 6);
 
         // A different terrain than the one this building matches gives no boost at all.
-        var wrongTerrain = matching == Terrain.Forest ? Terrain.Mountain : Terrain.Forest;
+        var wrongTerrain = Terrain.Forest;
         var noMatch = TerrainWithMatchingNeighbours(wrongTerrain, 6);
         Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(type, Origin, noMatch), 6);
     }
@@ -530,16 +537,16 @@ public class BuildingCatalogueTests
     [Fact]
     public void Totals_with_terrain_applies_the_boost_to_the_matching_producer_only()
     {
-        var allForest = TerrainWithMatchingNeighbours(Terrain.Forest, 6);
-        var lumberjack = new PlacedBuilding(Origin, BuildingType.Lumberjack, 2);
+        var allMountain = TerrainWithMatchingNeighbours(Terrain.Mountain, 6);
+        var quarry = new PlacedBuilding(Origin, BuildingType.Quarry, 2);
         var farm = new PlacedBuilding(new HexCoord(5, 5), BuildingType.Farm, 2);
 
-        var (production, _) = BuildingCatalogue.Totals([lumberjack, farm], allForest);
+        var (production, _) = BuildingCatalogue.Totals([quarry, farm], allMountain);
 
-        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood * 1.50;
+        var expectedStone = BuildingCatalogue.Get(BuildingType.Quarry, 2).ProductionPerHour.Stone * 1.50;
         var expectedFood = BuildingCatalogue.Get(BuildingType.Farm, 2).ProductionPerHour.Food; // unboosted
 
-        Assert.Equal(expectedWood, production.Wood, 6);
+        Assert.Equal(expectedStone, production.Stone, 6);
         Assert.Equal(expectedFood, production.Food, 6);
     }
 
@@ -1254,31 +1261,28 @@ public class SettlementTests
     }
 
     [Fact]
-    public void SettleTo_applies_a_lumberjacks_forest_adjacency_boost_when_a_terrain_lookup_is_given()
+    public void SettleTo_gives_a_lumberjack_no_forest_adjacency_boost_when_a_terrain_lookup_is_given()
     {
         var settlement = Found();
         var coord = new HexCoord(1, 0);
         var order = Plan(settlement, BuildingType.Lumberjack, coord, Terrain.Forest, T0);
         var queued = settlement.Enqueue(order, T0);
 
-        // Every neighbour of the lumberjack's hex is Forest, so the boost caps at +50%.
+        // Every neighbour of the lumberjack's hex is Forest, which still gives no boost.
         Func<HexCoord, Terrain> allForest = _ => Terrain.Forest;
 
         var boosted = queued.SettleTo(order.CompletesAt!.Value, terrainAt: allForest).Settlement;
         var unboosted = queued.SettleTo(order.CompletesAt!.Value).Settlement;
 
-        // Only the lumberjack's own share of the wood rate is boosted; the
-        // longhouse's flat contribution is unaffected — so the two rates
-        // don't simply differ by a flat 1.5x.
         var longhouseWood = BuildingCatalogue.Get(BuildingType.Longhouse, 1).ProductionPerHour.Wood;
         var lumberjackWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 1).ProductionPerHour.Wood;
 
         Assert.Equal(longhouseWood + lumberjackWood, unboosted.Resources.RatePerHour.Wood, 6);
-        Assert.Equal(longhouseWood + (lumberjackWood * 1.50), boosted.Resources.RatePerHour.Wood, 6);
+        Assert.Equal(longhouseWood + lumberjackWood, boosted.Resources.RatePerHour.Wood, 6);
     }
 
     [Fact]
-    public void SetBuildingLevel_applies_the_same_terrain_boost_as_SettleTo()
+    public void SetBuildingLevel_gives_a_lumberjack_no_forest_boost()
     {
         var settlement = Found();
         var coord = new HexCoord(1, 0);
@@ -1289,7 +1293,7 @@ public class SettlementTests
         var result = built.SetBuildingLevel(coord, level: 2, order.CompletesAt!.Value, terrainAt: allForest);
 
         Assert.True(result.Accepted);
-        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood * 1.50
+        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood
             + BuildingCatalogue.Get(BuildingType.Longhouse, 1).ProductionPerHour.Wood;
         Assert.Equal(expectedWood, result.Settlement!.Resources.RatePerHour.Wood, 6);
     }

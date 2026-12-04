@@ -1052,7 +1052,7 @@
       "heading": "Neighbour boost",
       "body": "Each of the six hexes around a producer that matches adds {per}% to its output, up to {max}% (five matching hexes). What counts as matching depends on the building.",
       "boostedBy": "Boosted by",
-      "none": "The {herder}, {farm}, {pumpkin} and {brickworks} get no neighbour boost."
+      "none": "The {lumberjack}, {herder}, {farm}, {pumpkin} and {brickworks} get no neighbour boost. Only a Sawmill raises a Lumberjack."
     },
     "mills": {
       "heading": "Mills",

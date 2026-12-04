@@ -97,7 +97,7 @@ const farmPerHour = computed(() => Math.round(definitionAt('farm', 1)?.productio
 
 const boost = neighbourBoost();
 const boostRows = computed(() =>
-  (['lumberjack', 'quarry', 'fishinghut', 'bogoreworks'] as const)
+  (['quarry', 'fishinghut', 'bogoreworks'] as const)
     .filter((type) => catalogue.byType[type]?.[0]?.newPlacementDisabled !== true)
     .map((type) => ({
       type,
@@ -216,6 +216,7 @@ const tocLinks = computed(() =>
         </table>
       </DocsTableScroll>
       <i18n-t keypath="docs.production.boost.none" tag="p" class="text" scope="global">
+        <template #lumberjack><BuildingLink type="lumberjack" /></template>
         <template #herder><BuildingLink type="reindeerherder" /></template>
         <template #farm><BuildingLink type="farm" /></template>
         <template #pumpkin><BuildingLink type="pumpkinfarm" /></template>

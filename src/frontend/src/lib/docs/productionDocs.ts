@@ -63,7 +63,7 @@ export function boostTerrainsOf(type: BuildingKind): readonly string[] {
 /** The neighbour boost curve, read off the same function the hover card uses: per matching neighbour, and the cap. */
 export function neighbourBoost(): { perNeighbour: number; max: number } {
   const percentAt = (n: number) => {
-    const m = buildingStatsFor('lumberjack', 1, n).modifier;
+    const m = buildingStatsFor('quarry', 1, n).modifier;
     return m?.kind === 'terrainBoost' ? m.percent : 0;
   };
   return { perNeighbour: percentAt(1), max: percentAt(6) };
