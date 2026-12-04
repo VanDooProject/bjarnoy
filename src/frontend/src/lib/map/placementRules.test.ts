@@ -75,7 +75,8 @@ describe('the placement rules come from the building catalogue', () => {
     expect(isBogBoundBuilding('farm')).toBe(false);
     expect(isWaterOnlyBuilding('harbour')).toBe(true);
     expect(riverBuildingAllowedHere('cropmill', 'straight')).toBe(true);
-    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(false);
+    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend60')).toBe(false);
     expect(riverBuildingAllowedHere('sawmill', 'bend60', 'loop')).toBe(false);
   });
 });

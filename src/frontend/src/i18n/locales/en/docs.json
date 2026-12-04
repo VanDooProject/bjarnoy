@@ -4,6 +4,10 @@
     "toggle": "Show admin notes",
     "label": "Admin note"
   },
+  "wideTables": {
+    "widen": "Widen tables",
+    "narrow": "Narrow tables"
+  },
   "nav": {
     "breadcrumb": "Breadcrumb",
     "docs": "Docs",
@@ -52,6 +56,11 @@
         "founding": "Settlers are trained at the Cart Workshop.",
         "ships": "Ships are trained at the Harbour and the Shipyard.",
         "realm": "Buildings outside your realm stop training."
+      },
+      "units": {
+        "training": "Where and at which level each unit is trained.",
+        "ships": "The ships have a page of their own, with the harbour and the shipyard.",
+        "landMovement": "How fast an army crosses each ground."
       },
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
@@ -155,6 +164,10 @@
         "title": "Training troops",
         "description": "Which building trains which units, queues, and spreading an order over several buildings."
       },
+      "units": {
+        "title": "Units",
+        "description": "Every unit and ship with its values, and how a fight is decided."
+      },
       "founding": {
         "title": "Founding settlements",
         "description": "Settler troops from the cart workshop, and where a new settlement can land."
@@ -249,6 +262,10 @@
       "bend": "River bend",
       "bend60": "Tight river bend"
     },
+    "cropmillVariants": {
+      "river": "River",
+      "bend": "River bend"
+    },
     "quarryVariants": {
       "corrie": "Corrie",
       "saddleback": "Saddleback"
@@ -289,12 +306,12 @@
       "sawmill": "Refines timber standing directly on a straight, gentle-bend, or tight-bend river tile — a waterwheel turning with the current, same as Crop Mill's. No Wood of its own: it boosts every Lumberjack within its level's range instead (a wider range and a bigger boost at higher levels).",
       "meadery": "Keeps bees on grass — skeps, a honey press and a mead cellar. Needs a level-5 Farm on a wheat-soil island, a level-5 Pumpkin Farm on a pumpkin-soil one. No effect of its own yet: the mead is meant for a future morale boost.",
       "townsquare": "The village's own market square on grass — no effect of its own yet, but a future prerequisite or boost.",
-      "cropmill": "Grinds a level-10 Farm's grain on a straight river tile — a millstone under the open sky, its waterwheel turning with the current. Only buildable on a wheat-soil island: a pumpkin-soil island has no Crop Mill, because Pumpkin Farm is a different crop a mill doesn't grind. No Food of its own: it boosts every Farm within its level's range instead (a wider range and a bigger boost at higher levels).",
+      "cropmill": "Grinds a level-10 Farm's grain on a straight or gently bent river tile — a millstone under the open sky, its waterwheel turning with the current. Only buildable on a wheat-soil island: a pumpkin-soil island has no Crop Mill, because Pumpkin Farm is a different crop a mill doesn't grind. No Food of its own: it boosts every Farm within its level's range instead (a wider range and a bigger boost at higher levels).",
       "smithy": "The settlement's forge, with an anvil, on grass behind a level-10 Barracks — the military line's capstone and the feeder of the Shrine of Thor. It produces nothing: it is where troops will be upgraded, a mechanic still to come.",
       "druidhut": "A turf-roofed roundhouse in the forest behind a Town Square, with a ring of runestones — no effect of its own yet, but meant for a future favour or rune mechanic.",
       "cartworkshop": "Builds the settlement's carts on grass behind a Town Square — trains provisioners and settlers. No storage of its own.",
       "claybrickworks": "Digs and fires clay on bog moss — a pit, a drying rack and a kiln turning red earth into bricks where no mountain stands.",
-      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake hex next to it adds 10% to its output, up to +50%.",
+      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore.",
       "hammerschmiede": "A water-powered hammer mill on a bog creek, behind a level-10 bog-ore works. No iron of its own: it raises every bog-ore works within its level's range instead (a wider range and a bigger boost at higher levels)."
     },
     "table": {
@@ -478,6 +495,7 @@
       "status": "Planned: these rules are being built step by step and are not all in the game yet.",
       "body": "When the endboss rises, the wasted islands appear. Guilds wear down the jötnar together, hold their towers with armies, break Utgard's walls with rams and storm the fortress. The army that clears Utgard ends the age.",
       "rules": {
+        "reveal": "When the wasted islands rise, fleets at sea make way. A fleet caught on the new land is moved to the nearest open water, and a fleet whose route crosses the new land takes a new route around it. If it finds none, it stops where it is and you get a report.",
         "fullBattles": "Every endgame fight is a full battle: the loser loses everything, the winner loses a share that grows the closer the fight was. There is no raid cap here.",
         "towers": "Each wasted island with Utgard has three to six jötun watchtowers spread over it, and Utgard itself, each with a jötunn garrison.",
         "assault": "Send an army to assault a watchtower or Utgard. The jötnar you kill stay dead; the garrison only regrows slowly, so a guild can wear it down over several attacks.",
@@ -681,7 +699,8 @@
       },
       "bearrapids": {
         "name": "Bear rapids",
-        "guards": "A bear fishing from a boulder in the river, a bear and a cub on the north bank, another cub across the water."
+        "guards": "A bear fishing from a boulder in the river, a bear and a cub on the north bank, another cub across the water.",
+        "ford": "The river is shallow here: your armies can wade across, as slowly as through a stream, whether or not the bears are still there."
       },
       "sealhaulout": {
         "name": "Seal haul-out",
@@ -808,7 +827,7 @@
       "body": "Four buildings belong to the bog. Step through the stages each one grows through as it is built up.",
       "bogoreworks": {
         "name": "Bog-ore works",
-        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake tile next to it adds to its output."
+        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore."
       },
       "fisherhut": {
         "name": "Fishing Hut (half shore)",
@@ -931,7 +950,7 @@
     },
     "where": {
       "heading": "Where walls can stand",
-      "body": "On grass, forest, sand and plain bog moss, inside your territory. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
+      "body": "On grass, forest, sand and plain bog moss, inside your realm. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
       "grounds": {
         "grass": "Grass",
         "forest": "Forest floor",
@@ -1002,7 +1021,6 @@
     "intro": "Where wood, brick, food and iron come from, and how mills raise them.",
     "toc": {
       "producers": "Producers",
-      "boost": "Neighbour boost",
       "mills": "Mills",
       "storage": "Storage",
       "upkeep": "Upkeep and shrines"
@@ -1017,7 +1035,7 @@
         "standsOn": "Stands on",
         "unlock": "Unlocks at"
       },
-      "perHour": "All figures are per hour, before any boost from neighbours, mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
+      "perHour": "All figures are per hour, before any boost from mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
       "longhouseUnlock": "From the start",
       "notes": {
         "farm": "Only on an island with wheat soil",
@@ -1029,12 +1047,6 @@
       "longhouse": "The Longhouse is the exception: it adds the same fixed amount every level ({amounts} an hour: wood / food) instead of adding 20% more each time.",
       "soil": "Every island has either wheat or pumpkin soil, about half of them each. A {pumpkin} fits only pumpkin soil and makes {pumpkinRate} food at level 1 where a {farm} makes {farmRate}; a {farm} fits only wheat soil."
     },
-    "boost": {
-      "heading": "Neighbour boost",
-      "body": "Each of the six hexes around a producer that matches adds {per}% to its output, up to {max}% (five matching hexes). What counts as matching depends on the building.",
-      "boostedBy": "Boosted by",
-      "none": "The {herder}, {farm}, {pumpkin} and {brickworks} get no neighbour boost."
-    },
     "mills": {
       "heading": "Mills",
       "body": "A mill makes nothing itself. It raises every building of its kind within reach by 5% per level: 50% at level 10 and 100% at level {max}. Its reach starts at one ring, the six hexes around it, and grows by one ring every four levels. Several mills add up.",
@@ -1045,7 +1057,7 @@
       },
       "stands": {
         "river": "River (straight, bend or sharp bend)",
-        "straightRiver": "Straight river",
+        "straightOrBendRiver": "River (straight or bend)",
         "bogCreek": "Bog creek"
       },
       "onlySoil": {
@@ -1073,7 +1085,7 @@
       "shrinesLink": "Shrines"
     },
     "adminNote": {
-      "tooltips": "The production figures in tooltips and the build menu include the neighbour boost but not mills or shrines. The tables on this page show the base figures."
+      "tooltips": "The production figures in tooltips and the build menu include the mills' boost but not shrines. The tables on this page show the base figures."
     }
   },
   "training": {
@@ -1120,6 +1132,57 @@
     },
     "history": "Norse battles opened at range before the lines closed: arrows, thrown spears and stones first, then hand-to-hand fighting or boarding. The sagas name archers, such as Einar Thambarskelfir on Olaf Tryggvason's Ormen Lange at Svolder (1000). The sagas were written down about two centuries later, so such details are tradition, not record."
   },
+  "units": {
+    "title": "Units",
+    "intro": "Every unit and ship with its values, and how a fight is decided.",
+    "land": {
+      "heading": "Land units",
+      "cols": {
+        "unit": "Unit",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "slots": "Ship slots",
+        "ranged": "Ranged",
+        "cost": "Cost",
+        "time": "Training"
+      },
+      "ranged": "✓",
+      "melee": "–"
+    },
+    "ships": {
+      "heading": "Ships",
+      "cols": {
+        "unit": "Ship",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "slots": "Troop slots",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "cost": "Cost",
+        "time": "Training"
+      }
+    },
+    "fight": {
+      "heading": "How a fight works",
+      "where": "Where the fight happens decides how you fight. Inside your realm or your guild's realms your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
+      "winner": "The stronger side wins. When you attack a settlement and it is a tie, the defender wins. A tie on the road sends both sides home.",
+      "losses": "On the target of an Attack, the loser loses everything and the winner loses a share that grows the closer the fight was. On a Raid, and in every fight on the way, neither side loses more than half.",
+      "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once. See {training}.",
+      "trainingLink": "Training troops",
+      "ships": "Ships fight ships and land troops fight land troops, ships first. See {ships}.",
+      "shipsLink": "Ships",
+      "friends": "Armies of your guild, or of a guild you have a peace treaty with, never fight yours.",
+      "retreat": "An army that loses on the road goes home and is safe from further fights for up to 6 hours."
+    }
+  },
   "founding": {
     "title": "Founding settlements",
     "intro": "Settler troops from the cart workshop, and where a new settlement can land.",
@@ -1162,7 +1225,7 @@
       "slots": "Each settler takes 1 slot aboard, so one Karve carries all five and still has room for escorts. If the troops need more slots than the ships have, the convoy cannot set out. The slots of every unit are on the {ships} page.",
       "speed": "At sea the convoy moves at the speed of its slowest ship. The settlers do not slow it down.",
       "camps": "Land camps never ambush a convoy at sea. The whale road does (see {camps}).",
-      "camp": "If you only want a foothold on a shore and not a new realm, set up a {camp} instead.",
+      "camp": "If you only want a foothold on a shore and not a new settlement, set up a {camp} instead.",
       "ships": "The ships stay at the new settlement too, with the escorts.",
       "shipsLink": "Ships and water",
       "campLink": "beach camp"
@@ -1299,7 +1362,7 @@
       "body": "A giant fills seven hexes. You only take it into your realm when your claim covers all seven. A claim that reaches just some of them takes none."
     },
     "linked": {
-      "heading": "Linked realms",
+      "heading": "Linked settlements",
       "body": "When the realms of two of your settlements on an island touch, they link into one realm. A linked realm has one name, that of your oldest settlement in it, and one stock: everything you produce goes into it, and everything you build, train or trade there is paid from it. Its storage is that of all its settlements added up, and so are its construction slots, which all its builds share. You run it from your oldest settlement and can build on any of its hexes from there. Your other settlements in it no longer show up in lists, and rivals see the oldest one's name on every longhouse. A raid on any of its longhouses can loot the whole stock. If the link breaks, each settlement keeps its share of the stock, in proportion to its storage."
     },
     "switching": {
@@ -1345,7 +1408,7 @@
     "cost": {
       "heading": "What a hex costs",
       "body": "Every hex has a cost set by its ground. An army needs the cost divided by its speed, in hours, to cross the hex, so a hex of cost 2 takes twice as long as grass. A step to the next hex is paid half for the hex you leave and half for the hex you enter, so your army always moves at the speed of the ground it is on.",
-      "summary": "Grass is the quickest ground. Sand and forest slow an army down a little, bog a lot. A stream can be waded, but it costs far more than any ground. A wide river only opens over a bridge, and mountains, lakes and the sea cannot be entered at all.",
+      "summary": "Grass is the quickest ground. Sand and forest slow an army down a little, bog a lot. A stream can be waded, but it costs far more than any ground. A wide river usually only opens over a bridge, and mountains, lakes and the sea cannot be entered at all.",
       "columns": {
         "ground": "Ground",
         "cost": "Cost"
@@ -1359,7 +1422,8 @@
       "blocked": "Cannot be entered",
       "walls": "A wall hex stops every land army, and a gate lets friends through. See {walls} for the full rules.",
       "wallsLink": "Walls",
-      "wideRiverBridge": "Only over a bridge"
+      "wideRiverBridge": "Only over a bridge",
+      "ford": "At a bear rapids your armies can wade the river, as slowly as through a stream, whether or not the bears are still there."
     },
     "pace": {
       "heading": "How fast armies move",
@@ -1388,7 +1452,7 @@
       "heading": "On the road",
       "camps": "An army that comes within reach of a strong wildlife camp is ambushed, unless the camp is calm. A strong camp guards {min} to {max} hexes around it (2 plus its level). See {link}.",
       "campsLink": "Wildlife camps",
-      "enemies": "Hostile armies that meet on the road fight a field battle. Armies of the same owner or guild never fight each other.",
+      "enemies": "Hostile armies that meet on the road fight a field battle. Armies of the same owner, the same guild or guilds with a peace treaty never fight each other. Two of your armies that stand on the same hex join into one.",
       "fleeing": "Only an army fleeing from a lost field battle is safe from field battles and camp ambushes, for up to 6 hours. You can give it orders like any other army, but an order ends that protection.",
       "newWalls": "If a new wall blocks an army's way, out or home, it looks for another route. If there is none, it stops on the last hex before the wall and you get a report. An army stuck on its way out drops its target and stands there.",
       "orders": "Every order has one destination for free. Waypoints along the way are a premium feature.",
@@ -1397,15 +1461,16 @@
     "sendOut": {
       "heading": "Sending an army that is already out",
       "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. To send troops to another realm of yours, tap one of its hexes: they join its garrison as support at the spot you tapped, or at its longhouse.",
-      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. An army still on the march can be redirected with Premium. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
+      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
       "split": "You can send only part of a standing army. The rest keeps standing where it is. An army on the march always goes whole.",
       "reach": "An army only goes if it can get there and still has the food for the way home. The ones that cannot stay in the list, greyed out, with the reason.",
-      "support": "An army that is supporting another settlement has to be recalled first."
+      "support": "An army that is supporting another settlement has to be recalled first.",
+      "halt": "You can halt any army on the move: on its way out, on its way home, or fleeing from a lost field battle. It walks on to the middle of the next hex of its route and stands there, like an army that has reached its destination: you can recall it or send it on, and it turns home on its own when its food only just covers the way back from there. A halted attack, raid, hunt, support or founding march loses its target, and a fleeing army loses its protection. You can halt an attack any time before it arrives. An army in a gathering that has not left home yet leaves the gathering and stays home. Every order to an army on the move, halting, recalling or sending it on, takes effect at the middle of the next hex."
     },
     "sight": {
       "heading": "What an army sees",
       "body": "How far a travelling army sees depends on who is in it: it sees as far as its best-sighted unit, plus {bonus} more rings for each level of the {odin}. Thralls see 3 rings, most troops 2, siege engines only 1. A fleet sees furthest: 6 rings with a Karve, 4 with a Longship.",
-      "others": "You also see other players' troops that march inside your sight, in their owner's colour, as they move. You do not see where they are going or what they carry."
+      "others": "You also see other players' troops that march inside your sight, in their owner's colour, as they move. Point at or tap one to see which units it is made of. You do not see where they are going or what they are up to."
     },
     "bridges": {
       "heading": "Bridges over wide rivers",
@@ -1485,7 +1550,7 @@
     },
     "battles": {
       "heading": "Battles",
-      "same": "Fleets fight by the same rules as armies on land: attack against defence, and a tie goes to the defender.",
+      "same": "Fleets fight by the same rules as armies on land: inside your realm your ships defend with their defence, outside it they fight with their attack, and when you attack a settlement a tie goes to the defender.",
       "shipsOnly": "An attack is two fights: first ships against ships, then land troops against land troops. Ships and land troops never fight each other. Your ships at home defend the Harbour or Shipyard they lie at (or your Longhouse, if it stands on sand at the shore), and allied fleets fight alongside them. If the target has no ships, the ship fight is skipped and counts as won. If you lose the ship fight, there is no land fight.",
       "shore": "Ships do no damage to buildings on land. Only the Fire Hulk and the Fire Raft damage buildings, and only those in the water: a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd and a wall's sea end. They burn up doing so: 10 Fire Hulks or 50 Fire Rafts take one level off, and a building never loses more levels than a won siege allows.",
       "damage": "Loot needs a won land fight: an attack on a building in the water (a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd, a wall's sea end) is a ship fight only and takes no loot, since the troops aboard can't reach it. Buildings on land are damaged only by the siege engines aboard (catapults, rams), in the land fight of an attack. On a raid the siege engines destroy nothing.",
@@ -1573,7 +1638,7 @@
       "The jarl stakes his whole line on his only son, still a child. You are sworn to guide him and build his realm.",
       "The ravens return. Bjarnøy is not empty: giants sleep beneath the sea.",
       "The longship rows through the fog, past the smoke and lights of other settlements.",
-      "“Land!” The fog lifts, and your realm begins."
+      "“Land!” The fog lifts, and your settlement begins."
     ],
     "watch": "Watch the intro"
   },

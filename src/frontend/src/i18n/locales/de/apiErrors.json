@@ -2,7 +2,7 @@
   "rejections": {
     "UnknownBuildingLevel": "Diese Gebäudestufe gibt es nicht.",
     "TerrainNotAllowed": "Dieses Gebäude kann dort nicht platziert werden.",
-    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Siedlungsgebiets.",
+    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Reichs.",
     "HexOccupied": "Dieses Feld ist bereits belegt.",
     "NotEnoughResources": "Nicht genug Ressourcen auf Lager dafür.",
     "LonghouseTooLow": "Das Langhaus ist noch nicht hoch genug ausgebaut.",
@@ -51,8 +51,9 @@
     "WaypointNotLand": "Ein Wegpunkt muss an Land liegen.",
     "UnreachableLeg": "Kein Landweg: Berge und breite Flüsse lassen sich nicht überqueren.",
     "NoSeaRoute": "Kein Seeweg: Dorthin kommen deine Schiffe übers Wasser nicht.",
-    "RouteTooLong": "Die Reise ist zu weit. Wähle ein näheres Ziel.",
+    "RouteTooLong": "Dieser Weg übersteigt das Routenlimit des Servers. Die Planung endete bei {percent} % der Luftlinie.",
     "NothingToRecall": "Die Armee ist schon auf dem Heimweg.",
+    "NothingToHalt": "Die Armee ist nicht unterwegs.",
     "NoHome": "Die Armee hat kein Zuhause mehr, in das sie zurückkehren kann. Schick sie stattdessen zu einem deiner Garnisonsorte.",
     "NoRouteHome": "Von ihrem jetzigen Standort aus findet die Armee keinen Weg nach Hause.",
     "RouteRateLimited": "Zu viele Marschbefehle auf einmal. Warte kurz und versuch es dann noch mal.",
@@ -61,6 +62,7 @@
     "TargetSettlementRequired": "Für diese Mission wird eine Zielsiedlung benötigt.",
     "TargetSettlementNotFound": "Diese Zielsiedlung existiert nicht.",
     "CannotAttackOwnSettlement": "Du kannst deine eigene Siedlung nicht angreifen.",
+    "CannotAttackFriendlySettlement": "Du kannst keine Siedlung von dir, von Gildenmitgliedern oder von einer befriedeten Gilde angreifen oder plündern.",
     "CannotSupportOwnSettlement": "Du kannst deine eigene Siedlung nicht unterstützen.",
     "DestinationRequired": "Ein Ziel wird benötigt.",
     "TargetBuildingRequiresAttackMission": "Ein Gebäude als Ziel erfordert eine Angriffsmission.",
@@ -141,5 +143,8 @@
   "transport": {
     "network": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
     "server": "Auf dem Server ist ein Fehler aufgetreten. Versuch es gleich noch einmal."
+  },
+  "hints": {
+    "addShips": "Nimm Schiffe mit, dann kommst du übers Wasser dorthin."
   }
 }

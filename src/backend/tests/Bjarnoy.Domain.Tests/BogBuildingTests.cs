@@ -94,18 +94,6 @@ public class BogBuildingTests
     }
 
     [Fact]
-    public void A_fishing_hut_counts_inland_lake_hexes_as_water()
-    {
-        var hut = new PlacedBuilding(Origin, BuildingType.FishingHut, 1);
-        var baseFood = BuildingCatalogue.Get(BuildingType.FishingHut, 1).ProductionPerHour.Food;
-
-        var (production, _) = BuildingCatalogue.Totals(
-            [hut], coord => coord.DistanceTo(Origin) == 1 && coord.Q >= 0 ? Terrain.InlandLake : Terrain.Grass);
-
-        Assert.True(production.Food > baseFood);
-    }
-
-    [Fact]
     public void Clay_brickworks_moved_from_grass_to_bog()
     {
         var definition = BuildingCatalogue.Get(BuildingType.ClayBrickworks, 1);
@@ -357,50 +345,6 @@ public class BogBuildingTests
         Assert.Equal(AdminBuildingEditRejection.TerrainNotAllowed, kindUnknown.Rejection);
     }
 
-    private static Func<HexCoord, Terrain> Neighbourhood(HexCoord centre, int bog, int lake)
-    {
-        var overlay = new Dictionary<HexCoord, Terrain>();
-        var neighbours = centre.Neighbours();
-        for (var i = 0; i < neighbours.Length; i++)
-        {
-            overlay[neighbours[i]] = i < bog ? Terrain.Bog : i < bog + lake ? Terrain.Lake : Terrain.Grass;
-        }
-
-        return coord => overlay.TryGetValue(coord, out var terrain) ? terrain : Terrain.Grass;
-    }
-
-    [Theory]
-    [InlineData(0, 0, 1.0)]
-    [InlineData(2, 0, 1.2)]
-    [InlineData(0, 3, 1.3)]
-    [InlineData(2, 2, 1.4)]
-    [InlineData(4, 2, 1.5)] // capped at +50%, like the other producers
-    public void A_bog_ore_works_gains_10_percent_per_bog_creek_or_lake_neighbour_capped_at_50(int bog, int lake, double expected)
-    {
-        var works = new PlacedBuilding(Origin, BuildingType.BogOreWorks, 2);
-
-        var (production, _) = BuildingCatalogue.Totals([works], Neighbourhood(Origin, bog, lake));
-
-        var baseIron = BuildingCatalogue.Get(BuildingType.BogOreWorks, 2).ProductionPerHour.Iron;
-        Assert.Equal(baseIron * expected, production.Iron, 6);
-    }
-
-    [Fact]
-    public void A_lake_fishing_hut_counts_the_lake_hexes_around_it_the_way_the_coastal_hut_counts_sea()
-    {
-        var hut = new PlacedBuilding(Origin, BuildingType.FishingHut, 1);
-        var baseFood = BuildingCatalogue.Get(BuildingType.FishingHut, 1).ProductionPerHour.Food;
-
-        var (lake, _) = BuildingCatalogue.Totals([hut], Neighbourhood(Origin, bog: 3, lake: 3));
-        var (bogOnly, _) = BuildingCatalogue.Totals([hut], Neighbourhood(Origin, bog: 3, lake: 0));
-        var (sea, _) = BuildingCatalogue.Totals(
-            [hut], coord => coord.DistanceTo(Origin) == 1 && coord.Q >= 0 ? Terrain.Sea : Terrain.Grass);
-
-        Assert.Equal(baseFood * 1.30, lake.Food, 6);
-        Assert.Equal(baseFood, bogOnly.Food, 6); // bog is not water
-        Assert.True(sea.Food > baseFood);
-    }
-
     [Fact]
     public void A_hammerschmiede_boosts_a_bog_ore_works_within_its_range_with_the_mills_curve_and_no_other_producer()
     {
@@ -410,23 +354,11 @@ public class BogBuildingTests
         var beyond = new PlacedBuilding(new HexCoord(10, 10), BuildingType.BogOreWorks, 1);
         var lumberjack = new PlacedBuilding(Origin.Neighbours()[1], BuildingType.Lumberjack, 1);
 
-        var (production, _) = BuildingCatalogue.Totals([mill, inRange, beyond, lumberjack], terrainAt: null);
+        var (production, _) = BuildingCatalogue.Totals([mill, inRange, beyond, lumberjack], null);
 
         // Level 11: +55% within 3 rings (the Sawmill's / Crop Mill's percent and range curve).
         var baseIron = BuildingCatalogue.Get(BuildingType.BogOreWorks, 1).ProductionPerHour.Iron;
         Assert.Equal(baseIron * 1.55 + baseIron, production.Iron, 6);
         Assert.Equal(BuildingCatalogue.Get(BuildingType.Lumberjack, 1).ProductionPerHour.Wood, production.Wood, 6);
-    }
-
-    [Fact]
-    public void The_terrain_boost_and_the_hammerschmiede_boost_multiply()
-    {
-        var mill = new PlacedBuilding(Origin.Neighbours()[0], BuildingType.Hammerschmiede, 20);
-        var works = new PlacedBuilding(Origin, BuildingType.BogOreWorks, 1);
-
-        var (production, _) = BuildingCatalogue.Totals([mill, works], Neighbourhood(Origin, bog: 2, lake: 0));
-
-        var baseIron = BuildingCatalogue.Get(BuildingType.BogOreWorks, 1).ProductionPerHour.Iron;
-        Assert.Equal(baseIron * 1.2 * 2.0, production.Iron, 6);
     }
 }

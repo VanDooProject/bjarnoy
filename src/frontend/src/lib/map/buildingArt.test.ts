@@ -47,10 +47,8 @@ describe('buildingArtByFamily', () => {
 });
 
 describe('buildingArtOnTile', () => {
-  it('pictures a Reindeer Herder on forest with the forest herder and on grass with the plain one', () => {
-    const forest = buildingArtByFamily('reindeerherder_mixed', 1);
-    expect(forest).toBeDefined();
-    expect(buildingArtOnTile('reindeerherder', 1, { terrain: 'forest' })).toEqual(forest);
+  it('pictures a Reindeer Herder with its one art whatever the ground', () => {
+    expect(buildingArtOnTile('reindeerherder', 1, { terrain: 'forest' })).toEqual(buildingArt('reindeerherder', 1));
     expect(buildingArtOnTile('reindeerherder', 1, { terrain: 'grass' })).toEqual(buildingArt('reindeerherder', 1));
   });
 });

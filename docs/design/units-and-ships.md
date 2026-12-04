@@ -99,8 +99,8 @@ Ships:
 ## 4. The volley
 
 - Before the main fight of a land fight, the ranged units (Bowman, Skirmisher) of **both** sides strike once.
-- Each side loses `min(1/3, ranged attack of the other side ÷ its own total defence)` of every unit type. The defender's
-  total defence includes the tower bonus. Both volleys use the armies as they arrive and are taken at the same time.
+- Each side loses `min(1/3, ranged attack of the other side ÷ its own total defence)` of every unit type. The total defence of the
+  side that holds the fight hex (`docs/design/combat.md`) includes the tower bonus; the other side's does not. Both volleys use the armies as they arrive and are taken at the same time.
 - Then the main fight runs as before on what is left; the ranged units fight again with their normal stats.
 - It applies to every land fight: attacks, raids, field battles, camp fights and endgame fights. Ship fights have no volley.
 - The battle report shows each side's volley power and splits each unit line's losses into volley and fight.

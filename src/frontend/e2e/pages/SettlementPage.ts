@@ -113,7 +113,7 @@ export class SettlementPage {
   readonly returningLoginSubmitButton: Locator;
   /** The panel's login-error text, if any. */
   readonly returningLoginErrorText: Locator;
-  /** The panel's "Start a new realm instead" decline button. */
+  /** The panel's "Start a new settlement instead" decline button. */
   readonly returningLoginNewRealmButton: Locator;
 
   private canvasBoxCache: { x: number; y: number; width: number; height: number } | null = null;
@@ -366,7 +366,7 @@ export class SettlementPage {
       const settlement = world.model.getSettlement(world.selectedSettlementId);
       settlement.level = value;
       // Border radius grows with level (WorldModel.borderRadius) — re-claim
-      // so the wider territory is actually owned, not just reported by
+      // so the wider realm is actually owned, not just reported by
       // borderRadius(). Without this, a hex a test expects to reach after
       // levelling up (e.g. coastal water just past the level-1 radius)
       // never gets marked as owned, since claimTerritory is what paints

@@ -15,7 +15,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// <c>GET /worlds/{id}/foreign-armies</c> (<c>docs/design/map-fog-v2.md</c> §1g): other players' marching armies inside the caller's
-/// sight, each with only the short stretch of its route ahead — nothing of their mission, target or units.
+/// sight, each with only the short stretch of its route ahead — their exact unit stacks, nothing of their mission or target.
 /// </summary>
 public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
 {
@@ -130,6 +130,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         Assert.Equal(scene.RivalArmyId, army.Id);
         Assert.Equal(scene.RivalSettlementId, army.SettlementId);
         Assert.Equal("rival", army.Relation);
+        Assert.Null(army.VisionRadius);
         Assert.False(army.IsFleet);
         Assert.Equal(new HexPointResponse(scene.Viewer.Q + 3, scene.Viewer.R), army.Position);
         // Two hexes ahead at most, all of them in sight here; nothing of the nine-hex route behind it.
@@ -139,6 +140,29 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         Assert.Equal([0d, 1d, 2d], army.Movement.CumulativeHours);
         Assert.Equal([0d, 0.5, 1.5], army.Movement.EdgeHours);
         Assert.Equal(army.Movement.DepartedAt + TimeSpan.FromHours(2), army.Movement.ArrivesAt);
+    }
+
+    [Fact]
+    public async Task A_foreign_army_in_sight_comes_with_its_exact_unit_stacks()
+    {
+        var scene = await SceneAsync(4.2);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var army = await db.Armies.Include(a => a.Stacks).SingleAsync(a => a.Id == scene.RivalArmyId, Ct);
+            army.Stacks = [
+                new ArmyUnitStackEntity { ArmyId = army.Id, UnitType = UnitType.Spearman, Count = 7 },
+                new ArmyUnitStackEntity { ArmyId = army.Id, UnitType = UnitType.Bowman, Count = 3 },
+            ];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var (_, armies) = await GetAsync(scene);
+
+        var seen = Assert.Single(armies);
+        Assert.Equal(
+            (IReadOnlyList<ArmyUnitStackResponse>)[new ArmyUnitStackResponse(UnitType.Bowman.ToWireName(), 3), new ArmyUnitStackResponse(UnitType.Spearman.ToWireName(), 7)],
+            [.. seen.Stacks.OrderBy(s => s.Unit)]);
     }
 
     [Fact]
@@ -188,7 +212,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         Assert.DoesNotContain(armies, a => a.Id == scene.ViewerArmyId);
         // The owner id is an anonymous player's credential (X-Owner-Id): it must never reach another player.
         Assert.DoesNotContain(scene.RivalOwnerId, json, StringComparison.OrdinalIgnoreCase);
-        foreach (var leaked in new[] { "mission", "target", "stacks", "provisions", "returnPath", "spearman", "unit", "ownerId", "userId" })
+        foreach (var leaked in new[] { "mission", "target", "provisions", "returnPath", "ownerId", "userId" })
         {
             Assert.DoesNotContain(leaked, json, StringComparison.OrdinalIgnoreCase);
         }
@@ -244,5 +268,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         var seen = Assert.Single(armies!);
         Assert.Null(seen.SettlementId);
         Assert.Equal("guild", seen.Relation);
+        // A guildmate's army shares its sight, so the viewer's live fog can open around it as it marches.
+        Assert.Equal(FogVisionRadii.ArmyVisionRadius([new UnitStack(UnitType.Spearman, 7)]), seen.VisionRadius);
     }
 }

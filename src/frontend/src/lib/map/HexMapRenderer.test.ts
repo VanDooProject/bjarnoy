@@ -6,6 +6,7 @@ import {
   VISIBLE_RECT_MARGIN,
   armyMarkerColor,
   armyMarkerAt,
+  armyMarkersAt,
   ArmyStaticCache,
   TILE_H,
   TILE_W,
@@ -1352,6 +1353,13 @@ describe('foreign army markers', () => {
     expect(grantsArmyVision(foreign)).toBe(false);
   });
 
+  it('lifts our fog live for a marching guildmate army that shares its vision, but not a standing one', () => {
+    const mate = { ...foreign, sharesVision: true, visionRadius: 3 };
+    expect(grantsArmyVision(mate)).toBe(true);
+    expect(grantsArmyVision({ ...mate, movement: undefined })).toBe(false);
+    expect(armyVisionEntryOf(mate, { x: 1, y: 2, hexes: [] })).toMatchObject({ radiusHexes: 3 });
+  });
+
   it('gives every marching army a vision source with its own radius, taken from the army as the backend sent it', () => {
     const fleet = { ...own, id: 'fleet', isFleet: true, visionRadius: 16 };
     const catapults = { ...own, id: 'catapults', visionRadius: 1 };
@@ -1391,6 +1399,39 @@ describe('armyMarkerAt', () => {
   it('only hits pick markers while the send picker is open', () => {
     const armies = [marker('a'), marker('b', { pick: 'ineligible' })];
     expect(armyMarkerAt(armies, placed, { x: 100, y: 100 }, centre)).toBe('b');
+  });
+});
+
+describe('armyMarkersAt', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+  const centre = (p: { x: number; y: number }) => p;
+  const placed = [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 110, y: 100 }, { id: 'far', x: 300, y: 300 }];
+
+  it('lists every marker under the point, own and foreign, nearest first', () => {
+    const armies = [marker('a'), marker('b', { foreign: true }), marker('far')];
+    expect(armyMarkersAt(armies, placed, { x: 107, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('puts the marker drawn later on top when two are equally near', () => {
+    const armies = [marker('a'), marker('b')];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('is empty away from every marker', () => {
+    expect(armyMarkersAt([marker('a')], placed, { x: 200, y: 200 }, centre)).toEqual([]);
+  });
+
+  it('with scope own leaves foreign markers out, and its first is what armyMarkerAt returns', () => {
+    const armies = [marker('a'), marker('b', { foreign: true })];
+    expect(armyMarkersAt(armies, placed, { x: 109, y: 100 }, centre, 'own')).toEqual(['a']);
+    expect(armyMarkerAt(armies, placed, { x: 109, y: 100 }, centre)).toBe('a');
+  });
+
+  it('only lists pick markers while the send picker is open, foreign or not', () => {
+    const armies = [marker('a'), marker('b', { pick: 'eligible' })];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b']);
   });
 });
 

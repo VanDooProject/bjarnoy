@@ -8,6 +8,7 @@ import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
 import { isModalRouteName } from '../lib/modalRoute';
+import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
@@ -25,6 +26,9 @@ import ReportsChip from '../components/hud/ReportsChip.vue';
 import ReportsSheet from '../components/hud/ReportsSheet.vue';
 import ArmyPanel from '../components/hud/ArmyPanel.vue';
 import HexTooltip from '../components/hud/HexTooltip.vue';
+import ArmyHoverCard from '../components/hud/ArmyHoverCard.vue';
+import ArmyPhoneSheet from '../components/hud/ArmyPhoneSheet.vue';
+import ArmyRingMenu from '../components/hud/ArmyRingMenu.vue';
 import HoldProgress from '../components/hud/HoldProgress.vue';
 import QuickUpgradeChip from '../components/hud/QuickUpgradeChip.vue';
 import BuildingModal from '../components/hud/BuildingModal.vue';
@@ -87,12 +91,11 @@ import { buildingEntryId, cancellableOrder, offersUpgradeAndRaze, primaryActionF
 import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
-import type { ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
+import type { ArmyClickHit, ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
 import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
-  isArmyStanding,
   totalSpeed,
   totalUpkeepPerHour,
   trainingSite,
@@ -100,11 +103,13 @@ import {
 import { reachableRange } from '../lib/map/hexPath';
 import { gamePathContext } from '../lib/map/movementContext';
 import { routeProgressAt } from '../lib/units/armyProgress';
+import { foreignArmyLiveCoord } from '../lib/map/armyOverlay';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
 import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
+import { armyStacksAreFleet } from '../lib/units/armyDispatch';
 import { useHiddenUnderPhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
 import MobileDispatchSheet from '../components/hud/MobileDispatchSheet.vue';
 // The world map's sea behind the canvas: only seen before the renderer's first frame or after a lost WebGL context.
@@ -174,6 +179,7 @@ const isMobile = useIsMobile();
 // HUD overlays hide while a layer (modal, drawer, ring, ...) is open on a phone.
 const hudHidden = useHiddenUnderPhoneLayer();
 const queueDrawerOpen = ref(false);
+const queueDrawerRef = ref<InstanceType<typeof QueueDrawer> | null>(null);
 const canvasRef = ref<InstanceType<typeof SettlementCanvas> | null>(null);
 
 // Both modes keep their camera in the URL hash (lib/mapCameraHash.ts), so a reload or a shared link
@@ -222,6 +228,17 @@ function onFocusHome() {
   else renderer.focusSettlementCamera();
 }
 
+// A realm switch changes the open settlement under the mounted canvas: keep the renderer's camera home on the open realm.
+useRendererFollowsRealm(
+  () => world.selectedSettlementId,
+  () => canvasRef.value?.renderer ?? null,
+);
+
+/** Centres the camera on another of the player's realms (its longhouse) without switching to it. */
+function onFocusRealm(at: { q: number; r: number }) {
+  canvasRef.value?.renderer?.panTo(at);
+}
+
 let flashTimeout: ReturnType<typeof setTimeout> | null = null;
 function onQueueSelect(coord: { q: number; r: number }) {
   const renderer = canvasRef.value?.renderer;
@@ -250,9 +267,7 @@ function onArmySelect(armyId: string) {
 
 /** Whether an army has a ship (its land units are passengers): the marker is a ship, not a flag. */
 function isFleetArmy(a: (typeof world.armies)[number]): boolean {
-  return (
-    classifyUnitSelection(Object.fromEntries(a.stacks.map((s) => [s.unit, s.count])), unitCatalogue.byType) === 'fleet'
-  );
+  return armyStacksAreFleet(a.stacks, unitCatalogue.byType);
 }
 
 /** The hex an army's marker is on right now: where it is along its leg (the half it has reached), not the last hex the poll reported. */
@@ -468,7 +483,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
     movement: a.movement ? armyOverlayMovement(a.movement) : undefined,
   }, a, now));
   // docs/design/map-fog-v2.md §1g: other players' troops marching inside our sight, in their owner's colour (guild/treaty/rival like
-  // the realm borders). Never selected, never returning-grey, and the renderer gives them no vision of their own.
+  // the realm borders). Never selected, never returning-grey; only a guildmate's (shared vision, §1a) lifts our fog live.
   for (const a of world.foreignArmies) {
     armies.push(foreignArmyMarker(a));
   }
@@ -624,27 +639,70 @@ const armyHint = ref<{ x: number; y: number; text: string } | null>(null);
 let armyHintTimer: ReturnType<typeof setTimeout> | null = null;
 const sendBlockText = useSendBlockText();
 /**
- * Whether a tap on an own army's marker ends at the marker: a moving army is only selected, the tap does not also reach the tile (no ring
- * menu). Not while the send picker is open (the renderer already keeps that tap off the tile) nor while a route is being composed (the tap
- * adds the waypoint). A standing army's hex stays tappable.
+ * Set by `onArmyTap` when the tap is fully dealt with at the marker (its ring or sheet opened, or the army only selected), asked for right
+ * after by the renderer (`armyTapStopsAtMarker`): the tap then does not also reach the tile below. Not while the send picker is open (the
+ * renderer already keeps that tap off the tile) nor while a route is being composed (the tap adds the waypoint, nothing is selected).
  */
-function armyTapStopsAtMarker(armyId: string): boolean {
-  if (world.sendPicker || world.dispatchDraft || world.fieldOrderDraft) return false;
-  // An army standing at its destination still carries its movement (until it turns home): only one on the road stops the tap, so the
-  // ring opens on a standing army's hex (its Settle here / Set up camp, see foundingArmiesStandingAt).
-  const army = world.armies.find((a) => a.id === armyId);
-  return !!army?.movement && !isArmyStanding(army, Date.now());
+let armyTapHandled = false;
+function armyTapStopsAtMarker(): boolean {
+  return armyTapHandled;
 }
-function onArmyTap(armyId: string, screen: { x: number; y: number }) {
+/** Whether an overlay marker id is an army (own or foreign) the HUD can show: a camp's landing party, for one, is only a picture. */
+function isKnownArmy(id: string): boolean {
+  return world.armies.some((a) => a.id === id) || world.foreignArmies.some((a) => a.id === id);
+}
+
+// Desktop hover: the card beside the army marker under the mouse (ArmyHoverCard). The renderer reports every marker under the pointer.
+const hoveredArmy = ref<{ ids: string[]; x: number; y: number } | null>(null);
+function onArmyHover(ids: string[], screen: { x: number; y: number }) {
+  const known = ids.filter(isKnownArmy);
+  hoveredArmy.value = known.length ? { ids: known, x: screen.x, y: screen.y } : null;
+}
+// A ring open, or an army gone from the poll: nothing to show a card for.
+const hoverCardArmyId = computed(() => {
+  const hovered = hoveredArmy.value;
+  if (!hovered || armyRing.value || isMobile.value) return null;
+  return hovered.ids.find(isKnownArmy) ?? null;
+});
+const hoverCardMore = computed(() => Math.max(0, (hoveredArmy.value?.ids.filter(isKnownArmy).length ?? 1) - 1));
+
+// Desktop click on a marker: the army ring (ArmyRingMenu) instead of the tile's. It stays where the marker was at the click, in map
+// space like the tile ring: the map is locked while it is open.
+const armyRing = ref<{ placement: RingPlacement; armyIds: string[]; hit: ArmyClickHit } | null>(null);
+// Phone tap: our own army opens the queue drawer on its detail, a foreign one (or several) this sheet.
+// The ids stay when the sheet closes, so its content is still there while it slides away.
+const armySheetIds = ref<string[]>([]);
+const armySheetOpen = ref(false);
+function onArmyTap(armyId: string, screen: { x: number; y: number }, hit: ArmyClickHit) {
   if (armyHintTimer) clearTimeout(armyHintTimer);
   armyHint.value = null;
-  // No picker open: the marker selects its army, shown highlighted in the armies panel. The tap may still reach the tile (onHexClick, see
-  // armyTapStopsAtMarker), so while a route is being composed it adds the waypoint and selects nothing.
+  armyTapHandled = false;
+  // No picker open: the marker selects its own army, shown highlighted in the armies panel, and opens the army's ring (desktop) or sheet
+  // (phone). While a route is being composed it adds the waypoint instead and nothing is selected or opened.
   if (!world.sendPicker) {
     if (world.dispatchDraft || world.fieldOrderDraft) return;
-    world.selectArmy(armyId);
-    // The selection shows in the Armies panel, so bring it up if it was closed or collapsed (the docked panel is settlement view, desktop only).
-    if (!isMobile.value && mode.value === 'settlement') hudPrefs.showPanel('armies');
+    const ids = hit.armyIds.filter(isKnownArmy);
+    if (ids.length === 0) return;
+    armyTapHandled = true;
+    hoveredArmy.value = null;
+    hoverInfo.value = null;
+    const own = ids.find((id) => world.armies.some((a) => a.id === id));
+    if (own) {
+      world.selectArmy(own);
+      // The selection shows in the Armies panel, so bring it up if it was closed or collapsed (the docked panel is settlement view, desktop only).
+      if (!isMobile.value && mode.value === 'settlement') hudPrefs.showPanel('armies');
+    }
+    if (isMobile.value) {
+      if (ids.length === 1 && own) queueDrawerRef.value?.openArmy(own);
+      else {
+        armySheetIds.value = ids;
+        armySheetOpen.value = true;
+      }
+    } else {
+      const shapes = ringShapes(Math.max(ids.length, 3), []);
+      closeRing();
+      armyRing.value = { placement: placeRing(canvasRef.value?.renderer, hit.marker, ringBoundsAt, shapes, ringMaxScale.value), armyIds: ids, hit };
+    }
     return;
   }
   const row = sendPicker.rows.value.find((r) => r.id === armyId);
@@ -735,7 +793,7 @@ function onHover(info: HoverInfo | null) {
   // cursor even while the ring's own DOM bubbles are what's visually on
   // top — without this guard, the tile tooltip renders over freshly opened
   // ring bubbles (e.g. hovering "Build" to drill into categories).
-  if (selectedTile.value && ringScreen.value) return;
+  if ((selectedTile.value && ringScreen.value) || armyRing.value) return;
   hoverInfo.value = info;
 }
 
@@ -833,7 +891,7 @@ function ringBoundsAt(x: number) {
   );
 }
 const ringDock = computed(() => (ringScreen.value ? ringDockAt(ringScreen.value.x) : null));
-const ringBounds = computed(() => ringBoundsAt(ringScreen.value?.x ?? stage.value.w / 2));
+const ringBounds = computed(() => ringBoundsAt((ringScreen.value ?? armyRing.value?.placement)?.x ?? stage.value.w / 2));
 // The card gets its own, roomier area on purpose. What `ringBounds` leaves
 // over once every panel is reserved is about 308x404 at 1280x720 — too small
 // to hold the 200x222 card anywhere clear of the ring, so the card would end
@@ -853,7 +911,7 @@ const ringCardBounds = computed(() => ({
 // queue drawer floats over the canvas the same way while open, so it shares
 // the same lock.
 const canvasInteractionLocked = computed(
-  () => !!ringScreen.value || queueDrawerOpen.value || isHudDrawerOpen.value,
+  () => !!ringScreen.value || !!armyRing.value || queueDrawerOpen.value || isHudDrawerOpen.value,
 );
 watch(canvasInteractionLocked, (locked) => {
   canvasRef.value?.renderer?.setInteractionLocked(locked);
@@ -1336,9 +1394,10 @@ const ringCoordLabel = computed(() => {
     : t('hud.ringMenu.levelHexCoord', { level, q: coord.q, r: coord.r });
 });
 
-const ringOpen = computed(() => !!(selectedTile.value && ringScreen.value));
+const ringOpen = computed(() => !!(selectedTile.value && ringScreen.value) || !!armyRing.value);
 
-async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: number }) {
+/** `viaArmyRing`: the army ring's "Tile" asked for the tile's ring, so a quick upgrade never takes the click. */
+async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: number }, viaArmyRing = false) {
   // docs/design/ship-movement.md §5: fleet waypoints/orders must work at
   // world zoom too, not just settlement zoom — ships range over open water
   // the settlement view never shows. So a dispatch/field-order draft in
@@ -1368,7 +1427,7 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
   }
   // Quick upgrade (premium; the mode, or Shift held): a click on an own building orders its next level, no ring. Anything else
   // opens the ring below as usual.
-  if (mode.value === 'settlement' && quickUpgrade.applies && isQuickTarget(tile)) {
+  if (!viaArmyRing && mode.value === 'settlement' && quickUpgrade.applies && isQuickTarget(tile)) {
     quickUpgradeAt(coord, tile);
     return;
   }
@@ -1441,10 +1500,37 @@ function clearRingFootprint() {
 }
 
 function closeRing() {
+  armyRing.value = null;
   selectedCoord.value = null;
   selectedTile.value = null;
   ringScreen.value = null;
   actionError.value = null;
+}
+
+// The army ring's "Tile": the ring gives way to the normal one of the hex under the click, as that click would have opened it.
+function onArmyRingTile() {
+  const hit = armyRing.value?.hit;
+  closeRing();
+  if (hit) void onHexClick(hit.coord, hit.tile, hit.anchor, true);
+}
+/** "Send army here" on a foreign army: the picker aimed at the hex it is on, as the tile ring's bubble aims it at its hex. */
+function sendArmyToForeign(armyId: string) {
+  const army = world.foreignArmies.find((a) => a.id === armyId);
+  if (!army) return;
+  const coord = foreignArmyLiveCoord(army, Date.now());
+  world.openSendPicker(coord, sendPickerTargetAt(world.model.getTile(coord.q, coord.r), coord));
+}
+function onArmyRingSendHere(armyId: string) {
+  closeRing();
+  sendArmyToForeign(armyId);
+}
+/** An army picked from the list of several: our own one becomes the selected army, as a click on its marker alone would make it. */
+function onArmyRingChoose(armyId: string) {
+  if (world.armies.some((a) => a.id === armyId)) world.selectArmy(armyId);
+}
+function onArmyRingFieldOrder(armyId: string) {
+  closeRing();
+  world.startFieldOrder(armyId);
 }
 
 // The ring owns its own drill-down now (hover a category, its buildings fan
@@ -1725,6 +1811,7 @@ useQuickUpgradeInput({
       @waypoint-tap="onWaypointTap"
       :army-tap-stops="armyTapStopsAtMarker"
       @army-tap="onArmyTap"
+      @army-hover="onArmyHover"
       @long-press="quickUpgrade.stop()"
       @long-press-progress="onMapLongPressProgress"
       @zoom-mode-change="onZoomModeChange"
@@ -1758,7 +1845,7 @@ useQuickUpgradeInput({
          top-bar gradient) keeps the logo/resources/nav readable regardless
          of what's under them. -->
     <div v-phone-hidden="hudHidden" class="hud-scrim" :class="{ 'hud-scrim--bottom': hudBarAtBottom }" />
-    <TopBar @focus-home="onFocusHome">
+    <TopBar @focus-home="onFocusHome" @focus-realm="onFocusRealm">
       <ResourceBar :ring-open="ringOpen" />
       <HudNav has-resource-bar />
       <template #drawer="{ close }">
@@ -1773,7 +1860,7 @@ useQuickUpgradeInput({
         </template>
       </BuildingHudLayer>
       <template v-if="isMobile">
-        <QueueDrawer v-if="!hasActiveDraft" v-model:open="queueDrawerOpen" @select="onQueueSelect" @select-army="onArmySelect" />
+        <QueueDrawer v-if="!hasActiveDraft" ref="queueDrawerRef" v-model:open="queueDrawerOpen" @select="onQueueSelect" @select-army="onArmySelect" />
         <ReportsSheet />
       </template>
       <template v-else>
@@ -1782,7 +1869,7 @@ useQuickUpgradeInput({
         <HudPanelDock v-phone-hidden="hudHidden" @select="onQueueSelect" @focus-army="onArmySelect" />
       </template>
       <QuestTray v-if="isMobile && !hasActiveDraft" />
-      <HexTooltip v-if="hoverInfo && !hudHovering && !hoverInfo.onMarker" v-phone-hidden="hudHidden" :info="hoverInfo" :friend-owners="guild.friendlyUserIds" />
+      <HexTooltip v-if="hoverInfo && !hudHovering && !hoverInfo.onMarker && !hoverCardArmyId" v-phone-hidden="hudHidden" :info="hoverInfo" :friend-owners="guild.friendlyUserIds" />
       <QuickUpgradeChip :shown="quickUpgrade.active" @stop="quickUpgrade.stop()" />
       <div v-if="mapHold" class="map-hold" :style="{ left: mapHold.x + 'px', top: mapHold.y + 'px' }"><HoldProgress :size="64" tone="white" /></div>
       <RingMenuHost @retracted="clearRingFootprint">
@@ -1793,8 +1880,8 @@ useQuickUpgradeInput({
           :scale="ringScreen.scale"
           :actions="rootActions"
           :categories="ringCategories"
-          :terrain-label="ringTerrainLabel"
-          :coord-label="ringCoordLabel"
+          :hub-label="ringTerrainLabel"
+          :hub-sub="ringCoordLabel"
           :bounds="ringBounds"
           :card-bounds="ringCardBounds"
           :stock="world.hud.available"
@@ -1802,6 +1889,22 @@ useQuickUpgradeInput({
           :dock="ringDock"
           @select="onRingSelect"
           @hold="onRingHold"
+          @close="closeRing"
+          @outside-pointer-down="onRingOutsidePointerDown"
+          @footprint="onRingFootprint"
+        />
+        <ArmyRingMenu
+          v-else-if="armyRing"
+          :x="armyRing.placement.x"
+          :y="armyRing.placement.y"
+          :scale="armyRing.placement.scale"
+          :army-ids="armyRing.armyIds"
+          :bounds="ringBounds"
+          :card-bounds="ringCardBounds"
+          @tile="onArmyRingTile"
+          @send-here="onArmyRingSendHere"
+          @field-order="onArmyRingFieldOrder"
+          @choose="onArmyRingChoose"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
           @footprint="onRingFootprint"
@@ -1830,7 +1933,7 @@ useQuickUpgradeInput({
            no longer jump straight to /settlement — see onHexClick) and the
            queue drawer (mobile fleets need to be tracked here too) are
            mode-agnostic. -->
-      <QueueDrawer v-if="isMobile && !hasActiveDraft" v-model:open="queueDrawerOpen" @select="onQueueSelect" @select-army="onArmySelect" />
+      <QueueDrawer v-if="isMobile && !hasActiveDraft" ref="queueDrawerRef" v-model:open="queueDrawerOpen" @select="onQueueSelect" @select-army="onArmySelect" />
       <ArmyPanel v-if="!isMobile" v-phone-hidden="hudHidden" @focus-army="onArmySelect" />
       <RingMenuHost @retracted="clearRingFootprint">
         <RingMenu
@@ -1840,8 +1943,8 @@ useQuickUpgradeInput({
           :scale="ringScreen.scale"
           :actions="rootActions"
           :categories="ringCategories"
-          :terrain-label="ringTerrainLabel"
-          :coord-label="ringCoordLabel"
+          :hub-label="ringTerrainLabel"
+          :hub-sub="ringCoordLabel"
           :bounds="ringBounds"
           :card-bounds="ringCardBounds"
           :stock="world.hud.available"
@@ -1852,8 +1955,38 @@ useQuickUpgradeInput({
           @outside-pointer-down="onRingOutsidePointerDown"
           @footprint="onRingFootprint"
         />
+        <ArmyRingMenu
+          v-else-if="armyRing"
+          :x="armyRing.placement.x"
+          :y="armyRing.placement.y"
+          :scale="armyRing.placement.scale"
+          :army-ids="armyRing.armyIds"
+          :bounds="ringBounds"
+          :card-bounds="ringCardBounds"
+          @tile="onArmyRingTile"
+          @send-here="onArmyRingSendHere"
+          @field-order="onArmyRingFieldOrder"
+          @choose="onArmyRingChoose"
+          @close="closeRing"
+          @outside-pointer-down="onRingOutsidePointerDown"
+          @footprint="onRingFootprint"
+        />
       </RingMenuHost>
     </template>
+    <ArmyHoverCard
+      :army-id="hoverCardArmyId"
+      :x="hoveredArmy?.x ?? 0"
+      :y="hoveredArmy?.y ?? 0"
+      :more="hoverCardMore"
+      :stage="{ w: stage.w, h: stage.h, top: hudInsetTopPx }"
+    />
+    <ArmyPhoneSheet
+      v-if="isMobile"
+      v-model:open="armySheetOpen"
+      :army-ids="armySheetIds"
+      @open-own="queueDrawerRef?.openArmy($event)"
+      @send-here="sendArmyToForeign"
+    />
     <BuildRefusalChip
       v-if="buildRefusal"
       v-phone-hidden="hudHidden"

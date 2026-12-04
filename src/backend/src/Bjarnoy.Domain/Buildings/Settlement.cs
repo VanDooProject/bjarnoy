@@ -713,11 +713,8 @@ public sealed record Settlement
     /// across the actual guest <c>ArmyEntity</c> rows.
     /// </param>
     /// <param name="terrainAt">
-    /// Terrain lookup for a terrain-bound producer's neighbour-adjacency
-    /// boost (<see cref="BuildingCatalogue.BoostMultiplier"/>).
-    /// <see langword="null"/> (the default) settles with no boost applied —
-    /// callers with no terrain source (e.g. tests exercising other rules)
-    /// still get a correct, if unboosted, total.
+    /// Unused by production (terrain no longer boosts production);
+    /// see <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>.
     /// </param>
     public SettleResult SettleTo(
         DateTimeOffset now,
@@ -2713,7 +2710,7 @@ public sealed record Settlement
     /// <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>,
     /// with shrine favour and slotted runes applied as a percentage on top —
     /// the multiplicative layer, evaluated after that method's own
-    /// terrain-adjacency boost.
+    /// radius boosts.
     /// </summary>
     private static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) BoostedTotals(
         IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes, Func<HexCoord, Terrain>? terrainAt)

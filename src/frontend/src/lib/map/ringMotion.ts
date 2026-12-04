@@ -93,6 +93,8 @@ export function openRing(root: HTMLElement): Promise<void> {
       animate(t, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], { duration: BLOOM_MS, easing: 'ease-out', reduced: FADE_IN }),
     ),
     ...bloomBubbles(all(root, `${BUBBLES}:not(.child)`), from, HUB_IN_MS),
+    // The persistent side card (an army's info) fades in beside the ring as the bubbles bloom.
+    ...all(root, '.ring-side').map((c) => animate(c, FADE_IN, { duration: BLOOM_MS, delay: HUB_IN_MS, easing: 'ease-out', fill: 'backwards', reduced: FADE_IN })),
   ];
   return Promise.all(pending).then(() => undefined);
 }
@@ -193,7 +195,7 @@ export async function retractRing(root: HTMLElement): Promise<void> {
 
   const dropping = root.querySelector<HTMLElement>(`[${DROPPING_ATTR}]`);
   const others = all(root, BUBBLES).filter((el) => el !== dropping);
-  const chrome = all(root, '.ring-track, .ring-leader, .ring-link, .ring-card, .ring-hint, .ring-note');
+  const chrome = all(root, '.ring-track, .ring-leader, .ring-link, .ring-card, .ring-side, .ring-hint, .ring-note');
   for (const el of chrome) animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: dropping ? 160 : PULL_MS, easing: 'ease-in', fill: 'both' });
 
   if (dropping) {

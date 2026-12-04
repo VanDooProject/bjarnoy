@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The gold primary button of the login surfaces (LoginFields' submit, the
-// returning-login panel's "Start a realm here"): one style, written once.
+// returning-login panel's "Start a settlement here"): one style, written once.
 withDefaults(defineProps<{ type?: 'button' | 'submit'; disabled?: boolean }>(), {
   type: 'button',
   disabled: false,

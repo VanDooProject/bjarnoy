@@ -31,8 +31,9 @@ export interface PickerIsland {
 const byName = (a: string, b: string) => a.localeCompare(b);
 
 /**
- * The realms grouped by island: the current realm's island first, the others by name; the realms of one island by name.
- * An island with a single realm is shown as one row by the caller, one with several as a header with the realms nested.
+ * The realms grouped by island: islands by name (unnamed last), the realms of one island by name. The order never depends on which
+ * realm is open, so a row stays where it was after a switch. An island with a single realm is shown as one row by the caller, one
+ * with several as a header with the realms nested.
  */
 export function groupRealmsByIsland(
   realms: readonly PickerRealmInput[],
@@ -55,7 +56,6 @@ export function groupRealmsByIsland(
   const list = [...groups.values()];
   for (const group of list) group.realms.sort((a, b) => byName(a.name, b.name));
   return list.sort((a, b) => {
-    if (a.current !== b.current) return a.current ? -1 : 1;
     if ((a.name === null) !== (b.name === null)) return a.name === null ? 1 : -1;
     return byName(a.name ?? '', b.name ?? '');
   });

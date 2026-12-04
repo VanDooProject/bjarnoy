@@ -175,7 +175,9 @@ public class ArmyTests
 
         // Each leg alone fits in the budget, together they do not.
         Assert.True(Math.Max(firstLeg, secondLeg) <= total - 1);
-        Assert.Equal(DispatchRejection.RouteTooLong, PlanWith(total - 1).Rejection);
+        var refused = PlanWith(total - 1);
+        Assert.Equal(DispatchRejection.RouteTooLong, refused.Rejection);
+        Assert.InRange(refused.RouteProgress, 0.01, 1);
         Assert.True(PlanWith(total).Accepted);
     }
 
@@ -359,7 +361,10 @@ public class ArmyTests
 
         var walked = WalkedLeg.Between(army, recalled!);
         Assert.NotNull(walked);
-        Assert.Equal(movement.Path.Take(4), walked!.Hexes);
+        // The way home departs from the centre behind the army (the order takes effect at the next centre), so the old leg ends there;
+        // hex 3, whose edge the army had crossed, is the second hex of the way home and counts when that leg ends.
+        Assert.Equal(movement.Path.Take(3), walked!.Hexes);
+        Assert.Equal(movement.Path[3], ((ArmyLocation.InTransit)recalled!.Location).Movement.Path[1]);
         Assert.Null(WalkedLeg.Between(army, army));
         Assert.Null(WalkedLeg.Between(army with { Location = new ArmyLocation.AtHome() }, army));
     }
@@ -903,6 +908,7 @@ public class ArmyTests
             requested: [new UnitStack(UnitType.Karve, 5)], terrainAt: TerrainAt);
 
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
+        Assert.InRange(decision.RouteProgress, 0.01, 1);
     }
 
     [Fact]

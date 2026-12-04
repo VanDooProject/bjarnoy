@@ -32,7 +32,7 @@ import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
 import { groupArmyRowsByHome, useArmyRows } from '../../composables/useArmyRows';
 import { useArmyRowTap } from '../../composables/useArmyRowTap';
-import { useArmyRecall } from '../../composables/useArmyRecall';
+import { useArmyOrders } from '../../composables/useArmyOrders';
 import ArmyRowItem from './ArmyRowItem.vue';
 import ArmyDetail from './ArmyDetail.vue';
 
@@ -157,7 +157,7 @@ const armyGroups = computed(() => groupArmyRowsByHome(armyRows.value, t('hud.arm
 // Click selects / deselects the row's army; a double click focuses it on the map.
 const onRowClick = useArmyRowTap((armyId) => emit('focus-army', armyId));
 
-const { isRecalling, recall, refusalFor } = useArmyRecall();
+const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
 
 // Issue #156 phase 1: field-order composing — a separate, lighter draft from
 // the dispatch one above (no unit picker, just a plotted route against an
@@ -212,10 +212,13 @@ async function confirmFieldOrderClick() {
             :row="row"
             layout="inline"
             :recalling="isRecalling(row.id)"
+            :halting="isHalting(row.id)"
+            :busy="isBusy(row.id)"
             :refusal="refusalFor(row.id)"
             @show-on-map="emit('focus-army', row.id)"
             @field-order="beginFieldOrder(row.id)"
             @recall="recall(row.id)"
+            @halt="halt(row.id)"
           />
         </div>
         </template>

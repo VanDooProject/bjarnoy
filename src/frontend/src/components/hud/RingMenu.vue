@@ -45,6 +45,7 @@ import { ringFootprint } from '../../lib/map/markerOcclusion';
 import { motionEnabled, supportsWaapi } from '../../lib/motion';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import * as ringMotion from '../../lib/map/ringMotion';
+import { bottomActionIndex } from '../../lib/map/ringActions';
 import {
   BUB1,
   BUB2,
@@ -148,10 +149,20 @@ const props = withDefaults(
     actions: RingAction[];
     /** Build categories (the map's and the onboarding's ring both use them). */
     categories?: RingCategory[];
-    /** Hub line 1 at root level, e.g. "Grassland". */
-    terrainLabel?: string;
-    /** Hub line 2 at root level, e.g. "HEX 4, −2". */
-    coordLabel?: string;
+    /** Hub line 1 at root level: what was clicked, e.g. "Grassland" or "Rival army". */
+    hubLabel?: string;
+    /** Hub line 2 at root level, e.g. "HEX 4, −2" or "77 men". */
+    hubSub?: string;
+    /**
+     * A ring without Build or Upgrade (an army's) leaves 12 o'clock empty: those two own that spot on every tile
+     * (docs/design/ui-guidelines.md §9), so no other action may take it.
+     */
+    freeTop?: boolean;
+    /**
+     * Size of a card that stays up beside the ring (an army's info card, given in the `side` slot), placed clear of the bubbles by the
+     * same edge-aware rule as the read-out card (`cardBounds`). Absent: no side card.
+     */
+    sideCardSize?: { w: number; h: number };
     /**
      * Area the RING must stay inside, in the same coordinate space as x/y.
      * Shrink it to keep clear of the HUD panels. Defaults to the window minus
@@ -191,8 +202,10 @@ const props = withDefaults(
   {
     scale: 1,
     categories: () => [],
-    terrainLabel: '',
-    coordLabel: '',
+    hubLabel: '',
+    hubSub: '',
+    freeTop: false,
+    sideCardSize: undefined,
     bounds: undefined,
     cardBounds: undefined,
     stock: undefined,
@@ -401,6 +414,9 @@ const layout = computed(() =>
     cardAnchor: props.dock ? null : hoveredIndex.value,
     lane1CardAnchor: props.dock ? null : hoveredLane1Index.value,
     wantsNote: !!props.error,
+    freeTop: props.freeTop,
+    bottomIndex: atRoot.value ? bottomActionIndex(props.actions) : -1,
+    sideCardSize: props.sideCardSize,
   }),
 );
 
@@ -650,8 +666,8 @@ function glowing(b: RingBuilding): boolean {
   return hover.value === b.id && cardShown.value && !b.disabled && isActionable(stateOf(b));
 }
 
-const hubLabel = computed(() => (atRoot.value ? props.terrainLabel : t('hud.ringMenu.buildHub')));
-const hubSub = computed(() => (atRoot.value ? props.coordLabel : props.terrainLabel));
+const shownHubLabel = computed(() => (atRoot.value ? props.hubLabel : t('hud.ringMenu.buildHub')));
+const shownHubSub = computed(() => (atRoot.value ? props.hubSub : props.hubLabel));
 // Real glyph widths of the UI font for bubbleLabelFontPx — a per-glyph
 // estimate was right on one machine and a whole letter short on CI's
 // Chromium. OffscreenCanvas shares the document's loaded fonts; where it
@@ -786,7 +802,7 @@ watch(
 // `.hub-label` is capped at 84% of the hub (see its CSS), uppercase, 0.06em tracking.
 const hubLabelFont = computed(
   () =>
-    `${bubbleLabelFontPx(hubLabel.value, px(HUB), 10.5 * props.scale, {
+    `${bubbleLabelFontPx(shownHubLabel.value, px(HUB), 10.5 * props.scale, {
       uppercase: true,
       letterSpacingEm: 0.06,
       availablePx: px(HUB) * 0.84 - 2,
@@ -1049,8 +1065,8 @@ function onBackdropPointerDown(e: PointerEvent) {
       :title="atRoot ? undefined : t('hud.ringMenu.back')"
       @click="onBackClick"
     >
-      <span class="hub-label" :style="{ fontSize: hubLabelFont }">{{ hubLabel }}</span>
-      <span v-if="hubSub" class="hub-sub">{{ hubSub }}</span>
+      <span class="hub-label" :style="{ fontSize: hubLabelFont }">{{ shownHubLabel }}</span>
+      <span v-if="shownHubSub" class="hub-sub">{{ shownHubSub }}</span>
     </button>
 
     <!-- aria-disabled, not the native `disabled` attribute: a disabled
@@ -1208,6 +1224,15 @@ function onBackdropPointerDown(e: PointerEvent) {
     </div>
 
     <div
+      v-if="layout.side"
+      class="ring-side"
+      data-testid="ring-side-card"
+      :style="{ left: `${layout.side.x}px`, top: `${layout.side.y}px` }"
+    >
+      <slot name="side" />
+    </div>
+
+    <div
       v-if="hintedLane1 && hintStyle"
       class="ring-hint"
       data-testid="ring-hint"
@@ -1246,6 +1271,10 @@ function onBackdropPointerDown(e: PointerEvent) {
 }
 .ring-track.faint {
   border-color: rgba(255, 255, 255, 0.16);
+}
+.ring-side {
+  position: absolute;
+  pointer-events: none;
 }
 .ring-leader {
   position: absolute;
