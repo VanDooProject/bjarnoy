@@ -19,3 +19,12 @@ const time = computed(() => formatBuildTime(scaledBuildSeconds(BEACH_CAMP_BUILD_
 <template>
   <p class="status-subtext instructions">{{ t('hud.armyPanel.campInstructions', { cost, time }) }}</p>
 </template>
+
+<style scoped>
+/* A child's root does not get the parent's scoped `.status-subtext` look, so it is set here. */
+.instructions {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+</style>

@@ -63,6 +63,8 @@ const options = computed(() => (army.value ? fieldOrderMissionOptions(army.value
   background: rgba(255, 197, 92, 0.08);
 }
 .instructions {
-  margin-top: 0;
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
 }
 </style>
