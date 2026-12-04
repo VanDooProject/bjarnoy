@@ -308,12 +308,15 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
         await Assertions.Expect(menuBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
 
-        // The mark-read request is held back for a while, so the reload below happens while it is still in
-        // flight: the read state has to survive a reload right after opening a report, not only a slow one.
+        // The mark-read request is held back until the page has been reloaded, so the reload happens while it
+        // is still in flight: the read state must survive a reload right after opening a report.
+        var releaseMarkRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var markReadContinued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await desktopPage.RouteAsync("**/reports/*/*/read", async route =>
         {
-            await Task.Delay(3_000);
-            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* the reload already cancelled it */ }
+            await releaseMarkRead.Task;
+            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* a plain fetch is already gone with the page */ }
+            markReadContinued.TrySetResult();
         });
 
         await panelToggle.ClickAsync();
@@ -332,6 +335,22 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
         await Assertions.Expect(menuBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
         await Assertions.Expect(reportsPanel.Locator("[data-unread=\"true\"]")).ToHaveCountAsync(0);
+
+        // Reload while the mark-read request is still held, then let it go: it has to reach the backend anyway.
+        await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
+        await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
+        releaseMarkRead.SetResult();
+        await markReadContinued.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        await desktopPage.UnrouteAsync("**/reports/*/*/read");
+        var readOnBackend = false;
+        for (var attempt = 0; attempt < 30 && !readOnBackend; attempt++)
+        {
+            var current = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
+                $"/api/v1/worlds/{playerSettlement.WorldId}/reports", cancellationToken);
+            readOnBackend = current!.Single().Read;
+            if (!readOnBackend) await Task.Delay(500, cancellationToken);
+        }
+        Assert.True(readOnBackend, "Opening a report right before a reload must still mark it read on the backend.");
 
         await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
         await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
