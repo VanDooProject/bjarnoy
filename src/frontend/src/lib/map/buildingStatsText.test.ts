@@ -43,6 +43,10 @@ const MODIFIERS: { [K in BuildingModifier['kind']]: [Extract<BuildingModifier, {
     // A level 1-4 mill reaches a single ring: singular, not "1 rings".
     [{ kind: 'radiusBoost', resource: 'wood', percent: 5, range: 1 }, '+5% Wood to buildings within 1 ring'],
   ],
+  millBoost: [
+    [{ kind: 'millBoost', percent: 5, source: 'sawmill' }, 'Sawmill (+5%)'],
+    [{ kind: 'millBoost', percent: 10, source: 'hammerschmiede' }, 'Hammer Forge (+10%)'],
+  ],
   palisadeWall: [[{ kind: 'palisadeWall' }, 'Blocks every land army (a lone end is half open)']],
   palisadeGate: [[{ kind: 'palisadeGate' }, "Open to its owner's armies, its owner's guild and guilds at peace with it"]],
   bridge: [0, 1, 2, 3, 4].map((level) => [{ kind: 'bridge', level }, en(`hud.hoverTooltip.bridgeLevel${level}`)] as [Extract<BuildingModifier, { kind: 'bridge' }>, string]),
