@@ -308,6 +308,14 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
         await Assertions.Expect(menuBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
 
+        // The mark-read request is held back for a while, so the reload below happens while it is still in
+        // flight: the read state has to survive a reload right after opening a report, not only a slow one.
+        await desktopPage.RouteAsync("**/reports/*/*/read", async route =>
+        {
+            await Task.Delay(3_000);
+            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* the reload already cancelled it */ }
+        });
+
         await panelToggle.ClickAsync();
         var reportsPanel = desktopPage.Locator("[data-testid=\"reports-panel\"]");
         await Assertions.Expect(reportsPanel).ToBeVisibleAsync(new() { Timeout = 15_000 });
