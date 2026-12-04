@@ -468,6 +468,16 @@ describe('received mill boost (mirrors BuildingCatalogue.Totals radius boosters)
     expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(radiusBoostPercent(5));
   });
 
+  it('a mill still under construction (level 0) gives nothing', () => {
+    const getTile = world([{ ...next, type: 'sawmill', level: 0 }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);
+  });
+
+  it('a level-4 sawmill does not reach distance 2, a level-5 one does', () => {
+    expect(incomingRadiusBoostPercent('lumberjack', target, world([{ q: 2, r: 0, type: 'sawmill', level: 4 }]))).toBe(0);
+    expect(incomingRadiusBoostPercent('lumberjack', target, world([{ q: 2, r: 0, type: 'sawmill', level: 5 }]))).toBe(radiusBoostPercent(5));
+  });
+
   it('gets nothing from a sawmill outside the realm', () => {
     const getTile = world([{ ...next, type: 'sawmill', outside: true }]);
     expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);

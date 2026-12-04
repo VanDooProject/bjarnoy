@@ -310,7 +310,7 @@ export function upgradeRateGain(
 export function buildingStatsAt(
   type: BuildingKind,
   level: number,
-  tile: AxialCoord & { bog?: Tile['bog'] },
+  tile: AxialCoord & { bog?: Tile['bog']; ownerId?: string },
   getTile: (q: number, r: number) => Tile,
 ): BuildingLevelStats {
   const { matchingNeighbours, onLake, radiusBoostPercent } = boostContextAt(type, tile, getTile);
