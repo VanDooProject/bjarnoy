@@ -2159,7 +2159,7 @@ export function keptOrientation(orientation: TileOrientation, kept: readonly Til
 /** The orientation a giant of art key `family` (a `giantStageKey`) draws in: its own, mapped onto the views its pack ships. */
 /**
  * The rotation a tile's top art is drawn in: the tile's own, except for a building whose art ships only some rotations
- * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's SW, NE and SE), whose own rotation is mapped onto
+ * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's E, SE and SW), whose own rotation is mapped onto
  * the shipped ones by modulo like a camp's. Its base keeps the tile's own rotation.
  */
 function topOrientationFor(textures: TileTextures, key: TextureKey, tile: Tile, riverArt?: RiverArt): TileOrientation {
