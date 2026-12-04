@@ -140,5 +140,8 @@
   "transport": {
     "network": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
     "server": "Auf dem Server ist ein Fehler aufgetreten. Versuch es gleich noch einmal."
+  },
+  "hints": {
+    "UnreachableLegAddShips": "Kein Landweg: Berge und breite Flüsse lassen sich nicht überqueren. Mit Schiffen kommst du übers Wasser hin."
   }
 }

@@ -206,6 +206,20 @@ export function fleetLacksLandTroops(
   return hasShip && !hasPassenger;
 }
 
+/**
+ * Whether ships could carry a dispatch the server refused for want of a land route: the selection has no ship, and the garrison
+ * it leaves from has one to add.
+ */
+export function shipsCouldCarry(
+  unitCounts: Record<string, number>,
+  garrison: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  const isShip = (type: string) => byType[type]?.class === 'ship';
+  if (Object.entries(unitCounts).some(([type, count]) => count > 0 && isShip(type))) return false;
+  return garrison.some((g) => g.count > 0 && isShip(g.unit));
+}
+
 /** Whether a garrison holds any unit that may lead the hunt (`atSea`: a ship for a water camp, a land unit otherwise). */
 export function garrisonCanHunt(
   garrison: ReadonlyArray<{ unit: string; count: number }>,

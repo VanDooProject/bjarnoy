@@ -2,6 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { generationResponse } from '../lib/map/testing/generationFixture';
 import { isPendingOrder, makePendingOrder } from '../lib/hud/pendingBuild';
+import type { UnitDefinitionResponse } from '../api/types';
 
 // Issue #40 phase 4: `refreshArmies` now also pulls the host's guest-army
 // view (`GET /settlements/{id}/guests`) in the same tick as the owner's own
@@ -311,6 +312,30 @@ describe('useWorldStore confirmDispatch with no land route', () => {
     expect(store.dispatchDraft).not.toBeNull();
     expect(store.dispatchDraft!.route).toEqual([{ q: 5, r: 0 }]);
     expect(store.dispatchDraft!.submitting).toBe(false);
+    expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
+  });
+
+  it('suggests adding ships when the order has none and the garrison does', async () => {
+    const store = await loadStoreModule(false);
+    const { ApiError } = await import('../api/client');
+    const { useUnitCatalogueStore } = await import('./unitCatalogue');
+    useUnitCatalogueStore().definitions = [
+      { type: 'settler', class: 'civilian' },
+      { type: 'karve', class: 'ship' },
+    ] as unknown as UnitDefinitionResponse[];
+    dispatchArmy.mockReset().mockRejectedValue(new ApiError(409, { title: 'The dispatch was refused.', rejection: 'UnreachableLeg' }));
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed. Add ships to sail there.");
+
+    // With a ship aboard the order sails, so a refusal is not about ships missing.
+    store.setDispatchUnitCount('karve', 1);
+    await store.confirmDispatch();
+
     expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
   });
 });
