@@ -96,7 +96,7 @@ describe('docsPages', () => {
   });
 
   it('resolves animated art to its still showcase frame', () => {
-    expect(docsStillFrameName('anim:reindeerherder:4')).toBe('reindeerherder_SE_level004');
+    expect(docsStillFrameName('anim:reindeerherder:3')).toBe('reindeerherder_SE_level003');
     expect(docsStillFrameName('camp:boarwallow')).toBe('boarwallow_SE_level000');
     expect(docsStillFrameName('torshrine_SE_level003')).toBe('torshrine_SE_level003');
   });

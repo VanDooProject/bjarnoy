@@ -448,15 +448,15 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       ground.locator(".variant-button", { hasText: "Plain moss" }),
     ).toHaveCount(0);
 
-    // Ground + eight water shapes + four buildings, each its own entry with a thumbnail.
+    // Ground + eight water shapes + six buildings, each its own entry with a thumbnail.
     await expect(
       page.locator(".bog-lands .tile .thumb .atlas-sprite"),
-    ).toHaveCount(13);
+    ).toHaveCount(15);
     await expect(page.locator("#hammerschmiede .atlas-sprite")).toBeVisible();
     const oreWorks = page.locator("#bogoreworks");
     await expect(
       oreWorks.locator(".variant-button", { hasText: /^\d+$/ }),
-    ).toHaveCount(7);
+    ).toHaveCount(5);
     await oreWorks.getByRole("button", { name: "1", exact: true }).click();
     await expect(oreWorks.locator(".atlas-sprite")).toBeVisible();
 
