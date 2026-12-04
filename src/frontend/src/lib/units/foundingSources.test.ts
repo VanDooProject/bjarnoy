@@ -3,6 +3,7 @@ import type { ArmyResponse } from '../../api/types';
 import {
   armyFoundingBlock,
   campLockAcross,
+  fieldOrderMissionOptions,
   foundingArmiesStandingAt,
   foundingSources,
   homeFoundingBlock,
@@ -145,5 +146,25 @@ describe('the ring locks across every source', () => {
     const withArmy = { ...open, armies: [army('walker', [{ unit: 'campbuilder', count: 2 }], { loot: CAMP })] };
     expect(campLockAcross([withArmy])).toBeNull();
     expect(campLockAcross([realm('r1', { garrison: [{ unit: 'campbuilder', count: 2 }], available: NONE })])).toMatchObject({ reason: 'resources' });
+  });
+});
+
+describe('fieldOrderMissionOptions', () => {
+  it('offers only the plain move to an army that can neither found nor set up a camp', () => {
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'spearman', count: 10 }]))).toEqual(['move']);
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'settler', count: 4 }]))).toEqual(['move']);
+  });
+
+  it('adds Settle from five settlers and Set up camp from two builders that carry one camp cost', () => {
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'settler', count: 5 }]))).toEqual(['move', 'found']);
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'campbuilder', count: 2 }], { loot: CAMP }))).toEqual(['move', 'setupcamp']);
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'campbuilder', count: 2 }], { loot: { ...CAMP, stone: 99 } }))).toEqual(['move']);
+    expect(
+      fieldOrderMissionOptions(army('a', [{ unit: 'settler', count: 5 }, { unit: 'campbuilder', count: 2 }], { loot: CAMP })),
+    ).toEqual(['move', 'found', 'setupcamp']);
+  });
+
+  it('does not offer Settle to an army that lost its home', () => {
+    expect(fieldOrderMissionOptions(army('a', [{ unit: 'settler', count: 5 }], { settlementId: null }))).toEqual(['move']);
   });
 });

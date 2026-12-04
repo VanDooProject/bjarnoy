@@ -257,6 +257,29 @@ describe('ArmyPanel rows', () => {
 
     expect(start).toHaveBeenCalledWith('army-1');
   });
+
+  it('a Move on draft of an army with five settlers offers a Settle tab that keeps the route', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.startFieldOrder('army-1');
+    world.addFieldOrderWaypoint({ q: 3, r: 3 });
+    const wrapper = mountPanel();
+
+    await wrapper.get('[data-testid="field-order-mission-found"]').trigger('click');
+
+    expect(world.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 3, r: 3 }] });
+    expect(wrapper.get('[data-testid="field-order-mission-found"]').classes()).toContain('active');
+    expect(wrapper.find('[data-testid="field-order-mission-setupcamp"]').exists()).toBe(false);
+  });
+
+  it('shows no mission tabs for an army that can only move', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1' })];
+    world.startFieldOrder('army-1');
+    const wrapper = mountPanel();
+
+    expect(wrapper.find('[data-testid="field-order-mission-tabs"]').exists()).toBe(false);
+  });
 });
 
 describe('ArmyPanel dispatch unit rows', () => {

@@ -4440,3 +4440,74 @@ describe('useWorldStore startFoundingAt', () => {
     );
   });
 });
+
+// "Move on" on the army panel composes a plain move; an army that holds settlers or camp builders can switch it to a founding or a camp.
+describe('useWorldStore setFieldOrderMission', () => {
+  const standing = {
+    id: 'walker',
+    settlementId: 'home-1',
+    mission: 'move',
+    targetSettlementId: null,
+    atHome: false,
+    supporting: false,
+    position: { q: 10, r: 0 },
+    loot: { wood: 200, stone: 100, food: 0, iron: 0 },
+    movement: {
+      departedAt: '2020-01-01T00:00:00Z',
+      path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+      cumulativeHours: [0, 5],
+      edgeHours: [0, 2.5],
+      arrivesAt: '2020-01-01T05:00:00Z',
+      returnPath: [],
+      returnCumulativeHours: [],
+      returnEdgeHours: [],
+      turnAroundAt: '2099-01-01T00:00:00Z',
+      returnArrivesAt: '2099-01-02T00:00:00Z',
+      isReturning: false,
+    },
+  };
+
+  it('keeps the route and lifts the split to five settlers when switching to Settle, and back to a plain move', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 8 }, { unit: 'spearman', count: 6 }] }] as never;
+    store.startFieldOrder('walker');
+    store.addFieldOrderWaypoint({ q: 11, r: 0 });
+    store.fieldOrderDraft!.units = { settler: 2, spearman: 6 };
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 11, r: 0 }], units: { settler: 5, spearman: 6 } });
+    store.setFieldOrderUnitCount('settler', 1);
+    expect(store.fieldOrderDraft!.units!.settler).toBe(5);
+
+    store.setFieldOrderMission('move');
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'move', route: [{ q: 11, r: 0 }] });
+  });
+
+  it('switches to Set up camp only for an army with two builders and a camp cost in its loot', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [
+      { ...standing, id: 'camp', stacks: [{ unit: 'campbuilder', count: 3 }] },
+      { ...standing, id: 'poor', stacks: [{ unit: 'campbuilder', count: 3 }], loot: { wood: 10, stone: 0, food: 0, iron: 0 } },
+    ] as never;
+
+    store.startFieldOrder('camp');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('setupcamp');
+    expect(store.fieldOrderDraft!.units).toBeNull();
+
+    store.startFieldOrder('poor');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+
+  it('ignores Settle for an army without five settlers', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 4 }] }] as never;
+    store.startFieldOrder('walker');
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+});

@@ -64,6 +64,16 @@ export function armyCanFoundOrCamp(mission: FoundingMission, army: ArmyResponse)
   return !army.atHome && canFieldOrderArmy(army) && armyFoundingBlock(mission, army) === null;
 }
 
+/**
+ * The missions a field army's order can take, the plain move first: a Settle tab when it holds the settlers to found and a Set up camp
+ * tab when it holds the builders and a camp cost in its loot. Only the move when it can do neither (no tabs to show then).
+ */
+export function fieldOrderMissionOptions(army: ArmyResponse): Array<'move' | FoundingMission> {
+  const options: Array<'move' | FoundingMission> = ['move'];
+  for (const mission of ['found', 'setupcamp'] as const) if (armyCanFoundOrCamp(mission, army)) options.push(mission);
+  return options;
+}
+
 export interface FoundingSourceRef {
   /** `homeSourceId(realmId)` for a garrison, else the army's id. */
   kind: 'home' | 'field';

@@ -18,6 +18,7 @@ import { useAuthStore } from '../../stores/auth';
 import { DEMO_MODE } from '../../config';
 import type { MessageSchema } from '../../i18n/schema';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchSlots from './DispatchSlots.vue';
 import DispatchProvisionsField from './DispatchProvisionsField.vue';
@@ -176,7 +177,11 @@ const summaryText = computed(() => {
   return t('hud.dispatchSheet.stopsSummary', { count: n, stopWord: t('hud.dispatchSheet.stopWord', n) });
 });
 const missionLabel = computed(() =>
-  isFieldOrder.value ? t('hud.dispatchSheet.fieldOrderTitle') : missionName(draft.value?.mission ?? 'move'),
+  isFieldOrder.value
+    ? fieldDraft.value?.mission === 'found' || fieldDraft.value?.mission === 'setupcamp'
+      ? missionName(fieldDraft.value.mission)
+      : t('hud.dispatchSheet.fieldOrderTitle')
+    : missionName(draft.value?.mission ?? 'move'),
 );
 const undoDisabled = computed(() =>
   isFieldOrder.value ? fieldOrderRouteLength.value === 0 : routeLength.value === 0,
@@ -307,6 +312,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
       </template>
 
       <template v-else-if="isFieldOrder && fieldDraft">
+        <FieldOrderMissionTabs />
         <p v-if="!auth.isPremium" class="status-subtext waypoint-hint">
           {{ t('hud.armyPanel.freeAccountWaypoints') }}
           <strong>{{ t('hud.armyPanel.premium') }}</strong> {{ t('hud.armyPanel.premiumWaypointsNeeded') }}

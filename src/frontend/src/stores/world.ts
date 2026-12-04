@@ -52,7 +52,7 @@ import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
 import { useUnitCatalogueStore } from './unitCatalogue';
 import { stackCounts } from '../lib/units/fieldOrderFeasibility';
 import { homeSourceId, isHomeSourceId, missionFor, type SendRealm } from '../lib/units/sendSources';
-import { foundingArmiesStandingAt, foundingSources, isFoundingMission, minLeaving, type FoundingMission } from '../lib/units/foundingSources';
+import { fieldOrderMissionOptions, foundingArmiesStandingAt, foundingSources, isFoundingMission, minLeaving, type FoundingMission } from '../lib/units/foundingSources';
 import { allocateFromSpots, toDispatchFrom } from '../lib/units/garrisonSpots';
 import { DemoTradeError, WorldModel } from '../lib/map/WorldModel';
 import { evaluateDemoQuests, questBit } from '../lib/quests';
@@ -2111,6 +2111,21 @@ export const useWorldStore = defineStore('world', {
       const byType = useUnitCatalogueStore().byType;
       for (const unit of Object.keys(draft.units)) if (!isHuntUnit(unit, byType, atSea, onSand)) draft.units[unit] = 0;
     },
+    /**
+     * Switches the army panel's "Move on" order between a plain move, founding a settlement and setting up a camp. The route stays
+     * (the last hex is the site either way); a mission the army cannot do is ignored. A standing army's split is lifted to the units
+     * the mission needs (five settlers, two builders), the same floor `setFieldOrderUnitCount` keeps.
+     */
+    setFieldOrderMission(mission: 'move' | 'found' | 'setupcamp') {
+      const draft = this.fieldOrderDraft;
+      const army = draft ? this.armyById(draft.armyId) : undefined;
+      if (!draft || !army || !fieldOrderMissionOptions(army).includes(mission)) return;
+      draft.mission = mission;
+      draft.error = null;
+      if (draft.units) {
+        for (const unit of Object.keys(draft.units)) this.setFieldOrderUnitCount(unit, draft.units[unit]);
+      }
+    },
     /** Sets how many of one unit of the selected field army leave (a standing army's split), clamped to what the army holds. */
     setFieldOrderUnitCount(unit: string, count: number) {
       const draft = this.fieldOrderDraft;
@@ -2140,7 +2155,7 @@ export const useWorldStore = defineStore('world', {
         return;
       }
 
-      if (wouldExceedWaypointLimit(draft.route.length, draft.mission === 'move' || draft.mission === 'hunt', useAuthStore().isPremium)) {
+      if (wouldExceedWaypointLimit(draft.route.length, draft.mission !== 'attack' && draft.mission !== 'support', useAuthStore().isPremium)) {
         draft.error = i18n.global.t('apiErrors.rejections.TooManyWaypoints');
         return;
       }
