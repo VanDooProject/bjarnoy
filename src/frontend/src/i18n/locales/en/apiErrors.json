@@ -109,6 +109,7 @@
     "WrongCampBuilderCount": "A beach camp needs two camp builders: exactly two when they leave home, at least two from an army out in the field.",
     "CampSiteNotSandShore": "A beach camp can only go on a sand hex on the shore.",
     "CampSiteNotFree": "That hex is taken: something already stands there.",
+    "CampRequiresHome": "An army that has lost its home can't set up a beach camp.",
     "NotAGarrisonSpot": "A garrison spot these units leave from is gone: its building was razed or lost. Wait a moment for the realm to update, then send again.",
     "SupportSpotRequired": "Pick the garrison spot of the target your army should join.",
     "SupportSpotCannotHold": "That garrison spot of the target can't take your army: it is gone, or it can't hold every unit. Pick another one.",

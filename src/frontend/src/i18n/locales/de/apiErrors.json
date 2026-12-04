@@ -109,6 +109,7 @@
     "WrongCampBuilderCount": "Für ein Strandlager brauchst du zwei Lagerbauer: von zu Hause genau zwei, aus einer Armee im Feld mindestens zwei.",
     "CampSiteNotSandShore": "Ein Strandlager kannst du nur auf einem Sandfeld am Ufer errichten.",
     "CampSiteNotFree": "Dieses Feld ist belegt: Hier steht schon etwas.",
+    "CampRequiresHome": "Eine Armee, die ihre Heimat verloren hat, kann kein Strandlager errichten.",
     "NotAGarrisonSpot": "Ein Garnisonsort, von dem diese Einheiten aufbrechen, ist weg: Sein Gebäude wurde abgerissen oder ging verloren. Warte kurz, bis dein Reich aktualisiert ist, und schick sie dann noch einmal los.",
     "SupportSpotRequired": "Wähl den Garnisonsort des Ziels, dem sich deine Armee anschließen soll.",
     "SupportSpotCannotHold": "Dieser Garnisonsort des Ziels kann deine Armee nicht aufnehmen: Er ist weg, oder er hat nicht für alle Einheiten Platz. Wähl einen anderen.",
