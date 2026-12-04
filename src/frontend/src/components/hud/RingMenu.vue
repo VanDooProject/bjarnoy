@@ -45,6 +45,7 @@ import { ringFootprint } from '../../lib/map/markerOcclusion';
 import { motionEnabled, supportsWaapi } from '../../lib/motion';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import * as ringMotion from '../../lib/map/ringMotion';
+import { bottomActionIndex } from '../../lib/map/ringActions';
 import {
   BUB1,
   BUB2,
@@ -414,6 +415,7 @@ const layout = computed(() =>
     lane1CardAnchor: props.dock ? null : hoveredLane1Index.value,
     wantsNote: !!props.error,
     freeTop: props.freeTop,
+    bottomIndex: atRoot.value ? bottomActionIndex(props.actions) : -1,
     sideCardSize: props.sideCardSize,
   }),
 );
