@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, type Ref } from 'vue';
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch, type Ref } from 'vue';
 import type { ContainBounds } from '../lib/docs/containBounds';
 import type { SpriteGeom } from '../lib/docs/wastedIsland';
 
@@ -12,16 +12,22 @@ export function useContainFit(bounds: Ref<ContainBounds>) {
   const containerSize = ref({ w: 0, h: 0 });
   let resizeObserver: ResizeObserver | null = null;
 
-  onMounted(() => {
-    if (rootEl.value && typeof ResizeObserver !== 'undefined') {
+  // Watched, not read once on mount: a component that swaps its container (a placeholder replaced by the art) gets the new one observed.
+  watch(
+    rootEl,
+    (el) => {
+      resizeObserver?.disconnect();
+      resizeObserver = null;
+      if (!el || typeof ResizeObserver === 'undefined') return;
       resizeObserver = new ResizeObserver((entries) => {
         const entry = entries[0];
         if (entry) containerSize.value = { w: entry.contentRect.width, h: entry.contentRect.height };
       });
-      resizeObserver.observe(rootEl.value);
-      containerSize.value = { w: rootEl.value.clientWidth, h: rootEl.value.clientHeight };
-    }
-  });
+      resizeObserver.observe(el);
+      containerSize.value = { w: el.clientWidth, h: el.clientHeight };
+    },
+    { flush: 'post' },
+  );
   onBeforeUnmount(() => resizeObserver?.disconnect());
 
   const scale = computed(() => {

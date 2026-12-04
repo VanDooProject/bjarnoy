@@ -178,6 +178,13 @@ export const router = createRouter({
       beforeEnter: () => startAtlasManifestLoad(),
     },
     {
+      path: '/docs/peak-mountains',
+      name: 'peak-mountains-docs',
+      component: () => import('../views/PeakMountainsDocsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => startAtlasManifestLoad(),
+    },
+    {
       path: '/docs/wasted-lands',
       name: 'wasted-lands-docs',
       component: () => import('../views/WastedLandsView.vue'),

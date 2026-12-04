@@ -42,6 +42,11 @@
         "production": "What the buildings on each ground produce.",
         "landMovement": "What each ground costs an army to cross."
       },
+      "peakMountains": {
+        "tiles": "The plain mountain tile that older worlds use.",
+        "landMovement": "What a mountain costs an army to cross.",
+        "bogLands": "The other grounds your island is made of."
+      },
       "bogLands": {
         "tiles": "All the other grounds.",
         "production": "How clay and bog iron are produced.",
@@ -139,6 +144,10 @@
       "tiles": {
         "title": "Tiles",
         "description": "The ground your island is made of and what you can build on it."
+      },
+      "peakMountains": {
+        "title": "Peak mountains",
+        "description": "Ranges of peaks, with their springs, waterfalls and mountain lakes."
       },
       "bogLands": {
         "title": "Bog lands",
@@ -434,6 +443,311 @@
         "title": "River",
         "lore": "Water cut through the land itself, from a mountain spring down to the sea — a river tile's art fully replaces whatever land terrain it flows over.",
         "generation": "Traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast, meandering as it goes; two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
+      }
+    }
+  },
+  "peakMountains": {
+    "title": "Peak mountains",
+    "intro": "Newer worlds draw their mountains as ranges of peaks: big pieces of one to nineteen fields that join across rocky saddles into long ranges, with free-standing peaks at their foot. Springs, waterfalls and mountain lakes feed the streams. Every piece can be turned six ways; pick a turn to see it from each side.",
+    "artPending": "Art not in the game yet",
+    "hexCount": "1 field | {n} fields",
+    "rotationLabel": "Turn",
+    "sizeHeading": "1 field | {n} fields",
+    "sections": {
+      "base": {
+        "title": "Free-standing peaks",
+        "intro": "Peaks at the foot of a range. They have no saddles and stand on their own."
+      },
+      "connected": {
+        "title": "Range pieces",
+        "intro": "Pieces that join the next one across a rocky saddle on one or more sides. Together they make the long ranges."
+      },
+      "springs": {
+        "title": "Springs",
+        "intro": "Where a stream begins at the foot of a range."
+      },
+      "waterfalls": {
+        "title": "Waterfalls",
+        "intro": "Streams that fall off a range in one drop or in steps."
+      },
+      "tarns": {
+        "title": "Mountain lakes and gorge",
+        "intro": "Lakes high in the range, and the narrow gorge where a stream cuts through a bend."
+      }
+    },
+    "admin": {
+      "snapshot": "Study snapshot from the Python rule (compose_peakstyle chain + compose_peak_water) at {refs}, seeds {from}–{to}; to be replaced by live numbers once the rule port lands.",
+      "sep": " · ",
+      "name": "Catalogue name",
+      "footprint": "Footprint: {hexes} hexes, {exits} exits",
+      "straight": "Straight way through, left out by the rule",
+      "placements": "Placements: {count} ({share} of all placements)",
+      "mapShare": "Share of map hexes: {map}, of mountain hexes: {mountain}",
+      "rangeFoothill": "Range placements: {range}, foothill placements: {foothill}",
+      "orientations": "Placements per orientation: {list}",
+      "slot": "Slot: {slot} (chain pieces: {pieces})",
+      "competing": "Competing looks in the slot",
+      "noCompeting": "none",
+      "placedAs": "Placed {count} times; the slot kept its plain piece {fallback} times ({share})",
+      "notInRule": "Not placed by the rule yet",
+      "readability": "Readability by orientation",
+      "notRated": "not rated",
+      "readabilitySource": "Rated in {source}",
+      "ratings": {
+        "full": "full",
+        "good": "good",
+        "partial": "partial",
+        "none": "none"
+      },
+      "chip": "{cam}: {rating}",
+      "chipPercent": "{cam}: {rating}, {percent}",
+      "waterBase": "Water base: {family}, on part {part}",
+      "fallbackCell": "{count} ({share})",
+      "tableAll": "All pieces and looks",
+      "tableSlots": "Water slots",
+      "cols": {
+        "name": "Name",
+        "group": "Group",
+        "hexes": "Hexes",
+        "placements": "Placements",
+        "placementShare": "% of placements",
+        "mapShare": "% of map hexes",
+        "slot": "Slot",
+        "fallback": "Plain piece kept"
+      },
+      "groups": {
+        "base": "Free-standing",
+        "connected": "Range",
+        "spring": "Spring",
+        "waterfall": "Waterfall",
+        "tarn": "Tarn",
+        "gorge": "Gorge"
+      }
+    },
+    "pieces": {
+      "peaks_grove": {
+        "title": "Conifer grove",
+        "line": "No mountain at all: clusters of conifers and boulders."
+      },
+      "peaks_knoll": {
+        "title": "Knoll",
+        "line": "A low, rocky knoll with a smaller one beside it. No snow, but extra trees."
+      },
+      "peaks_massif3": {
+        "title": "Triangle massif",
+        "line": "A high summit over the middle of three fields, with three shoulders."
+      },
+      "peaks_massif7": {
+        "title": "Great massif",
+        "line": "A great summit with eight lower peaks around it."
+      },
+      "peaks_pair": {
+        "title": "Peak pair",
+        "line": "A big and a medium peak, with two small ones at their feet."
+      },
+      "peaks_pair_b": {
+        "title": "Peak pair with neighbour",
+        "line": "Two similar peaks and a third beside them."
+      },
+      "peaks_range3": {
+        "title": "Three-field range",
+        "line": "Six peaks that rise to a summit off to one side."
+      },
+      "peaks_single_l": {
+        "title": "Great peak",
+        "line": "A big peak with a shoulder on each side."
+      },
+      "peaks_single_m": {
+        "title": "Peak with shoulder",
+        "line": "A peak with a shoulder peak beside it."
+      },
+      "peaks_single_s": {
+        "title": "Small peak",
+        "line": "One small peak with a snow tip."
+      },
+      "peaks_twin": {
+        "title": "Twin peaks",
+        "line": "Two peaks of about the same height."
+      },
+      "peaksc_bar": {
+        "title": "Bar",
+        "line": "Four fields in a straight line."
+      },
+      "peaksc_bend": {
+        "title": "Bend",
+        "line": "The range turns by 60 degrees. The two saddles lie 120 degrees apart."
+      },
+      "peaksc_bend60": {
+        "title": "Hook",
+        "line": "A tight hook: the two saddles lie on neighbouring sides."
+      },
+      "peaksc_ell": {
+        "title": "L piece",
+        "line": "Four fields in an L."
+      },
+      "peaksc_ell_m": {
+        "title": "L piece, mirrored",
+        "line": "Four fields in a mirrored L."
+      },
+      "peaksc_end_a": {
+        "title": "Range end, peak",
+        "line": "Closes a range or an arm with a peak. One saddle leads in."
+      },
+      "peaksc_end_b": {
+        "title": "Range end, low",
+        "line": "A low end to a range. One saddle leads in."
+      },
+      "peaksc_flower_fork": {
+        "title": "Summit flower, three ways",
+        "line": "A flower of seven fields round a summit, with three ways out."
+      },
+      "peaksc_flower_link": {
+        "title": "Summit flower, straight through",
+        "line": "A flower of seven fields round a summit, the range runs straight through."
+      },
+      "peaksc_flower_turn": {
+        "title": "Summit flower, turn",
+        "line": "A flower of seven fields round a summit, the range turns."
+      },
+      "peaksc_fork1": {
+        "title": "Fork",
+        "line": "Three ways meet on one field."
+      },
+      "peaksc_line": {
+        "title": "Line with branch",
+        "line": "Three fields in a line, straight on with a branch off the middle."
+      },
+      "peaksc_line_fork": {
+        "title": "Line fork",
+        "line": "Three fields in a line that splits at the far end."
+      },
+      "peaksc_line_turn": {
+        "title": "Line, turning",
+        "line": "Three fields in a line that turns at the far end."
+      },
+      "peaksc_link": {
+        "title": "Link",
+        "line": "One field, the range runs straight through."
+      },
+      "peaksc_massif10": {
+        "title": "Massif with arc",
+        "line": "A flower of seven fields plus an arc of three."
+      },
+      "peaksc_massif12": {
+        "title": "Twin massif",
+        "line": "Two flowers and two summits, with three ways out."
+      },
+      "peaksc_massif12_turn": {
+        "title": "Twin massif, turn",
+        "line": "Two flowers and two summits, the range turns."
+      },
+      "peaksc_massif19": {
+        "title": "Great ring massif",
+        "line": "Two full rings round a great summit, with three ways out."
+      },
+      "peaksc_massif19_turn": {
+        "title": "Great ring massif, turn",
+        "line": "Two full rings round a great summit, the range turns."
+      },
+      "peaksc_pair": {
+        "title": "Pair",
+        "line": "Two fields in a straight line."
+      },
+      "peaksc_pair_fork": {
+        "title": "Pair fork",
+        "line": "Two fields that split into a short Y."
+      },
+      "peaksc_pair_side": {
+        "title": "Pair with side way",
+        "line": "A turn, plus a side way off the near field."
+      },
+      "peaksc_pair_side_m": {
+        "title": "Pair with side way, mirrored",
+        "line": "The mirror image of the pair with a side way."
+      },
+      "peaksc_pair_spur": {
+        "title": "Pair with spur",
+        "line": "The range turns on one field. The other field is a shoulder to the side."
+      },
+      "peaksc_pair_spur_m": {
+        "title": "Pair with spur, mirrored",
+        "line": "The mirror image of the pair with a spur."
+      },
+      "peaksc_pair_turn": {
+        "title": "Pair, turning left",
+        "line": "Two fields, the range turns left."
+      },
+      "peaksc_pair_turn_m": {
+        "title": "Pair, turning right",
+        "line": "Two fields, the range turns right."
+      },
+      "peaksc_rhomb": {
+        "title": "Rhombus",
+        "line": "Four fields in a square, two summits, and a turn."
+      },
+      "peaksc_tri": {
+        "title": "Knot",
+        "line": "Three fields in a triangle with three ways out."
+      },
+      "peaksc_tri_turn": {
+        "title": "Triangle bend",
+        "line": "Three fields in a triangle, the range turns."
+      },
+      "peakt_cirque7": {
+        "title": "Cirque lake",
+        "line": "A lake in a bowl cut into the flank of the summit, spilling down in two steps."
+      },
+      "peakt_gorge1": {
+        "title": "Gorge",
+        "line": "A bend that the stream cuts through in a narrow rocky slot, where it has no other way out."
+      },
+      "peakt_meltwater7": {
+        "title": "Glacier lake",
+        "line": "A lake at the snout of a glacier, with ice floes."
+      },
+      "peakt_paternoster3": {
+        "title": "Stepped pools",
+        "line": "Three small pools stepping down from the summit."
+      },
+      "peakt_saddle4": {
+        "title": "Saddle lake",
+        "line": "A lake on the pass between two summits. The water leaves down the side."
+      },
+      "peakspring_bend_crook": {
+        "title": "Spring at the valley head",
+        "line": "Water falls from the back wall of the valley head, between the two spurs."
+      },
+      "peakspring_end_mouth": {
+        "title": "Spring at a range end",
+        "line": "Water comes out between boulders at the foot of the peak into a pool. The stream leaves on the far side."
+      },
+      "peakspring_flower_snowmelt": {
+        "title": "Snowmelt spring",
+        "line": "Meltwater runs from the snow of the summit down a draw into a pool."
+      },
+      "peakspring_pair_hollow": {
+        "title": "Spring in the hollow",
+        "line": "A short fall from under the pass into a pool in the hollow."
+      },
+      "peakspring_seep": {
+        "title": "Seep",
+        "line": "A wide, ragged pool among boulders and conifers, at a low end without snow."
+      },
+      "peakfall_melt1": {
+        "title": "Meltwater fall",
+        "line": "Meltwater from under the snow tip runs down a short cliff into a pool."
+      },
+      "peakfall_ribbon7": {
+        "title": "Ribbon fall",
+        "line": "One long ribbon falls from just under the snow cap down a gorge into a pool."
+      },
+      "peakfall_saddle3": {
+        "title": "Saddle fall",
+        "line": "A hanging valley below the pass. Its lake spills over a cliff into the pool."
+      },
+      "peakfall_steps3": {
+        "title": "Stepped fall",
+        "line": "A staircase of two ledges with lakes, each spilling into the next."
       }
     }
   },
