@@ -311,7 +311,7 @@
       "druidhut": "A turf-roofed roundhouse in the forest behind a Town Square, with a ring of runestones — no effect of its own yet, but meant for a future favour or rune mechanic.",
       "cartworkshop": "Builds the settlement's carts on grass behind a Town Square — trains provisioners and settlers. No storage of its own.",
       "claybrickworks": "Digs and fires clay on bog moss — a pit, a drying rack and a kiln turning red earth into bricks where no mountain stands.",
-      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake hex next to it adds 10% to its output, up to +50%.",
+      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore.",
       "hammerschmiede": "A water-powered hammer mill on a bog creek, behind a level-10 bog-ore works. No iron of its own: it raises every bog-ore works within its level's range instead (a wider range and a bigger boost at higher levels)."
     },
     "table": {
@@ -827,7 +827,7 @@
       "body": "Four buildings belong to the bog. Step through the stages each one grows through as it is built up.",
       "bogoreworks": {
         "name": "Bog-ore works",
-        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake tile next to it adds to its output."
+        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore."
       },
       "fisherhut": {
         "name": "Fishing Hut (half shore)",
@@ -1021,7 +1021,6 @@
     "intro": "Where wood, brick, food and iron come from, and how mills raise them.",
     "toc": {
       "producers": "Producers",
-      "boost": "Neighbour boost",
       "mills": "Mills",
       "storage": "Storage",
       "upkeep": "Upkeep and shrines"
@@ -1036,7 +1035,7 @@
         "standsOn": "Stands on",
         "unlock": "Unlocks at"
       },
-      "perHour": "All figures are per hour, before any boost from neighbours, mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
+      "perHour": "All figures are per hour, before any boost from mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
       "longhouseUnlock": "From the start",
       "notes": {
         "farm": "Only on an island with wheat soil",
@@ -1047,12 +1046,6 @@
       },
       "longhouse": "The Longhouse is the exception: it adds the same fixed amount every level ({amounts} an hour: wood / food) instead of adding 20% more each time.",
       "soil": "Every island has either wheat or pumpkin soil, about half of them each. A {pumpkin} fits only pumpkin soil and makes {pumpkinRate} food at level 1 where a {farm} makes {farmRate}; a {farm} fits only wheat soil."
-    },
-    "boost": {
-      "heading": "Neighbour boost",
-      "body": "Each of the six hexes around a producer that matches adds {per}% to its output, up to {max}% (five matching hexes). What counts as matching depends on the building.",
-      "boostedBy": "Boosted by",
-      "none": "The {lumberjack}, {herder}, {farm}, {pumpkin} and {brickworks} get no neighbour boost."
     },
     "mills": {
       "heading": "Mills",
@@ -1092,7 +1085,7 @@
       "shrinesLink": "Shrines"
     },
     "adminNote": {
-      "tooltips": "The production figures in tooltips and the build menu include the neighbour boost but not mills or shrines. The tables on this page show the base figures."
+      "tooltips": "The production figures in tooltips and the build menu include the mills' boost but not shrines. The tables on this page show the base figures."
     }
   },
   "training": {

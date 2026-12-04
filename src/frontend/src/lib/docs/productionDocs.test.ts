@@ -4,9 +4,7 @@ import {
   MILLS,
   PRODUCER_TYPES,
   buildableProducerTypes,
-  boostTerrainsOf,
   millBoostAt,
-  neighbourBoost,
 } from './productionDocs';
 import { RADIUS_BOOST_RESOURCE, buildingStatsFor, type BuildingKind } from '../map/buildingEconomy';
 import catalogue from '../../data/building-catalogue.json';
@@ -69,16 +67,6 @@ describe('productionDocs', () => {
     expect(millBoostAt(5)).toEqual({ percent: 25, rings: 2 });
     expect(millBoostAt(10)).toEqual({ percent: 50, rings: 3 });
     expect(millBoostAt(20)).toEqual({ percent: 100, rings: 5 });
-  });
-
-  it('adds 10% per matching neighbour up to 50%, only for the three terrain producers', () => {
-    expect(neighbourBoost()).toEqual({ perNeighbour: 10, max: 50 });
-    expect(boostTerrainsOf('quarry')).toEqual(['mountain']);
-    expect(boostTerrainsOf('fishinghut')).toEqual(['sea', 'lake', 'inlandlake']);
-    expect(boostTerrainsOf('bogoreworks')).toEqual(['bog', 'lake']);
-    for (const none of ['lumberjack', 'farm', 'pumpkinfarm', 'reindeerherder', 'claybrickworks'] as const) {
-      expect(boostTerrainsOf(none), none).toEqual([]);
-    }
   });
 
   it('starts every resource at a storage floor of 500', () => {
