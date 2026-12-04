@@ -1052,7 +1052,7 @@
       "heading": "Nachbarbonus",
       "body": "Jedes der sechs Felder um einen Produzenten, das passt, bringt ihm {per} % mehr, höchstens aber {max} % (bei fünf passenden Feldern). Was passt, hängt vom Gebäude ab.",
       "boostedBy": "Gesteigert durch",
-      "none": "{lumberjack}, {herder}, {farm}, {pumpkin} und {brickworks} bekommen keinen Nachbarbonus. Einen Holzfäller steigert nur ein Sägewerk."
+      "none": "{lumberjack}, {herder}, {farm}, {pumpkin} und {brickworks} bekommen keinen Nachbarbonus."
     },
     "mills": {
       "heading": "Mühlen",
