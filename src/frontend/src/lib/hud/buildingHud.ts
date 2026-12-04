@@ -188,6 +188,7 @@ export interface BuildingHudInput {
   /** For `buildingStatsFor`. */
   matchingNeighbours?: number;
   onLake?: boolean;
+  radiusBoostPercent?: number;
   feast?: { secondsLeft: number | null; totalSeconds: number; renownGain: number } | null;
   /** Settlement-wide garrison; only the Longhouse shows it for now. */
   garrison?: readonly UnitStackResponse[];
@@ -288,7 +289,7 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
   const maxLevel = maxLevelFor(type as BuildingKind);
   const isLonghouse = type === 'longhouse';
   const crown = false;
-  const stats = buildingStatsFor(type as BuildingKind, level, input.matchingNeighbours ?? 0, input.onLake ?? false);
+  const stats = buildingStatsFor(type as BuildingKind, level, input.matchingNeighbours ?? 0, input.onLake ?? false, input.radiusBoostPercent ?? 0);
 
   const vm: BuildingHudViewModel = {
     coord,

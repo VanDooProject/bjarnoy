@@ -10,6 +10,7 @@ import {
   BOOST_TERRAIN,
   buildingStatsAt,
   buildingStatsFor,
+  incomingRadiusBoostPercent,
   scaleOutput,
   upgradeRateGain,
   brickShareAt,
@@ -431,5 +432,80 @@ describe('client cost and output formulas against the catalogue snapshot', () =>
         if (output?.kind === 'storageCapacity') expect(output.amount, `${type} ${d.level}`).toBe(Math.round(d.storageCapacity.wood));
       }
     }
+  });
+});
+
+describe('received mill boost (mirrors BuildingCatalogue.Totals radius boosters)', () => {
+  type Placed = { q: number; r: number; type: NonNullable<Tile['buildingType']>; level?: number; ownerId?: string; outside?: boolean };
+  /** A `getTile` stub over grass with the given buildings; every hex belongs to `own` unless a building says otherwise. */
+  function world(placed: Placed[]): (q: number, r: number) => Tile {
+    return (q, r) => {
+      const p = placed.find((b) => b.q === q && b.r === r);
+      const base: Tile = { q, r, terrain: 'grass', ownerId: p?.ownerId ?? 'own' };
+      return p ? { ...base, buildingType: p.type, buildingLevel: p.level ?? 1, buildingOutsideRealm: p.outside } : base;
+    };
+  }
+  const target = { q: 0, r: 0, ownerId: 'own' };
+  const next = neighbors({ q: 0, r: 0 })[0];
+
+  it('a lumberjack beside a level-1 sawmill gets +5%', () => {
+    const getTile = world([{ ...next, type: 'sawmill' }, { q: 0, r: 0, type: 'lumberjack', level: 2 }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(5);
+    const stats = buildingStatsAt('lumberjack', 2, target, getTile);
+    // Same expectation as SettlementTests: base wood at level 2 times 1.05, rounded.
+    expect(stats.output).toEqual({ kind: 'resourceRate', resource: 'wood', amount: Math.round(8 * 2.2 * 1.05) });
+    expect(stats.receivedBoost).toEqual({ kind: 'millBoost', percent: 5, source: 'sawmill' });
+  });
+
+  it('gets nothing from a sawmill beyond its range', () => {
+    const getTile = world([{ q: 3, r: 0, type: 'sawmill' }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);
+    expect(buildingStatsAt('lumberjack', 1, target, getTile).receivedBoost).toBeUndefined();
+  });
+
+  it('a higher-level sawmill reaches further', () => {
+    const getTile = world([{ q: 2, r: 0, type: 'sawmill', level: 5 }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(radiusBoostPercent(5));
+  });
+
+  it('a mill still under construction (level 0) gives nothing', () => {
+    const getTile = world([{ ...next, type: 'sawmill', level: 0 }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);
+  });
+
+  it('a level-4 sawmill does not reach distance 2, a level-5 one does', () => {
+    expect(incomingRadiusBoostPercent('lumberjack', target, world([{ q: 2, r: 0, type: 'sawmill', level: 4 }]))).toBe(0);
+    expect(incomingRadiusBoostPercent('lumberjack', target, world([{ q: 2, r: 0, type: 'sawmill', level: 5 }]))).toBe(radiusBoostPercent(5));
+  });
+
+  it('gets nothing from a sawmill outside the realm', () => {
+    const getTile = world([{ ...next, type: 'sawmill', outside: true }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);
+  });
+
+  it("gets nothing from another owner's sawmill", () => {
+    const getTile = world([{ ...next, type: 'sawmill', ownerId: 'rival' }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(0);
+  });
+
+  it('two sawmills stack additively', () => {
+    const [a, b] = neighbors({ q: 0, r: 0 });
+    const getTile = world([{ ...a, type: 'sawmill' }, { ...b, type: 'sawmill' }]);
+    expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(10);
+    expect(buildingStatsAt('lumberjack', 1, target, getTile).output).toEqual({ kind: 'resourceRate', resource: 'wood', amount: 9 });
+  });
+
+  it('a crop mill boosts a farm but not a pumpkin farm', () => {
+    const getTile = world([{ ...next, type: 'cropmill' }]);
+    expect(incomingRadiusBoostPercent('farm', target, getTile)).toBe(5);
+    expect(incomingRadiusBoostPercent('pumpkinfarm', target, getTile)).toBe(0);
+  });
+
+  it('a hammerschmiede boosts a bog-ore works and keeps its terrain boost line', () => {
+    const getTile = world([{ ...next, type: 'hammerschmiede' }]);
+    expect(incomingRadiusBoostPercent('bogoreworks', target, getTile)).toBe(5);
+    const stats = buildingStatsFor('bogoreworks', 1, 2, false, 5);
+    expect(stats.modifier).toEqual({ kind: 'terrainBoost', terrain: 'bog', percent: 20 });
+    expect(stats.receivedBoost).toEqual({ kind: 'millBoost', percent: 5, source: 'hammerschmiede' });
   });
 });
