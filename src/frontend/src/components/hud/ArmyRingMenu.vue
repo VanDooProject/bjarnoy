@@ -12,6 +12,7 @@ import { useWorldStore } from '../../stores/world';
 import { useUnitCatalogueStore } from '../../stores/unitCatalogue';
 import { useArmyRows } from '../../composables/useArmyRows';
 import { useArmyOrders } from '../../composables/useArmyOrders';
+import { useArmyFoundingOffers } from '../../composables/useArmyFoundingOffers';
 import { armyStacksAreFleet, armyStacksSize } from '../../lib/units/armyDispatch';
 import type { Rect } from '../../lib/map/ringLayout';
 import type { MessageSchema } from '../../i18n/schema';
@@ -43,6 +44,7 @@ const world = useWorldStore();
 const unitCatalogue = useUnitCatalogueStore();
 const rows = useArmyRows();
 const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
+const { offersFor, startOffer } = useArmyFoundingOffers();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 /** The army whose own ring is showing; null while the list of several is. */
@@ -105,6 +107,10 @@ const actions = computed<RingAction[]>(() => {
         hint: r.fieldOrderLocked ? t('hud.armyPanel.premiumRedirectTitle') : undefined,
       });
     }
+    // Standing on a hex where it can found or set up a camp: the tile ring's bubbles, for this army.
+    for (const offer of offersFor(army.id)) {
+      list.push({ id: `found:${offer.id}`, label: offer.label, disabled: offer.disabled, hint: offer.hint });
+    }
     if (r.canHalt) {
       list.push({ id: 'halt', label: isHalting(army.id) ? t('hud.armyPanel.halting') : t('hud.armyPanel.halt'), disabled: isBusy(army.id) });
     }
@@ -132,6 +138,14 @@ async function onSelect(id: string) {
   }
   const armyId = chosenId.value;
   if (!armyId) return;
+  if (id.startsWith('found:')) {
+    const offer = offersFor(armyId).find((o) => `found:${o.id}` === id);
+    if (offer && !offer.disabled) {
+      emit('close');
+      startOffer(offer);
+    }
+    return;
+  }
   switch (id) {
     case 'tile':
       emit('tile');

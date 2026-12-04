@@ -42,7 +42,6 @@ import {
   foundingLock,
   isCampSite,
   isShorelineHex,
-  type FoundingLock,
 } from '../lib/founding';
 import RingMenu, { type RingAction, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
@@ -57,6 +56,7 @@ import { parseCameraHash, serializeCameraHash } from '../lib/mapCameraHash';
 import { useAuthStore } from '../stores/auth';
 import { useQuickUpgradeStore } from '../stores/quickUpgrade';
 import { useQuickUpgradeInput } from '../composables/useQuickUpgradeInput';
+import { useArmyFoundingOffers } from '../composables/useArmyFoundingOffers';
 import { realmToSwitchTo } from '../lib/realmTap';
 import { apiErrorMessage } from '../i18n/apiErrors';
 import { usePlayerStore } from '../stores/player';
@@ -1240,6 +1240,7 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
+const { foundingLockHint } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
@@ -1271,16 +1272,6 @@ function campActions(tile: Tile): RingAction[] {
       },
     },
   ];
-}
-function foundingLockHint(lock: FoundingLock): string {
-  switch (lock.reason) {
-    case 'settlers':
-      return t('hud.ringMenu.actions.foundNeedsSettlers', { have: lock.have, need: lock.need });
-    case 'renown':
-      return t('hud.ringMenu.actions.foundNeedsRenown', { total: Math.floor(lock.total), required: Math.round(lock.required) });
-    case 'renownUnknown':
-      return t('hud.ringMenu.actions.foundRenownUnknown');
-  }
 }
 function rootActionList(): RingAction[] {
   const tile = selectedTile.value;
