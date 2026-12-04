@@ -1216,7 +1216,7 @@
     },
     "setup": {
       "heading": "Setting up a camp",
-      "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
+      "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it; each builder carries 150, so a pair of builders alone is enough on land. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
       "rules": {
         "site": "It goes only on a sand hex on the shore with nothing built on it.",
         "field": "An army already out in the field with camp builders and a camp cost in its loot can set up a camp too.",

@@ -194,7 +194,7 @@ public static class UnitCatalogue
             Attack = 0,
             Defense = 3,
             Speed = 4,
-            CarryCapacity = 0,
+            CarryCapacity = 150,
             FoodCarryCapacity = 40,
             CargoSlots = 1,
             UpkeepPerHour = 0.25,

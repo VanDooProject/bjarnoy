@@ -20,10 +20,9 @@ public class ArmyBeachCampTests
         hex == Site ? Terrain.Sand : hex == Water ? Terrain.Sea : Terrain.Grass;
 
     /// <summary>
-    /// Two camp builders and five thralls: builders carry nothing, and the camp materials they take along (one camp cost, 300 in all)
-    /// ride in the loot, so something has to carry them. Five thralls carry exactly 300.
+    /// Two camp builders: each carries 150, so a pair holds exactly the one camp cost (300 in all) they take along in the loot.
     /// </summary>
-    private static readonly UnitStack[] CampParty = [new UnitStack(UnitType.CampBuilder, 2), new UnitStack(UnitType.Thrall, 5)];
+    private static readonly UnitStack[] CampParty = [new UnitStack(UnitType.CampBuilder, 2)];
 
     private static Settlement Camp(
         IReadOnlyList<UnitStack>? garrison = null, ResourceAmounts? stock = null)
@@ -316,7 +315,7 @@ public class ArmyBeachCampTests
         Army.PlanDispatch(settlement, settlement.Centre, requested, provisions, [], Inland, T0, Guid.CreateVersion7(), SandShore);
 
     private static UnitStack[] Party(int builders, int thralls) =>
-        [new UnitStack(UnitType.CampBuilder, builders), new UnitStack(UnitType.Thrall, thralls)];
+        thralls == 0 ? [new UnitStack(UnitType.CampBuilder, builders)] : [new UnitStack(UnitType.CampBuilder, builders), new UnitStack(UnitType.Thrall, thralls)];
 
     [Theory]
     [InlineData(1, 0)]
@@ -347,26 +346,18 @@ public class ArmyBeachCampTests
     }
 
     [Fact]
-    public void An_army_with_builders_cannot_set_out_when_their_materials_do_not_fit_its_loot()
+    public void Builders_alone_carry_their_own_materials()
     {
-        // Four builders take 600 along; nine thralls carry 540.
-        var party = Party(4, 9);
+        var decision = Dispatch(Camp(garrison: [new UnitStack(UnitType.CampBuilder, 2)]), requested: [new UnitStack(UnitType.CampBuilder, 2)]);
 
-        Assert.Equal(DispatchRejection.InsufficientLootCapacityForCampCost, Move(Camp(garrison: party), party).Rejection);
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(BeachCamp.Cost, decision.Army!.Loot);
     }
 
     [Fact]
-    public void Builders_alone_carry_nothing_so_they_cannot_take_their_materials_along()
+    public void On_a_fleet_only_the_ships_storage_carries_the_materials_so_a_cost_beyond_it_is_refused()
     {
-        Assert.Equal(
-            DispatchRejection.InsufficientLootCapacityForCampCost,
-            Dispatch(Camp(garrison: [new UnitStack(UnitType.CampBuilder, 2)]), requested: [new UnitStack(UnitType.CampBuilder, 2)]).Rejection);
-    }
-
-    [Fact]
-    public void On_a_fleet_only_the_ships_storage_carries_the_materials()
-    {
-        // A snekkja carries 80; the thralls aboard don't count.
+        // Two snekkjas carry 160; the builders aboard (300) don't count.
         var requested = new[] { new UnitStack(UnitType.CampBuilder, 2), new UnitStack(UnitType.Thrall, 5), new UnitStack(UnitType.Snekkja, 2) };
 
         var decision = Dispatch(Camp(garrison: requested), requested: requested, terrainAt: h => h == Site ? Terrain.Sand : Terrain.Sea);

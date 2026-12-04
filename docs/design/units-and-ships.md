@@ -62,7 +62,7 @@ Land units (cost: wood / brick / food / iron):
 | Bowman | 20 / 12 | 4 | 2 | 40 | 0.5 | 2 | yes | 80 / 50 / 20 / 35 | 15 min |
 | Skirmisher | 10 / 3 | 6 | 2 | 30 | 0.25 | 1 | yes | 60 / 25 / 20 / 15 | 8 min |
 
-Provisioner, Settler, Camp Builder, Ram and Catapult keep their stats. Archers carry almost no loot: their arrows and
+Provisioner, Settler, Ram and Catapult keep their stats. The Camp Builder carries 150 loot (food 40, speed 4, 1 ship slot): two builders hold exactly the one camp cost (300) they take along, so a builders-only party can set up a camp. Archers carry almost no loot: their arrows and
 spears fill their hands. The Skirmisher has vision 2 like the other foot units.
 
 Every fighter is best at something per resource (iron counted 4×): Spearman defence, Axeman loot among fighters,

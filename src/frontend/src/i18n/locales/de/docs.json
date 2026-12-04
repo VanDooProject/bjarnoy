@@ -1216,7 +1216,7 @@
     },
     "setup": {
       "heading": "Ein Lager errichten",
-      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
+      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt 150, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
         "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
         "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",

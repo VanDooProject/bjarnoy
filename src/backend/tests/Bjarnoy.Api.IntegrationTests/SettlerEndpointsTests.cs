@@ -322,12 +322,9 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         return default!;
     }
 
-    /// <summary>Thralls that go along with the camp builders: builders carry nothing, and five thralls carry the one camp cost (300).</summary>
-    private const int CampCarriers = 5;
-
     /// <summary>
-    /// Trains the camp builders and dispatches them with <see cref="CampCarriers"/> thralls to carry their camp materials (and food for
-    /// the trip and the build wait) at the closest free sand shore at least <paramref name="siteMinDistance"/> hexes away (far enough,
+    /// Trains the camp builders and dispatches them, carrying their own camp materials (and food for
+    /// the trip and the build wait), at the closest free sand shore at least <paramref name="siteMinDistance"/> hexes away (far enough,
     /// and the camp stands alone instead of joining the home realm).
     /// </summary>
     private async Task<(Guid WorldId, SettlementResponse Settlement, AuthResponse Player, TileCoordinate Site, ArmyResponse Army, AuthResponse Tokens,
@@ -337,7 +334,6 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         var tokens = await TrainCampBuildersAsync(client, settlement.Id, player.RefreshToken);
-        await GrantUnitsAsync(settlement, UnitType.Thrall, CampCarriers);
         var site = await FindSandShoreTargetAsync(client, worldId, settlement, siteMinDistance);
         var before = await client.GetFromJsonAsync<SettlementResponse>(
             $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
@@ -345,7 +341,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var dispatch = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
             new DispatchArmyRequest(
-                [new(settlement.Spot(), [new UnitCountRequest("campbuilder", BeachCamp.RequiredBuilders), new UnitCountRequest("thrall", CampCarriers)])],
+                [new(settlement.Spot(), [new UnitCountRequest("campbuilder", BeachCamp.RequiredBuilders)])],
                 null, new HexPointRequest(site.Q, site.R), 80, "setupcamp"),
             Ct);
         Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
@@ -815,9 +811,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var centre = Assert.Single(camp.Buildings);
         Assert.Equal("beachcamp", centre.Type);
         Assert.Equal((site.Q, site.R), (centre.Q, centre.R));
-        // The two builders are used up; the thralls that carried the materials garrison the camp.
-        var garrison = Assert.Single(camp.Garrison);
-        Assert.Equal(("thrall", CampCarriers), (garrison.Unit, garrison.Count));
+        // The two builders are used up, so nobody garrisons the camp.
+        Assert.Empty(camp.Garrison);
 
         // The camp's food is what the army had left when the camp was finished: what it set out with, minus what it ate on the
         // way out and while the camp was built. The one camp cost was spent on the camp, not deposited.
@@ -1185,19 +1180,6 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
         Assert.Equal("InsufficientResources", await sent.RejectionAsync(Ct));
-    }
-
-    [Fact]
-    public async Task An_army_with_camp_builders_cannot_set_out_when_its_loot_cannot_hold_their_materials()
-    {
-        using var client = Client();
-        var (worldId, settlement, _) = await CampPartyAtHomeAsync(client, builders: 4, thralls: 5);
-        var to = await FindGrassNeighbourAsync(client, worldId, settlement);
-
-        var sent = await SendPartyAsync(client, settlement, 4, 5, to);
-
-        Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
-        Assert.Equal("InsufficientLootCapacityForCampCost", await sent.RejectionAsync(Ct));
     }
 
     /// <summary>
