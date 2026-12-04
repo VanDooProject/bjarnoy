@@ -448,7 +448,7 @@
   },
   "peakMountains": {
     "title": "Gipfelgebirge",
-    "intro": "Neuere Welten zeichnen ihre Berge als Gipfelketten: große Stücke aus einem bis neunzehn Feldern, die sich über felsige Sättel zu langen Kämmen verbinden, mit einzelnen Gipfeln an ihrem Fuß. Quellen, Wasserfälle und Bergseen speisen die Bäche. Du kannst jedes Stück sechsmal drehen. Wähle eine Drehung, um es von jeder Seite zu sehen.",
+    "intro": "Neuere Welten zeichnen ihre Berge als Gipfelketten: große Stücke aus einem bis neunzehn Feldern, die sich über felsige Sättel zu langen Kämmen verbinden, mit einzelnen Gipfeln an ihrem Fuß. Quellen, Wasserfälle und Bergseen speisen die Bäche. Jedes Stück liegt in einer von sechs Drehungen auf der Karte. Wähl eine aus, dann siehst du es von jeder Seite.",
     "artPending": "Grafik noch nicht im Spiel",
     "hexCount": "1 Feld | {n} Felder",
     "rotationLabel": "Drehung",
