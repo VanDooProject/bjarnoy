@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TILE_ORIENTATIONS } from '../../map/types';
 import {
   PEAK_CATALOGUE,
   PEAK_SNAPSHOT,
@@ -8,6 +9,7 @@ import {
   coverageVerdict,
   peakNamesInGroups,
   slotOfLook,
+  startOrientation,
   worstCamera,
   type PeakCoverageHex,
   type PeakCoveragePiece,
@@ -70,5 +72,17 @@ describe('peakDocs', () => {
     for (const name of Object.keys(PEAK_SNAPSHOT.coverage.pieces)) {
       expect(PEAK_CATALOGUE.pieces[name], name).toBeDefined();
     }
+  });
+});
+
+describe('startOrientation', () => {
+  it("opens a water look on its first fully readable turn, a piece without readability on SE", () => {
+    const rated = Object.entries(PEAK_SNAPSHOT.looks).find(([, l]) => l.readability)!;
+    const [name, look] = rated;
+    const full = TILE_ORIENTATIONS.find((c) => look.readability![c]?.rating === 'full');
+    expect(startOrientation(name)).toBe(full ?? TILE_ORIENTATIONS.find((c) => look.readability![c]?.rating === 'good'));
+    expect(look.readability![startOrientation(name)]!.rating).not.toBe('none');
+    expect(startOrientation('peaksc_massif19')).toBe('SE');
+    expect(startOrientation('peakt_gorge1')).toBe('SE');
   });
 });

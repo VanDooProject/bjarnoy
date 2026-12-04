@@ -4,7 +4,7 @@
 // scripts/peak-share-snapshot/generate.py). Pure helpers only; the page and the art module read from here.
 import catalogueJson from './peakCatalogue.json';
 import snapshotJson from './peakShareSnapshot.json';
-import type { TileOrientation } from '../../map/types';
+import { TILE_ORIENTATIONS, type TileOrientation } from '../../map/types';
 
 export type PeakGroup = 'base' | 'connected' | 'spring' | 'waterfall' | 'tarn' | 'gorge';
 
@@ -210,4 +210,19 @@ export function worstCamera(hex: PeakCoverageHex): { camera: string; value: numb
     if (worst === null || value < worst.value) worst = { camera, value };
   }
   return worst;
+}
+
+/**
+ * The turn an entry opens on: a water look's best-rated turn (full, else good, in `TILE_ORIENTATIONS` order), so its water shows
+ * rather than lying behind the mountain; SE for everything else, as on the other docs pages.
+ */
+export function startOrientation(name: string, snapshot: PeakShareSnapshot = PEAK_SNAPSHOT): TileOrientation {
+  const readability = snapshot.looks[name]?.readability;
+  if (readability) {
+    for (const rating of ['full', 'good'] as const) {
+      const cam = TILE_ORIENTATIONS.find((c) => readability[c]?.rating === rating);
+      if (cam) return cam;
+    }
+  }
+  return 'SE';
 }

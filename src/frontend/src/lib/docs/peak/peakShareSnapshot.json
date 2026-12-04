@@ -1158,7 +1158,7 @@
      "rating": "none"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakt_gorge1": {
    "kind": "gorge",
@@ -1201,7 +1201,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakt_paternoster3": {
    "kind": "tarn",
@@ -1232,7 +1232,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakt_saddle4": {
    "kind": "tarn",
@@ -1263,7 +1263,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakspring_bend_crook": {
    "kind": "spring",
@@ -1294,7 +1294,7 @@
      "rating": "partial"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakspring_end_mouth": {
    "kind": "spring",
@@ -1325,7 +1325,7 @@
      "rating": "partial"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakspring_flower_snowmelt": {
    "kind": "spring",
@@ -1356,7 +1356,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakspring_pair_hollow": {
    "kind": "spring",
@@ -1387,7 +1387,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakspring_seep": {
    "kind": "spring",
@@ -1418,7 +1418,7 @@
      "rating": "good"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakfall_melt1": {
    "kind": "waterfall",
@@ -1449,7 +1449,7 @@
      "rating": "none"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakfall_ribbon7": {
    "kind": "waterfall",
@@ -1480,7 +1480,7 @@
      "rating": "none"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakfall_saddle3": {
    "kind": "waterfall",
@@ -1511,7 +1511,7 @@
      "rating": "full"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   },
   "peakfall_steps3": {
    "kind": "waterfall",
@@ -1542,7 +1542,7 @@
      "rating": "full"
     }
    },
-   "readabilitySource": "readability in the look's catalogue.json"
+   "readabilitySource": "the look's catalogue.json"
   }
  },
  "coverage": {

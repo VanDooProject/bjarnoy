@@ -22,6 +22,7 @@ import {
   coverageVerdict,
   peakNamesInGroups,
   slotOfLook,
+  startOrientation,
   worstCamera,
 } from '../lib/docs/peak/peakDocs';
 
@@ -37,7 +38,7 @@ const connectedSizes = connectedBySize();
 // Each entry turns on its own; the first look is the one the map shows most.
 const orientation = reactive<Record<string, TileOrientation>>({});
 function orientationOf(name: string): TileOrientation {
-  return orientation[name] ?? 'SE';
+  return orientation[name] ?? startOrientation(name);
 }
 const orientationOptions = TILE_ORIENTATIONS.map((cam) => ({ value: cam, label: cam }));
 

@@ -273,7 +273,7 @@ def main():
             "inRule": name in in_rule,
             "placedByTier": {t: look_tier[name][t] for t in ("reads", "partial", "plain")},
             "readability": {CAM[r]: {"rating": rated[r]} for r in range(6)} if rated else None,
-            "readabilitySource": "readability in the look's catalogue.json" if rated else None,
+            "readabilitySource": "the look's catalogue.json" if rated else None,
         }
 
     source = {
