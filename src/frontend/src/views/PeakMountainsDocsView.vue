@@ -18,8 +18,11 @@ import {
   PEAK_SNAPSHOT,
   competingLooks,
   connectedBySize,
+  coverageLevel,
+  coverageVerdict,
   peakNamesInGroups,
   slotOfLook,
+  worstCamera,
 } from '../lib/docs/peak/peakDocs';
 
 const { t, n } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -91,6 +94,44 @@ function readabilityChips(name: string): string[] {
 function slotCount(looks: Record<string, number>, look: string): string {
   return look in looks ? n(looks[look]!) : '';
 }
+const COVERAGE = PEAK_SNAPSHOT.coverage;
+const coverageRule = computed(() =>
+  t('docs.peakMountains.admin.coverage.rule', {
+    mean: percent(COVERAGE.rule.pieceMean),
+    floor: percent(COVERAGE.rule.hexFloor),
+    exempt: n(COVERAGE.rule.exemptHexes),
+  }),
+);
+function coveragePercent(value: number): string {
+  return n(value, { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+function verdictOf(name: string) {
+  const piece = COVERAGE.pieces[name];
+  return piece ? coverageVerdict(piece) : null;
+}
+function verdictLabel(name: string): string {
+  const verdict = verdictOf(name);
+  return t(`docs.peakMountains.admin.coverage.verdict.${verdict?.verdict ?? 'none'}`);
+}
+function failReasons(name: string): string[] {
+  const verdict = verdictOf(name);
+  if (!verdict) return [];
+  return [
+    ...(verdict.meanFails ? [t('docs.peakMountains.admin.coverage.failMean', { value: percent(COVERAGE.rule.pieceMean) })] : []),
+    ...(verdict.floorFails ? [t('docs.peakMountains.admin.coverage.failFloor', { value: percent(COVERAGE.rule.hexFloor) })] : []),
+  ];
+}
+function coverageHexes(name: string) {
+  return Object.entries(COVERAGE.pieces[name]?.hexes ?? {}).map(([part, hex]) => ({ part, hex, worst: worstCamera(hex) }));
+}
+function exitCameras(cameras: string[]): string {
+  return cameras.length === 0
+    ? t('docs.peakMountains.admin.coverage.none')
+    : cameras.map((cam) => `${cam}${t('docs.peakMountains.admin.coverage.exitMark')}`).join(t('docs.peakMountains.admin.sep'));
+}
+function plainList(cameras: string[]): string {
+  return cameras.length === 0 ? t('docs.peakMountains.admin.coverage.none') : cameras.join(t('docs.peakMountains.admin.sep'));
+}
 function lookPlacements(name: string): number {
   const slot = slotOfLook(name);
   return slot?.looks[name] ?? 0;
@@ -118,6 +159,7 @@ function lookPlacements(name: string): number {
               <th>{{ $t('docs.peakMountains.admin.cols.placements') }}</th>
               <th>{{ $t('docs.peakMountains.admin.cols.placementShare') }}</th>
               <th>{{ $t('docs.peakMountains.admin.cols.mapShare') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.rule') }}</th>
             </tr>
           </thead>
           <tbody>
@@ -132,6 +174,7 @@ function lookPlacements(name: string): number {
               <td>{{ n(row.share.placements) }}</td>
               <td>{{ percent(row.share.placementShare) }}</td>
               <td>{{ percent(row.share.mapHexShare) }}</td>
+              <td :data-testid="`peak-rule-${row.name}`">{{ verdictLabel(row.name) }}</td>
             </tr>
           </tbody>
         </table>
@@ -158,6 +201,67 @@ function lookPlacements(name: string): number {
               <td>{{ n(slot.placements) }}</td>
               <td v-for="look in slotLookNames" :key="look">{{ slotCount(slot.looks, look) }}</td>
               <td>{{ $t('docs.peakMountains.admin.fallbackCell', { count: n(slot.fallback), share: percent(slot.fallbackShare) }) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </DocsTableScroll>
+
+      <h3 class="admin-heading">{{ $t('docs.peakMountains.admin.coverage.heading') }}</h3>
+      <p data-testid="peak-coverage-rule">{{ coverageRule }}</p>
+      <p data-testid="peak-coverage-note">{{ $t('docs.peakMountains.admin.coverage.note', { note: COVERAGE.note }) }}</p>
+      <p data-testid="peak-coverage-source">
+        {{ $t('docs.peakMountains.admin.coverage.source', { tool: COVERAGE.tool, doc: COVERAGE.doc }) }}
+      </p>
+
+      <h3 class="admin-heading">{{ $t('docs.peakMountains.admin.coverage.tableFamilies') }}</h3>
+      <DocsTableScroll>
+        <table class="admin-table" data-testid="peak-coverage-families">
+          <thead>
+            <tr>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.family') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.hexes') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.rockMean') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.under60') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="family in COVERAGE.world.families" :key="family.family">
+              <td>{{ family.family }}</td>
+              <td>{{ n(family.hexes) }}</td>
+              <td :class="`level-${coverageLevel(family.rockMean)}`">{{ coveragePercent(family.rockMean) }}</td>
+              <td>{{ coveragePercent(family.under60Share) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </DocsTableScroll>
+
+      <h3 class="admin-heading">{{ $t('docs.peakMountains.admin.coverage.tableSeeds') }}</h3>
+      <DocsTableScroll>
+        <table class="admin-table" data-testid="peak-coverage-seeds">
+          <thead>
+            <tr>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.seed') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.mountainHexes') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.rockMean') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.rockMedian') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.under60') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.faceGrass') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.faceRock') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.faceSnow') }}</th>
+              <th>{{ $t('docs.peakMountains.admin.coverage.cols.faceTrees') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="seed in COVERAGE.world.seeds" :key="seed.seed">
+              <td>{{ seed.seed }}</td>
+              <td>{{ n(seed.mountainHexes) }}</td>
+              <td :class="`level-${coverageLevel(seed.rockMean)}`">{{ coveragePercent(seed.rockMean) }}</td>
+              <td :class="`level-${coverageLevel(seed.rockMedian)}`">{{ coveragePercent(seed.rockMedian) }}</td>
+              <td>{{ $t('docs.peakMountains.admin.fallbackCell', { count: n(seed.under60), share: coveragePercent(seed.under60Share) }) }}</td>
+              <td>{{ coveragePercent(seed.faces.grass) }}</td>
+              <td>{{ coveragePercent(seed.faces.rock) }}</td>
+              <td>{{ coveragePercent(seed.faces.snow) }}</td>
+              <td>{{ coveragePercent(seed.faces.trees) }}</td>
             </tr>
           </tbody>
         </table>
@@ -286,6 +390,54 @@ function lookPlacements(name: string): number {
                 </li>
               </template>
             </ul>
+
+            <div v-if="COVERAGE.pieces[name]" class="coverage" :data-testid="`peak-coverage-${name}`">
+              <h4 class="admin-heading">{{ $t('docs.peakMountains.admin.coverage.block') }}</h4>
+              <p class="coverage-summary">
+                <span
+                  class="badge"
+                  :class="`badge-${verdictOf(name)!.verdict}`"
+                  data-testid="peak-coverage-badge"
+                >{{ verdictLabel(name) }}</span>
+                <template v-if="failReasons(name).length > 0">
+                  {{ failReasons(name).join($t('docs.peakMountains.admin.sep')) }}
+                </template>
+              </p>
+              <p class="coverage-summary">
+                {{ $t('docs.peakMountains.admin.coverage.pieceMean') }}:
+                <span :class="`level-${coverageLevel(COVERAGE.pieces[name]!.mean)}`">{{ coveragePercent(COVERAGE.pieces[name]!.mean) }}</span>{{ $t('docs.peakMountains.admin.sep') }}{{ $t('docs.peakMountains.admin.coverage.pieceTrees') }}: {{ coveragePercent(COVERAGE.pieces[name]!.tree) }}
+              </p>
+              <DocsTableScroll>
+                <table class="admin-table" data-testid="peak-coverage-hexes">
+                  <thead>
+                    <tr>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.part') }}</th>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.mean') }}</th>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.worst') }}</th>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.exits') }}</th>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.trees') }}</th>
+                      <th>{{ $t('docs.peakMountains.admin.coverage.cols.centre') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in coverageHexes(name)" :key="row.part">
+                      <td>
+                        <code>{{ row.part }}</code>
+                      </td>
+                      <td :class="`level-${coverageLevel(row.hex.mean)}`">{{ coveragePercent(row.hex.mean) }}</td>
+                      <td v-if="row.worst" :class="`level-${coverageLevel(row.worst.value)}`">
+                        {{ coveragePercent(row.worst.value) }}{{ $t('docs.peakMountains.admin.sep') }}{{ row.worst.camera }}
+                      </td>
+                      <td v-else>{{ $t('docs.peakMountains.admin.coverage.none') }}</td>
+                      <td>{{ exitCameras(row.hex.archCameras) }}</td>
+                      <td>{{ coveragePercent(row.hex.tree) }}</td>
+                      <td>{{ plainList(row.hex.centreNotRockCameras) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </DocsTableScroll>
+              <p class="coverage-note">{{ $t('docs.peakMountains.admin.coverage.exitNote') }}</p>
+            </div>
           </DocsAdminNote>
 
           <template #pickers>
@@ -340,6 +492,45 @@ function lookPlacements(name: string): number {
   padding-left: 18px;
   font-size: 12px;
   line-height: 1.6;
+}
+/* Rock-coverage colours: existing palette tokens (red = --rival, amber = --gold, green = --rank-up). The number always stays beside the colour. */
+.level-low {
+  color: var(--rival);
+}
+.level-mid {
+  color: var(--gold);
+}
+.level-high {
+  color: var(--rank-up);
+}
+.coverage {
+  margin-top: 8px;
+}
+.coverage-summary {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.coverage-note {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+.badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-weight: 600;
+}
+.badge-pass {
+  color: var(--rank-up);
+}
+.badge-fail {
+  color: var(--rival);
+}
+.badge-exempt {
+  color: var(--muted);
 }
 .chip {
   display: inline-block;

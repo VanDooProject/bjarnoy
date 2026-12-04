@@ -63,6 +63,53 @@ export interface PeakLookShare {
   readabilitySource: string | null;
 }
 
+export interface PeakCoverageHex {
+  mean: number;
+  min: number;
+  minNoArch: number;
+  /** Cameras where one of the hex's exits faces the viewer (left out of the worst-camera value). */
+  archCameras: string[];
+  tree: number;
+  snow: number;
+  rockByCamera: Record<TileOrientation, number>;
+  /** Cameras where the hex centre is not rock (a tree counts here too). Information only. */
+  centreNotRockCameras: string[];
+  exit: boolean;
+}
+
+export interface PeakCoveragePiece {
+  family: string;
+  mean: number;
+  min: number;
+  tree: number;
+  snow: number;
+  hexes: Record<string, PeakCoverageHex>;
+  rule: { exempt: boolean; meanOk: boolean; floorOk: boolean; pass: boolean };
+}
+
+export interface PeakCoverageSeed {
+  seed: number;
+  landHexes: number;
+  mountainHexes: number;
+  rockMean: number;
+  rockMedian: number;
+  under60: number;
+  under60Share: number;
+  faces: { grass: number; rock: number; snow: number; trees: number };
+}
+
+export interface PeakCoverage {
+  tool: string;
+  doc: string;
+  note: string;
+  rule: { pieceMean: number; hexFloor: number; exemptHexes: number };
+  pieces: Record<string, PeakCoveragePiece>;
+  world: {
+    seeds: PeakCoverageSeed[];
+    families: { family: string; hexes: number; rockMean: number; under60Share: number }[];
+  };
+}
+
 export interface PeakShareSnapshot {
   kind: string;
   generator: string;
@@ -72,6 +119,7 @@ export interface PeakShareSnapshot {
   pieces: Record<string, PeakPieceShare>;
   slots: PeakSlotShare[];
   looks: Record<string, PeakLookShare>;
+  coverage: PeakCoverage;
 }
 
 export const PEAK_CATALOGUE = catalogueJson as unknown as PeakCatalogue;
@@ -120,4 +168,36 @@ export function competingLooks(
 export function slotOfLook(name: string, snapshot: PeakShareSnapshot = PEAK_SNAPSHOT): PeakSlotShare | undefined {
   const slotId = snapshot.looks[name]?.slot;
   return snapshot.slots.find((slot) => slot.id === slotId);
+}
+
+export type PeakCoverageLevel = 'low' | 'mid' | 'high';
+
+/** Colour class of a rock-coverage share (0..1): under the hex floor (45 %) low, under the piece mean (60 %) mid, else high. */
+export function coverageLevel(value: number, rule: PeakCoverage['rule'] = PEAK_SNAPSHOT.coverage.rule): PeakCoverageLevel {
+  if (value < rule.hexFloor) return 'low';
+  if (value < rule.pieceMean) return 'mid';
+  return 'high';
+}
+
+export type PeakCoverageVerdict = 'pass' | 'fail' | 'exempt';
+
+/** The verdict of a piece and, for a fail, which criteria it misses. */
+export function coverageVerdict(piece: PeakCoveragePiece): {
+  verdict: PeakCoverageVerdict;
+  meanFails: boolean;
+  floorFails: boolean;
+} {
+  if (piece.rule.exempt) return { verdict: 'exempt', meanFails: false, floorFails: false };
+  if (piece.rule.pass) return { verdict: 'pass', meanFails: false, floorFails: false };
+  return { verdict: 'fail', meanFails: !piece.rule.meanOk, floorFails: !piece.rule.floorOk };
+}
+
+/** The worst camera of a hex with its exit-facing cameras left out; null when every camera is left out. */
+export function worstCamera(hex: PeakCoverageHex): { camera: string; value: number } | null {
+  let worst: { camera: string; value: number } | null = null;
+  for (const [camera, value] of Object.entries(hex.rockByCamera)) {
+    if (hex.archCameras.includes(camera)) continue;
+    if (worst === null || value < worst.value) worst = { camera, value };
+  }
+  return worst;
 }

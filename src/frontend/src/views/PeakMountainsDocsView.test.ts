@@ -13,7 +13,7 @@ import type { UserResponse } from '../api/types';
 import { createTestI18n } from '../test/i18n';
 import enDocs from '../i18n/locales/en/docs.json';
 import enCatalogue from '../i18n/locales/en/catalogue.json';
-import { PEAK_CATALOGUE, PEAK_SECTIONS, PEAK_SNAPSHOT, connectedBySize, peakNamesInGroups } from '../lib/docs/peak/peakDocs';
+import { PEAK_CATALOGUE, PEAK_SECTIONS, PEAK_SNAPSHOT, connectedBySize, coverageLevel, peakNamesInGroups } from '../lib/docs/peak/peakDocs';
 
 const percent = (v: number) =>
   new Intl.NumberFormat('en', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(v);
@@ -177,6 +177,59 @@ describe('PeakMountainsDocsView', () => {
     await nw.trigger('click');
     expect(active('peaks_pair')).toEqual(['NW']);
     expect(active('peaks_twin')).toEqual(['SE']);
+    wrapper.unmount();
+  });
+
+  it('shows an admin the rock coverage of a piece: badge from the JSON rule, hex values from the JSON', async () => {
+    asRole('admin', true);
+    const wrapper = await mountPage();
+
+    const [name, piece] = Object.entries(PEAK_SNAPSHOT.coverage.pieces).find(([, p]) => !p.rule.exempt) ?? Object.entries(PEAK_SNAPSHOT.coverage.pieces)[0]!;
+    const block = wrapper.get(`[data-testid=peak-coverage-${name}]`);
+    const expected = piece.rule.exempt ? 'exempt (1 field)' : piece.rule.pass ? 'rule met' : 'rule failed';
+    expect(block.get('[data-testid=peak-coverage-badge]').text()).toBe(expected);
+    expect(wrapper.get(`[data-testid=peak-rule-${name}]`).text()).toBe(expected);
+    if (!piece.rule.exempt && !piece.rule.pass) {
+      if (!piece.rule.meanOk) expect(block.text()).toContain('piece mean under 60.0%');
+      if (!piece.rule.floorOk) expect(block.text()).toContain('a hex under 45.0%');
+    }
+
+    const [part, hex] = Object.entries(piece.hexes)[0]!;
+    const rows = block.findAll('[data-testid=peak-coverage-hexes] tbody tr');
+    expect(rows).toHaveLength(Object.keys(piece.hexes).length);
+    const row = rows.find((r) => r.find('code').text() === part)!;
+    const meanCell = row.findAll('td')[1]!;
+    expect(meanCell.text()).toBe(percent(hex.mean));
+    expect(meanCell.classes()).toContain(`level-${coverageLevel(hex.mean)}`);
+    expect(block.text()).toContain('* exit faces the viewer');
+    wrapper.unmount();
+  });
+
+  it('shows an admin the coverage rule, note, source and the world tables from the JSON', async () => {
+    asRole('admin', true);
+    const wrapper = await mountPage();
+
+    const c = PEAK_SNAPSHOT.coverage;
+    expect(wrapper.get('[data-testid=peak-coverage-rule]').text()).toContain('relaxed rule is the reference');
+    expect(wrapper.get('[data-testid=peak-coverage-note]').text()).toContain(c.note);
+    expect(wrapper.get('[data-testid=peak-coverage-source]').text()).toContain(c.tool);
+    expect(wrapper.findAll('[data-testid=peak-coverage-families] tbody tr')).toHaveLength(c.world.families.length);
+    expect(wrapper.findAll('[data-testid=peak-coverage-seeds] tbody tr')).toHaveLength(c.world.seeds.length);
+    wrapper.unmount();
+  });
+
+  it('shows a player no coverage data, and an entry without coverage data no coverage block', async () => {
+    let wrapper = await mountPage();
+    expect(wrapper.find('[data-testid=peak-coverage-rule]').exists()).toBe(false);
+    expect(wrapper.html()).not.toContain('peak-coverage-');
+    wrapper.unmount();
+
+    asRole('admin', true);
+    wrapper = await mountPage();
+    const without = Object.keys(PEAK_CATALOGUE.pieces).find((name) => !PEAK_SNAPSHOT.coverage.pieces[name])!;
+    expect(without).toBeDefined();
+    expect(wrapper.find(`[data-testid=peak-coverage-${without}]`).exists()).toBe(false);
+    expect(wrapper.get(`[data-testid=peak-rule-${without}]`).text()).toBe('–');
     wrapper.unmount();
   });
 });
