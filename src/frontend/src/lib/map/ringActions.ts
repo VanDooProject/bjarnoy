@@ -9,6 +9,15 @@ export function primaryActionFirst<T extends { id: string }>(actions: T[]): T[] 
   return [...actions.filter((a) => PRIMARY_IDS.includes(a.id)), ...actions.filter((a) => !PRIMARY_IDS.includes(a.id))];
 }
 
+// Send army (Attack on a rival's tile, Send army here on a rival army's ring) is the ring's other fixed spot: straight below the tile
+// (6 o'clock), on every ring that offers it.
+const BOTTOM_IDS = ['send-army', 'attack', 'send-here'];
+
+/** The ring slot that sits at 6 o'clock (`bottomIndex` in ringLayout.ts), or -1 when the ring offers no Send army. */
+export function bottomActionIndex(actions: readonly { id: string }[]): number {
+  return actions.findIndex((a) => BOTTOM_IDS.includes(a.id));
+}
+
 const TRAINING_BUILDINGS = new Set(['archeryrange', 'siegeworkshop', 'barracks', 'cartworkshop']);
 
 /**
