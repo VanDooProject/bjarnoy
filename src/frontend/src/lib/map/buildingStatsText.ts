@@ -4,7 +4,7 @@
 // all call these, so a changed rule is worded once. The translate function is
 // a parameter so plain-TS callers (techtree/nodes.ts) can use it as well as
 // components; all wording lives in the `hud.hoverTooltip.*` i18n keys.
-import type { BuildingModifier, BuildingOutput } from './buildingEconomy';
+import type { BuildingLevelStats, BuildingModifier, BuildingOutput } from './buildingEconomy';
 
 /** Translate a message key; `named` fills `{placeholders}`. */
 export type StatsTranslate = (key: string, named?: Record<string, unknown>) => string;
@@ -62,6 +62,8 @@ export function formatBuildingModifier(modifier: BuildingModifier, t: StatsTrans
               : 'hud.hoverTooltip.domainFood',
         ),
       });
+    case 'millBoost':
+      return t('hud.hoverTooltip.modifierMillBoost', { percent: modifier.percent, mill: t(`catalogue.buildings.${modifier.source}`) });
     case 'palisadeWall':
       return t('hud.hoverTooltip.modifierPalisadeWall');
     case 'palisadeGate':
@@ -69,4 +71,11 @@ export function formatBuildingModifier(modifier: BuildingModifier, t: StatsTrans
     case 'bridge':
       return t(`hud.hoverTooltip.bridgeLevel${modifier.level}`);
   }
+}
+
+/** The modifier line of a building's stats: its own modifier (a bridge's has its own block) and the mill boost it receives. */
+export function formatStatsModifiers(stats: BuildingLevelStats | undefined, t: StatsTranslate): string | undefined {
+  const own = stats?.modifier?.kind === 'bridge' ? undefined : stats?.modifier;
+  const parts = [own, stats?.receivedBoost].flatMap((m) => (m ? [formatBuildingModifier(m, t)] : []));
+  return parts.length > 0 ? parts.join(' · ') : undefined;
 }

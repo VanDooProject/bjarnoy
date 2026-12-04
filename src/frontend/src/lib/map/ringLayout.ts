@@ -192,10 +192,26 @@ function arcPlace(
 /** Farthest the inner lane may orbit the tile: past this it stops reading as the tile's own ring. */
 export const LANE1_MAX = 140;
 
-/** `n` bubbles evenly round the whole tile, the first straight up; `freeTop` turns the circle half a step so none sits there. */
-function fullCircle(n: number, px: number, py: number, r: number, freeTop = false): Spot[] {
-  return Array.from({ length: n }, (_, i) => {
-    const ang = -90 + (360 * (freeTop ? i + 0.5 : i)) / n;
+/**
+ * `n` bubbles round the whole tile, the first straight up; `freeTop` leaves that spot empty instead. Without `bottom` they sit evenly
+ * (`freeTop` turns the circle half a step). With `bottom` (the slot of Send army) that bubble sits straight below the tile (6 o'clock)
+ * and the others share the two halves of the circle, the first half of them on the right, the rest on the left, each half evenly.
+ */
+function fullCircle(n: number, px: number, py: number, r: number, freeTop = false, bottom = -1): Spot[] {
+  const angles: number[] = [];
+  if (bottom < 0 || bottom >= n) {
+    for (let i = 0; i < n; i++) angles.push(-90 + (360 * (freeTop ? i + 0.5 : i)) / n);
+  } else {
+    const top = freeTop || bottom === 0 ? -1 : 0;
+    const rest = Array.from({ length: n }, (_, i) => i).filter((i) => i !== top && i !== bottom);
+    const right = rest.slice(0, Math.ceil(rest.length / 2));
+    const left = rest.slice(right.length);
+    if (top >= 0) angles[top] = -90;
+    angles[bottom] = 90;
+    right.forEach((i, j) => (angles[i] = -90 + (180 * (j + 1)) / (right.length + 1)));
+    left.forEach((i, j) => (angles[i] = 90 + (180 * (j + 1)) / (left.length + 1)));
+  }
+  return angles.map((ang) => {
     const [x, y] = pt(px, py, ang, r);
     return { x, y, ang };
   });
@@ -209,8 +225,8 @@ function fullCircle(n: number, px: number, py: number, r: number, freeTop = fals
  * past LANE1_MAX (a phone-narrow area), wider arcs reaching round the tile, up to the full circle.
  * Always an arc of one circle centred on the tile - never a row or a column.
  */
-export function lane1Arc(n: number, px: number, py: number, area: Rect, freeTop = false): Spot[] | null {
-  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1, freeTop);
+export function lane1Arc(n: number, px: number, py: number, area: Rect, freeTop = false, bottom = -1): Spot[] | null {
+  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1, freeTop, bottom);
   const base = baseAngle(px, py, area);
   return arcPlace(
     n,
@@ -339,6 +355,8 @@ export interface RingLayoutInput {
    * empty, its bubbles start half a step round instead.
    */
   freeTop?: boolean;
+  /** Inner-lane slot that sits straight below the tile (6 o'clock): Send army (docs/design/ui-guidelines.md §9). Absent: none. */
+  bottomIndex?: number;
   /** Size of a persistent side card (an army's info card) to dock beside the ring, or absent for none. */
   sideCardSize?: { w: number; h: number };
   /**
@@ -422,8 +440,8 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
   const scale = input.scale ?? 1;
   const base = baseAngle(x, y, area);
   const ringArea = scaledArea(area, x, y, scale);
-  const arc1 = lane1Arc(lane1Count, x, y, ringArea, input.freeTop);
-  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1, input.freeTop);
+  const arc1 = lane1Arc(lane1Count, x, y, ringArea, input.freeTop, input.bottomIndex);
+  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1, input.freeTop, input.bottomIndex);
   const toScreen = (spots: Spot[]): Spot[] =>
     scale === 1 ? spots : spots.map((s) => ({ x: x + (s.x - x) * scale, y: y + (s.y - y) * scale, ang: s.ang }));
   let lane2Full = true;

@@ -197,7 +197,8 @@ const baseMarkers = computed<Marker[]>(() => {
     .filter(hasHudMarker)
     .map((b) => {
       const coord = { q: b.q, r: b.r };
-      const boost = boostContextAt(b.type as BuildingKind, { ...coord, bog: tileAt(b.q, b.r).bog }, tileAt);
+      const tile = tileAt(b.q, b.r);
+      const boost = boostContextAt(b.type as BuildingKind, { ...coord, bog: tile.bog, ownerId: tile.ownerId }, tileAt);
       const vm = buildingHudViewModel({
         coord,
         type: b.type,
@@ -214,6 +215,7 @@ const baseMarkers = computed<Marker[]>(() => {
         wisdomFactor: world.model.wisdomFactor(world.selectedSettlementId!),
         matchingNeighbours: boost.matchingNeighbours,
         onLake: boost.onLake,
+        radiusBoostPercent: boost.radiusBoostPercent,
         feast,
         garrison: hud.garrison,
         trainingQueue: hud.trainingQueue,

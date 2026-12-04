@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n';
 import type { Tile } from '../../lib/map/types';
 import type { ResourceLine } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
-import { formatBuildingModifier } from '../../lib/map/buildingStatsText';
+import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
 import BuildingOutputText from './BuildingOutputText.vue';
 import ResourceCost from '../ResourceCost.vue';
 import { buildingName, terrainName, runeTypeName, runeRarityName } from '../../i18n/catalogueNames';
@@ -243,7 +243,7 @@ const currentStats = computed(() =>
   buildingStats.value
     ? {
         output: buildingStats.value.output ? scaleOutput(buildingStats.value.output, world.worldSpeedFactor) : undefined,
-        modifier: buildingStats.value.modifier ? formatBuildingModifier(buildingStats.value.modifier, t) : undefined,
+        modifier: formatStatsModifiers(buildingStats.value, t),
       }
     : undefined,
 );
