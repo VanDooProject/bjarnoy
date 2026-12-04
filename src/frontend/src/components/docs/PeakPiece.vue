@@ -9,6 +9,10 @@ import type { TileOrientation } from '../../lib/map/types';
 import { peakPieceLayout, peakPieceParts } from '../../lib/docs/peak/peakArt';
 import { PEAK_CATALOGUE } from '../../lib/docs/peak/peakDocs';
 
+// Every piece is drawn at this one scale (of the 1x atlas art), so the pieces compare in size: a one-field knoll is one hex of the
+// same size as each of the 19-field massif's. The box takes the piece's own size; a narrower container (a phone) shrinks it to fit.
+const SCALE = 0.45;
+
 const props = defineProps<{ name: string; orientation: TileOrientation }>();
 
 const parts = computed(() => peakPieceParts(props.name, props.orientation));
@@ -17,10 +21,14 @@ const hexes = computed(() => PEAK_CATALOGUE.pieces[props.name]?.hexes ?? 1);
 
 const bounds = computed(() => layout.value?.bounds ?? { minX: 0, minY: 0, width: 0, height: 0 });
 const { worldStyle, positionStyle } = useContainFit(bounds);
+const boxStyle = computed(() => ({
+  width: `${Math.round(bounds.value.width * SCALE)}px`,
+  aspectRatio: `${bounds.value.width} / ${bounds.value.height}`,
+}));
 </script>
 
 <template>
-  <div v-if="layout" ref="containRoot" class="peak-piece" role="img">
+  <div v-if="layout" ref="containRoot" class="peak-piece" :style="boxStyle" role="img">
     <div class="world" :style="worldStyle">
       <div
         v-for="(sprite, i) in layout.sprites"
@@ -39,8 +47,11 @@ const { worldStyle, positionStyle } = useContainFit(bounds);
 <style scoped>
 .peak-piece {
   position: relative;
-  width: 100%;
-  height: 100%;
+  max-width: 100%;
+}
+.peak-piece.pending {
+  width: 96px;
+  height: 144px;
 }
 .world {
   position: absolute;

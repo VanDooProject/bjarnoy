@@ -48,8 +48,11 @@ withDefaults(defineProps<{ id: string; title: string; level?: 2 | 3 | 4; thumbSi
   height: 144px;
 }
 .tile-header.large .thumb {
-  width: 240px;
-  height: 200px;
+  width: auto;
+  height: auto;
+  min-width: 96px;
+  min-height: 96px;
+  max-width: 100%;
 }
 @media (max-width: 560px) {
   .tile-header.large {
@@ -57,9 +60,12 @@ withDefaults(defineProps<{ id: string; title: string; level?: 2 | 3 | 4; thumbSi
     align-items: stretch;
   }
   .tile-header.large .thumb {
-    width: 100%;
-    height: 180px;
+    align-self: flex-start;
   }
+}
+/* A flex item: without this a wide child (an admin table) widens the entry past the page instead of scrolling in its own box. */
+.tile-intro {
+  min-width: 0;
 }
 .tile-intro h2,
 .tile-intro h3,

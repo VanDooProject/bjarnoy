@@ -2,11 +2,18 @@
 //
 // The peak mountains docs page: every catalogue entry sits under its section, the art placeholder stands in while the atlas has no
 // peak frames, players see only the player text, and an admin with notes on sees the study numbers read from the snapshot.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import PeakMountainsDocsView from './PeakMountainsDocsView.vue';
+
+// The page's own behaviour, not the vendored atlas's state: every piece's art lookup finds no frames, as before the peak pack ships.
+// PeakPiece.test.ts covers the art path.
+vi.mock('../lib/docs/peak/peakArt', async (importActual) => ({
+  ...(await importActual<typeof import('../lib/docs/peak/peakArt')>()),
+  peakPieceParts: () => undefined,
+}));
 import { useAuthStore } from '../stores/auth';
 import { useDocsAdminNotes } from '../composables/useDocsAdminNotes';
 import type { UserResponse } from '../api/types';
