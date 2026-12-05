@@ -642,6 +642,7 @@ export const useWorldStore = defineStore('world', {
           garrisonSpots: state.hud.garrisonSpots,
           buildings: state.hud.buildings,
           availableFood: state.hud.available.food,
+          available: state.hud.available,
         };
       }
       const other = state.otherRealms.find((r) => r.realmId === draft.sourceRealmId);
@@ -652,6 +653,7 @@ export const useWorldStore = defineStore('world', {
             garrisonSpots: other.garrisonSpots,
             buildings: other.buildings,
             availableFood: other.availableFood,
+            available: other.available,
           }
         : null;
     },
@@ -2032,7 +2034,7 @@ export const useWorldStore = defineStore('world', {
         this.selectSendSource(here[0]!.id);
         return;
       }
-      const sources = here.length === 0 ? foundingSources(mission, realms) : [];
+      const sources = here.length === 0 ? foundingSources(mission, realms, useUnitCatalogueStore().byType) : [];
       const only = sources.length === 1 ? sources[0]! : null;
       if (only?.kind === 'home') {
         this.startDispatchAt(coord, { mission, sourceRealmId: only.realmId === this.selectedSettlementId ? undefined : only.realmId });

@@ -13,7 +13,7 @@ import type {
   UnitDefinitionResponse,
 } from '../../api/types';
 import { i18n } from '../../i18n';
-import { BEACH_CAMP_BUILD_SECONDS } from '../founding';
+import { BEACH_CAMP_BUILD_SECONDS, CAMP_BUILDERS_PER_CAMP, campCostFor } from '../founding';
 import { scaledBuildSeconds } from '../map/ringCatalogue';
 import { isShoreBuildingHex, type TerrainLookup } from '../map/shoreline';
 
@@ -645,6 +645,38 @@ export function foodCarryCapacity(unitCounts: Record<string, number>, byType: Re
     capacity += definition.foodCarryCapacity * count;
   }
   return capacity;
+}
+
+/**
+ * How much loot the chosen units can carry together — mirrors `BattleResolver.LootCapacity`: a fleet carries with its ships alone (the
+ * troops aboard do not count), any other army with every unit's `carryCapacity`.
+ */
+export function lootCapacity(unitCounts: Record<string, number>, byType: Record<string, UnitDefinitionResponse>): number {
+  const chosen = Object.entries(unitCounts)
+    .filter(([type, count]) => count > 0 && byType[type])
+    .map(([type, count]) => ({ definition: byType[type]!, count }));
+  const ships = chosen.filter((c) => c.definition.class === 'ship');
+  return (ships.length > 0 ? ships : chosen).reduce((sum, c) => sum + c.definition.carryCapacity * c.count, 0);
+}
+
+/** What stops a dispatch's camp materials from setting out: the realm can't pay them, or the army's loot capacity can't hold them. */
+export type CampMaterialsBlock = 'resources' | 'capacity';
+
+/**
+ * The camp materials a dispatch takes along (one camp cost per full set of camp builders, `campCostFor`) and what blocks them, or
+ * `null` when fewer than a full set of builders is chosen. `available` is what the realm has free to spend.
+ */
+export function campMaterialsFor(
+  unitCounts: Record<string, number>,
+  byType: Record<string, UnitDefinitionResponse>,
+  available: { wood: number; stone: number; food: number; iron: number },
+): { cost: ReturnType<typeof campCostFor>; block: CampMaterialsBlock | null } | null {
+  const builders = unitCounts.campbuilder ?? 0;
+  if (builders < CAMP_BUILDERS_PER_CAMP) return null;
+  const cost = campCostFor(builders);
+  if (available.wood < cost.wood || available.stone < cost.stone) return { cost, block: 'resources' };
+  if (cost.wood + cost.stone + cost.food + cost.iron > lootCapacity(unitCounts, byType)) return { cost, block: 'capacity' };
+  return { cost, block: null };
 }
 
 /**

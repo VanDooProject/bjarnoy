@@ -23,6 +23,7 @@ import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchSlots from './DispatchSlots.vue';
 import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import {
   dispatchHasDestination,
@@ -307,6 +308,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
         <DispatchProvisionsField touch />
       </template>

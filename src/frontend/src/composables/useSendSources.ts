@@ -143,7 +143,9 @@ export function useSendBlockText() {
       case 'needsBuilders':
         return t('hud.sendPicker.reasons.needsBuilders', { count: CAMP_BUILDERS_PER_CAMP });
       case 'needsHome':
-        return t('hud.sendPicker.reasons.needsHome');
+        return t(target?.mission === 'setupcamp' ? 'hud.sendPicker.reasons.needsHomeCamp' : 'hud.sendPicker.reasons.needsHome');
+      case 'needsCampCarry':
+        return t('hud.sendPicker.reasons.needsCampCarry');
       case 'needsCampCost':
         return source.kind === 'home'
           ? t('hud.sendPicker.reasons.needsCampCostHome', { wood: BEACH_CAMP_COST.wood, stone: BEACH_CAMP_COST.stone })

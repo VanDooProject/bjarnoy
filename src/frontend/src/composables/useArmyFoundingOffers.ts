@@ -3,6 +3,7 @@
 // action is the store's `startFoundingAt`, the same path the tile ring's bubbles take.
 import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
+import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { DEMO_MODE } from '../config';
 import { foundingLock, isCampSite, isShorelineHex, type FoundingLock } from '../lib/founding';
 import { armyStandingHex, foundingArmiesStandingAt, settlersForFoundingLock, type FoundingMission } from '../lib/units/foundingSources';
@@ -22,6 +23,7 @@ export interface ArmyFoundingOffer {
 
 export function useArmyFoundingOffers() {
   const world = useWorldStore();
+  const catalogue = useUnitCatalogueStore();
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
   function foundingLockHint(lock: FoundingLock): string {
@@ -47,7 +49,7 @@ export function useArmyFoundingOffers() {
     const offers: ArmyFoundingOffer[] = [];
     // A realm is founded on unclaimed land only, as the tile ring offers it.
     if (tile && !tile.ownerId && standsHere('found')) {
-      const lock = foundingLock(settlersForFoundingLock(world.sendRealms), world.hud.renown);
+      const lock = foundingLock(settlersForFoundingLock(world.sendRealms, catalogue.byType), world.hud.renown);
       const onCoast = isShorelineHex(coord, world.model.terrainOf);
       offers.push({
         id: 'found',

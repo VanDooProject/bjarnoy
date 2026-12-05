@@ -5,7 +5,7 @@
 import type { AxialCoord } from '../hex/coords';
 import type { ArmyResponse, ResourceLine, UnitDefinitionResponse } from '../../api/types';
 import { canFieldOrderArmy, garrisonCanHunt, isFieldOrderMidMarch } from './armyDispatch';
-import { armyFoundingBlock, countOf, homeFoundingBlock, isFoundingMission, type FoundingBlock } from './foundingSources';
+import { armyFoundingBlock, countOf, foundersUnit, homeFoundingBlock, isFoundingMission, type FoundingBlock } from './foundingSources';
 import { fieldOrderFeasibility, type FeasibilityEnv, type FieldOrderVerdict, type SendMission } from './fieldOrderFeasibility';
 
 export type SourceBlock =
@@ -136,8 +136,8 @@ function sourcesOfRealm(realm: SendRealm, input: SendSourceInput): { home: SendS
     targetBuildingCoord: where.targetBuildingCoord,
     targetCoord: where.coord,
   };
-  const foundersUnit = isFoundingMission(target.mission) ? (target.mission === 'found' ? 'settler' : 'campbuilder') : null;
-  const foundersIn = (stacks: ReadonlyArray<{ unit: string; count: number }>) => (foundersUnit ? countOf(stacks, foundersUnit) : 0);
+  const founders = foundersUnit(target.mission);
+  const foundersIn = (stacks: ReadonlyArray<{ unit: string; count: number }>) => (founders ? countOf(stacks, founders) : 0);
   const homeUnits = garrison.filter((g) => g.count > 0);
   const foundingMission = isFoundingMission(target.mission) ? target.mission : null;
   const homeBlock: SourceBlock | undefined =
@@ -145,7 +145,7 @@ function sourcesOfRealm(realm: SendRealm, input: SendSourceInput): { home: SendS
       ? 'noUnits'
       : target.mission === 'hunt' && !garrisonCanHunt(garrison, byType, target.campAtSea)
         ? 'wrongClass'
-        : ((foundingMission && homeFoundingBlock(foundingMission, garrison, realm.available)) || undefined);
+        : ((foundingMission && homeFoundingBlock(foundingMission, garrison, realm.available, byType)) || undefined);
   const home: SendSource = {
     ...common,
     id: homeSourceId(realm.realmId),

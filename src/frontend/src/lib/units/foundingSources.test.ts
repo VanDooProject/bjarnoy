@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArmyResponse } from '../../api/types';
+import type { ArmyResponse, UnitDefinitionResponse } from '../../api/types';
 import {
   armyFoundingBlock,
   campLockAcross,
@@ -15,6 +15,8 @@ import type { SendRealm } from './sendSources';
 const NOW = Date.parse('2026-11-09T12:00:00Z');
 const NONE = { wood: 0, stone: 0, food: 0, iron: 0 };
 const CAMP = { wood: 200, stone: 100, food: 0, iron: 0 };
+// Only what the rules read: a camp builder carries 150, so two carry a camp cost (300).
+const BY_TYPE = { campbuilder: { type: 'campbuilder', class: 'civilian', carryCapacity: 150 } } as unknown as Record<string, UnitDefinitionResponse>;
 
 function army(id: string, stacks: { unit: string; count: number }[], overrides: Partial<ArmyResponse> = {}): ArmyResponse {
   return {
@@ -68,11 +70,11 @@ describe('minLeaving', () => {
 
 describe('homeFoundingBlock / armyFoundingBlock', () => {
   it('a garrison needs five settlers; a camp also needs its cost in the free stock', () => {
-    expect(homeFoundingBlock('found', [{ unit: 'settler', count: 4 }], NONE)).toBe('needsSettlers');
-    expect(homeFoundingBlock('found', [{ unit: 'settler', count: 5 }], NONE)).toBeNull();
-    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 1 }], CAMP)).toBe('needsBuilders');
-    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 2 }], { ...CAMP, wood: 199 })).toBe('needsCampCost');
-    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 2 }], CAMP)).toBeNull();
+    expect(homeFoundingBlock('found', [{ unit: 'settler', count: 4 }], NONE, BY_TYPE)).toBe('needsSettlers');
+    expect(homeFoundingBlock('found', [{ unit: 'settler', count: 5 }], NONE, BY_TYPE)).toBeNull();
+    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 1 }], CAMP, BY_TYPE)).toBe('needsBuilders');
+    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 2 }], { ...CAMP, wood: 199 }, BY_TYPE)).toBe('needsCampCost');
+    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 2 }], CAMP, BY_TYPE)).toBeNull();
   });
 
   it('a field army needs five settlers and a home; a camp one cost in its loot', () => {
@@ -83,6 +85,15 @@ describe('homeFoundingBlock / armyFoundingBlock', () => {
     expect(armyFoundingBlock('setupcamp', army('a', [{ unit: 'campbuilder', count: 2 }], { loot: { ...CAMP, stone: 99 } }))).toBe('needsCampCost');
     expect(armyFoundingBlock('setupcamp', army('a', [{ unit: 'campbuilder', count: 2 }], { loot: CAMP }))).toBeNull();
   });
+
+  it('an army without a home cannot set up a camp either', () => {
+    expect(armyFoundingBlock('setupcamp', army('a', [{ unit: 'campbuilder', count: 2 }], { loot: CAMP, settlementId: null }))).toBe('needsHome');
+  });
+
+  it('a garrison whose camp builders cannot carry the camp cost is blocked', () => {
+    const weak = { campbuilder: { type: 'campbuilder', class: 'civilian', carryCapacity: 100 } } as unknown as Record<string, UnitDefinitionResponse>;
+    expect(homeFoundingBlock('setupcamp', [{ unit: 'campbuilder', count: 2 }], CAMP, weak)).toBe('needsCampCarry');
+  });
 });
 
 describe('foundingSources', () => {
@@ -92,7 +103,7 @@ describe('foundingSources', () => {
       realm('r2', { garrison: [{ unit: 'settler', count: 5 }] }),
     ];
 
-    expect(foundingSources('found', realms)).toEqual([
+    expect(foundingSources('found', realms, BY_TYPE)).toEqual([
       { kind: 'field', realmId: 'r1', armyId: 'walker' },
       { kind: 'home', realmId: 'r2', armyId: null },
     ]);
@@ -110,7 +121,7 @@ describe('foundingSources', () => {
       }),
     ];
 
-    expect(foundingSources('found', realms)).toEqual([]);
+    expect(foundingSources('found', realms, BY_TYPE)).toEqual([]);
   });
 });
 
@@ -135,17 +146,17 @@ describe('foundingArmiesStandingAt', () => {
 describe('the ring locks across every source', () => {
   it('settlers: a field army with a convoy unlocks the bubble; otherwise the open realm\'s count is what the hint shows', () => {
     const open = realm('r1', { garrison: [{ unit: 'settler', count: 2 }] });
-    expect(settlersForFoundingLock([open])).toBe(2);
-    expect(settlersForFoundingLock([{ ...open, armies: [army('walker', [{ unit: 'settler', count: 5 }])] }])).toBe(5);
-    expect(settlersForFoundingLock([open, realm('r2', { garrison: [{ unit: 'settler', count: 9 }] })])).toBe(5);
+    expect(settlersForFoundingLock([open], BY_TYPE)).toBe(2);
+    expect(settlersForFoundingLock([{ ...open, armies: [army('walker', [{ unit: 'settler', count: 5 }])] }], BY_TYPE)).toBe(5);
+    expect(settlersForFoundingLock([open, realm('r2', { garrison: [{ unit: 'settler', count: 9 }] })], BY_TYPE)).toBe(5);
   });
 
   it('camp: none while any source can set one up, else the open realm\'s shortfall', () => {
     const open = realm('r1', { garrison: [{ unit: 'campbuilder', count: 1 }], available: CAMP });
-    expect(campLockAcross([open])).toEqual({ reason: 'builders', have: 1, need: 2 });
+    expect(campLockAcross([open], BY_TYPE)).toEqual({ reason: 'builders', have: 1, need: 2 });
     const withArmy = { ...open, armies: [army('walker', [{ unit: 'campbuilder', count: 2 }], { loot: CAMP })] };
-    expect(campLockAcross([withArmy])).toBeNull();
-    expect(campLockAcross([realm('r1', { garrison: [{ unit: 'campbuilder', count: 2 }], available: NONE })])).toMatchObject({ reason: 'resources' });
+    expect(campLockAcross([withArmy], BY_TYPE)).toBeNull();
+    expect(campLockAcross([realm('r1', { garrison: [{ unit: 'campbuilder', count: 2 }], available: NONE })], BY_TYPE)).toMatchObject({ reason: 'resources' });
   });
 });
 

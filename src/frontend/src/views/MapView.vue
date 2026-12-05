@@ -1247,7 +1247,7 @@ const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionLi
 function campActions(tile: Tile): RingAction[] {
   if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
   // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
-  const lock = campLockAcross(world.sendRealms);
+  const lock = campLockAcross(world.sendRealms, unitCatalogue.byType);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
   const hint = !lock
     ? undefined
@@ -1290,7 +1290,7 @@ function rootActionList(): RingAction[] {
   if (isUnclaimedTile.value) {
     const onCoast = isShorelineHex(tile, world.model.terrainOf);
     // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
-    const lock = foundingLock(settlersForFoundingLock(world.sendRealms), world.hud.renown);
+    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
     // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
     return [
