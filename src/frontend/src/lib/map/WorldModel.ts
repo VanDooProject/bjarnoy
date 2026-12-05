@@ -49,7 +49,8 @@ import {
   type WorldGenerationConstants,
   type WorldSeed,
 } from './worldGenerator';
-import type { PeakSpring } from './peakRule';
+import type { PeakPlan } from './peakRule';
+import { peakPlacementsFor } from './peakPlacements';
 import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
 import { BOG_REACH } from './bogGenerator';
 import { enclosedWaterTiles } from './enclosedWater';
@@ -342,8 +343,12 @@ export class WorldModel {
   private previewIslandFloodCache = new Map<string, AxialCoord[] | null>();
   /** River tiles known from the backend (live mode only), keyed by coordinate — see `setRiverTiles`. */
   private riverTiles = new Map<string, RiverTile>();
-  /** Mountain generation version 2 (demo mode): every spring tile that starts a river, keyed by coordinate, with the peak plan's spring slot (its look) — what the peak renderer reads. */
-  private peakSprings = new Map<string, PeakSpring>();
+  /** The peak plans (`peakPlanAt`) whose placements `peakByHex` already holds, so an island is added once. */
+  private peakPlansAdded = new Set<PeakPlan>();
+  /** `addPeakPlansOnDemand`: build an island's placements on the first `peakCoverageAt` of one of its mountain hexes. */
+  private peakPlansOnDemand = false;
+  /** Hexes `peakCoverageAt` already resolved on demand, so a hex no piece covers is looked up once. */
+  private peakAsked = new Set<string>();
   /**
    * Bumped whenever the river set changes (`setRiverTiles`, `addRiverTiles`).
    * The renderer records it when it bakes the water mask — whose no-foam field
@@ -519,11 +524,6 @@ export class WorldModel {
       this.riverTiles.set(coordKey(tile), tile);
     }
     this.riverRevision++;
-  }
-
-  /** The peak plan's spring slot of the river spring on `(q, r)` (mountain generation version 2, demo mode); `undefined` for any other hex. */
-  getPeakSpring(q: number, r: number): PeakSpring | undefined {
-    return this.peakSprings.get(coordKey({ q, r }));
   }
 
   getRiverTile(q: number, r: number): RiverTile | undefined {
@@ -973,9 +973,36 @@ export class WorldModel {
     }
   }
 
+  /**
+   * Adds the placements of the green island holding `near` (demo mode after its rivers are generated, live mode once the
+   * server's rivers are in): the island's peak plan (`peakPlanAt`; nothing on a version-1 world) turned into pieces with
+   * the rivers this model knows. Once per island.
+   */
+  addPeakPlanAt(near: AxialCoord) {
+    const plan = peakPlanAt(near.q, near.r, { seed: this.seed, generation: this.generation });
+    if (!plan || this.peakPlansAdded.has(plan)) return;
+    this.peakPlansAdded.add(plan);
+    this.addPeakPlacements(peakPlacementsFor(plan, (q, r) => this.riverTiles.get(coordKey({ q, r }))));
+  }
+
+  /**
+   * Live mode and the admin preview: every island's rivers are in, so an island's placements can be built the first time
+   * the renderer asks for one of its hexes (`peakCoverageAt`) instead of for every island up front — a plan costs up to
+   * half a second on a big island, and most islands are never looked at.
+   */
+  addPeakPlansOnDemand() {
+    this.peakPlansOnDemand = true;
+  }
+
   /** The peak piece covering `coord` and the hex's place in it, or `undefined` for a hex no piece covers. */
   peakCoverageAt(coord: AxialCoord): PeakCoverage | undefined {
-    return this.peakByHex.get(coordKey(coord));
+    const key = coordKey(coord);
+    const hit = this.peakByHex.get(key);
+    if (hit || !this.peakPlansOnDemand || this.peakAsked.has(key)) return hit;
+    this.peakAsked.add(key);
+    if (this.getTile(coord.q, coord.r).terrain !== 'mountain') return undefined;
+    this.addPeakPlanAt(coord);
+    return this.peakByHex.get(key);
   }
 
   /**
@@ -2570,7 +2597,6 @@ export class WorldModel {
       rivers: riverTiles,
       bogs: bogTiles,
       inlandLakes: greenInlandLakes,
-      springLooks,
     } = generateRiversWithBogs(
       islandTiles,
       (c) => this.terrainOf(c.q, c.r),
@@ -2585,7 +2611,7 @@ export class WorldModel {
       wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
     );
     this.addRiverTiles(riverTiles);
-    for (const [key, slot] of springLooks) this.peakSprings.set(key, slot);
+    if (!wasted) this.addPeakPlanAt(lowest);
     // Bogland (placed inside the river pipeline: a river runs through every lake) is terrain from here on, so
     // giants and camps below see it: no giant stands on a bog or a lake, and only plain moss holds a bog camp.
     this.addBogTiles(bogTiles);

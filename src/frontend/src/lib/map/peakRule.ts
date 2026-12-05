@@ -232,10 +232,13 @@ function loadCatalogue() {
       base: lk.base,
     });
   }
-  return { pieces, byName, looks, gorgeEdges: raw.gorge.edges, gorgeBase: raw.gorge.base, gorgeBaseRot: raw.gorge.baseRot };
+  return { pieces, byName, looks, gorgeEdges: raw.gorge.edges, gorgeBase: raw.gorge.base, gorgeBaseRot: raw.gorge.baseRot, gorgeLook: raw.gorge.look };
 }
 
 const CAT = loadCatalogue();
+
+/** The look's piece name a crossed gorge draws as (catalogue `gorge.look`, e.g. `peakt_gorge1`). */
+export const PEAK_GORGE_LOOK: string = CAT.gorgeLook;
 
 // ---- the plan this module hands out
 export type PeakRole = 'summit' | 'crest' | 'shoulder';
