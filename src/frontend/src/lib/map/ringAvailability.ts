@@ -50,12 +50,14 @@ export interface RingAvailability {
     hasRoom: boolean;
     waiting: number;
     max: number;
+    /** No Premium (no waiting room) but earlier orders are still waiting: nothing new can be added until they have started. */
+    locked: boolean;
   };
   /** Seconds until the soonest building order frees its slot(s); null when unknown (demo mode, nothing building). */
   nextSlotFreeInSeconds: number | null;
   /**
    * Seconds until every short resource is covered at the current production rates; null when nothing is short, or when
-   * some shortfall never closes (rate ≤ 0, or the cost exceeds the storage cap).
+   * some shortfall never closes (rate ≤ 0, or the cost exceeds the storage cap), or the account is not premium.
    */
   resourcesReadyInSeconds: number | null;
 }
@@ -139,12 +141,15 @@ export interface RingAvailabilityInput {
   locked: boolean;
   /** An earlier order on the same hex is unfinished, so this one cannot start now whatever the slots say. */
   hexBusy?: boolean;
+  /** The account is premium: only then is the "enough in ..." time (`resourcesReadyInSeconds`) given. Defaults to free. */
+  premium?: boolean;
 }
 
 export function computeAvailability(input: RingAvailabilityInput): RingAvailability {
   const { construction } = input;
   const free = Math.max(0, construction.slots - construction.slotsUsed);
-  const slotsShort = !!input.hexBusy || input.slotsNeeded > free;
+  // FIFO: with any order already waiting, a new one waits behind it even when it would fit the free slots.
+  const slotsShort = !!input.hexBusy || construction.waitingOrders > 0 || input.slotsNeeded > free;
   const queueHasRoom = construction.maxWaitingOrders > 0 && construction.waitingOrders < construction.maxWaitingOrders;
   const shortfall = resourceShortfall(input.cost, input.available);
   const resourcesShort = Object.keys(shortfall).length > 0;
@@ -158,13 +163,32 @@ export function computeAvailability(input: RingAvailabilityInput): RingAvailabil
     state,
     shortfall,
     slots: { needed: input.slotsNeeded, total: construction.slots, free, short: slotsShort },
-    queue: { hasRoom: queueHasRoom, waiting: construction.waitingOrders, max: construction.maxWaitingOrders },
+    queue: {
+      hasRoom: queueHasRoom,
+      waiting: construction.waitingOrders,
+      max: construction.maxWaitingOrders,
+      locked: construction.maxWaitingOrders === 0 && construction.waitingOrders > 0,
+    },
     nextSlotFreeInSeconds: slotsShort ? nextSlotFreeInSeconds(input.queue) : null,
-    resourcesReadyInSeconds: resourcesShort ? resourcesReadyInSeconds(shortfall, input.rates, input.cost, input.storageCap) : null,
+    resourcesReadyInSeconds: resourcesShort && input.premium ? resourcesReadyInSeconds(shortfall, input.rates, input.cost, input.storageCap) : null,
   };
 }
 
 /** Whether a click on a bubble in this state may go through. */
 export function isActionable(state: RingAvailabilityState | undefined): boolean {
   return state === undefined || state === 'ready' || state === 'queues';
+}
+
+/**
+ * What state a build-ring building is in: a lock wins, otherwise whatever its availability says. The one reading of a bubble's
+ * state, for the ring itself and for the quick build's "can it go here" verdict.
+ */
+export function ringBuildingState(b: {
+  lock?: string;
+  locks?: readonly string[];
+  state?: RingAvailabilityState;
+  availability?: { state: RingAvailabilityState };
+}): RingAvailabilityState {
+  if (b.lock || b.locks?.length) return 'locked';
+  return b.state ?? b.availability?.state ?? 'ready';
 }

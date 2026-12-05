@@ -66,6 +66,9 @@ public readonly record struct ResourceAmounts(double Wood, double Stone, double 
     public ResourceAmounts ClampToZero() => new(
         Math.Max(Wood, 0), Math.Max(Stone, 0), Math.Max(Food, 0), Math.Max(Iron, 0));
 
+    /// <summary>All four resources added up: how much room this takes in an army's loot (<c>Army.LootCapacity</c>).</summary>
+    public double Total => Wood + Stone + Food + Iron;
+
     public bool IsZero => Wood == 0 && Stone == 0 && Food == 0 && Iron == 0;
 
     /// <summary>True when no component is negative.</summary>

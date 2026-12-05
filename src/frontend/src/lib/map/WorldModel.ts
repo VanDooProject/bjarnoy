@@ -13,16 +13,17 @@ import {
   ravensRings,
   wisdomBuildTimeFactor,
 } from './buildingEconomy';
-import { buildingAllowedOnHex, cropAllowedHere, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere } from './ringCatalogue';
+import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding } from './ringCatalogue';
 import { canPlacePalisade, type PalisadeRefusal, type WallSet } from './palisadeTiles';
 import type { PalisadeWalls } from './palisadeMovement';
 import type { StandingBridges } from './bridgeMovement';
-import { giantCoverage, type GiantPart } from './giantTiles';
+import { campFootprint, campGiantFamily } from './campFootprint';
+import { giantCampLevel, giantCoverage, type GiantPart } from './giantTiles';
 import { placeGiants, StartPositionExclusionRadius, type GiantFamily } from './giantPlacement';
 import { campGuardRange, isStrongCampFamily, placeCamps, placeWhaleRoads, StartPositionMargin } from './campPlacement';
 import { JOTNAR_OWNER_KEY, placeEndgame } from './endgamePlacement';
 import type { PalisadePiece } from './palisadeTiles';
-import type { CampStateResponse } from '../../api/types';
+import type { CampStateResponse, IslandSoil } from '../../api/types';
 import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { claimsWithGiants } from './territory';
@@ -68,6 +69,7 @@ import {
   type Tile,
   type TileOrientation,
 } from './types';
+import { isLakeFishingHut } from './placementRules';
 
 /**
  * Demo mode's client-only trade offer — mirrors the shape of the backend's
@@ -380,11 +382,13 @@ export class WorldModel {
   /**
    * The standing towers the server delivered per rival settlement (`applyRivalBuildings`). Kept apart from `settlementTowers` on
    * purpose: those feed the chain rule, vision and exploring, none of which a rival's towers take part in for the player. A
-   * rival's claim is its Longhouse disc plus the full disc of every tower listed here (`claimDiscsFor`), no chain check.
+   * rival's claim is its Longhouse disc plus the full disc of every tower listed here (`claimDiscsFor`). Towers the server flags `outsideRealm` (cut off) are not listed.
    */
   private rivalTowers = new Map<string, { q: number; r: number; level: number }[]>();
   /** Bumped whenever something a rival's claim depends on changes; `rivalClaimOwners` is rebuilt lazily when it lags behind. */
   private rivalClaimRevision = 0;
+  /** Per own settlement: the hexes of its current claim, as `syncOwnClaim` last computed them (without buildings standing outside it). */
+  private ownClaimKeys = new Map<string, Set<string>>();
   private rivalClaimCache: { revision: number; owners: Map<string, string> } | null = null;
   /**
    * The settlements the chain rule resolves together locally (`realmChain.ts`): one player's settlements on one island, keyed
@@ -597,8 +601,8 @@ export class WorldModel {
   }
 
   /**
-   * Recomputes the lake decorations (`lakeProps.ts`) from the bog and the buildings standing on it: a lake Fishing Hut (on a
-   * half shore) may bring a fish weir and a fishing boat, a bog-ore works an ore boat. Sets `Tile.lakeProp` on the hexes that
+   * Recomputes the lake decorations (`lakeProps.ts`) from the bog and the buildings standing on it: a lake Fishing Hut (on an
+   * inlet, shore or half shore) may bring a fish weir and a fishing boat, a bog-ore works an ore boat. Sets `Tile.lakeProp` on the hexes that
    * carry one and clears it where one went away; pure in (seed, bog, buildings), so every client draws the same lake.
    */
   private recomputeLakeProps() {
@@ -609,8 +613,8 @@ export class WorldModel {
     const buildings: LakePropBuilding[] = [];
     if (openLake.length > 0) {
       for (const tile of this.tiles.values()) {
-        if (tile.buildingType === 'bogoreworks' || (tile.buildingType === 'fishinghut' && tile.bog?.kind === 'half')) {
-          buildings.push({ q: tile.q, r: tile.r, type: tile.buildingType });
+        if (tile.buildingType === 'bogoreworks' || isLakeFishingHut(tile)) {
+          buildings.push({ q: tile.q, r: tile.r, type: isLakeFishingHut(tile) ? 'fishinghut' : 'bogoreworks' });
         }
       }
     }
@@ -689,9 +693,29 @@ export class WorldModel {
     return false;
   }
 
-  /** The wildlife camp standing on `coord`, or `undefined`. */
+  /** The wildlife camp standing on `coord`, or `undefined`. A hex of a 7-hex camp (Naglfar) resolves to that camp. */
   campAt(coord: AxialCoord) {
-    return this.campByHex.get(coordKey(coord));
+    return this.campByHex.get(coordKey(this.campAnchorAt(coord) ?? coord));
+  }
+
+  /** The anchor of the 7-hex camp (`campFootprint`) covering `coord`, or `null` when none does. The anchor hex itself returns itself. */
+  campAnchorAt(coord: AxialCoord): AxialCoord | null {
+    const anchor = this.giantAnchorByHex.get(coordKey(coord));
+    if (!anchor) return null;
+    const camp = this.campByHex.get(coordKey(anchor));
+    return camp && campGiantFamily(camp.family) ? anchor : null;
+  }
+
+  /** The tile that holds the camp `tile` belongs to: the anchor's tile for a hex of a 7-hex camp, else `tile` itself. */
+  campTileOf(tile: Tile): Tile {
+    const anchor = this.campAnchorAt(tile);
+    return anchor ? this.getTile(anchor.q, anchor.r) : tile;
+  }
+
+  /** The art level of the giant on `tile` (`giantTiles.ts`): 0 for a plain giant, the camp's crewed/beaten level for a 7-hex camp. */
+  giantArtLevelAt(tile: Tile): number {
+    const camp = this.campAt(tile);
+    return camp && campGiantFamily(camp.family) ? giantCampLevel(camp) : 0;
   }
 
   /**
@@ -1025,11 +1049,11 @@ export class WorldModel {
 
   /**
    * Which crop the island centred on `centre` grows — mirrors the backend's
-   * `TerrainSampler.SoilAt` (via `soilAt`'s own doc comment). Only
-   * PumpkinFarm cares (see `Settlement.PlanBuild`'s islandSoil parameter on
-   * the backend): Farm stays buildable everywhere regardless of soil.
+   * `TerrainSampler.SoilAt` (via `soilAt`'s own doc comment). Farm is
+   * only buildable on Wheat soil, PumpkinFarm only on Pumpkin soil (see
+   * `Settlement.PlanBuild`'s islandSoil parameter on the backend).
    */
-  soilAtIslandCentre(centre: AxialCoord): 'wheat' | 'pumpkin' {
+  soilAtIslandCentre(centre: AxialCoord): IslandSoil {
     return soilAt(centre.q, centre.r, { seed: this.seed, generation: this.generation });
   }
 
@@ -1051,9 +1075,9 @@ export class WorldModel {
    * Which crop `settlementId`'s own island grows, resolved from its stored
    * `islandId` against `listIslands()` — or `undefined` if either is
    * unknown (a demo settlement founded with no island id; see
-   * `cropAllowedHere`'s own doc comment for how callers treat that).
+   * `soilAllowsBuilding`'s own doc comment for how callers treat that).
    */
-  soilForSettlement(settlementId: string): 'wheat' | 'pumpkin' | undefined {
+  soilForSettlement(settlementId: string): IslandSoil | undefined {
     const islandId = this.settlements.get(settlementId)?.islandId;
     const island = islandId ? this.islands.find((i) => i.id === islandId) : undefined;
     return island ? this.soilAtIslandCentre({ q: island.q, r: island.r }) : undefined;
@@ -1520,8 +1544,8 @@ export class WorldModel {
    * this settlement's full claimed territory. A cut-off tower claims nothing.
    */
   private claimDiscsFor(settlement: Settlement) {
-    // A rival's claim is its Longhouse plus every tower the server delivered, whether or not the chain connects it: the client
-    // cannot resolve another player's realm and draws what the server showed it.
+    // A rival's claim is its Longhouse plus every tower the server delivered that is not flagged `outsideRealm` (cut off): the
+    // client cannot resolve another player's realm and draws what the server showed it.
     if (this.isRivalSettlement(settlement)) {
       return claimDiscs({ q: settlement.q, r: settlement.r }, settlement.level, this.rivalTowers.get(settlement.id) ?? [], this.isBeachCamp(settlement.id));
     }
@@ -1685,6 +1709,7 @@ export class WorldModel {
       else tile.ownerId = undefined;
     }
     this.claimedKeys.set(id, owned);
+    this.ownClaimKeys.set(id, claimed);
     this.rivalClaimRevision++;
   }
 
@@ -2049,7 +2074,8 @@ export class WorldModel {
       const key = coordKey({ q: building.q, r: building.r });
       if (ownRendered.has(key)) continue;
       if (building.type === 'beachcamp' && building.level >= 1) rivalCamps.add(building.settlementId);
-      if (building.type === 'tower' && building.level >= 1) {
+      // A tower the server marks outside its realm is cut off (economy.md §5): it claims nothing, so it gets no disc here either.
+      if (building.type === 'tower' && building.level >= 1 && building.outsideRealm !== true) {
         const list = towers.get(building.settlementId) ?? [];
         list.push({ q: building.q, r: building.r, level: building.level });
         towers.set(building.settlementId, list);
@@ -2081,13 +2107,36 @@ export class WorldModel {
 
   /**
    * The settlement whose realm border is drawn on this hex, ignoring the fog: for the player's own settlements the tile's owner
-   * as `syncClaim` left it; for a rival the owner by claim only (`rivalClaimOwners`), so a rival building standing outside every
-   * claim disc of its realm gets no border of its own.
+   * as `syncClaim` left it, but only where the hex is inside that settlement's claim (else the one of the player's settlements whose
+   * claim covers it, if any); for a rival the owner by claim only
+   * (`rivalClaimOwners`). A building standing outside every claim disc of its realm (a cut-off tower) gets no border of its own.
    */
   realmBorderOwnerAt(q: number, r: number): string | undefined {
     const ownerId = this.getTile(q, r).ownerId;
-    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) return ownerId;
+    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) {
+      const key = coordKey({ q, r });
+      if (this.ownClaimKeys.get(ownerId)?.has(key)) return ownerId;
+      // The tile's owner does not claim it (its building stands on ground another of the player's settlements claims, e.g. in a
+      // linked realm): the hex is inside the realm of the settlement that does claim it, not a hole in it.
+      for (const [id, claimed] of this.ownClaimKeys) if (claimed.has(key)) return id;
+      return undefined;
+    }
     return this.rivalClaimOwners().get(coordKey({ q, r }));
+  }
+
+  /**
+   * The realm whose border runs around this hex, as a key only compared between neighbouring hexes: the edge between two hexes with
+   * the same key is inside one realm and gets no line. A linked group is one realm (docs/design/economy.md), so its members share a
+   * key: a rival's is the server's `realmId` (its oldest linked member); the player's own settlements on one island share one key
+   * (`realmGroupKey`), since two of them whose claims touch are linked by that very touch, and own settlements that do not touch never
+   * share an edge. Settlements on different islands never link, so their claims meeting over the sea keep the line between them.
+   */
+  realmBorderKeyAt(q: number, r: number): string | undefined {
+    const ownerId = this.realmBorderOwnerAt(q, r);
+    if (ownerId === undefined) return undefined;
+    const settlement = this.settlements.get(ownerId);
+    if (!settlement) return ownerId;
+    return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${realmGroupKey(settlement)}`;
   }
 
   /**
@@ -2295,9 +2344,9 @@ export class WorldModel {
     }
     if (!type || !this.hexTakesBuilding(at, type)) return false;
     const tile = this.getTile(at.q, at.r);
-    // PumpkinFarm is only buildable on a Pumpkin-soil island (matches
-    // BuildRejection.WrongCropForIslandSoil) — Farm has no such gate.
-    if (type && !cropAllowedHere(type, this.soilForSettlement(settlementId))) {
+    // A soil-bound building (Farm, Crop Mill: wheat; PumpkinFarm: pumpkin) only on its island soil
+    // (matches BuildRejection.WrongCropForIslandSoil).
+    if (type && !soilAllowsBuilding(type, this.soilForSettlement(settlementId))) {
       return false;
     }
     // A new tower is refused once the settlement holds as many as its
@@ -2572,9 +2621,16 @@ export class WorldModel {
         isRiver,
         placements.map((p) => ({ anchor: p.anchor, family: p.family })),
         new Set(campPlacements.map((p) => coordKey(p.coord))),
+        (c) => terrainAt(c.q, c.r, world) !== 'sea' || wastedTerrainAt(c.q, c.r, world) !== 'sea',
         worldSeed,
         islandIndex,
       );
+      // Naglfar, the giants' ship, is stored with the island's other camps like the server does (`WorldGenerator`).
+      if (sites.naglfar) {
+        this.setCamps([
+          { family: 'naglfar', coord: sites.naglfar, level: 1, orientation: this.getTile(sites.naglfar.q, sites.naglfar.r).orientation ?? 'SE' },
+        ]);
+      }
       this.setUtgardWalls(
         sites.walls.map((w) => ({ coord: w.coord, ring: w.ring, piece: w.piece, dir: w.dir, isGate: w.isGate, level: w.level })),
       );
@@ -2640,6 +2696,13 @@ export class WorldModel {
         guardRange: campGuardRange(camp.family, camp.level),
       };
       this.campByHex.set(coordKey(camp.coord), { ...tile.camp, q: camp.coord.q, r: camp.coord.r });
+      // A camp that fills 7 hexes (Naglfar) is a giant tile: tag its footprint like a giant, so it draws through the giant path.
+      const giantFamily = campGiantFamily(camp.family);
+      if (giantFamily) {
+        for (const { coord, part } of campFootprint(camp.family, camp.coord)) {
+          if (!this.getTile(coord.q, coord.r).giant) this.tagGiantHex(coord, camp.coord, giantFamily, camp.orientation, part);
+        }
+      }
     }
     return added;
   }
@@ -2675,6 +2738,18 @@ export class WorldModel {
       changed = true;
     }
     return changed;
+  }
+
+  /**
+   * The ford hexes: every bear rapids camp's hex, whether the camp is guarded, cleared or removed (the twin of the backend's
+   * `RiverIndex.Fords`). A wide river hex in it is crossable at the stream price (`bridgeRestrictions`).
+   */
+  fords(): ReadonlySet<string> {
+    const fords = new Set<string>();
+    for (const [key, camp] of this.campByHex) {
+      if (camp.family === 'bearrapids') fords.add(key);
+    }
+    return fords;
   }
 
   /** Every tagged camp (live state included once `setCampStates` has run). */

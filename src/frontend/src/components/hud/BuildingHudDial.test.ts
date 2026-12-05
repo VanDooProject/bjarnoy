@@ -61,6 +61,21 @@ describe('BuildingHudDial arc', () => {
     expect(arc().attributes('stroke-dasharray')).toBe('1 1');
   });
 
+  it('runs the arc clockwise for an upgrade and counter-clockwise for a raze, both from the top vertex', () => {
+    const pts = () => [...arc().attributes('d')!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+    mountDial({ progress: 0.4 });
+    const cw = pts();
+    wrapper!.unmount();
+    mountDial({ progress: 0.4, counterClockwise: true });
+    const ccw = pts();
+    // Top vertex: the first point of both, centred horizontally.
+    expect(ccw[0]).toEqual(cw[0]);
+    // Pointy-top hex: the next vertex is to the right (clockwise) or to the left (counter-clockwise) of the centre line.
+    expect(cw[1]![0]).toBeGreaterThan(cw[0]![0]);
+    expect(ccw[1]![0]).toBeLessThan(ccw[0]![0]);
+    expect(ccw[1]![1]).toBeCloseTo(cw[1]![1], 2);
+  });
+
   it('does not restart on the per-second progress updates, but does when the order changes', async () => {
     fake = installFakeAnimate();
     const order = running(NOW - 30_000, NOW + 90_000);
@@ -164,8 +179,9 @@ describe('BuildingHudDial quick look: the level hex and the switch', () => {
     vi.restoreAllMocks();
   });
 
-  const mountDial = (props: Record<string, unknown>) => {
-    wrapper = mount(BuildingHudDial, { props: { radius: R, ring: 'ready', level: 7, label: '7', ...props }, attachTo: document.body });
+  // The label's fade runs in <Transition>'s hooks, so the tests that check it mount with the real Transition, not the stub.
+  const mountDial = (props: Record<string, unknown>, global: { stubs?: Record<string, boolean> } = {}) => {
+    wrapper = mount(BuildingHudDial, { props: { radius: R, ring: 'ready', level: 7, label: '7', ...props }, attachTo: document.body, global });
     return wrapper;
   };
   const levelHex = () => wrapper!.find('.hud-dial__level');
@@ -247,6 +263,49 @@ describe('BuildingHudDial quick look: the level hex and the switch', () => {
     await wrapper!.vm.$nextTick();
     expect(levelHex().exists()).toBe(false);
     expect(wrapper!.find('.hud-dial__glyph').exists()).toBe(false);
+  });
+
+  it('keeps the dial\'s own level hidden until the copy has slid back onto it, then shows it without a fade', async () => {
+    fake = installFakeAnimate();
+    const labelFade = vi.fn((_el: Element, _dir: 'in' | 'out', done: () => void) => done());
+    mountDial({ labelFade }, { stubs: { transition: false } });
+    const label = () => wrapper!.find('.hud-dial__label');
+    expect(label().text()).toBe('7');
+    // Shift down: the copy takes the level over at once.
+    await wrapper!.setProps({ glyph: 'up', label: '' });
+    expect(label().exists()).toBe(false);
+    fake.finishAll();
+    // Shift up: the layer hands the level back as the label right away, but the copy still carries it on its way back.
+    await wrapper!.setProps({ glyph: undefined, label: '7' });
+    expect(levelHex().exists()).toBe(true);
+    expect(label().exists()).toBe(false);
+    fake.finishAll();
+    await wrapper!.vm.$nextTick();
+    await wrapper!.vm.$nextTick();
+    expect(levelHex().exists()).toBe(false);
+    expect(label().text()).toBe('7');
+    expect(labelFade).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dial\'s own level hidden while a switch-out reverses back in, and fades in a label other than the level', async () => {
+    fake = installFakeAnimate();
+    const labelFade = vi.fn((_el: Element, _dir: 'in' | 'out', done: () => void) => done());
+    mountDial({ labelFade }, { stubs: { transition: false } });
+    const label = () => wrapper!.find('.hud-dial__label');
+    await wrapper!.setProps({ glyph: 'up', label: '' });
+    fake.finishAll();
+    await wrapper!.setProps({ glyph: undefined, label: '7' });
+    await wrapper!.setProps({ glyph: 'up', label: '' });
+    expect(label().exists()).toBe(false);
+    // Out again, and an order takes its place before the copy lands: `#2` fades in as usual.
+    await wrapper!.setProps({ glyph: undefined, label: '#2' });
+    expect(label().exists()).toBe(false);
+    fake.finishAll();
+    await wrapper!.vm.$nextTick();
+    await wrapper!.vm.$nextTick();
+    expect(label().text()).toBe('#2');
+    expect(labelFade).toHaveBeenCalledTimes(1);
+    expect(labelFade.mock.calls[0]![1]).toBe('in');
   });
 
   it('swaps up and wait without the switch animation', async () => {

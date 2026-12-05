@@ -4,13 +4,12 @@
 // all call these, so a changed rule is worded once. The translate function is
 // a parameter so plain-TS callers (techtree/nodes.ts) can use it as well as
 // components; all wording lives in the `hud.hoverTooltip.*` i18n keys.
-import type { BuildingModifier, BuildingOutput } from './buildingEconomy';
+import type { BuildingLevelStats, BuildingModifier, BuildingOutput } from './buildingEconomy';
 
 /** Translate a message key; `named` fills `{placeholders}`. */
 export type StatsTranslate = (key: string, named?: Record<string, unknown>) => string;
 
 const resourceLabel = (t: StatsTranslate, resource: string) => t(`catalogue.resources.${resource}`);
-const terrainLabel = (t: StatsTranslate, terrain: string) => t(`catalogue.terrain.${terrain}`);
 
 export function formatBuildingOutput(output: BuildingOutput, t: StatsTranslate): string {
   switch (output.kind) {
@@ -35,12 +34,8 @@ export function formatBuildingModifier(modifier: BuildingModifier, t: StatsTrans
       return t('hud.hoverTooltip.modifierTrainsShips');
     case 'trainsCivilians':
       return t('hud.hoverTooltip.modifierTrainsCivilians');
-    case 'terrainBoost':
-      return t('hud.hoverTooltip.modifierTerrainBoost', { terrain: terrainLabel(t, modifier.terrain), percent: modifier.percent });
     case 'coastal':
-      return modifier.percent
-        ? t('hud.hoverTooltip.modifierCoastalBoost', { percent: modifier.percent })
-        : t('hud.hoverTooltip.modifierCoastal');
+      return t('hud.hoverTooltip.modifierCoastal');
     case 'shrineFavour':
       if (modifier.domain === 'shipAttack') return t('hud.hoverTooltip.modifierShrineFavourShipAttack', { percent: modifier.percent });
       if (modifier.domain === 'landAttack') return t('hud.hoverTooltip.modifierShrineFavourLandAttack', { percent: modifier.percent });
@@ -62,6 +57,8 @@ export function formatBuildingModifier(modifier: BuildingModifier, t: StatsTrans
               : 'hud.hoverTooltip.domainFood',
         ),
       });
+    case 'millBoost':
+      return t('hud.hoverTooltip.modifierMillBoost', { percent: modifier.percent, mill: t(`catalogue.buildings.${modifier.source}`) });
     case 'palisadeWall':
       return t('hud.hoverTooltip.modifierPalisadeWall');
     case 'palisadeGate':
@@ -69,4 +66,11 @@ export function formatBuildingModifier(modifier: BuildingModifier, t: StatsTrans
     case 'bridge':
       return t(`hud.hoverTooltip.bridgeLevel${modifier.level}`);
   }
+}
+
+/** The modifier line of a building's stats: its own modifier (a bridge's has its own block) and the mill boost it receives. */
+export function formatStatsModifiers(stats: BuildingLevelStats | undefined, t: StatsTranslate): string | undefined {
+  const own = stats?.modifier?.kind === 'bridge' ? undefined : stats?.modifier;
+  const parts = [own, stats?.receivedBoost].flatMap((m) => (m ? [formatBuildingModifier(m, t)] : []));
+  return parts.length > 0 ? parts.join(' · ') : undefined;
 }

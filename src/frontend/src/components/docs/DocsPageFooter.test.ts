@@ -43,9 +43,9 @@ describe('DocsPageFooter', () => {
   });
 
   it('has no next link on the last page', () => {
-    const w = mountFooter('wastedLands');
+    const w = mountFooter('premium');
     expect(w.find('[data-testid=docs-next]').exists()).toBe(false);
-    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wildlife-camps');
+    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wasted-lands');
   });
 
   it('walks across groups: the last of one group links to the first of the next', () => {

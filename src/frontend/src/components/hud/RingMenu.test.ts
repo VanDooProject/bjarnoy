@@ -19,7 +19,10 @@ const CATEGORIES: RingCategory[] = [
     id: 'housing',
     label: 'Housing',
     color: 'var(--gold)',
-    buildings: [{ id: 'hut', label: 'Hut', cost: { wood: 100, stone: 80 }, time: '4:00', gives: '+5 population capacity' }],
+    buildings: [
+      { id: 'hut', label: 'Hut', cost: { wood: 100, stone: 80 }, time: '4:00', gives: '+5 population capacity' },
+      { id: 'longhouse', label: 'Hall', cost: { wood: 200 } },
+    ],
   },
   {
     id: 'defense',
@@ -46,7 +49,7 @@ function availability(overrides: Partial<RingAvailabilityInput> = {}) {
 
 function ringWith(building: Record<string, unknown>, props: Record<string, unknown> = {}) {
   return ring({
-    categories: [{ id: 'housing', label: 'Housing', color: 'var(--gold)', buildings: [{ id: 'hut', label: 'Hut', ...building }] }],
+    categories: [{ id: 'housing', label: 'Housing', color: 'var(--gold)', buildings: [{ id: 'hut', label: 'Hut', ...building }, { id: 'longhouse', label: 'Hall', cost: { wood: 200 } }] }],
     ...props,
   });
 }
@@ -67,8 +70,8 @@ function ring(overrides: Record<string, unknown> = {}) {
         { id: 'build', label: 'Build' },
       ],
       categories: CATEGORIES,
-      terrainLabel: 'Grassland',
-      coordLabel: 'HEX 4, -2',
+      hubLabel: 'Grassland',
+      hubSub: 'HEX 4, -2',
       bounds: { left: 16, top: 76, right: 1264, bottom: 704 },
       cardBounds: { left: 16, top: 76, right: 1264, bottom: 704 },
       stock: { wood: 150, stone: 150, food: 150, iron: 0 },
@@ -115,6 +118,74 @@ describe('RingMenu', () => {
     expect(wrapper.emitted('select')).toBeUndefined();
   });
 
+  it('puts a lone building in place of its category: one tap commits it, and hovering it shows its card', async () => {
+    const wrapper = ring({
+      categories: [
+        {
+          id: 'resource',
+          label: 'Resources',
+          color: 'var(--cat-resource)',
+          buildings: [{ id: 'lumberjack', label: 'Lumberjack', cost: { wood: 50 }, time: '2:00', gives: '+10 wood/h' }],
+        },
+        CATEGORIES[1],
+      ],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(labels(wrapper)).toEqual(['Lumberjack', 'Defense', '‹ BACK']);
+
+    await bubble(wrapper, 'Lumberjack').trigger('mouseenter');
+    expect(wrapper.get('.ring-card').text()).toContain('+10 wood/h');
+
+    await bubble(wrapper, 'Lumberjack').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['lumberjack']]);
+  });
+
+  it('on a coastal-water hex the Fishing Hut and the Shrine of Njörd stand in place of their categories beside Ships and Defence', async () => {
+    const wrapper = ring({
+      categories: [
+        { id: 'resource', label: 'Resource', color: 'var(--cat-resource)', buildings: [{ id: 'fishinghut', label: 'Fishing Hut', cost: { wood: 50 } }] },
+        {
+          id: 'ships',
+          label: 'Ships',
+          color: 'var(--cat-ships)',
+          buildings: [
+            { id: 'harbour', label: 'Harbour', cost: { wood: 100 } },
+            { id: 'shipyard', label: 'Shipyard', cost: { wood: 150 } },
+          ],
+        },
+        CATEGORIES[1],
+        { id: 'religion', label: 'Shrines', color: 'var(--cat-religion)', buildings: [{ id: 'shrineofnjord', label: 'Shrine of Njörd', cost: { wood: 80 } }] },
+      ],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(labels(wrapper)).toEqual(['Fishing Hut', 'Ships', 'Defense', 'Shrine of Njörd', '‹ BACK']);
+
+    await bubble(wrapper, 'Shrine of Njörd').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['shrineofnjord']]);
+  });
+
+  it('a lone building in place of its category still refuses to commit while locked', async () => {
+    const wrapper = ring({
+      categories: [{ id: 'religion', label: 'Religion', color: 'var(--cat-religion)', buildings: [{ id: 'druidhut', label: 'Druid Hut', cost: { wood: 50 }, lock: 'Requires longhouse 3' }] }],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(wrapper.get('.ring-bubble[aria-label="Druid Hut"]').classes()).toContain('is-locked');
+    await bubble(wrapper, 'Druid Hut').trigger('click');
+    expect(wrapper.emitted('select')).toBeUndefined();
+  });
+
+  it('a touch tap on a lone building previews it first and commits on the second tap', async () => {
+    const wrapper = ring({
+      categories: [{ id: 'resource', label: 'Resources', color: 'var(--cat-resource)', buildings: [{ id: 'lumberjack', label: 'Lumberjack', cost: { wood: 50 } }] }],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    const touch = () => bubble(wrapper, 'Lumberjack').trigger('touchstart');
+    await touch();
+    expect(wrapper.find('.ring-card').exists()).toBe(true);
+    await bubble(wrapper, 'Lumberjack').trigger('click');
+    expect(wrapper.emitted('select')).toBeDefined();
+  });
+
   it('shows no detail card until a building is genuinely hovered', async () => {
     const wrapper = ring();
     await bubble(wrapper, 'Build').trigger('click');
@@ -151,7 +222,10 @@ describe('RingMenu', () => {
         id: 'defense',
         label: 'Defense',
         color: 'var(--iron)',
-        buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 1 }, warning: 'Wild beasts will burn this tower unless an army stands guard on it.' }],
+        buildings: [
+          { id: 'tower', label: 'Watchtower', cost: { wood: 1 }, warning: 'Wild beasts will burn this tower unless an army stands guard on it.' },
+          { id: 'barracks', label: 'Barracks', cost: { wood: 1 } },
+        ],
       },
     ];
     const wrapper = ring({ categories });
@@ -526,6 +600,21 @@ describe('RingMenu', () => {
       expect(wrapper.emitted('select')).toBeUndefined();
     });
 
+    it('says the queue is locked when orders still wait and there is no premium room', async () => {
+      const wrapper = ringWith({
+        availability: availability({
+          construction: { slots: 3, slotsUsed: 1, maxWaitingOrders: 0, waitingOrders: 1 },
+        }),
+      });
+      await hoverHut(wrapper);
+      const card = wrapper.get('.ring-card');
+      expect(card.get('[data-testid="ring-card-status"]').text()).toBe(
+        'Builds are still waiting. Without Premium you can add more once they have started.',
+      );
+      expect(card.text()).toContain('QUEUE LOCKED');
+      expect(card.text()).not.toContain('NO FREE BUILD SLOT');
+    });
+
     it('shows full slots as the same waiting look, with the free count and time until the next slot', async () => {
       const wrapper = ringWith({
         availability: availability({
@@ -575,6 +664,15 @@ describe('RingMenu', () => {
       await hoverHut(wrapper);
       expect(wrapper.get('.ring-card').text()).toContain('+15 Brick/h');
       expect(wrapper.get('[data-testid="ring-card-total"]').text()).toBe('· 90 total');
+    });
+
+    it('draws a resource-rate gain with the resource icon instead of its name', async () => {
+      const wrapper = ringWith({ gives: '+15 Brick/h', givesOutput: { kind: 'resourceRate', resource: 'stone', amount: 15 }, givesTotal: '90 total' });
+      await hoverHut(wrapper);
+      const card = wrapper.get('.ring-card');
+      expect(card.find('.output-rate svg.resource-icon').exists()).toBe(true);
+      expect(card.text()).toContain('+15');
+      expect(card.text()).not.toContain('Brick/h');
     });
 
     it('lets a premium player queue when slots are full, with a gold footer, and no clock badge', async () => {
@@ -1274,6 +1372,87 @@ describe('RingMenu', () => {
       expect(wrapper.emitted('hold')).toBeUndefined();
     });
 
+    it('a card with okBadge null shows no badge (an upgrade is already built)', async () => {
+      const wrapper = ring({
+        actions: [{ id: 'upgrade', label: 'Upgrade', card: { title: 'Upgrade to level 2', cost: { wood: 10 }, okBadge: null } }],
+      });
+      await bubble(wrapper, 'Upgrade').trigger('mouseenter');
+      expect(wrapper.get('.ring-card').text()).not.toContain('BUILDABLE HERE');
+      expect(wrapper.find('.card-badge').exists()).toBe(false);
+    });
+
+    describe('a building bubble', () => {
+      const holdable = (flag: boolean): RingCategory[] => [
+        {
+          id: 'housing',
+          label: 'Housing',
+          color: 'var(--gold)',
+          buildings: [
+            { id: 'hut', label: 'Hut', cost: { wood: 100 }, holdable: flag },
+            { id: 'longhouse', label: 'Hall', cost: { wood: 200 }, holdable: flag, disabled: true, hint: 'Not now' },
+          ],
+        },
+        // A category with one building: its building stands in for it on the inner lane.
+        { id: 'defense', label: 'Defense', color: 'var(--iron)', buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 120 }, holdable: flag }] },
+      ];
+
+      async function openHousing(flag: boolean) {
+        const wrapper = ring({ categories: holdable(flag) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await bubble(wrapper, 'Housing').trigger('click');
+        return wrapper;
+      }
+
+      it('emits hold with the building id after LONG_PRESS_MS and swallows the click of the release', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(true);
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        await wrapper.vm.$nextTick();
+        expect(wrapper.emitted('hold')).toEqual([['hut']]);
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        expect(wrapper.emitted('select')).toBeUndefined();
+      });
+
+      it('releasing earlier is the normal build click', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS - 50);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+        expect(wrapper.emitted('select')).toEqual([['hut']]);
+      });
+
+      it('a disabled building can be held too', async () => {
+        const wrapper = await openHousing(true);
+        await pointer(bubble(wrapper, 'Hall'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['longhouse']]);
+      });
+
+      it('a lone promoted building on the inner lane can be held', async () => {
+        const wrapper = ring({ categories: holdable(true) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await pointer(bubble(wrapper, 'Watchtower'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['tower']]);
+      });
+
+      it('is not holdable unless flagged', async () => {
+        const wrapper = await openHousing(false);
+        await pointer(bubble(wrapper, 'Hut'), 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+      });
+    });
+
     it('a disabled holdable bubble can still be held', async () => {
       const wrapper = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', holdable: true, disabled: true, hint: 'Max level' }] });
       await pointer(bubble(wrapper, 'Upgrade'), 'pointerdown');
@@ -1281,20 +1460,34 @@ describe('RingMenu', () => {
       expect(wrapper.emitted('hold')).toEqual([['upgrade']]);
     });
 
-    it('the card carries the hold hint as its last line, locked for a free account', async () => {
+    it('the card carries the hold hint as its last line; without one there is no line', async () => {
       const card = { title: 'Upgrade to level 2', cost: { wood: 10 } };
-      const wrapper = ring({
-        actions: [{ id: 'upgrade', label: 'Upgrade', card: { ...card, holdHint: { text: 'Hold to keep upgrading', locked: false } } }],
-      });
+      const wrapper = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', card: { ...card, holdHint: 'Hold to enable quick upgrade' } }] });
       await bubble(wrapper, 'Upgrade').trigger('mouseenter');
-      const hint = wrapper.get('[data-testid="ring-hold-hint"]');
-      expect(hint.text()).toBe('Hold to keep upgrading');
-      expect(hint.classes()).not.toContain('locked');
-      const locked = ring({
-        actions: [{ id: 'upgrade', label: 'Upgrade', card: { ...card, holdHint: { text: 'Premium: hold', locked: true } } }],
-      });
-      await bubble(locked, 'Upgrade').trigger('mouseenter');
-      expect(locked.get('[data-testid="ring-hold-hint"]').classes()).toContain('locked');
+      expect(wrapper.get('.ring-card [data-testid="ring-hold-hint"]').text()).toBe('Hold to enable quick upgrade');
+      const plain = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', card }] });
+      await bubble(plain, 'Upgrade').trigger('mouseenter');
+      expect(plain.find('[data-testid="ring-hold-hint"]').exists()).toBe(false);
     });
+  });
+});
+
+describe('RingMenu startPath', () => {
+  it('opens on the build categories as the first ring, and Back leads to the root ring', async () => {
+    const wrapper = ring({ startPath: ['build'] });
+    // The categories are the first ring; the root actions are not shown.
+    expect(bubble(wrapper, 'Housing').exists()).toBe(true);
+    expect(bubble(wrapper, 'Defense').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(false);
+    // The back bubble is there.
+    await wrapper.find('.ring-bubble.back').trigger('click');
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
+  });
+
+  it('without a start path it opens on the root', () => {
+    const wrapper = ring();
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
   });
 });

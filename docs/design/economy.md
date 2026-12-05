@@ -16,10 +16,10 @@ formula changes, re-run the lab and check all of them.
 | T1 | A new player is never waiting in the first 10 minutes | founding stock covers every build started in the first 10 min; first builds take 1–3 min (1, 2.8 and 8 min at levels 1 to 3) |
 | T2 | Something new unlocks often, one building at a time | at most one new building per Longhouse level (LH1 excepted); no run of 3+ LH levels without an unlock before LH 18 |
 | T3 | 2nd settlement: optimising player ≈ **1 week**, average player ≈ **2 weeks** | simulated (§6, with feasts): active d7.1, 4 check-ins d15.0, 2 check-ins d30.0; without feasts the active player d11.6; with the §9 build-time curves d16.3, d24.5, d34.5 (§6) |
-| T4 | A settlement is "full" (LH 30, producers maxed) after about **4–7 months** (LH 30 needs Great Storehouses, the Longhouse costs ×1.60 per level from level 11) | simulated: active ≈ d138 (about 4.5 months), 4 check-ins ≈ d207 (about 7 months) |
+| T4 | A settlement is "full" (LH 30, producers maxed) after about **4–7 months** (LH 30 needs Great Storehouses, the Longhouse costs ×1.60 per level from level 11) | simulated: active ≈ d254 (about 8.5 months), 4 check-ins ≈ d300 (about 10 months) |
 | T5 | Later levels still pay off, but ever more slowly | producer payback grows ~8% per level (cost ×1.30 vs the level's added output ×1.20) |
 | T6 | Troops come before settling | Cart Workshop (settlers) at LH 10, after Barracks (LH 5) and Harbour (LH 5) |
-| T7 | Territory grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 3 (§5) |
+| T7 | Realm grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 3 (§5) |
 
 ### World speed
 
@@ -120,12 +120,12 @@ whole number, 100–999 to the nearest 10, 1 000–9 999 to the nearest 50,
 | Shrines (Thor, Freyja, Ullr, Njörd, Odin Statue) | 475 000 / 505 000 / 150 000, g_c 2.140 | | 6 h → 24 h (L5) |
 | Palisade, Palisade Gate (per hex) | 540 / 150 / 40 | | 10 min → 1 h (L3) |
 
-- The starting buildings (Longhouse, Tower, Lumberjack, Reindeer Herder) cost no brick up to and including level 5. The Clay Brickworks costs no brick at level 1.
+- The Longhouse needs no brick up to and including level 10; the Tower, Lumberjack and Reindeer Herder need none up to and including level 8. Brick then phases in: the first three levels that cost brick pay 25 %, 50 % and 75 % of the formula's brick, and the full value from the fourth on. (The Tower tops out at level 5, so it never needs brick.) The Clay Brickworks costs no brick at level 1.
 - The Longhouse produces wood and food only: no brick, no iron.
 - Each producer level adds 20% more output than the level before it, starting at 8/h for wood and brick.
 - The food buildings are worth different amounts, so where you build food is a choice: Reindeer Herder 8/h (the start building), Farm 12/h, Pumpkin Farm 13/h, Fishing Hut 16/h (going to the shore for fish pays off).
-- Farms are the upgrade over Reindeer Herders: once Farms unlock, it pays to build Farms instead and tear the old Herders down.
-- The Pumpkin Farm yields more than the Farm, but no mill boosts it (the Crop Mill boosts Farms only).
+- Each island grows one crop: Farms only on wheat soil, Pumpkin Farms only on pumpkin soil (about half the islands each; the player doesn't choose). Once farms unlock, it pays to build the island's farm instead of Reindeer Herders and tear the old Herders down. A Pumpkin Farm counts as a Farm for every building that needs a Farm level.
+- The Pumpkin Farm yields more than the Farm, but no mill boosts it: the Crop Mill can't be built on a pumpkin-soil island.
 - A building costs least of the resource it produces; each building has its own mix of wood, brick and food.
 - Producer levels 1–3 cost less than the formula: ×0.6, ×0.75 and ×0.9.
 - A building's level 1 costs about a quarter of the Longhouse upgrade at the level it unlocks. The late buildings (the Druid Hut and everything unlocking from Longhouse 15 on) grow so that their top level costs 40% of a Longhouse 30; the shrines and the Druid Hut 50%.
@@ -204,12 +204,12 @@ Early levels unlock one building each; late game comes in tiers (LH 15, 20,
 | 9 | Archery Range | Barracks 5 |
 | 10 | Cart Workshop (settlers) | Town Square 3 |
 | 10 | Shipyard (warships, fire craft) | Harbour 5 |
-| 11 | Meadery | Farm 5 |
+| 11 | Meadery | Farm 5 (or Pumpkin Farm 5) |
 | 12 | Druid Hut | Town Square 5 |
 | 15 | Weaponsmith, Great Storehouse | Barracks 10 / Storage House 25 (the n-th Great Storehouse: n Storage Houses at 25) |
 | 18 | Siege Workshop (trains the catapult and the battering ram) | Archery Range 3 |
-| 20 | Sawmill, Crop Mill, Hammer Forge | Lumberjack 10 / Farm 10 / Bog-ore works 10 |
-| 25 | Shrine of Ullr, Freyja, Njörd, Thor, and the Odin Statue | Sawmill 5 / Crop Mill 5 / Harbour 10 / Weaponsmith 5 / **Druid Hut 10** (Odin) |
+| 20 | Sawmill, Crop Mill, Hammer Forge | Lumberjack 10 / Farm 10, wheat-soil islands only / Bog-ore works 10 |
+| 25 | Shrine of Ullr, Freyja, Njörd, Thor, and the Odin Statue | Sawmill 5 / Crop Mill 5 (on a pumpkin-soil island: Pumpkin Farm 15) / Harbour 10 / Weaponsmith 5 / **Druid Hut 10** (Odin) |
 
 The shrines all open at LH 25, but each also needs its own feeder, so in
 practice they still arrive one at a time.
@@ -249,11 +249,11 @@ optimising player can settle at about the point their first settlement's
 growth flattens (~day 5), which gives them a new, fast-growing settlement to
 play.
 
-### Territory and towers
+### Realm and towers
 
 - **The Longhouse grows the realm only until towers are available.** Its
   claim radius is 2 at LH 1 and 3 from LH 2 on, and it stops there: from
-  LH 3, when the first Tower unlocks, territory grows only through towers.
+  LH 3, when the first Tower unlocks, the realm grows only through towers.
 - **Tower count follows one rule:** 1 tower from LH 3, then one more for
   every second Longhouse level after LH 5:
 
@@ -313,8 +313,8 @@ play.
   the time to gone is max level × 24 h ÷ world speed, clamped between a
   minimum and a maximum that shrink with world speed on a log scale, from
   7 days–30 days at 1× to 1 hour–1 day at 100× (3.8 hours–2.4 days at 30×).
-- **Linked realms share their stores.** Two of your settlements are linked when their realms touch (share a hex edge). Linked settlements share one stock: it is kept split between them in proportion to each one's storage capacity, per resource; production goes into it and a build in any of them draws from all of them in that ratio. When the link breaks, each keeps its share. The oldest settlement of a linked group is the one the game shows; the stock of the others is shown with it.
-- **A linked group is one realm.** It has one name (the oldest settlement's) and one stock. The newer settlements are left out of every list, yours and your rivals', and rivals see the oldest settlement's name on every longhouse of the group. Only their longhouses and the border stay on the map. You run the whole linked realm from the oldest settlement and can build on any of its hexes from there. A raid on any longhouse of the group can loot the whole stock.
+- **Linked settlements share their stores.** Two of your settlements are linked when their realms touch (share a hex edge). Linked settlements share one stock: it is kept split between them in proportion to each one's storage capacity, per resource; production goes into it and a build in any of them draws from all of them in that ratio. When the link breaks, each keeps its share. The oldest settlement of a linked group is the one the game shows; the stock of the others is shown with it.
+- **Linked settlements share one realm.** It has one name (the oldest settlement's) and one stock. The newer settlements are left out of every list, yours and your rivals', and rivals see the oldest settlement's name on every longhouse of the group. Only their longhouses and the border stay on the map. You run the whole linked realm from the oldest settlement and can build on any of its hexes from there. A raid on any longhouse of the group can loot the whole stock.
 - A linked realm has one build queue: its construction slots are the members' slots added up, and a build on any of its hexes joins that queue.
 - In a linked realm, build requirements count for the whole realm: its highest longhouse level unlocks buildings on all of its ground, its tower limit is the members' limits added up, and the Great Storehouse count requirement counts all of its Storage Houses and Great Storehouses.
 - A linked realm's units eat from the shared food. When it runs out, the units with the highest upkeep across the whole realm starve first, until the shared food stops falling.
@@ -322,7 +322,7 @@ play.
 - A linked realm holds one shrine in total, like a settlement: while it holds one or more, no new shrine can be built in it. Settlements that each raised a shrine before they linked keep them all, and all of them keep working, so linking settlements is a way to combine favours.
 - **Switching between your realms.** In the settlement view, tapping a hex of another of your realms switches to it right away: the top bar shows its name, Longhouse level and stock, the queues and garrison are its own, and you can build there as at home. Clicking the realm name in the top bar centres the map on your realm; the arrow beside it lists your realms, and picking one switches to it and centres the map on it.
 - **Sending troops between your realms.** When you send troops, you can pick the home garrison of any of your realms or any of their armies in the field. Troops from the realm you send them to move there; troops from another of your realms go as support.
-- **Producers are limited only by territory:** every matching hex inside
+- **Producers are limited only by the realm:** every matching hex inside
   the claim can hold one.
 - **Rivers and bog creeks block space but pay for it.** A river hex can't
   take an ordinary building, but it is the only place for the mills, and a
@@ -337,7 +337,7 @@ play.
   rest) stands on grass only. A stream, a widening or a river spring takes no
   building. A full-width river hex takes only what has art for its shape:
   the Sawmill on a straight or a bend (not the hairpin loop), the Crop Mill on
-  a straight only, and the bridge on a wide straight or bend. A bog creek
+  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A bog creek
   takes only the Hammer Forge. Walls never stand on rivers, streams or creeks.
   Where a river hex takes a river building in general but this stretch bends
   too much for it, the ring shows the building disabled with the hint that it
@@ -398,7 +398,7 @@ and a level the atlas does not have yet shows the richest rung it has (level 3 s
 `level002` until the fourth stage is rendered).
 
 **Movement** (land armies; fleets are unaffected). The rules apply in this order in
-`HexPathfinder` and in the frontend's `hexPath.ts`: wide river and mountain
+`HexPathfinder` and in the frontend's `hexPath.ts`: wide river (except a bear rapids ford, `troop-movement-range.md` section 5) and mountain
 impassable, then stream flat 9, then half-open end (ground + 3), then blocked (unless a
 friendly gate), then the terrain cost.
 
@@ -482,7 +482,7 @@ The admin building editor places a wall hex without the placement rules.
 
 A bridge over a **wide river** (`BuildingType.Bridge` 32, wire id `bridge`). A wide river
 is impassable to every land army (`troop-movement-range.md` section 5); a bridge is the
-only way to open one. It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
+only way to open one (except a bear rapids ford, `troop-movement-range.md` section 5). It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
 levels** (a causeway, a footbridge, a king's bridge and a guarded bridge), and no
 production, storage or claim. Costs are set per level (no cost growth), times follow the tech curve, wood-heavy,
 with brick from level 3 and no iron:
@@ -504,7 +504,7 @@ art variant is allowed (the bridge swaps it for the plain channel), and so is an
 under the river (grass, forest or sand).
 
 **Movement** (land armies; fleets are unaffected). Only standing bridges count (level 1
-or more): a foundation leaves the river shut. The bridge's price replaces the
+or more): a foundation leaves the river shut (except a bear rapids ford, `troop-movement-range.md` section 5). The bridge's price replaces the
 impassable wide river in `HexPathfinder.LandStepCost`; streams keep their own price.
 A build or raze order is applied when its owner's settlement is next settled, but the river opens
 or shuts for every army from the instant the order **completes**: a finished build order counts at
@@ -654,12 +654,13 @@ for 4 check-ins and day 30.0 for 2 check-ins. Longhouse 10 is reached on day 4.1
 so renown binds the active player and the Longhouse the 4-check-ins player. Feasts multiply the day-30 renown by about
 2.7× for the active player and 3.3× for 4 check-ins.
 
-**With the build-time curves of §9 and one builder slot every second Longhouse level** (construction-slots.md; same
-settings, simulated 2026-11): the 2nd settlement comes on day 10.0 for the active player with feasts (16.6 without), day
-17.0 for 4 check-ins and day 29.5 for 2 check-ins. Longhouse 10 is reached on day 9.9 (active, feasts), day 10.3 (active,
-no feasts) and day 16.9 (4 check-ins), Longhouse 30 on day 255 (active). Renown reaches 80 000 on day 9.4 for the active
-player with feasts, so the Longhouse 10 unlock binds every profile by about half a day, not renown as the §6 target above
-asks. Feasts multiply the day-30 renown by about 3.1× for the active player.
+**With the build-time curves of §9, one builder slot every second Longhouse level** (construction-slots.md) **and the
+Longhouse brick-free to level 10, brick phasing in after** (§3; same settings, simulated 2026-11): the 2nd settlement
+comes on day 10.0 for the active player with feasts (16.6 without), day 17.5 for 4 check-ins and day 29.0 for 2
+check-ins. Longhouse 10 is reached on day 9.9 (active) and day 17.5 (4 check-ins), Longhouse 30 on day 254 (active) and
+day 300 (4 check-ins). Renown reaches 80 000 on day 9.4 for the active player with feasts, so the Longhouse 10 unlock binds every profile by about
+half a day or more, not renown as the §6 target above asks. Feasts multiply the day-30 renown by about 3.0× for the
+active player.
 
 Feasts are what lets an active player settle a week early. A casual player
 gains a few days at most, because the Longhouse 10 unlock is still ahead of
@@ -754,7 +755,7 @@ The art for this is the **bog set** in `VanDooProject/3D_assets`
 - **Bog-ore works** on plain bog moss: the iron producer, from diggings to a
   bloomery over 7 art levels (a level past the last shows the last).
 - **Clay Brickworks** moves from grass onto plain bog moss.
-- A **lake Fishing Hut** on stilts on a lake's half shore, the same building
+- A **lake Fishing Hut** on stilts on a lake's inlet, shore or half shore, the same building
   as the coastal one.
 - A **Hammer Forge** on a bog creek (straight or bend): boosts bog-ore works
   within range, with the mills' percent and range curve. It is drawn with the
@@ -807,8 +808,7 @@ them so the levels match. *Implemented:*
 ### Bog-ore works numbers (Economy lab)
 
 The bog-ore works follow the producer formulas (§3): cost 42 / 34 / 20 (its own mix, §3),
- each level adds `I₁ · 1.20^(L−1)`, terrain boost +10% per
-neighbouring bog, creek or lake hex up to +50%, storage-capped (§4). **I₁ = 4
+ each level adds `I₁ · 1.20^(L−1)`, no terrain boost, storage-capped (§4). **I₁ = 4
 iron/h** (the other producers: 8 to 13). The lab places a producer that unlocks late
 (a level-1 gate above Longhouse 1) when its Longhouse level, prerequisites, a
 free slot and the stock allow, instead of assuming it stands from minute 0.
@@ -1018,7 +1018,7 @@ Open work, in rough order. Each is its own PR.
 ## 12. Open questions
 
 - ~~Fishing Hut and Fisher Hut~~: merged into one coastal building (the
-  Fishing Hut). The lake version (on stilts on a bog-lake half shore) is the
+  Fishing Hut). The lake version (on stilts on a bog-lake inlet, shore or half shore) is the
   same building, with its own art.
 - The profile parameters (online hours, share spent on troops) are
   assumptions; real telemetry should replace them once players exist.

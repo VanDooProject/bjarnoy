@@ -3,11 +3,11 @@ import type { BuildingDefinitionResponse, BuildOrderResponse, TrainingOrderRespo
 import {
   HUD_BOX_FONT_PX,
   HUD_TIER,
-  affordableInSeconds,
   ageViewModel,
   buildingHudViewModel,
   hudMarkerKeys,
   markerBoxRect,
+  markerAt,
   markerScale,
   pointInRect,
   rowsSignature,
@@ -17,7 +17,7 @@ import {
   type BuildingHudInput,
   type HudRow,
 } from './buildingHud';
-import { DIAL_FINISH_MS, DIAL_MIN_LABEL_PX, DIAL_REJECT_MS, dialScale, type ConstructionDial } from '../map/constructionDial';
+import { DIAL_FINISH_MS, DIAL_MIN_LABEL_PX, DIAL_REJECT_MS, dialLevelFontPx, dialRadiusPx, dialScale, type ConstructionDial } from '../map/constructionDial';
 
 const stock = (o: Partial<Record<'wood' | 'stone' | 'food' | 'iron', number>> = {}) => ({ wood: 0, stone: 0, food: 0, iron: 0, ...o });
 
@@ -82,6 +82,15 @@ describe('upgrade state', () => {
     expect(vm.upgrade.missing).toEqual([{ resource: 'wood', amount: 60 }]);
     expect(vm.upgrade.affordableInSeconds).toBe(1800);
     expect(vm.dial.ring).toBe('blocked');
+  });
+
+  it('shows the slowest missing resource\'s time, rounded up like the ring card', () => {
+    const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3, { cost: stock({ wood: 100, stone: 100 }) })], available: stock(), rates: stock({ wood: 3600, stone: 360 }) }));
+    expect(vm.upgrade.affordableInSeconds).toBe(1000);
+  });
+
+  it('shows no time when a missing resource has no income', () => {
+    expect(buildingHudViewModel(input({ available: stock({ wood: 40 }), rates: stock() })).upgrade.affordableInSeconds).toBeNull();
   });
 
   it('is longhouse-locked when the settlement Longhouse is too low', () => {
@@ -152,15 +161,6 @@ describe('upgrade state', () => {
     expect(done.upgrade).toMatchObject({ state: 'max', crown: true });
     // A catalogue whose last level is below the type ceiling: standing there is max.
     expect(buildingHudViewModel(input({ level: 3, definitions: [def(1), def(2), def(3)] })).upgrade.state).toBe('max');
-  });
-});
-
-describe('affordableInSeconds', () => {
-  it('takes the slowest missing resource', () => {
-    expect(affordableInSeconds([{ resource: 'wood', amount: 100 }, { resource: 'stone', amount: 100 }], stock({ wood: 3600, stone: 360 }))).toBe(1000);
-  });
-  it('is null when a missing resource has no income', () => {
-    expect(affordableInSeconds([{ resource: 'iron', amount: 5 }], stock())).toBeNull();
   });
 });
 
@@ -295,13 +295,22 @@ describe('rowsFor', () => {
 });
 
 describe('tierFor', () => {
-  const { labelBelow, boxBelow, nearAt, hysteresis } = HUD_TIER;
-  it('goes far exactly where the progress dial hides its label', () => {
-    // dialScale(mapScale, 0) shows the label from this size on; below it the marker is the ring only.
+  const { levelBelow, labelBelow, boxBelow, nearAt, hysteresis } = HUD_TIER;
+  it('drops the countdown exactly where the progress dial hides its label', () => {
+    // dialScale(mapScale, 0) shows the label from this size on; below it the marker shows the level only.
     expect(dialScale(labelBelow, 0).showLabel).toBe(true);
     expect(dialScale(labelBelow - 0.01, 0).showLabel).toBe(false);
     expect(tierFor(labelBelow)).toBe('dial');
-    expect(tierFor(labelBelow - 0.01)).toBe('far');
+    expect(tierFor(labelBelow - 0.01)).toBe('level');
+  });
+  it('keeps the level until its own (larger) font would be under the minimum label size on screen', () => {
+    // The bug: the level vanished at the countdown's threshold, while it was still drawn at over 12 px.
+    expect(dialLevelFontPx(dialRadiusPx(1)) * levelBelow).toBeCloseTo(DIAL_MIN_LABEL_PX);
+    expect(levelBelow).toBeLessThan(labelBelow);
+    expect(tierFor(0.64)).toBe('level');
+    expect(tierFor(levelBelow)).toBe('level');
+    expect(tierFor(levelBelow - 0.01)).toBe('far');
+    expect(tierFor(levelBelow - hysteresis / 2, 'level')).toBe('level');
   });
   it('shows the box once its text would be at least the minimum label size on screen', () => {
     expect(HUD_BOX_FONT_PX * boxBelow).toBeCloseTo(DIAL_MIN_LABEL_PX);
@@ -320,7 +329,7 @@ describe('tierFor', () => {
     expect(tierFor(boxBelow - hysteresis / 2, 'mid')).toBe('mid');
     expect(tierFor(boxBelow - hysteresis / 2, 'dial')).toBe('dial');
     expect(tierFor(labelBelow - hysteresis / 2, 'dial')).toBe('dial');
-    expect(tierFor(labelBelow - hysteresis / 2, 'far')).toBe('far');
+    expect(tierFor(labelBelow - hysteresis / 2, 'level')).toBe('level');
   });
   it('does not flicker when zs jitters around a threshold', () => {
     let tier = tierFor(nearAt + 0.05, null);
@@ -328,10 +337,26 @@ describe('tierFor', () => {
     for (const z of [nearAt + 0.01, nearAt - 0.01, nearAt + 0.02, nearAt - 0.02, nearAt]) seen.add((tier = tierFor(z, tier)));
     expect(seen).toEqual(new Set(['near']));
   });
-  it('has no box rows on far and dial', () => {
+  it('has no box rows on far, level and dial', () => {
     const vm = buildingHudViewModel(input());
     expect(rowsFor(vm, 'far', { premium: false })).toEqual([]);
+    expect(rowsFor(vm, 'level', { premium: false })).toEqual([]);
     expect(rowsFor(vm, 'dial', { premium: false })).toEqual([]);
+  });
+});
+
+describe('markerAt', () => {
+  const area = (hexKey: string, cx: number, z: number) => ({ key: hexKey, hexKey, disc: { cx, cy: 100, r: 20 }, z });
+  it('gives the marker whose dial disc holds the point', () => {
+    const areas = [area('1,0', 100, 0), area('2,0', 300, 1)];
+    expect(markerAt({ x: 105, y: 110 }, areas)?.hexKey).toBe('1,0');
+    expect(markerAt({ x: 290, y: 95 }, areas)?.hexKey).toBe('2,0');
+    expect(markerAt({ x: 200, y: 100 }, areas)).toBeNull();
+  });
+  it('takes the top-most of overlapping dials', () => {
+    const areas = [area('1,0', 100, 2), area('2,0', 120, 1)];
+    expect(markerAt({ x: 110, y: 100 }, areas)?.hexKey).toBe('1,0');
+    expect(markerAt({ x: 110, y: 100 }, [areas[0]!, { ...areas[1]!, z: 3 }])?.hexKey).toBe('2,0');
   });
 });
 

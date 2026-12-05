@@ -75,6 +75,8 @@ public sealed record AdjustGarrisonRequest(
 /// One hex of the settlement's claimed area, as the graphical editor needs it:
 /// what terrain it is, and what (if anything) stands there.
 /// </summary>
+/// <param name="Bog">The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any.</param>
+/// <param name="River">The island's persisted river tile on this hex (shape, flow, width), if any.</param>
 public sealed record AdminSettlementHexResponse(
     int Q,
     int R,
@@ -82,7 +84,9 @@ public sealed record AdminSettlementHexResponse(
     bool IsCoastalWater,
     string? Building,
     int? Level,
-    bool IsCentre);
+    bool IsCentre,
+    BogTileResponse? Bog = null,
+    RiverTileResponse? River = null);
 
 /// <summary>The editable canvas for one settlement: every claimed hex, plus which building types may go on it.</summary>
 /// <param name="ClaimRadius">

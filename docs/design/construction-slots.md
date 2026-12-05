@@ -51,6 +51,16 @@ one place that happens. It is called from every path that can free a slot: `Sett
 completion), `CancelBuild` (cancelling a building order), and `WithQueuesDueAt` (admin instant build — which
 additionally bypasses the slot gate entirely, since it's a bypass, not a new plan).
 
+The build queue is strictly first in, first out. Only the oldest waiting order can start; while it doesn't fit the free
+slots, every order behind it waits too, even one that needs fewer slots. A newly planned order starts right away only
+when nothing is waiting; otherwise it joins the end of the queue.
+
+The premium waiting queue holds as many orders as the realm has construction slots, but at least 3
+(`Settlement.MaxWaitingOrders = max(3, ConstructionSlots)`): 3 up to longhouse level 5, then 4 at level 6, 6 at level 10.
+
+When Premium ends, orders already in the waiting queue stay and start as slots free up. Until all of them have
+started, no new order can be added (`BuildRejection.QueueLockedWithoutPremium`).
+
 Everything stays lazy and clock-settled: `SettleTo(now)` replays completions **and** promotions in
 chronological order (`complete → promote → starvation`, in that order, at every instant), so reading a
 settlement at time T gives the same answer whether nobody looked for a week or polled every second. A

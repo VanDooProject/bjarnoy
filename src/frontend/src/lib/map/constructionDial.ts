@@ -212,6 +212,10 @@ export function polylinePartial(points: { x: number; y: number }[], fraction: nu
 
 /** The dial label's font size in px at map scale 1 (12 px drawn at 1.2x: the HUD dial's label, see `HUD_TIER.labelBelow`). */
 export const DIAL_LABEL_BASE_PX = 12 * 1.2;
+/** The HUD dial's level font size in px for dial radius `r` (px); larger than the countdown's (`DIAL_LABEL_BASE_PX` at zs 1). */
+export function dialLevelFontPx(r: number): number {
+  return 13 + (r - 14) * 0.5;
+}
 /** A dial's time label is hidden while it would be smaller than this many on-screen px. */
 export const DIAL_MIN_LABEL_PX = 10;
 /** How long a dial takes to grow to / shrink back from its hovered size. */
@@ -264,32 +268,6 @@ export function dialRadiusPx(zs: number, rejectScale = 1): number {
 /** How long a tap-revealed dial stays revealed without another tap. */
 export const DIAL_TAP_REVEAL_MS = 4000;
 
-export interface DialHitTarget {
-  key: string;
-  cx: number;
-  cy: number;
-  /** Currently drawn radius in px. */
-  r: number;
-}
-
-/**
- * The dial a touch at `point` lands on: within its drawn radius `r` (only the
- * dial itself is tappable, so the tiles around and under it stay reachable);
- * the nearest centre wins when several qualify. Null for none.
- */
-export function pickTappedDial(point: { x: number; y: number }, dials: DialHitTarget[]): string | null {
-  let best: string | null = null;
-  let bestDist = Infinity;
-  for (const d of dials) {
-    const dist = Math.hypot(point.x - d.cx, point.y - d.cy);
-    if (dist <= d.r && dist < bestDist) {
-      best = d.key;
-      bestDist = dist;
-    }
-  }
-  return best;
-}
-
 /**
  * Next tap-revealed dial after a tap: tapping a dial reveals it, tapping the
  * revealed one again closes it, a tap elsewhere (`tapped` null) closes it too.
@@ -340,7 +318,7 @@ export function dialFinishFrame(msSinceEnd: number): DialFinishFrame | null {
 
 /** How long the rejection animation (shake, pop, red cross, fade out) plays. */
 export const DIAL_REJECT_MS = 1500;
-const REJECT_SHAKE_MS = 420;
+export const REJECT_SHAKE_MS = 420;
 
 export interface DialRejectFrame {
   /** Horizontal shake offset in px. */
@@ -372,6 +350,18 @@ export const REFUSED_DIAL_OPTIONS: DialRejectOptions = { cross: true, fadeOut: t
 export const BLOCKED_DIAL_OPTIONS: DialRejectOptions = { cross: false, fadeOut: false };
 
 /**
+ * The sideways shake (screen px) `msSinceReject` into a refusal: seven evenly spaced keyframes, linearly interpolated, over
+ * REJECT_SHAKE_MS; 0 outside it and always 0 with reduced motion. The refused construction dial and the quick build's ghost shake
+ * the same way.
+ */
+export function rejectShakeOffset(msSinceReject: number, reducedMotion: boolean): number {
+  if (reducedMotion || msSinceReject < 0 || msSinceReject >= REJECT_SHAKE_MS) return 0;
+  const pos = (msSinceReject / REJECT_SHAKE_MS) * (REJECT_SHAKE_OFFSETS.length - 1);
+  const i = Math.min(REJECT_SHAKE_OFFSETS.length - 2, Math.floor(pos));
+  return REJECT_SHAKE_OFFSETS[i] + (REJECT_SHAKE_OFFSETS[i + 1] - REJECT_SHAKE_OFFSETS[i]) * (pos - i);
+}
+
+/**
  * Rejection animation state `msSinceReject` after the server refused the
  * build: shake (420 ms), pop, red flash, a cross drawn over it, two red
  * shockwaves, then fade and shrink from 1150 ms; null outside 0..1500 ms.
@@ -381,13 +371,7 @@ export const BLOCKED_DIAL_OPTIONS: DialRejectOptions = { cross: false, fadeOut: 
 export function dialRejectFrame(msSinceReject: number, reducedMotion: boolean, options: DialRejectOptions = REFUSED_DIAL_OPTIONS): DialRejectFrame | null {
   if (msSinceReject < 0 || msSinceReject >= DIAL_REJECT_MS) return null;
   const s = msSinceReject;
-  let offsetX = 0;
-  if (!reducedMotion && s < REJECT_SHAKE_MS) {
-    // Seven evenly spaced keyframes, linearly interpolated.
-    const pos = (s / REJECT_SHAKE_MS) * (REJECT_SHAKE_OFFSETS.length - 1);
-    const i = Math.min(REJECT_SHAKE_OFFSETS.length - 2, Math.floor(pos));
-    offsetX = REJECT_SHAKE_OFFSETS[i] + (REJECT_SHAKE_OFFSETS[i + 1] - REJECT_SHAKE_OFFSETS[i]) * (pos - i);
-  }
+  const offsetX = rejectShakeOffset(s, reducedMotion);
   let scale = 1;
   if (!reducedMotion) {
     if (s < 150) scale = 1 + 0.12 * easeOut(s / 150);

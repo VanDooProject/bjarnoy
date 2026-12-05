@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { SettlementPage } from './pages/SettlementPage';
-import { waitForMapReady } from './support/render';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 /**
  * Switches the map to world mode and waits for its renderer to be ready.
@@ -34,7 +34,7 @@ export async function gotoWorldMap(page: Page): Promise<void> {
 
 /**
  * Clicks a secondary HUD destination (Leaderboards, Messages, Reports,
- * Alliance, Docs, Landing) on a desktop-width bar: those entries live in the
+ * Guild, Docs, Landing) on a desktop-width bar: those entries live in the
  * avatar's dropdown — the account menu when logged in, the returning-player
  * menu otherwise — except Docs, which sits inline in `.hud-nav` on a wide bar. `label` is the visible row text
  * (a Reports row may carry an unread count after it). One helper so no spec
@@ -187,7 +187,7 @@ export async function foundSettlement(page: Page): Promise<void> {
   await placeGuidedBuildings(page);
 
   await enterSettlementAfterOnboarding(page);
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
   // The click navigates to a *new* SettlementCanvas mount (a fresh renderer,
   // not the landing page's preview one) — wait for its own mount-complete
   // signal instead of guessing how long that takes.
@@ -283,25 +283,33 @@ export async function openRingOnGuidedHex(settlement: SettlementPage, chipText =
 
 /**
  * Builds `building` through the onboarding's ring on the already-clicked hex, the way a player does: Build hub, then
- * the category, then the building (the ring is the map's own, see useBuildRing). A phone taps (the first tap on a
- * building arms it and docks its card, the second commits); desktop clicks with the real pointer.
+ * the category, then the building (the ring is the map's own, see useBuildRing). A category that holds only this one
+ * building on the hex is not offered: the building sits on the Build lane itself, so pass `null` as the category.
+ * A phone taps (the first tap on a building arms it and docks its card, the second commits); desktop clicks with the
+ * real pointer.
  */
-export async function buildThroughOpenRing(settlement: SettlementPage, category: string, building: string): Promise<void> {
+export async function buildThroughOpenRing(settlement: SettlementPage, category: string | null, building: string): Promise<void> {
   const ring = settlement.ring;
   await ring.waitForOpen();
   const phone = (settlement.page.viewportSize()?.width ?? 1280) <= 768;
   if (phone) {
     await ring.action('Build').first().tap();
     await ring.settledLayer();
-    await ring.category(category).first().tap();
-    await ring.settledLayer();
-    const bubble = ring.child(building).first();
+    if (category !== null) {
+      await ring.category(category).first().tap();
+      await ring.settledLayer();
+    }
+    const bubble = (category === null ? ring.category(building) : ring.child(building)).first();
     await expect(bubble).toBeVisible();
     await bubble.tap();
     await bubble.tap();
     return;
   }
   await ring.openBuildCategories();
+  if (category === null) {
+    await ring.click(ring.category(building).first());
+    return;
+  }
   await ring.openCategory(category);
   await ring.click(ring.child(building).first());
 }

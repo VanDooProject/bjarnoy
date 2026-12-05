@@ -3,7 +3,7 @@
   "hero": {
     "eyebrow": "Ein Echtzeit-Wikinger-Inselspiel",
     "title": "Bjarnoy",
-    "pitch": "Stich in See, beanspruche einen Bauplatz und errichte ein Reich, das auch offline weiterwächst — Bauaufträge laufen weiter, Flotten segeln, und Überfälle landen nach der echten Uhrzeit, nicht nach Spielzügen.",
+    "pitch": "Stich in See, beanspruche einen Bauplatz und errichte eine Siedlung, die auch offline weiterwächst — Bauaufträge laufen weiter, Flotten segeln, und Überfälle landen nach der echten Uhrzeit, nicht nach Spielzügen.",
     "playCta": "Jetzt spielen",
     "docsCta": "Dokumentation lesen",
     "seed": "Welt-Seed {seed}",
@@ -11,7 +11,7 @@
   },
   "oneView": {
     "title": "Eine Ansicht — Karte und Dorf",
-    "body": "Die Weltkarte und dein Dorf sind dasselbe Sechseckgitter, nicht zwei getrennte Ansichten. Zoome auf eine Insel, und dieselbe gerenderte Fläche wird aus Gelände und Territorium zu Hütten, Feldern und Menschen — nichts \"öffnet\" eine eigene Ansicht."
+    "body": "Die Weltkarte und dein Dorf sind dasselbe Sechseckgitter, nicht zwei getrennte Ansichten. Zoome auf eine Insel, und dieselbe gerenderte Fläche wird aus Reich und Gelände zu Hütten, Feldern und Menschen — nichts \"öffnet\" eine eigene Ansicht."
   },
   "features": {
     "title": "Gebaut zum Spielen, nicht nur zum Ansehen",
@@ -23,7 +23,7 @@
       },
       "borders": {
         "title": "Grenzen, die wachsen",
-        "body": "Territorium folgt der Settlers-II-Logik: Dein Claim-Radius wächst mit deinem Langhaus und deinen Grenztürmen — und schrumpft, wenn sie fallen."
+        "body": "Dein Reich folgt der Settlers-II-Logik: Dein Claim-Radius wächst mit deinem Langhaus und deinen Grenztürmen — und schrumpft, wenn sie fallen."
       },
       "realTime": {
         "title": "Echtzeit, ständig in Bewegung",
@@ -42,7 +42,7 @@
         "body": "Nichts ist gemeinsam — Karawanen und Schiffe bewegen Güter zwischen Siedlungen, deinen eigenen und denen, mit denen du einen Handel schließt."
       },
       "guilds": {
-        "title": "Gilden & Bündnisse",
+        "title": "Gilden",
         "body": "Schließe dich mit anderen Jarls zusammen, um Sicht zu teilen, Landungen zu koordinieren und Inseln gemeinsam zu halten."
       },
       "battles": {

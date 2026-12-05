@@ -51,6 +51,7 @@ builder.Services.AddScoped<BattleReportService>();
 builder.Services.AddScoped<FieldBattleReportService>();
 builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
+builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
@@ -70,6 +71,7 @@ builder.Services.AddOptions<PlotReservationOptions>()
 // FogChunkService's per-chunk mask cache (map-fog-v2.md §3) shares the same one.
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<FogChunkService>();
+builder.Services.AddScoped<FogOverviewService>();
 // The fog-gated settlement/settlement-list reads (SettlementEndpoints.GetView/
 // ListForWorld) need the same explored-area computation FogChunkService bakes
 // its chunks from — see ExploredAreaService's own remarks for why it's a
@@ -388,6 +390,7 @@ app.MapTradeEndpoints(versionSet);
 app.MapProfileEndpoints(versionSet);
 app.MapLeaderboardEndpoints(versionSet);
 app.MapArmyEndpoints(versionSet);
+app.MapReportReadEndpoints(versionSet);
 app.MapSettlerEndpoints(versionSet);
 app.MapActivityEndpoints(versionSet);
 app.MapSimulatorEndpoints(versionSet);

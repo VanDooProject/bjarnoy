@@ -10,6 +10,7 @@
 // level for yet (e.g. `hut`/vikinghut isn't in showcase at all) fall back
 // to the older, lower-res per-level hextiles/ PNG.
 import { findAtlasFrame, findAtlasClip, type AtlasClip, type AtlasFrameRect } from './atlas';
+import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { TILE_ORIENTATIONS as TILE_DIRECTIONS, type TileOrientation } from './types';
 
 /** Either a showcase atlas frame (preferred) or a plain PNG URL fallback — <AtlasSprite>/<img> render either uniformly. */
@@ -42,10 +43,10 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
   storagehouse: 'storagebuilding',
   archeryrange: 'archeryrange',
   siegeworkshop: 'siegeworkshop',
-  harbour: 'dockyard',
-  shipyard: 'shipyard',
+  harbour: 'harbour',
+  shipyard: 'dockyard',
   greatstorehouse: 'bigstoragehouse',
-  barracks: 'barracks',
+  barracks: 'barracksring',
   // Fishing Hut used to fall back to a legacy single-level composite
   // (`fishinghutbuilding`, no per-level art) — the pack's real, leveled
   // fisherman's-hut art (the `fisherhut` art family, which was once also a
@@ -79,7 +80,7 @@ const BUILDING_ART_FAMILIES: Record<string, string> = {
 
 const LEVEL_RE = /_level(\d{3})\.png$/;
 const buildingArtModules = import.meta.glob(
-  '../../../vendor/bg_assets_hextile/hextiles/{vikinghut,greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,shipyard,bigstoragehouse,barracks,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
+  '../../../vendor/bg_assets_hextile/hextiles/{vikinghut,greathall,farm_crop,stavetower,farm_pumpkin,freyjashrine,storagebuilding,archeryrange,dockyard,bigstoragehouse,fisherhut,sawmillriver,sawmillbend}_SE_level*.png',
   { eager: true, import: 'default' },
 ) as Record<string, string>;
 
@@ -176,8 +177,8 @@ export function buildingArt(type: string, level = 1): ArtRef | undefined {
 }
 
 /**
- * `buildingArt` for a building standing on `tile`: a Fishing Hut on a bog lake's half shore is the lake hut
- * (`fisherhut_lake`), a Hammer Forge on a creek bend the bend mill (`hammerschmiede_bend`; the river mill is the
+ * `buildingArt` for a building standing on `tile`: a Fishing Hut on a bog lake's inlet, shore or half shore is the lake hut
+ * (`fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`), a Hammer Forge on a creek bend the bend mill (`hammerschmiede_bend`; the river mill is the
  * placeholder art for now), a tower on sand, forest or plain bog moss the stave tower made for that ground, a Longhouse on sand the beach longhouse. Everything else is `buildingArt`.
  */
 export function buildingArtOnTile(
@@ -189,7 +190,8 @@ export function buildingArtOnTile(
   if (type === 'tower' && tile.terrain === 'forest') return buildingArtByFamily('stavetower_forest', level);
   if (type === 'tower' && tile.terrain === 'sand') return buildingArtByFamily('stavetower_sand', level);
   if (type === 'longhouse' && tile.terrain === 'sand') return buildingArtByFamily('greathall_sand', level);
-  if (type === 'fishinghut' && tile.bog?.kind === 'half') return buildingArtByFamily('fisherhut_lake', level);
+  const lakeHut = isLakeFishingHut({ buildingType: type, bog: tile.bog }) ? lakeFishingHutArt(tile.bog?.kind) : undefined;
+  if (lakeHut) return buildingArtByFamily(lakeHut.family, level);
   if (type === 'hammerschmiede' && tile.bog?.kind === 'creek') {
     const straight =
       tile.bog.inDirections[0] !== undefined &&
@@ -317,6 +319,42 @@ export function terrainVariantArt(family: string, variant: number): ArtRef {
   const pngUrl = terrainPngByName[name];
   if (!pngUrl) throw new Error(`buildingArt.ts: no terrain art for "${name}"`);
   return { kind: 'png', url: pngUrl };
+}
+
+/**
+ * The layers, bottom first, of one look of a terrain family: the flattened showcase frame when the pack has one, else the
+ * family's base slab with the look's top on it (coastal water ships its looks as tops only). `variant` is `null` for the plain
+ * look, N for `variantNNN`. `undefined` when the pack has no such look.
+ */
+export function terrainLookLayers(family: string, variant: number | null): AtlasFrameRect[] | undefined {
+  const name = `${family}_SE${variant === null ? '' : `_variant${String(variant).padStart(3, '0')}`}`;
+  const flat = findAtlasFrame('showcase', name);
+  if (flat) return [flat];
+  const base = findAtlasFrame('terrain', `${family}_SE_base`);
+  const top = findAtlasFrame('terrain', name);
+  return base && top ? [base, top] : undefined;
+}
+
+/** Every look the pack has for a terrain family, in slot order: `null` (plain) first, then each `variantNNN` that exists. */
+export function terrainLooksOf(family: string): (number | null)[] {
+  const looks: (number | null)[] = [];
+  for (const variant of [null, ...Array.from({ length: 20 }, (_, i) => i)]) {
+    if (terrainLookLayers(family, variant)) looks.push(variant);
+  }
+  return looks;
+}
+
+/**
+ * One look of a living forest family (`forest_taiga` / `forest_birch` / `forest_mixed`) as the layers `AnimatedBuildingSprite`
+ * plays: the family's base slab under its swaying-trees clip (the clip's rest frame is the ground decoration, its frames the
+ * trees). `variant` is `null` for the plain look, N for `variantNNN`. `undefined` when the pack has no such look.
+ */
+export function forestLookLayers(family: string, variant: number | null): BuildingLayers | undefined {
+  const name = `${family}_SE${variant === null ? '' : `_variant${String(variant).padStart(3, '0')}`}`;
+  const clip = findAtlasClip('buildings-anim', name);
+  const base = findAtlasFrame('terrain', `${family}_SE_base`);
+  if (!clip || !base) return undefined;
+  return { base, top: clip.restRect, clip };
 }
 
 /** Art for coastal (shallow) water — a rendering variant of `sea`, not a `Terrain` of its own (see `Tile.isCoastalWater`), so it isn't reachable through `terrainArt`. */

@@ -937,7 +937,7 @@ public static class SettlementEndpoints
         BuildRejection.NotEnoughResources =>
             "Not enough resources (some may be reserved for queued construction).",
         BuildRejection.LonghouseTooLow => "The longhouse is not high enough level yet.",
-        BuildRejection.QueueFull => $"The waiting queue is full (max {Settlement.MaxWaitingOrders}).",
+        BuildRejection.QueueFull => "The waiting queue is full.",
         BuildRejection.AlreadyQueuedOnHex => "That hex is already at its construction-order limit.",
         BuildRejection.MaxLevelReached => "That building is already at its maximum level.",
         BuildRejection.LevelSkipped => "Levels must be built in order.",
@@ -961,6 +961,8 @@ public static class SettlementEndpoints
         BuildRejection.LonghouseCannotBeRazed => "The longhouse cannot be razed.",
         BuildRejection.NoFreeSlot =>
             "Every construction slot is busy. Premium settlements can queue extra builds to wait for a free slot.",
+        BuildRejection.QueueLockedWithoutPremium =>
+            "Your waiting builds stay in the queue and start as slots free up, but without Premium you can't add new ones until all of them have started.",
         _ => "Refused.",
     };
 

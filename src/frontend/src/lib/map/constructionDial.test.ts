@@ -14,6 +14,8 @@ import {
   DIAL_REJECT_MS,
   dialFinishFrame,
   dialRejectFrame,
+  rejectShakeOffset,
+  REJECT_SHAKE_MS,
   flashBlockedAt,
   dialProgress,
   dialRemainingSeconds,
@@ -24,7 +26,6 @@ import {
   polylinePartial,
   retainFinishingDials,
   dialRadiusPx,
-  pickTappedDial,
   nextTapReveal,
   type ConstructionDial,
 } from './constructionDial';
@@ -505,36 +506,11 @@ describe('dialHoverStep', () => {
   });
 });
 
-describe('dial touch hit test', () => {
-  const dials = [
-    { key: 'a', cx: 100, cy: 100, r: 7 },
-    { key: 'b', cx: 110, cy: 100, r: 7 },
-    { key: 'big', cx: 300, cy: 300, r: 40 },
-  ];
-
+describe('dial radius', () => {
   it('scales the radius with zoom and reject shrink', () => {
     expect(dialRadiusPx(1)).toBeCloseTo(27.5);
     expect(dialRadiusPx(0.22)).toBeCloseTo(6.05);
     expect(dialRadiusPx(1, 0.6)).toBeCloseTo(16.5);
-  });
-
-  it('hits a tiny dial only on its drawn disc, so the tile under it stays tappable', () => {
-    expect(pickTappedDial({ x: 100, y: 106 }, [dials[0]])).toBe('a');
-    expect(pickTappedDial({ x: 100, y: 108 }, [dials[0]])).toBeNull();
-  });
-
-  it('hits a big dial anywhere on its drawn disc', () => {
-    expect(pickTappedDial({ x: 335, y: 300 }, dials)).toBe('big');
-    expect(pickTappedDial({ x: 345, y: 300 }, dials)).toBeNull();
-  });
-
-  it('picks the nearest centre when several dials are hit', () => {
-    expect(pickTappedDial({ x: 104, y: 100 }, dials)).toBe('a');
-    expect(pickTappedDial({ x: 106, y: 100 }, dials)).toBe('b');
-  });
-
-  it('returns null with no dials', () => {
-    expect(pickTappedDial({ x: 0, y: 0 }, [])).toBeNull();
   });
 });
 
@@ -585,5 +561,16 @@ describe('dialPhase', () => {
     const rejected: ConstructionDial = { ...base, startMs: null, endMs: null, state: 'pending', rejectedAtMs: 1_000 };
     expect(dialPhase(rejected, 1_200, true)).toEqual({ kind: 'reject', frame: dialRejectFrame(200, true) });
     expect(dialPhase(rejected, 1_000 + DIAL_REJECT_MS, false)).toBeNull();
+  });
+});
+
+describe('rejectShakeOffset', () => {
+  it('is the dial\'s own shake: the same keyframes, none once it is over, none with reduced motion', () => {
+    for (const [i, x] of [0, -6, 6, -5, 5, -3].entries()) expect(rejectShakeOffset(i * 70, false)).toBeCloseTo(x);
+    expect(rejectShakeOffset(35, false)).toBeCloseTo(-3);
+    expect(rejectShakeOffset(REJECT_SHAKE_MS, false)).toBe(0);
+    expect(rejectShakeOffset(-1, false)).toBe(0);
+    expect(rejectShakeOffset(70, true)).toBe(0);
+    for (const s of [0, 35, 140, 300, 419]) expect(rejectShakeOffset(s, false)).toBe(dialRejectFrame(s, false)!.offsetX);
   });
 });
