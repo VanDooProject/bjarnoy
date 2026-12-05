@@ -4,8 +4,8 @@
   "redirecting": "Opening {provider}…",
   "done": {
     "working": "Signing you in…",
-    "nameTitle": "Name your jarl",
-    "nameHint": "Your {provider} account is ready. Choose the name your jarl goes by.",
+    "nameTitle": "Choose a name",
+    "nameHint": "Signing in with {provider} worked. Pick the username for your new account.",
     "nameSubmit": "Continue",
     "nameSubmitting": "Creating account…",
     "back": "← Back to log in",
@@ -40,7 +40,6 @@
     "unlinkConfirm": "Unlink {provider}?",
     "unlinkYes": "Unlink",
     "unlinkNo": "Keep",
-    "loading": "Loading…",
     "passwordTitle": "Password",
     "passwordNone": "You have no password yet. Set one to also log in with your username.",
     "passwordSet": "Change your password.",

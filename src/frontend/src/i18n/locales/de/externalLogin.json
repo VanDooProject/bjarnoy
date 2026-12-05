@@ -4,8 +4,8 @@
   "redirecting": "{provider} wird geöffnet…",
   "done": {
     "working": "Du wirst angemeldet…",
-    "nameTitle": "Benenne deinen Jarl",
-    "nameHint": "Dein {provider}-Konto ist bereit. Wähle den Namen, unter dem dein Jarl auftritt.",
+    "nameTitle": "Namen wählen",
+    "nameHint": "Die Anmeldung über {provider} hat geklappt. Wähle den Benutzernamen für dein neues Konto.",
     "nameSubmit": "Weiter",
     "nameSubmitting": "Konto wird erstellt…",
     "back": "← Zurück zur Anmeldung",
@@ -40,7 +40,6 @@
     "unlinkConfirm": "{provider} trennen?",
     "unlinkYes": "Trennen",
     "unlinkNo": "Behalten",
-    "loading": "Lädt…",
     "passwordTitle": "Passwort",
     "passwordNone": "Du hast noch kein Passwort. Lege eines fest, um dich auch mit deinem Benutzernamen anzumelden.",
     "passwordSet": "Ändere dein Passwort.",
