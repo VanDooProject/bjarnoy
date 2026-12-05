@@ -20,6 +20,12 @@ public static class Extensions
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
 
+    // The ActivitySource and Meter names Npgsql and EF Core emit under. The
+    // SQLite provider publishes no such telemetry, so local SQLite runs show
+    // no database spans.
+    private const string NpgsqlSource = "Npgsql";
+    private static readonly string[] DatabaseTelemetrySources = [NpgsqlSource, "Microsoft.EntityFrameworkCore"];
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder)
         where TBuilder : IHostApplicationBuilder
     {
@@ -53,7 +59,10 @@ public static class Extensions
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
-                .AddRuntimeInstrumentation())
+                .AddRuntimeInstrumentation()
+                // Command durations, pool usage and EF query counts. Both
+                // libraries publish these themselves; this only subscribes.
+                .AddMeter(DatabaseTelemetrySources))
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
                 .AddAspNetCoreInstrumentation(options =>
@@ -62,7 +71,10 @@ public static class Extensions
                     options.Filter = context =>
                         !context.Request.Path.StartsWithSegments(HealthEndpointPath)
                         && !context.Request.Path.StartsWithSegments(AlivenessEndpointPath))
-                .AddHttpClientInstrumentation());
+                .AddHttpClientInstrumentation()
+                // One span per SQL command, with the statement text, under the
+                // request (or background job) that sent it.
+                .AddSource(NpgsqlSource));
 
         builder.AddOpenTelemetryExporters();
 
