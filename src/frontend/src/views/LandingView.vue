@@ -324,9 +324,7 @@ function retryLoad() {
   else void world.fetchFogMask();
 }
 onUnmounted(() => {
-  // Leaving with a failed restore would leave the flow busy for the next
-  // visit; the no-realm notice belongs to this screen only.
-  if (loginFlow.restoreError !== null) loginFlow.reset();
+  // The no-realm notice belongs to this screen only (a failed restore is reset by useLoginRestoreOverlay).
   loginFlow.noRealm = null;
   world.stopHudSync();
   stopPreviewPoll();

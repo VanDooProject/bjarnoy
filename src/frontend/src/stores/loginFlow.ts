@@ -4,7 +4,7 @@
 // flips, while the restore is still running: the progress and any restore
 // error have to survive that, and a second submit must stay blocked until the
 // whole flow is done. LoginView.vue and ReturningLoginPanel.vue both drive it
-// through useLoginForm.
+// through useLoginForm; an external login (ExternalDoneView.vue) joins at `finishSignIn`.
 import { defineStore } from 'pinia';
 import { ref, shallowRef } from 'vue';
 import { ApiError } from '../api/client';
@@ -104,6 +104,20 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
       setPhase('idle');
       return;
     }
+    await finishSignIn(next);
+  }
+
+  /**
+   * The session is already applied (a password login just did, or an external login's completion): run the account's
+   * realm restore and the navigation after it. The one ending of every login, so progress, a failed restore with its
+   * retry and the no-realm notice behave the same wherever the login started.
+   */
+  async function finishSignIn(next: LoginSteps, name?: string): Promise<void> {
+    if (name !== undefined) {
+      accountName.value = name;
+      noRealm.value = null;
+    }
+    restoreError.value = null;
     steps = next;
     setPhase('restore');
     await runRestore();
@@ -142,6 +156,7 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
     noRealm,
     accountName,
     submit,
+    finishSignIn,
     retryRestore,
     clearError,
     reset,
