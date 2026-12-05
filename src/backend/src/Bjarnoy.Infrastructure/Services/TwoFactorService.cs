@@ -26,6 +26,12 @@ public enum TwoFactorOutcome
 
     /// <summary>Too many wrong codes for this account in the last <see cref="TwoFactorService.FailureWindow"/>.</summary>
     TooManyAttempts,
+
+    /// <summary>
+    /// Switching two-factor off would leave an account with an itch.io login linked without any second factor (it has
+    /// no password); see <see cref="ExternalLoginRules"/>.
+    /// </summary>
+    LastSecondFactor,
 }
 
 public enum TwoFactorLoginOutcome
@@ -189,6 +195,16 @@ public sealed class TwoFactorService(
     public async Task<TwoFactorOutcome> DisableAsync(Guid userId, string code, CancellationToken cancellationToken = default)
     {
         var user = await FindUserAsync(userId, cancellationToken);
+
+        // Before the code check, so a refusal does not spend a recovery code.
+        if (user is { TotpEnabledAt: not null }
+            && !AuthService.HasPassword(user)
+            && await _dbContext.UserExternalLogins.AnyAsync(
+                l => l.UserId == userId && ExternalLoginRules.SecondFactorProviders.Contains(l.Provider), cancellationToken))
+        {
+            return TwoFactorOutcome.LastSecondFactor;
+        }
+
         var outcome = await VerifyCodeAsync(user, code, cancellationToken);
         if (outcome != TwoFactorOutcome.Success)
         {
@@ -220,6 +236,13 @@ public sealed class TwoFactorService(
     /// The reusable check for an account with two-factor on: <paramref name="code"/> is a current authenticator code
     /// or an unused recovery code (spent by this call). Wrong codes are counted against the account's limit.
     /// </summary>
+    /// <remarks>
+    /// Do not call this inside your own database transaction: the limit works by committing a reservation row before
+    /// counting, which a surrounding transaction would hold back (parallel guesses would then all count themselves
+    /// within the limit), so it throws when one is open. A unit of work that has not saved yet (an endpoint under
+    /// <c>WithConcurrencyRetry</c>) is fine: the reservation commits on its own. Pass a tracked <paramref name="user"/>:
+    /// an accepted step is written to it.
+    /// </remarks>
     public async Task<TwoFactorOutcome> VerifyCodeAsync(
         UserEntity? user, string code, CancellationToken cancellationToken = default)
     {
@@ -234,6 +257,33 @@ public sealed class TwoFactorService(
         }
 
         return await CheckCodeAsync(user, code, cancellationToken);
+    }
+
+    /// <summary>
+    /// The password counterpart of <see cref="VerifyCodeAsync"/> for flows that ask for either: the same per-account
+    /// limit (wrong passwords and wrong codes count together), the same rules for the transaction and the tracked user.
+    /// </summary>
+    public async Task<TwoFactorOutcome> VerifyPasswordAsync(
+        UserEntity? user, string password, CancellationToken cancellationToken = default)
+    {
+        if (user is null)
+        {
+            return TwoFactorOutcome.NotFound;
+        }
+
+        var reservation = await ReserveAttemptAsync(user, cancellationToken);
+        if (reservation is null)
+        {
+            return TwoFactorOutcome.TooManyAttempts;
+        }
+
+        if (_authService.VerifyPassword(user, password))
+        {
+            await ReleaseAsync(reservation, cancellationToken);
+            return TwoFactorOutcome.Success;
+        }
+
+        return TwoFactorOutcome.InvalidPassword;
     }
 
     /// <summary>Hands out the challenge for a password login that still needs its code. Returns the raw challenge.</summary>
@@ -379,21 +429,10 @@ public sealed class TwoFactorService(
     private async Task<TwoFactorOutcome> CheckCodeAsync(UserEntity user, string code, CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow();
-        var nowSeconds = now.ToUnixTimeSeconds();
-        var since = (now - FailureWindow).ToUnixTimeSeconds();
 
-        // Reserve the attempt first, then count: the insert commits before the count runs, so of any number of parallel
-        // requests only the first MaxFailuresPerWindow can see a count within the limit. A right code (or a refused
-        // request) gives its reservation back, so only wrong codes stay on the account.
-        var reservation = new TwoFactorFailureEntity { UserId = user.Id, AtUnixSeconds = nowSeconds };
-        _dbContext.TwoFactorFailures.Add(reservation);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        var attempts = await _dbContext.TwoFactorFailures
-            .CountAsync(f => f.UserId == user.Id && f.AtUnixSeconds > since, cancellationToken);
-        if (attempts > MaxFailuresPerWindow)
+        var reservation = await ReserveAttemptAsync(user, cancellationToken);
+        if (reservation is null)
         {
-            await ReleaseAsync(reservation, cancellationToken);
             return TwoFactorOutcome.TooManyAttempts;
         }
 
@@ -409,6 +448,34 @@ public sealed class TwoFactorService(
         }
 
         return TwoFactorOutcome.InvalidCode;
+    }
+
+    /// <summary>
+    /// Reserves one of the account's <see cref="MaxFailuresPerWindow"/> attempts and returns the reservation, or null
+    /// when the limit is spent (the reservation is then already given back). Reserve first, then count: the insert
+    /// commits before the count runs, so of any number of parallel requests only the first
+    /// <see cref="MaxFailuresPerWindow"/> can see a count within the limit. A right code or password (or a refused
+    /// request) gives its reservation back, so only wrong guesses stay on the account. The insert commits on its own, also
+    /// inside a unit of work (<see cref="GameDbContext.SaveChangesCommittedAsync"/>); with a transaction already open it throws.
+    /// </summary>
+    private async Task<TwoFactorFailureEntity?> ReserveAttemptAsync(UserEntity user, CancellationToken cancellationToken)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var since = (now - FailureWindow).ToUnixTimeSeconds();
+
+        var reservation = new TwoFactorFailureEntity { UserId = user.Id, AtUnixSeconds = now.ToUnixTimeSeconds() };
+        _dbContext.TwoFactorFailures.Add(reservation);
+        await _dbContext.SaveChangesCommittedAsync(cancellationToken);
+
+        var attempts = await _dbContext.TwoFactorFailures
+            .CountAsync(f => f.UserId == user.Id && f.AtUnixSeconds > since, cancellationToken);
+        if (attempts > MaxFailuresPerWindow)
+        {
+            await ReleaseAsync(reservation, cancellationToken);
+            return null;
+        }
+
+        return reservation;
     }
 
     private async Task ReleaseAsync(TwoFactorFailureEntity reservation, CancellationToken cancellationToken)

@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Bjarnoy.Infrastructure.Entities;
 using Microsoft.AspNetCore.WebUtilities;
 
 namespace Bjarnoy.Api.Auth.External;
@@ -12,7 +13,7 @@ namespace Bjarnoy.Api.Auth.External;
 /// <remarks>Config: <c>Auth:External:Itch:ClientId</c> plus the shared <c>Auth:External:PublicBaseUrl</c>. The API callback route is not used for itch.</remarks>
 public sealed class ItchLoginProvider(HttpClient http, IConfiguration configuration, ExternalLoginUrls urls) : ITokenLoginProvider
 {
-    public const string ProviderId = "itch";
+    public const string ProviderId = ExternalLoginRules.ItchProviderId;
 
     private static readonly Uri AuthorizeEndpoint = new("https://itch.io/user/oauth");
     private static readonly Uri MeEndpoint = new("https://itch.io/api/1/key/me");

@@ -23,6 +23,21 @@ public enum ExternalCompleteOutcome
     AccountDisabled,
     AuthenticationRequired,
     Forbidden,
+
+    /// <summary>itch.io login of a known identity: the account's password or a TOTP code must confirm it (<see cref="ExternalCompleteResult.Methods"/>).</summary>
+    SecondFactorRequired,
+
+    /// <summary>Wrong password or code for the second factor; the completion code stays usable until its attempts are spent.</summary>
+    InvalidSecondFactor,
+
+    /// <summary>The account's failure limit is spent (shared with the two-factor login).</summary>
+    TooManyAttempts,
+
+    /// <summary>The account has neither a password nor two-factor, which an itch.io login or link needs.</summary>
+    SecondFactorMissing,
+
+    /// <summary>The password chosen for an itch.io signup is not acceptable.</summary>
+    InvalidPassword,
 }
 
 public sealed record ExternalCompleteResult(
@@ -30,7 +45,9 @@ public sealed record ExternalCompleteResult(
     AuthResult? Auth = null,
     string? ReturnUrl = null,
     string? Provider = null,
-    string? SuggestedUserName = null);
+    string? SuggestedUserName = null,
+    IReadOnlyList<string>? Methods = null,
+    bool PasswordRequired = false);
 
 /// <param name="Code">The completion code, or null when <paramref name="Error"/> (<c>invalidState</c> / <c>providerError</c>) is set.</param>
 public sealed record TokenExchangeResult(string? Code, string? Error);
@@ -51,8 +68,16 @@ public sealed class ExternalLoginService(
     AuthService authService,
     IEnumerable<IExternalLoginProvider> providers,
     ExternalLoginUrls urls,
+    TwoFactorService twoFactor,
     TimeProvider time)
 {
+    /// <summary>Wrong second-factor inputs one completion code survives; the next attempt finds it burned.</summary>
+    public const int MaxSecondFactorFailures = 5;
+
+    public const int PasswordMinLength = 8;
+
+    public const int PasswordMaxLength = 200;
+
     public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
 
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(10);
@@ -251,7 +276,8 @@ public sealed class ExternalLoginService(
 
     /// <param name="callerUserId">The authenticated caller, if any; a link can only be completed by the account it was started for.</param>
     public async Task<ExternalCompleteResult> CompleteAsync(
-        string rawCode, string? browserNonce, string? userName, Guid? callerUserId, CancellationToken ct)
+        string rawCode, string? browserNonce, string? userName, string? password, string? totpCode, Guid? callerUserId,
+        CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var hash = AuthService.HashToken(rawCode);
@@ -288,7 +314,7 @@ public sealed class ExternalLoginService(
         {
             return code.Intent == ExternalLoginIntent.Link
                 ? await CompleteLinkAsync(code, existing, now, ct)
-                : await CompleteLoginAsync(code, existing, userName, now, ct);
+                : await CompleteLoginAsync(code, existing, userName, password, totpCode, now, ct);
         }
         catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
@@ -341,6 +367,13 @@ public sealed class ExternalLoginService(
         ExternalLoginCodeEntity code, UserExternalLoginEntity? existing, DateTimeOffset now, CancellationToken ct)
     {
         var user = code.UserId is { } id ? await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) : null;
+
+        // Not consumed: setting a password or two-factor up and completing again within the code's lifetime works.
+        if (user is { Status: not UserStatus.Banned } && ExternalLoginRules.RequiresSecondFactor(code.Provider) && !HasSecondFactor(user))
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.SecondFactorMissing);
+        }
+
         code.ConsumedAt = now;
 
         if (user is null || user.Status == UserStatus.Banned)
@@ -375,10 +408,22 @@ public sealed class ExternalLoginService(
     }
 
     private async Task<ExternalCompleteResult> CompleteLoginAsync(
-        ExternalLoginCodeEntity code, UserExternalLoginEntity? existing, string? userName, DateTimeOffset now, CancellationToken ct)
+        ExternalLoginCodeEntity code, UserExternalLoginEntity? existing, string? userName, string? password, string? totpCode,
+        DateTimeOffset now, CancellationToken ct)
     {
+        var secondFactorProvider = ExternalLoginRules.RequiresSecondFactor(code.Provider);
+
         if (existing is { User: { } owner })
         {
+            if (secondFactorProvider)
+            {
+                var refused = await CheckSecondFactorAsync(code, owner, password, totpCode, ct);
+                if (refused is not null)
+                {
+                    return refused;
+                }
+            }
+
             code.ConsumedAt = now;
             existing.DisplayName = code.DisplayName;
             var signedIn = await authService.SignInAsync(owner, ct);
@@ -395,7 +440,10 @@ public sealed class ExternalLoginService(
         if (string.IsNullOrWhiteSpace(userName))
         {
             return new ExternalCompleteResult(
-                ExternalCompleteOutcome.NameRequired, Provider: code.Provider, SuggestedUserName: Suggest(code.DisplayName));
+                ExternalCompleteOutcome.NameRequired,
+                Provider: code.Provider,
+                SuggestedUserName: Suggest(code.DisplayName),
+                PasswordRequired: secondFactorProvider);
         }
 
         var trimmed = userName.Trim();
@@ -404,9 +452,15 @@ public sealed class ExternalLoginService(
             return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidUserName);
         }
 
+        // An itch.io account always has a password: it is the account's second factor for later itch.io logins.
+        if (secondFactorProvider && password is not { Length: >= PasswordMinLength and <= PasswordMaxLength })
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidPassword);
+        }
+
         var created = await authService.CreateAccountAsync(
             trimmed,
-            password: null,
+            secondFactorProvider ? password : null,
             code.ExistingOwnerId,
             beforeSave: user =>
             {
@@ -418,6 +472,79 @@ public sealed class ExternalLoginService(
         return created.Outcome == AuthOutcome.UserNameTaken
             ? new ExternalCompleteResult(ExternalCompleteOutcome.UserNameTaken)
             : new ExternalCompleteResult(ExternalCompleteOutcome.SignedIn, created, code.ReturnUrl);
+    }
+
+    private static bool HasSecondFactor(UserEntity user) => AuthService.HasPassword(user) || user.TotpEnabledAt is not null;
+
+    /// <summary>
+    /// Whether linking <paramref name="providerId"/> must be refused up front because the account has no second
+    /// factor to keep it safe (the same check <c>/complete</c> makes, so the player is not sent to the provider first).
+    /// </summary>
+    public async Task<bool> SecondFactorMissingAsync(string providerId, Guid userId, CancellationToken ct)
+    {
+        if (!ExternalLoginRules.RequiresSecondFactor(providerId))
+        {
+            return false;
+        }
+
+        var user = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        return user is not null && !HasSecondFactor(user);
+    }
+
+    /// <summary>
+    /// The second step of an itch.io login: the account's password or a TOTP code. Returns null when it passed, else the
+    /// refusal. Runs before anything is modified: the checks save (their attempt reservations commit on their own),
+    /// and must not run inside a transaction. Each wrong input costs the code one of <see cref="MaxSecondFactorFailures"/>
+    /// attempts (reserved atomically, so parallel guesses cannot exceed it) and the account one of the shared per-account
+    /// failures; refused-without-looking requests give the code's attempt back.
+    /// </summary>
+    private async Task<ExternalCompleteResult?> CheckSecondFactorAsync(
+        ExternalLoginCodeEntity code, UserEntity owner, string? password, string? totpCode, CancellationToken ct)
+    {
+        List<string> methods = [];
+        if (AuthService.HasPassword(owner))
+        {
+            methods.Add("password");
+        }
+
+        if (owner.TotpEnabledAt is not null)
+        {
+            methods.Add("totp");
+        }
+
+        if (methods.Count == 0)
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.SecondFactorMissing);
+        }
+
+        if (string.IsNullOrEmpty(password) && string.IsNullOrEmpty(totpCode))
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.SecondFactorRequired, Methods: methods);
+        }
+
+        var reserved = await db.ExternalLoginCodes
+            .Where(c => c.Id == code.Id && c.ConsumedAt == null && c.FailedAttempts < MaxSecondFactorFailures)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.FailedAttempts, c => c.FailedAttempts + 1), ct);
+        if (reserved == 0)
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);
+        }
+
+        var outcome = !string.IsNullOrEmpty(totpCode)
+            ? await twoFactor.VerifyCodeAsync(owner, totpCode, ct)
+            : await twoFactor.VerifyPasswordAsync(owner, password!, ct);
+        switch (outcome)
+        {
+            case TwoFactorOutcome.Success:
+                return null;
+            case TwoFactorOutcome.TooManyAttempts:
+                await db.ExternalLoginCodes
+                    .Where(c => c.Id == code.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(c => c.FailedAttempts, c => c.FailedAttempts - 1), ct);
+                return new ExternalCompleteResult(ExternalCompleteOutcome.TooManyAttempts);
+            default:
+                return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidSecondFactor);
+        }
     }
 
     public async Task<(bool HasPassword, IReadOnlyList<UserExternalLoginEntity> Links)?> GetLinksAsync(Guid userId, CancellationToken ct)
