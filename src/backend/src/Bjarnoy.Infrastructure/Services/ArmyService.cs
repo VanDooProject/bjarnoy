@@ -2613,6 +2613,7 @@ public sealed class ArmyService(
             originSettlement.OwnerId,
             $"{originSettlement.OwnerName}'s Settlement",
             arrival.GarrisonForNewSettlement,
+            domain.Loot,
             now,
             originSettlement.World!.SpeedFactor,
             cancellationToken).ConfigureAwait(false);

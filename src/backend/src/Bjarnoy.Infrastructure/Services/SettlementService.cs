@@ -494,6 +494,7 @@ public sealed class SettlementService(
     /// founding's <c>SystemUserIds.Abandoned</c> fallback) — a founding
     /// convoy can only ever have been dispatched by an already-real account
     /// (see <c>ArmyService.DispatchAsync</c>'s Found-specific check).
+    /// <paramref name="convoyLoot"/> (what the army carried) is added to the founding stock, capped at the new storage limits.
     /// </summary>
     public async Task<SettlementEntity> FoundFromConvoyAsync(
         Guid worldId,
@@ -503,6 +504,7 @@ public sealed class SettlementService(
         string ownerId,
         string name,
         IReadOnlyList<UnitStack> startingGarrison,
+        ResourceAmounts convoyLoot,
         DateTimeOffset now,
         double speedFactor,
         CancellationToken cancellationToken = default)
@@ -531,7 +533,8 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.Longhouse, 1)],
             // The convoy's escort stands at the new longhouse, the only spot a new settlement has.
             SpotStacks = [.. startingGarrison.Select(g => new SpotStack(coord, g.Type, g.Count))],
-            Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock, production, capacity, now),
+            // What the convoy carried in its loot is added to the founding stock, as far as the new storage holds it.
+            Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock + convoyLoot, production, capacity, now),
         });
 
         _dbContext.Settlements.Add(settlement);

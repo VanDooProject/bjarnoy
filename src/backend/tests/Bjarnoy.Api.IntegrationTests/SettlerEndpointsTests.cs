@@ -1037,6 +1037,55 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.NotEqual(home.Id, founded.Id);
     }
 
+    private async Task SetArmyLootAsync(Guid armyId, double iron)
+    {
+        await WithDbAsync(async db =>
+        {
+            var entity = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            entity.LootIron = iron;
+            return await db.SaveChangesAsync(Ct);
+        });
+    }
+
+    private async Task<SettlementResponse> FoundedByFieldOrderAsync(
+        HttpClient client, double lootIron)
+    {
+        var (worldId, _, _, standing, target, tokens) = await StandingSettlersAsync(client, settlers: 5, axemen: 3);
+        await SetArmyLootAsync(standing.Id, lootIron);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target);
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+
+        _factory.Time.Advance(TimeSpan.FromDays(2));
+        await RefreshAsync(client, tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode); // consumed by founding
+        var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
+            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+        var founded = Assert.Single(mine!, s => s.Q == target.Q && s.R == target.R);
+        return (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct))!;
+    }
+
+    [Fact]
+    public async Task The_loot_of_a_founding_army_is_added_to_the_new_settlements_founding_stock()
+    {
+        using var client = Client();
+
+        var settlement = await FoundedByFieldOrderAsync(client, lootIron: 40);
+
+        // The founding stock has no iron: whatever iron stands there came with the army.
+        Assert.InRange(settlement.Resources.Stock.Iron, 40, settlement.Resources.Capacity.Iron);
+    }
+
+    [Fact]
+    public async Task The_loot_of_a_founding_army_is_capped_at_the_new_settlements_storage()
+    {
+        using var client = Client();
+
+        var settlement = await FoundedByFieldOrderAsync(client, lootIron: 1_000_000);
+
+        Assert.Equal(settlement.Resources.Capacity.Iron, settlement.Resources.Stock.Iron, 3);
+    }
+
     [Fact]
     public async Task A_whole_standing_army_of_five_settlers_founds_when_ordered_to()
     {

@@ -1257,7 +1257,8 @@
     "new": {
       "heading": "A new settlement",
       "body": "It starts with a level 1 {longhouse}. Its claim reaches {claim1} hexes, {claim2} from level 2, and its stores hold {stock} each of wood, brick and food, and no iron.",
-      "garrison": "Every unit that travelled with the settlers stays as its garrison; only five settlers are used up. Extra settlers, for example from an army that was already out, stay too."
+      "garrison": "Every unit that travelled with the settlers stays as its garrison; only five settlers are used up. Extra settlers, for example from an army that was already out, stay too.",
+      "loot": "What the army carries in its loot goes into the new settlement's stock, as far as its storage holds it."
     },
     "adminNote": {
       "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a land hex with a sea neighbour (Shoreline.IsShoreline), reached by the route's last hop."

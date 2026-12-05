@@ -124,7 +124,8 @@ may walk outward indefinitely as long as it can still afford the way home.
 - A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
   sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
   on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's
-  garrison. An army without a home can't found.
+  garrison. What the army carries in its loot goes into the new settlement's stock on top of the founding stock, capped at
+  its storage limits (the excess is wasted); the provisions do not. An army without a home can't found.
 - A field order can also set up a beach camp if the units that leave include at least two camp builders and the army carries
   one camp cost (200 wood, 100 brick) in its loot. Two builders and one camp cost are used up, extra builders join the camp's
   garrison and the rest of the loot goes into the camp's piles.

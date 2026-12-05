@@ -1257,7 +1257,8 @@
     "new": {
       "heading": "Eine neue Siedlung",
       "body": "Sie startet mit einem {longhouse} auf Stufe 1. Es beansprucht {claim1} Felder, ab Stufe 2 sind es {claim2}. Das Lager enthält je {stock} Holz, Ziegel und Nahrung, aber kein Eisen.",
-      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, verbraucht werden nur fünf Siedler. Zusätzliche Siedler, etwa aus einer Armee, die schon draußen war, bleiben ebenfalls."
+      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, verbraucht werden nur fünf Siedler. Zusätzliche Siedler, etwa aus einer Armee, die schon draußen war, bleiben ebenfalls.",
+      "loot": "Was die Armee als Beute bei sich trägt, wandert in den Vorrat der neuen Siedlung, soweit ihr Lager es fasst."
     },
     "adminNote": {
       "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Landfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline), das die Route mit dem letzten Schritt erreicht."
