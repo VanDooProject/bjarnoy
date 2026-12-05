@@ -209,6 +209,12 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'range'));
   });
 
+  it('draws the quick build ghost last: above the ground art, the water and the pinned highlight', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'buildGhost')).toBe(worldLayerOrder(mode).length - 1);
+    }
+  });
+
   it('draws the river flow mesh right after the water mesh in both modes', () => {
     // §4.4e: the river flow is its own mesh, drawn over the water mesh's beach foam and under everything after it.
     for (const mode of ['world', 'settlement'] as const) {
@@ -252,7 +258,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 13, settlement: 12 } as const;
+    const expectedLength = { world: 14, settlement: 13 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);

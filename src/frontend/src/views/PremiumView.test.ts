@@ -21,7 +21,7 @@ import enLeaderboard from '../i18n/locales/en/leaderboard.json';
 import enReports from '../i18n/locales/en/reports.json';
 import enCatalogue from '../i18n/locales/en/catalogue.json';
 
-const SECTIONS = ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'];
+const SECTIONS = ['get', 'queue', 'quick', 'quickBuild', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'];
 
 let appPinia: Pinia;
 

@@ -1665,6 +1665,7 @@
       "get": "Premium bekommen",
       "queue": "Warteschlange beim Bauen",
       "quick": "Schnellausbau",
+      "quickBuild": "Schnellbau",
       "army": "Armeebefehle",
       "split": "Aufteilung „Am schnellsten“",
       "simulator": "Kampfsimulator",
@@ -1700,6 +1701,16 @@
       "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
       "shortLabel": "Rohstoffe fehlen",
       "shiftLabel": "Umschalt gedrückt"
+    },
+    "quickBuild": {
+      "heading": "Schnellbau",
+      "shift": "Halte Umschalt gedrückt und klicke auf ein leeres Feld: Das Ringmenü öffnet sich gleich bei den Gebäudegruppen.",
+      "againLabel": "Nochmal bauen",
+      "again": "Halte Strg gedrückt (am Mac Cmd): Das Gebäude, das du zuletzt gebaut hast, erscheint blass auf dem Feld unter deiner Maus, mit grünem Rand, wo es passt, und rotem, wo nicht. Mit einem Klick baust du es dort.",
+      "modeLabel": "Baumodus",
+      "mode": "Halte die Schaltfläche eines Gebäudes im Ringmenü gedrückt, bis sich ihr Ring schließt. Danach baut jeder Tipp auf ein Feld dieses Gebäude. Mit ✕ beendest du den Modus.",
+      "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
+      "free": "Ohne Premium baust du über das Ringmenü."
     },
     "army": {
       "heading": "Armeebefehle",

@@ -43,7 +43,7 @@ import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, parseKey } from '../hex/coords';
 import { isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
 import type { Camera } from './camera';
-import { DIAL_FINISH_MS, DIAL_REJECT_MS, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
+import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
@@ -1033,6 +1033,19 @@ function hexInBounds(c: AxialCoord, b: ReturnType<typeof hexBoundsOfRect>): bool
   return c.q >= b.colMin && c.q <= b.colMax && row >= b.rowMin && row <= b.rowMax;
 }
 
+/** The quick build's ghost: `type` as it would look on `coord`, and whether the build ring lets it be placed there. */
+export interface BuildGhost {
+  coord: AxialCoord;
+  type: string;
+  fits: boolean;
+}
+/** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
+const BUILD_GHOST_FITS_COLOR = 0x4caf6a;
+const BUILD_GHOST_BLOCKED_COLOR = 0xe2705f;
+const BUILD_GHOST_ALPHA = 0.65;
+/** The dark line under the ghost's outline, so green still reads on grass and forest. */
+const BUILD_GHOST_UNDERLINE = 0x0a141b;
+
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
   | { kind: 'giant'; tile: Tile }
@@ -1939,7 +1952,8 @@ export type WorldLayerName =
   | 'hover'
   | 'terrainTop'
   | 'range'
-  | 'highlight';
+  | 'highlight'
+  | 'buildGhost';
 
 /**
  * The order `world`'s children are added in — docs/design/water-shader.md §3.2
@@ -1977,7 +1991,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'highlight'];
+  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2359,6 +2373,16 @@ export class HexMapRenderer {
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
+  // The quick build's ghost (`setBuildGhost`): the hovered hex's would-be building, faded, in one sprite above the ground art.
+  // The ghost hex gets its own green or red outline here too (`applyBuildGhost`), above the trees; the hover outline skips it.
+  private buildGhostLayer = new Container();
+  private buildGhostSprite = new Sprite();
+  // The ghost's hex outline, in the ghost layer above the trees (the settlement view's hover outline lies under them).
+  private buildGhostOutline = new Graphics();
+  private buildGhostState: BuildGhost | null = null;
+  /** Where the ghost sprite rests (world units); the shake offsets it from here. */
+  private buildGhostRest = { x: 0, y: 0 };
+  private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
   // on `options.highlightCoord`, redrawn every tick since the pulse itself
   // is time-based, unlike everything else here which only redraws on a
@@ -2875,6 +2899,7 @@ export class HexMapRenderer {
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
       highlight: this.highlightLayer,
+      buildGhost: this.buildGhostLayer,
     };
   }
 
@@ -3103,6 +3128,7 @@ export class HexMapRenderer {
     this.mapAnimMs += this.app!.ticker.deltaMS * waterDebugTuning.mapAnimationSpeed;
     this.advanceTopAnimations(clampAnimationDeltaMs(this.app!.ticker.deltaMS) * waterDebugTuning.mapAnimationSpeed);
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
+    this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
     // modes, not just settlement: the governor is measuring this device's
     // general Pixi frame rate (worldModel.tick, fog, markers, the camera
@@ -3760,7 +3786,7 @@ export class HexMapRenderer {
         .fill({ color: HOVER_FILL, alpha: 0.28 })
         .stroke({ width: 4, color: HOVER_STROKE, alpha: 1 });
     } else {
-      drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+      this.drawHoverOutline(coord);
     }
 
     if (mode === 'settlement') {
@@ -3768,6 +3794,102 @@ export class HexMapRenderer {
       const info = this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river);
       this.options.onHoverChange?.(onMarker ? { ...info, onMarker: true } : info);
     }
+  }
+
+  /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhost`). */
+  private drawHoverOutline(coord: AxialCoord) {
+    const ghost = this.buildGhostState;
+    // The ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhost`), above the trees.
+    if (ghost && coordKey(ghost.coord) === coordKey(coord)) return;
+    drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+  }
+
+  /**
+   * The quick build's ghost (premium, docs/design/quick-build.md): the level-1 art of `type` drawn faded on `coord`, and the hover
+   * outline of that hex green where `fits` and red (with the ghost tinted red) where not; null removes both. One sprite and one outline,
+   * redrawn only when the hex, the type or the verdict changes. Settlement view only.
+   */
+  setBuildGhost(ghost: BuildGhost | null) {
+    const prev = this.buildGhostState;
+    const same =
+      (!prev && !ghost) ||
+      (!!prev && !!ghost && coordKey(prev.coord) === coordKey(ghost.coord) && prev.type === ghost.type && prev.fits === ghost.fits);
+    if (same) return;
+    this.buildGhostState = ghost;
+    if (!ghost || prev?.type !== ghost.type || (prev && coordKey(prev.coord) !== coordKey(ghost.coord))) this.buildGhostShake = null;
+    this.applyBuildGhost();
+    // The outline follows: the previous hex goes back to white, the ghost's hex gets its colour.
+    const hovered = this.hoveredKey;
+    if (hovered) {
+      const at = ghost && coordKey(ghost.coord) === hovered ? ghost.coord : prev && coordKey(prev.coord) === hovered ? prev.coord : null;
+      if (at && !this.options.worldModel.getTile(at.q, at.r).giant) {
+        this.hoverLayer.clear();
+        this.drawHoverOutline(at);
+      }
+    }
+  }
+
+  /** The ghost shakes sideways like a refused construction dial (same keyframes and time); with `reducedMotion` it does not move. */
+  shakeBuildGhost(reducedMotion: boolean) {
+    if (!this.buildGhostState || reducedMotion) return;
+    this.buildGhostShake = { startedAt: performance.now(), reducedMotion };
+  }
+
+  /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
+  private buildGhostArt(coord: AxialCoord, type: string): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+    const textures = this.textures;
+    if (!textures || this.options.mode !== 'settlement') return null;
+    const { worldModel } = this.options;
+    const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
+    if (tile.giant) return null;
+    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r));
+    const base = this.baseArtOf(coord, plan);
+    if (plan.kind === 'art') {
+      const top = topTextureFor(textures, plan.tile, plan.art);
+      if (top) return { texture: top };
+    }
+    return base.top ?? base;
+  }
+
+  private applyBuildGhost() {
+    const ghost = this.buildGhostState;
+    const sprite = this.buildGhostSprite;
+    const outline = this.buildGhostOutline;
+    outline.clear();
+    if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
+    if (ghost && this.options.mode === 'settlement') {
+      const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
+      const hex = this.hexOutline(ghost.coord, 4);
+      drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
+      drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
+    }
+    const art = ghost ? this.buildGhostArt(ghost.coord, ghost.type) : null;
+    if (!ghost || !art) {
+      sprite.visible = false;
+      return;
+    }
+    if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
+    const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
+    const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
+    sprite.texture = art.texture;
+    sprite.width = TILE_W;
+    sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
+    this.buildGhostRest = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+    sprite.position.set(this.buildGhostRest.x, this.buildGhostRest.y);
+    sprite.alpha = BUILD_GHOST_ALPHA;
+    sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
+    sprite.visible = true;
+  }
+
+  /** Per tick: the refused ghost's shake, in screen px converted to world units. */
+  private tickBuildGhostShake() {
+    const shake = this.buildGhostShake;
+    if (!shake) return;
+    const elapsed = performance.now() - shake.startedAt;
+    const done = elapsed >= REJECT_SHAKE_MS;
+    const offset = done ? 0 : rejectShakeOffset(elapsed, shake.reducedMotion);
+    this.buildGhostSprite.position.x = this.buildGhostRest.x + offset / this.camera.zoom;
+    if (done) this.buildGhostShake = null;
   }
 
   /**

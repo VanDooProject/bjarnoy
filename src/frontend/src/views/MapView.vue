@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import { buildingName, terrainName } from '../i18n/catalogueNames';
@@ -30,7 +30,7 @@ import ArmyHoverCard from '../components/hud/ArmyHoverCard.vue';
 import ArmyPhoneSheet from '../components/hud/ArmyPhoneSheet.vue';
 import ArmyRingMenu from '../components/hud/ArmyRingMenu.vue';
 import HoldProgress from '../components/hud/HoldProgress.vue';
-import QuickUpgradeChip from '../components/hud/QuickUpgradeChip.vue';
+import QuickModeChip from '../components/hud/QuickModeChip.vue';
 import BuildingModal from '../components/hud/BuildingModal.vue';
 import TrainingModal from '../components/hud/TrainingModal.vue';
 import BuildRefusalChip from '../components/hud/BuildRefusalChip.vue';
@@ -43,7 +43,7 @@ import {
   isCampSite,
   isShorelineHex,
 } from '../lib/founding';
-import RingMenu, { type RingAction, type RingCategory } from '../components/hud/RingMenu.vue';
+import RingMenu, { type RingAction, type RingBuilding, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
 import FogPerfPanel from '../components/hud/FogPerfPanel.vue';
 import FpsMeter from '../components/hud/FpsMeter.vue';
@@ -58,6 +58,8 @@ import { useQuickUpgradeStore } from '../stores/quickUpgrade';
 import { useQuickUpgradeInput } from '../composables/useQuickUpgradeInput';
 import { useArmyFoundingOffers } from '../composables/useArmyFoundingOffers';
 import { realmToSwitchTo } from '../lib/realmTap';
+import { quickBuildFit, type QuickBuildFit } from '../lib/map/quickBuild';
+import { motionPreferences } from '../lib/perf/motionPreferences';
 import { apiErrorMessage } from '../i18n/apiErrors';
 import { usePlayerStore } from '../stores/player';
 import { armyOverlayMovement, campArmyMarkers, campFleetLiveCoord, foreignArmyMarker } from '../lib/map/armyOverlay';
@@ -832,6 +834,8 @@ const modalOwnerLabel = computed(() => {
 // previous ring needed is gone with it.
 const ringMaxScale = useRingMaxScale();
 const ringScreen = ref<RingPlacement | null>(null);
+/** The layer the open ring starts on: `['build']` for a premium Shift+click (the categories first), else the root. */
+const ringStartPath = ref<string[]>([]);
 
 // The ring must stay clear of the HUD panels, which means knowing how big the
 // stage actually is. A ResizeObserver on the stage element rather than
@@ -982,7 +986,12 @@ const {
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
 // World zoom only offers the army action, so it has no build ring at all.
-const ringCategories = computed<RingCategory[]>(() => (mode.value === 'world' ? [] : buildCategories.value));
+// Premium: every building bubble can be held, which turns the build mode on with that building (onRingHold).
+const ringCategories = computed<RingCategory[]>(() =>
+  mode.value === 'world'
+    ? []
+    : buildCategories.value.map((c) => ({ ...c, buildings: c.buildings.map((b) => ({ ...b, holdable: quickUpgrade.available })) })),
+);
 
 const sendSources = useSendSources();
 
@@ -1422,6 +1431,8 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
     quickUpgradeAt(coord, tile);
     return;
   }
+  // Quick build (premium; Ctrl/Cmd held with a last building, or the build mode): a click orders that building on the hex, no ring.
+  if (mode.value === 'settlement' && quickUpgrade.quickBuildType && quickBuildAt(coord, tile)) return;
   // World mode used to click-to-enter the settlement unconditionally here —
   // zoom is now the only way in (the zoom-driven transition above/pinch-zoom
   // still does that); a plain tap opens the same ring menu settlement mode
@@ -1443,6 +1454,15 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
   }
   selectedCoord.value = coord;
   selectedTile.value = ringTile;
+  // Premium Shift+click on a hex whose ring offers Build: the ring opens with Build already open, the categories as its first ring.
+  ringStartPath.value =
+    mode.value === 'settlement' &&
+    quickUpgrade.available &&
+    quickUpgrade.shiftHeld &&
+    rootActions.value.some((a) => a.id === 'build' && !a.disabled) &&
+    buildCategories.value.length
+      ? ['build']
+      : [];
   ringScreen.value = roomForRing(screen);
   actionError.value = switchError;
 }
@@ -1491,6 +1511,7 @@ function clearRingFootprint() {
 }
 
 function closeRing() {
+  ringStartPath.value = [];
   armyRing.value = null;
   selectedCoord.value = null;
   selectedTile.value = null;
@@ -1604,17 +1625,28 @@ async function buildFromRing(type: BuildableType) {
   actionError.value = null;
   // What the ring promised this building costs (read before the ring closes: the categories follow the selected tile).
   const entry = ringCategories.value.flatMap((c) => c.buildings).find((b) => b.id === type);
+  // Unlike live mode the demo has no optimistic phase: the ring stays open with the reason in it.
+  await orderBuild(type, coord, entry, (message) => (actionError.value = message));
+}
+
+/**
+ * Orders `type` on `coord`: the one path of the ring's building bubbles and of the premium quick builds (Ctrl+click, build mode),
+ * so they cannot differ. `entry` is the ring's card for the building (its cost, name and time). The building becomes the one built
+ * again (`rememberBuilt`). `refuseDemo` shows why a demo placement failed.
+ */
+async function orderBuild(type: BuildableType, coord: AxialCoord, entry: RingBuilding | undefined, refuseDemo: (message: string) => void) {
   const cost = entry?.cost;
   if (DEMO_MODE) {
     if (!placeBuildingDemo(type, coord)) {
-      // Unlike live mode there is no optimistic phase: the ring stays open with the reason in it.
-      actionError.value = t('hud.ringMenu.errors.couldNotQueueBuild');
+      refuseDemo(t('hud.ringMenu.errors.couldNotQueueBuild'));
       return;
     }
+    quickUpgrade.rememberBuilt(type);
     canvasRef.value?.renderer?.forceRebuild();
     closeRing();
     return;
   }
+  quickUpgrade.rememberBuilt(type);
   await sendOptimisticOrder(coord, () => world.queueBuildOptimistic(type, coord, cost), {
     fallback: t('hud.ringMenu.errors.couldNotQueueBuild'),
     confirmed: { name: entry?.label ?? buildingName(type), level: 1, time: entry?.time ?? null },
@@ -1750,8 +1782,9 @@ function quickUpgradeAt(coord: AxialCoord, tile: Tile) {
 // Holding the ring's Upgrade bubble turns the quick upgrade mode on and closes the ring. It orders nothing: the mode switch is
 // all the hold does.
 function onRingHold(id: string) {
-  if (id !== 'upgrade') return;
-  quickUpgrade.start();
+  if (id === 'upgrade') quickUpgrade.start();
+  else if (offersBuilding(id)) quickUpgrade.startBuild(id as BuildableType);
+  else return;
   closeRing();
 }
 
@@ -1760,7 +1793,7 @@ function onRingHold(id: string) {
 // (the chip's ✕, Esc, outside presses, navigation) is composables/useQuickUpgradeInput.ts. The progress ring has no leave
 // animation on purpose: it is the gesture itself, and it ends the instant the press does.
 watch(
-  [() => canvasRef.value?.renderer, () => quickUpgrade.active],
+  [() => canvasRef.value?.renderer, () => quickUpgrade.modeActive],
   ([renderer, active]) => renderer?.setLongPressEnabled(active),
   { immediate: true },
 );
@@ -1768,6 +1801,88 @@ const mapHold = ref<{ x: number; y: number } | null>(null);
 function onMapLongPressProgress(state: { screen: { x: number; y: number } } | null) {
   mapHold.value = state?.screen ?? null;
 }
+
+// Quick build (premium, docs/design/quick-build.md). Whether a building fits a hex is the build ring's own verdict, read through a
+// second useBuildRing on the hex under the mouse (the "probe"); a click evaluates the clicked hex through the same probe.
+const probe = shallowRef<{ coord: AxialCoord; tile: Tile } | null>(null);
+const probeTile = computed(() => probe.value?.tile ?? null);
+const probeCoord = computed(() => probe.value?.coord ?? null);
+const probeRing = useBuildRing(probeTile, probeCoord);
+
+/** Bare ground of the realm that is run now: the only ground whose ring offers Build. */
+function isOwnBareGround(tile: Tile): boolean {
+  return !tile.buildingType && world.isRealmSettlement(tile.ownerId) && !realmToSwitchTo(mode.value, tile.ownerId, world.selectedSettlementId, world.ownRealmOf);
+}
+
+/** The ring's verdict on the quick build's building for the probed hex; null when no quick build applies. */
+const quickFit = computed<QuickBuildFit | null>(() => {
+  const type = quickUpgrade.quickBuildType;
+  const at = probe.value;
+  if (!type || !at) return null;
+  return quickBuildFit({
+    type,
+    ownGround: isOwnBareGround(at.tile),
+    buildAction: probeRing.buildAction.value,
+    categories: probeRing.categories.value,
+    stock: world.hud.available,
+    t,
+  });
+});
+
+/** The hex the mouse is over, while a quick build could apply there; the ghost, the tooltip and the outline follow it. */
+function hoveredProbe(): { coord: AxialCoord; tile: Tile } | null {
+  const info = hoverInfo.value;
+  if (!info || mode.value !== 'settlement' || !quickUpgrade.quickBuildType) return null;
+  return { coord: info.coord, tile: world.model.getTile(info.coord.q, info.coord.r) };
+}
+watch([hoverInfo, () => quickUpgrade.quickBuildType, mode], () => (probe.value = hoveredProbe()), { immediate: true, flush: 'sync' });
+
+watch(
+  [() => canvasRef.value?.renderer, probe, quickFit, () => quickUpgrade.quickBuildType],
+  ([renderer, at, fit, type]) => {
+    if (!renderer) return;
+    renderer.setBuildGhost(at && fit && type ? { coord: at.coord, type, fits: fit.fits } : null);
+  },
+  { immediate: true },
+);
+
+/** The tooltip's extra lines: the building a click would order here, its cost and time, or why it cannot go. */
+const tooltipGhost = computed(() => {
+  const fit = quickFit.value;
+  const type = quickUpgrade.quickBuildType;
+  if (!fit || !type) return undefined;
+  return { name: fit.building?.label ?? buildingName(type), fits: fit.fits, cost: fit.building?.cost, time: fit.building?.time, reason: fit.reason };
+});
+
+/** The ring's verdict on `type` for the clicked hex (the probe is pointed at it for the read and put back). */
+function quickFitAt(coord: AxialCoord, tile: Tile): QuickBuildFit | null {
+  probe.value = { coord, tile };
+  const fit = quickFit.value;
+  probe.value = hoveredProbe();
+  return fit;
+}
+
+/**
+ * The quick build's click or tap on a hex (Ctrl+click with a last building, or a tap in the build mode): orders the building exactly
+ * as the ring's bubble does and opens no ring. A hex it cannot go on sends nothing: the reason shows in the refusal chip under the
+ * hex and the ghost shakes (not with HUD motion off). Returns whether the click was handled.
+ */
+function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
+  const type = quickUpgrade.quickBuildType as BuildableType | null;
+  const fit = type ? quickFitAt(coord, tile) : null;
+  if (!type || !fit) return false;
+  if (!fit.fits) {
+    showBuildRefusal(coord, fit.reason ?? t('hud.quickBuild.cannotBuildHere'));
+    canvasRef.value?.renderer?.shakeBuildGhost(!motionPreferences.hudEnabled);
+    return true;
+  }
+  void orderBuild(type, coord, fit.building, (message) => showBuildRefusal(coord, message));
+  return true;
+}
+
+const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));
+const quickChipBuilding = computed(() => (quickUpgrade.buildMode ? buildingName(quickUpgrade.buildMode) : undefined));
+
 useQuickUpgradeInput({
   mapElement: () => canvasRef.value?.$el as Element | undefined,
   ringOpen: () => ringOpen.value,
@@ -1860,8 +1975,14 @@ useQuickUpgradeInput({
         <HudPanelDock v-phone-hidden="hudHidden" @select="onQueueSelect" @focus-army="onArmySelect" />
       </template>
       <QuestTray v-if="isMobile && !hasActiveDraft" />
-      <HexTooltip v-if="hoverInfo && !hudHovering && !hoverInfo.onMarker && !hoverCardArmyId" v-phone-hidden="hudHidden" :info="hoverInfo" :friend-owners="guild.friendlyUserIds" />
-      <QuickUpgradeChip :shown="quickUpgrade.active" @stop="quickUpgrade.stop()" />
+      <HexTooltip
+        v-if="hoverInfo && !hudHovering && !hoverInfo.onMarker && !hoverCardArmyId"
+        v-phone-hidden="hudHidden"
+        :info="hoverInfo"
+        :friend-owners="guild.friendlyUserIds"
+        :build-ghost="tooltipGhost"
+      />
+      <QuickModeChip :mode="quickChipMode" :building="quickChipBuilding" @stop="quickUpgrade.stop()" />
       <div v-if="mapHold" class="map-hold" :style="{ left: mapHold.x + 'px', top: mapHold.y + 'px' }"><HoldProgress :size="64" tone="white" /></div>
       <RingMenuHost @retracted="clearRingFootprint">
         <RingMenu
@@ -1878,6 +1999,7 @@ useQuickUpgradeInput({
           :stock="world.hud.available"
           :error="actionError"
           :dock="ringDock"
+          :start-path="ringStartPath"
           @select="onRingSelect"
           @hold="onRingHold"
           @close="closeRing"
