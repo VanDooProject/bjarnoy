@@ -23,22 +23,21 @@ describe('groupRealmsByIsland', () => {
     { id: 'i3', name: 'Skerry' },
   ];
 
-  it('puts the current realm island first and the others by name', () => {
-    const groups = groupRealmsByIsland([realm('a', 'Hrafn', 'i1'), realm('b', 'Sker', 'i3'), realm('c', 'Nyhavn', 'i2')], islands, 'a');
-    expect(groups.map((g) => g.name)).toEqual(['Vik', 'Arnes', 'Skerry']);
-    expect(groups.map((g) => g.current)).toEqual([true, false, false]);
-  });
-
-  it('sorts by island name when the current realm is on a later island', () => {
-    const groups = groupRealmsByIsland([realm('a', 'Hrafn', 'i1'), realm('b', 'Sker', 'i3'), realm('c', 'Nyhavn', 'i2')], islands, 'b');
-    expect(groups.map((g) => g.name)).toEqual(['Skerry', 'Arnes', 'Vik']);
+  it('orders islands by name, whichever realm is open', () => {
+    const realms = [realm('a', 'Hrafn', 'i1'), realm('b', 'Sker', 'i3'), realm('c', 'Nyhavn', 'i2')];
+    for (const open of ['a', 'b', 'c']) {
+      const groups = groupRealmsByIsland(realms, islands, open);
+      expect(groups.map((g) => g.name)).toEqual(['Arnes', 'Skerry', 'Vik']);
+    }
+    expect(groupRealmsByIsland(realms, islands, 'a').map((g) => g.current)).toEqual([false, false, true]);
   });
 
   it('nests several realms under their island, by name, and keeps a lone realm alone', () => {
     const groups = groupRealmsByIsland([realm('a', 'Zed', 'i1'), realm('b', 'Alf', 'i1', true), realm('c', 'Nyhavn', 'i2')], islands, 'a');
-    expect(groups[0]!.realms.map((r) => r.name)).toEqual(['Alf', 'Zed']);
-    expect(groups[0]!.realms.map((r) => r.current)).toEqual([false, true]);
-    expect(groups[1]!.realms).toHaveLength(1);
+    const vik = groups.find((g) => g.name === 'Vik')!;
+    expect(vik.realms.map((r) => r.name)).toEqual(['Alf', 'Zed']);
+    expect(vik.realms.map((r) => r.current)).toEqual([false, true]);
+    expect(groups.find((g) => g.name === 'Arnes')!.realms).toHaveLength(1);
   });
 
   it('lists realms with an unknown island last, without a name', () => {

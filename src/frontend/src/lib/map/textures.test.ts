@@ -40,7 +40,7 @@ import {
 } from './textures';
 import { PALISADE_FAMILY } from './palisadeTiles';
 import { bend60OrientationOf, bendOrientationOf, TILE_ORIENTATIONS } from './types';
-import type { BogTile, RiverTile, Tile } from './types';
+import type { BogTile, RiverTile, Tile, TileOrientation } from './types';
 import { findAtlasClip, findAtlasFrame, swayFramesPerColumn, swayPeriodFrames, type AtlasClip, type LoadedAtlas } from './atlas';
 import { clipFrameIndex, clipTimingOf, sharedClockPlayback } from './clipPlayback';
 
@@ -237,6 +237,7 @@ describe('KEY_FAMILY new building families (map fix #1)', () => {
 
   it('maps the new Bend60 sawmill composite to its own family', () => {
     expect(KEY_FAMILY.sawmillbend60).toBe('sawmillbend60');
+    expect(KEY_FAMILY.cropmillbend).toBe('cropmillbend');
   });
 
   it('never maps the grass/inland sawmill family — see textureKeyFor/riverBuildingArtFor\'s "never grass" guard', () => {
@@ -310,8 +311,14 @@ describe('riverBuildingArtFor', () => {
     expect(result).toEqual({ key: 'cropmill', orientation: expected.orientation });
   });
 
-  it('refuses a Crop Mill on a bend river tile — its art has no bend composite (riverBuildingAllowedHere already keeps this from being placed)', () => {
+  it('resolves a Crop Mill on a (gentle) bend river tile to cropmillbend, at the river art\'s own orientation', () => {
     const river = riverTile('bend', 'NW', 'SW');
+    const expected = riverArtFor(river, null);
+    expect(riverBuildingArtFor('cropmill', river)).toEqual({ key: 'cropmillbend', orientation: expected.orientation });
+  });
+
+  it('refuses a Crop Mill on a tight (bend60) river tile — its art has no composite for it', () => {
+    const river = riverTile('bend60', 'NW', 'SW');
     expect(riverBuildingArtFor('cropmill', river)).toBeUndefined();
   });
 
@@ -1954,11 +1961,10 @@ describe('bog buildings and lake decorations', () => {
     expect(textureKeyFor(tower({ terrain: 'bog', bog: bog('bog', [], null) }))).toBe('towerbog');
   });
 
-  it('draws a Reindeer Herder on forest with its forest art and keeps the grass one on grass', () => {
-    expect(KEY_FAMILY.reindeerherderforest).toBe('reindeerherder_mixed');
+  it('draws a Reindeer Herder with its one (grass) art whatever the ground', () => {
     const herder = (terrain: 'forest' | 'grass'): Tile => ({ q: 0, r: 0, terrain, buildingType: 'reindeerherder', buildingLevel: 1 });
 
-    expect(textureKeyFor(herder('forest'))).toBe('reindeerherderforest');
+    expect(textureKeyFor(herder('forest'))).toBe('reindeerherder');
     expect(textureKeyFor(herder('grass'))).toBe('reindeerherder');
   });
 
@@ -2784,5 +2790,27 @@ describe('kept orientations', () => {
       expect(['NE', 'SE']).toContain(giantOrientationFor(textures, 'naglfar#1', o));
       expect(giantOrientationFor(textures, 'giantutgard', o)).toBe(o);
     }
+  });
+
+  it('draws a building whose art ships only some rotations in one of them, and its clip with it', () => {
+    const kept = ['NE', 'SW', 'SE'];
+    const top = Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, kept.includes(o) ? ['l0', `top_${o}`] : []]));
+    const anim = Object.fromEntries(
+      TILE_ORIENTATIONS.map((o) => [o, kept.includes(o) ? [undefined, { textures: [`f_${o}`], fps: 6, playback: 'loop' }] : []]),
+    );
+    const textures = { top: { reindeerherder: top }, animTop: { reindeerherder: anim } } as unknown as TileTextures;
+    const herder = (orientation: TileOrientation): Tile => ({
+      q: 0,
+      r: 0,
+      terrain: 'grass',
+      orientation,
+      buildingType: 'reindeerherder',
+      buildingLevel: 1,
+    });
+    // kept in TILE_ORIENTATIONS order: [NE, SW, SE]; E/W -> NE, NE/SW -> SW, NW/SE -> SE
+    expect(TILE_ORIENTATIONS.map((o) => topTextureFor(textures, herder(o)))).toEqual(
+      ['top_NE', 'top_SW', 'top_SE', 'top_NE', 'top_SW', 'top_SE'],
+    );
+    expect(topAnimFor(textures, herder('W'))?.textures).toEqual(['f_NE']);
   });
 });

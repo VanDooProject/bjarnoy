@@ -236,6 +236,7 @@ function cameraAvailable(id: CampId, camera: TileOrientation): boolean {
             />
           </div>
           <p>{{ t(`docs.wildlifeCamps.list.${camp.id}.guards`) }}</p>
+          <p v-if="te(`docs.wildlifeCamps.list.${camp.id}.ford`)" data-testid="camp-ford">{{ t(`docs.wildlifeCamps.list.${camp.id}.ford`) }}</p>
           <DocsAdminNote v-if="te(`docs.wildlifeCamps.list.${camp.id}.artNote`)">{{
             t(`docs.wildlifeCamps.list.${camp.id}.artNote`)
           }}</DocsAdminNote>

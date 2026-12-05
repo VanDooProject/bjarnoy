@@ -97,16 +97,17 @@ players cannot.
 | At home | ordinary dispatch (unchanged) | free; waypoints free |
 | Standing on its destination hex | **Move on** to a new destination | free; waypoints **premium** |
 | In transit, outbound | **Append goal** — the current destination becomes a waypoint, the march continues | **premium** |
-| Returning home | nothing | — |
+| Returning home | **Halt** | free |
 | Supporting (guest) | Recall only | — |
+| Any army on the move | **Halt** | free |
 | Any field order | must pass the round-trip food check from where it stands | always |
 
 An order takes at most 5 waypoints, or 10 with a premium account.
 
 A waypoint, or a Move's destination, on ground the player has never explored doesn't have to suit the units. If it is water for a land army, or land for a fleet, the order isn't refused. The hex moves to the nearest hex the units can stand on (up to 50 hexes away), so the army marches along the shore. If there is a tie, the hex nearest the previous stop wins. On explored ground, including ground that is explored but out of sight, a hex that doesn't suit the units is still refused. Attack, Support, Raid and Hunt targets are not affected.
 
-A movement always finishes: an in-flight order may only *extend* the route, never
-divert it. That makes **append** the same operation as **move on** with the current
+An in-flight field order may only *extend* the route, never divert it; Halt and
+Recall are the only ways to stop or turn a movement. That makes **append** the same operation as **move on** with the current
 destination auto-prepended as a waypoint — one domain method, one endpoint.
 
 The food check uses `ProvisionsAt(now)` (what is left after the burn so far), not the
@@ -132,6 +133,16 @@ may walk outward indefinitely as long as it can still afford the way home.
 
 Attacking *other armies* in the open field is not in scope — it needs a target type,
 army-vs-army resolution and interception semantics of its own.
+
+## 3a. Halt
+
+- Any army on the move can be halted: on its way out, on its way home, or fleeing after a lost field battle. It walks on to the centre of the next hex on its route and stands there.
+- A halted army stands like an army that has reached its destination: it can be recalled or given a field order, and it turns home on its own when its food only just covers the way back from where it stands.
+- A halted attack, raid, hunt, support or founding march loses its target.
+- Halting an army fleeing after a lost field battle ends its protection.
+- An army in a gathering that has not left home yet leaves the gathering and stays home.
+- There is no time limit: an attack can be halted any time before it arrives.
+- Every order given to an army on the move (halt, recall, field order) takes effect at the centre of the next hex on its route.
 
 ## 4. Guests must be able to walk home (implemented)
 
@@ -161,7 +172,8 @@ The rules for **land armies** (fleets are unchanged):
 | --- | --- |
 | Sea, lake | impassable |
 | Mountain | **impassable** |
-| Wide river | **impassable**, unless a bridge stands on it (below) |
+| Wide river | **impassable**, unless a bridge stands on it (below) or it is a bear rapids ford |
+| Bear rapids (wide river) | a ford: walkable at the stream price 1.0 + RiverCrossingCost (= 9) for every army, guarded or cleared |
 | Stream (any river tile that is not wide) | walkable at a **flat `1.0 + RiverCrossingCost` (= 9)** over *any* land terrain, mountains included |
 | Anything else | its terrain cost (grass 1.0, sand 1.1, forest 1.3, bog 2.0) |
 
@@ -199,11 +211,19 @@ Consequences:
   axis-straight leg) into one straight line. `HexPathfinder.Smooth` and `smooth` in `hexPath.ts`
   do the same, on the same `HexCoord.Line` / `hexLine` hex line, so both sides return identical routes.
 - **The search is capped.** `HexPathfinder` expands at most 250,000 nodes per order, shared by
-  all the searches the order makes: every leg through its waypoints, and a field order's way
+  the searches the order makes (exceptions below): every leg through its waypoints, and a field order's way
   home (the TS twin `MAX_EXPANDED_NODES` in `hexPath.ts` matches for a single search); a long sea
   route that detours around land can need ~100,000 (a 534-hex fleet route against a 345-hex
   straight distance took 93,000, ~50 ms). Past the cap the search reports `LimitReached` and
   the order is refused as `RouteTooLong`.
+  A dispatch from several garrison spots runs the first group's search to the first stop under
+  the order's budget; once that has succeeded, the other groups' searches to the same stop each
+  get a budget of their own. The departure re-plan of a gathering (it runs at a server tick, not on
+  a player request) gives every search a full budget of its own. Routes already known are not searched again: a group's walk to the
+  join hex is the first part of its own route, and the merged army's way from the join hex to the
+  first stop is the rest of the anchor route. A refusal as `RouteTooLong` reports how far the
+  planning got: the percent (floored) of the straight-line distance from start to goal that the
+  nearest expanded hex covered, for the leg that ran out (API extension `routeProgressPercent`).
 - **Route planning is rate-limited per player.** The endpoints that run the search (dispatch,
   recall, field orders, founding retarget, sending a guest home) share one sliding-window limit
   of 30 requests per minute per player (user id; the owner id without an account); the next one
@@ -237,7 +257,7 @@ Consequences:
 - `FindPath` also takes the palisade hooks (default `null`, nothing blocked): `blocked`
   (every standing wall hex), `friendlyGate` (a gate of the army's own owner) and `halfOpen`
   (a wall's land end, charged the ground plus `HalfOpenEndCost` = 3). The rules apply in this order: wide
-  river and mountain impassable, stream flat 9, half-open end ground + 3, blocked unless a friendly
+  river (unless a bridge or ford prices it) and mountain impassable, stream flat 9, half-open end ground + 3, blocked unless a friendly
   gate, terrain cost. `PalisadeIndex` (loaded per world like the rivers) and
   `palisadeRestrictions` (`lib/map/palisadeMovement.ts`) build them; `docs/design/economy.md`
   section 5 has the wall rules.
@@ -258,6 +278,8 @@ Consequences:
   | 2, footbridge | `1.0 + FootbridgeCrossingCost` (= 4), slower than the ground, quicker than the causeway |
   | 3, king's bridge | `1.0 + KingsBridgeCrossingCost` (= 1.5), every army |
   | 4, guarded bridge | `1.0 + KingsBridgeCrossingCost` (= 1.5) for the owner's armies and their friends (the gate rule), impassable for everyone else |
+
+  A standing bridge on a bear rapids ford wins: the hex costs the bridge's price, and a guarded bridge stops everyone but its owner and their friends. With no standing bridge, the ford's stream price applies.
 
   `docs/design/economy.md` section 5 has the placement and burning rules.
 
@@ -280,4 +302,4 @@ The hazard is two copies of the terrain cost table (C# and TypeScript) drifting 
 and the tint quietly disagreeing with the server. The costs should be served from the
 backend, with a golden fixture shared between both test suites
 (`src/shared/river-pathing-golden.json`, generated by `scripts/regen-goldens/river-pathing-golden.ts`;
-it covers a wide river and a mountain stopping an army, a stream on a mountain costing 9, and walls: a gate for its owner and for an enemy, a half-open end at the ground + 3 and a sealed end).
+it covers a wide river and a mountain stopping an army, a bear rapids ford crossed at 9 (and a bridge on it winning), a stream on a mountain costing 9, and walls: a gate for its owner and for an enemy, a half-open end at the ground + 3 and a sealed end).

@@ -35,7 +35,7 @@ describe('ProfileNudge', () => {
 
   it('shows the eyebrow/title/body copy', async () => {
     const { wrapper } = await mountNudge();
-    expect(wrapper.text()).toContain('Your realm runs');
+    expect(wrapper.text()).toContain('Your settlement runs');
     expect(wrapper.text()).toContain('Three buildings, no jarl.');
   });
 

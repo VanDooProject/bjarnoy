@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -18,12 +19,10 @@ import {
   MILL_LEVELS,
   PRODUCER_LEVELS,
   buildableProducerTypes,
-  boostTerrainsOf,
   millBoostAt,
-  neighbourBoost,
 } from '../lib/docs/productionDocs';
 
-// The production page: what each producer makes, the neighbour boost, the mills that raise producers, the storage
+// The production page: what each producer makes, the mills that raise producers, the storage
 // that caps everything and the upkeep that eats food. Every number comes from the building catalogue, the economy
 // formulas (buildingEconomy.ts) or the few backend mirrors in productionDocs.ts.
 
@@ -92,18 +91,6 @@ const longhouseRow = computed(() => ({
 const pumpkinPerHour = computed(() => Math.round(definitionAt('pumpkinfarm', 1)?.productionPerHour.food ?? 0));
 const farmPerHour = computed(() => Math.round(definitionAt('farm', 1)?.productionPerHour.food ?? 0));
 
-// --- neighbour boost ---------------------------------------------------------------------------------------------
-
-const boost = neighbourBoost();
-const boostRows = computed(() =>
-  (['lumberjack', 'quarry', 'fishinghut', 'bogoreworks'] as const)
-    .filter((type) => catalogue.byType[type]?.[0]?.newPlacementDisabled !== true)
-    .map((type) => ({
-      type,
-      terrains: boostTerrainsOf(type as BuildingKind).map(terrainName).join(', '),
-    })),
-);
-
 // --- mills -------------------------------------------------------------------------------------------------------
 
 const millRows = computed(() =>
@@ -135,7 +122,7 @@ const storageRows = computed(() =>
 );
 
 const tocLinks = computed(() =>
-  ['producers', 'boost', 'mills', 'storage', 'upkeep'].map((id) => ({ href: `#${id}`, label: t(`docs.production.toc.${id}`) })),
+  ['producers', 'mills', 'storage', 'upkeep'].map((id) => ({ href: `#${id}`, label: t(`docs.production.toc.${id}`) })),
 );
 </script>
 
@@ -150,7 +137,7 @@ const tocLinks = computed(() =>
     <section id="producers" class="block">
       <h2>{{ $t('docs.production.producers.heading') }}</h2>
       <p class="text">{{ $t('docs.production.producers.growth') }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="producers-table">
           <thead>
             <tr>
@@ -184,7 +171,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <p class="muted">{{ $t('docs.production.producers.perHour') }}</p>
       <p class="text">{{ $t('docs.production.producers.longhouse', { amounts: longhouseRow.perLevel.map((a) => n(a)).join(' / ') }) }}</p>
       <i18n-t keypath="docs.production.producers.soil" tag="p" class="text" scope="global">
@@ -195,37 +182,10 @@ const tocLinks = computed(() =>
       </i18n-t>
     </section>
 
-    <section id="boost" class="block">
-      <h2>{{ $t('docs.production.boost.heading') }}</h2>
-      <p class="text">{{ $t('docs.production.boost.body', { per: boost.perNeighbour, max: boost.max }) }}</p>
-      <div class="table-scroll">
-        <table class="small" data-testid="boost-table">
-          <thead>
-            <tr>
-              <th>{{ $t('docs.production.producers.columns.building') }}</th>
-              <th>{{ $t('docs.production.boost.boostedBy') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in boostRows" :key="row.type" :data-boost="row.type">
-              <th scope="row" class="name"><BuildingLink :type="row.type" always /></th>
-              <td>{{ row.terrains }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <i18n-t keypath="docs.production.boost.none" tag="p" class="text" scope="global">
-        <template #herder><BuildingLink type="reindeerherder" /></template>
-        <template #farm><BuildingLink type="farm" /></template>
-        <template #pumpkin><BuildingLink type="pumpkinfarm" /></template>
-        <template #brickworks><BuildingLink type="claybrickworks" /></template>
-      </i18n-t>
-    </section>
-
     <section id="mills" class="block">
       <h2>{{ $t('docs.production.mills.heading') }}</h2>
       <p class="text">{{ $t('docs.production.mills.body', { max: millMax }) }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="mills-table">
           <thead>
             <tr>
@@ -256,7 +216,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.production.mills.notPumpkin" tag="p" class="text" scope="global">
         <template #crop><BuildingLink type="cropmill" /></template>
         <template #pumpkin><BuildingLink type="pumpkinfarm" /></template>
@@ -266,7 +226,7 @@ const tocLinks = computed(() =>
     <section id="storage" class="block">
       <h2>{{ $t('docs.production.storage.heading') }}</h2>
       <p class="text">{{ $t('docs.production.storage.body', { base: n(BASE_STORAGE) }) }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="storage-table">
           <thead>
             <tr>
@@ -290,7 +250,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.production.storage.levelCap" tag="p" class="text" scope="global">
         <template #great><BuildingLink type="greatstorehouse" /></template>
         <template #longhouse><BuildingLink type="longhouse" /></template>
@@ -346,11 +306,6 @@ const tocLinks = computed(() =>
 .muted {
   color: var(--muted);
   line-height: 1.6;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

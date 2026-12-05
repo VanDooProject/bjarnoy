@@ -21,7 +21,7 @@ const props = defineProps<{
   longhouses: (realmId: string) => LonghouseMember[];
   busy: boolean;
 }>();
-const emit = defineEmits<{ (e: 'pick', realm: PickerRealm): void; (e: 'centre'): void; (e: 'rename'): void }>();
+const emit = defineEmits<{ (e: 'pick', realm: PickerRealm): void; (e: 'centre', realm: PickerRealm): void; (e: 'rename', realm: PickerRealm): void }>();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const { statusLine } = useRealmText();
 
@@ -56,8 +56,8 @@ const selected = computed(() => props.islands.find((i) => i.id === selectedId.va
           touch
           :busy="busy"
           @pick="emit('pick', realm)"
-          @centre="emit('centre')"
-          @rename="emit('rename')"
+          @centre="emit('centre', realm)"
+          @rename="emit('rename', realm)"
         />
       </template>
       <template v-else>
@@ -66,7 +66,7 @@ const selected = computed(() => props.islands.find((i) => i.id === selectedId.va
             <div class="card-head">
               <RealmHex :filled="realm.current" />
               <span class="card-name">{{ realmLabel(realm) }}</span>
-              <RealmActionButtons v-if="realm.current" touch @centre="emit('centre')" @rename="emit('rename')" />
+              <RealmActionButtons v-if="realm.current" touch @centre="emit('centre', realm)" @rename="emit('rename', realm)" />
             </div>
             <RealmDetail
               :realm="realm"
@@ -81,7 +81,7 @@ const selected = computed(() => props.islands.find((i) => i.id === selectedId.va
             <div class="card-head">
               <RealmHex filled />
               <span class="card-name">{{ realmLabel(realm) }}</span>
-              <RealmActionButtons touch @centre="emit('centre')" @rename="emit('rename')" />
+              <RealmActionButtons touch @centre="emit('centre', realm)" @rename="emit('rename', realm)" />
             </div>
             <RealmLonghouses :longhouses="longhouses(realm.id)" chips />
             <div class="card-line">{{ statusLine(statuses.get(realm.id)!) }}</div>

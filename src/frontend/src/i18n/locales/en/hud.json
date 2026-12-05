@@ -6,6 +6,7 @@
     "rename": "Rename…",
     "realmCount": "{count} realm | {count} realms",
     "longhouses": "Longhouses",
+    "coords": "Coordinates",
     "building": "Building",
     "buildingTime": "{order} · {time}",
     "queueEmpty": "Build queue empty",
@@ -32,7 +33,7 @@
     "leaderboards": "Leaderboards",
     "messages": "Messages",
     "reports": "Reports",
-    "alliance": "Alliance",
+    "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
     "profileTitle": "Your profile",
@@ -40,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Settings",
-    "trigger": "I already have a realm",
+    "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
     "nameJarlTrigger": "Name your jarl",
-    "nameJarlTriggerSub": "or I already have a realm"
+    "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
     "profile": "Profile",
@@ -90,9 +91,7 @@
     "modifierTrainsLandTroops": "Trains land troops",
     "modifierTrainsShips": "Trains ships",
     "modifierTrainsCivilians": "Trains provisioners and settlers",
-    "modifierTerrainBoost": "{terrain} (+{percent}%)",
     "modifierCoastal": "Coastal",
-    "modifierCoastalBoost": "Coastal (+{percent}%)",
     "modifierShrineFavour": "+{percent}% {domain} production",
     "modifierShrineFavourLandAttack": "+{percent}% land unit attack",
     "modifierShrineFavourShipAttack": "+{percent}% ship attack",
@@ -109,6 +108,7 @@
     "bridgeAccessFriend": "Your armies may cross as a friend",
     "bridgeAccessClosed": "Your armies may not cross",
     "modifierRadiusBoost": "+{percent}% {resource} to buildings within {range} rings",
+    "modifierMillBoost": "{mill} (+{percent}%)",
     "modifierRadiusBoostOneRing": "+{percent}% {resource} to buildings within 1 ring",
     "domainFood": "Food",
     "domainIron": "Iron",
@@ -484,6 +484,9 @@
     "recalling": "Recalling…",
     "recallFailed": "Recall failed.",
     "recall": "Recall",
+    "halting": "Halting…",
+    "haltFailed": "Halt failed.",
+    "halt": "Halt",
     "fieldOrderInstructions": "Click hexes on the map to plot where this army should go next — the last click is the new destination. {count} {hexWord} plotted.",
     "hexWord": "hex | hexes",
     "freeAccountWaypoints": "Free with the account: one destination, no stops along the way.",
@@ -729,5 +732,63 @@
     "holdHint": "Hold to enable quick upgrade",
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
+  },
+  "armyCard": {
+    "yourArmy": "Your army",
+    "yourFleet": "Your fleet",
+    "armyOf": {
+      "rival": "Rival army",
+      "guild": "Guild army",
+      "treaty": "Treaty army"
+    },
+    "fleetOf": {
+      "rival": "Rival fleet",
+      "guild": "Guild fleet",
+      "treaty": "Treaty fleet"
+    },
+    "marching": {
+      "north": "Marching north",
+      "northEast": "Marching north-east",
+      "east": "Marching east",
+      "southEast": "Marching south-east",
+      "south": "Marching south",
+      "southWest": "Marching south-west",
+      "west": "Marching west",
+      "northWest": "Marching north-west"
+    },
+    "sailing": {
+      "north": "Sailing north",
+      "northEast": "Sailing north-east",
+      "east": "Sailing east",
+      "southEast": "Sailing south-east",
+      "south": "Sailing south",
+      "southWest": "Sailing south-west",
+      "west": "Sailing west",
+      "northWest": "Sailing north-west"
+    },
+    "standing": "Standing still",
+    "men": "{count} man | {count} men",
+    "ships": "{count} ship | {count} ships",
+    "unknownIntent": "Mission and target unknown",
+    "toTarget": "→ {name}",
+    "toHex": "→ Hex ({q}, {r})",
+    "returningTo": "Returning to {name}",
+    "guestAt": "Guest garrison at {name}",
+    "provisions": "Provisions",
+    "upkeep": "Upkeep",
+    "upkeepValue": "{perHour} food/h",
+    "moreHere": "+{count} more army here · click to choose | +{count} more armies here · click to choose"
+  },
+  "armyRing": {
+    "tile": "Tile",
+    "several": "{count} armies",
+    "hereSheet": "Armies here",
+    "who": {
+      "mine": "Yours",
+      "rival": "Rival",
+      "guild": "Guild",
+      "treaty": "Treaty"
+    },
+    "pick": "{who} · {size}"
   }
 }

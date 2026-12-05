@@ -603,7 +603,10 @@ public sealed class WorldService(
     /// Race-safe the same way <see cref="CreateWorldAsync"/> already is: if
     /// two replicas start at once and both pass the emptiness check, only one
     /// insert wins and the other's resulting <see cref="WorldCreationException"/>
-    /// is swallowed here rather than crashing that replica's startup.
+    /// is swallowed here rather than crashing that replica's startup. Only that
+    /// one: a <see cref="WorldCreationException"/> with still no world in the
+    /// database (every auto-drawn seed produced no islands) is rethrown, so the
+    /// caller learns why there is no world.
     /// </para>
     /// </remarks>
     public async Task SeedDefaultWorldIfNoneAsync(
@@ -635,6 +638,11 @@ public sealed class WorldService(
         }
         catch (WorldCreationException ex)
         {
+            if (!await _dbContext.Worlds.AnyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+
             logger.LogInformation(
                 ex, "Skipped seeding a default world — one already exists (likely another replica's race).");
         }
@@ -1042,6 +1050,7 @@ public sealed class WorldService(
         foreach (var world in due)
         {
             world.EndbossTriggeredAt = now;
+            world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1120,7 +1129,10 @@ public sealed class WorldService(
         }
     }
 
-    /// <summary>The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/> and the game rules.</summary>
+    /// <summary>
+    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
+    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
+    /// </summary>
     public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 

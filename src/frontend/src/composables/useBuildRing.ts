@@ -287,7 +287,7 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
 
   function ringBuildingFor(type: BuildableType, coord: AxialCoord, levels: Record<string, number>): RingBuilding {
     const definition = buildingCatalogue.byType[type]?.find((d) => d.level === 1);
-    const stats = buildingStatsAt(type, 1, tileAt(coord.q, coord.r), tileAt);
+    const stats = buildingStatsAt(type, 1, { ...tileAt(coord.q, coord.r), ownerId: world.selectedSettlementId ?? undefined }, tileAt);
     const cost = definition?.cost ?? buildingUpgradeCost(type, 1);
     const locks = [
       longhouseLock(definition?.requiredLonghouseLevel, world.hud.level),

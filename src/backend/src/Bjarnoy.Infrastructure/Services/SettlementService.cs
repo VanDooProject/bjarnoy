@@ -1673,8 +1673,8 @@ public sealed class SettlementService(
     }
 
     /// <summary>
-    /// The terrain lookup <see cref="Settlement.SettleTo"/> and friends need
-    /// for a terrain-bound producer's neighbour-adjacency boost — built fresh
+    /// The terrain lookup <see cref="Settlement.SettleTo"/> and friends take
+    /// (no longer used for production totals) — built fresh
     /// per call since a <see cref="TerrainSampler"/> is cheap (no state, no
     /// I/O) and a world's generation options can differ per request.
     /// </summary>

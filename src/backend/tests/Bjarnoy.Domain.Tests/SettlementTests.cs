@@ -476,71 +476,27 @@ public class BuildingCatalogueTests
 
     private static readonly HexCoord Origin = new(0, 0);
 
-    /// <summary>A terrain lookup returning <paramref name="matching"/> for the first <paramref name="count"/> of Origin's six neighbours, and Grass for the rest and everywhere else.</summary>
-    private static Func<HexCoord, Terrain> TerrainWithMatchingNeighbours(Terrain matching, int count)
+    /// <summary>A terrain lookup returning <paramref name="ring"/> for all six of Origin's neighbours and Grass everywhere else.</summary>
+    private static Func<HexCoord, Terrain> TerrainRingedBy(Terrain ring)
     {
-        var boosted = Origin.Neighbours().Take(count).ToHashSet();
-        return coord => boosted.Contains(coord) ? matching : Terrain.Grass;
-    }
-
-    [Fact]
-    public void BoostMultiplier_is_neutral_when_terrainAt_is_null()
-    {
-        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(BuildingType.Lumberjack, Origin, terrainAt: null));
-    }
-
-    [Fact]
-    public void BoostMultiplier_is_neutral_for_a_building_with_no_boost_entry()
-    {
-        var allForest = TerrainWithMatchingNeighbours(Terrain.Forest, 6);
-
-        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(BuildingType.Farm, Origin, allForest));
+        var neighbours = Origin.Neighbours().ToHashSet();
+        return coord => neighbours.Contains(coord) ? ring : Terrain.Grass;
     }
 
     [Theory]
-    [InlineData(0, 1.0)]
-    [InlineData(1, 1.10)]
-    [InlineData(3, 1.30)]
-    [InlineData(5, 1.50)]
-    [InlineData(6, 1.50)] // capped at 5 matching neighbours' worth
-    public void BoostMultiplier_scales_10_percent_per_matching_neighbour_up_to_the_cap(
-        int matchingNeighbours, double expected)
-    {
-        var terrainAt = TerrainWithMatchingNeighbours(Terrain.Forest, matchingNeighbours);
-
-        Assert.Equal(expected, BuildingCatalogue.BoostMultiplier(BuildingType.Lumberjack, Origin, terrainAt), 6);
-    }
-
-    [Theory]
-    [InlineData(BuildingType.Lumberjack, Terrain.Forest)]
     [InlineData(BuildingType.Quarry, Terrain.Mountain)]
     [InlineData(BuildingType.FishingHut, Terrain.Sea)]
-    public void BoostMultiplier_only_counts_each_buildings_own_matching_terrain(BuildingType type, Terrain matching)
+    [InlineData(BuildingType.FishingHut, Terrain.Lake)]
+    [InlineData(BuildingType.BogOreWorks, Terrain.Bog)]
+    [InlineData(BuildingType.BogOreWorks, Terrain.Lake)]
+    [InlineData(BuildingType.Lumberjack, Terrain.Forest)]
+    public void A_producer_ringed_by_its_favourite_terrain_makes_exactly_its_base_output(BuildingType type, Terrain ring)
     {
-        var terrainAt = TerrainWithMatchingNeighbours(matching, 6);
+        var building = new PlacedBuilding(Origin, type, 3);
 
-        Assert.Equal(1.50, BuildingCatalogue.BoostMultiplier(type, Origin, terrainAt), 6);
+        var (production, _) = BuildingCatalogue.Totals([building], TerrainRingedBy(ring));
 
-        // A different terrain than the one this building matches gives no boost at all.
-        var wrongTerrain = matching == Terrain.Forest ? Terrain.Mountain : Terrain.Forest;
-        var noMatch = TerrainWithMatchingNeighbours(wrongTerrain, 6);
-        Assert.Equal(1.0, BuildingCatalogue.BoostMultiplier(type, Origin, noMatch), 6);
-    }
-
-    [Fact]
-    public void Totals_with_terrain_applies_the_boost_to_the_matching_producer_only()
-    {
-        var allForest = TerrainWithMatchingNeighbours(Terrain.Forest, 6);
-        var lumberjack = new PlacedBuilding(Origin, BuildingType.Lumberjack, 2);
-        var farm = new PlacedBuilding(new HexCoord(5, 5), BuildingType.Farm, 2);
-
-        var (production, _) = BuildingCatalogue.Totals([lumberjack, farm], allForest);
-
-        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood * 1.50;
-        var expectedFood = BuildingCatalogue.Get(BuildingType.Farm, 2).ProductionPerHour.Food; // unboosted
-
-        Assert.Equal(expectedWood, production.Wood, 6);
-        Assert.Equal(expectedFood, production.Food, 6);
+        Assert.Equal(BuildingCatalogue.Get(type, 3).ProductionPerHour, production);
     }
 
     [Theory]
@@ -586,7 +542,7 @@ public class BuildingCatalogueTests
         var inRange = new PlacedBuilding(Origin.Neighbours()[0], BuildingType.Lumberjack, 2);
         var beyondRange = new PlacedBuilding(new HexCoord(10, 10), BuildingType.Lumberjack, 2);
 
-        var (production, _) = BuildingCatalogue.Totals([sawmill, inRange, beyondRange], terrainAt: null);
+        var (production, _) = BuildingCatalogue.Totals([sawmill, inRange, beyondRange], null);
 
         var baseWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood;
         var expectedWood = baseWood * 1.05 + baseWood; // boosted + unboosted
@@ -602,7 +558,7 @@ public class BuildingCatalogueTests
         var farm = new PlacedBuilding(Origin.Neighbours()[0], BuildingType.Farm, 2);
         var pumpkinFarm = new PlacedBuilding(Origin.Neighbours()[1], BuildingType.PumpkinFarm, 2);
 
-        var (production, _) = BuildingCatalogue.Totals([cropMill, farm, pumpkinFarm], terrainAt: null);
+        var (production, _) = BuildingCatalogue.Totals([cropMill, farm, pumpkinFarm], null);
 
         var expectedFood =
             BuildingCatalogue.Get(BuildingType.Farm, 2).ProductionPerHour.Food * 1.05
@@ -620,7 +576,7 @@ public class BuildingCatalogueTests
         var sawmillB = new PlacedBuilding(lumberjackCoord.Neighbours()[1], BuildingType.Sawmill, 1);
         var lumberjack = new PlacedBuilding(lumberjackCoord, BuildingType.Lumberjack, 1);
 
-        var (production, _) = BuildingCatalogue.Totals([sawmillA, sawmillB, lumberjack], terrainAt: null);
+        var (production, _) = BuildingCatalogue.Totals([sawmillA, sawmillB, lumberjack], null);
 
         var baseWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 1).ProductionPerHour.Wood;
         Assert.Equal(baseWood * 1.10, production.Wood, 6); // 5% + 5%, both sawmills in range
@@ -729,10 +685,10 @@ public class BuildingCatalogueTests
     }
 
     [Fact]
-    public void CropMill_only_stands_on_a_straight_river_tile()
+    public void CropMill_stands_on_a_straight_or_bend_river_tile()
     {
         var definition = BuildingCatalogue.Get(BuildingType.CropMill, 1);
-        Assert.Equal(new HashSet<RiverTileShape> { RiverTileShape.Straight }, definition.RequiresRiverShape);
+        Assert.Equal(new HashSet<RiverTileShape> { RiverTileShape.Straight, RiverTileShape.Bend }, definition.RequiresRiverShape);
     }
 
     [Fact]
@@ -1254,31 +1210,28 @@ public class SettlementTests
     }
 
     [Fact]
-    public void SettleTo_applies_a_lumberjacks_forest_adjacency_boost_when_a_terrain_lookup_is_given()
+    public void SettleTo_gives_a_lumberjack_no_forest_adjacency_boost_when_a_terrain_lookup_is_given()
     {
         var settlement = Found();
         var coord = new HexCoord(1, 0);
         var order = Plan(settlement, BuildingType.Lumberjack, coord, Terrain.Forest, T0);
         var queued = settlement.Enqueue(order, T0);
 
-        // Every neighbour of the lumberjack's hex is Forest, so the boost caps at +50%.
+        // Every neighbour of the lumberjack's hex is Forest, which still gives no boost.
         Func<HexCoord, Terrain> allForest = _ => Terrain.Forest;
 
         var boosted = queued.SettleTo(order.CompletesAt!.Value, terrainAt: allForest).Settlement;
         var unboosted = queued.SettleTo(order.CompletesAt!.Value).Settlement;
 
-        // Only the lumberjack's own share of the wood rate is boosted; the
-        // longhouse's flat contribution is unaffected — so the two rates
-        // don't simply differ by a flat 1.5x.
         var longhouseWood = BuildingCatalogue.Get(BuildingType.Longhouse, 1).ProductionPerHour.Wood;
         var lumberjackWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 1).ProductionPerHour.Wood;
 
         Assert.Equal(longhouseWood + lumberjackWood, unboosted.Resources.RatePerHour.Wood, 6);
-        Assert.Equal(longhouseWood + (lumberjackWood * 1.50), boosted.Resources.RatePerHour.Wood, 6);
+        Assert.Equal(longhouseWood + lumberjackWood, boosted.Resources.RatePerHour.Wood, 6);
     }
 
     [Fact]
-    public void SetBuildingLevel_applies_the_same_terrain_boost_as_SettleTo()
+    public void SetBuildingLevel_gives_a_lumberjack_no_forest_boost()
     {
         var settlement = Found();
         var coord = new HexCoord(1, 0);
@@ -1289,7 +1242,7 @@ public class SettlementTests
         var result = built.SetBuildingLevel(coord, level: 2, order.CompletesAt!.Value, terrainAt: allForest);
 
         Assert.True(result.Accepted);
-        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood * 1.50
+        var expectedWood = BuildingCatalogue.Get(BuildingType.Lumberjack, 2).ProductionPerHour.Wood
             + BuildingCatalogue.Get(BuildingType.Longhouse, 1).ProductionPerHour.Wood;
         Assert.Equal(expectedWood, result.Settlement!.Resources.RatePerHour.Wood, 6);
     }
@@ -2043,32 +1996,36 @@ public class SettlementTests
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
 
-    [Theory]
-    [InlineData(RiverTileShape.Bend)]
-    [InlineData(RiverTileShape.Bend60)]
-    public void A_crop_mill_is_refused_on_a_bend_or_bend60_river_tile_unlike_the_sawmill(RiverTileShape shape)
+    [Fact]
+    public void A_crop_mill_is_refused_on_a_bend60_river_tile_unlike_the_sawmill()
     {
-        // Unlike the Sawmill (which has both a Bend and a Bend60 composite —
-        // see A_sawmill_may_be_built_on_a_straight_bend_or_bend60_river_tile
-        // above), the Crop Mill's vendor art only has a Straight-river
-        // composite: its waterwheel stands directly in the current.
+        // Unlike the Sawmill (which also has a Bend60 composite — see
+        // A_sawmill_may_be_built_on_a_straight_bend_or_bend60_river_tile
+        // above), the Crop Mill's art covers only the full-width Straight and
+        // the gentler Bend: its waterwheel stands directly in the current.
         var settlement = FoundAtLonghouseLevel(20);
 
         var decision = settlement.PlanBuild(
             BuildingType.CropMill, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            riverShapeAt: shape);
+            riverShapeAt: RiverTileShape.Bend60);
 
         Assert.Equal(BuildRejection.TerrainNotAllowed, decision.Rejection);
     }
 
-    [Fact]
-    public void A_crop_mill_may_be_built_on_a_straight_river_tile()
+    [Theory]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Plain)]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Meander)]
+    [InlineData(RiverTileShape.Straight, RiverVariant.Island)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Plain)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Meander)]
+    [InlineData(RiverTileShape.Bend, RiverVariant.Island)]
+    public void A_crop_mill_may_be_built_on_a_straight_or_bend_river_tile_in_any_variant(RiverTileShape shape, RiverVariant variant)
     {
         var settlement = FoundAtLonghouseLevel(20, (BuildingType.Farm, 10));
 
         var decision = settlement.PlanBuild(
             BuildingType.CropMill, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            riverShapeAt: RiverTileShape.Straight);
+            riverShapeAt: shape, riverVariantAt: variant);
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -2135,9 +2092,9 @@ public class SettlementTests
     }
 
     [Theory]
-    [InlineData(RiverTileShape.Bend, RiverVariant.Meander)]
     [InlineData(RiverTileShape.Bend60, RiverVariant.Plain)]
-    public void A_crop_mill_stays_refused_on_a_bend_or_bend60_river_tile_regardless_of_variant(
+    [InlineData(RiverTileShape.Bend60, RiverVariant.Loop)]
+    public void A_crop_mill_stays_refused_on_a_bend60_river_tile_regardless_of_variant(
         RiverTileShape shape, RiverVariant variant)
     {
         var settlement = FoundAtLonghouseLevel(20);

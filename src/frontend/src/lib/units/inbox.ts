@@ -112,7 +112,7 @@ export function inboxTone(item: InboxItem): InboxTone {
     case 'camp':
       return isCampReportVictory(item.report) ? 'win' : 'loss';
     case 'army':
-      return item.report.kind === 'stuck' ? 'tie' : 'loss';
+      return item.report.kind === 'stuck' || item.report.kind === 'fleetstuck' ? 'tie' : 'loss';
     case 'trade':
       return 'trade';
   }

@@ -13,30 +13,20 @@ public class FieldBattleResolverTests
     // Provisions already at (or above) the food capacity: there is no room to refill.
     private const double AtCapacity = double.PositiveInfinity;
 
-    [Fact]
-    public void Same_owner_is_never_hostile()
-    {
-        var user = Guid.NewGuid();
-        Assert.False(FieldBattleResolver.IsHostile(user, guildAId: null, user, guildBId: null));
-        Assert.False(FieldBattleResolver.IsHostile(user, guildAId: Guid.NewGuid(), user, guildBId: Guid.NewGuid()));
-    }
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)]
+    public void Same_owner_same_guild_or_a_peace_treaty_is_never_hostile(bool sameOwner, bool sameGuild, bool peaceTreaty) =>
+        Assert.False(FieldBattleResolver.IsHostile(sameOwner, sameGuild, peaceTreaty));
 
     [Fact]
-    public void Same_guild_is_never_hostile_even_for_different_owners()
-    {
-        var guild = Guid.NewGuid();
-        Assert.False(FieldBattleResolver.IsHostile(Guid.NewGuid(), guild, Guid.NewGuid(), guild));
-    }
+    public void Anyone_else_is_hostile() =>
+        Assert.True(FieldBattleResolver.IsHostile(sameOwner: false, sameGuild: false, peaceTreaty: false));
 
     [Fact]
-    public void Different_owners_and_guilds_are_hostile()
-    {
-        Assert.True(FieldBattleResolver.IsHostile(Guid.NewGuid(), null, Guid.NewGuid(), null));
-        Assert.True(FieldBattleResolver.IsHostile(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()));
-    }
-
-    [Fact]
-    public void ClaimAt_uses_the_specific_towers_own_halved_bonus_inside_its_disc()
+    public void ClaimAt_uses_the_specific_towers_own_full_bonus_inside_its_disc()
     {
         var centre = new HexCoord(0, 0);
         // Inside the longhouse's reach, so the tower is connected and claims (the chain rule).
@@ -46,12 +36,12 @@ public class FieldBattleResolverTests
         var claim = FieldBattleResolver.ClaimAt(tower.Coord, centre, buildings);
 
         Assert.True(claim.Claims);
-        // Tower level 4 -> BuildingCatalogue.TowerDefenseBonusPercent(4) = 20, halved = 10.
-        Assert.Equal(10.0, claim.DefenseBonusPercent);
+        // Tower level 4 -> BuildingCatalogue.TowerDefenseBonusPercent(4) = 20.
+        Assert.Equal(20.0, claim.DefenseBonusPercent);
     }
 
     [Fact]
-    public void ClaimAt_uses_the_highest_tower_level_halved_inside_the_central_disc()
+    public void ClaimAt_uses_the_highest_tower_level_in_full_inside_the_central_disc()
     {
         var centre = new HexCoord(0, 0);
         var longhouse = new PlacedBuilding(centre, BuildingType.Longhouse, Level: 3);
@@ -66,8 +56,8 @@ public class FieldBattleResolverTests
         var claim = FieldBattleResolver.ClaimAt(farHex, centre, buildings);
 
         Assert.True(claim.Claims);
-        // Highest tower level 6 -> TowerDefenseBonusPercent(6) = 30, halved = 15.
-        Assert.Equal(15.0, claim.DefenseBonusPercent);
+        // Highest tower level 6 -> TowerDefenseBonusPercent(6) = 30.
+        Assert.Equal(30.0, claim.DefenseBonusPercent);
     }
 
     [Fact]
@@ -84,7 +74,7 @@ public class FieldBattleResolverTests
 
         Assert.True(cutOff.Claims);
         Assert.Equal(0.0, cutOff.DefenseBonusPercent);
-        Assert.Equal(BuildingCatalogue.TowerDefenseBonusPercent(5) * 0.5, connected.DefenseBonusPercent);
+        Assert.Equal(BuildingCatalogue.TowerDefenseBonusPercent(5), connected.DefenseBonusPercent);
     }
 
     [Fact]
@@ -144,7 +134,7 @@ public class FieldBattleResolverTests
     [Fact]
     public void Exactly_one_defender_fights_with_defense_stat_plus_its_halved_bonus()
     {
-        var sideAClaim = new FieldBattleClaim(true, 20); // e.g. tower level 4 halved.
+        var sideAClaim = new FieldBattleClaim(true, 20); // e.g. tower level 4.
         var sideA = new[] { new UnitStack(UnitType.Spearman, 10) }; // Defense 35 each -> 350 base.
         var sideB = new[] { new UnitStack(UnitType.Axeman, 1) };
 

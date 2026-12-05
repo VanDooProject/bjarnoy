@@ -14,7 +14,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// Guilds through the real HTTP stack: founding, membership, the
-/// board, and peace treaties. See docs/design/guild-alliance-system.md.
+/// board, and peace treaties. See docs/design/guild-system.md.
 /// </summary>
 public sealed class GuildEndpointsTests : IAsyncLifetime
 {

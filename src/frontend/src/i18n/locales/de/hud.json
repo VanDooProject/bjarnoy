@@ -6,6 +6,7 @@
     "rename": "Umbenennen …",
     "realmCount": "{count} Reich | {count} Reiche",
     "longhouses": "Langhäuser",
+    "coords": "Koordinaten",
     "building": "Im Bau",
     "buildingTime": "{order} · {time}",
     "queueEmpty": "Keine Bauaufträge",
@@ -32,7 +33,7 @@
     "leaderboards": "Ranglisten",
     "messages": "Nachrichten",
     "reports": "Meldungen",
-    "alliance": "Allianz",
+    "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
     "profileTitle": "Dein Profil",
@@ -40,11 +41,11 @@
   },
   "returningPlayer": {
     "settings": "Einstellungen",
-    "trigger": "Ich habe schon ein Reich",
+    "trigger": "Ich habe eine Siedlung",
     "triggerSub": "oder möchte einer anderen Welt beitreten",
     "logIn": "Anmelden",
     "nameJarlTrigger": "Jarl benennen",
-    "nameJarlTriggerSub": "oder ich habe schon ein Reich"
+    "nameJarlTriggerSub": "oder ich habe eine Siedlung"
   },
   "accountMenu": {
     "profile": "Profil",
@@ -90,9 +91,7 @@
     "modifierTrainsLandTroops": "Bildet Landtruppen aus",
     "modifierTrainsShips": "Baut Schiffe",
     "modifierTrainsCivilians": "Bildet Furiere und Siedler aus",
-    "modifierTerrainBoost": "{terrain} (+{percent}%)",
     "modifierCoastal": "Küste",
-    "modifierCoastalBoost": "Küste (+{percent}%)",
     "modifierShrineFavour": "+{percent}% {domain}-Produktion",
     "modifierShrineFavourLandAttack": "+{percent}% Angriff für Landeinheiten",
     "modifierShrineFavourShipAttack": "+{percent}% Schiffsangriff",
@@ -109,6 +108,7 @@
     "bridgeAccessFriend": "Deine Armeen dürfen als Freund hinüber",
     "bridgeAccessClosed": "Deine Armeen dürfen nicht hinüber",
     "modifierRadiusBoost": "+{percent}% {resource} für Gebäude im Umkreis von {range} Ringen",
+    "modifierMillBoost": "{mill} (+{percent}%)",
     "modifierRadiusBoostOneRing": "+{percent}% {resource} für Gebäude im Umkreis von 1 Ring",
     "domainFood": "Nahrung",
     "domainIron": "Eisen",
@@ -125,7 +125,7 @@
     "towerLevel0": "Eingenommen"
   },
   "ringMenu": {
-    "shrineLimitLock": "Dein Gebiet hat bereits einen Schrein",
+    "shrineLimitLock": "Dein Reich hat bereits einen Schrein",
     "greatStorehouseLock": "Benötigt {count} Lagerhaus auf Stufe {level} | Benötigt {count} Lagerhäuser auf Stufe {level}",
     "occupiedLock": {
       "giant": "Von einem Riesenwahrzeichen belegt",
@@ -484,6 +484,9 @@
     "recalling": "Wird zurückgerufen…",
     "recallFailed": "Rückruf fehlgeschlagen.",
     "recall": "Zurückrufen",
+    "halting": "Wird angehalten…",
+    "haltFailed": "Anhalten fehlgeschlagen.",
+    "halt": "Anhalten",
     "fieldOrderInstructions": "Klicke auf Hexfelder, um festzulegen, wohin diese Armee als Nächstes ziehen soll — der letzte Klick ist das neue Ziel. {count} {hexWord} geplant.",
     "hexWord": "Hexfeld | Hexfelder",
     "freeAccountWaypoints": "Kostenlos im Konto enthalten: ein Ziel, keine Zwischenstopps.",
@@ -729,5 +732,63 @@
     "holdHint": "Halten für Schnellausbau",
     "shiftHint": "Umschalt+Klick: auf Stufe {level} ausbauen",
     "premiumShift": "Premium: Mit Umschalt+Klick ausbauen"
+  },
+  "armyCard": {
+    "yourArmy": "Deine Armee",
+    "yourFleet": "Deine Flotte",
+    "armyOf": {
+      "rival": "Feindliche Armee",
+      "guild": "Gildenarmee",
+      "treaty": "Verbündete Armee"
+    },
+    "fleetOf": {
+      "rival": "Feindliche Flotte",
+      "guild": "Gildenflotte",
+      "treaty": "Verbündete Flotte"
+    },
+    "marching": {
+      "north": "Marschiert nach Norden",
+      "northEast": "Marschiert nach Nordosten",
+      "east": "Marschiert nach Osten",
+      "southEast": "Marschiert nach Südosten",
+      "south": "Marschiert nach Süden",
+      "southWest": "Marschiert nach Südwesten",
+      "west": "Marschiert nach Westen",
+      "northWest": "Marschiert nach Nordwesten"
+    },
+    "sailing": {
+      "north": "Segelt nach Norden",
+      "northEast": "Segelt nach Nordosten",
+      "east": "Segelt nach Osten",
+      "southEast": "Segelt nach Südosten",
+      "south": "Segelt nach Süden",
+      "southWest": "Segelt nach Südwesten",
+      "west": "Segelt nach Westen",
+      "northWest": "Segelt nach Nordwesten"
+    },
+    "standing": "Steht still",
+    "men": "{count} Mann | {count} Mann",
+    "ships": "{count} Schiff | {count} Schiffe",
+    "unknownIntent": "Auftrag und Ziel sind dir unbekannt",
+    "toTarget": "→ {name}",
+    "toHex": "→ Feld ({q}, {r})",
+    "returningTo": "Auf dem Rückweg nach {name}",
+    "guestAt": "Gastgarnison in {name}",
+    "provisions": "Vorräte",
+    "upkeep": "Unterhalt",
+    "upkeepValue": "{perHour} Nahrung/h",
+    "moreHere": "+{count} weitere Armee hier · Klick zum Auswählen | +{count} weitere Armeen hier · Klick zum Auswählen"
+  },
+  "armyRing": {
+    "tile": "Feld",
+    "several": "{count} Armeen",
+    "hereSheet": "Armeen hier",
+    "who": {
+      "mine": "Deine",
+      "rival": "Feind",
+      "guild": "Gilde",
+      "treaty": "Bündnis"
+    },
+    "pick": "{who} · {size}"
   }
 }
