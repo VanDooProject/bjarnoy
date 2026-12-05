@@ -3,6 +3,7 @@ import { markRaw } from 'vue';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
 import { apiErrorMessage, rejectionCodeOf } from '../i18n/apiErrors';
 import { i18n } from '../i18n';
+import { missionName } from '../i18n/catalogueNames';
 import type {
   ArmyResponse,
   BuildOrderResponse,
@@ -735,6 +736,7 @@ export const useWorldStore = defineStore('world', {
       this.model = markRaw(new WorldModel(world.seed, world.generation));
       this.model.setWastedRevealed(world.endbossTriggered);
       this.model.setFrozenEnabled(world.frozenIslesEnabled);
+      this.model.setMountainStyle(world.mountainStyle);
       let terrain: IslandTerrainResponse[];
       try {
         // The river and bog tiles are big and only change on a reseed, so they come separately (cached, chunked), in parallel
@@ -2495,7 +2497,7 @@ export const useWorldStore = defineStore('world', {
         } else if (draft.mission === 'hunt' && !draft.targetCamp) {
           draft.error = i18n.global.t('common.errors.chooseCampToHunt');
         } else if ((draft.mission === 'attack' || draft.mission === 'support') && !draft.targetSettlementId) {
-          draft.error = i18n.global.t('common.errors.chooseSettlementFor', { mission: draft.mission });
+          draft.error = i18n.global.t('common.errors.chooseSettlementFor', { mission: missionName(draft.mission) });
         } else {
           draft.error = i18n.global.t('common.errors.selectAtLeastOneUnit');
         }

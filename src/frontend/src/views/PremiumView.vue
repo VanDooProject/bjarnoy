@@ -113,6 +113,7 @@ const tocLinks = computed(() =>
         <p class="text">{{ $t('docs.premium.quickBuild.shift') }}</p>
         <p class="text"><strong>{{ $t('docs.premium.quickBuild.againLabel') }}</strong> {{ $t('docs.premium.quickBuild.again') }}</p>
         <p class="text"><strong>{{ $t('docs.premium.quickBuild.modeLabel') }}</strong> {{ $t('docs.premium.quickBuild.mode') }}</p>
+        <p class="text"><strong>{{ $t('docs.premium.quickBuild.wallsLabel') }}</strong> {{ $t('docs.premium.quickBuild.walls') }}</p>
         <p class="text">{{ $t('docs.premium.quickBuild.refused') }}</p>
         <p class="text">{{ $t('docs.premium.quickBuild.free') }}</p>
       </section>

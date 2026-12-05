@@ -23,7 +23,8 @@ import { placeGiants, StartPositionExclusionRadius, type GiantFamily } from './g
 import { campGuardRange, isStrongCampFamily, placeCamps, placeWhaleRoads, StartPositionMargin } from './campPlacement';
 import { JOTNAR_OWNER_KEY, placeEndgame } from './endgamePlacement';
 import type { PalisadePiece } from './palisadeTiles';
-import type { CampStateResponse, IslandSoil } from '../../api/types';
+import type { CampStateResponse, IslandSoil, MountainStyle } from '../../api/types';
+import { peakCoverage, type PeakCoverage, type PeakPlacement } from './peakPieces';
 import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { claimsWithGiants } from './territory';
@@ -317,6 +318,10 @@ export class WorldModel {
    * `HexMapRenderer.maybeLoadFrozenPack`).
    */
   private frozenEnabled = false;
+  /** How this world's mountains are drawn (`WorldResponse.mountainStyle`): `peak` makes the renderer load the `peak` pack and draw `peakCoverage`. */
+  private mountainStyle: MountainStyle = 'singleTile';
+  /** Every hex a placed peak piece covers (`peakPieces.ts`), from the peak rule's per-island placements (`addPeakPlacements`). */
+  private peakByHex = new Map<string, PeakCoverage>();
   private settlements = new Map<string, Settlement>();
   /** Trade carts in transit — see `CartShipment`'s own doc comment. */
   private cartShipments = new Map<string, CartShipment>();
@@ -950,6 +955,27 @@ export class WorldModel {
 
   isFrozenEnabled(): boolean {
     return this.frozenEnabled;
+  }
+
+  /** Sets how this world's mountains are drawn — see `mountainStyle`'s doc comment. */
+  setMountainStyle(style: MountainStyle) {
+    this.mountainStyle = style;
+  }
+
+  getMountainStyle(): MountainStyle {
+    return this.mountainStyle;
+  }
+
+  /** Adds one island's peak piece placements (the peak rule's output); a hex already covered keeps its piece. */
+  addPeakPlacements(placements: readonly PeakPlacement[]) {
+    for (const [key, coverage] of peakCoverage(placements)) {
+      if (!this.peakByHex.has(key)) this.peakByHex.set(key, coverage);
+    }
+  }
+
+  /** The peak piece covering `coord` and the hex's place in it, or `undefined` for a hex no piece covers. */
+  peakCoverageAt(coord: AxialCoord): PeakCoverage | undefined {
+    return this.peakByHex.get(coordKey(coord));
   }
 
   /**

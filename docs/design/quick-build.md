@@ -17,3 +17,18 @@ Premium only. Shortcuts for placing buildings faster than going through the ring
   ring closes. Letting go earlier is a normal build. While on, each tap on a hex places that building. It turns off the
   same ways quick upgrade mode does.
 - A hex the building cannot be placed on sends nothing and shows the reason; the ghost shakes.
+
+## Wall painting
+- Desktop only.
+- Works only while the Palisade is the building in hand: the last building ordered, or picked with Ctrl+click (Cmd on
+  Mac) on the Palisade bubble in the build ring (that pick orders nothing and closes the ring).
+- Ctrl+drag (Cmd on Mac) from a hex lays a wall line along the hexes the pointer passes; skipped hexes between two
+  pointer positions are filled in along the straight hex line.
+- While dragging, each hex of the line shows a Palisade ghost: green where it can go, red where not. The walls' rules
+  (no branching) count the hexes already in the line as wall. A red hex is left out of the order; the line goes on
+  after it.
+- The line stops growing at the first hex the stock can no longer pay for (all line hexes added up), or the queue has
+  no room left for; its ghost stays red.
+- On release a confirm dialog shows the number of wall hexes and the full cost. Confirm orders every green hex;
+  Cancel or Esc orders nothing.
+- Without the Palisade in hand, Ctrl+drag pans the map like a plain drag.

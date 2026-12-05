@@ -103,4 +103,35 @@ describe('quickUpgrade store', () => {
       expect(quick.quickBuildType).toBeNull();
     });
   });
+
+  describe('wall painting', () => {
+    it('is ready with the Palisade in hand and Ctrl held, not for any other building or without Ctrl', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt('palisade');
+      expect(quick.wallPaintReady).toBe(false);
+      quick.setCtrl(true);
+      expect(quick.wallPaintReady).toBe(true);
+      quick.rememberBuilt('tower');
+      expect(quick.wallPaintReady).toBe(false);
+    });
+
+    it('picking the Palisade puts it in hand', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.pick('palisade');
+      quick.setCtrl(true);
+      expect(quick.lastBuilt).toBe('palisade');
+      expect(quick.wallPaintReady).toBe(true);
+    });
+
+    it('a free account never has it: nothing is picked and it is never ready', () => {
+      account(false);
+      const quick = useQuickUpgradeStore();
+      quick.pick('palisade');
+      quick.setCtrl(true);
+      expect(quick.lastBuilt).toBeNull();
+      expect(quick.wallPaintReady).toBe(false);
+    });
+  });
 });

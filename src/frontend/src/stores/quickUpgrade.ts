@@ -18,6 +18,9 @@ type BuildingType = NonNullable<Tile['buildingType']>;
  * wide), a held Ctrl key (Cmd on a Mac, `ctrlHeld`) that makes a click build it, and the build MODE (`buildMode`, turned on by
  * holding a building's bubble; every tap on a hex then builds that building). Shift also opens the ring on its build layer.
  *
+ * Wall painting (docs/design/quick-build.md): with the Palisade as the last building and Ctrl held (`wallPaintReady`), a drag lays a
+ * wall line instead of panning. Ctrl+click on the Palisade's bubble in the build ring puts it in hand (`pick`).
+ *
  * Only one mode runs at a time: starting one stops the other.
  */
 export const useQuickUpgradeStore = defineStore('quickUpgrade', {
@@ -58,6 +61,10 @@ export const useQuickUpgradeStore = defineStore('quickUpgrade', {
       if (this.buildMode) return this.buildMode;
       return this.ctrlHeld ? this.lastBuilt : null;
     },
+    /** Ctrl is held with the Palisade as the building in hand: a drag paints a wall line (MapView adds the view and draft conditions). */
+    wallPaintReady(): boolean {
+      return this.available && this.ctrlHeld && this.lastBuilt === 'palisade';
+    },
   },
   actions: {
     /** Turns the quick upgrade mode on (and the build mode off); nothing for an account without premium. */
@@ -83,6 +90,10 @@ export const useQuickUpgradeStore = defineStore('quickUpgrade', {
     },
     setCtrl(held: boolean) {
       this.ctrlHeld = held;
+    },
+    /** The building `type` is put in hand without ordering it (Ctrl+click on its bubble in the build ring): it is the one built again. */
+    pick(type: BuildingType) {
+      if (this.available) this.lastBuilt = type;
     },
     /** A building was ordered from the build ring (or by a quick build): it is the one built again. */
     rememberBuilt(type: BuildingType) {

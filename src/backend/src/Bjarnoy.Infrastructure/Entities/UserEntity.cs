@@ -44,8 +44,11 @@ public class UserEntity
     /// </summary>
     public required string NormalizedUserName { get; set; }
 
-    /// <summary>PBKDF2 hash from <see cref="Microsoft.AspNetCore.Identity.PasswordHasher{TUser}"/>.</summary>
-    public required string PasswordHash { get; set; }
+    /// <summary>
+    /// PBKDF2 hash from <see cref="Microsoft.AspNetCore.Identity.PasswordHasher{TUser}"/>. Null for an account
+    /// created through an external login that has not set a password; password login then fails like a wrong password.
+    /// </summary>
+    public string? PasswordHash { get; set; }
 
     public UserRole Role { get; set; } = UserRole.Player;
 

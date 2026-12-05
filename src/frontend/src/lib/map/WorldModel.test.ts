@@ -3479,3 +3479,21 @@ describe('WorldModel: Naglfar, a camp drawn as a 7-hex giant tile', () => {
     expect(model.campAt({ q: 60, r: 60 })).toBeUndefined();
   });
 });
+
+describe('WorldModel mountain style and peak placements', () => {
+  it('starts singleTile and tracks setMountainStyle', () => {
+    const model = new WorldModel();
+    expect(model.getMountainStyle()).toBe('singleTile');
+    model.setMountainStyle('peak');
+    expect(model.getMountainStyle()).toBe('peak');
+  });
+
+  it('answers which piece covers a hex across islands, and nothing elsewhere', () => {
+    const model = new WorldModel();
+    model.addPeakPlacements([{ piece: 'peaksc_pair', anchor: { q: 1, r: 1 }, orientation: 'E', cells: [{ q: 1, r: 1 }, { q: 1, r: 2 }], exits: [] }]);
+    model.addPeakPlacements([{ piece: 'peaksc_end_a', anchor: { q: 9, r: 0 }, orientation: 'W', cells: [{ q: 9, r: 0 }], exits: [] }]);
+    expect(model.peakCoverageAt({ q: 1, r: 2 })).toMatchObject({ placement: { piece: 'peaksc_pair' }, hex: { q: 0, r: 1 } });
+    expect(model.peakCoverageAt({ q: 9, r: 0 })?.placement.piece).toBe('peaksc_end_a');
+    expect(model.peakCoverageAt({ q: 0, r: 0 })).toBeUndefined();
+  });
+});
