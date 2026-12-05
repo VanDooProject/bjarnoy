@@ -157,7 +157,7 @@
       "logistics": "Logistik",
       "religion": "Schreine",
       "defense": "Verteidigung",
-      "water": "Wasser"
+      "ships": "Schiffe"
     },
     "actions": {
       "attackRaid": "Angriff / Überfall",

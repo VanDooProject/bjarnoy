@@ -277,7 +277,7 @@
       "defense": "Verteidigung",
       "logistics": "Logistik",
       "religion": "Schreine",
-      "water": "Wasser"
+      "ships": "Schiffe"
     },
     "lore": {
       "longhouse": "Das Herz der Siedlung. Seine Stufe bestimmt Claim-Radius, Bauplätze und welche Gebäude freigeschaltet sind. Außerdem liefert es ein wenig Holz und Nahrung und erweitert das Lager. Jede Siedlung beginnt mit einem Langhaus auf Gras oder, wenn sie vom Meer aus gegründet wurde, auf dem Sandstrand.",

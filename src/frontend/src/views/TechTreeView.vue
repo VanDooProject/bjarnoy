@@ -70,7 +70,7 @@ const CATEGORY_LABELS: Record<(typeof GRAPH_CATEGORY_ORDER)[number], string> = {
   defense: t('docs.techTree.categories.defense'),
   logistics: t('docs.techTree.categories.logistics'),
   religion: t('docs.techTree.categories.religion'),
-  water: t('docs.techTree.categories.water'),
+  ships: t('docs.techTree.categories.ships'),
 };
 
 // Buildings on their way out of the game are left off the page entirely —
