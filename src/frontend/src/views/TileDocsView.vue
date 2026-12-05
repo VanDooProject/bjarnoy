@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { newPlacementDisabled } from '../lib/map/ringCatalogue';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import AtlasSprite from '../components/AtlasSprite.vue';
+import AnimatedBuildingSprite from '../components/AnimatedBuildingSprite.vue';
+import LayeredAtlasSprite from '../components/LayeredAtlasSprite.vue';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
 import DocsPicker from '../components/docs/DocsPicker.vue';
 import DocsTileEntry from '../components/docs/DocsTileEntry.vue';
@@ -14,11 +15,16 @@ import {
   coastalWaterArt,
   riverArt,
   terrainArt,
+  forestLookLayers,
   terrainArtByFamily,
+  terrainLookLayers,
+  terrainLooksOf,
   terrainVariantArt,
   type ArtRef,
+  type BuildingLayers,
 } from '../lib/map/buildingArt';
 import type { AtlasFrameRect } from '../lib/map/atlas';
+import { buildingAllowedOnHex } from '../lib/map/ringCatalogue';
 
 const catalogue = useBuildingCatalogueStore();
 const { t, te, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -116,16 +122,63 @@ const sandLookArt = computed<ArtRef>(() => {
   return look.variant === null ? terrainArt('sand') : terrainVariantArt('sandtile', look.variant);
 });
 
+// Grass and coastal water: one look per variant slot the pack ships, named by what the look adds to the tile (slot order
+// = `variantAt`'s roll: the plain look first, then variant000, variant001, ...). The pickers list only the slots the pack
+// has, so a look that isn't drawn never shows up.
+const TERRAIN_LOOKS: Record<string, { family: string; names: readonly string[] }> = {
+  grass: { family: 'grasstile', names: ['plain', 'rocks', 'shrubs', 'birch'] },
+  'coastal-water': { family: 'coastalwatertile', names: ['plain', 'boat', 'rock'] },
+};
+const terrainLookIndex = reactive<Record<string, number>>({});
+
+/** The looks of a tile entry with a look picker: the slot index (0 = plain) and its i18n name, for the slots the pack has. */
+function terrainLooksFor(tileId: string): { slot: number; name: string }[] {
+  const def = TERRAIN_LOOKS[tileId];
+  if (!def) return [];
+  return terrainLooksOf(def.family).map((variant) => {
+    const slot = variant === null ? 0 : variant + 1;
+    return { slot, name: def.names[slot]! };
+  });
+}
+function selectedTerrainLook(tileId: string): number {
+  return terrainLookIndex[tileId] ?? 0;
+}
+function terrainLookFrames(tileId: string): AtlasFrameRect[] | undefined {
+  const def = TERRAIN_LOOKS[tileId];
+  if (!def) return undefined;
+  const slot = selectedTerrainLook(tileId);
+  return terrainLookLayers(def.family, slot === 0 ? null : slot - 1);
+}
+
+// Forest: three woods (the generator's `forestKindAt`), each with the same four looks: the open clearing, the dense wood,
+// the fairy ring and the tarn (slot order = `FOREST_VARIANT_WEIGHTS`). The trees sway, as on the map.
+const FOREST_WOODS = ['taiga', 'birch', 'mixed'] as const;
+type ForestWood = (typeof FOREST_WOODS)[number];
+const FOREST_LOOK_NAMES = ['clearing', 'dense', 'fairyRing', 'tarn'] as const;
+const forestWood = ref<ForestWood>('taiga');
+
+function forestLooks(): { slot: number; name: string }[] {
+  return FOREST_LOOK_NAMES.map((name, slot) => ({ slot, name })).filter(({ slot }) =>
+    forestLookLayers(`forest_${forestWood.value}`, slot === 0 ? null : slot - 1),
+  );
+}
+function forestLayers(): BuildingLayers | undefined {
+  const slot = terrainLookIndex.forest ?? 0;
+  return forestLookLayers(`forest_${forestWood.value}`, slot === 0 ? null : slot - 1);
+}
+
 // id doubles as the anchor/ToC key; terrain is the wire name a building's
 // AllowedTerrain lists (see BuildingCatalogue.cs) — null for the rows that
 // aren't a BuildingType terrain value on their own (sea never holds a
 // building; coastal water is a Sea hex with RequiresCoastalWater instead;
+// an inland lake is its own terrain, asked of `buildingAllowedOnHex`;
 // river is a shape drawn over another terrain, not a terrain of its own).
 interface TileEntry {
   id: string;
   art: ArtRef;
   terrain: string | null;
   coastal?: boolean;
+  inlandLake?: boolean;
   river?: boolean;
   mountain?: boolean;
   sand?: boolean;
@@ -138,6 +191,7 @@ interface TileEntry {
 const TILES = computed<TileEntry[]>(() => [
   { id: 'sea', art: terrainArt('sea'), terrain: 'sea' },
   { id: 'coastal-water', art: coastalWaterArt(), terrain: null, coastal: true },
+  { id: 'inland-lake', art: coastalWaterArt(), terrain: null, inlandLake: true },
   { id: 'sand', art: terrainArt('sand'), terrain: 'sand', sand: true },
   { id: 'grass', art: terrainArt('grass'), terrain: 'grass' },
   { id: 'forest', art: terrainArt('forest'), terrain: 'forest' },
@@ -179,8 +233,9 @@ const buildingsByTile = computed(() => {
       .filter((type) => {
         const def = catalogue.byType[type]?.[0];
         // A building that can no longer be placed (the Quarry) is no longer something to build on this ground.
-        if (!def || newPlacementDisabled(type)) return false;
+        if (!def || def.newPlacementDisabled) return false;
         if (tile.coastal) return def.requiresCoastalWater;
+        if (tile.inlandLake) return buildingAllowedOnHex(type, { terrain: 'inlandlake', isCoastalWater: true });
         if (def.requiresCoastalWater || tile.terrain === null) return false;
         return def.allowedTerrain.length === 0 || def.allowedTerrain.includes(tile.terrain);
       })
@@ -222,7 +277,9 @@ const buildingsByTile = computed(() => {
       :title="t(`docs.tiles.entries.${tileEntryKey(tile.id)}.title`)"
     >
       <template #thumb>
-        <AtlasSprite v-if="thumbFrame(tile)" :frame="thumbFrame(tile)!" />
+        <AnimatedBuildingSprite v-if="tile.id === 'forest' && forestLayers()" :layers="forestLayers()!" />
+        <LayeredAtlasSprite v-else-if="terrainLookFrames(tile.id)" :frames="terrainLookFrames(tile.id)!" />
+        <AtlasSprite v-else-if="thumbFrame(tile)" :frame="thumbFrame(tile)!" />
         <img v-else-if="thumbUrl(tile)" class="thumb-img" :src="thumbUrl(tile)!" alt="" />
       </template>
       <p class="lore">{{ t(`docs.tiles.entries.${tileEntryKey(tile.id)}.lore`) }}</p>
@@ -279,6 +336,36 @@ const buildingsByTile = computed(() => {
           "
           :model-value="mountainVariant"
           @update:model-value="mountainVariant = $event"
+        />
+
+        <!-- Forest: wood, then look (the trees sway, as on the map). -->
+        <DocsPicker
+          v-if="tile.id === 'forest'"
+          :label="$t('docs.tiles.forestWoodLabel')"
+          :options="FOREST_WOODS.map((wood) => ({ value: wood, label: t(`docs.tiles.forestWoods.${wood}`) }))"
+          :model-value="forestWood"
+          @update:model-value="forestWood = $event"
+        />
+        <DocsPicker
+          v-if="tile.id === 'forest' && forestLooks().length > 1"
+          :label="$t('docs.tiles.lookLabel')"
+          :options="forestLooks().map((look) => ({ value: String(look.slot), label: t(`docs.tiles.forestLooks.${look.name}`) }))"
+          :model-value="String(terrainLookIndex.forest ?? 0)"
+          @update:model-value="terrainLookIndex.forest = Number($event)"
+        />
+
+        <!-- Grass and coastal water: the looks the generator rolls for them (see `TERRAIN_LOOKS`). -->
+        <DocsPicker
+          v-if="terrainLooksFor(tile.id).length > 1"
+          :label="$t('docs.tiles.lookLabel')"
+          :options="
+            terrainLooksFor(tile.id).map((look) => ({
+              value: String(look.slot),
+              label: t(`docs.tiles.looks.${tileEntryKey(tile.id)}.${look.name}`),
+            }))
+          "
+          :model-value="String(selectedTerrainLook(tile.id))"
+          @update:model-value="terrainLookIndex[tile.id] = Number($event)"
         />
 
         <!-- Same idea for Sand's decorated looks (dunes, driftwood, a wreck, ...). -->

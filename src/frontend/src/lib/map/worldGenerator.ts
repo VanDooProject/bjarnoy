@@ -4,7 +4,7 @@
 // from (q, r) and a seed, so nothing needs to be precomputed or stored for
 // the whole map — memory is bounded by hexes actually visited.
 import { axialToOddQ, hexDistance, hexRing, oddQToAxial, neighbors } from '../hex/coords';
-import { TILE_ORIENTATIONS } from './types';
+import { drawsAsSea, TILE_ORIENTATIONS } from './types';
 import type { ForestKind, IslandLabel, RiverTileShape, Terrain, Tile, TileOrientation } from './types';
 
 /**
@@ -39,6 +39,13 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
   const b = v01 + (v11 - v01) * tx;
   return a + (b - a) * ty;
 }
+
+/** Mountain generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
+export const MOUNTAIN_GEN_V1 = 1;
+/** The version a new world gets; the peak-rule port flips this to 2. Mirrors `MountainGenVersions.NewWorldDefault`. */
+export const MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT = MOUNTAIN_GEN_V1;
+/** The highest version this build generates. Mirrors `MountainGenVersions.Latest`. */
+export const MOUNTAIN_GEN_VERSION_LATEST = MOUNTAIN_GEN_V1;
 
 /**
  * The generation constants a world was created with — mirrors the backend's
@@ -84,12 +91,14 @@ export interface WorldGenerationConstants {
   islandSmallShare: number;
   islandLargeShare: number;
   beachThreshold: number;
-  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the chain rule). */
+  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the mountain generation version). */
   mountainThreshold: number;
   /** Wasted islands only: the noise a hex must beat to be mountain. */
   mountainRockiness: number;
   /** Wasted islands only: the noise a hex must beat to be forest (green islands use the grove rule). */
   forestRockiness: number;
+  /** Which green-island mountain rule the world was generated with (`MOUNTAIN_GEN_V1`, ...). Changes only through a reseed. */
+  mountainGenVersion: number;
 }
 
 /** `WorldGenerationOptions`'s own C# defaults — demo mode's world (no backend to ask). */
@@ -117,6 +126,7 @@ export const DEFAULT_GENERATION: WorldGenerationConstants = {
   mountainThreshold: 0.4,
   mountainRockiness: 0.72,
   forestRockiness: 0.52,
+  mountainGenVersion: MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT,
 };
 
 /**
@@ -863,24 +873,35 @@ export function wastedDepthAt(q: number, r: number, world: WorldSeed): number | 
 }
 
 // Deterministic Norse-flavoured island names, mirroring the backend's
-// `Bjarnoy.Domain.World.IslandNames` (the stem/ending lists are copy-kept in
+// `Bjarnoy.Domain.World.IslandNames` (the prefix/stem/ending lists are copy-kept in
 // sync by eye, not shared code — demo mode has no access to backend code and
 // only ever needs *a* name, not the exact same one a live world would pick).
+const NAME_PREFIXES = [
+  'Litla', 'Stora', 'Ytre', 'Indre', 'Nordre', 'Sudre',
+  'Vestre', 'Austre', 'Svarta', 'Kvita', 'Rauda', 'Helga',
+];
 const NAME_STEMS = [
   'Bjorn', 'Fjord', 'Grim', 'Hav', 'Isa', 'Jarl', 'Kettil', 'Lyng',
   'Mork', 'Nord', 'Orm', 'Rav', 'Sig', 'Thor', 'Ulf', 'Vald',
   'Ymir', 'Aske', 'Brand', 'Dyr', 'Eik', 'Frost', 'Gard', 'Hjalm',
+  'Alf', 'Bard', 'Dag', 'Egil', 'Frey', 'Gunn', 'Hald', 'Kol',
+  'Leif', 'Njord', 'Odd', 'Rune', 'Skog', 'Stein', 'Torv', 'Vind',
 ];
 const NAME_ENDINGS = [
   'ey', 'holm', 'vik', 'nes', 'fjell', 'sund', 'strand', 'berg',
-  'havn', 'skar', 'oy', 'dal',
+  'havn', 'skar', 'oy', 'dal', 'sker', 'stad', 'lund', 'by',
 ];
 
 function islandNameFor(cellCol: number, cellRow: number, seed: number): string {
   const stem = NAME_STEMS[Math.floor(hash2(cellCol, cellRow, seed + 101) * NAME_STEMS.length) % NAME_STEMS.length];
   const ending =
     NAME_ENDINGS[Math.floor(hash2(cellCol, cellRow, seed + 103) * NAME_ENDINGS.length) % NAME_ENDINGS.length];
-  return stem + ending;
+  const name = stem + ending;
+  // Two thirds of the islands get no prefix word (same rule as the backend).
+  const h = hash2(cellCol, cellRow, seed + 107);
+  if (h < 2 / 3) return name;
+  const prefix = NAME_PREFIXES[Math.min(Math.floor((h - 2 / 3) * 3 * NAME_PREFIXES.length), NAME_PREFIXES.length - 1)];
+  return `${prefix} ${name}`;
 }
 
 /**
@@ -952,13 +973,22 @@ function seesSea(q: number, r: number, world: WorldSeed, wasted: boolean): boole
   return false;
 }
 
+function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null): boolean {
+  switch (world.generation.mountainGenVersion) {
+    case MOUNTAIN_GEN_V1:
+      return mountainV1At(q, r, t, world.seed, sp);
+    default:
+      throw new Error(`Mountain generation version ${world.generation.mountainGenVersion} is not implemented.`);
+  }
+}
+
 export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   const { col, row } = axialToOddQ({ q, r });
   const island = closestIsland(col, row, world, false);
   if (!island) return 'sea';
   if (island.t > world.generation.beachThreshold && seesSea(q, r, world, false)) return 'sand';
   const sp = island.t > MOUNTAIN_MAX_DEPTH ? null : spineAt(island.is, island.qx, island.qy, world.seed);
-  if (chainMountainAt(q, r, island.t, world.seed, sp)) return 'mountain';
+  if (mountainAt(q, r, island.t, world, sp)) return 'mountain';
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
 }
 
@@ -1121,9 +1151,9 @@ function crestAt(sp: Spine, seed: number, crest: number, offFrac: number, passBe
 /**
  * Whether green-island hex `(q, r)` at depth `t` is mountain: chains along the island's spine
  * (a second parallel chain on wide islands) with passes, a rough rim, and tapered spur arms off the
- * massifs. Mirrors `TerrainSampler.ChainMountainAt`.
+ * massifs. Mirrors `TerrainSampler.MountainV1At`.
  */
-export function chainMountainAt(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
+export function mountainV1At(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
   if (!sp || t > MOUNTAIN_MAX_DEPTH) return false;
   const x = 1.5 * q;
   const y = SQRT3 * (r + q / 2);
@@ -1527,7 +1557,7 @@ export type TerrainSampler = (q: number, r: number) => Terrain;
 function landNeighbourMask(q: number, r: number, sample: TerrainSampler): number {
   let mask = 0;
   for (let i = 0; i < NEIGHBOR_DIRS.length; i++) {
-    if (sample(q + NEIGHBOR_DIRS[i].q, r + NEIGHBOR_DIRS[i].r) !== 'sea') mask |= 1 << i;
+    if (!drawsAsSea(sample(q + NEIGHBOR_DIRS[i].q, r + NEIGHBOR_DIRS[i].r))) mask |= 1 << i;
   }
   return mask;
 }
@@ -1582,7 +1612,7 @@ export function generateTile(q: number, r: number, world: WorldSeed, sample?: Te
   const terrainOf = sample ?? ((sq: number, sr: number) => terrainAt(sq, sr, world));
   const terrain = terrainOf(q, r);
   // Only sea can be coastal, so land hexes never pay for the neighbour walk.
-  const landMask = terrain === 'sea' ? landNeighbourMask(q, r, terrainOf) : 0;
+  const landMask = drawsAsSea(terrain) ? landNeighbourMask(q, r, terrainOf) : 0;
   const coastal = landMask !== 0;
 
   const h = hash2(q, r, world.seed + 31);

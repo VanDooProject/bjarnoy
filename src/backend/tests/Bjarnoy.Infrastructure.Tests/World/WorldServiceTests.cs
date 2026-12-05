@@ -54,8 +54,8 @@ public class WorldServiceTests : IDisposable
 
     /// <summary>
     /// A radius larger than ~300 is used on purpose: at a tiny radius a random seed can
-    /// draw no island at all, which <c>SeedDefaultWorldIfNoneAsync</c> would swallow as a
-    /// lost race and leave this test flaky.
+    /// draw no island at all, which <c>SeedDefaultWorldIfNoneAsync</c> reports as a
+    /// failure and would leave this test flaky.
     /// </summary>
     [Fact]
     public async Task Seeding_the_default_world_with_a_radius_stores_that_radius()
@@ -66,6 +66,24 @@ public class WorldServiceTests : IDisposable
 
         var world = await _dbContext.Worlds.SingleAsync(Ct);
         Assert.Equal(1000, world.Radius);
+    }
+
+    /// <summary>
+    /// Regression test: seeding used to swallow every <see cref="WorldCreationException"/>
+    /// as a race lost to another replica, including "no seed produced islands", so the
+    /// <c>--ensure-world</c> migrator could only say "No world was created" without a reason.
+    /// No world can fit in radius 1, so every auto-drawn seed misses.
+    /// </summary>
+    [Fact]
+    public async Task Seeding_where_no_seed_produces_islands_fails_with_the_reason()
+    {
+        var service = CreateService();
+
+        var ex = await Assert.ThrowsAsync<WorldCreationException>(
+            () => service.SeedDefaultWorldIfNoneAsync("tiny-world", NullLogger.Instance, radius: 1, Ct));
+
+        Assert.Contains("no islands", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(await _dbContext.Worlds.AnyAsync(Ct));
     }
 
     [Fact]
@@ -207,6 +225,25 @@ public class WorldServiceTests : IDisposable
             Assert.NotEmpty(island.FogChunks);
             Assert.Equal(FogChunkLayout.ChunksOf(tiles), island.FogChunks);
             Assert.All(tiles, t => Assert.Contains(FogChunkLayout.ChunkOf(t), island.FogChunks));
+        }
+    }
+
+    [Fact]
+    public async Task A_generated_islands_inland_lakes_are_stored_and_read_back_unchanged()
+    {
+        var service = CreateService();
+        // Compact world found by probing seeds: seed 1 at radius 600 encloses water the bog does not fill.
+        var options = WorldGenerationOptions.Compact(1, 600);
+        var generated = new WorldGenerator(options).Generate(Ct);
+        Assert.Contains(generated.Islands, i => i.InlandLakeTiles.Count > 0);
+
+        var world = await service.CreateWorldAsync("inland-lake-world", options, maxPlayers: 10, autoSeed: false, Ct);
+
+        var stored = await _dbContext.Islands.AsNoTracking().Where(i => i.WorldId == world.Id).ToListAsync(Ct);
+        foreach (var island in generated.Islands)
+        {
+            var row = stored.Single(s => s.Index == island.Index);
+            Assert.Equal(island.InlandLakeTiles.Select(t => (t.Q, t.R)), row.InlandLakeTiles.Select(t => (t.Q, t.R)));
         }
     }
 }

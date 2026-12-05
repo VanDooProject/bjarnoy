@@ -76,7 +76,7 @@ describe('riverMaskHalf', () => {
 
 describe('hasRiverWater', () => {
   it('lets river, creek, creek-mouth and river-building frames in, and keeps frozen, lava and plain lakes out', () => {
-    for (const n of ['rivertile_bend60_loop_E_base', 'bogcreek_bend_E_base', 'boglake_mouth_E_variant001_base', 'sawmill_E_base', 'sawmillbend60_E_level000_base', 'riverbridge_W_level001_base', 'bearrapids_E_level000_base'])
+    for (const n of ['rivertile_bend60_loop_E_base', 'bogcreek_bend_E_base', 'boglake_mouth_E_variant001_base', 'sawmill_E_base', 'sawmillbend60_E_level000_base', 'cropmillbend_E_level000_base', 'riverbridge_W_level001_base', 'bearrapids_E_level000_base'])
       expect(hasRiverWater(n), n).toBe(true);
     for (const n of ['frozenriver_E_base', 'lavastream_E_base', 'boglake_E_variant001_base', 'boglake_inlet_E_variant001_base', 'watertile_E_base'])
       expect(hasRiverWater(n), n).toBe(false);

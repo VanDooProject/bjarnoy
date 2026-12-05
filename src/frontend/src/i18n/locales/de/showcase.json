@@ -3,7 +3,7 @@
   "hero": {
     "eyebrow": "Ein Echtzeit-Wikinger-Inselspiel",
     "title": "Bjarnoy",
-    "pitch": "Gründe eine Siedlung auf einer Insel und bau sie zu einem Reich aus. Die Welt läuft in Echtzeit weiter, auch wenn du offline bist: Bauaufträge werden fertig, Flotten segeln, und Armeen kommen nach der Uhr an, nicht nach Spielzügen.",
+    "pitch": "Gründe eine Siedlung auf einer Insel und bau sie aus. Die Welt läuft in Echtzeit weiter, auch wenn du offline bist: Bauaufträge werden fertig, Flotten segeln, und Armeen kommen nach der Uhr an, nicht nach Spielzügen.",
     "playCta": "Jetzt spielen",
     "docsCta": "Dokumentation lesen",
     "seed": "Welt-Seed {seed}",
@@ -11,7 +11,7 @@
   },
   "oneView": {
     "title": "Eine Ansicht — Karte und Dorf",
-    "body": "Weltkarte und Dorf sind dasselbe Sechseckgitter. Zoomst du auf eine Insel, zeigt dieselbe Fläche statt Gelände und Gebiet Hütten, Felder und Menschen. Eine eigene Dorfansicht gibt es nicht."
+    "body": "Weltkarte und Dorf sind dasselbe Sechseckgitter. Zoomst du auf eine Insel, zeigt dieselbe Fläche statt Gelände und Reichsgrenzen Hütten, Felder und Menschen. Eine eigene Dorfansicht gibt es nicht."
   },
   "features": {
     "title": "Im Spiel",
@@ -22,8 +22,8 @@
         "body": "Inseln sind gemeinsamer Boden — die Siedlungen vieler Spieler können nebeneinander auf derselben Insel stehen."
       },
       "borders": {
-        "title": "Gebiet und Grenzen",
-        "body": "Wie in „Die Siedler II“ wächst dein Gebiet mit deinem Langhaus und deinen Wachtürmen und schrumpft, wenn sie fallen."
+        "title": "Reich und Grenzen",
+        "body": "Wie in „Die Siedler II“ wächst dein Reich mit deinem Langhaus und deinen Wachtürmen und schrumpft, wenn sie fallen."
       },
       "realTime": {
         "title": "Echtzeit",
@@ -42,12 +42,12 @@
         "body": "Es gibt keinen gemeinsamen Vorrat: Karawanen und Schiffe bringen Güter zwischen Siedlungen, deinen eigenen und denen deiner Handelspartner."
       },
       "guilds": {
-        "title": "Gilden & Bündnisse",
+        "title": "Gilden",
         "body": "Schließ dich mit anderen Jarlen zusammen, um Sicht zu teilen, Landungen abzustimmen und Inseln gemeinsam zu halten."
       },
       "battles": {
         "title": "Kämpfe, Berichte & ein Simulator",
-        "body": "Überfälle und Belagerungen enden in lesbaren Kampfberichten, und ein Kampfsimulator lässt dich einen Angriff planen, bevor du Truppen einsetzt."
+        "body": "Plünderungen und Belagerungen enden in lesbaren Kampfberichten, und ein Kampfsimulator lässt dich einen Angriff planen, bevor du Truppen einsetzt."
       }
     }
   },

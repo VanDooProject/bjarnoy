@@ -104,6 +104,10 @@ function detail(overrides: Partial<SettlementResponse> = {}): SettlementResponse
     buildings: [{ q: 0, r: 0, type: 'longhouse', level: 1 }],
     queue: [],
     garrison: [],
+    garrisonSpots: [
+      { kind: 'longhouse', q: 0, r: 0, stacks: [], guests: [], holdsLand: true, holdsShips: false },
+      { kind: 'tower', q: 2, r: 1, stacks: [], guests: [], holdsLand: true, holdsShips: false },
+    ],
     trainingQueue: [],
     runes: [],
     feast: null,
@@ -131,10 +135,10 @@ function layout(overrides: Partial<AdminSettlementLayoutResponse> = {}): AdminSe
 }
 
 /** Opens the first row's management panel, with every child panel's fetch stubbed. */
-async function openDetail(detailResponse = detail()) {
+async function openDetail(detailResponse = detail(), layoutResponse = layout()) {
   adminSearchSettlements.mockResolvedValue({ items: [summary()], totalCount: 1, page: 1, pageSize: 25 });
   adminGetSettlement.mockResolvedValue(detailResponse);
-  adminGetSettlementLayout.mockResolvedValue(layout());
+  adminGetSettlementLayout.mockResolvedValue(layoutResponse);
   adminListArmies.mockResolvedValue([]);
   getUnitCatalogue.mockResolvedValue([
     { type: 'spearman' },
@@ -236,15 +240,32 @@ describe('AdminSettlementsView', () => {
     // actually exist rather than assuming a fixed number of ticks — that
     // assumption held locally and lost the race on CI.
     await vi.waitFor(() => {
-      expect(wrapper.findAll('.garrison-form option').length).toBeGreaterThan(0);
+      expect(wrapper.find('.garrison-form option[value="spearman"]').exists()).toBe(true);
     });
 
     await wrapper.find('.garrison-form select').setValue('spearman');
     await wrapper.find('.garrison-form').trigger('submit');
     await flushPromises();
 
-    expect(adminAdjustGarrison).toHaveBeenCalledWith('settlement-1', { unit: 'spearman', count: 10 });
+    expect(adminAdjustGarrison).toHaveBeenCalledWith('settlement-1', { unit: 'spearman', spot: { q: 0, r: 0 }, count: 10 });
     expect(wrapper.text()).toContain('spearman 10');
+  });
+
+  it('creates troops at the spot picked in the selector', async () => {
+    adminAdjustGarrison.mockResolvedValue(detail({ garrison: [{ unit: 'spearman', count: 4 }] }));
+
+    const wrapper = await openDetail();
+    await vi.waitFor(() => {
+      expect(wrapper.find('.garrison-form option[value="spearman"]').exists()).toBe(true);
+    });
+
+    await wrapper.find('.garrison-form select').setValue('spearman');
+    await wrapper.find('.garrison-form .spot-select').setValue('2,1');
+    await wrapper.find('.garrison-form input[type="number"]').setValue(4);
+    await wrapper.find('.garrison-form').trigger('submit');
+    await flushPromises();
+
+    expect(adminAdjustGarrison).toHaveBeenCalledWith('settlement-1', { unit: 'spearman', spot: { q: 2, r: 1 }, count: 4 });
   });
 
   it('places a building on a clicked hex and updates the row', async () => {
@@ -282,6 +303,7 @@ describe('AdminSettlementsView', () => {
         q: 1,
         r: 0,
         building: 'farm',
+        kind: 'build',
         targetLevel: 1,
         state: 'building',
         slotCost: 1,
@@ -381,5 +403,81 @@ describe('AdminSettlementsView', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('keeps several settlements open at once', async () => {
+    adminSearchSettlements.mockResolvedValue({
+      items: [summary(), summary({ id: 'settlement-2', name: 'Ulfheim' })],
+      totalCount: 2,
+      page: 1,
+      pageSize: 25,
+    });
+    adminGetSettlement.mockImplementation(async (id: string) =>
+      id === 'settlement-2' ? detail({ id: 'settlement-2', name: 'Ulfheim' }) : detail(),
+    );
+    adminGetSettlementLayout.mockResolvedValue(layout());
+    adminListArmies.mockResolvedValue([]);
+    getUnitCatalogue.mockResolvedValue([{ type: 'spearman' }] as UnitDefinitionResponse[]);
+
+    const wrapper = mount(AdminSettlementsView, { global });
+    await flushPromises();
+
+    for (const button of wrapper.findAll('button').filter((b) => b.text() === 'Manage')) {
+      await button.trigger('click');
+      await flushPromises();
+    }
+
+    expect(wrapper.findAll('.detail-row')).toHaveLength(2);
+
+    await wrapper.findAll('button').find((b) => b.text() === 'Close')!.trigger('click');
+    expect(wrapper.findAll('.detail-row')).toHaveLength(1);
+  });
+
+  it('zooms the hex grid with the buttons and resets it', async () => {
+    const wrapper = await openDetail();
+    const svg = wrapper.find('svg.grid');
+    const widthOf = () => Number(svg.attributes('viewBox')!.split(' ')[2]);
+    const initial = widthOf();
+
+    await wrapper.find('button[aria-label="Zoom in"]').trigger('click');
+    expect(widthOf()).toBeLessThan(initial);
+
+    await wrapper.findAll('.zoom-controls button').find((b) => b.text() === 'Reset zoom')!.trigger('click');
+    expect(widthOf()).toBeCloseTo(initial, 5);
+  });
+
+  it('draws a river path and a lake-shore wedge from the layout\'s water tiles', async () => {
+    const base = layout();
+    const wrapper = await openDetail(
+      detail(),
+      layout({
+        hexes: [
+          base.hexes[0]!,
+          {
+            ...base.hexes[1]!,
+            river: { q: 1, r: 0, shape: 'straight', inDirections: ['W'], outDirection: 'E', width: 'stream' },
+          },
+          {
+            ...base.hexes[2]!,
+            terrain: 'bog',
+            bog: { q: 0, r: 1, kind: 'half', inDirections: [], outDirection: null, waterEdges: ['E', 'NE', 'NW'] },
+          },
+        ],
+      }),
+    );
+    expect(wrapper.findAll('path.river')).toHaveLength(1);
+    expect(wrapper.findAll('polygon.shore-wedge')).toHaveLength(1);
+    // centre + 4 corners for a half shore
+    expect(wrapper.find('polygon.shore-wedge').attributes('points')!.trim().split(' ')).toHaveLength(5);
+    expect(wrapper.findAll('path.creek')).toHaveLength(0);
+  });
+
+  it('zooms the hex grid with the mouse wheel', async () => {
+    const wrapper = await openDetail();
+    const svg = wrapper.find('svg.grid');
+    const initial = Number(svg.attributes('viewBox')!.split(' ')[2]);
+
+    await svg.trigger('wheel', { deltaY: -100 });
+    expect(Number(svg.attributes('viewBox')!.split(' ')[2])).toBeLessThan(initial);
   });
 });

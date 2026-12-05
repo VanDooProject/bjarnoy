@@ -35,11 +35,11 @@ describe('ProfileNudge', () => {
 
   it('shows the eyebrow/title/body copy', async () => {
     const { wrapper } = await mountNudge();
-    expect(wrapper.text()).toContain('Keep your progress');
+    expect(wrapper.text()).toContain('Account');
     expect(wrapper.text()).toContain('Keep your progress');
   });
 
-  it('"Name your jarl" navigates to /register', async () => {
+  it('"Create account" navigates to /register', async () => {
     const { wrapper, router } = await mountNudge();
     await wrapper.get('.cta').trigger('click');
     await flushPromises();

@@ -64,15 +64,19 @@ public sealed record PlaceBuildingRequest(
     [property: Required, Range(1, int.MaxValue)] int Level);
 
 /// <param name="Unit">Wire name of the unit type, e.g. <c>"spearman"</c>.</param>
+/// <param name="Spot">The garrison spot (longhouse, tower or dock hex) whose units change; it must be able to hold that unit type.</param>
 /// <param name="Count">Signed: positive creates units, negative removes them. Zero is refused.</param>
 public sealed record AdjustGarrisonRequest(
     [property: Required] string Unit,
+    [property: Required] HexPointRequest Spot,
     int Count);
 
 /// <summary>
 /// One hex of the settlement's claimed area, as the graphical editor needs it:
 /// what terrain it is, and what (if anything) stands there.
 /// </summary>
+/// <param name="Bog">The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any.</param>
+/// <param name="River">The island's persisted river tile on this hex (shape, flow, width), if any.</param>
 public sealed record AdminSettlementHexResponse(
     int Q,
     int R,
@@ -80,7 +84,9 @@ public sealed record AdminSettlementHexResponse(
     bool IsCoastalWater,
     string? Building,
     int? Level,
-    bool IsCentre);
+    bool IsCentre,
+    BogTileResponse? Bog = null,
+    RiverTileResponse? River = null);
 
 /// <summary>The editable canvas for one settlement: every claimed hex, plus which building types may go on it.</summary>
 /// <param name="ClaimRadius">

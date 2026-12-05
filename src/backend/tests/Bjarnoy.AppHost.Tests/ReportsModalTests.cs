@@ -8,6 +8,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.AppHost.Tests;
 
@@ -39,7 +40,9 @@ namespace Bjarnoy.AppHost.Tests;
 /// unrelated settlements on is not knowable up front. This iterates
 /// candidate seeds through the admin seed-preview endpoint (nothing
 /// persisted, see <c>AdminWorldEndpoints.PreviewSeed</c>) until one produces
-/// a non-Wasted island with two start positions at least
+/// a non-Wasted island with two start positions whose corridor no land camp
+/// guards (its ambush would turn the attack back on the way, see
+/// <c>CampGuardsCorridor</c>) and that lie at least
 /// <see cref="SettlementService.MinimumSpacing"/> hexes apart — the same
 /// spacing rule <c>Settlement.FoundAsync</c> itself enforces between any two
 /// settlements — and only then commits that seed via
@@ -59,7 +62,8 @@ namespace Bjarnoy.AppHost.Tests;
 /// player's session on reload) — it never goes through <c>LoginView</c> or a
 /// JWT at all, since a plain anonymous player never does either. The rival
 /// settlement is founded the same way, under an unrelated <c>ownerId</c>, so
-/// it is never adopted by the same browser.
+/// it is never adopted by the same browser, and then claimed by registering an account for it (players without an account
+/// never fight each other).
 /// </para>
 /// <para>
 /// Both settlements are founded directly against
@@ -84,6 +88,28 @@ public class ReportsModalTests(AppHostFixture fixture)
     /// first handful of attempts.
     /// </summary>
     private const int MaxSeedAttempts = 200;
+
+    /// <summary>How far the army's land route may stray from the straight line between the two settlements.</summary>
+    private const int RouteSlack = 6;
+
+    /// <summary>
+    /// Whether a land camp guards the corridor between <paramref name="a"/> and <paramref name="b"/>: a camp ambushes an army
+    /// whose route enters its guard range, which turns the attack back before it reaches the target and leaves no battle
+    /// report. The corridor is every hex whose distances to both ends add up to at most the straight distance plus twice
+    /// <see cref="RouteSlack"/>, widened by the camp's guard range.
+    /// </summary>
+    private static bool CampGuardsCorridor(PreviewIslandResponse island, TileCoordinate a, TileCoordinate b)
+    {
+        var from = new HexCoord(a.Q, a.R);
+        var to = new HexCoord(b.Q, b.R);
+        var straight = HexCoord.Distance(from, to);
+        return island.Camps.Any(c =>
+        {
+            var camp = new HexCoord(c.Q, c.R);
+            return c.GuardRange > 0
+                && HexCoord.Distance(camp, from) + HexCoord.Distance(camp, to) <= straight + (2 * (RouteSlack + c.GuardRange));
+        });
+    }
 
     [Fact]
     public async Task ViewingAResolvedBattleReportThroughTheRealFrontendWorksOnDesktopAndPhone()
@@ -133,7 +159,7 @@ public class ReportsModalTests(AppHostFixture fixture)
                         var a = island.StartPositions[i];
                         var b = island.StartPositions[j];
                         var distance = HexCoord.Distance(new HexCoord(a.Q, a.R), new HexCoord(b.Q, b.R));
-                        if (distance >= SettlementService.MinimumSpacing)
+                        if (distance >= SettlementService.MinimumSpacing && !CampGuardsCorridor(island, a, b))
                         {
                             found = (island.Index, a, b, seed);
                             break;
@@ -145,7 +171,7 @@ public class ReportsModalTests(AppHostFixture fixture)
 
         Assert.True(
             found is not null,
-            $"No seed among the first {MaxSeedAttempts} produced a non-Wasted island with two start "
+            $"No seed among the first {MaxSeedAttempts} produced a non-Wasted island with two unguarded start "
                 + $"positions >= {SettlementService.MinimumSpacing} hexes apart.");
 
         var (islandIndex, playerStart, rivalStart, chosenSeed) = found!.Value;
@@ -156,8 +182,7 @@ public class ReportsModalTests(AppHostFixture fixture)
             cancellationToken);
         reseedResponse.EnsureSuccessStatusCode();
 
-        var islands = await apiClient.GetFromJsonAsync<IslandResponse[]>(
-            $"/api/v1/worlds/{world.Id}/islands", cancellationToken);
+        var islands = await apiClient.GetFullIslandsAsync(world.Id, cancellationToken);
         var targetIsland = Assert.Single(islands!, i => i.Index == islandIndex);
 
         // --- Found both settlements anonymously (see class remarks) ---
@@ -183,6 +208,14 @@ public class ReportsModalTests(AppHostFixture fixture)
         var rivalSettlement =
             (await rivalFoundResponse.Content.ReadFromJsonAsync<SettlementResponse>(cancellationToken))!;
 
+        // The rival then registers, claiming Rivaltown for its account: players without an account never fight each other, so the
+        // anonymous attacker may only attack a settlement that belongs to an account.
+        var rivalRegisterResponse = await rivalHttpClient.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest($"rival{Guid.NewGuid():N}"[..20], "rival-password-1", rivalOwnerId),
+            cancellationToken);
+        rivalRegisterResponse.EnsureSuccessStatusCode();
+
         playerHttpClient.DefaultRequestHeaders.Add("X-Owner-Id", playerOwnerId);
 
         // --- Speed the world up before dispatch (travel time is fixed at
@@ -202,7 +235,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         // bypasses — see UnitCatalogue.Get(UnitType.Spearman)) ---
         var garrisonResponse = await adminHttpClient.PostAsJsonAsync(
             $"/api/v1/admin/settlements/{playerSettlement.Id}/garrison",
-            new AdjustGarrisonRequest("spearman", 10),
+            new AdjustGarrisonRequest("spearman", new HexPointRequest(playerSettlement.Q, playerSettlement.R), 10),
             cancellationToken);
         garrisonResponse.EnsureSuccessStatusCode();
 
@@ -210,7 +243,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         var dispatchResponse = await playerHttpClient.PostAsJsonAsync(
             $"/api/v1/settlements/{playerSettlement.Id}/armies",
             new DispatchArmyRequest(
-                Units: [new UnitCountRequest("spearman", 10)],
+                From: [new(new HexPointRequest(playerSettlement.Q, playerSettlement.R), [new UnitCountRequest("spearman", 10)])],
                 Waypoints: null,
                 Destination: null,
                 Provisions: 50,
@@ -241,7 +274,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         arrivedArmyResponse.EnsureSuccessStatusCode();
 
         var reports = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
-            $"/api/v1/settlements/{playerSettlement.Id}/reports", cancellationToken);
+            $"/api/v1/worlds/{playerSettlement.WorldId}/reports", cancellationToken);
         var report = Assert.Single(reports!);
         // The rival garrison is empty, so any attacker with positive attack
         // power wins outright (BattleResolver.Resolve) — the attacker here
@@ -267,6 +300,64 @@ public class ReportsModalTests(AppHostFixture fixture)
         var canvas = desktopPage.Locator("canvas");
         await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
 
+        // --- Desktop unread flow: the column button carries the unread count, the panel lists the report as unread,
+        // opening it marks it read everywhere, and a reload keeps it read (the state lives on the backend) ---
+        var panelToggle = desktopPage.Locator("[data-testid=\"hud-panel-toggle-reports\"]");
+        var panelBadge = desktopPage.Locator("[data-testid=\"hud-panel-badge-reports\"]");
+        var menuBadge = desktopPage.Locator("[data-testid=\"account-menu-badge\"], [data-testid=\"returning-player-badge\"]");
+        await Assertions.Expect(panelBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
+        await Assertions.Expect(menuBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
+
+        // The mark-read request is held back until the page has been reloaded, so the reload happens while it
+        // is still in flight: the read state must survive a reload right after opening a report.
+        var releaseMarkRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var markReadContinued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await desktopPage.RouteAsync("**/reports/*/*/read", async route =>
+        {
+            await releaseMarkRead.Task;
+            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* a plain fetch is already gone with the page */ }
+            markReadContinued.TrySetResult();
+        });
+
+        await panelToggle.ClickAsync();
+        var reportsPanel = desktopPage.Locator("[data-testid=\"reports-panel\"]");
+        await Assertions.Expect(reportsPanel).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        var unreadRow = reportsPanel.Locator("[data-unread=\"true\"]");
+        await Assertions.Expect(unreadRow).ToHaveCountAsync(1);
+
+        await unreadRow.Locator("[data-testid=\"report-row\"]").ClickAsync();
+        var panelOpenedModal = desktopPage.Locator("[data-testid=\"reports-modal\"]");
+        await Assertions.Expect(panelOpenedModal).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await Assertions.Expect(panelOpenedModal.Locator("[data-testid=\"report-detail\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await panelOpenedModal.Locator(".close-button").ClickAsync();
+        await Assertions.Expect(panelOpenedModal).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
+
+        await Assertions.Expect(panelBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
+        await Assertions.Expect(menuBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
+        await Assertions.Expect(reportsPanel.Locator("[data-unread=\"true\"]")).ToHaveCountAsync(0);
+
+        // Reload while the mark-read request is still held, then let it go: it has to reach the backend anyway.
+        await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
+        await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
+        releaseMarkRead.SetResult();
+        await markReadContinued.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        await desktopPage.UnrouteAsync("**/reports/*/*/read");
+        var readOnBackend = false;
+        for (var attempt = 0; attempt < 30 && !readOnBackend; attempt++)
+        {
+            var current = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
+                $"/api/v1/worlds/{playerSettlement.WorldId}/reports", cancellationToken);
+            readOnBackend = current!.Single().Read;
+            if (!readOnBackend) await Task.Delay(500, cancellationToken);
+        }
+        Assert.True(readOnBackend, "Opening a report right before a reload must still mark it read on the backend.");
+
+        await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
+        await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
+        await Assertions.Expect(panelToggle).ToBeVisibleAsync(new() { Timeout = 30_000 });
+        await Assertions.Expect(panelBadge).ToHaveCountAsync(0);
+        await Assertions.Expect(menuBadge).ToHaveCountAsync(0);
+
         // Reports sits in the avatar menu (HudNav), not inline in the bar. This
         // player is a local, account-less one (BuildLoginInitScript), so the
         // avatar spot is the returning-player trigger; an account would show
@@ -291,16 +382,17 @@ public class ReportsModalTests(AppHostFixture fixture)
             Path = Path.Combine(screenshotsDir, "reports-modal-desktop-list.png"),
         });
 
+        // A row expands in place, under its own header: the list stays, and the URL does not change.
         await reportRow.ClickAsync();
         await Assertions.Expect(reportsModal.Locator("[data-testid=\"report-detail\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await desktopPage.WaitForURLAsync(url => url.EndsWith($"/reports/{reportId}"), new PageWaitForURLOptions { Timeout = 10_000 });
+        Assert.EndsWith("/reports", desktopPage.Url);
         await reportsModal.ScreenshotAsync(new LocatorScreenshotOptions
         {
             Path = Path.Combine(screenshotsDir, "reports-modal-desktop-detail.png"),
         });
 
-        await reportsModal.Locator("[data-testid=\"reports-back-to-list\"]").ClickAsync();
-        await Assertions.Expect(reportRow).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await reportRow.ClickAsync();
+        await Assertions.Expect(reportsModal.Locator("[data-testid=\"report-detail\"]")).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         await reportsModal.Locator(".close-button").ClickAsync();
         await Assertions.Expect(reportsModal).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
@@ -308,6 +400,32 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(canvas).ToBeVisibleAsync();
 
         Assert.Empty(desktopConsoleErrors);
+
+        // --- Phone: the chip under the building-info switch opens the reports sheet ---
+        var chipContext = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            ViewportSize = new ViewportSize { Width = 390, Height = 844 },
+            HasTouch = true,
+            IsMobile = true,
+        });
+        var chipPage = await chipContext.NewPageAsync();
+        var chipConsoleErrors = chipPage.CollectConsoleErrors();
+        await chipPage.AddInitScriptAsync(BuildLoginInitScript(playerOwnerId, playerSettlement.Id.ToString()));
+        await chipPage.GotoAsync($"{frontendUrl}settlement", new PageGotoOptions { Timeout = 120_000 });
+
+        var chip = chipPage.Locator("[data-testid=\"reports-chip\"]");
+        await Assertions.Expect(chip).ToBeVisibleAsync(new() { Timeout = 60_000 });
+        var infoToggleBox = await chipPage.Locator("[data-testid=\"building-info-toggle\"]").BoundingBoxAsync();
+        var chipBox = await chip.BoundingBoxAsync();
+        if (infoToggleBox is not null && chipBox is not null)
+        {
+            Assert.InRange(chipBox.X, infoToggleBox.X - 1, infoToggleBox.X + 1);
+            Assert.InRange(chipBox.Y - (infoToggleBox.Y + infoToggleBox.Height), 7, 9);
+        }
+
+        await chip.TapAsync();
+        await Assertions.Expect(chipPage.Locator("[data-testid=\"reports-sheet\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        Assert.Empty(chipConsoleErrors);
 
         // --- Phone: a deep link straight into the report detail renders the
         // modal fullscreen over the (also freshly restored) settlement view ---
@@ -342,16 +460,6 @@ public class ReportsModalTests(AppHostFixture fixture)
 
         var overflows = await phoneModal.EvaluateAsync<bool>("el => el.scrollWidth > el.clientWidth + 1");
         Assert.False(overflows, "The mobile reports panel overflows its own viewport width.");
-
-        await phoneModal.Locator(".back-button").TapAsync();
-        var phoneReportRow = phoneModal.Locator("[data-testid=\"report-row\"]").Filter(new LocatorFilterOptions { HasText = "Victory" });
-        await Assertions.Expect(phoneReportRow).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await phonePage.WaitForURLAsync(url => url.EndsWith("/reports"), new PageWaitForURLOptions { Timeout = 10_000 });
-
-        await phoneModal.ScreenshotAsync(new LocatorScreenshotOptions
-        {
-            Path = Path.Combine(screenshotsDir, "reports-modal-phone-list.png"),
-        });
 
         await phoneModal.Locator(".back-button").TapAsync();
         await Assertions.Expect(phoneModal).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });

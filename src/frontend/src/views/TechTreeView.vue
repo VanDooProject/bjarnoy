@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import AtlasSprite from '../components/AtlasSprite.vue';
 import AnimatedBuildingSprite from '../components/AnimatedBuildingSprite.vue';
+import BuildingLink from '../components/docs/BuildingLink.vue';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
 import TechTreeGraph from '../components/docs/TechTreeGraph.vue';
 import type { AtlasFrameRect } from '../lib/map/atlas';
@@ -18,7 +20,7 @@ import {
 } from '../lib/map/buildingArt';
 import type { MessageSchema } from '../i18n/schema';
 import { HIDDEN_FROM_DOCS } from '../lib/techtree/layout';
-import { prerequisitesOf } from '../lib/techtree/nodes';
+import { prerequisiteGroups, prerequisitesOf } from '../lib/techtree/nodes';
 import { GRAPH_CATEGORY_ORDER, graphCategoryOf } from '../lib/techtree/buildingPresentation';
 
 const catalogue = useBuildingCatalogueStore();
@@ -68,7 +70,7 @@ const CATEGORY_LABELS: Record<(typeof GRAPH_CATEGORY_ORDER)[number], string> = {
   defense: t('docs.techTree.categories.defense'),
   logistics: t('docs.techTree.categories.logistics'),
   religion: t('docs.techTree.categories.religion'),
-  water: t('docs.techTree.categories.water'),
+  ships: t('docs.techTree.categories.ships'),
 };
 
 // Buildings on their way out of the game are left off the page entirely —
@@ -153,6 +155,10 @@ const ART_VARIANTS: Partial<Record<string, { id: string; family: string; labelKe
     { id: 'bend', family: 'sawmillbend', labelKey: 'docs.techTree.sawmillVariants.bend' },
     { id: 'bend60', family: 'sawmillbend60', labelKey: 'docs.techTree.sawmillVariants.bend60' },
   ],
+  cropmill: [
+    { id: 'river', family: 'cropmill', labelKey: 'docs.techTree.cropmillVariants.river' },
+    { id: 'bend', family: 'cropmillbend', labelKey: 'docs.techTree.cropmillVariants.bend' },
+  ],
   // The two mountain landforms the pack carves a quarry into.
   quarry: [
     { id: 'corrie', family: 'quarry_corrie', labelKey: 'docs.techTree.quarryVariants.corrie' },
@@ -216,7 +222,12 @@ function thumbAnimatedLayers(type: string) {
 function prerequisiteLabel(type: string): string | null {
   const prerequisites = prerequisitesOf(catalogue.byType, type);
   if (prerequisites.length === 0) return null;
-  return prerequisites.map((p) => `${typeLabel(p.type)} level ${p.level}`).join(' and ');
+  const spell = (list: readonly { type: string; level: number }[], joiner: string) =>
+    list.map((p) => `${typeLabel(p.type)} level ${p.level}`).join(joiner);
+  const { main, variants } = prerequisiteGroups(prerequisites);
+  // What another soil needs instead, e.g. "(pumpkin soil: Pumpkin Farm level 15)".
+  const variantTexts = variants.map((v) => t('docs.needs.variant', { soil: t(`docs.needs.soil.${v.soil}`), needs: spell(v.needs, ', ') }));
+  return [spell(main, ' and '), ...variantTexts].filter((part) => part !== '').join(' ');
 }
 
 function terrainLabel(requiresCoastalWater: boolean, terrain: string[]): string {
@@ -266,6 +277,23 @@ function formatAmount(value: number): string {
         <a v-for="type in cat.types" :key="type" class="toc-link" :href="`#${type}`">{{ typeLabel(type) }}</a>
       </div>
     </nav>
+
+    <section id="razing" class="razing" data-testid="docs-razing">
+      <h2 class="category-title">{{ $t('docs.techTree.razing.title') }}</h2>
+      <p>{{ $t('docs.techTree.razing.intro') }}</p>
+      <ul class="razing-rules">
+        <li>{{ $t('docs.techTree.razing.oneLevel') }}</li>
+        <li>{{ $t('docs.techTree.razing.time') }}</li>
+        <li>{{ $t('docs.techTree.razing.refund') }}</li>
+        <li>{{ $t('docs.techTree.razing.works') }}</li>
+        <li>{{ $t('docs.techTree.razing.cancel') }}</li>
+        <i18n-t keypath="docs.techTree.razing.longhouse" tag="li" scope="global">
+          <template #longhouse><BuildingLink type="longhouse" /></template>
+        </i18n-t>
+        <li>{{ $t('docs.techTree.razing.gone') }}</li>
+        <li>{{ $t('docs.techTree.razing.oneOrder') }}</li>
+      </ul>
+    </section>
 
     <div v-for="cat in categories" :key="cat.id" class="category">
       <h2 :id="cat.id" class="category-title">{{ cat.label }}</h2>
@@ -319,7 +347,7 @@ function formatAmount(value: number): string {
             </div>
           </div>
         </div>
-        <div class="table-scroll">
+        <DocsTableScroll>
           <table @mouseleave="resetThumb(type)">
             <thead>
               <tr>
@@ -384,7 +412,7 @@ function formatAmount(value: number): string {
               </tr>
             </tbody>
           </table>
-        </div>
+        </DocsTableScroll>
       </section>
     </div>
   </DocsPageLayout>
@@ -437,6 +465,12 @@ function formatAmount(value: number): string {
 /* Clears the docked TopBar (64px) plus a gap, so a link from the graph or
    the table of contents doesn't land underneath it. Only works because
    the docs page layout is the scroll container the sticky bar is measured against. */
+.razing {
+  margin-top: 32px;
+}
+.razing-rules {
+  padding-left: 20px;
+}
 .category-title {
   padding-bottom: 8px;
   border-bottom: 1px solid var(--panel-border);
@@ -532,9 +566,6 @@ function formatAmount(value: number): string {
   color: #20160a;
   background: var(--gold);
   border-color: var(--gold);
-}
-.table-scroll {
-  overflow-x: auto;
 }
 table {
   width: 100%;

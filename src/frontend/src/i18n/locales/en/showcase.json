@@ -3,7 +3,7 @@
   "hero": {
     "eyebrow": "A real-time viking island game",
     "title": "Bjarnoy",
-    "pitch": "Found a settlement on an island and grow it into a realm. The world keeps running in real time while you're offline: builds finish, fleets sail, and armies arrive by the clock, not by turns.",
+    "pitch": "Found a settlement on an island and build it up. The world keeps running in real time while you're offline: builds finish, fleets sail, and armies arrive by the clock, not by turns.",
     "playCta": "Play now",
     "docsCta": "Read the docs",
     "seed": "World seed {seed}",
@@ -11,7 +11,7 @@
   },
   "oneView": {
     "title": "One view — map and village",
-    "body": "The world map and your village are the same hex grid. Zoom in on an island and the same surface shows huts, fields and people instead of terrain and territory. There is no separate village screen."
+    "body": "The world map and your village are the same hex grid. Zoom in on an island and the same surface shows huts, fields and people instead of terrain and realms. There is no separate village screen."
   },
   "features": {
     "title": "In the game",
@@ -23,7 +23,7 @@
       },
       "borders": {
         "title": "Territory and borders",
-        "body": "As in The Settlers II, your territory grows with your longhouse and watchtowers, and shrinks when they fall."
+        "body": "As in The Settlers II, your realm grows with your longhouse and watchtowers, and shrinks when they fall."
       },
       "realTime": {
         "title": "Real time",
@@ -42,7 +42,7 @@
         "body": "There is no shared stock: caravans and ships carry goods between settlements, your own and your trade partners'."
       },
       "guilds": {
-        "title": "Guilds & alliances",
+        "title": "Guilds",
         "body": "Band together with other jarls to share vision, coordinate landings, and hold islands jointly."
       },
       "battles": {

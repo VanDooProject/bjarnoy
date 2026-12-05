@@ -28,17 +28,20 @@
 // navigation only — the caller supplies the tree and reacts to `select`.
 import { computed, nextTick, onMounted, onUnmounted, onUpdated, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import AtlasSprite from '../AtlasSprite.vue';
+import RingCardPanel from './RingCardPanel.vue';
+import type { BuildingOutput } from '../../lib/map/buildingEconomy';
+import HoldProgress from './HoldProgress.vue';
 import type { ArtRef } from '../../lib/map/buildingArt';
 import type { MessageSchema } from '../../i18n/schema';
-import { resourceName } from '../../i18n/catalogueNames';
-import { formatBuildTime } from '../../lib/map/ringCatalogue';
 import { hyphenate, loadHyphenation, SOFT_HYPHEN } from '../../lib/hyphenation';
-import { isActionable, type RingAvailability, type RingAvailabilityState } from '../../lib/map/ringAvailability';
+import { isActionable, ringBuildingState, type RingAvailability, type RingAvailabilityState } from '../../lib/map/ringAvailability';
 import { tapArm, type RingDock } from '../../lib/map/ringDock';
+import { LongPressTracker } from '../../lib/map/longPress';
 import { ringFootprint } from '../../lib/map/markerOcclusion';
 import { motionEnabled, supportsWaapi } from '../../lib/motion';
+import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import * as ringMotion from '../../lib/map/ringMotion';
+import { bottomActionIndex } from '../../lib/map/ringActions';
 import {
   BUB1,
   BUB2,
@@ -73,6 +76,11 @@ export interface RingAction {
   state?: RingAvailabilityState;
   /** Read-out card shown while this root action is hovered (Upgrade). */
   card?: RingCard;
+  /**
+   * A bubble (a root action, or a building of the build ring) that can also be held (LONG_PRESS_MS): the hold fills a ring around it and emits `hold` with its id instead
+   * of `select`. A disabled bubble stays holdable. Releasing early is the bubble's normal click.
+   */
+  holdable?: boolean;
 }
 
 /** What a detail card for a buildable thing (a building, or an upgrade) shows. */
@@ -84,8 +92,18 @@ export interface RingCard {
   cost?: { wood?: number; stone?: number; food?: number; iron?: number };
   /** Formatted build duration, e.g. "4:00" (BuildingCatalogue's BuildDuration). */
   time?: string;
+  /** Label of the `time` row when it is not a build time (a raze: "Raze time"). */
+  timeLabel?: string;
+  /** Resources the action pays back when it completes (a raze), rendered as chips under "Refund". */
+  refund?: { wood?: number; stone?: number; food?: number; iron?: number };
+  /** Touch: what a second tap on this root action does ("Tap Raze again to raze"); defaults to the upgrade wording. */
+  tapHint?: string;
+  /** The badge shown while nothing blocks the action; defaults to "buildable here" (a raze: "can be razed"). `null`: no badge (an upgrade: the building is already there). */
+  okBadge?: string | null;
   /** One-line summary of what it produces. */
   gives?: string;
+  /** The structured output behind `gives`, when it is one: the card draws a resource rate with the resource icon. */
+  givesOutput?: BuildingOutput;
   /** For an upgrade, the building's new total next to the gain in `gives` ("90 total"); shown on wide screens only. */
   givesTotal?: string;
   /** Progression blockers (longhouse level, prerequisites, limits), each as a sentence. */
@@ -95,6 +113,8 @@ export interface RingCard {
   /** Art for the card thumbnail. */
   art?: ArtRef;
   availability?: RingAvailability;
+  /** The card's last line: what holding the bubble does (gold arrows). Only set when the player can use it. */
+  holdHint?: string;
 }
 
 export interface RingBuilding extends RingAction, Omit<RingCard, 'title'> {
@@ -125,10 +145,20 @@ const props = withDefaults(
     actions: RingAction[];
     /** Build categories (the map's and the onboarding's ring both use them). */
     categories?: RingCategory[];
-    /** Hub line 1 at root level, e.g. "Grassland". */
-    terrainLabel?: string;
-    /** Hub line 2 at root level, e.g. "HEX 4, −2". */
-    coordLabel?: string;
+    /** Hub line 1 at root level: what was clicked, e.g. "Grassland" or "Rival army". */
+    hubLabel?: string;
+    /** Hub line 2 at root level, e.g. "HEX 4, −2" or "77 men". */
+    hubSub?: string;
+    /**
+     * A ring without Build or Upgrade (an army's) leaves 12 o'clock empty: those two own that spot on every tile
+     * (docs/design/ui-guidelines.md §9), so no other action may take it.
+     */
+    freeTop?: boolean;
+    /**
+     * Size of a card that stays up beside the ring (an army's info card, given in the `side` slot), placed clear of the bubbles by the
+     * same edge-aware rule as the read-out card (`cardBounds`). Absent: no side card.
+     */
+    sideCardSize?: { w: number; h: number };
     /**
      * Area the RING must stay inside, in the same coordinate space as x/y.
      * Shrink it to keep clear of the HUD panels. Defaults to the window minus
@@ -164,24 +194,37 @@ const props = withDefaults(
      * of floating it beside the ring. Null keeps the floating desktop card.
      */
     dock?: RingDock | null;
+    /**
+     * The layer the ring opens on (and returns to when the pointer moves to another hex): `[]` the root (default), `['build']` the
+     * build categories as the first ring (premium Shift+click, docs/design/quick-build.md). Back from it leads to the root.
+     */
+    startPath?: string[];
   }>(),
   {
     scale: 1,
     categories: () => [],
-    terrainLabel: '',
-    coordLabel: '',
+    hubLabel: '',
+    hubSub: '',
+    freeTop: false,
+    sideCardSize: undefined,
     bounds: undefined,
     cardBounds: undefined,
     stock: undefined,
     error: null,
     dock: null,
+    startPath: () => [],
   },
 );
 
 const { t, locale } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
+// A layer on the phone stack while mounted (GuidancePointer reads the 'ring' id to keep pointing into the bubbles).
+const layer = usePhoneLayer(true, 'ring');
+
 const emit = defineEmits<{
   select: [id: string];
+  /** A holdable root bubble was held for the full LONG_PRESS_MS; no `select` follows from that press. */
+  hold: [id: string];
   close: [];
   // A mousedown on the backdrop (not a bubble) hands the same PointerEvent
   // back so the caller can turn that one gesture straight into a map drag —
@@ -201,7 +244,7 @@ const emit = defineEmits<{
 }>();
 
 /** [] = root · ['build'] = categories · ['build', catId] = that category's buildings. */
-const path = ref<string[]>([]);
+const path = ref<string[]>([...props.startPath]);
 /** The backdrop element: the choreography in lib/map/ringMotion.ts finds the bubbles, links and hub inside it. */
 const rootEl = ref<HTMLElement | null>(null);
 /**
@@ -274,7 +317,7 @@ onUnmounted(() => {
 watch(
   () => [props.x, props.y],
   () => {
-    path.value = [];
+    path.value = [...props.startPath];
     hover.value = null;
     hoverLane1.value = null;
     armed.value = null;
@@ -296,8 +339,37 @@ const cardArea = computed<Rect>(
 
 const activeCategory = computed(() => props.categories.find((c) => c.id === path.value[1]) ?? null);
 const atRoot = computed(() => path.value.length === 0);
-/** Inner-lane entries: root actions, or the categories once `build` is open. */
-const laneItems = computed<RingAction[]>(() => (atRoot.value ? props.actions : props.categories));
+/**
+ * A category that holds exactly one building has nothing to open into: its building takes the category's place on the inner
+ * lane (by the building's id), so e.g. a forest's Lumberjack is one tap away instead of two.
+ */
+const promotedBuildings = computed(() => {
+  const promoted = new Map<string, RingBuilding>();
+  for (const c of props.categories) if (c.buildings.length === 1) promoted.set(c.id, c.buildings[0]);
+  return promoted;
+});
+/** Inner-lane entries: root actions, or the categories (a lone building in place of its category) once `build` is open. */
+const laneItems = computed<RingAction[]>(() => {
+  if (atRoot.value) return props.actions;
+  return props.categories.map((c): RingAction => {
+    const only = promotedBuildings.value.get(c.id);
+    if (!only) return c;
+    const state = stateOf(only);
+    return {
+      id: only.id,
+      label: only.label,
+      color: c.color,
+      disabled: only.disabled,
+      state: state === 'locked' || state === 'waiting' ? state : undefined,
+      card: cardOf(only),
+      holdable: only.holdable,
+    };
+  });
+});
+/** The building a lane entry stands for, when it is a promoted one. */
+function promotedBuildingOf(itemId: string): RingBuilding | undefined {
+  return [...promotedBuildings.value.values()].find((b) => b.id === itemId);
+}
 /**
  * Past the root, the inner lane permanently reserves one extra slot for
  * ‹ BACK — so the categories keep identical positions whether or not a
@@ -316,7 +388,7 @@ const hovered = computed(() => (hoveredIndex.value === null ? null : buildings.v
 /** Index (on the inner lane) of the hovered root bubble that has a card to show. */
 const hoveredLane1Index = computed(() => {
   const i = laneItems.value.findIndex((item) => item.id === hoverLane1.value);
-  if (i < 0 || !atRoot.value) return null;
+  if (i < 0) return null;
   const item = laneItems.value[i];
   return item.card ? i : null;
 });
@@ -345,6 +417,9 @@ const layout = computed(() =>
     cardAnchor: props.dock ? null : hoveredIndex.value,
     lane1CardAnchor: props.dock ? null : hoveredLane1Index.value,
     wantsNote: !!props.error,
+    freeTop: props.freeTop,
+    bottomIndex: atRoot.value ? bottomActionIndex(props.actions) : -1,
+    sideCardSize: props.sideCardSize,
   }),
 );
 
@@ -359,7 +434,7 @@ const lane1 = computed(() =>
       active,
       dim: !!activeCategory.value && !active,
       category: !atRoot.value,
-      state: item.state ?? (atRoot.value ? undefined : categoryState(item.id)),
+      state: item.state ?? (atRoot.value || promotedBuildingOf(item.id) ? undefined : categoryState(item.id)),
       // A disabled bubble with no availability state is the plain "can't do
       // that here" look; one with a state explains itself with a badge instead.
       ban: !!item.disabled && !item.state,
@@ -421,9 +496,6 @@ const footprint = computed(() => {
 });
 watch(footprint, (circle) => emit('footprint', circle), { immediate: true });
 
-const RESOURCE_COLORS = { wood: 'var(--wood)', stone: 'var(--stone)', food: 'var(--food)', iron: 'var(--iron)' } as const;
-const RESOURCE_KEYS = ['wood', 'stone', 'food', 'iron'] as const;
-
 /** A building's own fields as the card shape the hover card renders. */
 function cardOf(b: RingBuilding): RingCard {
   return {
@@ -432,6 +504,7 @@ function cardOf(b: RingBuilding): RingCard {
     cost: b.cost,
     time: b.time,
     gives: b.gives,
+    givesOutput: b.givesOutput,
     givesTotal: b.givesTotal,
     locks: b.locks?.length ? b.locks : b.lock ? [b.lock] : [],
     warning: b.warning,
@@ -448,8 +521,7 @@ function categoryState(id: string): RingAvailabilityState | undefined {
 
 /** What state a building bubble is in: a lock wins, otherwise whatever the availability says. */
 function stateOf(b: RingBuilding): RingAvailabilityState {
-  if (b.lock || b.locks?.length) return 'locked';
-  return b.state ?? b.availability?.state ?? 'ready';
+  return ringBuildingState(b);
 }
 
 const activeCard = computed<RingCard | null>(() => {
@@ -458,87 +530,6 @@ const activeCard = computed<RingCard | null>(() => {
   return item?.card ?? null;
 });
 
-type Tone = 'lock' | 'wait' | 'queue';
-interface CardView {
-  title: string;
-  sub?: string;
-  art?: ArtRef;
-  badge?: { text: string; tone: 'ok' | Tone };
-  chips: { key: string; color: string; amount: number; short: boolean }[];
-  time?: string;
-  gives?: string;
-  givesTotal?: string;
-  warning?: string;
-  statuses: { text: string; tone: Tone }[];
-  /** Touch: "Tap X again to build" — only while the shown item is armed and committable. */
-  tapHint?: string;
-}
-
-function resourceList(shortfall: Partial<Record<(typeof RESOURCE_KEYS)[number], number>>): string {
-  return RESOURCE_KEYS.filter((key) => shortfall[key])
-    .map((key) => `${shortfall[key]} ${resourceName(key)}`)
-    .join(' · ');
-}
-
-const cardView = computed<CardView | null>(() => {
-  const card = activeCard.value;
-  if (!card) return null;
-  const a = card.availability;
-  const locks = card.locks ?? [];
-  const chips = RESOURCE_KEYS.filter((key) => !!card.cost?.[key]).map((key) => ({
-    key,
-    color: RESOURCE_COLORS[key],
-    // Upgrade costs scale by a fractional factor; show what the player has to have, rounded up.
-    amount: Math.ceil(card.cost![key]!),
-    short: a ? !!a.shortfall[key] : !!props.stock && card.cost![key]! > props.stock[key],
-  }));
-
-  const statuses: CardView['statuses'] = locks.map((text) => ({ text, tone: 'lock' as const }));
-  const resourcesShort = !!a && Object.keys(a.shortfall).length > 0;
-  if (a && resourcesShort) {
-    statuses.push({ text: t('hud.ringMenu.card.needResources', { resources: resourceList(a.shortfall) }), tone: 'wait' });
-  }
-  if (a?.slots.short) {
-    if (a.queue.hasRoom && !resourcesShort) {
-      statuses.push({
-        text: t('hud.ringMenu.card.willQueue', { waiting: a.queue.waiting, max: a.queue.max }),
-        tone: 'queue',
-      });
-    } else {
-      const params = { needed: a.slots.needed, free: a.slots.free, total: a.slots.total };
-      statuses.push({
-        text:
-          a.nextSlotFreeInSeconds === null
-            ? t('hud.ringMenu.card.needSlots', params, a.slots.needed)
-            : t('hud.ringMenu.card.needSlotsNext', { ...params, time: formatBuildTime(a.nextSlotFreeInSeconds) }, a.slots.needed),
-        tone: 'wait',
-      });
-      if (a.queue.max > 0 && !a.queue.hasRoom) {
-        statuses.push({ text: t('hud.ringMenu.card.queueFull', { waiting: a.queue.waiting, max: a.queue.max }), tone: 'wait' });
-      }
-    }
-  }
-
-  let badge: CardView['badge'];
-  if (locks.length) badge = { text: locks[0].toUpperCase(), tone: 'lock' };
-  else if (resourcesShort) badge = { text: t('hud.ringMenu.card.badgeNoResources').toUpperCase(), tone: 'wait' };
-  else if (a?.state === 'waiting') badge = { text: t('hud.ringMenu.card.badgeNoSlot').toUpperCase(), tone: 'wait' };
-  else badge = { text: t('hud.ringMenu.buildableHere'), tone: 'ok' };
-
-  return {
-    title: card.title,
-    sub: card.sub,
-    art: card.art,
-    badge,
-    chips,
-    time: card.time,
-    gives: card.gives,
-    givesTotal: card.givesTotal,
-    warning: card.warning,
-    statuses,
-    tapHint: tapHint.value,
-  };
-});
 
 /**
  * What a second tap on the armed bubble would do, spelled out — touch has no
@@ -555,11 +546,11 @@ const tapHint = computed<string | undefined>(() => {
   }
   const item = hoveredLane1Index.value === null ? null : laneItems.value[hoveredLane1Index.value];
   if (!item || item.id !== id || item.disabled) return undefined;
-  return t('hud.ringMenu.tap.upgrade', { name: item.label });
+  return item.card?.tapHint ?? t('hud.ringMenu.tap.upgrade', { name: item.label });
 });
 
 /** Whether the card (floating or docked) is on screen. */
-const cardShown = computed(() => !!cardView.value && (!!props.dock || !!layout.value.card));
+const cardShown = computed(() => !!activeCard.value && (!!props.dock || !!layout.value.card));
 
 /**
  * H4: the soft gold glow on the building that can be built while its card is
@@ -570,8 +561,8 @@ function glowing(b: RingBuilding): boolean {
   return hover.value === b.id && cardShown.value && !b.disabled && isActionable(stateOf(b));
 }
 
-const hubLabel = computed(() => (atRoot.value ? props.terrainLabel : t('hud.ringMenu.buildHub')));
-const hubSub = computed(() => (atRoot.value ? props.coordLabel : props.terrainLabel));
+const shownHubLabel = computed(() => (atRoot.value ? props.hubLabel : t('hud.ringMenu.buildHub')));
+const shownHubSub = computed(() => (atRoot.value ? props.hubSub : props.hubLabel));
 // Real glyph widths of the UI font for bubbleLabelFontPx — a per-glyph
 // estimate was right on one machine and a whole letter short on CI's
 // Chromium. OffscreenCanvas shares the document's loaded fonts; where it
@@ -706,7 +697,7 @@ watch(
 // `.hub-label` is capped at 84% of the hub (see its CSS), uppercase, 0.06em tracking.
 const hubLabelFont = computed(
   () =>
-    `${bubbleLabelFontPx(hubLabel.value, px(HUB), 10.5 * props.scale, {
+    `${bubbleLabelFontPx(shownHubLabel.value, px(HUB), 10.5 * props.scale, {
       uppercase: true,
       letterSpacingEm: 0.06,
       availablePx: px(HUB) * 0.84 - 2,
@@ -776,6 +767,16 @@ async function onBackClick(e: MouseEvent) {
 // Navigation is click-only: Build opens its categories, a category opens its
 // buildings, exactly as going back already needed a click. Hover only previews.
 function onLaneClick(e: MouseEvent, item: RingAction) {
+  if (swallowClick) {
+    swallowClick = false;
+    return;
+  }
+  // A lone building standing in for its category is committed exactly like one from the buildings lane.
+  const only = atRoot.value ? undefined : promotedBuildingOf(item.id);
+  if (only) {
+    onBuildingClick(e, only);
+    return;
+  }
   if (item.disabled) {
     // A blocked root action (Raze on the longhouse, Send army without units ...) shakes and flashes its reason.
     blockedFeedback(e.currentTarget as HTMLElement);
@@ -787,13 +788,15 @@ function onLaneClick(e: MouseEvent, item: RingAction) {
       else emit('select', item.id);
       return;
     }
-    if (props.categories.some((c) => c.id === item.id)) {
-      void go(['build', item.id]);
-    }
+    if (props.categories.some((c) => c.id === item.id)) void go(['build', item.id]);
   };
   if (!deferDuringSwap(act)) act();
 }
 function onBuildingClick(e: MouseEvent, building: RingBuilding) {
+  if (swallowClick) {
+    swallowClick = false;
+    return;
+  }
   const el = e.currentTarget as HTMLElement;
   if (building.disabled || !isActionable(stateOf(building))) {
     blockedFeedback(el);
@@ -837,7 +840,7 @@ function onBuildingTouchStart(e: TouchEvent, building: RingBuilding) {
 // Every other root bubble (Build, a category, Send army …) acts on the first
 // tap as before — navigating or opening a sheet spends nothing.
 function onLaneTouchStart(e: TouchEvent, item: RingAction) {
-  if (!atRoot.value || !item.card) return;
+  if (!item.card || (!atRoot.value && !promotedBuildingOf(item.id))) return;
   const tap = tapArm(armed.value, item.id);
   if (tap.commit) return;
   e.preventDefault();
@@ -845,6 +848,51 @@ function onLaneTouchStart(e: TouchEvent, item: RingAction) {
   hoverLane1.value = item.id;
   hover.value = null;
 }
+// Holding a holdable root bubble (Upgrade, for the quick upgrade mode): the press fills a ring around the bubble over
+// LONG_PRESS_MS, then `hold` fires and the click the release would bring is swallowed. A release (or leaving the bubble, or
+// drifting off it) before that cancels the hold and leaves the ordinary click alone. A disabled bubble is holdable too: the
+// hold only switches the mode on, whatever the bubble's state. The same tracker the map's long press uses (lib/map/longPress.ts).
+const HOLD_SLOP_PX = 10;
+/** The bubble whose hold ring is filling. */
+const holdingId = ref<string | null>(null);
+let holdId: string | null = null;
+/** Set when a hold fired: the click that follows its release is not a tap on the bubble. */
+let swallowClick = false;
+const holdTracker = new LongPressTracker(
+  {
+    onStart: () => {
+      holdingId.value = holdId;
+    },
+    onCancel: () => {
+      holdingId.value = null;
+    },
+    onFire: () => {
+      const id = holdId;
+      holdingId.value = null;
+      swallowClick = true;
+      armed.value = null;
+      if (id) emit('hold', id);
+    },
+  },
+  { slopPx: HOLD_SLOP_PX },
+);
+function onLanePointerDown(e: PointerEvent, item: RingAction) {
+  swallowClick = false;
+  if (!item.holdable || swapping.value || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  holdId = item.id;
+  holdTracker.start({ x: e.clientX, y: e.clientY });
+}
+function onLanePointerMove(e: PointerEvent) {
+  holdTracker.move({ x: e.clientX, y: e.clientY });
+}
+// The long press of a touch also asks for the browser's context menu, which would reach the backdrop's own and close the ring.
+function onLaneContextMenu(e: Event) {
+  if (!holdTracker.holding && !swallowClick) return;
+  e.preventDefault();
+  e.stopPropagation();
+}
+onUnmounted(() => holdTracker.cancel());
+
 // Where the hint chip of a hovered, disabled root bubble sits: just outside the
 // bubble, away from the tile, anchored so it grows away from the bubble.
 const hintStyle = computed(() => {
@@ -874,7 +922,7 @@ function onBackdropPointerDown(e: PointerEvent) {
 <template>
   <!-- `data-swapping`: a layer change is mid-flight (old layer leaving, new one arriving), so the bubbles on screen
        are not yet the final set. -->
-  <div ref="rootEl" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @contextmenu.prevent="emit('close')">
+  <div ref="rootEl" v-phone-hidden="layer.hidden.value" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @contextmenu.prevent="emit('close')">
     <div
       v-if="layout.showLane1Track"
       class="ring-track"
@@ -916,8 +964,8 @@ function onBackdropPointerDown(e: PointerEvent) {
       :title="atRoot ? undefined : t('hud.ringMenu.back')"
       @click="onBackClick"
     >
-      <span class="hub-label" :style="{ fontSize: hubLabelFont }">{{ hubLabel }}</span>
-      <span v-if="hubSub" class="hub-sub">{{ hubSub }}</span>
+      <span class="hub-label" :style="{ fontSize: hubLabelFont }">{{ shownHubLabel }}</span>
+      <span v-if="shownHubSub" class="hub-sub">{{ shownHubSub }}</span>
     </button>
 
     <!-- aria-disabled, not the native `disabled` attribute: a disabled
@@ -935,8 +983,10 @@ function onBackdropPointerDown(e: PointerEvent) {
         'is-locked': entry.state === 'locked',
         'is-waiting': entry.state === 'waiting',
         category: entry.category,
+        lone: !atRoot && !!promotedBuildingOf(entry.item.id),
         armed: armed === entry.item.id,
         'no-commit': entry.item.disabled,
+        holdable: entry.item.holdable,
       }"
       :style="{
         left: `${entry.x}px`,
@@ -951,6 +1001,12 @@ function onBackdropPointerDown(e: PointerEvent) {
       :aria-description="entry.item.disabled ? entry.item.hint : undefined"
       :aria-label="entry.item.label"
       @touchstart="onLaneTouchStart($event, entry.item)"
+      @pointerdown="onLanePointerDown($event, entry.item)"
+      @pointermove="onLanePointerMove"
+      @pointerup="holdTracker.cancel()"
+      @pointercancel="holdTracker.cancel()"
+      @pointerleave="holdTracker.cancel()"
+      @contextmenu="onLaneContextMenu"
       @click="onLaneClick($event, entry.item)"
       @mouseenter="hoverLane1 = entry.item.id"
       @mouseleave="hoverLane1 = null"
@@ -962,7 +1018,8 @@ function onBackdropPointerDown(e: PointerEvent) {
         <svg v-else-if="entry.state === 'waiting'" viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" /><path d="M6 3.4V6l1.8 1.1" /></svg>
         <svg v-else viewBox="0 0 12 12"><path d="M3 6h6" /></svg>
       </span><span
-        v-if="armed === entry.item.id && !entry.item.disabled" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" />
+        v-if="armed === entry.item.id && !entry.item.disabled" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" /><span
+        v-if="holdingId === entry.item.id" class="hold-ring" :style="{ '--hold-pad': `${px(9)}px` }"><HoldProgress :size="px(BUB1) + px(18)" tone="gold" /></span>
     </button>
 
     <button
@@ -981,6 +1038,7 @@ function onBackdropPointerDown(e: PointerEvent) {
       :class="{
         hot: hover === b.building.id,
         glow: glowing(b.building),
+        holdable: b.building.holdable,
         locked: stateOf(b.building) === 'locked',
         waiting: stateOf(b.building) === 'waiting',
         disabled: b.building.disabled,
@@ -998,6 +1056,12 @@ function onBackdropPointerDown(e: PointerEvent) {
       }"
       :aria-disabled="!isActionable(stateOf(b.building)) || b.building.disabled || undefined"
       @touchstart="onBuildingTouchStart($event, b.building)"
+      @pointerdown="onLanePointerDown($event, b.building)"
+      @pointermove="onLanePointerMove"
+      @pointerup="holdTracker.cancel()"
+      @pointercancel="holdTracker.cancel()"
+      @pointerleave="holdTracker.cancel()"
+      @contextmenu="onLaneContextMenu"
       @click="onBuildingClick($event, b.building)"
       @mouseenter="hover = b.building.id"
     >
@@ -1006,56 +1070,27 @@ function onBackdropPointerDown(e: PointerEvent) {
         <svg v-if="stateOf(b.building) === 'locked'" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1" /><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" /></svg>
         <svg v-else viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" /><path d="M6 3.4V6l1.8 1.1" /></svg>
       </span><span
-        v-if="armed === b.building.id && !b.building.disabled && isActionable(stateOf(b.building))" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" />
+        v-if="armed === b.building.id && !b.building.disabled && isActionable(stateOf(b.building))" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" /><span
+        v-if="holdingId === b.building.id" class="hold-ring" :style="{ '--hold-pad': `${px(9)}px` }"><HoldProgress :size="px(BUB2) + px(18)" tone="gold" /></span>
     </button>
 
-    <div
-      v-if="cardView && cardShown"
-      class="ring-card"
-      :class="dock ? ['docked', `docked-${dock}`] : []"
-      data-testid="ring-card"
-      :data-dock="dock ?? undefined"
+    <RingCardPanel
+      v-if="activeCard && cardShown"
+      :card="activeCard"
+      :stock="stock"
+      :error="error"
+      :tap-hint="tapHint"
+      :dock="dock"
       :style="dock || !layout.card ? undefined : { left: `${layout.card.x}px`, top: `${layout.card.y}px`, width: `${CARD_W}px` }"
+    />
+
+    <div
+      v-if="layout.side"
+      class="ring-side"
+      data-testid="ring-side-card"
+      :style="{ left: `${layout.side.x}px`, top: `${layout.side.y}px` }"
     >
-      <div class="card-art">
-        <AtlasSprite v-if="cardView.art?.kind === 'atlas'" :frame="cardView.art.frame" class="card-art-img" />
-        <img v-else-if="cardView.art?.kind === 'png'" class="card-art-img" :src="cardView.art.url" alt="" />
-        <div class="card-head">
-          <span class="card-name">{{ cardView.title }}</span>
-          <span v-if="cardView.sub" class="card-sub">{{ cardView.sub }}</span>
-          <span v-if="cardView.badge" class="card-badge" :class="cardView.badge.tone">{{ cardView.badge.text }}</span>
-        </div>
-      </div>
-      <dl class="card-rows">
-        <template v-if="cardView.chips.length">
-          <dt>{{ t('hud.ringMenu.cost') }}</dt>
-          <dd class="cost">
-            <span v-for="chip in cardView.chips" :key="chip.key" class="chip">
-              <i :style="{ background: chip.color }" />
-              <b :class="{ short: chip.short }">{{ chip.amount }}</b>
-            </span>
-          </dd>
-        </template>
-        <template v-if="cardView.time">
-          <dt>{{ t('hud.ringMenu.buildTime') }}</dt>
-          <dd>{{ cardView.time }}</dd>
-        </template>
-        <template v-if="cardView.gives">
-          <dt>{{ t('hud.ringMenu.gives') }}</dt>
-          <dd class="nowrap">
-            {{ cardView.gives }}<span v-if="cardView.givesTotal" class="gives-total" data-testid="ring-card-total"> · {{ cardView.givesTotal }}</span>
-          </dd>
-        </template>
-      </dl>
-      <p v-if="cardView.warning" class="card-warning" data-testid="ring-card-warning">{{ cardView.warning }}</p>
-      <ul v-if="cardView.statuses.length || error" class="card-status" data-testid="ring-card-status">
-        <li v-for="status in cardView.statuses" :key="status.text" :class="status.tone">{{ status.text }}</li>
-        <li v-if="error" class="lock" data-testid="ring-error">{{ error }}</li>
-      </ul>
-      <p v-if="cardView.tapHint" class="card-tap-hint" data-testid="ring-tap-hint">
-        <i class="tap-bubble" aria-hidden="true" />{{ cardView.tapHint }}
-      </p>
-      <div v-else-if="!(cardView.statuses.length || error)" class="card-foot" />
+      <slot name="side" />
     </div>
 
     <div
@@ -1097,6 +1132,10 @@ function onBackdropPointerDown(e: PointerEvent) {
 }
 .ring-track.faint {
   border-color: rgba(255, 255, 255, 0.16);
+}
+.ring-side {
+  position: absolute;
+  pointer-events: none;
 }
 .ring-leader {
   position: absolute;
@@ -1193,8 +1232,9 @@ function onBackdropPointerDown(e: PointerEvent) {
      piece that has none, so nothing runs out of the circle. */
   overflow-wrap: anywhere;
   background: rgba(8, 18, 26, 0.9);
-  border: 1px solid color-mix(in oklab, var(--tint) 50%, transparent);
-  color: var(--tint);
+  /* White label, the category colour only in the rim: a tinted label on the dark bubble is too faint for some tints. */
+  border: 1px solid var(--tint);
+  color: #fff;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
 }
 .ring-bubble:hover:not(.disabled):not(.is-locked):not(.is-waiting) {
@@ -1220,10 +1260,11 @@ function onBackdropPointerDown(e: PointerEvent) {
   color: var(--text);
   background: rgba(8, 18, 26, 0.9);
 }
+/* Locked by the tech tree: neutral grey, not red — red is kept for "not possible here" (.disabled). */
 .ring-bubble.is-locked {
   cursor: not-allowed;
-  border: 1.5px dashed rgba(226, 112, 95, 0.55);
-  color: rgba(240, 163, 150, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #a3b0b8;
 }
 .ring-bubble.is-locked.category {
   /* All its buildings are locked, but it still opens to show them. */
@@ -1258,8 +1299,8 @@ function onBackdropPointerDown(e: PointerEvent) {
   stroke-linejoin: round;
 }
 .ring-badge.locked {
-  background: #7d2e24;
-  color: #ffd9d2;
+  background: #3a4852;
+  color: #e8f0f5;
 }
 .ring-badge.ban {
   background: #4a2a26;
@@ -1271,8 +1312,8 @@ function onBackdropPointerDown(e: PointerEvent) {
 }
 .ring-bubble.back {
   background: rgba(8, 18, 26, 0.92);
-  border: 1px solid rgba(255, 197, 92, 0.6);
-  color: var(--gold);
+  border: 1px solid var(--gold);
+  color: #fff;
   font-size: calc(8.6px * var(--ring-scale, 1));
   font-weight: 700;
   white-space: nowrap;
@@ -1287,8 +1328,8 @@ function onBackdropPointerDown(e: PointerEvent) {
   font-weight: 700;
 }
 .ring-bubble.child.locked {
-  border: 1.5px dashed rgba(226, 112, 95, 0.55);
-  color: rgba(240, 163, 150, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #a3b0b8;
   background: rgba(14, 24, 20, 0.94);
   cursor: not-allowed;
 }
@@ -1308,136 +1349,19 @@ function onBackdropPointerDown(e: PointerEvent) {
   color: rgba(232, 240, 245, 0.55);
 }
 .ring-bubble.child.locked.hot {
-  color: rgba(240, 163, 150, 0.85);
+  color: #a3b0b8;
 }
-.ring-card {
+/* The hold ring sits around the bubble, outside its border; the press itself stays on the bubble. */
+.ring-bubble.holdable {
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hold-ring {
   position: absolute;
-  /* The card is an informational read-out that happens to sit next to the
-     bubbles, so it must never swallow a click aimed at one — building is a
-     click on the bubble itself. The card carries no button of its own. */
+  inset: calc(var(--hold-pad, 9px) * -1);
   pointer-events: none;
-  overflow: hidden;
-  border-radius: 11px;
-  background: rgba(10, 20, 27, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.6);
-  color: var(--text);
-}
-.card-art {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  background: radial-gradient(90% 80% at 50% 40%, #1a3d4d, #0d1f29);
-}
-.card-art-img {
-  width: 50px;
-  max-height: 78px;
-  object-fit: contain;
-  flex: none;
-}
-.card-head {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-}
-.card-name {
-  font-size: 15px;
-  font-weight: 700;
-}
-.card-sub {
-  margin-top: 2px;
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.card-badge {
-  margin-top: 6px;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--food);
-}
-.card-warning {
-  margin: 8px 12px 0;
-  font-size: 10px;
-  line-height: 1.35;
-  color: var(--gold);
-}
-.card-badge.lock {
-  color: var(--rival);
-}
-.card-badge.wait {
-  color: #ffb347;
-}
-.card-badge.queue {
-  color: var(--gold);
-}
-.card-rows {
-  margin: 0;
-  padding: 11px 12px 0;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  row-gap: 8px;
-  column-gap: 10px;
-  font-size: 10.5px;
-}
-.card-rows dt {
-  color: var(--muted);
-  font-weight: 400;
-  /* "Build time" is a two-word label in a shrink-to-fit column — without this
-     it breaks across two lines as soon as a value on another row is wide. */
-  white-space: nowrap;
-}
-.card-rows dd {
-  margin: 0;
-  font-weight: 600;
-  text-align: right;
-}
-.card-rows dd.nowrap {
-  white-space: nowrap;
-}
-.card-rows dd.cost {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-}
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.chip i {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
-}
-.chip b.short {
-  color: var(--rival);
-}
-.card-foot {
-  height: 12px;
-}
-.card-tap-hint {
-  margin: 0;
-  padding: 9px 12px 11px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--gold);
-}
-/* A tiny bubble with the armed ring: "this bubble, again". Not a button. */
-.tap-bubble {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border-radius: 50%;
-  background: rgba(8, 18, 26, 0.9);
-  box-shadow: 0 0 0 2px var(--gold);
+  display: block;
 }
 /* Touch: the first tap armed this bubble; a second tap commits it. */
 .ring-bubble.armed {
@@ -1518,59 +1442,6 @@ html[data-hud-motion='reduced'] .ring-bubble.glow {
   font-size: calc(9.5px * var(--ring-scale, 1));
   font-weight: 800;
   line-height: 1;
-}
-/* Phone layout: the card docks to a screen edge (lib/map/ringDock.ts). The
-   --hud-inset-* variables come from MapView's root and keep it clear of the
-   HUD bar wherever it is docked; env() keeps it clear of notches. */
-.ring-card.docked {
-  border-radius: 12px;
-}
-.ring-card.docked-bottom {
-  left: calc(8px + env(safe-area-inset-left, 0px));
-  right: calc(8px + env(safe-area-inset-right, 0px));
-  bottom: calc(var(--hud-inset-bottom, 0px) + 8px + env(safe-area-inset-bottom, 0px));
-  max-height: 236px;
-}
-.ring-card.docked-left,
-.ring-card.docked-right {
-  top: calc(var(--hud-inset-top, 0px) + 8px + env(safe-area-inset-top, 0px));
-  bottom: calc(var(--hud-inset-bottom, 0px) + 8px + env(safe-area-inset-bottom, 0px));
-  width: 248px;
-}
-.ring-card.docked-left {
-  left: calc(var(--hud-inset-left, 0px) + 8px + env(safe-area-inset-left, 0px));
-}
-.ring-card.docked-right {
-  right: calc(8px + env(safe-area-inset-right, 0px));
-}
-.card-status {
-  list-style: none;
-  margin: 0;
-  padding: 10px 12px 11px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-.card-status .lock {
-  color: var(--rival);
-}
-.card-status .wait {
-  color: #ffb347;
-}
-.card-status .queue {
-  color: var(--gold);
-}
-.gives-total {
-  color: var(--muted);
-  font-weight: 400;
-}
-@media (max-width: 768px), (max-height: 500px) {
-  .gives-total {
-    display: none;
-  }
 }
 .ring-hint {
   position: absolute;

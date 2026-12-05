@@ -8,6 +8,7 @@ import { introSignal } from './introSignal';
 import { IDLE_DIM_MS } from './useIdleDim';
 import { beatsFor, CLIP_MS, holdMinMs, VOICE_TAIL_MS } from './introVoice';
 import { buildTimeline, fmtTime, selectBeats } from './timeline';
+import { advanceAndRender } from '../test/advanceAndRender';
 
 // jsdom has no canvas 2D context; the texture is irrelevant to the host's behaviour.
 vi.mock('./fogTexture', () => ({ introFogUrl: () => 'data:image/png;base64,' }));
@@ -24,9 +25,13 @@ vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(function (this: 
   plays.push({ src: this.src, muted: this.muted });
   return Promise.resolve();
 });
+// Every intro listens for Esc on `window`: one left mounted by an earlier test would answer (and tear down) on every later Esc,
+// so the Esc tests got slower with each test before them and timed out on a loaded CI runner. Unmount them all after each test.
+const mounted: VueWrapper[] = [];
 async function mountIntro(p: Partial<Props> & { attachTo?: HTMLElement } = {}) {
   const { attachTo, ...props } = p;
   const w = mount(LandingIntro, { props: { ...base, ...props }, attachTo });
+  mounted.push(w);
   await flushPromises();
   return w;
 }
@@ -40,7 +45,10 @@ beforeEach(() => {
   vi.useFakeTimers();
   plays.length = 0;
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount();
+  vi.useRealTimers();
+});
 
 describe('LandingIntro', () => {
   it('replay with reduced motion shows the play button and runs after pressing it', async () => {
@@ -128,14 +136,14 @@ describe('LandingIntro', () => {
   it('keeps the longship scene mounted from hold into landfall, after the hold narration had time to be read', async () => {
     const w = await mountIntro({ locale: 'de' });
     const introMs = beatsFor('de', BEATS).filter((b) => b.role === 'intro').reduce((t, b) => t + b.durationMs, 0);
-    await vi.advanceTimersByTimeAsync(introMs);
+    await advanceAndRender(introMs);
     expect(w.get('[data-testid="landing-intro"]').attributes('data-beat')).toBe('hold');
     const scene = w.get('.longship').element;
     await w.setProps({ loaded: true });
     const minMs = holdMinMs('de');
-    await vi.advanceTimersByTimeAsync(minMs - 1);
+    await advanceAndRender(minMs - 1);
     expect(w.get('[data-testid="landing-intro"]').attributes('data-beat')).toBe('hold');
-    await vi.advanceTimersByTimeAsync(1);
+    await advanceAndRender(1);
     expect(w.get('[data-testid="landing-intro"]').attributes('data-beat')).toBe('landfall');
     expect(w.get('.longship').element).toBe(scene);
     expect(w.get('.longship').classes()).toContain('is-landfall');
@@ -145,7 +153,14 @@ describe('LandingIntro', () => {
   it('loop: restarts after landfall, never fades out, emits nothing and shows no end screen', async () => {
     const w = await mountIntro({ mode: 'loop' });
     const total = BEATS_EN.reduce((t, b) => t + (b.role === 'hold' ? holdMinMs('en') : b.durationMs), 0);
-    await vi.advanceTimersByTimeAsync(total);
+    // stop in the landfall too: a sweep only renders (and emits) its end state
+    await advanceAndRender(total - EXIT_MS + 1);
+    expect(w.get('[data-testid="landing-intro"]').attributes('data-beat')).toBe('landfall');
+    expect(phase(w)).toBe('exiting');
+    expect(w.classes()).not.toContain('is-fading');
+    expect(w.find('[data-testid="intro-end"]').exists()).toBe(false);
+    expect(Object.keys(w.emitted())).not.toContain('done');
+    await advanceAndRender(EXIT_MS - 1);
     expect(w.get('[data-testid="landing-intro"]').attributes('data-beat')).toBe(BEATS[0].id);
     expect(phase(w)).toBe('playing');
     expect(w.classes()).not.toContain('is-fading');
@@ -306,6 +321,7 @@ describe('LandingIntro', () => {
 
     it('emits close at once, with no exit beat, and nothing fires afterwards', async () => {
       const w = await mountIntro();
+      expect(mounted, 'intros of earlier tests must be unmounted: they would all answer this Esc').toHaveLength(1);
       await vi.advanceTimersByTimeAsync(500);
       esc();
       await flushPromises();

@@ -18,7 +18,11 @@
   "returningLogin": {
     "eyebrow": "Anmelden",
     "title": "Willkommen zurück, {name}",
-    "body": "Melde dich wieder an, um dein Reich dort fortzusetzen, wo du aufgehört hast.",
-    "newRealm": "Stattdessen ein neues Reich beginnen"
+    "body": "Melde dich wieder an, um deine Siedlung dort fortzusetzen, wo du aufgehört hast.",
+    "newRealm": "Stattdessen eine neue Siedlung beginnen",
+    "noRealmTitle": "Du hast keine Siedlung in {world}",
+    "noRealmBody": "Du bist angemeldet. Gründe hier eine Siedlung oder such dir eine andere Welt aus.",
+    "startHere": "Hier eine Siedlung gründen",
+    "pickWorld": "Andere Welt wählen"
   }
 }

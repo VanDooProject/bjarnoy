@@ -7,7 +7,8 @@
     "title": "Premium feature",
     "rejected": "The fight simulator is a premium feature. This account isn't premium, so the server turned that last request down.",
     "notPremium": "The fight simulator is a premium feature. This account isn't premium.",
-    "honestNote": "Premium can't be bought yet. If you think that's wrong, ask whoever runs this world."
+    "honestNote": "You get 14 days of Premium from the register quest \"Name your jarl\". See the {link} docs page.",
+    "honestNoteLink": "Premium"
   },
   "sections": {
     "attacker": "Attacker",

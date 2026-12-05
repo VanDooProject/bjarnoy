@@ -18,7 +18,11 @@
   "returningLogin": {
     "eyebrow": "Log in",
     "title": "Welcome back, {name}",
-    "body": "Log back in to pick up your realm where you left off.",
-    "newRealm": "Start a new realm instead"
+    "body": "Log back in to pick up your settlement where you left off.",
+    "newRealm": "Start a new settlement instead",
+    "noRealmTitle": "No settlement of yours in {world}",
+    "noRealmBody": "You're logged in. Start a settlement here, or pick another world.",
+    "startHere": "Start a settlement here",
+    "pickWorld": "Pick another world"
   }
 }

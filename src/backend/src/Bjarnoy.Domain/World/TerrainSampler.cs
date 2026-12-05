@@ -45,6 +45,7 @@ public sealed class TerrainSampler
 {
     private readonly WorldGenerationOptions _options;
     private readonly IReadOnlyDictionary<HexCoord, Terrain>? _overlay;
+    private readonly bool _wastedRevealed;
 
     private readonly int _scanSpan;
 
@@ -56,23 +57,32 @@ public sealed class TerrainSampler
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
 
-    private TerrainSampler(WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain> overlay)
+    private TerrainSampler(WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain>? overlay, bool wastedRevealed)
     {
         _options = options;
         _overlay = overlay;
+        _wastedRevealed = wastedRevealed;
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
 
     /// <summary>
-    /// A sampler that answers <see cref="Terrain.Bog"/> or <see cref="Terrain.Lake"/> for the hexes in <paramref name="overlay"/>
+    /// A sampler that answers <see cref="Terrain.Bog"/>, <see cref="Terrain.Lake"/> or <see cref="Terrain.InlandLake"/> for the hexes in <paramref name="overlay"/>
     /// (an island's persisted bog, see <see cref="BogTerrain"/>) and the seed's own terrain for everything else. World generation
     /// always runs on the plain sampler; this is for the game rules that read terrain afterwards.
     /// </summary>
     public TerrainSampler WithBogOverlay(IReadOnlyDictionary<HexCoord, Terrain> overlay)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        return overlay.Count == 0 ? this : new TerrainSampler(_options, overlay);
+        return overlay.Count == 0 ? this : new TerrainSampler(_options, overlay, _wastedRevealed);
     }
+
+    /// <summary>
+    /// The rules' sampler once the world's endboss has triggered: <see cref="TerrainAt"/> then answers the wasted layer
+    /// (<see cref="WastedTerrainAt"/>) for every hex the overlay and the seed's green layer leave as sea. Mirrors the frontend's
+    /// <c>WorldModel.terrainOf</c>. World generation always runs on the plain sampler.
+    /// </summary>
+    public TerrainSampler WithWastedRevealed(bool revealed = true) =>
+        revealed == _wastedRevealed ? this : new TerrainSampler(_options, _overlay, revealed);
 
     public WorldGenerationOptions Options => _options;
 
@@ -737,7 +747,9 @@ public sealed class TerrainSampler
             return overlaid;
         }
 
-        return SeedTerrainAt(coord);
+        var seed = SeedTerrainAt(coord);
+        // SeedTerrainAt answers Sea exactly where no green island is, so the wasted layer needs no green-depth check here.
+        return _wastedRevealed && seed == Terrain.Sea ? WastedLandTerrainAt(coord) : seed;
     }
 
     /// <summary>The terrain the seed alone gives a hex (never a bog or a lake).</summary>
@@ -756,7 +768,7 @@ public sealed class TerrainSampler
         }
 
         var spine = depth > MountainMaxDepth ? null : SpineAt(island, qx, qy);
-        if (ChainMountainAt(coord.Q, coord.R, depth, spine))
+        if (MountainAt(coord.Q, coord.R, depth, spine))
         {
             return Terrain.Mountain;
         }
@@ -992,12 +1004,18 @@ public sealed class TerrainSampler
         return (off, half * endFade * scale);
     }
 
+    private bool MountainAt(int q, int r, double t, Spine? spine) => _options.MountainGenVersion switch
+    {
+        MountainGenVersions.V1 => MountainV1At(q, r, t, spine),
+        var v => throw new NotSupportedException($"Mountain generation version {v} is not implemented."),
+    };
+
     /// <summary>
     /// Whether green-island hex (<paramref name="q"/>, <paramref name="r"/>) at depth <paramref name="t"/> is
     /// mountain: chains along the island's spine (a second parallel chain on wide islands) with passes, a rough
-    /// rim, and tapered spur arms off the massifs. Mirrors <c>chainMountainAt</c> in <c>worldGenerator.ts</c>.
+    /// rim, and tapered spur arms off the massifs. Mirrors <c>mountainV1At</c> in <c>worldGenerator.ts</c>.
     /// </summary>
-    public bool ChainMountainAt(int q, int r, double t, Spine? spine)
+    public bool MountainV1At(int q, int r, double t, Spine? spine)
     {
         if (spine is not { } sp || t > MountainMaxDepth)
         {
@@ -1115,11 +1133,13 @@ public sealed class TerrainSampler
     /// The terrain of a single hex if it belongs to a wasted island — sea
     /// (i.e. hidden) everywhere else, including on every green island. See
     /// <see cref="WastedDepthAt"/> and the class remarks. Unlike
-    /// <see cref="TerrainAt"/>, this is not what game logic queries: wasted
-    /// land stays sea to every existing caller until the world's endboss is
-    /// triggered, at which point callers that know about the reveal switch to
-    /// this method instead.
+    /// <see cref="TerrainAt"/>, this is not what plain game logic queries:
+    /// wasted land stays sea to <see cref="TerrainAt"/> until the world's
+    /// endboss is triggered. A sampler made with
+    /// <see cref="WithWastedRevealed"/> then answers this layer from
+    /// <see cref="TerrainAt"/> itself.
     /// </summary>
+    // Wasted islands never dispatch on MountainGenVersion: they always use their own noise rule.
     public Terrain WastedTerrainAt(HexCoord coord)
     {
         // Never on a green island: this guarantees wasted land can never fuse
@@ -1129,6 +1149,12 @@ public sealed class TerrainSampler
             return Terrain.Sea;
         }
 
+        return WastedLandTerrainAt(coord);
+    }
+
+    /// <summary><see cref="WastedTerrainAt"/> for a hex already known to be outside every green island.</summary>
+    private Terrain WastedLandTerrainAt(HexCoord coord)
+    {
         var depth = WastedDepthAt(coord);
         if (depth is null || depth > 1.0)
         {
@@ -1138,9 +1164,11 @@ public sealed class TerrainSampler
         // Nor may it touch green land through any of its six neighbours —
         // this is what stops a wasted island from growing a land bridge onto
         // a green island's coast.
+        // Seed terrain, not TerrainAt: it mirrors the frontend's pure-seed isLand and what world generation saw (the plain
+        // sampler, where both agree); TerrainAt would also recurse on a revealed sampler.
         foreach (var neighbour in coord.Neighbours())
         {
-            if (TerrainAt(neighbour).IsLand())
+            if (SeedTerrainAt(neighbour).IsLand())
             {
                 return Terrain.Sea;
             }
@@ -1171,13 +1199,13 @@ public sealed class TerrainSampler
     public bool IsShoreline(HexCoord coord) => Shoreline.IsShoreline(coord, TerrainAt);
 
     /// <summary>A sea hex with at least one land neighbour — the coastal-water ring around every island.</summary>
-    public bool IsCoastalWater(HexCoord coord)
-    {
-        if (TerrainAt(coord) != Terrain.Sea)
-        {
-            return false;
-        }
+    public bool IsCoastalWater(HexCoord coord) => TerrainAt(coord) == Terrain.Sea && BordersLand(coord);
 
+    /// <summary>An inland-lake hex with at least one land neighbour: the only inland-lake hex a Fishing Hut may stand on.</summary>
+    public bool IsInlandLakeShore(HexCoord coord) => TerrainAt(coord) == Terrain.InlandLake && BordersLand(coord);
+
+    private bool BordersLand(HexCoord coord)
+    {
         foreach (var neighbour in coord.Neighbours())
         {
             if (IsLand(neighbour))
@@ -1206,7 +1234,7 @@ public sealed class TerrainSampler
             return forced;
         }
 
-        return IsCoastalWater(coord) ? CoastalOrientation(coord) : DefaultOrientation(coord);
+        return IsCoastalWater(coord) || IsInlandLakeShore(coord) ? CoastalOrientation(coord) : DefaultOrientation(coord);
     }
 
     /// <summary>

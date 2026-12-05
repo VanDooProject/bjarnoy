@@ -1,11 +1,33 @@
 import { describe, expect, it, vi } from 'vitest';
+import { IdleKeyedPool } from './idleKeyedPool';
 import {
+  MAX_ART_OVERHANG,
+  REBUILD_MOVE_THRESHOLD,
+  VISIBLE_RECT_MARGIN,
+  armyMarkerColor,
+  armyMarkerAt,
+  armyMarkersAt,
+  ArmyStaticCache,
+  TILE_H,
+  TILE_W,
+  cartWorldPoint,
+  type ArmyStaticView,
+  armyTapStopsHere,
+  armyTapSwallowed,
+  armyVisionEntryOf,
+  grantsArmyVision,
+  type ArmyOverlayData,
+  type ArmyOverlayMarker,
   previewGroundCoords,
   attentionPulseFrame,
   clampAnimationDeltaMs,
+  CullRetry,
+  cullThrottleRemainingMs,
   fadeAlphaAt,
   hoverSubjectFor,
   isIslandNearViewport,
+  islandLabelAnchor,
+  islandLabelHidden,
   isWaypointTap,
   wheelPassesToPage,
   landfallBurstFrames,
@@ -31,11 +53,13 @@ import {
   worldPawHalfSize,
   worldRiverColor,
 } from './HexMapRenderer';
+import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
-import type { RiverTile, Tile } from './types';
+import type { CartShipment, RiverTile, Tile } from './types';
 import type { TileTextures } from './textures';
 import { hexesInRadius, type AxialCoord } from '../hex/coords';
+import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
 // Regression coverage for a reported bug: a river mouth's hover tooltip
 // read "Shore" (its underlying sand terrain) instead of naming the river
@@ -49,6 +73,74 @@ function tileOf(terrain: Tile['terrain']): Tile {
 }
 
 const river: RiverTile = { q: 0, r: 0, shape: 'mouth', inDirections: ['NE'], outDirection: null };
+
+// Regression: a drag that held still after a fast move dropped its last
+// throttled cull and nothing re-queued it until pointerup.
+describe('cullThrottleRemainingMs', () => {
+  it('never delays a cull outside a camera gesture', () => {
+    expect(cullThrottleRemainingMs(false, 1010, 1000)).toBe(0);
+  });
+
+  it('returns the rest of the window right after a rebuild', () => {
+    expect(cullThrottleRemainingMs(true, 1040, 1000, 150)).toBe(110);
+  });
+
+  it('is 0 once the window has passed, so the retried cull runs', () => {
+    expect(cullThrottleRemainingMs(true, 1150, 1000, 150)).toBe(0);
+    expect(cullThrottleRemainingMs(true, 5000, 1000, 150)).toBe(0);
+  });
+
+});
+
+describe('CullRetry', () => {
+  it('runs a dropped cull once the window has passed, with no further event', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const run = vi.fn();
+      retry.queue(110, run);
+      vi.advanceTimersByTime(109);
+      expect(run).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps only one retry pending, and allows a new one after it ran', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const first = vi.fn();
+      const second = vi.fn();
+      retry.queue(100, first);
+      retry.queue(50, second);
+      vi.advanceTimersByTime(200);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+      retry.queue(10, second);
+      vi.advanceTimersByTime(10);
+      expect(second).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancel drops the pending retry (destroy)', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const run = vi.fn();
+      retry.queue(100, run);
+      retry.cancel();
+      vi.advanceTimersByTime(500);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('clampAnimationDeltaMs', () => {
   it('passes ordinary frame deltas through unchanged', () => {
@@ -94,8 +186,8 @@ describe('worldLayerOrder', () => {
   const indexIn = (mode: 'world' | 'settlement', name: string) => worldLayerOrder(mode).indexOf(name as never);
 
   it('puts the water mesh under the island polygons in world mode', () => {
-    // §3.2: there is no water in the world-map canvas at all today (the sea is
-    // a CSS gradient behind it), so the mesh fills an empty canvas and the
+    // §3.2: open sea hexes are not drawn in world mode (the sea is the SeaBackdrop
+    // quad under `world`), so the mesh covers a plain backdrop and the
     // opaque terrainFlat hexes cover it wherever there is land.
     expect(worldLayerOrder('world')[0]).toBe('water');
     expect(indexIn('world', 'water')).toBeLessThan(indexIn('world', 'terrainFlat'));
@@ -107,6 +199,34 @@ describe('worldLayerOrder', () => {
     // construction, whatever the art's height (see legacyTileSplit.ts).
     expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'water'));
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+  });
+
+  it('draws the hover outline under the water mesh in settlement mode, the pinned highlight and reach wash over it', () => {
+    // The shore foam and crest lines cover the hover like anything else lying in the water; signals stay on top.
+    expect(indexIn('settlement', 'terrainFlat')).toBeLessThan(indexIn('settlement', 'hover'));
+    expect(indexIn('settlement', 'hover')).toBeLessThan(indexIn('settlement', 'water'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'highlight'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'range'));
+  });
+
+  it('draws the mill reach right after the range wash and under the pinned highlight in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'millReach')).toBe(indexIn(mode, 'range') + 1);
+      expect(indexIn(mode, 'millReach')).toBeLessThan(indexIn(mode, 'highlight'));
+    }
+  });
+
+  it('draws the quick build ghost last: above the ground art, the water and the pinned highlight', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'buildGhost')).toBe(worldLayerOrder(mode).length - 1);
+    }
+  });
+
+  it('draws the river flow mesh right after the water mesh in both modes', () => {
+    // §4.4e: the river flow is its own mesh, drawn over the water mesh's beach foam and under everything after it.
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'riverFlow')).toBe(indexIn(mode, 'water') + 1);
+    }
   });
 
   it('puts the bog lake gust above the ground art and below the tall art in settlement mode', () => {
@@ -145,7 +265,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 12, settlement: 11 } as const;
+    const expectedLength = { world: 15, settlement: 14 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -202,8 +322,17 @@ describe('hoverSubjectFor', () => {
       level: 4,
       strong: false,
     });
-    // A giant still wins over a camp (a camp is never on a giant footprint; the precedence is defensive).
-    expect(hoverSubjectFor({ ...tileOf('grass'), camp, giant }, undefined)).toEqual({ kind: 'giant', family: 'giantmountain' });
+  });
+
+  it('names Naglfar as a camp even though its footprint is a giant tile', () => {
+    const camp = { family: 'naglfar', level: 1, orientation: 'SE' as const, strong: true, guardRange: 8 };
+    const naglfarGiant = { family: 'naglfar' as const, anchor: { q: 0, r: 0 }, part: 'C' as const, orientation: 'SE' as const };
+    expect(hoverSubjectFor({ ...tileOf('sea'), camp, giant: naglfarGiant }, undefined)).toEqual({
+      kind: 'camp',
+      family: 'naglfar',
+      level: 1,
+      strong: true,
+    });
   });
 
   it('names an Utgard wall piece and a watchtower with their level, a gate apart from a plain wall', () => {
@@ -1206,5 +1335,359 @@ describe('worldCampMarkers', () => {
   it('keeps the paw readable when zoomed far out and bounded when zoomed in', () => {
     expect(worldPawHalfSize(0.01)).toBeGreaterThanOrEqual(8);
     expect(worldPawHalfSize(100)).toBeLessThanOrEqual(14);
+  });
+});
+
+describe('foreign army markers', () => {
+  const own: ArmyOverlayMarker = {
+    id: 'own',
+    position: { q: 0, r: 0 },
+    selected: false,
+    returning: false,
+    isFleet: false,
+    visionRadius: 2,
+    movement: { path: [{ q: 0, r: 0 }], cumulativeHours: [0], edgeHours: [0], departedAtMs: 0, arrivesAtMs: 1 },
+  };
+  const foreign: ArmyOverlayMarker = { ...own, id: 'foreign', foreign: true, color: 0x4fd17a };
+
+  it('draws a foreign army in its owner colour, never the gold/returning colours of our own', () => {
+    expect(armyMarkerColor(foreign)).toBe(0x4fd17a);
+    expect(armyMarkerColor({ ...foreign, returning: true })).toBe(0x4fd17a);
+    expect(armyMarkerColor(own)).not.toBe(armyMarkerColor({ ...own, returning: true }));
+  });
+
+  it('reads as a rival when the foreign marker carries no colour', () => {
+    expect(armyMarkerColor({ ...foreign, color: undefined })).toBe(0xe2705f);
+  });
+
+  it('lifts our fog only for our own marching armies, never for a foreign one', () => {
+    expect(grantsArmyVision(own)).toBe(true);
+    expect(grantsArmyVision({ ...own, movement: undefined })).toBe(false);
+    expect(grantsArmyVision(foreign)).toBe(false);
+  });
+
+  it('lifts our fog live for a marching guildmate army that shares its vision, but not a standing one', () => {
+    const mate = { ...foreign, sharesVision: true, visionRadius: 3 };
+    expect(grantsArmyVision(mate)).toBe(true);
+    expect(grantsArmyVision({ ...mate, movement: undefined })).toBe(false);
+    expect(armyVisionEntryOf(mate, { x: 1, y: 2, hexes: [] })).toMatchObject({ radiusHexes: 3 });
+  });
+
+  it('gives every marching army a vision source with its own radius, taken from the army as the backend sent it', () => {
+    const fleet = { ...own, id: 'fleet', isFleet: true, visionRadius: 16 };
+    const catapults = { ...own, id: 'catapults', visionRadius: 1 };
+    const point = { x: 10, y: 20, hexes: [{ q: 1, r: 2 }, { q: 2, r: 2 }] };
+
+    expect(armyVisionEntryOf(fleet, point)).toEqual({ x: 10, y: 20, radiusHexes: 16, hexes: point.hexes });
+    expect(armyVisionEntryOf(catapults, point)).toEqual({ x: 10, y: 20, radiusHexes: 1, hexes: point.hexes });
+  });
+
+  it('gives no vision source to an army that is not marching or is foreign', () => {
+    const point = { x: 0, y: 0, hexes: [{ q: 0, r: 0 }] };
+
+    expect(armyVisionEntryOf({ ...own, movement: undefined }, point)).toBeNull();
+    expect(armyVisionEntryOf(foreign, point)).toBeNull();
+  });
+});
+
+describe('armyMarkerAt', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+  const centre = (p: { x: number; y: number }) => p;
+  const placed = [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 110, y: 100 }];
+
+  it('hits the nearest own marker when no picker is open', () => {
+    expect(armyMarkerAt([marker('a'), marker('b')], placed, { x: 108, y: 100 }, centre)).toBe('b');
+  });
+
+  it('misses outside the tap radius', () => {
+    expect(armyMarkerAt([marker('a')], placed, { x: 200, y: 200 }, centre)).toBeNull();
+  });
+
+  it('ignores foreign markers when no picker is open', () => {
+    expect(armyMarkerAt([marker('a', { foreign: true })], placed, { x: 100, y: 100 }, centre)).toBeNull();
+  });
+
+  it('only hits pick markers while the send picker is open', () => {
+    const armies = [marker('a'), marker('b', { pick: 'ineligible' })];
+    expect(armyMarkerAt(armies, placed, { x: 100, y: 100 }, centre)).toBe('b');
+  });
+});
+
+describe('armyMarkersAt', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+  const centre = (p: { x: number; y: number }) => p;
+  const placed = [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 110, y: 100 }, { id: 'far', x: 300, y: 300 }];
+
+  it('lists every marker under the point, own and foreign, nearest first', () => {
+    const armies = [marker('a'), marker('b', { foreign: true }), marker('far')];
+    expect(armyMarkersAt(armies, placed, { x: 107, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('puts the marker drawn later on top when two are equally near', () => {
+    const armies = [marker('a'), marker('b')];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('is empty away from every marker', () => {
+    expect(armyMarkersAt([marker('a')], placed, { x: 200, y: 200 }, centre)).toEqual([]);
+  });
+
+  it('with scope own leaves foreign markers out, and its first is what armyMarkerAt returns', () => {
+    const armies = [marker('a'), marker('b', { foreign: true })];
+    expect(armyMarkersAt(armies, placed, { x: 109, y: 100 }, centre, 'own')).toEqual(['a']);
+    expect(armyMarkerAt(armies, placed, { x: 109, y: 100 }, centre)).toBe('a');
+  });
+
+  it('only lists pick markers while the send picker is open, foreign or not', () => {
+    const armies = [marker('a'), marker('b', { pick: 'eligible' })];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b']);
+  });
+});
+
+describe('armyTapSwallowed', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+
+  it('lets a marker tap reach the tile below when no send picker is open', () => {
+    expect(armyTapSwallowed([marker('a'), marker('b')])).toBe(false);
+  });
+
+  it('keeps the tap on the marker while the send picker is open', () => {
+    expect(armyTapSwallowed([marker('a'), marker('b', { pick: 'eligible' })])).toBe(true);
+  });
+});
+
+describe('armyTapStopsHere', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+
+  it('lets the tap reach the tile when the host did not handle it', () => {
+    expect(armyTapStopsHere([marker('a')], undefined)).toBe(false);
+    expect(armyTapStopsHere([marker('a')], false)).toBe(false);
+  });
+
+  it('stops the tap at the marker when the host handled it (a moving army: selection only, no ring menu)', () => {
+    expect(armyTapStopsHere([marker('a')], true)).toBe(true);
+  });
+
+  it('stops the tap while the send picker is open', () => {
+    expect(armyTapStopsHere([marker('a', { pick: 'eligible' })], false)).toBe(true);
+  });
+});
+
+describe('terrain rebuild cadence', () => {
+  it('draws far enough past the viewport that no hex whose art reaches into view is undrawn before the next rebuild', () => {
+    // A hex is drawn when its grid position is in the visible rect, and its art reaches MAX_ART_OVERHANG past that position; the
+    // camera can move REBUILD_MOVE_THRESHOLD before the rect is recomputed.
+    expect(VISIBLE_RECT_MARGIN - REBUILD_MOVE_THRESHOLD).toBeGreaterThanOrEqual(MAX_ART_OVERHANG.x);
+    expect(VISIBLE_RECT_MARGIN - REBUILD_MOVE_THRESHOLD).toBeGreaterThanOrEqual(MAX_ART_OVERHANG.y);
+  });
+
+  // The vendored atlas manifests (a gitignored submodule: absent where it was not checked out, then the check is skipped).
+  const manifests = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.json', { eager: true, import: 'default' }) as Record<
+    string,
+    { frames?: Record<string, { sourceSize?: { h: number } }> }
+  >;
+  const vendored = Object.keys(manifests).length > 0;
+
+  it.skipIf(!vendored)('the vendored giant parts are no taller than the overhang the margins allow for', () => {
+    const heights = Object.values(manifests).flatMap((m) =>
+      Object.entries(m.frames ?? {})
+        .filter(([name]) => /^giant[a-z]+_.*_part/.test(name))
+        .map(([, frame]) => frame.sourceSize?.h ?? 0),
+    );
+    expect(heights.length).toBeGreaterThan(0);
+    expect(Math.max(...heights)).toBeLessThanOrEqual(GIANT_MAX_NATIVE_H);
+  });
+});
+
+describe('army overlay static rebuild decision', () => {
+  const overlay = (): ArmyOverlayData => ({
+    armies: [],
+    route: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+    draftWaypoints: [{ q: 2, r: 1 }],
+    targets: [{ kind: 'attack', coord: { q: 3, r: 3 } }],
+  });
+  const view = (patch: Partial<ArmyStaticView> = {}): ArmyStaticView => ({
+    zoom: 0.5,
+    splitLeg: -1,
+    draggedIndex: null,
+    iconsReady: true,
+    ...patch,
+  });
+  const warm = () => {
+    const cache = new ArmyStaticCache();
+    expect(cache.needsRebuild(overlay(), view())).toBe(true);
+    return cache;
+  };
+
+  it('rebuilds the first time, then not while nothing changed (also for an equal copy of the overlay)', () => {
+    const cache = new ArmyStaticCache();
+    expect(cache.needsRebuild(overlay(), view())).toBe(true);
+    expect(cache.needsRebuild(overlay(), view())).toBe(false);
+    expect(cache.needsRebuild(overlay(), view())).toBe(false);
+  });
+
+  it('rebuilds again after a reset', () => {
+    const cache = warm();
+    cache.reset();
+    expect(cache.needsRebuild(overlay(), view())).toBe(true);
+  });
+
+  it('rebuilds on a zoom change', () => {
+    const cache = warm();
+    expect(cache.needsRebuild(overlay(), view({ zoom: 0.6 }))).toBe(true);
+    expect(cache.needsRebuild(overlay(), view({ zoom: 0.6 }))).toBe(false);
+  });
+
+  it('rebuilds when the selected army moves on to another route leg', () => {
+    const cache = warm();
+    expect(cache.needsRebuild(overlay(), view({ splitLeg: 0 }))).toBe(true);
+    expect(cache.needsRebuild(overlay(), view({ splitLeg: 0 }))).toBe(false);
+    expect(cache.needsRebuild(overlay(), view({ splitLeg: 1 }))).toBe(true);
+  });
+
+  it('rebuilds when a pin starts and stops being dragged', () => {
+    const cache = warm();
+    expect(cache.needsRebuild(overlay(), view({ draggedIndex: 0 }))).toBe(true);
+    expect(cache.needsRebuild(overlay(), view({ draggedIndex: 0 }))).toBe(false);
+    expect(cache.needsRebuild(overlay(), view({ draggedIndex: null }))).toBe(true);
+  });
+
+  it('rebuilds once the icons have loaded', () => {
+    const cache = new ArmyStaticCache();
+    expect(cache.needsRebuild(overlay(), view({ iconsReady: false }))).toBe(true);
+    expect(cache.needsRebuild(overlay(), view({ iconsReady: false }))).toBe(false);
+    expect(cache.needsRebuild(overlay(), view({ iconsReady: true }))).toBe(true);
+  });
+
+  it('notices a pin moved in place inside the same arrays (a dragged waypoint)', () => {
+    const cache = warm();
+    const o = overlay();
+    o.draftWaypoints[0] = { q: 2, r: 2 };
+    expect(cache.needsRebuild(o, view())).toBe(true);
+  });
+
+  it('notices a changed route, a different number of pins and a target that changed kind', () => {
+    const route = overlay();
+    route.route[1] = { q: 1, r: 1 };
+    expect(warm().needsRebuild(route, view())).toBe(true);
+    const pins = overlay();
+    pins.draftWaypoints.push({ q: 4, r: 4 });
+    expect(warm().needsRebuild(pins, view())).toBe(true);
+    const target = overlay();
+    target.targets = [{ kind: 'support', coord: { q: 3, r: 3 } }];
+    expect(warm().needsRebuild(target, view())).toBe(true);
+    const noTargets = overlay();
+    noTargets.targets = undefined;
+    expect(warm().needsRebuild(noTargets, view())).toBe(true);
+  });
+});
+
+describe('IdleKeyedPool (the keyed label pool)', () => {
+  const frame = (pool: IdleKeyedPool<{ id: number }>, keys: string[], created: { n: number }, hidden: number[], gone: number[]) => {
+    pool.nextFrame();
+    const items = keys.map((k) => pool.acquire(k, () => ({ id: created.n++ })));
+    pool.sweep(
+      (i) => hidden.push(i.id),
+      (i) => gone.push(i.id),
+    );
+    return items;
+  };
+
+  it('hands out the same object for the same key, however the visible set changes around it', () => {
+    const pool = new IdleKeyedPool<{ id: number }>(600);
+    const created = { n: 0 };
+    const [a1, b1] = frame(pool, ['a', 'b'], created, [], []);
+    const [b2] = frame(pool, ['b'], created, [], []);
+    const [a3, b3] = frame(pool, ['a', 'b'], created, [], []);
+    expect(b2).toBe(b1);
+    expect(a3).toBe(a1);
+    expect(b3).toBe(b1);
+    expect(created.n).toBe(2);
+  });
+
+  it('hides what was not acquired this frame and destroys it only after more than the idle frames', () => {
+    const idle = 5;
+    const pool = new IdleKeyedPool<{ id: number }>(idle);
+    const created = { n: 0 };
+    const hidden: number[] = [];
+    const gone: number[] = [];
+    frame(pool, ['a', 'b'], created, hidden, gone);
+    for (let i = 0; i < idle; i++) frame(pool, ['b'], created, hidden, gone);
+    // 'a' has now been idle for exactly `idle` frames: hidden every frame, not yet destroyed.
+    expect(hidden.filter((id) => id === 0)).toHaveLength(idle);
+    expect(gone).toEqual([]);
+    expect(pool.size).toBe(2);
+    frame(pool, ['b'], created, hidden, gone);
+    expect(gone).toEqual([0]);
+    expect(pool.size).toBe(1);
+    // Coming back after destruction makes a new object.
+    const [again] = frame(pool, ['a'], created, hidden, gone);
+    expect(again.id).toBe(2);
+  });
+});
+
+describe('cartWorldPoint', () => {
+  const cart = (patch: Partial<CartShipment> = {}): CartShipment => ({
+    id: 'c',
+    fromQ: 0,
+    fromR: 0,
+    toQ: 3,
+    toR: 0,
+    departedAt: 1000,
+    etaAt: 2000,
+    cargoResource: 'wood',
+    cargoAmount: 1,
+    ...patch,
+  });
+  const centre = (q: number, r: number) => {
+    const g = isoGridPosition({ q, r }, TILE_W, TILE_H);
+    return { x: g.x + TILE_W / 2, y: g.y + TILE_H / 2 };
+  };
+
+  it('stands on the centre of its from-hex at departure, where the fog check finds that hex', () => {
+    const { world } = cartWorldPoint(cart({ fromQ: 2, fromR: 1, toQ: 5, toR: 1 }), 1000);
+    expect(world).toEqual(centre(2, 1));
+    expect(isoPixelToAxial(world, TILE_W, TILE_H)).toEqual({ q: 2, r: 1 });
+  });
+
+  it('ends on the centre of its to-hex and is halfway between the centres at the half time', () => {
+    const c = cart();
+    expect(cartWorldPoint(c, 2000).world).toEqual(centre(3, 0));
+    const mid = cartWorldPoint(c, 1500).world;
+    expect(mid.x).toBeCloseTo((centre(0, 0).x + centre(3, 0).x) / 2);
+    expect(mid.y).toBeCloseTo((centre(0, 0).y + centre(3, 0).y) / 2);
+  });
+
+  it('heads the way it travels', () => {
+    expect(cartWorldPoint(cart({ fromQ: 3, toQ: 0 }), 1500).heading.x).toBeLessThan(0);
+    expect(cartWorldPoint(cart(), 1500).heading.x).toBeGreaterThan(0);
+  });
+});
+
+describe('island name labels', () => {
+  it('hang centred under the island bottom with 10 world units of clearance', () => {
+    expect(islandLabelAnchor({ x: 100, y: 40 }, 500)).toEqual({ x: 100 + TILE_W / 2, y: 510 });
+  });
+
+  it('are hidden when the hex under the label is unexplored although the island centre is explored', () => {
+    const grid = isoGridPosition({ q: 3, r: -2 }, TILE_W, TILE_H);
+    const anchor = islandLabelAnchor(grid, grid.y + TILE_H + 4 * TILE_H);
+    const under = isoPixelToAxial(anchor, TILE_W, TILE_H);
+    const centreExplored = (q: number, r: number) => q === 3 && r === -2;
+    expect(centreExplored(3, -2)).toBe(true);
+    expect(islandLabelHidden(anchor, true, centreExplored)).toBe(true);
+    expect(islandLabelHidden(anchor, true, (q, r) => q === under.q && r === under.r)).toBe(false);
+  });
+
+  it('never hide without fog', () => {
+    expect(islandLabelHidden({ x: 0, y: 0 }, false, () => false)).toBe(false);
   });
 });

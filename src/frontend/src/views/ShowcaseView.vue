@@ -5,7 +5,7 @@
 // SettlementCanvas components against a standalone, backend-free WorldModel
 // (same trick stores/world.ts's own DEMO_MODE model uses), so this page can
 // never go stale relative to what the live renderer actually looks like.
-import { computed, markRaw, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -15,66 +15,34 @@ import MobileHudDrawer from '../components/hud/MobileHudDrawer.vue';
 import WorldMapCanvas from '../components/map/WorldMapCanvas.vue';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import AtlasSprite from '../components/AtlasSprite.vue';
-import { hexDistance } from '../lib/hex/coords';
-import { WorldModel } from '../lib/map/WorldModel';
+import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import {
-  buildShowcaseVillage,
   SHOWCASE_PREVIEW_RADIUS,
   SHOWCASE_RENDER_RADIUS,
   showcaseWorldFrame,
 } from '../lib/showcase/showcaseVillage';
-import { DEFAULT_GENERATION, enumerateIslands } from '../lib/map/worldGenerator';
+import { buildShowcase, DEFAULT_SEED, PLAYER_ID } from '../lib/showcase/showcaseWorld';
 import { buildingArt, terrainArt, type ArtRef } from '../lib/map/buildingArt';
 import type { AtlasFrameRect } from '../lib/map/atlas';
 
 const router = useRouter();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-// A fixed, known-good archipelago rather than a fresh roll on every page load.
-// Picked by scoring 3000 seeds (20260000..20262999) on the "one view" frame, then
-// moved one seed on by hand when the river generator started meandering: its
-// island frames a big bog lake and moss land, a village between the rivers and
-// the coast (with a dockyard), a giant mountain and a sand coast.
-const DEFAULT_SEED = 20261824;
-// The whole default world: islands are ~150 hexes across and ~100+ apart, so a
-// small disc around the origin is usually open sea. Listing the labels costs
-// nothing like DEMO_MASK_RADIUS's fog mask (this page never fogs — see
-// `buildShowcase` below, the village belongs to its own owner id, never the "showcase" player id).
-const SHOWCASE_RADIUS = DEFAULT_GENERATION.worldRadius;
-const PLAYER_ID = 'showcase';
-
 const seed = ref(DEFAULT_SEED);
 
-/**
- * One model per seed, shared by both map frames: the whole archipelago (its
- * labels cost nothing like DEMO_MASK_RADIUS's fog mask) plus a built-up village
- * on the island nearest the origin (where the world-mode camera starts), so the
- * hero map and the "one view" frame show the same place at two zooms. Building
- * the world once also halves the (whole-world) island enumeration.
- */
-function buildShowcase(worldSeed: number) {
-  const model = new WorldModel(worldSeed);
-  const islands = enumerateIslands({ seed: worldSeed, generation: DEFAULT_GENERATION }, SHOWCASE_RADIUS);
-  model.setIslands(islands);
-  const nearest = islands.reduce<(typeof islands)[number] | undefined>(
-    (best, island) =>
-      !best || hexDistance({ q: 0, r: 0 }, island) < hexDistance({ q: 0, r: 0 }, best) ? island : best,
-    undefined,
-  );
-  const { frameCenter: center } = buildShowcaseVillage(model, nearest ?? { q: 0, r: 0 }, worldSeed);
-  // `markRaw`: same reasoning as stores/world.ts's own model — a plain class
-  // meant to be read directly by the renderer, not walked by Vue's reactivity
-  // proxy on every tile access.
-  return { model: markRaw(model), center };
-}
-
-const showcase = ref(buildShowcase(seed.value));
-const heroModel = computed(() => showcase.value.model);
+// Built once the building catalogue has loaded: the village is placed under the catalogue's own terrain rules (`lib/map/placementRules.ts`).
+const showcase = ref<ReturnType<typeof buildShowcase> | null>(null);
+const heroModel = computed(() => showcase.value!.model);
 // The village site on the generated island: the "one view" frame previews it.
-const islandCenter = computed(() => showcase.value.center);
+const islandCenter = computed(() => showcase.value!.center);
 // The hero map is capped to the village island and a margin of sea (see showcaseWorldFrame): the camera starts
 // fitted to that disc and can neither leave nor zoom out of it.
 const worldFrame = computed(() => showcaseWorldFrame(heroModel.value, islandCenter.value));
+
+onMounted(async () => {
+  await useBuildingCatalogueStore().load();
+  showcase.value = buildShowcase(seed.value);
+});
 
 // useHexMapRenderer captures its options once at mount (see
 // SettlementCanvas.vue's own comment on `mode`) — a `:key="seed"` on the
@@ -90,7 +58,7 @@ function reroll() {
 const heroCanvas = ref<InstanceType<typeof WorldMapCanvas> | null>(null);
 type HeroHookWindow = { __showcaseHero?: () => unknown };
 onMounted(() => {
-  (window as HeroHookWindow).__showcaseHero = () => ({ renderer: heroCanvas.value?.renderer, frame: worldFrame.value });
+  (window as HeroHookWindow).__showcaseHero = () => ({ renderer: heroCanvas.value?.renderer, frame: showcase.value ? worldFrame.value : undefined });
 });
 onUnmounted(() => {
   delete (window as HeroHookWindow).__showcaseHero;
@@ -123,7 +91,7 @@ const FEATURES = computed<FeatureCard[]>(() => [
   { key: 'borders', art: featureArt('longhouse', 5) },
   { key: 'realTime', art: featureArt('sawmill', 3) },
   { key: 'fogOfWar', art: featureArt('tower', 3) },
-  { key: 'expansion', art: featureArt('dockyard', 3) },
+  { key: 'expansion', art: featureArt('harbour', 3) },
   { key: 'trade', art: featureArt('storagehouse', 3) },
   { key: 'guilds', art: featureArt('shrineofthor', 3) },
   { key: 'battles', art: featureArt('barracks', 3) },
@@ -180,6 +148,7 @@ const ENGINEERING: EngineeringCard[] = [
         <div class="hero-map">
           <div class="map-frame frame">
             <WorldMapCanvas
+              v-if="showcase"
               ref="heroCanvas"
               :key="seed"
               :world-model="heroModel"
@@ -201,6 +170,7 @@ const ENGINEERING: EngineeringCard[] = [
       <section id="one-view" class="one-view">
         <div class="one-view-frame frame">
           <SettlementCanvas
+            v-if="showcase"
             :key="seed"
             :world-model="heroModel"
             :player-id="PLAYER_ID"

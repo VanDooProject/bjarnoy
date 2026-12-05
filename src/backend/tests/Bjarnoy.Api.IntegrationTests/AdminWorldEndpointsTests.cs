@@ -10,6 +10,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -37,8 +38,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
     /// <summary>Founds a settlement (one longhouse) on <paramref name="world"/>'s first usable plot.</summary>
     private async Task<SettlementResponse> FoundSettlementAsync(HttpClient client, WorldEntity world)
     {
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -137,8 +137,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
     {
         using var client = _fixture.CreateClient();
         var world = await CreateWorldAsync(client);
-        var islands = (await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct))!
+        var islands = (await client.GetFullIslandsAsync(world.Id, Ct))!
             .Where(i => i.StartPositions.Count > 0)
             .ToList();
         Assert.True(islands.Count >= 2, "the test seed needs two islands with start positions");
@@ -556,8 +555,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = null;
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -592,8 +590,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         client.DefaultRequestHeaders.Authorization = null;
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -668,6 +665,71 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var afterEnable = await client.GetFromJsonAsync<WorldResponse>(
             $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
         Assert.True(afterEnable!.FrozenIslesEnabled);
+    }
+
+    [Fact]
+    public async Task Mountain_style_round_trips_through_admin_and_public_world_responses()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+
+        var before = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal("singleTile", before!.MountainStyle);
+        Assert.Equal(MountainGenVersions.V1, before.Generation.MountainGenVersion);
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { MountainStyle = "peak" },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("peak", updated.MountainStyle);
+        Assert.Equal(MountainGenVersions.V1, updated.Generation.MountainGenVersion);
+
+        // Omitted from the next PATCH: left as it was.
+        var second = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings", new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }, Ct);
+        var afterSecond = await second.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("peak", afterSecond.MountainStyle);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var after = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal("peak", after!.MountainStyle);
+    }
+
+    [Fact]
+    public async Task An_unknown_mountain_style_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { MountainStyle = "volcano" },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_mountain_generation_version_this_build_does_not_generate_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/preview-seed",
+            new PreviewWorldSeedRequest(
+                Seed: 1,
+                Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: MountainGenVersions.Latest + 1)),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     // ---- Seed preview and reseed (issue #133) ----
@@ -794,6 +856,120 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
 
         var gone = await client.GetAsync($"/api/v1/settlements/{settlement.Id}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reseeding_replaces_the_cached_terrain_chunks_and_start_positions()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+
+        // Reads prime the per-world caches.
+        var before = await client.GetFullIslandsAsync(world.Id, Ct);
+        var manifestBefore = await client.GetStringAsync($"/api/v1/worlds/{world.Id}/terrain-chunks", Ct);
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/reseed", new ReseedWorldRequest(world.Name, Seed: 9001), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var after = await client.GetFullIslandsAsync(world.Id, Ct);
+        var manifestAfter = await client.GetStringAsync($"/api/v1/worlds/{world.Id}/terrain-chunks", Ct);
+
+        Assert.Empty(before.Select(i => i.Id).Intersect(after.Select(i => i.Id)));
+        Assert.NotEqual(manifestBefore, manifestAfter);
+        Assert.Contains(after, i => i.StartPositions.Count > 0);
+        Assert.Contains(after, i => i.RiverTiles.Count > 0 || i.BogTiles.Count > 0);
+    }
+
+    [Fact]
+    public async Task Reseeding_replaces_the_cached_river_index_and_bog_overlay_the_game_rules_read()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+
+        // What the rules' caches answer for the world, next to what its island rows store; `probe` adds hexes to ask the index about.
+        async Task<(HashSet<HexCoord> StoredRivers, HashSet<HexCoord> IndexedRivers, HashSet<HexCoord> StoredBog, HashSet<HexCoord> CachedBog)> ReadAsync(
+            IEnumerable<HexCoord> probe)
+        {
+            await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var islands = await db.Islands.AsNoTracking().Where(i => i.WorldId == world.Id).ToListAsync(Ct);
+            var storedRivers = islands.SelectMany(i => i.RiverTiles).Select(t => new HexCoord(t.Q, t.R)).ToHashSet();
+            var storedBog = islands.SelectMany(i => i.BogTiles).Select(t => new HexCoord(t.Q, t.R)).ToHashSet();
+            var index = await WorldRivers.IndexAsync(db, world.Id, Ct);
+            var overlay = await WorldTerrain.OverlayAsync(db, world.Id, Ct);
+            return (storedRivers, [.. storedRivers.Concat(probe).Where(index.IsRiver)], storedBog, [.. overlay.Keys]);
+        }
+
+        var before = await ReadAsync([]); // primes both caches
+        Assert.NotEmpty(before.StoredRivers);
+        Assert.Equal(before.StoredRivers, before.IndexedRivers);
+        Assert.Equal(before.StoredBog, before.CachedBog);
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/reseed", new ReseedWorldRequest(world.Name, Seed: 9001), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var after = await ReadAsync(before.StoredRivers);
+        Assert.NotEqual(before.StoredRivers, after.StoredRivers);
+        Assert.Equal(after.StoredRivers, after.IndexedRivers); // none of the old world's river hexes linger
+        Assert.Equal(after.StoredBog, after.CachedBog);
+    }
+
+    [Fact]
+    public async Task Reseeding_deletes_the_settlements_but_keeps_every_kind_of_report()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        var settlement = await FoundSettlementAsync(client, world);
+
+        string ownerId;
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            ownerId = (await db.Settlements.AsNoTracking().SingleAsync(s => s.Id == settlement.Id, Ct)).OwnerId;
+            db.BattleReports.Add(new BattleReportEntity
+            {
+                OccurredAt = DateTimeOffset.UtcNow, AttackerArmyId = Guid.CreateVersion7(), AttackerSettlementId = settlement.Id,
+                DefenderSettlementId = Guid.CreateVersion7(), WorldId = world.Id, AttackerOwnerId = ownerId, DefenderOwnerId = "someone",
+            });
+            db.FieldBattleReports.Add(new FieldBattleReportEntity
+            {
+                OccurredAt = DateTimeOffset.UtcNow, SideAArmyId = Guid.CreateVersion7(), SideASettlementId = settlement.Id,
+                SideBArmyId = Guid.CreateVersion7(), SideBSettlementId = Guid.CreateVersion7(),
+                WorldId = world.Id, SideAOwnerId = ownerId, SideBOwnerId = "someone",
+            });
+            db.CampReports.Add(new CampReportEntity
+            {
+                WorldId = world.Id, OccurredAt = DateTimeOffset.UtcNow, Family = "wolfden", SettlementId = settlement.Id, OwnerId = ownerId,
+            });
+            var offer = new TradeOfferEntity
+            {
+                WorldId = world.Id, PosterSettlementId = settlement.Id, PostedAt = DateTimeOffset.UtcNow, ExpiresAt = DateTimeOffset.UtcNow.AddDays(1),
+            };
+            db.TradeOffers.Add(offer);
+            db.TradeReports.Add(new TradeReportEntity
+            {
+                OfferId = offer.Id, CompletedAt = DateTimeOffset.UtcNow, PosterSettlementId = settlement.Id,
+                AcceptorSettlementId = Guid.CreateVersion7(), WorldId = world.Id, PosterOwnerId = ownerId, AcceptorOwnerId = "someone",
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/reseed", new ReseedWorldRequest(world.Name, Seed: 9001), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        await using var after = _fixture.Factory.Services.CreateAsyncScope();
+        var read = after.ServiceProvider.GetRequiredService<GameDbContext>();
+        Assert.Equal(0, await read.Settlements.CountAsync(s => s.WorldId == world.Id, Ct));
+        Assert.Equal(1, await read.BattleReports.CountAsync(r => r.AttackerOwnerId == ownerId, Ct));
+        Assert.Equal(1, await read.FieldBattleReports.CountAsync(r => r.SideAOwnerId == ownerId, Ct));
+        Assert.Equal(1, await read.CampReports.CountAsync(r => r.OwnerId == ownerId, Ct));
+        Assert.Equal(1, await read.TradeReports.CountAsync(r => r.PosterOwnerId == ownerId, Ct));
     }
 
     [Fact]

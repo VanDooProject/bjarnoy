@@ -71,8 +71,8 @@ public sealed class BridgeMovementTests
     [Theory]
     [InlineData(1, 3 + 6.0)] // three grass steps plus the span
     [InlineData(2, 3 + 4.0)]
-    [InlineData(3, 3 + 1.0)]
-    [InlineData(4, 3 + 1.0)]
+    [InlineData(3, 3 + 1.5)]
+    [InlineData(4, 3 + 1.5)]
     public void Each_level_prices_the_crossing_for_the_owner_and_for_a_stranger_alike_up_to_level_3(int level, double expected)
     {
         var terrain = Strip();
@@ -102,13 +102,16 @@ public sealed class BridgeMovementTests
     }
 
     [Fact]
-    public void A_kings_bridge_costs_the_terrain_under_it()
+    public void A_kings_and_a_guarded_bridge_cost_1_5_whatever_the_ground_under_the_river()
     {
         var terrain = Strip();
-        terrain[Span] = Terrain.Forest;
-        Assert.Equal(1.3, Index(terrain, 3).CrossingCost(Span, Stranger));
-        terrain[Span] = Terrain.Sand;
-        Assert.Equal(1.1, Index(terrain, 3).CrossingCost(Span, Stranger));
+        foreach (var ground in new[] { Terrain.Grass, Terrain.Sand, Terrain.Forest })
+        {
+            terrain[Span] = ground;
+            Assert.Equal(1.0 + HexPathfinder.KingsBridgeCrossingCost, Index(terrain, 3).CrossingCost(Span, Stranger));
+            Assert.Equal(1.5, Index(terrain, 3).CrossingCost(Span, Stranger));
+            Assert.Equal(1.5, Index(terrain, 4).CrossingCost(Span, Owner));
+        }
     }
 
     [Fact]
@@ -192,5 +195,54 @@ public sealed class BridgeMovementTests
         Assert.NotNull(rules?.BridgeCost);
         Assert.Equal(4.0, rules!.BridgeCost!(Span));
         Assert.False(rules.Blocked(Span));
+    }
+
+    private static BridgeIndex FordIndex(IReadOnlyDictionary<HexCoord, Terrain> terrain, int? bridgeLevel = null, Guid? bridgeOwner = null) =>
+        new(
+            bridgeLevel is { } l ? [new StandingBridge(Span, l, bridgeOwner ?? Owner)] : [],
+            h => terrain.GetValueOrDefault(h, Terrain.Sea), fords: [Span]);
+
+    [Fact]
+    public void A_ford_alone_opens_the_wide_river_at_the_stream_price_for_everyone()
+    {
+        var terrain = Strip();
+        var ford = FordIndex(terrain);
+
+        Assert.False(ford.IsEmpty);
+        Assert.Equal(1.0 + HexPathfinder.RiverCrossingCost, ford.CrossingCost(Span, Stranger));
+        Assert.Equal(9.0, ford.CrossingCost(Span, Owner));
+        Assert.Null(ford.CrossingCost(new HexCoord(3, 1), Owner));
+        Assert.NotNull(Route(terrain, ford, Stranger));
+        Assert.True(Hours(terrain, ford, Stranger, Route(terrain, ford, Stranger)!) > 0);
+    }
+
+    [Fact]
+    public void A_standing_bridge_on_the_ford_wins_over_the_ford_price()
+    {
+        var terrain = Strip();
+        Assert.Equal(1.5, FordIndex(terrain, 3).CrossingCost(Span, Stranger));
+        Assert.Equal(4.0, FordIndex(terrain, 2).CrossingCost(Span, Stranger));
+        Assert.Equal(6.0, FordIndex(terrain, 1).CrossingCost(Span, Stranger));
+    }
+
+    [Fact]
+    public void A_guarded_bridge_on_the_ford_still_shuts_it_to_a_stranger()
+    {
+        var terrain = Strip();
+        var ford = FordIndex(terrain, BridgeIndex.GuardedLevel);
+
+        Assert.Null(ford.CrossingCost(Span, Stranger));
+        Assert.Null(Route(terrain, ford, Stranger));
+        Assert.Equal(1.5, ford.CrossingCost(Span, Owner));
+    }
+
+    [Fact]
+    public void A_ford_is_a_route_rule_on_its_own()
+    {
+        var terrain = Strip();
+        var noWalls = new PalisadeIndex([], h => terrain.GetValueOrDefault(h, Terrain.Sea), _ => false);
+
+        var rules = new LandRouteIndex(noWalls, FordIndex(terrain)).ForOwner(Owner);
+        Assert.Equal(9.0, rules!.BridgeCost!(Span));
     }
 }

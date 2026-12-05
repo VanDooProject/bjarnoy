@@ -1,5 +1,4 @@
 {
-  "backToList": "← Berichte",
   "demoModeHint": "Berichte benötigen das echte Backend und sind im Demo-Modus nicht verfügbar.",
   "noSettlement": "Gründe zuerst eine Siedlung, um Berichte zu erhalten.",
   "trade": {
@@ -16,9 +15,37 @@
     "battle": "Kampf",
     "field": "Feldschlacht",
     "trade": "Handel",
-    "camp": "Wildtiere"
+    "camp": "Wildtiere",
+    "army": "Armeen",
+    "withUnread": "{kind}, {count} ungelesen"
   },
   "noReports": "Noch keine Berichte.",
   "simulatorHint": "Willst du einen Kampf testen, ohne echte Truppen zu riskieren?",
-  "simulatorLink": "Kampfsimulator ausprobieren →"
+  "simulatorLink": "Kampfsimulator ausprobieren →",
+  "army": {
+    "kind": {
+      "stuck": "Armee steckt fest",
+      "starved": "Armee verhungert",
+      "fleetstuck": "Flotte steckt fest"
+    },
+    "stuck": "Armee steckt fest: Eine Mauer versperrt den Weg. Sie hat bei {hex} angehalten.",
+    "fleetstuck": "Flotte steckt fest: Die verwüsteten Inseln sind aufgetaucht und versperren ihr den Weg. Sie hat bei {hex} angehalten.",
+    "starved": "Armee bei {hex} verhungert. Ihr ging die Nahrung aus, und sie fand keinen Weg nach Hause.",
+    "lost": "Verlorene Truppen",
+    "inArmy": "Truppen der Armee"
+  },
+  "row": {
+    "title": "{outcome} · {mission}",
+    "unread": "Ungelesen"
+  },
+  "groups": {
+    "unread": "Ungelesen · {count}",
+    "new": "Neu · {count}",
+    "earlier": "Früher"
+  },
+  "markRead": "Als gelesen markieren",
+  "allReports": "Alle Berichte",
+  "panel": {
+    "unread": "{count} ungelesen"
+  }
 }

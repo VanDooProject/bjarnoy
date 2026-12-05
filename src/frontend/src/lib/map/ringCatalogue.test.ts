@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isLakeShoreHut, isWaterOnlyBuilding, tileIsBuildable, cropAllowedHere, formatBuildTime, formatMissingResources, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, shrineLimitLock, storageHouseLock, towerLimitLock } from './ringCatalogue';
+import type { BuildingPrerequisiteResponse } from '../../api/types';
+import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isWaterOnlyBuilding, tileIsBuildable, hexOccupant, soilAllowsBuilding, prerequisitesForSoil, formatBuildTime, formatMissingResources, scaledBuildSeconds, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, riverFitLock, shrineLimitLock, greatStorehouseLock, towerLimitLock } from './ringCatalogue';
+
+describe('scaledBuildSeconds', () => {
+  it('divides the catalogue time by the world speed factor and applies Odin\'s Wisdom', () => {
+    expect(scaledBuildSeconds(600, 1, 1)).toBe(600);
+    expect(scaledBuildSeconds(600, 1, 4)).toBe(150);
+    expect(scaledBuildSeconds(600, 0.9, 2)).toBeCloseTo(270);
+  });
+});
 
 describe('formatBuildTime', () => {
   it('renders the level-1 catalogue durations the way the design card shows them', () => {
@@ -42,26 +51,17 @@ describe('longhouseLock', () => {
   });
 });
 
-describe('storageHouseLock', () => {
-  it('states the requirement: 1 at L10, 2 at L15, 3 at L20, 4 at L25', () => {
-    expect(storageHouseLock(1, [1])).toBe('Needs 1 Storehouse at level 10');
-    expect(storageHouseLock(2, [15, 14])).toBe('Needs 2 Storehouses at level 15');
-    expect(storageHouseLock(3, [20, 20, 19])).toBe('Needs 3 Storehouses at level 20');
-    expect(storageHouseLock(4, [25, 25, 25, 24])).toBe('Needs 4 Storehouses at level 25');
-    expect(storageHouseLock(7, [25, 25, 25, 24, 1, 1, 1])).toBe('Needs 4 Storehouses at level 25');
+describe('greatStorehouseLock', () => {
+  it('states the requirement: the n-th Great Storehouse needs n Storehouses at level 25', () => {
+    expect(greatStorehouseLock(0, [24])).toBe('Needs 1 Storehouse at level 25');
+    expect(greatStorehouseLock(1, [25, 24])).toBe('Needs 2 Storehouses at level 25');
+    expect(greatStorehouseLock(2, [25, 25, 1, 1])).toBe('Needs 3 Storehouses at level 25');
   });
 
-  it('never locks the first storage house, nor once the requirement is met', () => {
-    expect(storageHouseLock(0, [])).toBeUndefined();
-    expect(storageHouseLock(1, [10])).toBeUndefined();
-    expect(storageHouseLock(2, [15, 15])).toBeUndefined();
-    expect(storageHouseLock(3, [25, 20, 20])).toBeUndefined();
-    expect(storageHouseLock(5, [25, 25, 25, 25, 1])).toBeUndefined();
-  });
-
-  it('counts a queued (not yet standing) house as held but not as meeting the level', () => {
-    // two held (one standing L10, one queued): the third needs two at L15
-    expect(storageHouseLock(2, [10])).toBe('Needs 2 Storehouses at level 15');
+  it('is open once enough Storehouses stand at level 25', () => {
+    expect(greatStorehouseLock(0, [25])).toBeUndefined();
+    expect(greatStorehouseLock(1, [25, 25])).toBeUndefined();
+    expect(greatStorehouseLock(3, [25, 25, 25, 25, 1])).toBeUndefined();
   });
 });
 
@@ -126,11 +126,25 @@ describe('riverBuildingAllowedHere', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight', 'island')).toBe(true);
   });
 
-  it('only allows a crop mill on a straight river hex, unlike the sawmill', () => {
+  it('allows a crop mill on every bend river variant', () => {
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'plain')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'meander')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'island')).toBe(true);
+  });
+
+  it('allows a crop mill on a straight or a bend river hex but not the tight bend, unlike the sawmill', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight')).toBe(true);
-    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(false);
+    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(true);
     expect(riverBuildingAllowedHere('cropmill', 'bend60')).toBe(false);
     expect(riverBuildingAllowedHere('cropmill', undefined)).toBe(false);
+  });
+
+  it('locks a crop mill only on the tight bend, with the too-curved hint', () => {
+    expect(riverFitLock('cropmill', 'straight')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend', 'meander')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend60')).toContain('bends too much');
+    expect(riverFitLock('sawmill', 'bend60', 'loop')).toContain('bends too much');
   });
 
   it('is a no-op for every other buildable type', () => {
@@ -139,25 +153,54 @@ describe('riverBuildingAllowedHere', () => {
   });
 });
 
-describe('cropAllowedHere', () => {
+describe('soilAllowsBuilding', () => {
   it('only allows pumpkinfarm on pumpkin soil', () => {
-    expect(cropAllowedHere('pumpkinfarm', 'pumpkin')).toBe(true);
-    expect(cropAllowedHere('pumpkinfarm', 'wheat')).toBe(false);
+    expect(soilAllowsBuilding('pumpkinfarm', 'pumpkin')).toBe(true);
+    expect(soilAllowsBuilding('pumpkinfarm', 'wheat')).toBe(false);
   });
 
   it('is permissive when the soil is unresolvable (undefined)', () => {
-    expect(cropAllowedHere('pumpkinfarm', undefined)).toBe(true);
+    expect(soilAllowsBuilding('pumpkinfarm', undefined)).toBe(true);
   });
 
-  it('never refuses farm, on either soil or unresolvable soil', () => {
-    expect(cropAllowedHere('farm', 'wheat')).toBe(true);
-    expect(cropAllowedHere('farm', 'pumpkin')).toBe(true);
-    expect(cropAllowedHere('farm', undefined)).toBe(true);
+  it('only allows farm on wheat soil', () => {
+    expect(soilAllowsBuilding('farm', 'wheat')).toBe(true);
+    expect(soilAllowsBuilding('farm', 'pumpkin')).toBe(false);
+    expect(soilAllowsBuilding('farm', undefined)).toBe(true);
+  });
+
+  it('only allows the crop mill on wheat soil', () => {
+    expect(soilAllowsBuilding('cropmill', 'wheat')).toBe(true);
+    expect(soilAllowsBuilding('cropmill', 'pumpkin')).toBe(false);
+    expect(soilAllowsBuilding('cropmill', undefined)).toBe(true);
   });
 
   it('is a no-op for every other buildable type', () => {
-    expect(cropAllowedHere('quarry', 'wheat')).toBe(true);
-    expect(cropAllowedHere('sawmill', 'wheat')).toBe(true);
+    expect(soilAllowsBuilding('quarry', 'wheat')).toBe(true);
+    expect(soilAllowsBuilding('sawmill', 'pumpkin')).toBe(true);
+    expect(soilAllowsBuilding('meadery', 'pumpkin')).toBe(true);
+  });
+});
+
+describe('prerequisitesForSoil', () => {
+  const freyja: BuildingPrerequisiteResponse[] = [
+    { type: 'cropmill', level: 5, soil: 'wheat' },
+    { type: 'pumpkinfarm', level: 15, soil: 'pumpkin' },
+  ];
+
+  it('keeps the untagged prerequisites and the ones tagged with the island soil', () => {
+    expect(prerequisitesForSoil(freyja, 'pumpkin')).toEqual([{ type: 'pumpkinfarm', level: 15, soil: 'pumpkin' }]);
+    expect(prerequisitesForSoil(freyja, 'wheat')).toEqual([{ type: 'cropmill', level: 5, soil: 'wheat' }]);
+    expect(prerequisitesForSoil([{ type: 'harbour', level: 10, soil: null }, ...freyja], 'pumpkin').map((p) => p.type)).toEqual([
+      'harbour',
+      'pumpkinfarm',
+    ]);
+  });
+
+  it('applies only the untagged ones when the soil is unknown', () => {
+    expect(prerequisitesForSoil(freyja, undefined)).toEqual([]);
+    expect(prerequisitesForSoil([{ type: 'farm', level: 3 }, ...freyja], undefined)).toEqual([{ type: 'farm', level: 3 }]);
+    expect(prerequisitesForSoil(undefined, 'wheat')).toEqual([]);
   });
 });
 
@@ -171,7 +214,7 @@ describe('formatMissingResources', () => {
   it('lists every short resource, in wood/stone/food/iron order', () => {
     const cost = { wood: 100, stone: 50, food: 30, iron: 10 };
     const stock = { wood: 0, stone: 0, food: 0, iron: 0 };
-    expect(formatMissingResources(cost, stock)).toBe('100 Wood, 50 Stone, 30 Food, 10 Iron');
+    expect(formatMissingResources(cost, stock)).toBe('100 Wood, 50 Brick, 30 Food, 10 Iron');
   });
 
   it('is empty when the stock already covers the cost', () => {
@@ -182,7 +225,7 @@ describe('formatMissingResources', () => {
 });
 
 describe('isWaterOnlyBuilding / tileIsBuildable', () => {
-  it.each(['fishinghut', 'dockyard', 'shrineofnjord'])('treats %s as a coastal-water building', (type) => {
+  it.each(['fishinghut', 'harbour', 'shrineofnjord'])('treats %s as a coastal-water building', (type) => {
     expect(isWaterOnlyBuilding(type)).toBe(true);
     expect(tileIsBuildable({ terrain: 'sea', buildingType: type })).toBe(true);
   });
@@ -254,19 +297,35 @@ describe('buildingAllowedOnHex', () => {
     expect(buildingAllowedOnHex('hammerschmiede', { terrain: 'sea', isCoastalWater: true })).toBe(false);
   });
 
-  it('the Fishing Hut keeps the coast and also stands on a lake half shore, nowhere else on the bog', () => {
+  it('the Fishing Hut keeps the coast and also stands on a lake inlet, shore and half shore, nowhere else on the bog', () => {
     expect(buildingAllowedOnHex('fishinghut', { terrain: 'sea', isCoastalWater: true })).toBe(true);
     expect(buildingAllowedOnHex('fishinghut', { terrain: 'sea', isCoastalWater: false })).toBe(false);
     expect(buildingAllowedOnHex('fishinghut', bogHex('half'))).toBe(true);
-    for (const kind of ALL_KINDS.filter((k) => k !== 'half')) {
+    expect(buildingAllowedOnHex('fishinghut', bogHex('shore'))).toBe(true);
+    expect(buildingAllowedOnHex('fishinghut', bogHex('inlet'))).toBe(true);
+    for (const kind of ALL_KINDS.filter((k) => k !== 'half' && k !== 'shore' && k !== 'inlet')) {
       expect(buildingAllowedOnHex('fishinghut', bogHex(kind)), `on ${kind}`).toBe(false);
     }
     // A coastal hut on land is not a thing: grass is not water (the caller filters non-coastal terrain separately).
     expect(buildingAllowedOnHex('fishinghut', { terrain: 'grass' })).toBe(false);
   });
 
+  it('only the Fishing Hut stands on an inland-lake hex, and only one beside land', () => {
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'inlandlake', isCoastalWater: true })).toBe(true);
+    for (const type of ['harbour', 'shrineofnjord', 'palisade', 'palisadegate', 'farm', 'tower']) {
+      expect(buildingAllowedOnHex(type, { terrain: 'inlandlake', isCoastalWater: true }), type).toBe(false);
+    }
+    // An interior inland-lake hex takes nothing, the Fishing Hut included.
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'inlandlake' })).toBe(false);
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'inlandlake', isCoastalWater: false })).toBe(false);
+  });
+
+  it('is not buildable as an empty inland-lake hex', () => {
+    expect(tileIsBuildable({ terrain: 'inlandlake' })).toBe(false);
+  });
+
   it('the other water buildings never stand on the bog', () => {
-    for (const type of ['dockyard', 'shrineofnjord']) {
+    for (const type of ['harbour', 'shrineofnjord']) {
       expect(buildingAllowedOnHex(type, { terrain: 'sea', isCoastalWater: true })).toBe(true);
       for (const kind of ALL_KINDS) expect(buildingAllowedOnHex(type, bogHex(kind)), `${type} on ${kind}`).toBe(false);
     }
@@ -292,9 +351,6 @@ describe('buildingAllowedOnHex', () => {
   it('names the bog-bound buildings and tells a lake hut from a coastal one', () => {
     expect(['claybrickworks', 'bogoreworks', 'hammerschmiede'].every(isBogBoundBuilding)).toBe(true);
     expect(isBogBoundBuilding('fishinghut')).toBe(false);
-    expect(isLakeShoreHut({ buildingType: 'fishinghut', bog: { kind: 'half' } })).toBe(true);
-    expect(isLakeShoreHut({ buildingType: 'fishinghut' })).toBe(false);
-    expect(isLakeShoreHut({ buildingType: 'farm', bog: { kind: 'half' } })).toBe(false);
   });
 });
 
@@ -367,5 +423,65 @@ describe('newPlacementDisabled', () => {
     expect(newPlacementDisabled('quarry')).toBe(true);
     for (const type of ['lumberjack', 'claybrickworks', 'bogoreworks', 'farm', 'tower']) expect(newPlacementDisabled(type), type).toBe(false);
     expect(buildingAllowedOnHex('quarry', { terrain: 'mountain' })).toBe(true);
+  });
+});
+
+describe('buildingAllowedOnHex — the catalogue\'s terrain per building', () => {
+  it('puts the military buildings on grass only; sand takes the tower and the walls', () => {
+    for (const type of ['siegeworkshop', 'barracks', 'archeryrange', 'smithy']) {
+      expect(buildingAllowedOnHex(type, { terrain: 'grass' }), type).toBe(true);
+      expect(buildingAllowedOnHex(type, { terrain: 'sand' }), type).toBe(false);
+    }
+    for (const type of ['tower', 'palisade', 'palisadegate']) expect(buildingAllowedOnHex(type, { terrain: 'sand' }), type).toBe(true);
+  });
+
+  it('keeps the lake Fishing Hut on a bog lake\'s inlet, shore and half shore only', () => {
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'bog', bog: { kind: 'half' } })).toBe(true);
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'bog', bog: { kind: 'shore' } })).toBe(true);
+    expect(buildingAllowedOnHex('fishinghut', { terrain: 'bog', bog: { kind: 'inlet' } })).toBe(true);
+    for (const kind of ['bog', 'lake', 'mouth', 'creek', 'creekspring'] as const) {
+      expect(buildingAllowedOnHex('fishinghut', { terrain: 'bog', bog: { kind } }), kind).toBe(false);
+    }
+  });
+});
+
+describe('riverBuildingAllowedHere — no ordinary building on a river hex', () => {
+  it('refuses everything but the river buildings and the bridge on a river tile of any width or shape', () => {
+    for (const shape of ['straight', 'bend', 'bend60', 'spring', 'confluence', 'mouth']) {
+      for (const width of ['river', 'stream', 'widen', 'riverstream']) {
+        for (const type of ['farm', 'tower', 'storagehouse', 'palisade', 'palisadegate', 'smithy']) {
+          expect(riverBuildingAllowedHere(type, shape, 'plain', width), `${type} on ${shape}/${width}`).toBe(false);
+        }
+      }
+    }
+    expect(riverBuildingAllowedHere('farm', undefined)).toBe(true);
+    expect(riverBuildingAllowedHere('tower', undefined)).toBe(true);
+  });
+
+  it('gives a stream, a widening or a spring none of the river buildings either', () => {
+    for (const width of ['stream', 'widen', 'riverstream']) {
+      for (const type of ['sawmill', 'cropmill', 'bridge']) expect(riverBuildingAllowedHere(type, 'straight', 'plain', width), `${type}/${width}`).toBe(false);
+    }
+    expect(riverBuildingAllowedHere('sawmill', 'spring', 'plain', 'river')).toBe(false);
+  });
+});
+
+describe('hexOccupant', () => {
+  const camp = (family: string, empty?: boolean) => ({ camp: { family, empty } });
+  it('names what holds a hex against every building', () => {
+    expect(hexOccupant({})).toBeUndefined();
+    expect(hexOccupant({ giant: {} })).toBe('giant');
+    expect(hexOccupant(camp('wolfden'))).toBe('camp');
+    expect(hexOccupant(camp('wolfden', true))).toBeUndefined();
+    expect(hexOccupant(camp('fenrirbrood'))).toBe('fenrirBrood');
+    expect(hexOccupant(camp('fenrirbrood', true))).toBe('fenrirBrood');
+    expect(hexOccupant({ utgardWall: {} })).toBe('endgameSite');
+    expect(hexOccupant({ jotunTower: {} })).toBe('endgameSite');
+  });
+
+  it('keeps the building modal off an empty giant or endgame hex, but not off a building standing there', () => {
+    expect(tileIsBuildable({ terrain: 'grass', giant: {} })).toBe(false);
+    expect(tileIsBuildable({ terrain: 'grass', jotunTower: {} })).toBe(false);
+    expect(tileIsBuildable({ terrain: 'grass', camp: { family: 'wolfden', empty: true }, buildingType: 'farm' })).toBe(true);
   });
 });

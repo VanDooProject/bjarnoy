@@ -18,6 +18,8 @@ this sits among the open work, see §11 there.
 | `boglake`, `boglake_inlet`, `boglake_shore`, `boglake_half`, `boglake_mouth` | bog lakes: open water plus shore tiles with 1, 2 or 3 water edges; wind gusts travel over the lake water in step with the forests (see [Bog lakes — gusts in step with the forest](water-shader.md#44d-bog-lakes--gusts-in-step-with-the-forest)) |
 | `bogoreworks` | **Bog-ore works**, the iron producer (7 levels: diggings to bloomery) |
 | `fisherhut_lake` | the **Fishing Hut** on stilts on a half-shore: the same building as the coastal one, with lake art |
+| `fisherhut_lakeshore` | the **Fishing Hut** on stilts on a two-edge shore: the same building, with its own lake art |
+| `fisherhut_inlet` | the **Fishing Hut** on an inlet: on the bank, a plank trackway on stakes out to a landing in a swampy bay |
 | `claybrickworks` (existing, re-rendered) | **Clay Brickworks** now stands on bog ground; the grass version is dropped |
 
 The Hammer Forge isn't part of the bog set. It still needs its own art
@@ -42,10 +44,10 @@ The generator has to follow the art's map rules, or tiles are missing:
    features never touch grass or forest (a creek may touch its own river).
 
 On top of that, the economy needs one thing: **bog ground in reach of every
-start**. The Clay Brickworks on bog is the start's stone source (LH 1), and
+start**. The Clay Brickworks on bog is the start's brick source (LH 1), and
 the bog-ore works on bog are its iron source (from LH 3). A mountain
 is *not* needed at the start; where one is in reach, the Quarry is an
-alternative stone source.
+alternative brick source.
 
 Bogs are part of the living lands (not a wasted or frozen pack). A bog meets
 grass at a hex edge, like the wasteland does.
@@ -58,8 +60,7 @@ grass at a hex edge, like the wasteland does.
 
 1. **Pockets first.** Enclosed sea pockets of an island (3 to `BogPocketMaxTiles` tiles) are found before rivers
    are traced. The pocket ring and the filled lake tiles are blocked for the drainage and count as land for
-   rivers, so rivers sink into the pocket. A pocket's bog ring may touch sand (it lies inside the island); a pocket
-   that is too thin or touches open sea is left as it is.
+   rivers, so rivers sink into the pocket. A pocket's bog ring never touches sand (R7 holds for pockets too). A pocket that is too thin, or whose ring would touch sand or the open sea, becomes an inland lake (see world-generation-rules.md). So do pockets below 3 or above `BogPocketMaxTiles` tiles.
 2. **Through-river sites.** After tracing, before the width pass, sites are placed on scratch state: a lake with
    its shore tiles, and a creek from the lake's mouth to a river tile. Each site is validated with a trial
    `AssignWidths` (R11: the feeding river must have widened before the creek meets it) and committed only when
@@ -79,7 +80,7 @@ grass at a hex edge, like the wasteland does.
    avoids what cannot be padded: shore, creek and spring tiles take no mountain neighbour (`MountainFree`), creek routes avoid
    foreign river tiles beside them, the shore ring takes no foreign river, and a spawned river is traced with the creeks' and the
    lake ring's neighbours blocked. A pocket's two inner rings must be free of mountains and open sea (not only the first), else the
-   pocket stays sea.
+   pocket becomes an inland lake.
 5. **Holes** (`FillHoles`) once all sites, sinks, spawns, pockets, and the guarantee are done: any group of non-bog island tiles with no
    path out that does not cross bog or lake turns its grass and forest (river tiles stay) into plain moss. Mountains inside stay
    mountains. The noisy region outline used to leave such patches, which made one bog look like two.
@@ -125,6 +126,8 @@ grass or forest all round it (no mountain beside a shore or creek, no foreign ri
 | grass/forest tiles filled into bogs by the hole fill | - | 26 |
 | pockets found / filled (a pocket's two inner rings must be mountain- and sea-free) | 48 / 41 | 48 / 37 |
 | R1-R11 violations, inland river mouths | 0, 0 | 0, 0 |
+
+*Pockets in the inland-lakes PR* (seeds 1-8 at radius 1000, 482 islands, `bog-stats.ts`; a pocket's ring may no longer touch sand): pockets found / filled 83 / 27, so 56 found pockets became inland lakes; with 15 more outside 3 to `BogPocketMaxTiles` tiles, 71 inland-lake pockets with 3 977 tiles in all. R1-R12 violations 0.
 
 The "sites dropped" row is small because the search steers clear of unpaddable ground up front; the real cost is in the second row from
 the top and in the normal pass (124 to 100 bogs): rivers start on mountains and most candidate lakes have one near. The 37 islands with a
@@ -225,6 +228,8 @@ candidate and no bog are 21 islands under `BogGuaranteeMinTiles` (no lower islan
 at most 2 to 8 hexes from the coast, and its grass and forest more than two hexes in from sand and sea (R7) is too little for a lake with
 its shore ring. Normal-pass numbers are unchanged: 124 through-river bogs, 165 lakes before (217 now), 48 pockets found, 41 filled.
 
+*Inland lakes* (inland-lakes PR, seeds 1-8 at radius 1000, 482 islands, `bog-stats.ts`; the numbers above are older terrain and bog states): pockets found / filled 83 / 27; pockets that became inland lakes 71, with 3 977 tiles (the 56 found but not filled, and 15 outside the size range); R1-R12 violations 0.
+
 **The 20% rule.** The owner's rule is that a bog spawns or sinks a river as an exception, below 20%. The rolled sinks and spawns
 together are 7.4% of all bogs and 10.5% of the normal pass's, unchanged. A guarantee spawn bog is a bog that spawns a river by
 construction, so with them the spawn share is 23.3% of all bogs. Ways to bring it down: cover fewer islands (raise
@@ -255,7 +260,7 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
 
 ## Buildings
 
-*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`, `Boosts`,
+*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`,
 `RadiusBoostTargets`), mirrored on the client in `ringCatalogue.ts` (`buildingAllowedOnHex`) and
 `buildingEconomy.ts`; `BogBuildingTests.cs` and the frontend tests pin them.
 
@@ -263,19 +268,16 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
   (`BogTileKind.Bog`: not a shore, mouth, creek, spring or lake). Unlocks at LH 3 behind a level-3 Clay
   Brickworks, max level 25, storage-capped like the other producers. 7 art levels (level000-006);
   game level `L` shows art level `min(L, 6)`, the same clamp every producer uses. Iron P₁ is
-  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. Terrain boost:
-  +10% per neighbouring bog, creek or lake hex (any bog kind), capped at +50%.
+  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. No terrain boost: the bog around it adds nothing.
 - **Clay Brickworks**: allowed terrain is plain bog now (it was grass); art was already on the bog base.
-- **Fishing Hut**: also placeable on a lake **half shore** (`BogTileKind.Half`, three water
-  edges), drawn with `fisherhut_lake` turned by `bogShoreOrientationOf(waterEdges)`. Its boost
-  counts neighbouring lake hexes the way the coastal hut counts sea. Coastal behaviour is unchanged.
+- **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Like the coastal hut it has no terrain boost.
 - **Hammer Forge** (`hammerschmiede`): a radius-boost building like the Sawmill and Crop Mill,
   on a **bog creek** (`BogTileKind.Creek`, straight or bend; never a mouth, spring or lake).
   Unlocks at LH 20 behind bog-ore works level 10, max level 20. Boosts bog-ore works within
   range, with the mills' curve (5% to 100%, 1 to 5 rings). Placeholder art: the river
   hammer mill (TODO(art): bog-creek Hammer Forge).
 - Nothing is built on a lake. No building with an empty `AllowedTerrain` set (the coastal-water
-  buildings) can land on bog other than the Fishing Hut on a half shore; no grass building can.
+  buildings) can land on bog other than the Fishing Hut on an inlet, shore or half shore; no grass building can.
 
 ### Lake props
 
@@ -348,5 +350,5 @@ client that knows the same buildings draws the same lake:
 >    maintainer's (see the 3D_assets `AGENTS.md`).
 >
 > Tests: landing spots (none offered without bog in reach), the map
-> rules), placement rules for the buildings, the terrain boost, and the unit
+> rules), placement rules for the buildings, and the unit
 > cost and gate changes. (All done; see the sections above.)

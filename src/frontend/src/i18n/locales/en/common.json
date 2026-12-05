@@ -10,6 +10,10 @@
     "confirm": "Confirm",
     "retry": "Retry"
   },
+  "reportLocation": {
+    "coord": "({q}, {r})",
+    "showOnMap": "Show on map"
+  },
   "states": {
     "loading": "Loading…",
     "unknown": "Unknown"
@@ -27,5 +31,10 @@
     "label": "Language",
     "en": "English",
     "de": "Deutsch"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address.",
+    "home": "Back to start"
   }
 }

@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,8 +16,8 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// docs/design/ship-movement.md §2: a fleet's home is the last owned
-/// Dockyard settlement it docked at. A plain Move whose destination hex is a
-/// *different* settlement the same player owns, with a Dockyard, folds into
+/// Harbour settlement it docked at. A plain Move whose destination hex is a
+/// *different* settlement the same player owns, with a Harbour, folds into
 /// that settlement's garrison on arrival — the exact same "arrival, then
 /// fold" treatment <c>ArmyService.FoldHome</c> already gives a return to
 /// origin, just generalized to wherever the fleet actually lands (see
@@ -96,8 +97,16 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         return (world.Id, island.Id);
     }
 
+    /// <summary>A registered account for a settlement's owner: two anonymous players never fight, so an attacked settlement needs a real one.</summary>
+    private static UserEntity AddRegisteredUser(GameDbContext db, string name)
+    {
+        var user = new UserEntity { UserName = name, NormalizedUserName = name.ToUpperInvariant(), PasswordHash = "hash" };
+        db.Users.Add(user);
+        return user;
+    }
+
     private SettlementEntity MakeSettlement(
-        Guid worldId, Guid islandId, Guid userId, string ownerId, int centreQ, int centreR, bool withDockyard = false)
+        Guid worldId, Guid islandId, Guid userId, string ownerId, int centreQ, int centreR, bool withHarbour = false)
     {
         var settlement = new SettlementEntity
         {
@@ -114,14 +123,14 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             StockFood = 500,
             CapacityFood = 1000,
         };
-        if (withDockyard)
+        if (withHarbour)
         {
             settlement.Buildings.Add(new PlacedBuildingEntity
             {
                 SettlementId = settlement.Id,
                 Q = centreQ,
                 R = centreR,
-                Type = BuildingType.Dockyard,
+                Type = BuildingType.Harbour,
                 Level = 1,
             });
         }
@@ -132,7 +141,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     /// <summary>
     /// Plants an army mid-journey from (0,0) to (10,0), one game hour out,
     /// arriving at whichever settlement's centre sits at (10,0) — the test
-    /// itself decides who owns that hex and whether it has a Dockyard.
+    /// itself decides who owns that hex and whether it has a Harbour.
     /// </summary>
     private async Task<Guid> PlantArrivingArmyAsync(GameDbContext db, Guid originId, UnitType unitType, int count)
     {
@@ -147,19 +156,21 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             DepartedAt = departedAt,
             Path = [new HexPoint(0, 0), new HexPoint(10, 0)],
             CumulativeHours = [0, 1],
+            EdgeHours = [0, 1],
             ReturnPath = [new HexPoint(10, 0), new HexPoint(0, 0)],
             ReturnCumulativeHours = [0, 1],
+            ReturnEdgeHours = [0, 1],
             TurnAroundAt = departedAt + TimeSpan.FromHours(100),
             IsReturning = false,
             Stacks = [new ArmyUnitStackEntity { UnitType = unitType, Count = count }],
         };
-        db.Armies.Add(army);
+        db.AddArmyRows(army);
         await db.SaveChangesAsync(Ct);
         return army.Id;
     }
 
     [Fact]
-    public async Task A_fleet_folds_into_a_different_owned_Dockyard_settlement_it_reaches()
+    public async Task A_fleet_folds_into_a_different_owned_Harbour_settlement_it_reaches()
     {
         using var client = Client();
         var ownerId = $"owner-{Guid.CreateVersion7():N}";
@@ -175,7 +186,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             // this test prove ownership with the plain X-Owner-Id header
             // below, same as the rest of anonymous play.
             var origin = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 0, 0);
-            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withDockyard: true);
+            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withHarbour: true);
             db.Settlements.AddRange(origin, destination);
             await db.SaveChangesAsync(Ct);
             originId = origin.Id;
@@ -206,7 +217,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fleet_attacks_a_Dockyard_settlement_it_does_not_own_instead_of_folding_or_standing()
+    public async Task A_fleet_attacks_a_Harbour_settlement_it_does_not_own_instead_of_folding_or_standing()
     {
         // docs/design/ship-movement.md §2's last paragraph: a foreign dock is
         // never a free stop. Reaching one always resolves through battle,
@@ -222,15 +233,11 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var (worldId, islandId) = await AddWorldAsync(db);
 
-            // Both unclaimed (rather than one claimed via AddUser as before)
-            // so this test can prove ownership of each settlement with the
-            // plain X-Owner-Id header below — GetArmy/GetSettlement are both
-            // owner-gated now (SettlementOwnershipEndpointFilter/
-            // ArmyOwnershipEndpointFilter), and a claimed settlement's
-            // ownership can only be proven by JWT, which this test has no
-            // reason to set up.
+            // The origin is unclaimed so this test can prove its ownership with the plain X-Owner-Id header
+            // below (GetArmy is owner-gated); the rival belongs to a registered account, because two anonymous
+            // players never fight each other.
             var origin = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, originOwnerId, 0, 0);
-            var rival = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, rivalOwnerId, 10, 0, withDockyard: true);
+            var rival = MakeSettlement(worldId, islandId, AddRegisteredUser(db, "rival-user").Id, rivalOwnerId, 10, 0, withHarbour: true);
             db.Settlements.AddRange(origin, rival);
             await db.SaveChangesAsync(Ct);
             rivalId = rival.Id;
@@ -241,21 +248,20 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(1.1));
 
         // Never silently absorbed into a rival's garrison — a foreign
-        // Dockyard doesn't fold arrivals no matter who reaches it. Reads as
-        // the rival itself (its own unclaimed owner id) purely to prove the
-        // garrison state; nothing about that ownership is what this test is
-        // actually about.
-        client.DefaultRequestHeaders.Add("X-Owner-Id", rivalOwnerId);
-        var rivalSettlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{rivalId}", SqliteApiFixture.StrictJson, Ct);
-        Assert.DoesNotContain(rivalSettlement!.Garrison, s => s.Unit == "karve");
+        // Harbour doesn't fold arrivals no matter who reaches it. The rival
+        // is a registered account, so its garrison is read from the database.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var rivalEntity = await db.Settlements.Include(x => x.Garrison).SingleAsync(x => x.Id == rivalId, Ct);
+            Assert.DoesNotContain(rivalEntity.Garrison, s => s.UnitType == UnitType.Karve);
+        }
 
         // Redirected into an actual attack against the rival settlement (an
         // undefended one, so the fleet wins and starts its way home) rather
         // than left standing at its destination as a plain Move would. The
         // army's home settlement is origin, not rival, so this read needs
         // origin's own owner id, not rival's.
-        client.DefaultRequestHeaders.Remove("X-Owner-Id");
         client.DefaultRequestHeaders.Add("X-Owner-Id", originOwnerId);
         var army = await client.GetFromJsonAsync<ArmyResponse>(
             $"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
@@ -265,7 +271,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fleet_does_not_fold_into_an_owned_settlement_with_no_Dockyard()
+    public async Task A_fleet_does_not_fold_into_an_owned_settlement_with_no_Harbour()
     {
         using var client = Client();
         var ownerId = $"owner-{Guid.CreateVersion7():N}";
@@ -280,7 +286,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             // ownership with the plain X-Owner-Id header — see the sibling
             // test's own comment on the same change.
             var origin = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 0, 0);
-            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withDockyard: false);
+            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withHarbour: false);
             db.Settlements.AddRange(origin, destination);
             await db.SaveChangesAsync(Ct);
 
@@ -297,7 +303,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_land_army_does_not_fold_into_a_different_owned_Dockyard_settlement()
+    public async Task A_land_army_does_not_fold_into_a_different_owned_Harbour_settlement()
     {
         // docs/design/ship-movement.md §2 is deliberately fleet-only — a land
         // army reaching another settlement it owns keeps standing there
@@ -315,7 +321,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             // ownership with the plain X-Owner-Id header — same reasoning as
             // this file's other two ArmyOwnershipEndpointFilter-affected tests.
             var origin = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 0, 0);
-            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withDockyard: true);
+            var destination = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, ownerId, 10, 0, withHarbour: true);
             db.Settlements.AddRange(origin, destination);
             await db.SaveChangesAsync(Ct);
 
@@ -332,9 +338,9 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_fleet_from_an_inland_settlement_departs_from_and_is_recalled_to_its_Dockyard()
+    public async Task A_fleet_from_an_inland_settlement_departs_from_and_is_recalled_to_its_Harbour()
     {
-        // Issue #450: the centre has no sea within two hexes, so a route from it can never start; the Dockyard on the
+        // Issue #450: the centre has no sea within two hexes, so a route from it can never start; the Harbour on the
         // coastal sea hex inside the claim is the harbour the fleet leaves from and comes back to.
         using var client = Client();
         var ownerId = $"owner-{Guid.CreateVersion7():N}";
@@ -353,10 +359,10 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
                 SettlementId = settlement.Id,
                 Q = dock.Q,
                 R = dock.R,
-                Type = BuildingType.Dockyard,
+                Type = BuildingType.Harbour,
                 Level = 1,
             });
-            settlement.Garrison.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Karve, Count = 3 });
+            settlement.Garrison.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = dock.Q, SpotR = dock.R, UnitType = UnitType.Karve, Count = 3 });
             settlement.StockFood = 100_000;
             settlement.CapacityFood = 100_000;
             db.Settlements.Add(settlement);
@@ -368,15 +374,14 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         var dispatched = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/armies",
-            new DispatchArmyRequest(
-                [new UnitCountRequest("karve", 3)], null, new HexPointRequest(destination.Q, destination.R), 30),
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), [new UnitCountRequest("karve", 3)])], null, new HexPointRequest(destination.Q, destination.R), 30),
             Ct);
         Assert.Equal(HttpStatusCode.Created, dispatched.StatusCode);
         var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal(new HexPointResponse(dock.Q, dock.R), army.Movement!.Path[0]);
         Assert.Equal(new HexPointResponse(dock.Q, dock.R), army.Movement.ReturnPath[^1]);
 
-        // Half way out, so the recall has a leg to walk back (at the Dockyard itself it would fold home at once).
+        // Half way out, so the recall has a leg to walk back (at the Harbour itself it would fold home at once).
         _factory.Time.Advance(TimeSpan.FromHours(army.Movement.CumulativeHours[^1] * 0.5));
 
         var recalled = await client.PostAsync($"/api/v1/armies/{army.Id}/recall", null, Ct);
@@ -396,11 +401,13 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         var byType = catalogue!.ToDictionary(u => u.Type);
         Assert.Equal(10, byType["karve"].ShipSlots);
-        Assert.Equal(20, byType["longship"].ShipSlots);
+        Assert.Equal(20, byType["snekkja"].ShipSlots);
         Assert.Equal(0, byType["karve"].CargoSlots);
         Assert.Equal(2, byType["axeman"].CargoSlots);
         Assert.Equal(10, byType["ram"].CargoSlots);
         Assert.Equal(0, byType["ram"].ShipSlots);
+        Assert.Equal(6, byType["karve"].VisionRadius);
+        Assert.Equal(1, byType["ram"].VisionRadius);
     }
 
     [Fact]
@@ -421,13 +428,16 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var (worldId, islandId) = await AddWorldAsync(db, SmallIslandOptions);
             var attacker = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, attackerOwner, attackerCentre.Q, attackerCentre.R);
-            attacker.Buildings.Add(new PlacedBuildingEntity { SettlementId = attacker.Id, Q = dock.Q, R = dock.R, Type = BuildingType.Dockyard, Level = 1 });
-            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, UnitType = UnitType.Karve, Count = 1 });
-            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, UnitType = UnitType.Spearman, Count = 20 });
+            attacker.Buildings.Add(new PlacedBuildingEntity { SettlementId = attacker.Id, Q = dock.Q, R = dock.R, Type = BuildingType.Harbour, Level = 1 });
+            // The passengers board where the ship stands: a fleet is dispatched from one spot.
+            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, SpotQ = dock.Q, SpotR = dock.R, UnitType = UnitType.Karve, Count = 1 });
+            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, SpotQ = dock.Q, SpotR = dock.R, UnitType = UnitType.Spearman, Count = 20 });
+            // Odin's Ravens at level 5 (10 rings) widen what the fleet sees.
+            attacker.Buildings.Add(new PlacedBuildingEntity { SettlementId = attacker.Id, Q = attackerCentre.Q + 1, R = attackerCentre.R, Type = BuildingType.OdinStatue, Level = 5 });
             attacker.StockFood = 100_000;
             attacker.CapacityFood = 100_000;
 
-            var target = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, targetOwner, targetCentre.Q, targetCentre.R);
+            var target = MakeSettlement(worldId, islandId, AddRegisteredUser(db, $"target-{Guid.CreateVersion7():N}").Id, targetOwner, targetCentre.Q, targetCentre.R);
             target.Buildings.Add(new PlacedBuildingEntity { SettlementId = target.Id, Q = targetCentre.Q, R = targetCentre.R, Type = BuildingType.Longhouse, Level = 1 });
             target.Buildings.Add(new PlacedBuildingEntity { SettlementId = target.Id, Q = shoreBuilding.Q, R = shoreBuilding.R, Type = BuildingType.Farm, Level = 5 });
             db.Settlements.AddRange(attacker, target);
@@ -442,26 +452,29 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         var tooMany = await client.PostJsonAsync(
             $"/api/v1/settlements/{attackerId}/armies",
-            new DispatchArmyRequest([new UnitCountRequest("karve", 1), new UnitCountRequest("spearman", 11)], null, centre, 30, "attack", targetId, building), Ct);
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), [new UnitCountRequest("karve", 1), new UnitCountRequest("spearman", 11)])], null, centre, 30, "attack", targetId, building), Ct);
         Assert.Equal(HttpStatusCode.Conflict, tooMany.StatusCode);
         Assert.Equal("InsufficientShipCapacity", await tooMany.RejectionAsync(Ct));
 
         var fits = await client.PostJsonAsync(
             $"/api/v1/settlements/{attackerId}/armies",
-            new DispatchArmyRequest([new UnitCountRequest("karve", 1), new UnitCountRequest("spearman", 10)], null, centre, 30, "attack", targetId, building), Ct);
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), [new UnitCountRequest("karve", 1), new UnitCountRequest("spearman", 10)])], null, centre, 30, "attack", targetId, building), Ct);
         Assert.Equal(HttpStatusCode.Created, fits.StatusCode);
         var army = await fits.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Contains(army.Stacks, s => s.Unit == "spearman" && s.Count == 10);
         // The fleet moves at the Karve's speed, not the spearmen's.
         Assert.Equal(UnitCatalogue.Get(UnitType.Karve).Speed, army.TotalSpeed);
+        // It sees as far as the Karve (6 rings, the spearmen see 2) plus the 10 rings of Odin's Ravens.
+        Assert.Equal(6 + 10, army.VisionRadius);
     }
 
     [Fact]
-    public async Task A_fleet_attack_is_sent_at_a_shore_building_of_an_inland_centred_target_and_damages_only_it()
+    public async Task A_fleet_attack_is_sent_at_a_shore_building_of_an_inland_centred_target_and_its_siege_engines_damage_only_it()
     {
         // Issue #450, target half. The target's centre (-60,-38) has no sea within two hexes, but its claim (radius 2)
-        // reaches the shoreline hex (-60,-40); the fleet must name a building there, sails to that hex, wins against the
-        // empty garrison, and the siege hits that building only (3 Karves = 30 siege power -> 3 levels).
+        // reaches the shoreline hex (-60,-40); the fleet must name a building there, sails to that hex, has no ships to fight,
+        // lands the catapult it carries against the empty garrison, and that siege hits that building only (ships do no
+        // siege damage; 1 catapult = 40 siege power -> 4 levels).
         using var client = Client();
         var attackerOwner = $"owner-{Guid.CreateVersion7():N}";
         var targetOwner = $"rival-{Guid.CreateVersion7():N}";
@@ -470,19 +483,21 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         var targetCentre = new HexCoord(-60, -38);
         var shoreBuilding = new HexCoord(-60, -40);
         var inlandBuilding = new HexCoord(-60, -37);
-        Guid attackerId, targetId;
+        Guid worldId, attackerId, targetId;
 
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var (worldId, islandId) = await AddWorldAsync(db, SmallIslandOptions);
+            var (newWorldId, islandId) = await AddWorldAsync(db, SmallIslandOptions);
+            worldId = newWorldId;
             var attacker = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, attackerOwner, attackerCentre.Q, attackerCentre.R);
-            attacker.Buildings.Add(new PlacedBuildingEntity { SettlementId = attacker.Id, Q = dock.Q, R = dock.R, Type = BuildingType.Dockyard, Level = 1 });
-            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, UnitType = UnitType.Karve, Count = 3 });
+            attacker.Buildings.Add(new PlacedBuildingEntity { SettlementId = attacker.Id, Q = dock.Q, R = dock.R, Type = BuildingType.Harbour, Level = 1 });
+            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, SpotQ = dock.Q, SpotR = dock.R, UnitType = UnitType.Karve, Count = 3 });
+            attacker.Garrison.Add(new UnitStackEntity { SettlementId = attacker.Id, SpotQ = dock.Q, SpotR = dock.R, UnitType = UnitType.Catapult, Count = 1 });
             attacker.StockFood = 100_000;
             attacker.CapacityFood = 100_000;
 
-            var target = MakeSettlement(worldId, islandId, SystemUserIds.Abandoned, targetOwner, targetCentre.Q, targetCentre.R);
+            var target = MakeSettlement(worldId, islandId, AddRegisteredUser(db, $"target-{Guid.CreateVersion7():N}").Id, targetOwner, targetCentre.Q, targetCentre.R);
             // A settlement without a Longhouse claims nothing, so the target has its (level 1) Longhouse at the centre.
             target.Buildings.Add(new PlacedBuildingEntity { SettlementId = target.Id, Q = targetCentre.Q, R = targetCentre.R, Type = BuildingType.Longhouse, Level = 1 });
             target.Buildings.Add(new PlacedBuildingEntity { SettlementId = target.Id, Q = shoreBuilding.Q, R = shoreBuilding.R, Type = BuildingType.Farm, Level = 5 });
@@ -494,22 +509,22 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         }
 
         client.DefaultRequestHeaders.Add("X-Owner-Id", attackerOwner);
-        UnitCountRequest[] karves = [new UnitCountRequest("karve", 3)];
+        UnitCountRequest[] karves = [new UnitCountRequest("karve", 3), new UnitCountRequest("catapult", 1)];
         var centre = new HexPointRequest(targetCentre.Q, targetCentre.R);
 
         var withoutBuilding = await client.PostJsonAsync(
             $"/api/v1/settlements/{attackerId}/armies",
-            new DispatchArmyRequest(karves, null, centre, 30, "attack", targetId), Ct);
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), karves)], null, centre, 30, "attack", targetId), Ct);
         Assert.Equal(HttpStatusCode.Conflict, withoutBuilding.StatusCode);
 
         var inland = await client.PostJsonAsync(
             $"/api/v1/settlements/{attackerId}/armies",
-            new DispatchArmyRequest(karves, null, centre, 30, "attack", targetId, new HexPointRequest(inlandBuilding.Q, inlandBuilding.R)), Ct);
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), karves)], null, centre, 30, "attack", targetId, new HexPointRequest(inlandBuilding.Q, inlandBuilding.R)), Ct);
         Assert.Equal(HttpStatusCode.Conflict, inland.StatusCode);
 
         var dispatched = await client.PostJsonAsync(
             $"/api/v1/settlements/{attackerId}/armies",
-            new DispatchArmyRequest(karves, null, centre, 30, "attack", targetId, new HexPointRequest(shoreBuilding.Q, shoreBuilding.R)), Ct);
+            new DispatchArmyRequest([new(new HexPointRequest(dock.Q, dock.R), karves)], null, centre, 60, "attack", targetId, new HexPointRequest(shoreBuilding.Q, shoreBuilding.R)), Ct);
         Assert.Equal(HttpStatusCode.Created, dispatched.StatusCode);
         var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal(new HexPointResponse(shoreBuilding.Q, shoreBuilding.R), army.Movement!.Path[^1]);
@@ -521,30 +536,35 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             $"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
         Assert.True(returning!.Movement!.IsReturning);
 
-        client.DefaultRequestHeaders.Remove("X-Owner-Id");
-        client.DefaultRequestHeaders.Add("X-Owner-Id", targetOwner);
         var reports = await client.GetFromJsonAsync<List<BattleReportResponse>>(
-            $"/api/v1/settlements/{targetId}/reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
         var report = Assert.Single(reports!);
         Assert.Equal("attacker", report.Winner);
         Assert.NotNull(report.Siege);
         Assert.Equal(new HexPointResponse(shoreBuilding.Q, shoreBuilding.R), report.Siege!.TargetCoord);
         Assert.Equal(5, report.Siege.LevelBefore);
-        Assert.Equal(2, report.Siege.LevelAfter);
+        Assert.Equal(1, report.Siege.LevelAfter);
+        // The target had no ships: no ship fight, the land fight is the catapult's.
+        Assert.Null(report.ShipFight);
+        Assert.Empty(report.Drowned);
+        Assert.Equal(0, report.FireShipsBurned);
+        Assert.Null(report.FireSiege);
 
-        var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{targetId}", SqliteApiFixture.StrictJson, Ct);
-        Assert.Equal(2, settlement!.Buildings.Single(b => b.Q == shoreBuilding.Q && b.R == shoreBuilding.R).Level);
-        Assert.Equal(5, settlement.Buildings.Single(b => b.Q == inlandBuilding.Q && b.R == inlandBuilding.R).Level);
+        // The target belongs to a registered account, so its buildings are read from the database.
+        await using var readScope = _factory.Services.CreateAsyncScope();
+        var targetEntity = await readScope.ServiceProvider.GetRequiredService<GameDbContext>()
+            .Settlements.Include(x => x.Buildings).SingleAsync(x => x.Id == targetId, Ct);
+        Assert.Equal(1, targetEntity.Buildings.Single(b => b.Q == shoreBuilding.Q && b.R == shoreBuilding.R).Level);
+        Assert.Equal(5, targetEntity.Buildings.Single(b => b.Q == inlandBuilding.Q && b.R == inlandBuilding.R).Level);
     }
 
     [Fact]
-    public async Task A_land_army_departs_from_and_is_recalled_to_its_Barracks()
+    public async Task A_land_army_departs_from_and_is_recalled_to_the_tower_it_was_sent_from()
     {
         using var client = Client();
         var ownerId = $"owner-{Guid.CreateVersion7():N}";
         var centre = new HexCoord(0, 0);
-        var barracks = new HexCoord(2, 0);
+        var tower = new HexCoord(2, 0);
         var destination = new HexCoord(10, 0);
         Guid settlementId;
 
@@ -556,12 +576,12 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
             settlement.Buildings.Add(new PlacedBuildingEntity
             {
                 SettlementId = settlement.Id,
-                Q = barracks.Q,
-                R = barracks.R,
-                Type = BuildingType.Barracks,
+                Q = tower.Q,
+                R = tower.R,
+                Type = BuildingType.Tower,
                 Level = 1,
             });
-            settlement.Garrison.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Spearman, Count = 3 });
+            settlement.Garrison.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = tower.Q, SpotR = tower.R, UnitType = UnitType.Spearman, Count = 3 });
             settlement.StockFood = 100_000;
             settlement.CapacityFood = 100_000;
             db.Settlements.Add(settlement);
@@ -573,13 +593,12 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         var dispatched = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/armies",
-            new DispatchArmyRequest(
-                [new UnitCountRequest("spearman", 3)], null, new HexPointRequest(destination.Q, destination.R), 30),
+            new DispatchArmyRequest([new(new HexPointRequest(tower.Q, tower.R), [new UnitCountRequest("spearman", 3)])], null, new HexPointRequest(destination.Q, destination.R), 30),
             Ct);
         Assert.Equal(HttpStatusCode.Created, dispatched.StatusCode);
         var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
-        Assert.Equal(new HexPointResponse(barracks.Q, barracks.R), army.Movement!.Path[0]);
-        Assert.Equal(new HexPointResponse(barracks.Q, barracks.R), army.Movement.ReturnPath[^1]);
+        Assert.Equal(new HexPointResponse(tower.Q, tower.R), army.Movement!.Path[0]);
+        Assert.Equal(new HexPointResponse(tower.Q, tower.R), army.Movement.ReturnPath[^1]);
 
         _factory.Time.Advance(TimeSpan.FromHours(army.Movement.CumulativeHours[^1] * 0.5));
 
@@ -587,6 +606,13 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, recalled.StatusCode);
         var recall = await recalled.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.True(recall.Movement!.IsReturning);
-        Assert.Equal(new HexPointResponse(barracks.Q, barracks.R), recall.Movement.Path[^1]);
+        Assert.Equal(new HexPointResponse(tower.Q, tower.R), recall.Movement.Path[^1]);
+
+        // A second recall of the now-returning army is refused with a code the frontend can translate.
+        var again = await client.PostAsync($"/api/v1/armies/{army.Id}/recall", null, Ct);
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        var problem = await again.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        Assert.NotNull(problem);
+        Assert.Equal("NothingToRecall", problem.Extensions["rejection"]?.ToString());
     }
 }

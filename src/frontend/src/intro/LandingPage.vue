@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { introText, type IntroLocale } from './introText';
+import FeatureList from './FeatureList.vue';
+import ImpressumLink from './ImpressumLink.vue';
 
 /**
  * The landing page: shown over the intro's first scene until the player starts the saga (with or without sound) or goes
@@ -31,11 +33,6 @@ watch(ready, (isReady) => {
 
 // the game's name is not translated
 const TITLE = 'BJARNØY';
-const FEATURES = [
-  { id: 'multiplayer', key: 'multiplayer' },
-  { id: 'noPayToWin', key: 'noPayToWin' },
-  { id: 'adFree', key: 'adFree' },
-] as const;
 </script>
 
 <template>
@@ -71,27 +68,9 @@ const FEATURES = [
       </div>
     </div>
 
-    <ul class="usps">
-      <li v-for="f in FEATURES" :key="f.id" class="usp" :data-testid="`landing-usp-${f.id}`">
-        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <template v-if="f.id === 'multiplayer'">
-            <circle cx="8" cy="9" r="3" />
-            <circle cx="16" cy="9" r="3" />
-            <path d="M2 20c0-3 3-5 6-5s6 2 6 5M12 20c0-3 3-5 4-5 3 0 6 2 6 5" />
-          </template>
-          <template v-else-if="f.id === 'noPayToWin'">
-            <circle cx="12" cy="12" r="8" />
-            <circle cx="12" cy="12" r="5" />
-            <path d="M4.5 19.5l15-15" />
-          </template>
-          <path v-else d="M12 20.5s-8-4.6-8-10.6A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8 2.3c0 6-8 10.6-8 10.6z" />
-        </svg>
-        <b>{{ t(`features.${f.key}.title`) }}</b>
-        <span>{{ t(`features.${f.key}.text`) }}</span>
-      </li>
-    </ul>
+    <FeatureList class="usps" :locale="locale" />
 
-    <a class="legal" href="/impressum" data-testid="landing-impressum">{{ t('impressum') }}</a>
+    <ImpressumLink class="legal" :locale="locale" />
   </div>
 </template>
 
@@ -151,12 +130,8 @@ const FEATURES = [
 }
 .usps {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
   margin: 22px 0 0;
   padding: 0 28px;
-  list-style: none;
 }
 .usps::before {
   content: '';
@@ -165,29 +140,6 @@ const FEATURES = [
   z-index: -1;
   background: radial-gradient(closest-side, rgba(10, 6, 4, 0.72), rgba(10, 6, 4, 0.45) 60%, transparent);
   pointer-events: none;
-}
-.usp {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: start;
-}
-.ico {
-  grid-row: span 2;
-  width: 26px;
-  height: 26px;
-  color: #ffc35c;
-}
-.usp b {
-  font-size: 16px;
-  font-weight: 600;
-  color: #f4f1ea;
-}
-.usp span {
-  font-size: 13.5px;
-  font-weight: 300;
-  color: #d8ccbb;
-  line-height: 1.4;
 }
 .ctas {
   display: flex;
@@ -287,13 +239,6 @@ const FEATURES = [
   align-self: center;
   margin-top: 10px;
   font-size: 13px;
-  color: #b5a796;
-  text-decoration: none;
-}
-.legal:hover,
-.legal:focus-visible {
-  color: #f4f1ea;
-  text-decoration: underline;
 }
 
 /* split layout (desktop and landscape phone): title and buttons left, the list right of the fire, Impressum bottom-right */
@@ -337,45 +282,65 @@ const FEATURES = [
   }
 }
 
-/* desktop */
+/*
+ * desktop: placed and sized in the hall scene's own units, so the column and the list keep their spot beside the
+ * skald and the fire at every window size. The scene is a 1600×1600 SVG with preserveAspectRatio "xMidYMid slice"
+ * (HallScene.vue): one scene unit is max(100vw, 100dvh) / 1600 px, centred on the screen. Positions below are scene
+ * coordinates (x, y in 0…1600), sizes are scene units; at 1280×800 one unit is 0.8 px.
+ */
 @media (min-width: 641px) and (min-height: 501px) {
+  .landing-page {
+    --u: calc(max(100vw, 100dvh) / 1600);
+  }
   .left {
-    left: 72px;
-    top: 18.5vh;
-    width: 290px;
+    left: max(max(24px, env(safe-area-inset-left)), calc(50vw + (90 - 800) * var(--u)));
+    top: calc(50dvh + (485 - 800) * var(--u));
+    width: calc(362.5 * var(--u));
   }
   .copy {
-    gap: 14px;
+    gap: calc(17.5 * var(--u));
   }
   .title {
-    font-size: 76px;
+    font-size: calc(95 * var(--u));
   }
   .tag {
-    font-size: 20px;
-    width: 400px;
+    font-size: max(15px, calc(25 * var(--u)));
+    width: calc(500 * var(--u));
   }
   .ctas {
-    gap: 14px;
-    margin-top: 38px;
+    gap: calc(17.5 * var(--u));
+    margin-top: calc(47.5 * var(--u));
+  }
+  .btn {
+    min-height: max(44px, calc(65 * var(--u)));
+    padding: 0 calc(30 * var(--u));
+    border-radius: calc(10 * var(--u));
+    font-size: max(15px, calc(22.5 * var(--u)));
+    gap: calc(12.5 * var(--u));
+  }
+  .btn svg {
+    width: calc(22.5 * var(--u));
+    height: calc(22.5 * var(--u));
+  }
+  .mlink {
+    font-size: max(13px, calc(17.5 * var(--u)));
+    min-height: calc(40 * var(--u));
+  }
+  .rtag {
+    font-size: max(11px, calc(15 * var(--u)));
   }
   .usps {
-    left: 67%;
-    top: 24vh;
-    width: 360px;
-    gap: 26px;
+    left: calc(50vw + (1072 - 800) * var(--u));
+    top: calc(50dvh + (540 - 800) * var(--u));
+    width: calc(450 * var(--u));
+    --fl-gap: calc(32.5 * var(--u));
+    --fl-col-gap: calc(20 * var(--u));
+    --fl-icon: calc(42.5 * var(--u));
+    --fl-title: max(15px, calc(23.75 * var(--u)));
+    --fl-text: max(13px, calc(19.4 * var(--u)));
   }
-  .usp {
-    column-gap: 16px;
-  }
-  .ico {
-    width: 34px;
-    height: 34px;
-  }
-  .usp b {
-    font-size: 19px;
-  }
-  .usp span {
-    font-size: 15.5px;
+  .usps::before {
+    inset: calc(-50 * var(--u)) calc(-62.5 * var(--u));
   }
   .legal {
     font-size: 14px;
@@ -420,25 +385,14 @@ const FEATURES = [
     left: 64%;
     top: 72px;
     width: 280px;
-    gap: 18px;
+    --fl-gap: 18px;
+    --fl-align: center;
+    --fl-icon: 24px;
+    --fl-title: 15px;
+    --fl-text-display: none;
   }
   .usps::before {
     inset: -30px -40px;
-  }
-  .usp {
-    align-items: center;
-    column-gap: 12px;
-  }
-  .ico {
-    grid-row: auto;
-    width: 24px;
-    height: 24px;
-  }
-  .usp b {
-    font-size: 15px;
-  }
-  .usp span {
-    display: none;
   }
   .legal {
     font-size: 12px;

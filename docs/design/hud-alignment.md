@@ -47,9 +47,9 @@ no avatar). `TopBar`/`HudNav`/`ResourceBar` were already mounted in **both** `Se
   for onboarding). This is a deliberate scope decision, called out in the code comment on `populationFor` and
   here: it makes the HUD honest about *displaying* population like every other resource, without pretending a
   full population *system* exists yet.
-- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Alliance" placeholders (visually matching
-  "WORLD MAP / REPORTS / ALLIANCE") and a round avatar badge with the player's initials, replacing the old
-  nickname pill. Reports/Alliance are deliberately non-functional (`disabled`, tooltip "Not implemented
+- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Guild" placeholders (visually matching
+  "WORLD MAP / REPORTS / GUILD") and a round avatar badge with the player's initials, replacing the old
+  nickname pill. Reports/Guild are deliberately non-functional (`disabled`, tooltip "Not implemented
   yet") rather than linking to a page that doesn't exist.
 
 **Files:** `components/hud/TopBar.vue`, `components/hud/ResourceBar.vue`, `components/hud/HudNav.vue`,
@@ -71,10 +71,10 @@ its pre-founding state). `HudNav`'s pills were also restyled to plain uppercase 
 
 **Storage cap + fill bar:** the reference also shows a max/cap and a fill-progress underline for each of the
 four base resources (e.g. "4,965 / 12,000"). No storage-cap field exists anywhere in the data model
-(`Resources`, `Settlement`, the backend) for wood/stone/food/iron — only population had a real `max`. Rather
+(`Resources`, `Settlement`, the backend) for wood/brick/food/iron — only population had a real `max`. Rather
 than leave the pills capless, `WorldModel.storageCapFor()` derives a per-resource cap the same way
 `populationFor` derives population — client-side, from the longhouse level, with a different base per
-resource (wood/stone/food/iron aren't all the same number in the reference either) so the caps read as
+resource (wood/brick/food/iron aren't all the same number in the reference either) so the caps read as
 varied rather than one flat value repeated four times. `stores/world.ts`'s `syncHud()` now sets
 `hud.storageCap` alongside `hud.resources`/`hud.rates`, and `ResourceBar` renders `current/cap` plus a
 thin fill-percentage bar under every pill (population included, reusing its already-real `max`). Same
@@ -412,6 +412,8 @@ Fixed both in `rebuildSettlementLabels`: (1) the anchor now scans every hex the 
 
 **Verified:** yes — a Playwright run through the landing page's founding flow confirmed no badge appears while still on `/`, and a follow-up navigation to `/settlement` (the real village-view route, not the landing page's in-place preview) confirmed the badge appears there with the reduced clearance and is still clear of the trees below it.
 
+**Current placement and hiding (supersedes the placement above):** the world view and the settlement view show the same badge: the settlement's name, then "you · Lv 4" for your own settlement or the owner's name for a rival's ("Jarl-f0da · Lv 4"); a beach camp shows "Beach camp" in place of the level. It sits centred on the settlement's hex in both views. It fades out while the mouse is over it (so the map under it can be read and used), while an open ring menu covers it, and while building info is on (its markers sit on the same hex).
+
 ---
 
 ## 5. Status box (left side)
@@ -517,7 +519,7 @@ plain/unsettled or rival island's name is a muted gray.
 **Current state before this pass:** `HexMapRenderer.rebuildMarkers()`'s world-mode island loop drew every
 island name in the same neutral color (`0xe8f0f5`), regardless of who (if anyone) had settled there.
 
-**Decisions:** the island the current player has settled on now renders its name in gold and bold; every
+**Decisions:** the island the current player has settled on now renders its name in blue (the own-realm colour, `realmColours.ts`) and bold; every
 other island's name stays neutral. This needed one piece of plumbing that was entirely missing:
 `Settlement` (`lib/map/types.ts`) gained an optional `islandId` field, populated from the backend's
 `SettlementResponse.islandId` wherever a settlement is registered from a live-mode API response
@@ -535,7 +537,7 @@ at all in the first pass — the doc said so honestly, but a passing claim on an
 process bug worth naming.
 
 Fixed the styling itself: island names now render `island.name.toUpperCase()`, `letterSpacing: 1.5`,
-`fontSize: 13`, muted gray (`0x8fa3af`, matching the HUD's own `--muted` token) for other islands, gold+bold
+`fontSize: 13`, muted gray (`0x8fa3af`, matching the HUD's own `--muted` token) for other islands, blue+bold
 for the player's own — while resetting those same properties (`fontWeight`, `fontSize`, `letterSpacing`)
 explicitly on the other two label types sharing the same `Text` object pool (`ownerLabel`, fleet-ETA labels)
 so a pooled instance recycled across frames for a different label type can't inherit a stray letter-spacing
@@ -616,3 +618,8 @@ order it produces.
 - `lib/map/types.ts` — `Settlement.islandId` (§6)
 - `stores/world.ts` — `hud.population` (§1), `islandId` plumbing (§6)
 - `components/map/SettlementCanvas.vue`, `WorldMapCanvas.vue` — updated `hex-click` emit signature (§2)
+
+## Build ring categories
+- Resource, Military, Ships, Logistics, Defense, Shrines.
+- Ships: Harbour and Shipyard. The Fishing Hut is a Resource building, the Shrine of Njörd a Shrine.
+- A category with only one building on a hex shows that building in its place on the first ring.

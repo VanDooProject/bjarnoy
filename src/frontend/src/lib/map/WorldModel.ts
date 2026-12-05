@@ -7,23 +7,24 @@
 import { coordKey, hexDistance, hexesInRadius, hexRing, neighbors, parseKey, type AxialCoord } from '../hex/coords';
 import {
   SHRINE_BUILDING_TYPES,
-  additionalStorageHouseRequirement,
+  GREAT_STOREHOUSE_STORAGE_HOUSE_LEVEL,
+  greatStorehouseStorageHousesNeeded,
   maxTowers,
   ravensRings,
   wisdomBuildTimeFactor,
 } from './buildingEconomy';
-import { buildingAllowedOnHex, cropAllowedHere, newPlacementDisabled, riverBuildingAllowedHere } from './ringCatalogue';
+import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding } from './ringCatalogue';
 import { canPlacePalisade, type PalisadeRefusal, type WallSet } from './palisadeTiles';
 import type { PalisadeWalls } from './palisadeMovement';
 import type { StandingBridges } from './bridgeMovement';
-import { giantCoverage, type GiantPart } from './giantTiles';
+import { campFootprint, campGiantFamily } from './campFootprint';
+import { giantCampLevel, giantCoverage, type GiantPart } from './giantTiles';
 import { placeGiants, StartPositionExclusionRadius, type GiantFamily } from './giantPlacement';
 import { campGuardRange, isStrongCampFamily, placeCamps, placeWhaleRoads, StartPositionMargin } from './campPlacement';
 import { JOTNAR_OWNER_KEY, placeEndgame } from './endgamePlacement';
 import type { PalisadePiece } from './palisadeTiles';
-import { campHexBuildable } from './campRules';
-import type { CampStateResponse } from '../../api/types';
-import { longhouseDiscs, type ClaimDisc } from './shoreline';
+import type { CampStateResponse, IslandSoil } from '../../api/types';
+import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
 import { claimsWithGiants } from './territory';
 import { realmFromDiscs, resolveRealm, type ConnectedRealm } from './realmChain';
@@ -48,12 +49,14 @@ import {
 } from './worldGenerator';
 import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
 import { BOG_REACH } from './bogGenerator';
+import { enclosedWaterTiles } from './enclosedWater';
 import { placeLakeProps, type LakeProp, type LakePropBuilding } from './lakeProps';
 import { isOutsideRealm } from './realmDecay';
 import {
   emptyResources,
   mouthSeaDirection,
   TILE_ORIENTATIONS,
+  drawsAsSea,
   type BogTile,
   type CartShipment,
   type IslandLabel,
@@ -66,6 +69,7 @@ import {
   type Tile,
   type TileOrientation,
 } from './types';
+import { isLakeFishingHut } from './placementRules';
 
 /**
  * Demo mode's client-only trade offer — mirrors the shape of the backend's
@@ -345,6 +349,15 @@ export class WorldModel {
   overlayRevision = 0;
   /** The island bogland known so far (live mode: every island at once; demo mode: island by island), by coordinate — see `setBogTiles`. */
   private bogByHex = new Map<string, BogTile>();
+  /**
+   * The terrain the island overlays (bog moss, bog lakes, inland lakes) give a hex that the seed alone cannot, by `terrainKey`.
+   * `terrainOf` answers from it before the seed, so a cache sweep (`setWastedRevealed`) re-derives the same answer.
+   */
+  private overlayTerrain = new Map<number, Terrain>();
+  /** The `overlayTerrain` keys of a wasted island's inland lakes (demo mode): plain sea until the wasted islands are revealed. */
+  private wastedInlandLakeKeys = new Set<number>();
+  /** The inland lakes known so far (live mode: every island at once; demo mode: island by island), by `terrainKey`. */
+  private inlandLakeKeys = new Set<number>();
   /** The lake decorations (fish weir, boats) the buildings on the shores ask for, by coordinate — see `lakeProps.ts` and `recomputeLakeProps`. */
   private lakePropByHex = new Map<string, LakeProp>();
   /** Set whenever the bog or a building that can ask for a lake decoration changes; `getTile` recomputes them lazily. */
@@ -366,6 +379,17 @@ export class WorldModel {
    * `applyServerSnapshot` (live mode) and `placeBuilding` (demo mode).
    */
   private settlementTowers = new Map<string, { q: number; r: number; level: number }[]>();
+  /**
+   * The standing towers the server delivered per rival settlement (`applyRivalBuildings`). Kept apart from `settlementTowers` on
+   * purpose: those feed the chain rule, vision and exploring, none of which a rival's towers take part in for the player. A
+   * rival's claim is its Longhouse disc plus the full disc of every tower listed here (`claimDiscsFor`). Towers the server flags `outsideRealm` (cut off) are not listed.
+   */
+  private rivalTowers = new Map<string, { q: number; r: number; level: number }[]>();
+  /** Bumped whenever something a rival's claim depends on changes; `rivalClaimOwners` is rebuilt lazily when it lags behind. */
+  private rivalClaimRevision = 0;
+  /** Per own settlement: the hexes of its current claim, as `syncOwnClaim` last computed them (without buildings standing outside it). */
+  private ownClaimKeys = new Map<string, Set<string>>();
+  private rivalClaimCache: { revision: number; owners: Map<string, string> } | null = null;
   /**
    * The settlements the chain rule resolves together locally (`realmChain.ts`): one player's settlements on one island, keyed
    * by `realmGroupKey`. Kept up to date by `registerSettlement`, the only place a settlement enters the model. Demo mode (and
@@ -391,6 +415,15 @@ export class WorldModel {
    * (`wisdomFactor`, shorter builds) read. Updated alongside `settlementTowers`.
    */
   private settlementOdinLevels = new Map<string, number>();
+  /** Settlements that are beach camps (a `beachcamp` building in the server's list): they see like a level-1 Longhouse. */
+  private beachCampIds = new Set<string>();
+  /** Rival settlements whose `beachcamp` the server delivered (`applyRivalBuildings`): they claim their own hex only. */
+  private rivalBeachCampIds = new Set<string>();
+
+  /** Whether the settlement is a beach camp (it has a `beachcamp` instead of a Longhouse): the one place the client tells. */
+  isBeachCamp(settlementId: string): boolean {
+    return this.beachCampIds.has(settlementId) || this.rivalBeachCampIds.has(settlementId);
+  }
   /**
    * Every hex belonging to a giant's 7-hex footprint, mapped to that giant's
    * own anchor coord — this model's own `IGiantIndex` (see the backend's
@@ -490,7 +523,10 @@ export class WorldModel {
    * them (pathing, buildability, art) follow this overlay.
    */
   setBogTiles(tiles: BogTile[]) {
-    for (const tile of this.bogByHex.values()) this.terrain.delete(terrainKey(tile.q, tile.r));
+    for (const tile of this.bogByHex.values()) {
+      this.overlayTerrain.delete(terrainKey(tile.q, tile.r));
+      this.terrain.delete(terrainKey(tile.q, tile.r));
+    }
     for (const tile of this.bogByHex.values()) this.tiles.delete(coordKey(tile));
     this.bogByHex = new Map();
     this.overlayRevision++;
@@ -511,6 +547,7 @@ export class WorldModel {
       const key = coordKey(bog);
       this.bogByHex.set(key, bog);
       const terrain: Terrain = bog.kind === 'lake' ? 'lake' : 'bog';
+      this.overlayTerrain.set(terrainKey(bog.q, bog.r), terrain);
       this.terrain.set(terrainKey(bog.q, bog.r), terrain);
       const existing = this.tiles.get(key);
       if (existing) this.decorateBogTile(existing, bog, world);
@@ -522,8 +559,50 @@ export class WorldModel {
   }
 
   /**
-   * Recomputes the lake decorations (`lakeProps.ts`) from the bog and the buildings standing on it: a lake Fishing Hut (on a
-   * half shore) may bring a fish weir and a fishing boat, a bog-ore works an ore boat. Sets `Tile.lakeProp` on the hexes that
+   * Live mode: every fetched island's inland lakes (water an island encloses that the bog did not fill, see
+   * `IslandResponse.inlandLakeTiles`), replacing what was known. An inland lake reads as terrain `inlandlake` from here on:
+   * not land, not sea, but drawn like the sea (`drawsAsSea`).
+   */
+  setInlandLakeTiles(coords: AxialCoord[]) {
+    for (const key of this.inlandLakeKeys) {
+      this.overlayTerrain.delete(key);
+      this.terrain.delete(key);
+      const { q, r } = decodeTerrainKey(key);
+      this.tiles.delete(coordKey({ q, r }));
+    }
+    this.inlandLakeKeys = new Set();
+    this.wastedInlandLakeKeys = new Set();
+    this.overlayRevision++;
+    this.addInlandLakeTiles(coords);
+  }
+
+  /**
+   * Adds `coords` as inland lakes to what this model knows (demo mode generates island by island, see `placeGiantsForIsland`).
+   * A wasted island's lakes only count once the wasted islands are revealed, like the rest of the wasted terrain.
+   * Updates the pure terrain cache and any tile already materialised (its coastal-water flag, orientation and variant stay valid:
+   * an inland lake borders land exactly where the sea there would).
+   */
+  private addInlandLakeTiles(coords: AxialCoord[], wasted = false) {
+    if (coords.length === 0) return;
+    this.overlayRevision++;
+    for (const c of coords) {
+      const key = terrainKey(c.q, c.r);
+      this.inlandLakeKeys.add(key);
+      this.overlayTerrain.set(key, 'inlandlake');
+      if (wasted) this.wastedInlandLakeKeys.add(key);
+      if (wasted && !this.wastedRevealed) continue;
+      this.terrain.set(key, 'inlandlake');
+      const existing = this.tiles.get(coordKey(c));
+      if (existing) existing.terrain = 'inlandlake';
+    }
+    this.islandFootprintCache.clear();
+    this.previewIslandTilesCache.clear();
+    this.previewIslandFloodCache.clear();
+  }
+
+  /**
+   * Recomputes the lake decorations (`lakeProps.ts`) from the bog and the buildings standing on it: a lake Fishing Hut (on an
+   * inlet, shore or half shore) may bring a fish weir and a fishing boat, a bog-ore works an ore boat. Sets `Tile.lakeProp` on the hexes that
    * carry one and clears it where one went away; pure in (seed, bog, buildings), so every client draws the same lake.
    */
   private recomputeLakeProps() {
@@ -534,8 +613,8 @@ export class WorldModel {
     const buildings: LakePropBuilding[] = [];
     if (openLake.length > 0) {
       for (const tile of this.tiles.values()) {
-        if (tile.buildingType === 'bogoreworks' || (tile.buildingType === 'fishinghut' && tile.bog?.kind === 'half')) {
-          buildings.push({ q: tile.q, r: tile.r, type: tile.buildingType });
+        if (tile.buildingType === 'bogoreworks' || isLakeFishingHut(tile)) {
+          buildings.push({ q: tile.q, r: tile.r, type: isLakeFishingHut(tile) ? 'fishinghut' : 'bogoreworks' });
         }
       }
     }
@@ -614,9 +693,29 @@ export class WorldModel {
     return false;
   }
 
-  /** The wildlife camp standing on `coord`, or `undefined`. */
+  /** The wildlife camp standing on `coord`, or `undefined`. A hex of a 7-hex camp (Naglfar) resolves to that camp. */
   campAt(coord: AxialCoord) {
-    return this.campByHex.get(coordKey(coord));
+    return this.campByHex.get(coordKey(this.campAnchorAt(coord) ?? coord));
+  }
+
+  /** The anchor of the 7-hex camp (`campFootprint`) covering `coord`, or `null` when none does. The anchor hex itself returns itself. */
+  campAnchorAt(coord: AxialCoord): AxialCoord | null {
+    const anchor = this.giantAnchorByHex.get(coordKey(coord));
+    if (!anchor) return null;
+    const camp = this.campByHex.get(coordKey(anchor));
+    return camp && campGiantFamily(camp.family) ? anchor : null;
+  }
+
+  /** The tile that holds the camp `tile` belongs to: the anchor's tile for a hex of a 7-hex camp, else `tile` itself. */
+  campTileOf(tile: Tile): Tile {
+    const anchor = this.campAnchorAt(tile);
+    return anchor ? this.getTile(anchor.q, anchor.r) : tile;
+  }
+
+  /** The art level of the giant on `tile` (`giantTiles.ts`): 0 for a plain giant, the camp's crewed/beaten level for a 7-hex camp. */
+  giantArtLevelAt(tile: Tile): number {
+    const camp = this.campAt(tile);
+    return camp && campGiantFamily(camp.family) ? giantCampLevel(camp) : 0;
   }
 
   /**
@@ -752,7 +851,11 @@ export class WorldModel {
     const k = terrainKey(q, r);
     let terrain = this.terrain.get(k);
     if (terrain === undefined) {
-      terrain = terrainAt(q, r, { seed: this.seed, generation: this.generation });
+      const overlay = this.overlayTerrain.get(k);
+      terrain =
+        overlay !== undefined && (this.wastedRevealed || !this.wastedInlandLakeKeys.has(k))
+          ? overlay
+          : terrainAt(q, r, { seed: this.seed, generation: this.generation });
       if (terrain === 'sea' && this.wastedRevealed) {
         const wasted = wastedTerrainAt(q, r, { seed: this.seed, generation: this.generation });
         if (wasted !== 'sea') terrain = wasted;
@@ -886,7 +989,7 @@ export class WorldModel {
           tile.wasted = true;
           delete tile.forestKind; // wasted forest stays deadforest
           tile.variant = wastedVariantAt(q, r, { seed: this.seed, generation: this.generation }, tile.terrain);
-        } else if (tile.terrain === 'sea' && tile.isCoastalWater) {
+        } else if (drawsAsSea(tile.terrain) && tile.isCoastalWater) {
           // Coastal water bordering wasted land also renders as wasted
           // (blacksandcoast) — see textures.ts's wasted family mapping.
           const bordersWasted = neighbors({ q, r }).some((n) => this.isWastedLandAt(n.q, n.r));
@@ -921,7 +1024,7 @@ export class WorldModel {
    */
   seaFacingDirectionOf(coord: AxialCoord, inDirection?: TileOrientation): TileOrientation | null {
     const dirs = neighbors(coord);
-    const isSea = dirs.map((d) => this.getTile(d.q, d.r).terrain === 'sea');
+    const isSea = dirs.map((d) => drawsAsSea(this.getTile(d.q, d.r).terrain));
     // With the river's inflow known, prefer the sea straight ahead (the only angle the delta and
     // the widening mouth draw), then a bend, then the hairpin - see `mouthSeaDirection`.
     if (inDirection) return mouthSeaDirection(inDirection, isSea);
@@ -946,11 +1049,11 @@ export class WorldModel {
 
   /**
    * Which crop the island centred on `centre` grows — mirrors the backend's
-   * `TerrainSampler.SoilAt` (via `soilAt`'s own doc comment). Only
-   * PumpkinFarm cares (see `Settlement.PlanBuild`'s islandSoil parameter on
-   * the backend): Farm stays buildable everywhere regardless of soil.
+   * `TerrainSampler.SoilAt` (via `soilAt`'s own doc comment). Farm is
+   * only buildable on Wheat soil, PumpkinFarm only on Pumpkin soil (see
+   * `Settlement.PlanBuild`'s islandSoil parameter on the backend).
    */
-  soilAtIslandCentre(centre: AxialCoord): 'wheat' | 'pumpkin' {
+  soilAtIslandCentre(centre: AxialCoord): IslandSoil {
     return soilAt(centre.q, centre.r, { seed: this.seed, generation: this.generation });
   }
 
@@ -972,9 +1075,9 @@ export class WorldModel {
    * Which crop `settlementId`'s own island grows, resolved from its stored
    * `islandId` against `listIslands()` — or `undefined` if either is
    * unknown (a demo settlement founded with no island id; see
-   * `cropAllowedHere`'s own doc comment for how callers treat that).
+   * `soilAllowsBuilding`'s own doc comment for how callers treat that).
    */
-  soilForSettlement(settlementId: string): 'wheat' | 'pumpkin' | undefined {
+  soilForSettlement(settlementId: string): IslandSoil | undefined {
     const islandId = this.settlements.get(settlementId)?.islandId;
     const island = islandId ? this.islands.find((i) => i.id === islandId) : undefined;
     return island ? this.soilAtIslandCentre({ q: island.q, r: island.r }) : undefined;
@@ -1009,6 +1112,7 @@ export class WorldModel {
       signature += `|${s.id}:${s.level}:${s.q},${s.r}`;
       for (const t of this.settlementTowers.get(s.id) ?? []) signature += `;${t.q},${t.r},${t.level}`;
       signature += `;odin${this.settlementOdinLevels.get(s.id) ?? 0}`;
+      if (this.isBeachCamp(s.id)) signature += ';camp';
     }
     return signature;
   }
@@ -1051,19 +1155,25 @@ export class WorldModel {
     return this.riverRevision + this.overlayRevision;
   }
 
+  /** The open sea only: not land, and not water an island encloses (a bog lake, an inland lake). */
+  isSea(q: number, r: number): boolean {
+    return this.terrainOf(q, r) === 'sea';
+  }
+
   /**
    * Everything an island's picture is made of: land and the bog lakes among it (not the sea).
    * Also what the water mask calls land: a bog lake is drawn by its own art, never by the sea's
-   * water shader, so the shader (foam included) must stop at the sea's coast.
+   * water shader, so the shader (foam included) must stop at the sea's coast. An inland lake is water here
+   * (not in this set): it is drawn like the sea, shader and foam included.
    */
   isLandOrLake(q: number, r: number): boolean {
     return this.isLand(q, r) || this.terrainOf(q, r) === 'lake';
   }
 
-  /** Land: everything that is neither the sea nor a bog lake (a lake is water, but not the sea). */
+  /** Land: everything that is neither the sea, a bog lake nor an inland lake (a lake is water, but not the sea). */
   isLand(q: number, r: number): boolean {
     const terrain = this.terrainOf(q, r);
-    return terrain !== 'sea' && terrain !== 'lake';
+    return terrain !== 'sea' && terrain !== 'lake' && terrain !== 'inlandlake';
   }
 
   /**
@@ -1169,6 +1279,7 @@ export class WorldModel {
     const previous = this.settlements.get(settlement.id);
     if (previous) this.realmGroups.get(realmGroupKey(previous))?.delete(previous.id);
     this.settlements.set(settlement.id, settlement);
+    this.rivalClaimRevision++;
     const key = realmGroupKey(settlement);
     const group = this.realmGroups.get(key) ?? new Map<string, Settlement>();
     group.set(settlement.id, settlement);
@@ -1191,6 +1302,9 @@ export class WorldModel {
     // the world-settlements poll re-claims every settlement on the island next to the settlement poll.
     home.buildingLevel = settlement.level;
     this.syncClaim(settlement);
+    // Only the player's own settlements explore: a rival's vision ring is the rival's, the player sees it through the server's fog
+    // coverage alone (`setFogCoverage`). A rival keeps its own id as `ownerId`, which never equals the player's account id.
+    if (this.isRivalSettlement(settlement)) return;
     for (const c of this.exploredHexesFor(settlement)) {
       this.explored.add(coordKey(c));
     }
@@ -1210,8 +1324,14 @@ export class WorldModel {
     }
   }
 
-  getSettlement(id: string): Settlement | undefined {
-    return this.settlements.get(id);
+  /** The hex a settlement's marker and label are drawn on: the server's `labelAt` when it gave one, else the centre. */
+  labelHexOf(settlement: Settlement): AxialCoord {
+    return settlement.labelAt ?? { q: settlement.q, r: settlement.r };
+  }
+
+  /** Undefined for an unknown id, and for none (an army without a home has no settlement). */
+  getSettlement(id: string | null): Settlement | undefined {
+    return id === null ? undefined : this.settlements.get(id);
   }
 
   /**
@@ -1250,6 +1370,20 @@ export class WorldModel {
       if (tile.ownerId === settlementId && tile.buildingType) types.add(tile.buildingType);
     }
     return [...types];
+  }
+
+  /** Every building standing on a settlement's claimed hexes (coord, type, level) — the demo's counterpart of the live building list. */
+  listBuildings(settlementId: string): { q: number; r: number; type: string; level: number }[] {
+    const settlement = this.settlements.get(settlementId);
+    if (!settlement) return [];
+    const buildings: { q: number; r: number; type: string; level: number }[] = [];
+    for (const c of this.claimedHexes(settlement)) {
+      const tile = this.getTile(c.q, c.r);
+      if (tile.ownerId === settlementId && tile.buildingType) {
+        buildings.push({ q: c.q, r: c.r, type: tile.buildingType, level: tile.buildingLevel ?? 1 });
+      }
+    }
+    return buildings;
   }
 
   /**
@@ -1359,10 +1493,10 @@ export class WorldModel {
    * `HexMapRenderer.rebuildSettlementLabels`). Fog radius
    * (`visibleHexes`/`exploredRadius`) is tower-aware via `visionDiscsFor`
    * instead. HUD territory-size readouts use `claimedHexCount` instead,
-   * which also accounts for towers. 0 when the Longhouse is destroyed (`longhouseDiscs` has no disc then).
+   * which also accounts for towers. 0 when the Longhouse is destroyed (`centreClaimDiscs` has no disc then); 0 for a beach camp, which claims its own hex only.
    */
   borderRadius(settlement: Settlement): number {
-    return longhouseDiscs(settlement, settlement.level)[0]?.radius ?? 0;
+    return centreClaimDiscs(settlement, settlement.level, this.isBeachCamp(settlement.id))[0]?.radius ?? 0;
   }
 
   /**
@@ -1399,6 +1533,7 @@ export class WorldModel {
         q: m.q,
         r: m.r,
         level: m.level,
+        isBeachCamp: this.isBeachCamp(m.id),
         towers: this.settlementTowers.get(m.id) ?? [],
       })),
     );
@@ -1409,7 +1544,32 @@ export class WorldModel {
    * this settlement's full claimed territory. A cut-off tower claims nothing.
    */
   private claimDiscsFor(settlement: Settlement) {
+    // A rival's claim is its Longhouse plus every tower the server delivered that is not flagged `outsideRealm` (cut off): the
+    // client cannot resolve another player's realm and draws what the server showed it.
+    if (this.isRivalSettlement(settlement)) {
+      return claimDiscs({ q: settlement.q, r: settlement.r }, settlement.level, this.rivalTowers.get(settlement.id) ?? [], this.isBeachCamp(settlement.id));
+    }
     return this.realmOf(settlement).discsOf(settlement.id);
+  }
+
+  /**
+   * Whether this settlement is another player's (a guild member's or treaty partner's included): its id is its own `ownerId`,
+   * where the player's own settlements carry the account id.
+   */
+  private isRivalSettlement(settlement: Settlement): boolean {
+    return settlement.ownerId === settlement.id;
+  }
+
+  /** Whether the id is one of the player's own registered settlements; false for a rival and for an unknown id. */
+  private isOwnRealm(settlementId: string): boolean {
+    const settlement = this.settlements.get(settlementId);
+    return settlement !== undefined && !this.isRivalSettlement(settlement);
+  }
+
+  /** `isRivalSettlement` by id; false for an unknown id. */
+  isRivalRealm(settlementId: string): boolean {
+    const settlement = this.settlements.get(settlementId);
+    return settlement !== undefined && this.isRivalSettlement(settlement);
   }
 
   /** `claimDiscsFor` by id — the discs of this settlement's claim that count (connected towers only); empty for an unknown id. */
@@ -1437,7 +1597,7 @@ export class WorldModel {
     // A tower cut off from every longhouse of the player's realm sees nothing (and gets no Ravens rings either).
     const realm = this.realmOf(settlement);
     return [
-      ...longhouseDiscs(settlement, settlement.level).map((d) => ({ ...d, radius: d.radius + ravens })),
+      ...centreVisionDiscs(settlement, settlement.level, this.isBeachCamp(settlement.id)).map((d) => ({ ...d, radius: d.radius + ravens })),
       ...(this.settlementTowers.get(settlement.id) ?? []).filter((t) => realm.isTowerConnected(settlement.id, t)).map((t) => ({
         q: t.q,
         r: t.r,
@@ -1549,6 +1709,8 @@ export class WorldModel {
       else tile.ownerId = undefined;
     }
     this.claimedKeys.set(id, owned);
+    this.ownClaimKeys.set(id, claimed);
+    this.rivalClaimRevision++;
   }
 
   /** Marks everything the realm's vision reaches as explored (nothing ever leaves `explored`), for every settlement of the realm. */
@@ -1638,6 +1800,16 @@ export class WorldModel {
   }
 
   /**
+   * Whether data of another player's settlement (its realm border, its buildings) on this hex may be shown: the hex is explored or
+   * its mist is not fully opaque (`FogCoverage.isOpaque`) — the same reach the server delivers rival data out to, 11.2 hexes past
+   * each of the player's sources (docs/design/map-fog-v2.md section 1h). `isExplored` stays the check for everything else (hover,
+   * clicks, founding).
+   */
+  isRivalDataVisible(q: number, r: number): boolean {
+    return this.isExplored(q, r) || !(this.fogCoverage?.isOpaque(q, r) ?? true);
+  }
+
+  /**
    * For an unexplored hex, how many hex-steps past the nearest settlement's
    * current-vision scouted ring (`exploredRadius`) it sits. Used by the renderer to fade
    * the unexplored fog in gradually from the ring's edge instead of a hard
@@ -1713,6 +1885,11 @@ export class WorldModel {
     this.settlementOdinLevels.set(settlementId, odin);
     const ravensChanged = ravensRings(odin) !== ravensRings(previousOdin);
 
+    const wasBeachCamp = this.beachCampIds.has(settlementId);
+    const isBeachCamp = snapshot.buildings.some((b) => b.type === 'beachcamp' && b.level >= 1);
+    if (isBeachCamp) this.beachCampIds.add(settlementId);
+    else this.beachCampIds.delete(settlementId);
+
     const levelIncreased = snapshot.level > settlement.level;
     if (levelIncreased) settlement.level = snapshot.level;
 
@@ -1720,7 +1897,7 @@ export class WorldModel {
     // centre disc grew (a longhouse level-up) or the set of Tower satellite
     // discs changed (a new, levelled-up, downgraded or burnt tower) — not
     // every poll, since claiming is otherwise pure repeated work.
-    const claimChanged = levelIncreased || towersChanged || ravensChanged || realmChanged;
+    const claimChanged = levelIncreased || towersChanged || ravensChanged || realmChanged || isBeachCamp !== wasBeachCamp;
     if (claimChanged) this.exploreRealm(settlement);
     settlement.resources = snapshot.resources;
     settlement.rates = snapshot.rates;
@@ -1740,7 +1917,8 @@ export class WorldModel {
       'quarry',
       'storagehouse',
       'archeryrange',
-      'dockyard',
+      'harbour',
+      'shipyard',
       'greatstorehouse',
       'barracks',
       'sawmill',
@@ -1848,8 +2026,7 @@ export class WorldModel {
 
   /**
    * This settlement's standing storage houses (hex and level), for the
-   * additional-storage-house rule (`additionalStorageHouseRequirement`): a new
-   * one needs enough of these at a high enough level.
+   * Great Storehouse count rule: the n-th Great Storehouse needs n of them at level 25.
    */
   storageHouses(settlementId: string): { q: number; r: number; level: number }[] {
     const levels: { q: number; r: number; level: number }[] = [];
@@ -1861,56 +2038,132 @@ export class WorldModel {
     return levels;
   }
 
-  /** The rival walls `applyRivalWalls` last placed, by hex: who owns each (a user id, null for an anonymous settlement) and its settlement. */
-  private rivalWalls = new Map<string, { settlementId: string; ownerUserId: string | null }>();
+  /** This settlement's standing Great Storehouses (hex and level). */
+  greatStorehouses(settlementId: string): { q: number; r: number; level: number }[] {
+    const levels: { q: number; r: number; level: number }[] = [];
+    for (const tile of this.tiles.values()) {
+      if (tile.ownerId === settlementId && tile.buildingType === 'greatstorehouse') {
+        levels.push({ q: tile.q, r: tile.r, level: tile.buildingLevel ?? 1 });
+      }
+    }
+    return levels;
+  }
+
+  /** The rival buildings `applyRivalBuildings` last placed, by hex: who owns each (a user id, null for an anonymous settlement) and its settlement. */
+  private rivalBuildings = new Map<string, { settlementId: string; ownerUserId: string | null; own: boolean }>();
 
   /**
-   * Replaces the set of other players' walls this model knows (live mode: `GET /worlds/{id}/walls`, which is fog-gated and leaves the
-   * player's own walls out). Each wall is put on its tile the way an own wall is (type, level, owning settlement), so the piece it
-   * draws, the hit-test and the route rules need nothing special. A wall of the previous call that is missing now is cleared; a hex
-   * one of the player's own settlements renders is never touched.
+   * Replaces the set of buildings this model learns from the world read rather than from an opened settlement (live mode:
+   * `GET /worlds/{id}/rival-buildings`: other players' buildings, fog-gated per hex, plus every building of the player's own
+   * settlements, so one they have not opened yet is drawn too; the hexes of the open settlement, `openSettlementId`, are skipped). Each building is put on its tile the way an own one is (type, level, owning
+   * settlement), so the piece it draws, the hit-test and the route rules need nothing special. A building of the previous call that
+   * is missing now is cleared; a hex one of the player's own settlements renders is never touched.
    */
-  applyRivalWalls(
-    walls: { q: number; r: number; type: string; level: number; settlementId: string; ownerUserId: string | null; outsideRealm?: boolean }[],
+  applyRivalBuildings(
+    buildings: { q: number; r: number; type: string; level: number; settlementId: string; ownerUserId: string | null; outsideRealm?: boolean }[],
+    openSettlementId: string | null = null,
   ) {
-    const ownRendered = new Set<string>();
-    for (const keys of this.renderedBuildingCoords.values()) for (const key of keys) ownRendered.add(key);
+    // Only the open settlement's snapshot is polled, so only its hexes are left to it; a settlement the player opened earlier and left
+    // is kept current by these rows like any other.
+    const ownRendered = new Set<string>(openSettlementId ? this.renderedBuildingCoords.get(openSettlementId) : []);
 
-    const next = new Map<string, { settlementId: string; ownerUserId: string | null }>();
-    for (const wall of walls) {
-      if (wall.type !== 'palisade' && wall.type !== 'palisadegate') continue;
-      const key = coordKey({ q: wall.q, r: wall.r });
+    const next = new Map<string, { settlementId: string; ownerUserId: string | null; own: boolean }>();
+    const towers = new Map<string, { q: number; r: number; level: number }[]>();
+    const rivalCamps = new Set<string>();
+    for (const building of buildings) {
+      const key = coordKey({ q: building.q, r: building.r });
       if (ownRendered.has(key)) continue;
-      const tile = this.getTile(wall.q, wall.r);
-      tile.ownerId = wall.settlementId;
-      tile.buildingType = wall.type;
-      tile.buildingLevel = wall.level;
-      tile.buildingOutsideRealm = wall.outsideRealm === true || undefined;
-      next.set(key, { settlementId: wall.settlementId, ownerUserId: wall.ownerUserId });
+      if (building.type === 'beachcamp' && building.level >= 1) rivalCamps.add(building.settlementId);
+      // A tower the server marks outside its realm is cut off (economy.md §5): it claims nothing, so it gets no disc here either.
+      if (building.type === 'tower' && building.level >= 1 && building.outsideRealm !== true) {
+        const list = towers.get(building.settlementId) ?? [];
+        list.push({ q: building.q, r: building.r, level: building.level });
+        towers.set(building.settlementId, list);
+      }
+      const tile = this.getTile(building.q, building.r);
+      tile.ownerId = building.settlementId;
+      tile.buildingType = building.type as Tile['buildingType'];
+      tile.buildingLevel = building.level;
+      tile.buildingOutsideRealm = building.outsideRealm === true || undefined;
+      next.set(key, { settlementId: building.settlementId, ownerUserId: building.ownerUserId, own: this.isOwnRealm(building.settlementId) });
     }
 
-    for (const [key, previous] of this.rivalWalls) {
+    for (const [key, previous] of this.rivalBuildings) {
       if (next.has(key) || ownRendered.has(key)) continue;
       const { q, r } = parseKey(key);
       const tile = this.getTile(q, r);
       if (tile.ownerId !== previous.settlementId) continue;
-      if (tile.buildingType === 'palisade' || tile.buildingType === 'palisadegate') {
-        tile.buildingType = undefined;
-        tile.buildingLevel = undefined;
-        tile.buildingOutsideRealm = undefined;
-      }
+      tile.buildingType = undefined;
+      tile.buildingLevel = undefined;
+      tile.buildingOutsideRealm = undefined;
     }
 
-    this.rivalWalls = next;
+    this.rivalBuildings = next;
+    this.rivalTowers = towers;
+    this.rivalBeachCampIds = rivalCamps;
+    this.rivalClaimRevision++;
     this.wallRevision++;
   }
 
   /**
-   * Who owns the rival wall on a hex: its account's user id, `null` for an anonymous settlement, `undefined` when the hex is not
-   * a rival wall `applyRivalWalls` placed (the player's own walls, or none). What the siege action's own/friendly check reads.
+   * The settlement whose realm border is drawn on this hex, ignoring the fog: for the player's own settlements the tile's owner
+   * as `syncClaim` left it, but only where the hex is inside that settlement's claim (else the one of the player's settlements whose
+   * claim covers it, if any); for a rival the owner by claim only
+   * (`rivalClaimOwners`). A building standing outside every claim disc of its realm (a cut-off tower) gets no border of its own.
    */
-  rivalWallOwner(q: number, r: number): string | null | undefined {
-    return this.rivalWalls.get(coordKey({ q, r }))?.ownerUserId;
+  realmBorderOwnerAt(q: number, r: number): string | undefined {
+    const ownerId = this.getTile(q, r).ownerId;
+    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) {
+      const key = coordKey({ q, r });
+      if (this.ownClaimKeys.get(ownerId)?.has(key)) return ownerId;
+      // The tile's owner does not claim it (its building stands on ground another of the player's settlements claims, e.g. in a
+      // linked realm): the hex is inside the realm of the settlement that does claim it, not a hole in it.
+      for (const [id, claimed] of this.ownClaimKeys) if (claimed.has(key)) return id;
+      return undefined;
+    }
+    return this.rivalClaimOwners().get(coordKey({ q, r }));
+  }
+
+  /**
+   * The realm whose border runs around this hex, as a key only compared between neighbouring hexes: the edge between two hexes with
+   * the same key is inside one realm and gets no line. A linked group is one realm (docs/design/economy.md), so its members share a
+   * key: a rival's is the server's `realmId` (its oldest linked member); the player's own settlements on one island share one key
+   * (`realmGroupKey`), since two of them whose claims touch are linked by that very touch, and own settlements that do not touch never
+   * share an edge. Settlements on different islands never link, so their claims meeting over the sea keep the line between them.
+   */
+  realmBorderKeyAt(q: number, r: number): string | undefined {
+    const ownerId = this.realmBorderOwnerAt(q, r);
+    if (ownerId === undefined) return undefined;
+    const settlement = this.settlements.get(ownerId);
+    if (!settlement) return ownerId;
+    return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${realmGroupKey(settlement)}`;
+  }
+
+  /**
+   * Every hex inside a rival's claim, with the settlement that wins it: where discs of two rivals overlap the oldest one does.
+   * Settlement ids are UUIDv7, which sort by creation time, so the oldest is the smallest id.
+   */
+  private rivalClaimOwners(): Map<string, string> {
+    if (this.rivalClaimCache?.revision === this.rivalClaimRevision) return this.rivalClaimCache.owners;
+    const owners = new Map<string, string>();
+    const rivals = [...this.settlements.values()].filter((s) => this.isRivalSettlement(s)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (const rivalSettlement of rivals) {
+      for (const c of this.claimedHexes(rivalSettlement)) {
+        const key = coordKey(c);
+        if (!owners.has(key)) owners.set(key, rivalSettlement.id);
+      }
+    }
+    this.rivalClaimCache = { revision: this.rivalClaimRevision, owners };
+    return owners;
+  }
+
+  /**
+   * Who owns the rival building on a hex: its account's user id, `null` for an anonymous settlement, `undefined` when the hex is not
+   * a rival building `applyRivalBuildings` placed (the player's own, or none). What the siege action's own/friendly check reads.
+   */
+  rivalBuildingOwner(q: number, r: number): string | null | undefined {
+    const building = this.rivalBuildings.get(coordKey({ q, r }));
+    return building && !building.own ? building.ownerUserId : undefined;
   }
 
   /**
@@ -1969,7 +2222,8 @@ export class WorldModel {
     for (const [key, wall] of this.palisadeIndex()) {
       if (wall.level < 1) continue;
       // A rival wall's owner key is the one the server's PalisadeIndex uses: the account, or the settlement for an anonymous one.
-      const rival = this.rivalWalls.get(key);
+      const rivalEntry = this.rivalBuildings.get(key);
+      const rival = rivalEntry && !rivalEntry.own ? rivalEntry : undefined;
       const owner = rival
         ? (rival.ownerUserId ?? rival.settlementId)
         : wall.tileOwner
@@ -2044,6 +2298,40 @@ export class WorldModel {
     return result;
   }
 
+  /**
+   * Whether the hex itself takes a new `type`, whoever builds there: the per-hex refusals of `placeBuilding` (giant, guarded
+   * camp, endgame site, terrain/coastal water/bog kind, a building already standing, a type switched off for new placement,
+   * and the river rule). Leaves out who may build (claim, island soil, tower/shrine/storage limits, wall shapes), which
+   * `placeBuilding` adds. The onboarding pointer (LandingView) aims only at hexes this accepts, so it never points at a hex
+   * the ring offers nothing for.
+   */
+  hexTakesBuilding(at: AxialCoord, type: NonNullable<Tile['buildingType']>): boolean {
+    const tile = this.getTile(at.q, at.r);
+    // A giant (even one whose whole 7-hex footprint reads as claimed), a wildlife camp until it is cleared (never Fenrir's brood),
+    // an Utgard wall (rubble included) or a Jötunn watchtower holds the hex against every building — the same rule the ring's
+    // Build lock reads (`hexOccupant`; matches BuildRejection.HexOccupiedByCamp / HexOccupiedByEndgameSite).
+    if (hexOccupant(tile)) return false;
+    // Every other building needs dry land; the fishing hut, harbour and
+    // Shrine of Njörd are the exceptions, and *only* stand on the coastal ring of
+    // the sea, not open water and not land either (matches
+    // BuildingDefinition.RequiresCoastalWater).
+    // The bog buildings stand only on their own bog kinds (plain moss, creek), the Fishing Hut also on a lake's half
+    // shore, and nothing stands on a lake or on bog it has no business on (matches BuildingDefinition.AllowsHex).
+    if (!buildingAllowedOnHex(type, tile)) return false;
+    if (tile.buildingType) return false;
+    // A type switched off for placement (the Quarry) is never placed anew (matches BuildRejection.NewPlacementDisabled).
+    if (newPlacementDisabled(type)) return false;
+    // No ordinary building stands on a river hex; the Sawmill and Crop Mill
+    // are built directly on one, and only certain shapes (and, for the
+    // Sawmill, only some variants — see the catalogue's excludedRiverVariants)
+    // have a matching river-composite art (matches Settlement.PlanBuild's
+    // onRiverTile and BuildingDefinition.RequiresRiverShape/ExcludedRiverVariants,
+    // see riverBuildingAllowedHere). textures.ts's riverBuildingArtFor reads
+    // this same own-hex river tile to pick which composite (and orientation) to render.
+    const riverAtHex = this.getRiverTile(at.q, at.r);
+    return riverBuildingAllowedHere(type, riverAtHex?.shape, riverAtHex ? this.riverVariantAt(at, riverAtHex.shape) : undefined, riverAtHex?.width);
+  }
+
   placeBuilding(settlementId: string, at: AxialCoord, type: Tile['buildingType']): boolean {
     const settlement = this.settlements.get(settlementId);
     if (!settlement) return false;
@@ -2054,43 +2342,11 @@ export class WorldModel {
     if (!this.claims(settlement, at)) {
       return false;
     }
+    if (!type || !this.hexTakesBuilding(at, type)) return false;
     const tile = this.getTile(at.q, at.r);
-    // A giant hex is never buildable, claimed or not — the giant's own art
-    // fully occupies the ground there (matches the backend's own rule; see
-    // `Tile.giant`'s doc comment and `Territory`'s own remarks). Checked
-    // even though `claims` above already excludes an *unclaimed* giant hex,
-    // since a giant whose whole 7-hex footprint *is* fully enclosed reads as
-    // claimed but must still refuse building on it.
-    if (tile.giant) return false;
-    // A wildlife camp hex is not buildable while the camp stands guarded; a cleared
-    // (empty) camp is, except Fenrir's brood (matches BuildRejection.HexOccupiedByCamp).
-    if (tile.camp && !campHexBuildable(tile.camp)) return false;
-    // An Utgard wall (rubble included) or a Jötun watchtower is never buildable (matches BuildRejection.HexOccupiedByEndgameSite).
-    if (tile.utgardWall || tile.jotunTower) return false;
-    // Every other building needs dry land; the fishing hut, dockyard and
-    // Shrine of Njörd are the exceptions, and *only* stand on the coastal ring of
-    // the sea, not open water and not land either (matches
-    // BuildingDefinition.RequiresCoastalWater).
-    // The bog buildings stand only on their own bog kinds (plain moss, creek), the Fishing Hut also on a lake's half
-    // shore, and nothing stands on a lake or on bog it has no business on (matches BuildingDefinition.AllowsHex).
-    if (!type || !buildingAllowedOnHex(type, tile)) return false;
-    if (tile.buildingType) return false;
-    // A type switched off for placement (the Quarry) is never placed anew (matches BuildRejection.NewPlacementDisabled).
-    if (newPlacementDisabled(type)) return false;
-    // The Sawmill and Crop Mill are built directly on a river tile — only
-    // certain shapes (and, for the Sawmill, only some variants — see
-    // ringCatalogue.ts's EXCLUDED_VARIANTS_BY_TYPE) have a matching river-
-    // composite art (matches BuildingDefinition.RequiresRiverShape/
-    // ExcludedRiverVariants, see riverBuildingAllowedHere). textures.ts's
-    // riverBuildingArtFor reads this same own-hex river tile to pick which
-    // composite (and orientation) to render.
-    const riverAtHex = this.getRiverTile(at.q, at.r);
-    if (type && !riverBuildingAllowedHere(type, riverAtHex?.shape, riverAtHex ? this.riverVariantAt(at, riverAtHex.shape) : undefined, riverAtHex?.width)) {
-      return false;
-    }
-    // PumpkinFarm is only buildable on a Pumpkin-soil island (matches
-    // BuildRejection.WrongCropForIslandSoil) — Farm has no such gate.
-    if (type && !cropAllowedHere(type, this.soilForSettlement(settlementId))) {
+    // A soil-bound building (Farm, Crop Mill: wheat; PumpkinFarm: pumpkin) only on its island soil
+    // (matches BuildRejection.WrongCropForIslandSoil).
+    if (type && !soilAllowsBuilding(type, this.soilForSettlement(settlementId))) {
       return false;
     }
     // A new tower is refused once the settlement holds as many as its
@@ -2103,13 +2359,12 @@ export class WorldModel {
     // A settlement raises one shrine in total, of any god (matches
     // BuildRejection.SettlementAlreadyHasShrine).
     if (type && SHRINE_BUILDING_TYPES.has(type) && this.shrineCoords(settlementId).length >= 1) return false;
-    // An additional storage house needs enough standing ones at a high enough
-    // level (matches BuildRejection.StorageHouseTooLow). Upgrades never go
-    // through here.
-    if (type === 'storagehouse') {
-      const held = this.storageHouses(settlementId);
-      const need = additionalStorageHouseRequirement(held.length);
-      if (held.length >= 1 && held.filter((h) => h.level >= need.level).length < need.count) return false;
+    // The n-th Great Storehouse needs n Storage Houses at level 25 (matches
+    // BuildRejection.GreatStorehouseNeedsStorageHouses). Upgrades never go through here.
+    if (type === 'greatstorehouse') {
+      const needed = greatStorehouseStorageHousesNeeded(this.greatStorehouses(settlementId).length);
+      const maxed = this.storageHouses(settlementId).filter((h) => h.level >= GREAT_STOREHOUSE_STORAGE_HOUSE_LEVEL).length;
+      if (maxed < needed) return false;
     }
     // A wall hex must keep every wall hex drawable (matches BuildRejection.PalisadeWouldBranch/GateNotOnStraight and the terrain
     // refusals): no branch, a gate only on a straight, no river, the sea end on exactly one land wall.
@@ -2137,18 +2392,30 @@ export class WorldModel {
   }
 
   /**
-   * Issue #16 ring menu "tear down": demo-mode only — the backend
-   * (`Bjarnoy.Domain.Buildings`) has no raze endpoint yet, so live mode
-   * disables this action rather than pretending to support it (see
-   * SettlementView.vue's ring-menu wiring). Clears the building. The hex
-   * stays with the settlement while it is inside its claim; razing a Tower
-   * drops its satellite disc and the border shrinks (`syncClaim`), the same
-   * as a burnt tower on the server.
+   * Demo-mode raze from the ring (live mode queues a raze order on the server instead): takes ONE level off the building, like
+   * a finished raze order (docs/design/construction-slots.md, "Razing"), instantly like `upgradeBuilding`. Level 1 removes
+   * the building; the hex stays with the settlement while it is inside its claim. A Tower or Odin's Statue that keeps a lower
+   * level re-derives its claim like a level change; a Tower that is removed drops its satellite disc, so the border shrinks
+   * (`syncClaim`), the same as a burnt tower on the server. The Longhouse cannot be razed.
    */
   razeBuilding(settlementId: string, at: AxialCoord): boolean {
     const tile = this.getTile(at.q, at.r);
     if (tile.ownerId !== settlementId || !tile.buildingType || tile.buildingType === 'longhouse') return false;
+    const settlement = this.settlements.get(settlementId);
+    const nextLevel = (tile.buildingLevel ?? 1) - 1;
     const wasTower = tile.buildingType === 'tower';
+    if (nextLevel >= 1) {
+      tile.buildingLevel = nextLevel;
+      if (wasTower) {
+        const tower = this.settlementTowers.get(settlementId)?.find((t) => t.q === at.q && t.r === at.r);
+        if (tower) tower.level = nextLevel;
+      } else if (tile.buildingType === 'odinstatue') {
+        this.settlementOdinLevels.set(settlementId, nextLevel);
+      }
+      this.wallRevision++;
+      if (settlement && (wasTower || tile.buildingType === 'odinstatue')) this.syncClaim(settlement);
+      return true;
+    }
     if (wasTower) {
       const towers = this.settlementTowers.get(settlementId);
       if (towers) {
@@ -2160,7 +2427,6 @@ export class WorldModel {
     if (tile.buildingType === 'bogoreworks' || tile.buildingType === 'fishinghut') this.lakePropsDirty = true;
     tile.buildingType = undefined;
     tile.buildingLevel = undefined;
-    const settlement = this.settlements.get(settlementId);
     if (settlement && wasTower) this.syncClaim(settlement);
     this.wallRevision++;
     return true;
@@ -2265,7 +2531,7 @@ export class WorldModel {
     // choice (never `this.isLand`, which folds in a revealed wasted layer
     // `terrainAt` alone knows nothing about).
     const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
-    const { rivers: riverTiles, bogs: bogTiles } = generateRiversWithBogs(
+    const { rivers: riverTiles, bogs: bogTiles, inlandLakes: greenInlandLakes } = generateRiversWithBogs(
       islandTiles,
       (c) => this.terrainOf(c.q, c.r),
       depthAt,
@@ -2279,6 +2545,15 @@ export class WorldModel {
     // Bogland (placed inside the river pipeline: a river runs through every lake) is terrain from here on, so
     // giants and camps below see it: no giant stands on a bog or a lake, and only plain moss holds a bog camp.
     this.addBogTiles(bogTiles);
+    // Water the island encloses that the bog did not fill: a green island's come out of the river pipeline; a wasted island
+    // has no bog, so every pocket is one (mirrors `WorldGenerator`'s wasted branch). Added as terrain only after generation below:
+    // the backend's giant, camp and endgame generators see that water as sea (its overlay holds bog only), so this must too.
+    const inlandLakes = wasted
+      ? enclosedWaterTiles(
+          islandTiles,
+          (c) => terrainAt(c.q, c.r, world) !== 'sea' || wastedTerrainAt(c.q, c.r, world) !== 'sea',
+        )
+      : greenInlandLakes;
     const plainBog = new Set(bogTiles.filter((t) => t.kind === 'bog').map((t) => coordKey(t)));
     const riverKeys = new Set(riverTiles.map((t) => coordKey(t)));
     const isRiver = (c: AxialCoord) => riverKeys.has(coordKey(c));
@@ -2346,9 +2621,16 @@ export class WorldModel {
         isRiver,
         placements.map((p) => ({ anchor: p.anchor, family: p.family })),
         new Set(campPlacements.map((p) => coordKey(p.coord))),
+        (c) => terrainAt(c.q, c.r, world) !== 'sea' || wastedTerrainAt(c.q, c.r, world) !== 'sea',
         worldSeed,
         islandIndex,
       );
+      // Naglfar, the giants' ship, is stored with the island's other camps like the server does (`WorldGenerator`).
+      if (sites.naglfar) {
+        this.setCamps([
+          { family: 'naglfar', coord: sites.naglfar, level: 1, orientation: this.getTile(sites.naglfar.q, sites.naglfar.r).orientation ?? 'SE' },
+        ]);
+      }
       this.setUtgardWalls(
         sites.walls.map((w) => ({ coord: w.coord, ring: w.ring, piece: w.piece, dir: w.dir, isGate: w.isGate, level: w.level })),
       );
@@ -2356,6 +2638,7 @@ export class WorldModel {
         sites.towers.map((coord) => ({ coord, orientation: this.getTile(coord.q, coord.r).orientation ?? 'SE', level: 2 })),
       );
     }
+    this.addInlandLakeTiles(inlandLakes, wasted);
   }
 
   /**
@@ -2413,6 +2696,13 @@ export class WorldModel {
         guardRange: campGuardRange(camp.family, camp.level),
       };
       this.campByHex.set(coordKey(camp.coord), { ...tile.camp, q: camp.coord.q, r: camp.coord.r });
+      // A camp that fills 7 hexes (Naglfar) is a giant tile: tag its footprint like a giant, so it draws through the giant path.
+      const giantFamily = campGiantFamily(camp.family);
+      if (giantFamily) {
+        for (const { coord, part } of campFootprint(camp.family, camp.coord)) {
+          if (!this.getTile(coord.q, coord.r).giant) this.tagGiantHex(coord, camp.coord, giantFamily, camp.orientation, part);
+        }
+      }
     }
     return added;
   }
@@ -2450,6 +2740,18 @@ export class WorldModel {
     return changed;
   }
 
+  /**
+   * The ford hexes: every bear rapids camp's hex, whether the camp is guarded, cleared or removed (the twin of the backend's
+   * `RiverIndex.Fords`). A wide river hex in it is crossable at the stream price (`bridgeRestrictions`).
+   */
+  fords(): ReadonlySet<string> {
+    const fords = new Set<string>();
+    for (const [key, camp] of this.campByHex) {
+      if (camp.family === 'bearrapids') fords.add(key);
+    }
+    return fords;
+  }
+
   /** Every tagged camp (live state included once `setCampStates` has run). */
   camps() {
     return [...this.campByHex.values()];
@@ -2484,6 +2786,7 @@ export class WorldModel {
     }
     tile.giant = { family, anchor, part, orientation };
     this.giantAnchorByHex.set(coordKey(coord), anchor);
+    this.rivalClaimRevision++;
   }
 
   /**

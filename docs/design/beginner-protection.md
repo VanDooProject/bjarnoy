@@ -100,8 +100,9 @@ This issue trades on a feature that doesn't exist yet: issue #108 plans
 **Current state, verified in code:** there is no beginner-area logic today,
 and what exists is entirely backend-fed, unfiltered. `GET
 /worlds/{worldId}/islands` (`WorldEndpoints.cs:36-38` →
-`WorldService.GetIslandsAsync` → `IslandResponse.From`) returns **every**
-island's `StartPositions` for the world, with no per-island signal about who
+`WorldService.GetIslandSummariesAsync` → `IslandResponse.From`) lists every
+island but no longer carries `StartPositions`: `GET
+/worlds/{id}/start-positions` returns **every** island's `StartPositions` for the world, with no per-island signal about who
 (if anyone) is already settled there. The frontend does no more than pick a
 point out of that full set: `LandingView.vue` previews
 `world.nearestStartPosition({ q: 0, r: 0 })` and lets the player found on any
@@ -115,7 +116,7 @@ snapshot. The backend's `FoundAsync` (`SettlementService.cs`) separately only
 checks that the target hex is a real `StartPositions` entry, isn't taken,
 and clears spacing from other settlements *on the same island* — since
 #155, a two-phase check (`MinimumSpacing`, then a live check against
-neighbours' actual territory, see below) rather than a single constant,
+neighbours' actual realm, see below) rather than a single constant,
 but still purely a "is this hex physically clear" check, no concept of
 "how new is everyone else here" either. So "the beginners area is implemented by checking the landing
 page locations in the backend" describes where this has to live, not
@@ -134,7 +135,7 @@ something already built; this issue is where that gets designed:
 - **Island suggestion rule:** an island offered as a landing spot should have
   no players on it yet, or only other players still inside their own shield
   window (i.e., still beginners by the same clock this issue defines in §1).
-  Concretely: the backend query answering `GetIslandsAsync` (or its new
+  Concretely: the backend query answering `/worlds/{id}/start-positions` (or its new
   beginner-suggestion counterpart) joins each island's `StartPositions`
   against `Settlements` on that island and keeps only islands where every
   founded settlement has `ShieldExpiresAtUtc > now`. Once an island has any
@@ -200,7 +201,7 @@ something already built; this issue is where that gets designed:
   comparison over `StartPositions` vs. settlement *centres* (no need to
   load anyone's building list to narrow candidates). This isn't a
   provisional stand-in for a "real" constant that towers complicate — the
-  tower-territory work (#155, merged into `main`) settled that no static
+  tower-realm work (#155, merged into `main`) settled that no static
   constant can soundly account for towers at all, because chaining (a
   tower built inside another tower's own satellite disc, and so on) has
   no fixed ceiling to derive one from. Only *connected* towers claim
@@ -228,7 +229,7 @@ something already built; this issue is where that gets designed:
   is a technically-safe but uncomfortably tight start regardless of what
   `FoundAsync` would accept. Only a candidate that clears *both* phases —
   the cheap constant-based filter, and the live check against actual
-  current territory — gets offered. Both call sites apply the same
+  current realm — gets offered. Both call sites apply the same
   pattern deliberately un-unified (per #155's own reasoning): `FoundAsync`
   validates one specific hex someone chose, this validates a whole set of
   candidates before any of them are ever shown.

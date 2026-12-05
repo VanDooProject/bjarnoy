@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { coordKey, type AxialCoord } from '../hex/coords';
-import { findPath, HALF_OPEN_END_COST, hoursFrom, MAX_TINT_HEXES, pathCost, reachableFrom, reachableRange, type MovementRules, type PathContext } from './hexPath';
+import { coordKey, hexDistance, hexLine, neighbors, type AxialCoord } from '../hex/coords';
+import { BURNT_BRIDGE_LEAVE_COST, findPath, findSeaPath, FLEET_SAND_COST, HALF_OPEN_END_COST, hoursFrom, leaveCost, MAX_TINT_HEXES, pathCost, reachableFrom, reachableRange, seaPathCost, timeOnHex, type MovementRules, type PathContext } from './hexPath';
 import type { Terrain } from './types';
 
 // Mirrors HexPathfinder's own cost tables (issue #159 part A/B) — kept as a
@@ -45,6 +45,7 @@ describe('hoursFrom', () => {
       { q: 3, r: -1 },
     ];
     const terrain = new Map([
+      ...grid([{ q: 0, r: 0 }], 'grass'),
       ...grid(direct, 'bog'),
       ...grid(detour, 'grass'),
       [coordKey(destination), 'grass' as Terrain],
@@ -53,8 +54,8 @@ describe('hoursFrom', () => {
     const ctx = contextFor(terrain);
     const hours = hoursFrom({ q: 0, r: 0 }, ctx, 20);
 
-    // Direct: 2 bog hexes (2.0 each) + destination (1.0) = 5.0h.
-    // Detour: 3 grass hexes (1.0 each) + destination (1.0) = 4.0h. Detour wins.
+    // Direct: steps of (1+2)/2, (2+2)/2 and (2+1)/2 = 1.5 + 2.0 + 1.5 = 5.0h.
+    // Detour: 4 grass steps of 1.0 = 4.0h. Detour wins.
     expect(hours.get(coordKey(destination))).toBeCloseTo(4.0, 10);
   });
 
@@ -67,7 +68,7 @@ describe('hoursFrom', () => {
     expect([...hours.keys()]).toEqual([coordKey({ q: 0, r: 0 })]);
   });
 
-  it('charges the stream flat crossing cost on entry, same as HexPathfinder', () => {
+  it('bills the stream flat crossing cost half wading in and half wading out, same as HexPathfinder', () => {
     const terrain = grid(
       [
         { q: 0, r: 0 },
@@ -79,7 +80,7 @@ describe('hoursFrom', () => {
     const ctx = contextFor(terrain, new Set([coordKey({ q: 1, r: 0 })]));
     const hours = hoursFrom({ q: 0, r: 0 }, ctx, 20);
 
-    // Enter the river tile (1 + 8) then the far bank (1) = 10h.
+    // (1 + 9) / 2 into the river tile and (9 + 1) / 2 onto the far bank = 10h.
     expect(hours.get(coordKey({ q: 2, r: 0 }))).toBeCloseTo(10, 10);
   });
 
@@ -95,11 +96,11 @@ describe('hoursFrom', () => {
       { q: 1, r: -1 },
       { q: 2, r: -1 },
     ];
-    const terrain = grid([b, riverTile, ...detour], 'grass');
+    const terrain = grid([a, b, riverTile, ...detour], 'grass');
     const ctx = contextFor(terrain, new Set([coordKey(riverTile)]));
     const hours = hoursFrom(a, ctx, 20);
 
-    // Direct: enter river (1 + 8 = 9) then b (1) = 10h.
+    // Direct: (1 + 9) / 2 into the river and (9 + 1) / 2 out of it = 10h.
     // Detour: two grass hexes (1 each) then b (1) = 3h. Detour wins.
     expect(hours.get(coordKey(b))).toBeCloseTo(3, 10);
   });
@@ -187,6 +188,34 @@ describe('reachableRange', () => {
 });
 
 describe('findPath', () => {
+  it('keeps an open-grass route on the straight line between the endpoints', () => {
+    const from = { q: 0, r: 0 };
+    const to = { q: 30, r: -12 };
+    const everywhere: PathContext = { ...contextFor(new Map()), terrainAt: () => 'grass' };
+
+    const path = findPath(from, to, everywhere)!;
+
+    expect(path).toHaveLength(hexDistance(from, to) + 1);
+    expect(path[0]).toEqual(from);
+    expect(path.at(-1)).toEqual(to);
+    // standard hex line: cube lerp and round
+    const n = hexDistance(from, to);
+    const line = Array.from({ length: n + 1 }, (_, k) => {
+      const t = k / n;
+      const x = from.q + (to.q - from.q) * t;
+      const z = from.r + (to.r - from.r) * t;
+      const y = -x - z;
+      let rx = Math.round(x);
+      const ry = Math.round(y);
+      let rz = Math.round(z);
+      const [dx, dy, dz] = [Math.abs(rx - x), Math.abs(ry - y), Math.abs(rz - z)];
+      if (dx > dy && dx > dz) rx = -ry - rz;
+      else if (!(dy > dz)) rz = -rx - ry;
+      return { q: rx, r: rz };
+    });
+    for (const hex of path) expect(Math.min(...line.map((l) => hexDistance(l, hex)))).toBeLessThanOrEqual(1);
+  });
+
   // A 5x3 meadow: q 0..4, r -1..1 (fits a parallelogram, everything else is sea).
   const meadow = (): Map<string, Terrain> => {
     const t = new Map<string, Terrain>();
@@ -200,6 +229,14 @@ describe('findPath', () => {
     const path = findPath(from, to, contextFor(meadow()))!;
     expect(path.map(coordKey)).toEqual(['0,0', '1,0', '2,0', '3,0', '4,0']);
     expect(pathCost(path, contextFor(meadow()))).toBe(4);
+  });
+
+  it('splits the cost of a path into the time spent on each hex: half on the first and the last, the full price between', () => {
+    const ctx = contextFor(meadow());
+    const path = findPath(from, to, ctx)!;
+    const times = path.map((_, i) => timeOnHex(path, i, ctx));
+    expect(times).toEqual([0.5, 1, 1, 1, 0.5]);
+    expect(times.reduce((a, b) => a + b, 0)).toBe(pathCost(path, ctx));
   });
 
   it('returns null when an endpoint is sea or the sea cuts the two apart', () => {
@@ -344,7 +381,7 @@ describe('streams (the flat crossing cost over any terrain)', () => {
     expect(pathCost(path, ctx)).toBe(1 + flat + 1 + 1);
     // Forest under a stream costs the same flat 9 (not 1.3 + 8).
     const forest = contextFor(corridor('forest'), new Set(['2,0']));
-    expect(pathCost([{ q: 1, r: 0 }, { q: 2, r: 0 }], forest)).toBe(flat);
+    expect(pathCost([{ q: 1, r: 0 }, { q: 2, r: 0 }], forest)).toBe((1 + flat) / 2);
   });
 
   it('a mountain hex without a stream stays blocked, and a wide river on a mountain stays impassable', () => {
@@ -362,5 +399,181 @@ describe('streams (the flat crossing cost over any terrain)', () => {
     const pass = contextFor(corridor('mountain'), new Set(['2,0']));
     expect(hoursFrom(from, pass, 100).get('4,0')).toBeCloseTo(1 + flat + 1 + 1, 10);
     expect(hoursFrom(from, contextFor(corridor('mountain')), 100).has('4,0')).toBe(false);
+  });
+});
+
+describe('a step is billed half and half', () => {
+  const row = (...terrains: Terrain[]) => new Map(terrains.map((t, q) => [coordKey({ q, r: 0 }), t]));
+  const line = (n: number): AxialCoord[] => Array.from({ length: n }, (_, q) => ({ q, r: 0 }));
+
+  it('costs half the hex left plus half the hex entered, the same both ways', () => {
+    const ctx = contextFor(row('grass', 'forest', 'grass'));
+    expect(pathCost(line(3), ctx)).toBeCloseTo((1 + 1.3) / 2 + (1.3 + 1) / 2, 9);
+    expect(pathCost([...line(3)].reverse(), ctx)).toBeCloseTo(pathCost(line(3), ctx), 9);
+    expect(hoursFrom({ q: 0, r: 0 }, ctx, 100).get('2,0')).toBeCloseTo(2.3, 9);
+  });
+
+  it('leaves a hex at the price it is entered at, wherever entering is allowed', () => {
+    const ctx = contextFor(row('grass', 'sand', 'forest', 'bog', 'grass'), new Set(['4,0']));
+    // Grass, the hex, grass: the walk costs the hex's enter price plus the two grass halves (1.0), so enter = walk - 1.
+    const withGrass: PathContext = { ...ctx, terrainAt: (h) => (h.r === 1 ? 'grass' : ctx.terrainAt(h)), isRiver: (h) => h.r === 0 && ctx.isRiver(h) };
+    const grass = { q: 0, r: 1 };
+    for (const c of line(5)) expect(leaveCost(c, ctx)!, coordKey(c)).toBeCloseTo(pathCost([grass, c, grass], withGrass) - 1, 9);
+  });
+
+  it('leaves a palisade built under the army at the ground price, but never enters one', () => {
+    const wall = { q: 0, r: 0 };
+    const ctx: PathContext = { ...contextFor(row('forest', 'grass', 'grass')), restrictions: { blocked: (c) => c.q === 0 } };
+    expect(leaveCost(wall, ctx)).toBe(1.3);
+    const path = findPath(wall, { q: 2, r: 0 }, ctx)!;
+    expect(pathCost(path, ctx)).toBeCloseTo((1.3 + 1) / 2 + 1, 9);
+    expect(findPath({ q: 2, r: 0 }, wall, ctx)).toBeNull();
+  });
+
+  it('leaves a wide river whose bridge is gone at 12, a bridged one at the bridge price, and still cannot enter it', () => {
+    const river = { q: 0, r: 0 };
+    const base = contextFor(row('grass', 'grass', 'grass'), new Set(['0,0']), new Set(['0,0']));
+    expect(BURNT_BRIDGE_LEAVE_COST).toBe(11);
+    expect(leaveCost(river, base)).toBe(12);
+    expect(pathCost([river, { q: 1, r: 0 }], base)).toBeCloseTo((12 + 1) / 2, 9);
+    expect(findPath({ q: 2, r: 0 }, river, base)).toBeNull();
+    const bridged: PathContext = { ...base, restrictions: { bridgeCost: () => 6 } };
+    expect(leaveCost(river, bridged)).toBe(6);
+  });
+
+  it('cannot leave a plain mountain, sea or a lake: nothing is reachable from there', () => {
+    for (const t of ['mountain', 'sea', 'lake'] as Terrain[]) {
+      const ctx = contextFor(row(t, 'grass', 'grass'));
+      expect(leaveCost({ q: 0, r: 0 }, ctx), t).toBeNull();
+      expect([...reachableFrom({ q: 0, r: 0 }, ctx)], t).toEqual(['0,0']);
+      expect([...hoursFrom({ q: 0, r: 0 }, ctx, 100).keys()], t).toEqual(['0,0']);
+    }
+  });
+});
+
+describe('findSeaPath (a fleet)', () => {
+  const sea = (c: AxialCoord): Terrain => (c.q === 3 && c.r >= -2 && c.r <= 2 ? 'grass' : 'sea');
+
+  it('sails over open sea, one hex at a time', () => {
+    const path = findSeaPath({ q: 0, r: 0 }, { q: 2, r: 0 }, () => 'sea');
+
+    expect(path).toEqual([
+      { q: 0, r: 0 },
+      { q: 1, r: 0 },
+      { q: 2, r: 0 },
+    ]);
+  });
+
+  it('goes around a strip of land instead of over it', () => {
+    const path = findSeaPath({ q: 0, r: 0 }, { q: 5, r: 0 }, sea)!;
+
+    expect(path).not.toBeNull();
+    expect(path.some((c) => sea(c) !== 'sea')).toBe(false);
+    expect(path.length - 1).toBeGreaterThan(5);
+  });
+
+  it('may end on a land hex: the shore a fleet is sent at', () => {
+    const path = findSeaPath({ q: 0, r: 0 }, { q: 3, r: 0 }, sea)!;
+
+    expect(path[path.length - 1]).toEqual({ q: 3, r: 0 });
+  });
+
+  it('prices a sand beach at the end of the route at twice a sea hex, other land at 1', () => {
+    const beach = (terrain: Terrain) => (c: AxialCoord): Terrain => (c.q === 3 && c.r === 0 ? terrain : 'sea');
+    const toSand = findSeaPath({ q: 0, r: 0 }, { q: 3, r: 0 }, beach('sand'))!;
+    const toGrass = findSeaPath({ q: 0, r: 0 }, { q: 3, r: 0 }, beach('grass'))!;
+
+    // two full sea steps, then the beaching hop: half a sea hex plus half the beach
+    expect(seaPathCost(toGrass, beach('grass'))).toBe(1 + 1 + (1 + 1) / 2);
+    expect(seaPathCost(toSand, beach('sand'))).toBe(1 + 1 + (1 + FLEET_SAND_COST) / 2);
+    expect(FLEET_SAND_COST).toBe(2);
+  });
+
+  it('prices pushing off a sand harbour at the start the same way', () => {
+    const harbour = (c: AxialCoord): Terrain => (c.q === 0 && c.r === 0 ? 'sand' : 'sea');
+    const path = findSeaPath({ q: 0, r: 0 }, { q: 2, r: 0 }, harbour)!;
+
+    expect(seaPathCost(path, harbour)).toBe((FLEET_SAND_COST + 1) / 2 + 1);
+  });
+
+  it('finds nothing when the target is walled off by land', () => {
+    const walled = (c: AxialCoord): Terrain => (Math.max(Math.abs(c.q - 8), Math.abs(c.r), Math.abs(-(c.q - 8) - c.r)) <= 1 && !(c.q === 8 && c.r === 0) ? 'grass' : 'sea');
+
+    expect(findSeaPath({ q: 0, r: 0 }, { q: 8, r: 0 }, walled)).toBeNull();
+  });
+});
+
+/** Direction changes along a route: 0 for one straight run, 1 for two legs with a corner. */
+function turns(path: AxialCoord[]): number {
+  let n = 0;
+  for (let i = 2; i < path.length; i++) {
+    const a = { q: path[i - 1]!.q - path[i - 2]!.q, r: path[i - 1]!.r - path[i - 2]!.r };
+    const b = { q: path[i]!.q - path[i - 1]!.q, r: path[i]!.r - path[i - 1]!.r };
+    if (a.q !== b.q || a.r !== b.r) n++;
+  }
+  return n;
+}
+
+function expectHexByHex(path: AxialCoord[]): void {
+  for (let i = 1; i < path.length; i++) expect(neighbors(path[i - 1]!).some((n) => n.q === path[i]!.q && n.r === path[i]!.r)).toBe(true);
+}
+
+describe('route smoothing', () => {
+  it('sails open sea between off-axis points on one straight hex line, not two legs with a corner', () => {
+    const from = { q: 0, r: 0 };
+    const to = { q: 30, r: -11 };
+    const path = findSeaPath(from, to, () => 'sea')!;
+    expect(path).toEqual(hexLine(from, to));
+    expect(path).toHaveLength(hexDistance(from, to) + 1);
+    expect(turns(path)).not.toBe(1); // not the unsmoothed two-leg shape (axis leg + diagonal leg, one corner)
+    expectHexByHex(path);
+  });
+
+  it('walks open grass between off-axis points on the straight hex line', () => {
+    const from = { q: 0, r: 0 };
+    const to = { q: 30, r: -11 };
+    const ctx: PathContext = { ...contextFor(new Map()), terrainAt: () => 'grass' };
+    expect(findPath(from, to, ctx)).toEqual(hexLine(from, to));
+  });
+
+  it('keeps the detour when the straight line is passable but dearer', () => {
+    // Forest band across the straight line (0,0)..(8,0) with a grass strip one row above: the line costs more than the detour.
+    const t = new Map<string, Terrain>();
+    for (let q = 0; q <= 8; q++) {
+      t.set(coordKey({ q, r: 0 }), 'forest');
+      t.set(coordKey({ q, r: -1 }), 'grass');
+    }
+    t.set(coordKey({ q: 0, r: 0 }), 'grass');
+    t.set(coordKey({ q: 8, r: 0 }), 'grass');
+    const ctx = contextFor(t);
+    const from = { q: 0, r: 0 };
+    const to = { q: 8, r: 0 };
+    const path = findPath(from, to, ctx)!;
+    const line = hexLine(from, to);
+    expect(pathCost(line, ctx)).toBeGreaterThan(pathCost(path, ctx));
+    expect(path).not.toEqual(line);
+    expect(path.some((c) => c.r === -1)).toBe(true);
+    expectHexByHex(path);
+  });
+
+  it('never prices a route above the cheapest cost on mixed terrain, and keeps it hex by hex', () => {
+    const kinds: Terrain[] = ['grass', 'grass', 'forest', 'sand', 'bog'];
+    const t = new Map<string, Terrain>();
+    for (let q = 0; q <= 14; q++) for (let r = -14; r <= 0; r++) t.set(coordKey({ q, r }), kinds[(q * 7 + r * 5 + 140) % kinds.length]!);
+    const ctx = contextFor(t);
+    const from = { q: 0, r: 0 };
+    const to = { q: 14, r: -9 };
+    const path = findPath(from, to, ctx)!;
+    expectHexByHex(path);
+    // hoursFrom is a plain Dijkstra over the same step pricing: the smoothed route must still reach its optimum.
+    expect(pathCost(path, ctx)).toBeCloseTo(hoursFrom(from, ctx, Number.POSITIVE_INFINITY).get(coordKey(to))!, 9);
+  });
+
+  it('keeps a fleet route hex by hex with the shore goal as its only land hex', () => {
+    const t = new Map<string, Terrain>([[coordKey({ q: 20, r: -7 }), 'sand']]);
+    const terrainAt = (c: AxialCoord): Terrain => t.get(coordKey(c)) ?? 'sea';
+    const path = findSeaPath({ q: 0, r: 0 }, { q: 20, r: -7 }, terrainAt)!;
+    expectHexByHex(path);
+    expect(seaPathCost(path, terrainAt)).toBe(19 + (1 + FLEET_SAND_COST) / 2);
   });
 });

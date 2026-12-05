@@ -15,7 +15,8 @@
     "shrineofnjord": "Schrein des Njörd",
     "greatstorehouse": "Großes Lagerhaus",
     "archeryrange": "Schießplatz",
-    "dockyard": "Werft",
+    "harbour": "Hafen",
+    "shipyard": "Werft",
     "barracks": "Kaserne",
     "sawmill": "Sägewerk",
     "meadery": "Metbrauerei",
@@ -32,7 +33,15 @@
     "palisadegate": "Palisadentor",
     "bridge": "Brücke",
     "siegeworkshop": "Belagerungswerkstatt",
+    "beachcamp": "Strandlager",
     "reindeerherder": "Rentierhirte"
+  },
+  "shipGroups": {
+    "scouts": "Späher",
+    "cargo": "Fracht",
+    "transport": "Transport",
+    "warships": "Kriegsschiffe",
+    "fireCraft": "Brandschiffe"
   },
   "units": {
     "thrall": "Knecht",
@@ -44,8 +53,16 @@
     "catapult": "Katapult",
     "ram": "Rammbock",
     "karve": "Karve",
-    "longship": "Langschiff",
-    "settler": "Siedler"
+    "faering": "Færing",
+    "byrding": "Byrding",
+    "knarr": "Knarr",
+    "snekkja": "Snekkja",
+    "skeid": "Skeid",
+    "fireraft": "Brandfloß",
+    "firehulk": "Brander",
+    "settler": "Siedler",
+    "campbuilder": "Lagerbauer",
+    "skirmisher": "Speerwerfer"
   },
   "giants": {
     "giantmountain": "Riesenberg",
@@ -67,7 +84,8 @@
     "harewarren": "Hasenbau",
     "deerglade": "Hirschlichtung",
     "otterslide": "Otterrutsche",
-    "whaleroad": "Walweg"
+    "whaleroad": "Walweg",
+    "naglfar": "Naglfar"
   },
   "terrain": {
     "sea": "Offenes Wasser",
@@ -76,7 +94,8 @@
     "forest": "Wald",
     "mountain": "Gebirge",
     "bog": "Moorland",
-    "lake": "Moorsee"
+    "lake": "Moorsee",
+    "inlandlake": "Binnensee"
   },
   "wastedTerrain": {
     "wasteland": "Ödland",
@@ -86,7 +105,7 @@
   },
   "resources": {
     "wood": "Holz",
-    "stone": "Stein",
+    "stone": "Ziegel",
     "food": "Nahrung",
     "iron": "Eisen"
   },
@@ -96,15 +115,8 @@
     "support": "Unterstützen",
     "raid": "Plündern",
     "found": "Siedlung gründen",
+    "setupcamp": "Strandlager errichten",
     "hunt": "Jagen"
-  },
-  "runningMissions": {
-    "move": "Marsch",
-    "attack": "Angriff",
-    "support": "Unterstützung",
-    "raid": "Plünderung",
-    "found": "Siedlungsgründung",
-    "hunt": "Jagd"
   },
   "runes": {
     "types": {
@@ -216,11 +228,25 @@
       "young": "Walkalb",
       "adult": "Buckelwal",
       "alpha": "Alter Bulle"
+    },
+    "naglfar": {
+      "young": "Besatzung",
+      "adult": "Reifschiff",
+      "alpha": "Naglfar"
     }
   },
   "endgame": {
     "utgardwall": "Utgardmauer",
     "utgardgate": "Utgardtor",
     "jotunwatchtower": "Jötunn-Wachturm"
+  },
+  "runningMissions": {
+    "move": "Marsch",
+    "attack": "Angriff",
+    "support": "Unterstützung",
+    "raid": "Plünderung",
+    "found": "Siedlungsgründung",
+    "setupcamp": "Strandlagerbau",
+    "hunt": "Jagd"
   }
 }

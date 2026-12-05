@@ -155,7 +155,7 @@ test.describe('world picker', { tag: '@g2' }, () => {
     await expect(page.getByTestId('world-picker-row')).toHaveCount(2);
 
     const row = page.getByTestId('world-picker-row').filter({ hasText: ALREADY_JOINED.name });
-    await expect(row.getByText('Your realm')).toBeVisible();
+    await expect(row.getByText('Your settlement')).toBeVisible();
     const returnButton = row.getByTestId('world-picker-join');
     await expect(returnButton).toBeVisible();
     await expect(returnButton).toHaveText('Return');

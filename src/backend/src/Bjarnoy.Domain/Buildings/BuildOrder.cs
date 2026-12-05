@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.World;
 
 namespace Bjarnoy.Domain.Buildings;
@@ -17,8 +18,36 @@ public sealed record BuildOrder
 
     public required BuildingType Type { get; init; }
 
-    /// <summary>The level this order produces when it completes.</summary>
+    /// <summary>
+    /// The level the building stands at once this order completes: one above the standing level for a build, one below it for a raze
+    /// (0 = the building is removed).
+    /// </summary>
     public required int TargetLevel { get; init; }
+
+    /// <summary>Whether this order builds a level or razes one.</summary>
+    public BuildOrderKind Kind { get; init; } = BuildOrderKind.Build;
+
+    /// <summary>True for a raze order (<see cref="BuildOrderKind.Raze"/>).</summary>
+    public bool IsRaze => Kind == BuildOrderKind.Raze;
+
+    /// <summary>
+    /// The catalogue level this order works on: the level being built, or the level being razed. Its definition gives the
+    /// slot cost, the duration and the refund.
+    /// </summary>
+    public int LevelInWork => IsRaze ? TargetLevel + 1 : TargetLevel;
+
+    /// <summary>What this order costs up front: the level's cost for a build, nothing for a raze.</summary>
+    public ResourceAmounts Cost => IsRaze ? ResourceAmounts.Zero : BuildingCatalogue.Get(Type, TargetLevel).Cost;
+
+    /// <summary>What finishing a raze pays back: a third of the razed level's cost, rounded down per resource. Zero for a build.</summary>
+    public ResourceAmounts Refund => IsRaze ? RefundOf(BuildingCatalogue.Get(Type, LevelInWork).Cost) : ResourceAmounts.Zero;
+
+    // Divides rather than multiplies by 1/3: 300 * (1.0 / 3) is 99.99999999999999 and would floor to 99.
+    private static ResourceAmounts RefundOf(ResourceAmounts cost) => new ResourceAmounts(
+        cost.Wood / BuildingCatalogue.RazeRefundDivisor,
+        cost.Stone / BuildingCatalogue.RazeRefundDivisor,
+        cost.Food / BuildingCatalogue.RazeRefundDivisor,
+        cost.Iron / BuildingCatalogue.RazeRefundDivisor).Floor();
 
     /// <summary>The hex the building stands on.</summary>
     public required HexCoord Coord { get; init; }
@@ -70,6 +99,23 @@ public sealed record BuildOrder
     }
 }
 
+/// <summary>What a <see cref="BuildOrder"/> does to its hex.</summary>
+public enum BuildOrderKind
+{
+    Build = 0,
+    Raze = 1,
+}
+
+public static class BuildOrderKindExtensions
+{
+    /// <summary>The lowercase wire name (<c>"build"</c> / <c>"raze"</c>).</summary>
+    public static string ToWireName(this BuildOrderKind kind) => kind switch
+    {
+        BuildOrderKind.Raze => "raze",
+        _ => "build",
+    };
+}
+
 /// <summary>Why a build was refused.</summary>
 public enum BuildRejection
 {
@@ -109,9 +155,9 @@ public enum BuildRejection
     SettlementAlreadyHasShrine,
 
     /// <summary>
-    /// PumpkinFarm was ordered on a Wheat-soil island — it's the bonus crop
-    /// only a Pumpkin-soil island (<see cref="World.SoilType"/>) unlocks;
-    /// Farm stays buildable everywhere regardless of soil. See
+    /// A building was ordered on an island whose soil (<see cref="World.SoilType"/>) it does not suit
+    /// (<see cref="BuildingDefinition.RequiredSoil"/>): a Farm or Crop Mill on a Pumpkin-soil island or a PumpkinFarm on a
+    /// Wheat-soil one. See
     /// <see cref="Settlement.PlanBuild"/>'s islandSoil parameter.
     /// </summary>
     WrongCropForIslandSoil,
@@ -128,11 +174,11 @@ public enum BuildRejection
     TowerLimitReached,
 
     /// <summary>
-    /// An additional Storage House was ordered while the settlement does not yet
-    /// hold the houses at the level <see cref="BuildingCatalogue.AdditionalStorageHouseRequirement"/> asks for.
-    /// The first storage house and upgrades are never refused for this reason.
+    /// A new Great Storehouse was ordered while the settlement does not hold one more Storage House at level
+    /// <see cref="BuildingCatalogue.GreatStorehouseStorageHouseLevel"/> than it has Great Storehouses (standing plus queued):
+    /// the n-th Great Storehouse needs n maxed Storage Houses. Upgrading one is never refused for this reason.
     /// </summary>
-    StorageHouseTooLow,
+    GreatStorehouseNeedsStorageHouses,
 
     /// <summary>
     /// A wildlife camp stands on the hex — never buildable while the camp is there. Every camp
@@ -169,6 +215,18 @@ public enum BuildRejection
     /// breached wall counts: the hex stays taken.
     /// </summary>
     HexOccupiedByEndgameSite,
+
+    /// <summary>A raze was ordered on a hex with no building (nothing stands there, or only a level-0 foundation).</summary>
+    NoBuildingOnHex,
+
+    /// <summary>A raze was ordered on the Longhouse, which can never be razed.</summary>
+    LonghouseCannotBeRazed,
+
+    /// <summary>
+    /// The order cannot start now and the realm has no waiting-queue room (no Premium), but builds that were queued while it
+    /// had Premium are still waiting: they keep going, and nothing new can be added until every one of them has started.
+    /// </summary>
+    QueueLockedWithoutPremium,
 }
 
 /// <summary>The outcome of asking to build something.</summary>

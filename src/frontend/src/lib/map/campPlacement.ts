@@ -11,6 +11,7 @@
 // tuning default below are mirrored one to one by `Camp.cs` / `CampGenerator.cs`.
 import { coordKey, hexDistance, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { hash2 } from './worldGenerator';
+import { enclosedWaterTiles } from './enclosedWater';
 import { TILE_ORIENTATIONS } from './types';
 import type { RiverTile, Terrain, TileOrientation } from './types';
 
@@ -36,7 +37,8 @@ export type CampFamily =
   | 'harewarren'
   | 'deerglade'
   | 'otterslide'
-  | 'whaleroad';
+  | 'whaleroad'
+  | 'naglfar';
 
 export interface CampFamilyInfo {
   family: CampFamily;
@@ -66,6 +68,8 @@ export const CAMP_FAMILIES: readonly CampFamilyInfo[] = [
   // The first water camp (3D_assets hextile134), last so no land family's candidate hash moves; it is placed
   // by its own sea pass (`placeWhaleRoads`), never by `placeCamps`.
   { family: 'whaleroad', ground: 'sea', strength: 'strong', levelSkew: 'cubic' },
+  // The endgame sea garrison off Utgard's island (`EndgameGenerator`, never `placeCamps`), last for the same reason.
+  { family: 'naglfar', ground: 'sea', strength: 'strong', levelSkew: 'cubic' },
 ];
 
 export function campFamilyInfo(family: string): CampFamilyInfo | undefined {
@@ -81,17 +85,30 @@ export function isWaterCampFamily(family: string): boolean {
   return campFamilyInfo(family)?.ground === 'sea';
 }
 
+/**
+ * True for an endgame camp (`naglfar` today) — mirrors `CampFamilies.IsEndgame`: jötnar that fight full battles, regrow after a
+ * short grace and are calm for an hour.
+ */
+export function isEndgameCampFamily(family: string): boolean {
+  return family === 'naglfar';
+}
+
+/** True for a sand camp (a seal or walrus haul-out) — mirrors `CampFamilies.IsSand`. A fleet's land troops hunt it from the ships. */
+export function isSandCampFamily(family: string): boolean {
+  return campFamilyInfo(family)?.ground === 'sand';
+}
+
 /** One strong camp per this many land tiles (rounded) — mirrors `CampGenerator.StrongCampTilesPer`. */
 export const StrongCampTilesPer = 1500;
 
 /** One weak camp per this many land tiles (rounded) — mirrors `CampGenerator.WeakCampTilesPer`. */
-export const WeakCampTilesPer = 600;
+export const WeakCampTilesPer = 400;
 
 /** No island gets more strong camps than this — mirrors `CampGenerator.MaxStrongCampsPerIsland`. */
 export const MaxStrongCampsPerIsland = 16;
 
 /** No island gets more weak camps than this — mirrors `CampGenerator.MaxWeakCampsPerIsland`. */
-export const MaxWeakCampsPerIsland = 24;
+export const MaxWeakCampsPerIsland = 36;
 
 /** An island with fewer land tiles than this gets no camp at all — mirrors `CampGenerator.MinCampIslandTiles`. */
 export const MinCampIslandTiles = 60;
@@ -116,11 +133,15 @@ export function guardRange(level: number, strength: CampStrength): number {
   return strength === 'strong' ? 2 + level : 1 + Math.floor(level / 2);
 }
 
+/** Naglfar's guard range in hexes, measured from its anchor — mirrors `EndgameRules.NaglfarGuardRange`. */
+export const NaglfarGuardRange = 8;
+
 /**
  * A camp's guard range by family — mirrors `Camp.GuardRange`: a water camp holds no land and locks no towers, so
- * its range is 0 (for a fleet's route that means "the camp's own hex").
+ * its range is 0 (for a fleet's route that means "the camp's own hex"); Naglfar's is `NaglfarGuardRange`.
  */
 export function campGuardRange(family: string, level: number): number {
+  if (family === 'naglfar') return NaglfarGuardRange;
   if (isWaterCampFamily(family)) return 0;
   return guardRange(level, isStrongCampFamily(family) ? 'strong' : 'weak');
 }
@@ -448,8 +469,10 @@ export function placeWhaleRoads(
     frontier = next;
   }
 
+  // Water the island encloses (an inland lake or a bog pocket) is no sea: no whale road there.
+  const enclosed = new Set(enclosedWaterTiles(islandTiles, isLand).map(coordKey));
   const candidates: WhaleCandidate[] = [...shore.values()]
-    .filter((e) => e.d >= WhaleMinShoreDistance)
+    .filter((e) => e.d >= WhaleMinShoreDistance && !enclosed.has(coordKey(e.coord)))
     .sort((a, b) => a.coord.q - b.coord.q || a.coord.r - b.coord.r)
     .map((e) => ({ coord: e.coord, shore: e.d, hash: hash2(e.coord.q, e.coord.r, seed + WhaleHashSalt) }));
   if (candidates.length === 0) return [];

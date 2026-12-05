@@ -44,7 +44,7 @@ public static class HexPathfinder
         [Terrain.Forest] = 1.3,
         [Terrain.Mountain] = 2.0,
 
-        // Bogland: twice grass. A Lake is deliberately absent (impassable to armies and ships).
+        // Bogland: twice grass. A Lake and an InlandLake are deliberately absent (impassable to armies and ships).
         [Terrain.Bog] = 2.0,
     };
 
@@ -106,11 +106,21 @@ public static class HexPathfinder
     /// </summary>
     public const double HalfOpenEndCost = 3.0;
 
+    /// <summary>
+    /// Extra cost, on top of the base 1.0, of leaving a wide-river hex whose bridge is gone (burnt, or no longer one this army may cross)
+    /// while the army stands on it: 1.0 + this = 12 per hex left, so a stranded army wades out slowly rather than being stuck
+    /// (<c>docs/design/troop-movement-range.md</c> section 5, "A step is billed half and half").
+    /// </summary>
+    public const double BurntBridgeLeaveCost = 11.0;
+
     /// <summary>Extra cost, on top of the base 1.0 step, of crossing a wide river over a level-1 bridge (the causeway): slower than any terrain, quicker than wading a stream.</summary>
     public const double CausewayCrossingCost = 5.0;
 
     /// <summary>Extra cost, on top of the base 1.0 step, of crossing a wide river over a level-2 bridge (the footbridge).</summary>
     public const double FootbridgeCrossingCost = 3.0;
+
+    /// <summary>Extra cost, on top of the base 1.0 step, of crossing a wide river over a level-3 (king's) or level-4 (guarded) bridge: a little slower than grass, whatever ground lies under the river.</summary>
+    public const double KingsBridgeCrossingCost = 0.5;
 
     /// <summary>The cost of entering a land terrain, or <see langword="null"/> for one a land army cannot enter (sea, lakes).</summary>
     internal static double? LandTerrainCostOf(Terrain terrain) =>
@@ -119,7 +129,7 @@ public static class HexPathfinder
     /// <summary>
     /// What a land army pays to enter a hex, or <see langword="null"/> if it cannot: the single
     /// rule both <see cref="FindPath"/> and <see cref="CumulativeHours"/> price a step with, in the same precedence as the frontend's
-    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable; a stream is a flat
+    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable unless <paramref name="bridgeCost"/> prices it (a bridge, or a bear rapids ford at the stream price); a stream is a flat
     /// <c>1.0 + <see cref="RiverCrossingCost"/></c> over any land terrain (mountain included); a plain mountain is impassable; a
     /// <paramref name="halfOpen"/> palisade end costs its ground (a stream's flat price included) plus <see cref="HalfOpenEndCost"/>; a <paramref name="blocked"/> hex (a palisade) is
     /// impassable unless <paramref name="friendlyGate"/> holds for it; anything else costs its terrain.
@@ -128,7 +138,7 @@ public static class HexPathfinder
         HexCoord hex, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool>? isRiver,
         Func<HexCoord, bool>? isWideRiver, Func<HexCoord, bool>? blocked,
         Func<HexCoord, bool>? friendlyGate = null, Func<HexCoord, bool>? halfOpen = null,
-        Func<HexCoord, double?>? bridgeCost = null)
+        Func<HexCoord, double?>? bridgeCost = null, bool leaving = false)
     {
         var terrain = terrainAt(hex);
         if (!LandTerrainCost.TryGetValue(terrain, out var cost))
@@ -142,7 +152,9 @@ public static class HexPathfinder
             if (isWideRiver is not null && isWideRiver(hex))
             {
                 // A wide river is shut unless a bridge stands on it that this army may cross (the bridge's own price).
-                return bridgeCost?.Invoke(hex);
+                // Leaving it is never shut: with no bridge left the army wades out at 1.0 + BurntBridgeLeaveCost.
+                var bridge = bridgeCost?.Invoke(hex);
+                return leaving ? bridge ?? 1.0 + BurntBridgeLeaveCost : bridge;
             }
 
             return 1.0 + RiverCrossingCost + (halfOpen is not null && halfOpen(hex) ? HalfOpenEndCost : 0.0);
@@ -158,7 +170,7 @@ public static class HexPathfinder
             return cost + HalfOpenEndCost;
         }
 
-        if (blocked is not null && blocked(hex) && !(friendlyGate is not null && friendlyGate(hex)))
+        if (!leaving && blocked is not null && blocked(hex) && !(friendlyGate is not null && friendlyGate(hex)))
         {
             return null;
         }
@@ -167,14 +179,41 @@ public static class HexPathfinder
     }
 
     /// <summary>
-    /// Hard cap on nodes a single search may expand. A world is unbounded, so
+    /// What a land army pays to <em>leave</em> a hex, or <see langword="null"/> if it never could stand there (sea, lakes, a plain
+    /// mountain). Same precedence as <see cref="LandStepCost"/> (the enter price) with two differences: a <paramref name="blocked"/> hex
+    /// is not shut (a palisade built under the army is left at its ground or stream price) and a wide river with no crossable bridge
+    /// costs <c>1.0 + <see cref="BurntBridgeLeaveCost"/></c>. For every hex the enter price accepts, both prices are equal.
+    /// </summary>
+    private static double? LandLeaveCost(
+        HexCoord hex, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool>? isRiver,
+        Func<HexCoord, bool>? isWideRiver, Func<HexCoord, bool>? blocked,
+        Func<HexCoord, bool>? friendlyGate = null, Func<HexCoord, bool>? halfOpen = null,
+        Func<HexCoord, double?>? bridgeCost = null) =>
+        LandStepCost(hex, terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost, leaving: true);
+
+    /// <summary>The price of a fleet's land endpoint (a harbour or beaching hex): 1.0, except sand, which a fleet runs up onto at <see cref="FleetSandCost"/>.</summary>
+    private static double FleetLandEndpointCost(Terrain terrain) => terrain == Terrain.Sand ? FleetSandCost : 1.0;
+
+    /// <summary>What a fleet pays for a sand hex at either end of its route (a beach to land on or push off from): twice a sea hex.</summary>
+    public const double FleetSandCost = 2.0;
+
+    /// <summary>The leave price of a fleet's hex: the sea table, with the land-endpoint fallback (<see cref="FleetLandEndpointCost"/>).</summary>
+    private static double SeaLeaveCost(IReadOnlyDictionary<Terrain, double> costTable, Terrain terrain) =>
+        costTable.TryGetValue(terrain, out var cost) ? cost : FleetLandEndpointCost(terrain);
+
+    /// <summary>
+    /// Hard cap on nodes the route searches of one order may expand in total (a single
+    /// <see cref="Search"/> uses it as its default budget; an order with several legs shares it, see
+    /// <c>Army.PlanDispatch</c>). A world is unbounded, so
     /// without this, "no route exists" (e.g. an island cut off by sea) would
     /// otherwise search forever outward looking for one. Combined with the
     /// bounding box in <see cref="FindPath"/>, this is a belt-and-braces
-    /// bound, not the primary defence — a plausible in-game dispatch is at
-    /// most a few hundred hexes.
+    /// bound, not the primary defence. A plausible dispatch is a few hundred
+    /// hexes, but a long sea route that has to detour around land can need
+    /// ~100k expansions (a 534-hex fleet route against a 345-hex straight
+    /// distance took 93k), so the cap sits well above that.
     /// </summary>
-    private const int MaxExpandedNodes = 20_000;
+    public const int MaxExpandedNodes = 250_000;
 
     /// <summary>
     /// Finds the cheapest route from <paramref name="from"/> to
@@ -240,13 +279,30 @@ public static class HexPathfinder
     /// </param>
     /// <returns>
     /// The route, or <see langword="null"/> when there is none — which, for a land army, now
-    /// includes a target walled in by mountains or wide rivers.
+    /// includes a target walled in by mountains or wide rivers. The route is smoothed afterwards: stretches are replaced by the straight
+    /// hex line where it is fully passable and costs no more, so it is never dearer than the plain A* route.
     /// </returns>
     public static IReadOnlyList<HexCoord>? FindPath(
         HexCoord from, HexCoord to, Func<HexCoord, Terrain> terrainAt, bool isLandUnit,
         Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null,
         Func<HexCoord, bool>? blocked = null, Func<HexCoord, bool>? friendlyGate = null,
-        Func<HexCoord, bool>? halfOpen = null, Func<HexCoord, double?>? bridgeCost = null)
+        Func<HexCoord, bool>? halfOpen = null, Func<HexCoord, double?>? bridgeCost = null) =>
+        Search(from, to, terrainAt, isLandUnit, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost).Path;
+
+    /// <summary>
+    /// <see cref="FindPath"/> with the reason for a missing route: <see cref="PathSearch.LimitReached"/> is
+    /// <see langword="true"/> when the search gave up at <see cref="MaxExpandedNodes"/> instead of proving that
+    /// no route exists, i.e. the trip is too long to plan rather than cut off. <paramref name="maxExpandedNodes"/> is
+    /// the expansion budget of this search (default <see cref="MaxExpandedNodes"/>); <see cref="PathSearch.Expanded"/>
+    /// reports what it used, so a caller running several searches for one order can share one budget. The route is
+    /// smoothed (<see cref="Smooth"/>).
+    /// </summary>
+    public static PathSearch Search(
+        HexCoord from, HexCoord to, Func<HexCoord, Terrain> terrainAt, bool isLandUnit,
+        Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null,
+        Func<HexCoord, bool>? blocked = null, Func<HexCoord, bool>? friendlyGate = null,
+        Func<HexCoord, bool>? halfOpen = null, Func<HexCoord, double?>? bridgeCost = null,
+        int maxExpandedNodes = MaxExpandedNodes)
     {
         ArgumentNullException.ThrowIfNull(terrainAt);
 
@@ -259,12 +315,12 @@ public static class HexPathfinder
         // endpoints are deliberately exempt from the sea-only rule.
         if (isLandUnit && (!costTable.ContainsKey(terrainAt(from)) || !costTable.ContainsKey(terrainAt(to))))
         {
-            return null;
+            return new PathSearch(null, false, 0);
         }
 
         if (from == to)
         {
-            return [from];
+            return new PathSearch([from], false, 0);
         }
 
         // A bounding box around the two endpoints, padded generously — the
@@ -276,15 +332,51 @@ public static class HexPathfinder
         var rMin = Math.Min(from.R, to.R) - padding;
         var rMax = Math.Max(from.R, to.R) + padding;
 
+        // The one step pricing A* and Smooth share. The final hop onto the goal is always allowed for a fleet even when the goal itself
+        // is land (a beaching/harbor hex, see the isLandUnit remarks above); every other hex still has to pass the ordinary cost-table
+        // check. A step is billed half at the hex it leaves, half at the hex it enters; null when it is impassable.
+        double? StepCost(HexCoord current, HexCoord neighbour)
+        {
+            double enterCost;
+            double leaveCost;
+            if (isLandUnit)
+            {
+                if (LandStepCost(neighbour, terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) is not { } landCost
+                    || LandLeaveCost(current, terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) is not { } landLeave)
+                {
+                    return null;
+                }
+
+                enterCost = landCost;
+                leaveCost = landLeave;
+            }
+            else
+            {
+                if (neighbour == to)
+                {
+                    enterCost = costTable.TryGetValue(terrainAt(neighbour), out var seaCost) ? seaCost : FleetLandEndpointCost(terrainAt(neighbour));
+                }
+                else if (!costTable.TryGetValue(terrainAt(neighbour), out enterCost))
+                {
+                    return null;
+                }
+
+                leaveCost = SeaLeaveCost(costTable, terrainAt(current));
+            }
+
+            return (leaveCost + enterCost) / 2.0;
+        }
+
         bool InBounds(HexCoord c) => c.Q >= qMin && c.Q <= qMax && c.R >= rMin && c.R <= rMax;
 
-        var open = new PriorityQueue<HexCoord, double>();
+        var open = new PriorityQueue<HexCoord, OpenKey>();
         var gScore = new Dictionary<HexCoord, double> { [from] = 0 };
         var cameFrom = new Dictionary<HexCoord, HexCoord>();
         var closed = new HashSet<HexCoord>();
 
-        open.Enqueue(from, Heuristic(from, to));
+        open.Enqueue(from, OpenKey.For(from, 0, from, to));
         var expanded = 0;
+        var nearest = from.DistanceTo(to);
 
         while (open.TryDequeue(out var current, out _))
         {
@@ -295,12 +387,13 @@ public static class HexPathfinder
 
             if (current == to)
             {
-                return Reconstruct(cameFrom, current);
+                return new PathSearch(Smooth(Reconstruct(cameFrom, current), StepCost), false, expanded);
             }
 
-            if (++expanded > MaxExpandedNodes)
+            nearest = Math.Min(nearest, current.DistanceTo(to));
+            if (++expanded > maxExpandedNodes)
             {
-                return null;
+                return new PathSearch(null, true, maxExpandedNodes, ProgressOf(from, to, nearest));
             }
 
             foreach (var neighbour in current.Neighbours())
@@ -310,25 +403,7 @@ public static class HexPathfinder
                     continue;
                 }
 
-                // The final hop onto the goal is always allowed for a fleet
-                // even when the goal itself is land (a beaching/harbor hex —
-                // see the isLandUnit remarks above); every other hex still
-                // has to pass the ordinary cost-table check.
-                double stepCost;
-                if (isLandUnit)
-                {
-                    if (LandStepCost(neighbour, terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) is not { } landCost)
-                    {
-                        continue;
-                    }
-
-                    stepCost = landCost;
-                }
-                else if (neighbour == to)
-                {
-                    stepCost = costTable.TryGetValue(terrainAt(neighbour), out var seaCost) ? seaCost : 1.0;
-                }
-                else if (!costTable.TryGetValue(terrainAt(neighbour), out stepCost))
+                if (StepCost(current, neighbour) is not { } stepCost)
                 {
                     continue;
                 }
@@ -341,11 +416,18 @@ public static class HexPathfinder
 
                 gScore[neighbour] = tentativeG;
                 cameFrom[neighbour] = current;
-                open.Enqueue(neighbour, tentativeG + Heuristic(neighbour, to));
+                open.Enqueue(neighbour, OpenKey.For(neighbour, tentativeG, from, to));
             }
         }
 
-        return null;
+        return new PathSearch(null, false, expanded);
+    }
+
+    /// <summary>How far a search that gave up got: the share of the straight-line distance from <paramref name="from"/> to <paramref name="to"/> its nearest expanded hex covered, in [0, 1].</summary>
+    private static double ProgressOf(HexCoord from, HexCoord to, int nearestDistance)
+    {
+        var total = from.DistanceTo(to);
+        return total <= 0 ? 0 : Math.Clamp(1.0 - ((double)nearestDistance / total), 0, 1);
     }
 
     /// <summary>
@@ -355,6 +437,107 @@ public static class HexPathfinder
     /// distance never overestimates the cheapest possible route.
     /// </summary>
     private static double Heuristic(HexCoord a, HexCoord b) => a.DistanceTo(b);
+
+    /// <summary>
+    /// Open-set order, ascending: f = g + h, then h (of two equal-f hexes the one further along
+    /// the route goes first, which stops a uniform-cost sea from expanding every tied hex side by
+    /// side), then the hex's distance from the straight start-to-goal line (axial cross product,
+    /// so open-water routes follow that line), then q and r so the order never depends on heap
+    /// internals. The TS twin (<c>findPath</c> in hexPath.ts) uses the same order.
+    /// </summary>
+    private readonly record struct OpenKey(double F, double H, long LineDeviation, int Q, int R) : IComparable<OpenKey>
+    {
+        public static OpenKey For(HexCoord n, double g, HexCoord from, HexCoord to)
+        {
+            double h = Heuristic(n, to);
+            long deviation = Math.Abs(
+                ((long)(n.Q - from.Q) * (to.R - from.R)) - ((long)(n.R - from.R) * (to.Q - from.Q)));
+            return new OpenKey(g + h, h, deviation, n.Q, n.R);
+        }
+
+        public int CompareTo(OpenKey other)
+        {
+            int c = F.CompareTo(other.F);
+            if (c != 0) return c;
+            c = H.CompareTo(other.H);
+            if (c != 0) return c;
+            c = LineDeviation.CompareTo(other.LineDeviation);
+            if (c != 0) return c;
+            c = Q.CompareTo(other.Q);
+            return c != 0 ? c : R.CompareTo(other.R);
+        }
+    }
+
+    /// <summary>
+    /// Straightens an A* route (twin of <c>smooth</c> in hexPath.ts): from each hex it takes the furthest later hex whose straight hex
+    /// line (<see cref="HexCoord.Line"/>) is fully passable and costs no more (by <paramref name="step"/>, 1e-9 slack) than the stretch
+    /// of the route it replaces, and walks that line instead. The result is still hex by hex, never dearer than <paramref name="path"/>,
+    /// and on open sea one straight line instead of two legs with a corner. Stops at the first later hex that fails.
+    /// </summary>
+    private static IReadOnlyList<HexCoord> Smooth(IReadOnlyList<HexCoord> path, Func<HexCoord, HexCoord, double?> step)
+    {
+        var n = path.Count;
+        if (n < 3)
+        {
+            return path;
+        }
+
+        var prefix = new double[n];
+        for (var k = 1; k < n; k++)
+        {
+            prefix[k] = prefix[k - 1] + (step(path[k - 1], path[k]) ?? 0);
+        }
+
+        var result = new List<HexCoord> { path[0] };
+        var i = 0;
+        while (i < n - 1)
+        {
+            var best = i + 1;
+            List<HexCoord>? bestLine = null;
+            for (var j = i + 2; j < n; j++)
+            {
+                var line = HexCoord.Line(path[i], path[j]);
+                double c = 0;
+                var ok = true;
+                for (var k = 1; k < line.Count; k++)
+                {
+                    if (step(line[k - 1], line[k]) is not { } s)
+                    {
+                        ok = false;
+                        break;
+                    }
+
+                    c += s;
+                }
+
+                if (ok && c <= prefix[j] - prefix[i] + 1e-9)
+                {
+                    best = j;
+                    bestLine = line;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            if (bestLine is null)
+            {
+                result.Add(path[i + 1]);
+            }
+            else
+            {
+                for (var k = 1; k < bestLine.Count; k++)
+                {
+                    result.Add(bestLine[k]);
+                }
+            }
+
+            i = best;
+        }
+
+        return result;
+    }
 
     private static IReadOnlyList<HexCoord> Reconstruct(Dictionary<HexCoord, HexCoord> cameFrom, HexCoord current)
     {
@@ -413,7 +596,31 @@ public static class HexPathfinder
         IReadOnlyList<HexCoord> path, Func<HexCoord, Terrain> terrainAt, double hexesPerHour, bool isLandUnit = true,
         double speedFactor = 1.0, Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null,
         Func<HexCoord, bool>? blocked = null, Func<HexCoord, bool>? friendlyGate = null, Func<HexCoord, bool>? halfOpen = null,
-        Func<HexCoord, double?>? bridgeCost = null)
+        Func<HexCoord, double?>? bridgeCost = null) =>
+        Schedule(path, terrainAt, hexesPerHour, isLandUnit, speedFactor, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost).Hours;
+
+    /// <summary>
+    /// Game-hours at which the army crosses the edge into each hex of <paramref name="path"/>: the same length as the path,
+    /// <c>[0]</c> is 0 and <c>[i]</c> is <c>CumulativeHours[i-1]</c> plus half of the leave price of <c>path[i-1]</c>, so the marker
+    /// moves at the speed of the hex under it and the army counts as standing on <c>path[i]</c> from this moment. Same parameters as
+    /// <see cref="CumulativeHours"/>.
+    /// </summary>
+    public static IReadOnlyList<double> EdgeHours(
+        IReadOnlyList<HexCoord> path, Func<HexCoord, Terrain> terrainAt, double hexesPerHour, bool isLandUnit = true,
+        double speedFactor = 1.0, Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null,
+        Func<HexCoord, bool>? blocked = null, Func<HexCoord, bool>? friendlyGate = null, Func<HexCoord, bool>? halfOpen = null,
+        Func<HexCoord, double?>? bridgeCost = null) =>
+        Schedule(path, terrainAt, hexesPerHour, isLandUnit, speedFactor, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost).Edges;
+
+    /// <summary>
+    /// The one pricing of a path both <see cref="CumulativeHours"/> and <see cref="EdgeHours"/> read: each step costs
+    /// (leave price of the hex left + enter price of the hex entered) / 2, and the edge is crossed after half the leave price.
+    /// </summary>
+    private static (IReadOnlyList<double> Hours, IReadOnlyList<double> Edges) Schedule(
+        IReadOnlyList<HexCoord> path, Func<HexCoord, Terrain> terrainAt, double hexesPerHour, bool isLandUnit,
+        double speedFactor, Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver,
+        Func<HexCoord, bool>? blocked, Func<HexCoord, bool>? friendlyGate, Func<HexCoord, bool>? halfOpen,
+        Func<HexCoord, double?>? bridgeCost)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(terrainAt);
@@ -435,29 +642,46 @@ public static class HexPathfinder
         var costTable = CostTable(isLandUnit);
         var effectiveHexesPerHour = hexesPerHour * speedFactor;
         var hours = new double[path.Count];
+        var edges = new double[path.Count];
         for (var i = 1; i < path.Count; i++)
         {
-            // Mirrors FindPath's own beaching/harbor exemption: a fleet's
-            // very last hex (an Attack/Support target's or its own home
-            // settlement's land centre — see FindPath's isLandUnit remarks)
-            // charges the same flat fallback cost FindPath itself used to
-            // reach it, rather than the double.PositiveInfinity every other
+            // Mirrors FindPath's own beaching/harbor exemption: a fleet's land endpoint (its home
+            // settlement's centre, an Attack/Support target's centre) charges the flat 1.0 fallback on
+            // both the leave and the enter side (2.0 on sand, see FleetSandCost), rather than the double.PositiveInfinity every other
             // impassable hex gets.
-            double stepCost;
+            double enterCost;
+            double leaveCost;
             if (isLandUnit)
             {
-                stepCost = LandStepCost(path[i], terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) ?? double.PositiveInfinity;
+                enterCost = LandStepCost(path[i], terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) ?? double.PositiveInfinity;
+                leaveCost = LandLeaveCost(path[i - 1], terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost) ?? double.PositiveInfinity;
             }
             else
             {
-                stepCost = costTable.TryGetValue(terrainAt(path[i]), out var cost)
+                enterCost = costTable.TryGetValue(terrainAt(path[i]), out var cost)
                     ? cost
-                    : i == path.Count - 1 ? 1.0 : double.PositiveInfinity;
+                    : i == path.Count - 1 ? FleetLandEndpointCost(terrainAt(path[i])) : double.PositiveInfinity;
+                leaveCost = costTable.TryGetValue(terrainAt(path[i - 1]), out var leave)
+                    ? leave
+                    : i == 1 ? FleetLandEndpointCost(terrainAt(path[i - 1])) : double.PositiveInfinity;
             }
 
-            hours[i] = hours[i - 1] + (stepCost / effectiveHexesPerHour);
+            edges[i] = hours[i - 1] + (leaveCost / 2.0 / effectiveHexesPerHour);
+            hours[i] = hours[i - 1] + ((leaveCost + enterCost) / 2.0 / effectiveHexesPerHour);
         }
 
-        return hours;
+        return (hours, edges);
     }
 }
+
+/// <summary>The outcome of <see cref="HexPathfinder.Search"/>: the route, or why there is none.</summary>
+/// <param name="Path">The route, or <see langword="null"/> when none was found.</param>
+/// <param name="LimitReached">
+/// <see langword="true"/> when the search stopped because its expansion budget ran out, so a route may exist but is too long to plan.
+/// </param>
+/// <param name="Expanded">How many nodes the search expanded (the budget itself when <paramref name="LimitReached"/>).</param>
+/// <param name="Progress">
+/// When <paramref name="LimitReached"/>: the best share of the straight-line distance from start to goal that any expanded hex covered
+/// (<c>1 - nearest distance to the goal / start-to-goal distance</c>, between 0 and 1); 0 otherwise.
+/// </param>
+public readonly record struct PathSearch(IReadOnlyList<HexCoord>? Path, bool LimitReached, int Expanded, double Progress = 0);

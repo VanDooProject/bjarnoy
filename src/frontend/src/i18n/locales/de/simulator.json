@@ -7,7 +7,8 @@
     "title": "Premium-Feature",
     "rejected": "Der Kampfsimulator ist ein Premium-Feature. Dieses Konto ist nicht Premium, daher hat der Server die letzte Anfrage abgelehnt.",
     "notPremium": "Der Kampfsimulator ist ein Premium-Feature. Dieses Konto ist nicht Premium.",
-    "honestNote": "Premium kannst du noch nicht kaufen. Hältst du das für einen Fehler, frag den Betreiber dieser Welt."
+    "honestNote": "Für die Registrierungsaufgabe „Benenne deinen Jarl“ bekommst du 14 Tage Premium. Mehr dazu auf der Seite {link} in den Docs.",
+    "honestNoteLink": "Premium"
   },
   "sections": {
     "attacker": "Angreifer",

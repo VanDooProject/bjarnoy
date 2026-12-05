@@ -166,6 +166,19 @@ public static class AdminWorldEndpoints
             errors[nameof(request.SpeedFactor)] = ["Speed factor must be greater than 0."];
         }
 
+        MountainStyle? newMountainStyle = null;
+        if (request.MountainStyle is { } styleName)
+        {
+            if (MountainStyles.TryParseWire(styleName, out var parsedStyle))
+            {
+                newMountainStyle = parsedStyle;
+            }
+            else
+            {
+                errors[nameof(request.MountainStyle)] = ["Mountain style must be 'singleTile' or 'peak'."];
+            }
+        }
+
         var world = await worlds.GetWorldAsync(worldId, cancellationToken);
         if (world is null)
         {
@@ -206,6 +219,8 @@ public static class AdminWorldEndpoints
                 request.EndbossAt.Value,
                 newName,
                 request.Hidden,
+                request.RenownFollowsSpeed,
+                newMountainStyle,
                 cancellationToken);
         }
         catch (WorldCreationException ex)
@@ -448,6 +463,7 @@ public static class AdminWorldEndpoints
         MinimumIslandTiles = generation?.MinimumIslandTiles ?? current.MinimumIslandTiles,
         IslandMaxReach = generation?.IslandMaxReach ?? current.IslandMaxReach,
         IslandMinGap = generation?.IslandMinGap ?? current.IslandMinGap,
+        MountainGenVersion = generation?.MountainGenVersion ?? current.MountainGenVersion,
     };
 
     /// <summary>

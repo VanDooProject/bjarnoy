@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { claimLandfall, enterSettlementAfterOnboarding, placeGuidedBuildings, waitForMapReady } from './helpers';
+import { claimLandfall, enterSettlementAfterOnboarding, placeGuidedBuildings } from './helpers';
+import { waitForMapReady } from './support/render';
 
 // After a deploy an open tab's lazy chunks 404. Entering the settlement used
 // to do nothing then; now the tab loads the new build.
@@ -31,7 +32,7 @@ test.describe('lazy chunk gone after a deploy', () => {
     // The marker only disappears with a full page load.
     await page.waitForFunction(() => !(window as unknown as { __marker?: boolean }).__marker);
     // Demo mode keeps its world in memory, so the fresh load starts at the landing page.
-    await expect(page.getByRole('heading', { name: /put your longhouse somewhere/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toBeVisible();
     expect(mapChunkRequests).toBe(1);
   });
 });

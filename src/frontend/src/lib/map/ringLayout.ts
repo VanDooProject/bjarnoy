@@ -50,13 +50,13 @@ export const BUB1 = 52;
 export const BUB2 = 46;
 /** Hub (the tile itself) diameter. */
 export const HUB = 66;
-export const CARD_W = 200;
+export const CARD_W = 240;
 /**
  * Measured, not nominal: with the build-slots row and a status footer the
  * rendered card is ~180-240px tall (230 for a locked building with one line
  * of reasons); a lower figure here makes every clearance test optimistic.
  */
-export const CARD_H = 240;
+export const CARD_H = 260;
 /**
  * The ring's error note (a rejected build's message)
  * — a short muted explanation, not the full building-detail card, so it
@@ -192,10 +192,26 @@ function arcPlace(
 /** Farthest the inner lane may orbit the tile: past this it stops reading as the tile's own ring. */
 export const LANE1_MAX = 140;
 
-/** `n` bubbles evenly round the whole tile, the first straight up. */
-function fullCircle(n: number, px: number, py: number, r: number): Spot[] {
-  return Array.from({ length: n }, (_, i) => {
-    const ang = -90 + (360 * i) / n;
+/**
+ * `n` bubbles round the whole tile, the first straight up; `freeTop` leaves that spot empty instead. Without `bottom` they sit evenly
+ * (`freeTop` turns the circle half a step). With `bottom` (the slot of Send army) that bubble sits straight below the tile (6 o'clock)
+ * and the others share the two halves of the circle, the first half of them on the right, the rest on the left, each half evenly.
+ */
+function fullCircle(n: number, px: number, py: number, r: number, freeTop = false, bottom = -1): Spot[] {
+  const angles: number[] = [];
+  if (bottom < 0 || bottom >= n) {
+    for (let i = 0; i < n; i++) angles.push(-90 + (360 * (freeTop ? i + 0.5 : i)) / n);
+  } else {
+    const top = freeTop || bottom === 0 ? -1 : 0;
+    const rest = Array.from({ length: n }, (_, i) => i).filter((i) => i !== top && i !== bottom);
+    const right = rest.slice(0, Math.ceil(rest.length / 2));
+    const left = rest.slice(right.length);
+    if (top >= 0) angles[top] = -90;
+    angles[bottom] = 90;
+    right.forEach((i, j) => (angles[i] = -90 + (180 * (j + 1)) / (right.length + 1)));
+    left.forEach((i, j) => (angles[i] = 90 + (180 * (j + 1)) / (left.length + 1)));
+  }
+  return angles.map((ang) => {
     const [x, y] = pt(px, py, ang, r);
     return { x, y, ang };
   });
@@ -209,8 +225,8 @@ function fullCircle(n: number, px: number, py: number, r: number): Spot[] {
  * past LANE1_MAX (a phone-narrow area), wider arcs reaching round the tile, up to the full circle.
  * Always an arc of one circle centred on the tile - never a row or a column.
  */
-export function lane1Arc(n: number, px: number, py: number, area: Rect): Spot[] | null {
-  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1);
+export function lane1Arc(n: number, px: number, py: number, area: Rect, freeTop = false, bottom = -1): Spot[] | null {
+  if (!isCramped(px, py, area)) return fullCircle(n, px, py, LANE1, freeTop, bottom);
   const base = baseAngle(px, py, area);
   return arcPlace(
     n,
@@ -335,6 +351,15 @@ export interface RingLayoutInput {
    */
   wantsNote?: boolean;
   /**
+   * 12 o'clock is reserved for Build / Upgrade (docs/design/ui-guidelines.md §9): a ring that has neither (an army's) leaves that spot
+   * empty, its bubbles start half a step round instead.
+   */
+  freeTop?: boolean;
+  /** Inner-lane slot that sits straight below the tile (6 o'clock): Send army (docs/design/ui-guidelines.md §9). Absent: none. */
+  bottomIndex?: number;
+  /** Size of a persistent side card (an army's info card) to dock beside the ring, or absent for none. */
+  sideCardSize?: { w: number; h: number };
+  /**
    * Size of the whole ring (hub, both lanes, bubbles) as a fraction of full size, 1 by default.
    * Below 1 only where no spot on screen has room for the ring at full size (`ringRoomFor`):
    * the ring gets smaller, never a different shape.
@@ -350,6 +375,8 @@ export interface RingLayoutResult {
   /** Dashed line from the hub to a lane displaced away from the tile. */
   leader: { x: number; y: number; len: number; deg: number } | null;
   card: { x: number; y: number } | null;
+  /** The persistent side card's position (`sideCardSize`), or null when none was asked for. */
+  side: { x: number; y: number } | null;
   /** The error note's position, or null when not requested/applicable. */
   note: { x: number; y: number } | null;
   mode: string;
@@ -413,8 +440,8 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
   const scale = input.scale ?? 1;
   const base = baseAngle(x, y, area);
   const ringArea = scaledArea(area, x, y, scale);
-  const arc1 = lane1Arc(lane1Count, x, y, ringArea);
-  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1);
+  const arc1 = lane1Arc(lane1Count, x, y, ringArea, input.freeTop, input.bottomIndex);
+  const lane1Raw = arc1 ?? fullCircle(lane1Count, x, y, LANE1, input.freeTop, input.bottomIndex);
   const toScreen = (spots: Spot[]): Spot[] =>
     scale === 1 ? spots : spots.map((s) => ({ x: x + (s.x - x) * scale, y: y + (s.y - y) * scale, ang: s.ang }));
   let lane2Full = true;
@@ -481,6 +508,8 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
   // build's message) has no bubble to anchor on, so it docks clear of the
   // ring wherever there's room — unless a card is already up.
   if (wantsNote && !card) note = cardSpot(x, y, base, cardArea, everything(), NOTE_W, NOTE_H);
+  // A persistent side card (an army's info) docks the same edge-aware way as the read-out card, on the side with the most room.
+  const side = input.sideCardSize ? cardSpot(x, y, base, cardArea, everything(), input.sideCardSize.w, input.sideCardSize.h) : null;
 
   return {
     lane1,
@@ -489,6 +518,7 @@ export function layoutRing(input: RingLayoutInput): RingLayoutResult {
     showLane2Track,
     leader,
     card,
+    side,
     note,
     mode: placementMode(x, y, area),
     fits: arc1 !== null && lane2Full,
@@ -530,7 +560,8 @@ export const RING_MIN_SCALE = 0.5;
  * when it already does, otherwise the nearest spot on a `stepPx` grid over the area that does -
  * so the caller can pan the map that far instead of the ring changing shape. Only when no spot
  * of the area has room for the ring at full size does the whole ring shrink (in steps down to
- * `RING_MIN_SCALE`), keeping its shape. `maxScale` is the size the ring is drawn at when it has room
+ * `RING_MIN_SCALE`), keeping its shape. A spot with room for the inner lane as a full circle is preferred at every size;
+ * only where there is none is an arc accepted. `maxScale` is the size the ring is drawn at when it has room
  * (1 = the shapes' own size; the player's ring size setting and the desktop base size raise or lower
  * it, `lib/map/ringSize.ts`). `areaAt` gives the ring's area with the tile at a given
  * x (a landscape phone docks the card on the side away from the tile).
@@ -546,7 +577,9 @@ export function ringRoomFor(
   for (let step = 0; ; step++) {
     const scale = Math.round((maxScale - step * 0.1) * 100) / 100;
     if (scale < RING_MIN_SCALE - 1e-9) break;
-    const room = roomAtScale(x, y, areaAt, shapes, scale, stepPx);
+    // A full circle (Build / Upgrade straight above the tile) wherever the area has room for one at this size;
+    // an arc only where it has none.
+    const room = roomAtScale(x, y, areaAt, shapes, scale, stepPx, true) ?? roomAtScale(x, y, areaAt, shapes, scale, stepPx, false);
     if (room) return { ...room, scale };
   }
   return { x, y, scale: RING_MIN_SCALE };
@@ -559,12 +592,14 @@ function roomAtScale(
   shapes: RingShape[],
   scale: number,
   stepPx: number,
+  fullCircle: boolean,
 ): { x: number; y: number } | null {
   // The inner lane is what rules most spots out, and checking it alone is cheap: those shapes first.
   const ordered = [...shapes].sort((p, q) => p.lane2Count - q.lane2Count || q.lane1Count - p.lane1Count);
   const fitsAt = (px: number, py: number) => {
     const area = areaAt(px, py);
     if (px < area.left || px > area.right || py < area.top || py > area.bottom) return false;
+    if (fullCircle && isCramped(px, py, scaledArea(area, px, py, scale))) return false;
     return ordered.every((s) =>
       s.lane2Count === 0
         ? lane1Arc(s.lane1Count, px, py, scaledArea(area, px, py, scale)) !== null

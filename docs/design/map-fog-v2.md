@@ -14,19 +14,20 @@ turns to fogged), it says **fog boundary** or **vision edge**, never
 
 ## 1. Layer semantics — confirmed
 
-- **Black fog** (`FOG_SCOUTED`, dark, near-black) = explored, but no realm
-  presence / troops there *right now* — "you've been here, can't see it now."
+- **Dark tier** (out-of-sight; a *desaturation*, not a near-black overlay —
+  §2.10) = explored, but no realm presence / troops there *right now* —
+  "you've been here, can't see it now." The ground is still readable, drained
+  of colour and a little dimmer.
 - **White mist** (`FOG_UNEXPLORED`, near-white) = never scouted at all.
 
-This matches the current code (`FOG_SCOUTED` / `FOG_UNEXPLORED`) — no
-inversion needed. Confirmed before baking ramp/color logic into the backend
+The roles match the original design — no inversion needed. Confirmed before baking ramp/color logic into the backend
 generator, since flipping it later means redoing both the C# and TS ramp
 implementations.
 
 **The two tiers are nested, not adjacent.** Ground that was never scouted is
 also, necessarily, not in sight right now — "never been there" implies "can't
 see it now." So `unknown ⊆ outOfSight` as sets: **wherever white mist
-applies, black fog applies too.** The mask's own two channels already encode
+applies, the dark tier applies too.** The mask's own two channels already encode
 it that way — R (unknown) is measured past the *explored* ring, G
 (out-of-sight) past the *line-of-sight* ring, and the explored ring is
 always the outer of the two (`WorldModel.exploredRadius` is
@@ -40,14 +41,14 @@ Chained towers and armies still add their own sources; ground explored before st
 That invariant is what makes the layer stack in §4 correct as a plain stack:
 
 - **The dark tier is a full underlay.** Everything outside current line of
-  sight is tinted, all the way out to the edge of the world. Its ramp
-  saturating a couple of hexes past the visible ring and then staying
+  sight is desaturated, all the way out to the edge of the world. Its ramp
+  saturating four hexes past the visible ring and then staying
   saturated forever is the intended behaviour, not an unbounded-tint bug —
   it is exactly "the whole world except what I can see".
 - **The mist quad simply covers it up** wherever the mist is opaque. The
   dark band you actually see is therefore the window where the mist above
   has not gone fully opaque yet — its width is set by where the mist ramp
-  turns over (`UNKNOWN_EDGE` in `FogMaskLayer.ts`), not by anything in the
+  turns over (`UNKNOWN_EDGE` in `FogField.ts`), not by anything in the
   G channel.
 
 Two consequences worth stating so they aren't "fixed" later by someone
@@ -62,18 +63,24 @@ reading only one tier's code:
   `alpha = max(unknown, outOfSight * SCOUTED_ALPHA)`), which is a *different*
   result from stacking two premultiplied quads: the mix keeps more terrain
   readable through the transition band, the stack is darker there. §4's
-  two-quad split (needed so troop markers can sit between the tiers) means
+  split (needed so troop markers can sit between the tiers: the dark tier is
+  a filter on everything under `markerLayer`, the mist a quad over it) means
   the shipped renderer is the stack. Deliberate — noted here because the
   two are easy to mistake for each other.
 
-### 1a. Guild shared vision — new requirement, not in the original plan
+### 1a. Guild shared vision
 
-As long as a player is in a guild, they share vision with guildmates. This
-means the fog mask's visibility sources are **not** just the requesting
-player's own settlements — they're the union of every settlement owned by
-every member of the requesting player's guild (guilds already exist
-server-side: `GuildEntity`, `GuildService`, `GuildRules`,
-`Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+While you are in a guild, you share vision with every member of that guild in the same world:
+
+- **Live sight:** every member's settlements, connected towers and marching armies count as your own vision sources.
+- **Memory:** every member's stored explored ground counts as explored for you.
+- Everything that depends on vision uses this shared view: the fog mask, rival settlements and buildings (§1h) and
+  foreign troops (§1g).
+- What you see only through guildmates is not saved into your own explored history. When you leave the guild (or are
+  kicked, or it disbands), you are left with your own sight and your own memory.
+
+Guilds live server-side (`GuildEntity`, `GuildService`, `GuildRules`, `Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+`ExploredAreaService` resolves the members and is the one place the union is built; every fog-gated read goes through it.
 
 Consequences for the plan:
 
@@ -85,7 +92,7 @@ Consequences for the plan:
 - Leaving/joining a guild must force a mask refetch (bump `fogVersion` in
   the store) even though the player's own settlements didn't change.
 
-**Option B — per-player cache, cheap merge.** A guild-wide BFS re-run on every single member's
+**Option B — per-player cache, cheap merge (not built yet: the per-chunk cache keyed by the sources and history in reach covers the guild union today).** A guild-wide BFS re-run on every single member's
 level-up is wasteful — the expensive step (the distance transform) doesn't
 need to redo for every member just because one of them changed. Instead:
 
@@ -117,14 +124,34 @@ on every member's settlement change. Both are needed.
 ### 1c. Option C — live layer, never cached, composited in the shader
 
 **Implemented.** `fogShader.ts`'s `uArmyVisionSources`/`uArmyVisionCount`/
-`uArmyVisionRadius` uniforms, uploaded every tick by `HexMapRenderer` from
+`uArmyHexSize`/`uArmyRamp` uniforms, uploaded every tick by `HexMapRenderer` from
 its own already-computed live army render positions (`resolveArmyPoint`,
-reused as-is), composited as a multiplicative reveal on the ramp values —
-never written into `uMask`/`uMaskPrev`, exactly as designed below. The
-vision radius is a single flat constant (`ArmyVisionRadiusHexes`, backend;
-`ARMY_VISION_RADIUS_HEXES`, frontend) rather than per-unit-type, since no
-unit anywhere in `UnitCatalogue` carries a vision stat to draw a different
-number from.
+reused as-is), composited as a `min()` of the troop's own ramps with the
+mask's ramp values — never written into `uMask`/`uMaskPrev`, exactly as designed below. The uniforms are `uArmyVisionSources` (x, y), `uArmyVisionRadii` (one radius in hexes per source), `uArmyVisionCount`,
+`uArmyHexSize` and `uArmyRamp`; the ramp offsets and margins are relative to each source's own radius. Vision is a
+per-unit-type stat (`UnitDefinition.VisionRadius`, in rings): Thrall 3; Spearman, Axeman, Bowman, Skirmisher, Berserker,
+Provisioner and Settler 2; Catapult and Ram 1; Karve 6; Longship 4. Faster units see a little more (scouts), stronger
+ones less. An army or fleet sees as far as the highest value among the unit types actually in it (count above zero),
+plus the Ravens' rings of its home settlement (additive). The backend computes this once
+(`FogVisionRadii.ArmyVisionRadius`) and uses it for the live disc, the persisted walked-ground reveal and
+`ArmyResponse.visionRadius`. The client draws that field as is and computes nothing itself.
+
+**Edge shaping.** The troop writes its own pair of ramps in the mask's own
+units (0 at the troop, 1 far away, one per channel) and takes the `min()`
+with the mask's R/G before `edgeBand`/`tierAlpha` run, so the edge noise,
+softness and wisps act on it exactly as on the village's edge. Distance is
+hex-euclidean (world offset divided by a per-axis hex size, matching
+`demoFogMask.ts`'s `ringDistance`/`hexEuclideanDistance`), so the clearing is
+a flat ellipse on screen like the village's, not a world-unit circle. The
+ramps are narrower than the village's 14/4 margins, so the edge is the
+village look at a smaller scale: with R the army vision radius, the black
+(out-of-sight) ramp starts at R−0.25 and fades over 4 hexes, the white
+(unknown) ramp starts at R+0.75 and fades over 6 hexes
+(`ARMY_FOG_*_OFFSET`/`_MARGIN` in `FogMaskLayer.ts`). The black margin is the
+mask's dark margin (`OUT_OF_SIGHT_RAMP_MARGIN_HEXES`, `fogRamp.ts`): the shader's
+dark edge window is in ramp units of it, so the two must match. With R=2 the
+dark tier fades in over 2.05–3.45 hexes, the white over 2.99–4.10, and wisps
+reach about 7.55 at most (the outer reach only ever shrinks, §2.10).
 
 Live army-granted vision — the rest of this section is the original design.
 
@@ -260,12 +287,14 @@ alongside B and C, not an extension of either:
   OR-ed into over time, never cleared by a settlement leveling or an army
   moving on. A real table/blob, not a derived value: `PlayerExploredEntity`
   or similar, keyed `(playerId, worldId, chunkCoord) → byte[]`.
-- **Growth.** Whenever an army's live position (§1c) enters a hex not yet
-  in that player's persisted set for the relevant chunk, that hex gets
-  OR-ed in — same trigger as the live-vision uniform array update, just
-  also written back instead of only driving the per-frame shader
-  composite. Settlement founding/leveling still OR-in the current
-  `exploredRadius` ring the same way it always has.
+- **Growth.** Every hex an army walks counts as explored, together with
+  its vision radius around each hex of the route. This holds whether or
+  not anyone was watching: a server restart or a closed browser leaves no
+  gap. The persisted set is filled from the army's route and the clock
+  (all hexes reached so far on the current leg, and each finished leg
+  when it ends), not from the live position at the moment of a fog read.
+  Settlement founding/leveling still OR-in the current `exploredRadius`
+  ring the same way it always has.
 - **Composition.** The static mask a player/guild sees is now: persisted
   explored history (this section) **OR** current settlement rings
   (Option B) **OR** current live-army radius (Option C, still shader-only
@@ -288,6 +317,16 @@ alongside B and C, not an extension of either:
   walked hexes) from what gets merged for that player going forward,
   without touching what that player personally OR-ed into their own
   record.
+
+**Trail fringe.** Explored history has no hard edge. Every unexplored hex
+within 6.75 hexes (euclidean) of explored ground gets the troop's own ramp
+in R: `trailRamp = round(255 * clamp((d - 0.75) / 6, 0, 1))` (offset 0.75,
+margin 6, `d` = distance to the nearest explored hex), and the baked value
+is `min(sourceRamp, trailRamp)`. A stored army trail therefore reads as the
+same soft path as the troop's live clearing. Constants:
+`FogMaskGenerator.TrailFringeOffsetHexes` / `TrailFringeMarginHexes`, equal to
+the frontend's `ARMY_FOG_WHITE_OFFSET` / `ARMY_FOG_WHITE_MARGIN`. The reach
+(8 steps) stays inside the one-chunk history ring of §3.
 
 ### 1f. What fog is protecting — current state, not terrain shape
 
@@ -350,7 +389,29 @@ and treats as out of scope: whether the settlement-listing endpoints
 *other* callers use (world map view, guild rosters, etc., for an
 authenticated player who has already founded) are properly scoped. That's
 an existing-endpoint audit; the landing-page fix above is scoped narrowly
-to the one genuinely pre-authentication, current-state-exposing path.
+to the one genuinely pre-authentication, current-state-exposing path. (Since resolved for rival settlements: see §1h.)
+
+### 1h. Rival settlements: fog gate
+
+A rival settlement is delivered as soon as you can see any of it through the fog: its Longhouse centre or one of its
+standing buildings lies where your fog is not fully opaque, or such ground lies inside the claim disc of its Longhouse or of
+one of its towers. A building is only sent when its own hex lies in that area; a Longhouse or tower is sent as soon as any
+hex of its claim disc does, wherever it stands itself. A building under construction is shown as a construction site
+(level 0) when its hex lies in that area. The realm border is drawn from the full discs of the Longhouse and
+every tower sent, without the chain rule, and clipped by fog. "Not fully opaque" reaches 11.2 hexes (straight-line
+distance) past the explored ring of each of your settlements and towers and 5.55 hexes past the vision of each of your
+marching armies. Stored explored ground gets the same 5.55 hexes as a marching army's vision, because the fog fades out
+from it the same way (the mask bakes that fringe around it). The label rule stays: on the Longhouse when its
+hex is explored, otherwise on the nearest visible hex of the realm.
+
+### 1g. Foreign troops
+
+Troops of other players (and camp beasts) marching inside your sight are shown on the map in their owner's colour, as
+a flag or ship. Sight is your settlements' and towers' visible rings and the vision of your own marching armies. You see
+only a short stretch of their route ahead of them, inside your sight (+1 hex): the marker moves along it, but the route
+itself is not drawn, and you see neither the stretch behind them nor their mission or target. You do see their units:
+hovering the marker (desktop) or tapping it (phone) shows the exact unit stacks, as for your own armies. Troops standing at
+home or as a guest garrison are not shown. An army without a home is drawn in its owner's realm colour.
 
 ## 2. Rendering mechanics — inlined (closes the "original plan" gap)
 
@@ -388,12 +449,14 @@ RGBA8, one texel = one doubled-row cell:
 |---|---|
 | R | `unknown` ramp — `0` fully explored → `255` fully unknown |
 | G | `outOfSight` ramp — `0` currently visible → `255` fully out of sight |
-| B | per-hex stable noise seed (deterministic per-hex warp variation without a second lookup) |
+| B | baked smooth "lump": deterministic value noise of the texel's own position (about 2 hexes at 60% plus about 1 hex at 40%), `0..255`. Hex and interpolation texels alike, computed from `(u, v)` and never averaged. The shader pushes the edge in or out by it (§2.10). Not a per-hex hash: `FogMaskGenerator.TexelLump` (C#) and `fogLump.ts` (TS) are the same maths, pinned by one golden table of texels in both test suites |
 | A | reserved (future third vision tier, e.g. ally-shared) |
 
 Both R and G are baked as continuous *ramps* (not booleans) in the
-generator, using the margin constants already in `map-fog-rendering.md`
-(`FOG_MARGIN_HEXES`, `FOG_VISIBLE_MARGIN_HEXES`). Baking the ramp, not a
+generator: R over `UnknownMarginHexes` (14), G over `OutOfSightMarginHexes`
+(4; it was 2 before the Desaturate look, which needs room for the edge
+displacement). The mask version (`FogMaskGenerator.Version`, 3) is part of the chunk ETag, so
+cached masks re-bake whenever the output changes. Baking the ramp, not a
 boolean, is what keeps the shader free of distance math or jitter
 constants — see §2.4.
 
@@ -597,6 +660,84 @@ This is Phase 6 work in the original phased breakdown (cut over once v1
 is fully deleted, not before — a mid-cutover panel showing half-real,
 half-stale data is worse than the old one), but it's listed here as a
 concrete requirement so it doesn't fall through as "obviously implied."
+
+### 2.9 Shared field (one fog pass, two cheap quads)
+
+The two stage quads (dark fog under `markerLayer`, white mist over it) used to each run the whole fog shader (mask +
+cross-fade, army vision, edge noise, drift) over every screen pixel, every frame. Now the shader runs once, into a
+world-anchored render texture, and the quads only sample it.
+
+- **`FogField`** (`lib/map/fog/FogField.ts`, shader `FOG_FIELD_FRAGMENT`) writes `R` = out-of-sight tier alpha and
+  `G` = unknown tier alpha. It is the only place with the mask/noise/army math. Two things read it, through one shared
+  GLSL snippet (`FOG_FIELD_SAMPLE_GLSL`: world mapping, snapshot blend): `FogMaskLayer`, the mist composite quad
+  (`FOG_COMPOSITE_FRAGMENT`), samples the field with linear filtering and outputs `mistColour * G`, premultiplied; and
+  `FogDesaturateFilter` (§2.10) reads `R`.
+- **Anchoring and resolution** (`fogFieldPlan.ts`): the field covers the visible world rect plus a quarter viewport on each
+  side, at 2 CSS pixels per texel at the zoom it was rendered at, capped at 2048 texels per side (so the texels get
+  coarser than 2 CSS px once the viewport is wider than ~2730 CSS px). The world rect is snapped outwards to a grid of
+  one world-space texel anchored at world origin (and is one texel larger than the unsnapped rect, so coverage never
+  shrinks), so every re-render at the same zoom samples the same world points and the edge does not shimmer.
+- **Re-render triggers** (`fogFieldRenderReason`, pure and unit-tested): the visible rect leaves the covered rect; zoom
+  changed by more than 20% since the render; mask texture, placement, army vision sources, debug switches or viewport
+  size changed; every frame while the reveal cross-fade runs; and at most every 125 ms (~8 fps) while drift is on
+  (`fogDebugFlags.drift` and fog motion allowed). Otherwise the previous texture is reused. A reveal fade that finishes
+  while the fog quads are hidden leaves the field marked dirty, so the first visible frame re-renders it.
+- **Smooth drift**: `FogField` keeps two snapshots (previous and newest, two render targets, each with its own world
+  rect since the anchor can move between renders). A periodic drift render goes into the other slot and is rendered one
+  drift interval ahead (`driftRenderPhase`); the composite samples both snapshots at the pixel's world position and mixes
+  them by `driftBlendWeight` = clamp((now - newestRenderedAt) / 125 ms, 0, 1), updated every frame. The previous snapshot
+  therefore fades into the newest one just as the next render replaces it, and the edge moves steadily instead of
+  jumping ~5 px eight times a second. Every other render (first, input change, camera, army sources, reveal fade) is
+  shown alone (weight 1 on the newest snapshot), so it neither lags nor ghosts; the first drift render after such a
+  render covers two intervals of drift over one interval, i.e. the clouds move at up to twice their speed for 125 ms.
+- **Debug views**: `showRawMask` / `showEffectiveMask` are written into the field's RGB by the field pass and shown as-is by
+  the mist quad (field resolution, linear filtered; the desaturation filter is off while one is on); `warp` zeroes the noise amplitudes in the field pass.
+- **Unchanged**: the CPU-side lookups (`fogCoverage`, `pickerFogShare`, `fogPerfStats`) do not touch the field.
+
+Measured in a software renderer at 1280x800 (settlement view, fog quads hidden vs shown, median frame; the machine was
+shared, so numbers are +-100 ms): fog cost was ~190 ms/frame with drift on and ~320 ms with drift off on `main` (two
+full-screen shader quads); with the field it is ~60 ms with drift on (field re-rendered at ~8 fps plus two sampling quads)
+and ~40 ms at rest (sampling quads only).
+
+### 2.10 Edge shaping (A+B) and the Desaturate filter
+
+**Why the edge used to read as an ellipse.** The ramps are euclidean distance in hex units on a map drawn squashed, so every
+contour is a flat ellipse on screen. Three things kept it from reading as anything else: the dark ramp was only 2 hexes wide
+(a displacement of a hex or so swallowed it), the mist's outer noise reach was one fixed ramp value everywhere (its outermost
+contour stayed a clean ellipse however ragged the inside was), and the only per-hex variation was a hash (grain, not shape).
+
+**A+B shaping** (`FOG_FIELD_FRAGMENT`, constants in `FogField.ts`, all in ramp units derived from hexes):
+
+- **A, baked lumps.** The mask's B channel (§2.2) is a smooth lump value. The tier's edge is displaced by
+  `(lump - 0.5) * EDGE_NOISE`: whole lumps of a hex or two are pushed in or out, identically in every frame.
+- **B, warped clouds.** The drifting cloud field is domain-warped (fbm sampled at a coordinate displaced by a coarse fbm),
+  so the displacement has swirls and pinches instead of round blobs. It displaces by `(cloud - 0.5) * EDGE_NOISE`, summed with
+  the lump. `EDGE_NOISE` is 3.0 hexes of mist edge (of 14) and 1.8 hexes of dark edge (of 4), each at the 0.65 A+B weight.
+  The `warp` debug flag zeroes both displacements and the pull-in below.
+- **Narrow mist fade.** The mist goes 0 to opaque over 2.6 hexes (`UNKNOWN_EDGE`) after a half-hex start, so the displaced edge
+  reads as ragged, not as a gradient. The dark edge runs 0.3 to 1.7 hexes past the visible ring (`OUT_OF_SIGHT_EDGE`), its
+  noise window closing at `NOISE_REACH[1]` = 0.6 of the 4-hex ramp.
+- **Outer reach pull-in.** Where `mix(lump, cloud layer 2, 0.5)` is high, the mist's noise window closes up to 4 hexes
+  earlier than `NOISE_REACH[0]` (never closer than the mist's own fade end), so the outermost contour is not one ellipse.
+  The reach only ever shrinks, so `FOG_MIST_OPAQUE_AT_RAMP` (terrain culling and the backend's `MistOpaqueAtRamp`,
+  derived from `NOISE_REACH[0]`) stays a valid bound: the ground past it is still provably under opaque mist.
+- The noise is read from the lattice texture, never a float ALU hash (`shaderNoise.test.ts` enforces it).
+
+**Desaturate filter** (`FogDesaturateFilter.ts`, shader `FOG_DESATURATE_FRAGMENT`). The dark tier is no longer a
+near-black overlay but a Pixi filter on `underFogLayer`, a container holding `world` and the camp paws (everything under
+`markerLayer`). Where the field's `R` is set it pulls bright tones (sand, foam, snow) toward mid grey, desaturates, dims and
+gives a slight cool tint. Defaults: desaturate 0.88, bright pull 0.6, darken 0.50, greying ramp 1.5 (`fogDebugTuning`, live
+sliders in the fog debug panel). The greying (bright pull and desaturation) follows `1 - (1 - R)^ramp` instead of `R`, so it
+reaches full strength sooner past the edge of sight: with the plain ramp the land just outside sight stayed a murky
+half-desaturated green, most visibly on the settlement map's dense forest art. Dimming and tint stay on `R`. The world view's sea is the in-canvas `SeaBackdrop` quad at the bottom of `underFogLayer` (`seaBackdrop.ts`), so the tier greys it like the rest. Where the canvas is transparent (the settlement view's CSS mist backdrop shows through) the old dark tint (`0x0b1116` at alpha 0.6 times
+`R`) is added so the tier stays visible there. The filter exists only while the dark tier is shown (otherwise no pass at
+all) and not during a debug view.
+
+- *Cost*: one offscreen render target per frame holding the whole of `underFogLayer`, drawn back through the shader. The
+  filter's `filterArea` is pinned to the renderer's screen rectangle (updated on resize), so Pixi does not measure the world's
+  bounds every frame; `resolution` and `antialias` inherit the canvas's.
+- *Alignment*: the filter takes its screen position from its own uniforms (`uOutputFrame.xy + vTextureCoord * uInputSize.xy`),
+  which is the screen space the field is sampled in, so the greyed edge sits exactly where the mask puts it.
 
 ## 3. Chunked mask delivery — adopted, not deferred
 
@@ -817,6 +958,16 @@ per-player raw-distance-buffer tier of the cache (only the final PNG is cached),
 eager prefetch of a player's own history on session start, and the §2.8 debug
 panel rewrite.
 
+### Overview
+
+The chunk window is capped (`FogChunkService.MaxChunksPerRequest` = 256, a 16 x 16 window), so a zoomed-out viewport can be larger than it. Beyond the window the client samples a whole-world, coarse **overview** instead of showing a hard fog edge.
+
+- **Endpoint:** `GET /api/v1/worlds/{id}/fog-overview` (same realm scoping as `fog-chunks`; read-only, the current discs are laid over the stored history in memory and nothing is persisted) returns `{ factor, minU, minV, width, height, version, png }`. `minU`/`minV` are in detailed texels; `png` is a base64 RGBA8 PNG of `width` x `height`.
+- **Factor:** the smallest power of two `f` in 1..64 for which the grid (the world's texel bounds floored/ceiled to multiples of `f`, divided by `f`) is at most 1024 on both axes (64 if none fits). `f` divides the 64-texel chunk, so a chunk covers whole blocks. Radius 4000 gives 16.
+- **Pixels:** one texel per `f x f` block of detailed texels. R = 255 - 255 x (explored hex texels / hex texels in the block); G = 255 - 255 x (hexes within a source's `VisibleRadius`, same euclidean distance as the detailed out-of-sight ramp, counted once across sources / hex texels in the block); B = 0. A block with nothing is 255/255, the client's "unknown" default. Nothing is baked at full resolution: cost scales with the stored chunks, the source discs and the grid.
+- **Caching:** the version is a hash of `FogMaskGenerator.Version`, `FogOverviewGenerator.Version`, the factor, the overview bounds, the sorted explored-chunk tokens and the sorted sources. It is the ETag (an unchanged world is a 304) and keys a 10-minute sliding `IMemoryCache` entry, like a chunk.
+- **Client:** samples the overview wherever the chunk window has no data, blending it over the window's outer 16 texels so the hand-over has no seam.
+
 ### Sequencing — dynamic chunking, not a deferred 1×1 shortcut
 
 Both ends implement real multi-chunk support in Phase 1–4, not a
@@ -836,6 +987,10 @@ is no separate "big world" mode to forget to test. World-radius growth
 later just changes how many chunks exist, not which code path runs.
 
 ## 4. Layer stack — resolves the `fogWorld` hack
+
+> **As shipped:** the dark tier is no longer a quad. `world` and the camp paws sit in `underFogLayer`, which carries
+> `FogDesaturateFilter` (§2.10), so the stack is `underFogLayer`, `markerLayer`, `whiteMistLayer`. The diagrams below are the
+> original design and still show `blackFogLayer`.
 
 Current stage order (`HexMapRenderer.mount()`):
 

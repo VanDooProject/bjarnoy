@@ -13,7 +13,10 @@ import {
   CARD_H,
   CARD_W,
   HUB,
+  isCramped,
   LANE1_MAX,
+  lane1Arc,
+  scaledArea,
   layoutRing,
   NOTE_H,
   NOTE_W,
@@ -266,6 +269,45 @@ describe('ring layout on a phone', () => {
   it('leaves a tile whose ring already fits where it is', () => {
     const { area } = PHONES[2];
     expect(ringRoomFor(230, 360, () => area, SHAPES)).toEqual({ x: 230, y: 360, scale: 1 });
+  });
+
+  it('moves the map until the inner lane is a full circle with its first bubble straight up, where the screen has room for one', () => {
+    // A 1421x674 desktop window, tile low on the left: an arc would still fit here at 1.4x, but a full circle does after a pan.
+    const desktop = { left: 16, top: 76, right: 1405, bottom: 658 };
+    const shapes = ringShapes(3, [4, 5, 4, 3, 3, 3]);
+    const room = ringRoomFor(480, 450, () => desktop, shapes, 12, 1.4);
+    expect(room.scale).toBe(1.4);
+    expect(room.y).toBeLessThan(450);
+    expect(isCramped(room.x, room.y, scaledArea(desktop, room.x, room.y, room.scale))).toBe(false);
+    const first = lane1Arc(3, room.x, room.y, scaledArea(desktop, room.x, room.y, room.scale))![0];
+    expect(first.ang).toBe(-90);
+  });
+
+  it('freeTop leaves 12 o\'clock empty at every count, evenly spaced; without it the first bubble sits there', () => {
+    const area = { left: 0, top: 0, right: 1600, bottom: 900 };
+    for (const n of [1, 2, 3, 4, 5]) {
+      const free = lane1Arc(n, 800, 450, area, true)!;
+      expect(free.some((s) => Math.abs(s.ang - -90) < 1e-9)).toBe(false);
+      expect(free).toHaveLength(n);
+      const normal = lane1Arc(n, 800, 450, area)!;
+      expect(normal[0].ang).toBe(-90);
+    }
+  });
+
+  it('a side card docks clear of every bubble and inside the card area', () => {
+    const area = { left: 16, top: 76, right: 1405, bottom: 658 };
+    const layout = layoutRing({ x: 700, y: 360, area, cardArea: area, lane1Count: 3, lane2Count: 0, parentIndex: -1, cardAnchor: null, freeTop: true, sideCardSize: { w: 232, h: 236 } });
+    const side = layout.side!;
+    expect(side.x).toBeGreaterThanOrEqual(area.left);
+    expect(side.x + 232).toBeLessThanOrEqual(area.right);
+    expect(side.y).toBeGreaterThanOrEqual(area.top);
+    expect(side.y + 236).toBeLessThanOrEqual(area.bottom);
+    for (const spot of layout.lane1) {
+      const clearX = spot.x + BUB1 / 2 < side.x || spot.x - BUB1 / 2 > side.x + 232;
+      const clearY = spot.y + BUB1 / 2 < side.y || spot.y - BUB1 / 2 > side.y + 236;
+      expect(clearX || clearY).toBe(true);
+    }
+    expect(layoutRing({ x: 700, y: 360, area, cardArea: area, lane1Count: 3, lane2Count: 0, parentIndex: -1, cardAnchor: null }).side).toBeNull();
   });
 
   it('draws the ring at maxScale when it fits there, and shrinks below it only where it has to', () => {

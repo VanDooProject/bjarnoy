@@ -75,17 +75,30 @@ For the words in the UI, see [copy-guidelines.md](copy-guidelines.md).
   shorter name, not a smaller font.
 - Never rely on `hyphens: auto` for this: whether a browser has a dictionary depends on the platform.
 
-## 9. Ring menu: Build and Upgrade at 12 o'clock
+## 9. Ring menu: Build and Upgrade at 12 o'clock, Send army at 6 o'clock
 
 - Build (empty tile) and Upgrade (built tile) always sit straight above the tile (12 o'clock, 0°) on the ring's inner
   lane, on every tile. All other actions follow clockwise at even spacing and never take that spot. The map moves so
   the full circle fits around the tile.
+- Send army (Attack on a rival's tile, Send army here on a rival army's ring) always sits straight below the tile
+  (6 o'clock, 180°). The other actions share the two halves between the fixed spots, the first half of them on the
+  right, the rest on the left, evenly spaced within each half.
+
+## 10. On phones, one layer at a time
+
+- On a phone (the compact HUD: width ≤ 768px or height ≤ 500px), a layer (modal, drawer, sheet, menu, ring) shows
+  alone over the plain map: every HUD element and every layer beneath it is hidden while it is open and comes back,
+  with its state, when it closes. Only the status banners (connection, account restricted) stay.
+- This holds for the ring menu and the army dispatch sheet too, although the map stays tappable under them.
+- Layers register through the shared phone layer stack (`usePhoneLayer`); HUD elements hide through it. No view keeps
+  its own "hide X while Y is open" check.
 
 ## Checklist for a UI PR
 
 - [ ] No button left that can only fail; moved actions removed from their old place (handler, i18n, tests).
 - [ ] Nav entries match the player's state; the rule lives in one place.
 - [ ] No chrome without information on phones; reserved space for removed chrome is gone.
+- [ ] On phones, an open layer shows alone over the map; HUD and lower layers come back when it closes.
 - [ ] 16px HUD gutter from every viewport edge (top included); popovers fully on-screen at 360×740 and 390×844.
 - [ ] Every enter has a leave, including data-driven unmounts; motion goes through the motion setting.
 - [ ] Shared components share their mount/animation/gesture code across views.

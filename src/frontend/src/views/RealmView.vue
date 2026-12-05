@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -70,7 +71,7 @@ const tocLinks = computed(() =>
     <section id="count" class="block">
       <h2>{{ $t('docs.realm.count.heading') }}</h2>
       <p class="text">{{ $t('docs.realm.count.body', { level: FIRST_TOWER_LONGHOUSE_LEVEL }) }}</p>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table class="small" data-testid="tower-limit-table">
           <thead>
             <tr>
@@ -85,7 +86,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section id="where" class="block">
@@ -111,6 +112,11 @@ const tocLinks = computed(() =>
       <h2>{{ $t('docs.realm.linked.heading') }}</h2>
       <p class="text">{{ $t('docs.realm.linked.body') }}</p>
     </section>
+
+    <section id="switching" class="block">
+      <h2>{{ $t('docs.realm.switching.heading') }}</h2>
+      <p class="text">{{ $t('docs.realm.switching.body') }}</p>
+    </section>
   </DocsPageLayout>
 </template>
 
@@ -135,11 +141,6 @@ const tocLinks = computed(() =>
 }
 .rules li {
   margin-bottom: 6px;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

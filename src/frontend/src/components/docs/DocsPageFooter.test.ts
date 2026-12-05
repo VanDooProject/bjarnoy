@@ -42,14 +42,14 @@ describe('DocsPageFooter', () => {
   });
 
   it('has no next link on the last page', () => {
-    const w = mountFooter('wastedLands');
+    const w = mountFooter('premium');
     expect(w.find('[data-testid=docs-next]').exists()).toBe(false);
-    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wildlife-camps');
+    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wasted-lands');
   });
 
   it('walks across groups: the last of one group links to the first of the next', () => {
     expect(mountFooter('bogLands').get('[data-testid=docs-next]').attributes('href')).toBe('/docs/tech-tree');
     wrapper!.unmount();
-    expect(mountFooter('training').get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/walls');
+    expect(mountFooter('training').get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/realm');
   });
 });

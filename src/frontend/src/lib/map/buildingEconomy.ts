@@ -2,7 +2,8 @@
 // BuildingModal.vue's build/details screen, so both always show the exact
 // same "current stats" for a tile instead of two formulas drifting apart.
 import type { ResourceLine } from '../../api/types';
-import { neighbors, type AxialCoord } from '../hex/coords';
+import { hexDistance, neighbors, type AxialCoord } from '../hex/coords';
+import { isLakeFishingHut } from './placementRules';
 import type { Terrain, Tile } from './types';
 
 export type BuildingKind = NonNullable<Tile['buildingType']>;
@@ -18,11 +19,12 @@ export type BuildingModifier =
   | { kind: 'trainsLandTroops' }
   | { kind: 'trainsShips' }
   | { kind: 'trainsCivilians' }
-  | { kind: 'terrainBoost'; terrain: 'forest' | 'mountain' | 'bog' | 'lake'; percent: number }
-  | { kind: 'coastal'; percent?: number }
+  | { kind: 'coastal' }
   | { kind: 'shrineFavour'; percent: number; domain: 'landAttack' | 'food' | 'wood' | 'shipAttack' }
   | { kind: 'odinFavour'; buildTimePercent: number; visionRings: number }
   | { kind: 'radiusBoost'; percent: number; range: number; resource: 'wood' | 'food' | 'iron' }
+  // The boost a producer receives from the mills of its own settlement within their range (`incomingRadiusBoostPercent`).
+  | { kind: 'millBoost'; percent: number; source: 'sawmill' | 'cropmill' | 'hammerschmiede' }
   // A wall hex (docs/design/economy.md section 5): it blocks every land army; the gate lets the owner's through.
   | { kind: 'palisadeWall' }
   | { kind: 'palisadeGate' }
@@ -38,6 +40,8 @@ export type BuildingModifier =
 export interface BuildingLevelStats {
   output?: BuildingOutput;
   modifier?: BuildingModifier;
+  /** The mill boost the building receives (a `millBoost` modifier), shown next to `modifier`. */
+  receivedBoost?: Extract<BuildingModifier, { kind: 'millBoost' }>;
 }
 
 /** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its level + 1 rings (line of sight). */
@@ -48,31 +52,6 @@ export function towerVisibleRadius(level: number): number {
 /** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its level + 3 rings (`ScoutRingHexes`). */
 export function towerExploredRadius(level: number): number {
   return Math.max(0, level) + 3;
-}
-
-/**
- * The terrain a building's production is boosted by adjacency to, mirroring
- * the server-authoritative table in `BuildingCatalogue.cs`'s `Boosts`
- * dictionary (10% per matching direct neighbour, capped at 50% — see
- * `boostMultiplier` below). A building with no entry here (Farm/PumpkinFarm
- * included) gets no such bonus. Sawmill has no entry either — it has no
- * production of its own to be terrain-boosted any more, see
- * `RADIUS_BOOST_TARGETS`/`radiusBoostPercent`/`radiusBoostRange` below.
- */
-export const BOOST_TERRAIN: Partial<Record<BuildingKind, Terrain | readonly Terrain[]>> = {
-  lumberjack: 'forest',
-  quarry: 'mountain',
-  // The hut itself already stands on coastal water; more open sea around it
-  // is what the backend rewards, not the land it backs onto. A hut on a bog
-  // lake's half shore counts the lake hexes around it the same way.
-  fishinghut: ['sea', 'lake'],
-  // The bog around a bog-ore works: any bog hex (moss, shore, creek, mouth, spring) or lake water.
-  bogoreworks: ['bog', 'lake'],
-};
-
-/** Mirrors `BuildingCatalogue.BoostMultiplier`'s 10%-per-neighbour curve, capped at 50% (5 of 6 neighbours). */
-function boostMultiplier(matchingNeighbours: number): number {
-  return 1 + Math.min(matchingNeighbours * 0.1, 0.5);
 }
 
 /**
@@ -113,10 +92,53 @@ export function radiusBoostRange(level: number): number {
   return 1 + Math.floor((clamped - 1) / 4);
 }
 
+/** The widest range any radius booster reaches (`radiusBoostRange` at its top level). */
+const RADIUS_BOOST_MAX_RANGE = radiusBoostRange(RADIUS_BOOST_MAX_LEVEL);
+
+/**
+ * Whether a building takes part in a radius boost (as the mill or as the boosted building): it stands (level 1+), inside the
+ * realm, and belongs to `owner`'s settlement. The one rule `incomingRadiusBoostPercent` and the mill reach overlay share.
+ */
+export function takesPartInRadiusBoost(tile: Pick<Tile, 'buildingLevel' | 'buildingOutsideRealm' | 'ownerId'>, owner: string | undefined): boolean {
+  return (tile.buildingLevel ?? 0) >= 1 && !tile.buildingOutsideRealm && tile.ownerId === owner;
+}
+
+/**
+ * Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of every functioning booster of the
+ * same settlement (same `ownerId`) within its level's range of `tile` whose targets contain `type`.
+ */
+export function incomingRadiusBoostPercent(
+  type: BuildingKind,
+  tile: AxialCoord & { ownerId?: string },
+  getTile: (q: number, r: number) => Tile,
+): number {
+  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return 0;
+  const owner = tile.ownerId ?? getTile(tile.q, tile.r).ownerId;
+  let percent = 0;
+  for (let dq = -RADIUS_BOOST_MAX_RANGE; dq <= RADIUS_BOOST_MAX_RANGE; dq++) {
+    for (let dr = -RADIUS_BOOST_MAX_RANGE; dr <= RADIUS_BOOST_MAX_RANGE; dr++) {
+      const c = { q: tile.q + dq, r: tile.r + dr };
+      const distance = hexDistance(tile, c);
+      if (distance < 1 || distance > RADIUS_BOOST_MAX_RANGE) continue;
+      const other = getTile(c.q, c.r);
+      if (!other.buildingType || !RADIUS_BOOST_TARGETS[other.buildingType]?.includes(type)) continue;
+      if (!takesPartInRadiusBoost(other, owner)) continue;
+      const level = other.buildingLevel ?? 0;
+      if (distance <= radiusBoostRange(level)) percent += radiusBoostPercent(level);
+    }
+  }
+  return percent;
+}
+
+/** The mill that boosts `type`, for the received-boost line. */
+function boostSourceFor(type: BuildingKind): 'sawmill' | 'cropmill' | 'hammerschmiede' | undefined {
+  return (['sawmill', 'cropmill', 'hammerschmiede'] as const).find((m) => RADIUS_BOOST_TARGETS[m]?.includes(type));
+}
+
 /**
  * Mirrors `BuildingCatalogue.MaxLevelFor` (docs/design/economy.md §4):
  * Longhouse 30; resource producers and Storage House 25; military/civic
- * buildings and the mills 20; Tower and Great Storehouse 10; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
+ * buildings and the mills 20; Great Storehouse 10; Tower 5; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
  * `hut` is demo-only (no backend entry) and gets the small-building ceiling.
  */
 export function maxLevelFor(type: BuildingKind): number {
@@ -135,7 +157,8 @@ export function maxLevelFor(type: BuildingKind): number {
       return 25;
     case 'barracks':
     case 'archeryrange':
-    case 'dockyard':
+    case 'harbour':
+    case 'shipyard':
     case 'townsquare':
     case 'cartworkshop':
     case 'druidhut':
@@ -145,10 +168,11 @@ export function maxLevelFor(type: BuildingKind): number {
     case 'cropmill':
     case 'hammerschmiede':
       return 20;
-    case 'tower':
     case 'greatstorehouse':
     case 'hut':
       return 10;
+    case 'tower':
+      return 5;
     case 'shrineofthor':
     case 'shrineoffreyja':
     case 'shrineofullr':
@@ -206,24 +230,23 @@ export function ravensRings(odinLevel: number): number {
   return 2 * Math.min(Math.max(odinLevel, 0), 5);
 }
 
+/** Mirrors `BuildingCatalogue.GreatStorehouseStorageHouseLevel`: the Storage House level a Great Storehouse asks for. */
+export const GREAT_STOREHOUSE_STORAGE_HOUSE_LEVEL = 25;
+
 /**
- * Mirrors `BuildingCatalogue.AdditionalStorageHouseRequirement`: with
- * `existing` storage houses held (standing plus queued), one more needs
- * `min(existing, 4)` of them at level `min(10 + 5·(existing − 1), 25)` — 1 at
- * L10, 2 at L15, 3 at L20, then 4 at L25 (the max), after which any number
- * more is allowed. `{ count: 0, level: 0 }` for the first house.
+ * Mirrors the count rule in `Settlement.PlanBuild`: a new Great Storehouse needs one more Storage House at level 25 than
+ * the Great Storehouses already held (standing plus queued) — the n-th one needs n maxed Storage Houses.
  */
-export function additionalStorageHouseRequirement(existing: number): { count: number; level: number } {
-  if (existing < 1) return { count: 0, level: 0 };
-  return { count: Math.min(existing, 4), level: Math.min(10 + 5 * (existing - 1), 25) };
+export function greatStorehouseStorageHousesNeeded(greatStorehousesHeld: number): number {
+  return Math.max(greatStorehousesHeld, 0) + 1;
 }
 
-/** Mirrors `BuildingCatalogue.BogOreWorksIronAtLevelOne`: iron per hour of a level-1 bog-ore works. */
-export const BOG_ORE_WORKS_IRON_AT_LEVEL_ONE = 20;
+/** Mirrors `BuildingCatalogue.BogOreWorksIronAtLevelOne`: iron per hour a level-1 bog-ore works adds. */
+export const BOG_ORE_WORKS_IRON_AT_LEVEL_ONE = 4;
 
-/** Mirrors `BuildingCatalogue.ProductionFor`: a level's total output is `perHourAtLevelOne · 1.20^(level−1)`. */
-function producerOutput(perHourAtLevelOne: number, level: number, multiplier = 1): number {
-  return Math.round(perHourAtLevelOne * Math.pow(1.2, level - 1) * multiplier);
+/** Mirrors `BuildingCatalogue.ProductionFor`: each level adds `I1 · 1.20^(level−1)`, so a level's total output is `I1 · (1.20^L − 1) / 0.20`. */
+function producerOutput(incrementAtLevelOne: number, level: number, multiplier = 1): number {
+  return Math.round(incrementAtLevelOne * ((Math.pow(1.2, level) - 1) / 0.2) * multiplier);
 }
 
 /** Mirrors `BuildingCatalogue.GeometricCapacity`: `c1 · (g^L − 1) / (g − 1)` per resource. */
@@ -231,21 +254,6 @@ function geometricCapacity(c1: number, growth: number, level: number): number {
   return Math.round((c1 * (Math.pow(growth, level) - 1)) / (growth - 1));
 }
 
-/** How many of `tile`'s six direct neighbours (never `tile` itself) are `terrain` (or any of them, when several). */
-export function matchingNeighbourCount(
-  tile: AxialCoord,
-  terrain: Terrain | readonly Terrain[],
-  getTile: (q: number, r: number) => Tile,
-): number {
-  const wanted = typeof terrain === 'string' ? [terrain] : terrain;
-  return neighbors(tile).filter((c) => wanted.includes(getTile(c.q, c.r).terrain)).length;
-}
-
-/**
- * `buildingStatsFor` for a building standing on `tile`: reads the boost terrain's neighbour count off the map, and knows a
- * Fishing Hut on a bog lake's half shore boosts by lake (not coastal) water. One helper for the hover card, the building
- * modal and the ring menu, so they can't drift apart.
- */
 export function scaleOutput(output: BuildingOutput, speedFactor: number): BuildingOutput {
   return output.kind === 'resourceRate' ? { ...output, amount: Math.round(output.amount * speedFactor) } : output;
 }
@@ -266,15 +274,30 @@ export function upgradeRateGain(
   return { gain: { ...nxt, amount: nxt.amount - cur.amount }, total: nxt.amount };
 }
 
+/**
+ * `buildingStatsFor` for a building standing on `tile`: reads whether it is a lake Fishing Hut and the mill boost it
+ * receives off the map. One helper for the hover card, the building modal and the ring menu, so they can't drift apart.
+ */
 export function buildingStatsAt(
   type: BuildingKind,
   level: number,
-  tile: AxialCoord & { bog?: Tile['bog'] },
+  tile: AxialCoord & { bog?: Tile['bog']; ownerId?: string },
   getTile: (q: number, r: number) => Tile,
 ): BuildingLevelStats {
-  const boostTerrain = BOOST_TERRAIN[type];
-  const matching = boostTerrain ? matchingNeighbourCount(tile, boostTerrain, getTile) : 0;
-  return buildingStatsFor(type, level, matching, type === 'fishinghut' && tile.bog?.kind === 'half');
+  const { onLake, radiusBoostPercent } = boostContextAt(type, tile, getTile);
+  return buildingStatsFor(type, level, onLake, radiusBoostPercent);
+}
+
+/** The map-dependent inputs of `buildingStatsFor` for a building of `type` standing on `tile`. */
+export function boostContextAt(
+  type: BuildingKind,
+  tile: AxialCoord & { bog?: Tile['bog']; ownerId?: string },
+  getTile: (q: number, r: number) => Tile,
+): { onLake: boolean; radiusBoostPercent: number } {
+  return {
+    onLake: isLakeFishingHut({ buildingType: type, bog: tile.bog }),
+    radiusBoostPercent: incomingRadiusBoostPercent(type, tile, getTile),
+  };
 }
 
 /** Whether any of `tile`'s six direct neighbours is one of `terrains`. */
@@ -292,20 +315,32 @@ export function isNearAnyOf(tile: AxialCoord, terrains: Terrain[], getTile: (q: 
 export function buildingStatsFor(
   type: BuildingKind,
   level: number,
-  matchingNeighbours = 0,
   onLake = false,
+  millBoostPercent = 0,
 ): BuildingLevelStats {
+  const stats = buildingStatsWithoutMillBoost(type, level, onLake, millBoostPercent);
+  const source = boostSourceFor(type);
+  if (millBoostPercent > 0 && source) {
+    stats.receivedBoost = { kind: 'millBoost', percent: Math.round(millBoostPercent), source };
+  }
+  return stats;
+}
+
+function buildingStatsWithoutMillBoost(
+  type: BuildingKind,
+  level: number,
+  onLake: boolean,
+  millBoostPercent: number,
+): BuildingLevelStats {
+  const millFactor = 1 + millBoostPercent / 100;
   switch (type) {
-    // ReindeerHerder, Farm and PumpkinFarm are deliberately excluded from
-    // BuildingCatalogue.cs's Boosts table (they work a herd or a fixed field,
-    // not a resource that concentrates nearby) — no terrain or water adjacency
-    // changes their output. The herder is the starting food building; Farm is
-    // buildable everywhere from LH 4; PumpkinFarm is gated to Pumpkin-soil
-    // islands (see ringCatalogue.ts's cropAllowedHere) and yields more, the
-    // "more fertile" island's bonus crop.
+    // No building's output depends on the terrain around it. The herder is the starting food building; from LH 4
+    // an island grows either Farm (Wheat soil) or PumpkinFarm (Pumpkin soil,
+    // see ringCatalogue.ts's soilAllowsBuilding), which yields more.
     case 'reindeerherder':
+      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(8, level) } };
     case 'farm':
-      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(40, level) } };
+      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(12, level, millFactor) } };
     case 'hut':
       return { output: { kind: 'populationCapacity', amount: level * 5 } };
     case 'tower':
@@ -321,7 +356,8 @@ export function buildingStatsFor(
     // The Siege Workshop trains the battering ram, the other half of the siege roster.
     case 'siegeworkshop':
       return { modifier: { kind: 'trainsLandTroops' } };
-    case 'dockyard':
+    case 'harbour':
+    case 'shipyard':
       return { modifier: { kind: 'trainsShips' } };
     // Trains the land army's core line (Thrall/Spearman/Axeman/Berserker) in
     // place of the Longhouse — the same "trainsLandTroops" shape as Archery
@@ -343,66 +379,31 @@ export function buildingStatsFor(
     // Mirrors BuildingCatalogue.cs's Longhouse(level): Uniform(250) * level.
     case 'longhouse':
       return { output: { kind: 'storageCapacity', amount: level * 250 } };
-    // Mirrors BuildingCatalogue.cs's StorageHouse(level): 600 * (1.22^L - 1) / 0.22 per resource.
+    // Mirrors BuildingCatalogue.cs's StorageHouse(level): 300 * (1.22^L - 1) / 0.22 per resource.
     case 'storagehouse':
-      return { output: { kind: 'storageCapacity', amount: geometricCapacity(600, 1.22, level) } };
-    // Mirrors BuildingCatalogue.cs's GreatStorehouse(level): 2500 * (1.30^L - 1) / 0.30 per resource.
+      return { output: { kind: 'storageCapacity', amount: geometricCapacity(300, 1.22, level) } };
+    // Mirrors BuildingCatalogue.cs's GreatStorehouse(level): 50000 * (1.25^L - 1) / 0.25 per resource.
     case 'greatstorehouse':
-      return { output: { kind: 'storageCapacity', amount: geometricCapacity(2500, 1.3, level) } };
+      return { output: { kind: 'storageCapacity', amount: geometricCapacity(50000, 1.25, level) } };
     case 'pumpkinfarm':
-      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(44, level) } };
-    case 'lumberjack': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(40, level, multiplier);
+      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(13, level) } };
+    // A Sawmill in range raises it (millFactor).
+    case 'lumberjack':
+      return { output: { kind: 'resourceRate', resource: 'wood', amount: producerOutput(8, level, millFactor) } };
+    case 'quarry':
+      return { output: { kind: 'resourceRate', resource: 'stone', amount: producerOutput(8, level) } };
+    // Placed on coastal water itself (BuildingCatalogue.cs's FishingHut), not merely built near it; a hut on a bog
+    // lake's inlet, shore or half shore stands on lake water, not the coast.
+    case 'fishinghut':
       return {
-        output: { kind: 'resourceRate', resource: 'wood', amount: output },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'forest', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
+        output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(16, level) },
+        modifier: onLake ? undefined : { kind: 'coastal' },
       };
-    }
-    case 'quarry': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(40, level, multiplier);
+    // Iron, from bog moss only; raised by the Hammer Forge. P1 is BuildingCatalogue.BogOreWorksIronAtLevelOne, tuned in the Economy lab.
+    case 'bogoreworks':
       return {
-        output: { kind: 'resourceRate', resource: 'stone', amount: output },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'mountain', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
+        output: { kind: 'resourceRate', resource: 'iron', amount: producerOutput(BOG_ORE_WORKS_IRON_AT_LEVEL_ONE, level, millFactor) },
       };
-    }
-    // Placed on coastal water itself (BuildingCatalogue.cs's FishingHut),
-    // not merely built near it — but real, server-authoritative production
-    // still scales with how much open sea (not the land it backs onto)
-    // surrounds it, same 10%-per-neighbour/50%-cap curve as lumberjack/quarry.
-    case 'fishinghut': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(40, level, multiplier);
-      return {
-        output: { kind: 'resourceRate', resource: 'food', amount: output },
-        modifier: onLake
-          ? multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'lake', percent: Math.round((multiplier - 1) * 100) }
-            : undefined
-          : multiplier > 1
-            ? { kind: 'coastal', percent: Math.round((multiplier - 1) * 100) }
-            : { kind: 'coastal' },
-      };
-    }
-    // Iron, from bog moss only; boosted by the bog, creeks and lakes around it (10% each, capped at 50%) and by the
-    // Hammer Forge. P1 is BuildingCatalogue.BogOreWorksIronAtLevelOne, tuned in the Economy lab.
-    case 'bogoreworks': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      return {
-        output: { kind: 'resourceRate', resource: 'iron', amount: producerOutput(BOG_ORE_WORKS_IRON_AT_LEVEL_ONE, level, multiplier) },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'bog', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
-      };
-    }
     // No production of its own: raises every bog-ore works within range, like the Sawmill raises Lumberjacks.
     case 'hammerschmiede':
       return {
@@ -458,7 +459,7 @@ export function buildingStatsFor(
         },
       };
     case 'claybrickworks':
-      return { output: { kind: 'resourceRate', resource: 'stone', amount: producerOutput(36, level) } };
+      return { output: { kind: 'resourceRate', resource: 'stone', amount: producerOutput(8, level) } };
     // The Weaponsmith (display name; the type stays `smithy`): no production
     // or storage of its own, a troop-upgrade building only — same "no output"
     // shape as meadery above (see BuildingCatalogue.cs's Smithy doc comment).
@@ -488,63 +489,151 @@ export function buildingStatsFor(
   }
 }
 
-/** Cost growth per level: ×1.30 for every building, ×1.34 for the Longhouse. Mirrors BuildingCatalogue.cs's CostFactor. */
-function costFactor(type: BuildingKind, level: number): number {
-  return Math.pow(type === 'longhouse' ? 1.34 : 1.3, level - 1);
+/** Cost growth per level: ×1.30 unless the building has its own. Mirrors BuildingCatalogue.cs's CostFactor calls. */
+const COST_GROWTH: Partial<Record<BuildingKind, number>> = {
+  longhouse: 1.34,
+  smithy: 1.486,
+  siegeworkshop: 1.379,
+  sawmill: 1.313,
+  cropmill: 1.313,
+  hammerschmiede: 1.313,
+  shrineofthor: 2.14,
+  shrineoffreyja: 2.14,
+  shrineofullr: 2.14,
+  shrineofnjord: 2.14,
+  odinstatue: 2.14,
+  storagehouse: 1.2,
+  greatstorehouse: 1.23,
+  meadery: 1.3,
+  druidhut: 1.619,
+};
+
+/** Cost growth per level of `type`. */
+export function costGrowthOf(type: BuildingKind | string): number {
+  return (COST_GROWTH as Partial<Record<string, number>>)[type] ?? 1.3;
 }
+
+function costFactor(type: BuildingKind, level: number): number {
+  // The Longhouse grows x1.34 up to level 10 and x1.60 per level from level 11 on.
+  if (type === 'longhouse') return Math.pow(1.34, Math.min(level, 10) - 1) * Math.pow(1.6, Math.max(level - 10, 0));
+  return Math.pow(costGrowthOf(type), level - 1) * producerEarlyDiscount(type, level);
+}
+
+/** Mirrors `BuildingCatalogue.ProducerEarlyDiscount`: levels 1-3 of a resource producer cost 60%, 75% and 90% of the formula. */
+const EARLY_DISCOUNT_TYPES: ReadonlySet<string> = new Set([
+  'lumberjack',
+  'quarry',
+  'claybrickworks',
+  'reindeerherder',
+  'farm',
+  'pumpkinfarm',
+  'fishinghut',
+  'bogoreworks',
+]);
+/** The early-level price factors of the producers (levels 1-3). */
+export const DEFAULT_EARLY_DISCOUNT: readonly [number, number, number] = [0.6, 0.75, 0.9];
+const EARLY_DISCOUNT = DEFAULT_EARLY_DISCOUNT;
+
+/** Whether `type` is a resource producer whose first levels are discounted. */
+export const isEarlyDiscountType = (type: string): boolean => EARLY_DISCOUNT_TYPES.has(type);
+
+export function producerEarlyDiscount(type: string, level: number): number {
+  return EARLY_DISCOUNT_TYPES.has(type) && level <= EARLY_DISCOUNT.length ? EARLY_DISCOUNT[level - 1] : 1;
+}
+
+const line = (wood: number, stone: number, food: number): ResourceLine => ({ wood, stone, food, iron: 0 });
 
 // Base (level-1) resource cost per type, mirroring BuildingCatalogue.cs's
 // per-type builders. Buildings cost no iron. "hut" has no backend
 // catalogue entry — it's demo-only, see SettlementView.vue's build() doc
-// comment — so it's approximated at the producer cost.
-const PRODUCER_COST: ResourceLine = { wood: 50, stone: 40, food: 15, iron: 0 };
-const SMALL_BUILDING_COST: ResourceLine = { wood: 100, stone: 80, food: 0, iron: 0 };
+// comment — so it's approximated at the Reindeer Herder cost.
+const SHRINE_COST = line(475000, 505000, 150000);
 const BASE_COST: Record<BuildingKind, ResourceLine> = {
-  hut: PRODUCER_COST,
-  reindeerherder: PRODUCER_COST,
-  farm: PRODUCER_COST,
-  pumpkinfarm: PRODUCER_COST,
-  fishinghut: PRODUCER_COST,
-  lumberjack: PRODUCER_COST,
-  quarry: PRODUCER_COST,
-  claybrickworks: PRODUCER_COST,
-  bogoreworks: PRODUCER_COST,
-  hammerschmiede: SMALL_BUILDING_COST,
-  longhouse: { wood: 120, stone: 100, food: 60, iron: 0 },
-  tower: { wood: 120, stone: 200, food: 0, iron: 0 },
-  shrineofthor: { wood: 180, stone: 140, food: 60, iron: 0 },
-  shrineoffreyja: { wood: 180, stone: 140, food: 60, iron: 0 },
-  shrineofullr: { wood: 180, stone: 140, food: 60, iron: 0 },
-  shrineofnjord: { wood: 180, stone: 140, food: 60, iron: 0 },
-  odinstatue: { wood: 180, stone: 140, food: 60, iron: 0 },
-  storagehouse: { wood: 80, stone: 60, food: 0, iron: 0 },
-  greatstorehouse: { wood: 300, stone: 260, food: 0, iron: 0 },
-  archeryrange: { wood: 140, stone: 100, food: 0, iron: 0 },
-  siegeworkshop: { wood: 220, stone: 160, food: 0, iron: 0 },
-  dockyard: { wood: 200, stone: 120, food: 0, iron: 0 },
-  barracks: { wood: 130, stone: 110, food: 0, iron: 0 },
-  sawmill: SMALL_BUILDING_COST,
-  meadery: SMALL_BUILDING_COST,
-  cropmill: SMALL_BUILDING_COST,
-  smithy: SMALL_BUILDING_COST,
-  townsquare: { wood: 160, stone: 140, food: 40, iron: 0 },
-  druidhut: { wood: 160, stone: 110, food: 80, iron: 0 },
-  cartworkshop: { wood: 150, stone: 110, food: 0, iron: 0 },
+  hut: line(52, 36, 7),
+  reindeerherder: line(52, 36, 7),
+  farm: line(57, 29, 9),
+  pumpkinfarm: line(55, 33, 8),
+  fishinghut: line(49, 39, 7),
+  lumberjack: line(16, 49, 30),
+  quarry: line(55, 8, 33),
+  claybrickworks: line(52, 10, 33),
+  bogoreworks: line(42, 34, 20),
+  hammerschmiede: line(59000, 37500, 10500),
+  longhouse: line(120, 100, 60),
+  tower: line(140, 200, 30),
+  shrineofthor: SHRINE_COST,
+  shrineoffreyja: SHRINE_COST,
+  shrineofullr: SHRINE_COST,
+  shrineofnjord: SHRINE_COST,
+  odinstatue: SHRINE_COST,
+  storagehouse: line(90, 50, 0),
+  greatstorehouse: line(4500, 3000, 0),
+  archeryrange: line(470, 200, 58),
+  siegeworkshop: line(26500, 13000, 2200),
+  beachcamp: line(0, 0, 0),
+  harbour: line(150, 37, 12),
+  shipyard: line(410, 99, 33),
+  barracks: line(100, 78, 43),
+  sawmill: line(41500, 59500, 5950),
+  meadery: line(860, 470, 230),
+  cropmill: line(59500, 41500, 5950),
+  smithy: line(4100, 5100, 1000),
+  townsquare: line(120, 130, 44),
+  druidhut: line(1050, 640, 780),
+  cartworkshop: line(680, 230, 75),
   // One wall hex, plain or gate: BuildingCatalogue.PalisadeHex.
-  palisade: { wood: 40, stone: 10, food: 0, iron: 0 },
-  palisadegate: { wood: 40, stone: 10, food: 0, iron: 0 },
+  palisade: line(540, 150, 40),
+  palisadegate: line(540, 150, 40),
   // Level 1 of BuildingCatalogue.BridgeLevels (the catalogue holds every level's own cost; demo mode raises it level by level).
-  bridge: { wood: 120, stone: 0, food: 20, iron: 0 },
+  bridge: line(120, 0, 20),
 };
+
+/**
+ * Mirrors `BuildingCatalogue.NiceRound`: a cost as a player reads it, per resource: below 100 to a whole number, 100 to 999 to the
+ * nearest 10, and from four digits on to `5 · 10^(digits − 3)` (1,000-9,999 to 50, 10,000-99,999 to 500, ...).
+ */
+export function niceRound(value: number): number {
+  if (value < 100) return Math.round(value);
+  const digits = Math.floor(Math.log10(value)) + 1;
+  const step = digits === 3 ? 10 : 5 * Math.pow(10, digits - 3);
+  return Math.round(value / step) * step;
+}
+
+/**
+ * Mirrors `BuildingCatalogue`'s brick-free levels: no stone at levels 1-10 of the Longhouse and 1-8 of the other start
+ * buildings, then 25%, 50% and 75% of the stone on the next three levels and the full stone from the fourth on. The Clay
+ * Brickworks pays no stone at level 1 and the full stone from level 2.
+ */
+const BRICK_FREE_LEVELS: Partial<Record<BuildingKind, { levels: number; phaseIn: boolean }>> = {
+  longhouse: { levels: 10, phaseIn: true },
+  tower: { levels: 8, phaseIn: true },
+  lumberjack: { levels: 8, phaseIn: true },
+  reindeerherder: { levels: 8, phaseIn: true },
+  claybrickworks: { levels: 1, phaseIn: false },
+};
+
+/** The share (0..1) of the formula's stone that `type` pays at `level`, see `BRICK_FREE_LEVELS`. */
+export function brickShareAt(type: string, level: number): number {
+  const rule = BRICK_FREE_LEVELS[type as BuildingKind];
+  if (!rule) return 1;
+  const past = level - rule.levels;
+  if (past <= 0) return 0;
+  return rule.phaseIn && past <= 3 ? past * 0.25 : 1;
+}
+
+/** The undiscounted level-1 cost of `type` (`BuildingCatalogue`'s base, before the producers' early-level discount). */
+export function levelOneBaseCost(type: BuildingKind): ResourceLine {
+  return { ...BASE_COST[type] };
+}
 
 /** Resource cost to build `type` at `targetLevel` (1 for a fresh build, current level + 1 for an upgrade). */
 export function buildingUpgradeCost(type: BuildingKind, targetLevel: number): ResourceLine {
   const base = BASE_COST[type];
   const factor = costFactor(type, targetLevel);
   return {
-    wood: Math.round(base.wood * factor),
-    stone: Math.round(base.stone * factor),
-    food: Math.round(base.food * factor),
-    iron: Math.round(base.iron * factor),
+    wood: niceRound(base.wood * factor),
+    stone: niceRound(base.stone * factor * brickShareAt(type, targetLevel)),
+    food: niceRound(base.food * factor),
+    iron: niceRound(base.iron * factor),
   };
 }

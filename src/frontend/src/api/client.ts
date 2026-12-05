@@ -1,6 +1,7 @@
 import { API_BASE_URL } from '../config';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
+import type { InboxKind } from '../lib/units/inbox';
 import type {
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
@@ -10,6 +11,7 @@ import type {
   AdminSettlementLayoutResponse,
   AdminUserActivityDetailResponse,
   AdminUserDetailResponse,
+  AdminUserLookupResponse,
   AdminUserResponse,
   AdminWorldResponse,
   ApiKeyFeatureInfo,
@@ -32,6 +34,7 @@ import type {
   FieldBattleReportResponse,
   FieldOrderRequest,
   FogChunksResponse,
+  FogOverviewResponse,
   FoundSettlementRequest,
   GrantResourcesRequest,
   GrantRuneRequest,
@@ -42,6 +45,7 @@ import type {
   GuildResponse,
   GuildTreatyResponse,
   IslandResponse,
+  IslandTerrainResponse,
   JoinableWorldResponse,
   LeaderboardBoardResponse,
   PagedAdminActivityUsersResponse,
@@ -81,13 +85,17 @@ import type {
   SetBuildingLevelRequest,
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
+  SetUserRenownRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
   SettlementResponse,
+  TerrainChunkManifestResponse,
+  TerrainChunkResponse,
   SettlementViewResponse,
   SlotRuneRequest,
   SettlementSummary,
-  WorldWall,
+  RivalBuilding,
+  OwnBuildOrders,
   ShipmentResponse,
   SimulatorRequest,
   SimulatorResponse,
@@ -106,8 +114,10 @@ import type {
   WorldMembershipResponse,
   WorldResponse,
   WorldSummaryResponse,
+  ArmyReportResponse,
   CampReportResponse,
   CampStateResponse,
+  ForeignArmyResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -155,6 +165,14 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
  */
 export function isWorldNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.problem?.error === 'world_not_found';
+}
+
+/**
+ * True for the 404 of a terrain chunk the world no longer has — see `WorldEndpoints.GetTerrainChunk`: the world was reseeded
+ * between reading the chunk manifest and the chunk, so the island list read next to it is stale too.
+ */
+export function isTerrainChunkNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.problem?.error === 'terrain_chunk_not_found';
 }
 
 /**
@@ -223,31 +241,30 @@ export interface FogChunkRect {
 }
 
 /**
- * Result of a conditional fog-chunks fetch: either the rectangle is unchanged
- * since the `ETag` the caller sent (`notModified`, no body), or the new body
- * plus the `ETag` to send next time.
+ * Result of a conditional fog fetch (chunks or overview): either the body is
+ * unchanged since the `ETag` the caller sent (`notModified`, no body), or the
+ * new body plus the `ETag` to send next time.
  */
-export type FogChunksResult =
+export type ConditionalFogResult<T> =
   | { notModified: true }
-  | { notModified: false; data: FogChunksResponse; etag: string | null };
+  | { notModified: false; data: T; etag: string | null };
+
+export type FogChunksResult = ConditionalFogResult<FogChunksResponse>;
+export type FogOverviewResult = ConditionalFogResult<FogOverviewResponse>;
 
 /**
- * `GET /worlds/{id}/fog-chunks` (map-fog-v2.md §3) — one batched, conditional
- * read of a chunk rectangle. Not `request<T>` because of the 304, which has no
- * body to parse. No 401-refresh retry either: the endpoint doesn't require a
- * JWT — anonymous play proves ownership via `ownerId` the same way the
- * mutating endpoints do — so there is no access token whose expiry this call
- * needs to react to.
+ * One conditional, owner-proving GET of a fog endpoint (map-fog-v2.md §3).
+ * Not `request<T>` because of the 304, which has no body to parse. No
+ * 401-refresh retry either: the endpoints don't require a JWT — anonymous play
+ * proves ownership via `ownerId` the same way the mutating endpoints do — so
+ * there is no access token whose expiry this call needs to react to.
  */
-async function requestFogChunks(
-  worldId: string,
+async function requestFogResource<T>(
+  path: string,
   ownerId: string,
-  rect: FogChunkRect,
   etag?: string | null,
-): Promise<FogChunksResult> {
+): Promise<ConditionalFogResult<T>> {
   const accessToken = authHooks.getAccessToken();
-  const path =
-    `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`;
   const res = await fetchOrThrow('GET', path, {
     headers: {
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -263,7 +280,7 @@ async function requestFogChunks(
     throw new ApiError(res.status, problem, 'GET', path);
   }
 
-  return { notModified: false, data: (await res.json()) as FogChunksResponse, etag: res.headers.get('ETag') };
+  return { notModified: false, data: (await res.json()) as T, etag: res.headers.get('ETag') };
 }
 
 export const api = {
@@ -280,9 +297,26 @@ export const api = {
   // calls (e.g. getFogChunks/getPlotSuggestion below). 400s without it.
   getWorldMembership: (worldId: string, ownerId: string) =>
     request<WorldMembershipResponse>(`/worlds/${worldId}/membership`, { headers: ownerHeader(ownerId) }),
-  getWorldCamps: (worldId: string, islandId?: string) =>
-    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`),
-  getIslands: (worldId: string) => request<IslandResponse[]>(`/worlds/${worldId}/islands`),
+  // The camps of /islands and /camps are cut off to the islands the *caller* has seen, and an account-less player is
+  // identified by `X-Owner-Id` alone (CallerRealmResolver): without it the server answers no camps at all.
+  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string) =>
+    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, {
+      headers: ownerHeader(ownerId),
+    }),
+  getIslands: (worldId: string, ownerId?: string) =>
+    request<IslandResponse[]>(`/worlds/${worldId}/islands`, { headers: ownerHeader(ownerId) }),
+  // The river and bog tiles of every island, in island order: the manifest says how many chunks there are, then all chunks are
+  // read in parallel. The server sends them gzipped and cached (revalidated by ETag), so a repeat visit costs 304s.
+  getTerrainChunks: async (worldId: string): Promise<IslandTerrainResponse[]> => {
+    const manifest = await request<TerrainChunkManifestResponse>(`/worlds/${worldId}/terrain-chunks`);
+    const chunks = await Promise.all(
+      manifest.chunks.map((info) => request<TerrainChunkResponse>(`/worlds/${worldId}/terrain-chunks/${info.index}`)),
+    );
+    return chunks.flatMap((chunk) => chunk.islands);
+  },
+  // Cut to the *caller's* sight like /camps: an account-less player is identified by `X-Owner-Id` alone.
+  getForeignArmies: (worldId: string, ownerId?: string) =>
+    request<ForeignArmyResponse[]>(`/worlds/${worldId}/foreign-armies`, { headers: ownerHeader(ownerId) }),
   foundSettlement: (worldId: string, body: FoundSettlementRequest) =>
     request<SettlementResponse>(`/worlds/${worldId}/settlements`, {
       method: 'POST',
@@ -294,10 +328,12 @@ export const api = {
   // anonymous caller with no realm at all) just gets an empty list back.
   listSettlements: (worldId: string, ownerId?: string) =>
     request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
-  // Every standing palisade/gate hex of the rival settlements the caller has explored (their own walls excluded) — same fog rule
-  // and X-Owner-Id handling as `listSettlements`, so the live client can draw, hit-test and route around other players' walls.
-  listWalls: (worldId: string, ownerId?: string) =>
-    request<WorldWall[]>(`/worlds/${worldId}/walls`, { headers: ownerHeader(ownerId) }),
+  listRivalBuildings: (worldId: string, ownerId?: string) =>
+    request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  listOwnBuildOrders: (worldId: string, ownerId?: string) =>
+    request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
+  listOwnBuildings: (worldId: string, ownerId?: string) =>
+    request<RivalBuilding[]>(`/worlds/${worldId}/own-buildings`, { headers: ownerHeader(ownerId) }),
   // `ownerId` becomes the `X-Owner-Id` header the backend's ownership
   // filter reads for an anonymous (unclaimed) settlement — see
   // SettlementOwnershipEndpointFilter. Harmless to omit or send stale for a
@@ -314,6 +350,14 @@ export const api = {
     request<SettlementViewResponse>(`/settlements/${settlementId}/view`, { headers: ownerHeader(ownerId) }),
   queueBuild: (settlementId: string, body: QueueBuildRequest, ownerId?: string) =>
     request<unknown>(`/settlements/${settlementId}/builds`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: ownerHeader(ownerId),
+    }),
+  // Razes one level of the building on a hex (docs/design/construction-slots.md, "Razing"): an order like a build, cancellable
+  // through cancelBuild. Same ownership proof as queueBuild.
+  razeBuilding: (settlementId: string, body: { q: number; r: number }, ownerId?: string) =>
+    request<unknown>(`/settlements/${settlementId}/razes`, {
       method: 'POST',
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
@@ -335,6 +379,12 @@ export const api = {
   // proof as queueBuild.
   cancelBuild: (settlementId: string, orderId: string, ownerId?: string) =>
     request<unknown>(`/settlements/${settlementId}/builds/${orderId}/cancel`, {
+      method: 'POST',
+      headers: ownerHeader(ownerId),
+    }),
+  // Cancels any order of a building's training queue; the units not trained yet are refunded at 50 %.
+  cancelTraining: (settlementId: string, orderId: string, ownerId?: string) =>
+    request<unknown>(`/settlements/${settlementId}/units/${orderId}/cancel`, {
       method: 'POST',
       headers: ownerHeader(ownerId),
     }),
@@ -361,8 +411,9 @@ export const api = {
     request<ShipmentResponse[]>(`/settlements/${settlementId}/shipments`, {
       headers: ownerHeader(ownerId),
     }),
-  getSettlementTradeReports: (settlementId: string, ownerId?: string) =>
-    request<TradeReportResponse[]>(`/settlements/${settlementId}/trade-reports`, {
+  // Reports belong to the player, not to a settlement: one list per world, across all the player's settlements.
+  getWorldTradeReports: (worldId: string, ownerId?: string) =>
+    request<TradeReportResponse[]>(`/worlds/${worldId}/trade-reports`, {
       headers: ownerHeader(ownerId),
     }),
   // The acting settlement is in the body and is ownership-checked
@@ -393,6 +444,12 @@ export const api = {
     request<FeastResponse>(`/settlements/${settlementId}/feast`, {
       method: 'POST',
       body: JSON.stringify({}),
+      headers: ownerHeader(ownerId),
+    }),
+  renameSettlement: (settlementId: string, name: string, ownerId?: string) =>
+    request<SettlementResponse>(`/settlements/${settlementId}/name`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
       headers: ownerHeader(ownerId),
     }),
   claimQuest: (settlementId: string, questId: string, ownerId?: string) =>
@@ -496,6 +553,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  adminLookupUsers: (q: string, signal?: AbortSignal) =>
+    request<AdminUserLookupResponse[]>(`/admin/users/lookup?q=${encodeURIComponent(q)}&limit=10`, { signal }),
   adminListUsers: (params?: { search?: string; status?: string; page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.search) query.set('search', params.search);
@@ -515,6 +574,11 @@ export const api = {
     }),
   adminSetUserPremium: (userId: string, body: SetUserPremiumRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/premium`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -659,6 +723,9 @@ export const api = {
     request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
+  // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
+  haltArmy: (armyId: string, ownerId?: string) =>
+    request<ArmyResponse>(`/armies/${armyId}/halt`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // The host's recall of a guest army stationed at its settlement. Mirrors
   // ArmyEndpoints.cs's `/settlements/{id}/guests/{armyId}/send-home`: 204, no
   // body — the guest's full ArmyResponse is owner-only. `ownerId` proves the
@@ -686,30 +753,44 @@ export const api = {
   getSettlementGuests: (settlementId: string, ownerId?: string) =>
     request<GuestArmySummary[]>(`/settlements/${settlementId}/guests`, { headers: ownerHeader(ownerId) }),
   // Issue #40 phase 3: battle reports. Mirrors ArmyEndpoints.cs's
-  // `/reports/{reportId}` and `/settlements/{settlementId}/reports` — the
-  // latter is a flat newest-first list, not paged (BattleReportService has
-  // no pagination), so the reports store just holds it as-is. `ownerId`
-  // proves ownership of either the attacking or the defending settlement —
-  // ReportOwnershipEndpointFilter accepts either.
+  // `/reports/{reportId}` and `/worlds/{worldId}/reports` — the latter is the
+  // player's flat newest-first list (one inbox across all their settlements),
+  // not paged (BattleReportService has no pagination), so the reports store
+  // just holds it as-is. `ownerId` is the caller's client-local id; the
+  // backend resolves the player's realm in the world from it (or the JWT), and
+  // ReportOwnershipEndpointFilter lets either party of a battle read it.
   getReport: (reportId: string, ownerId?: string) =>
     request<BattleReportResponse>(`/reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementReports: (settlementId: string, ownerId?: string) =>
-    request<BattleReportResponse[]>(`/settlements/${settlementId}/reports`, { headers: ownerHeader(ownerId) }),
+  getWorldReports: (worldId: string, ownerId?: string) =>
+    request<BattleReportResponse[]>(`/worlds/${worldId}/reports`, { headers: ownerHeader(ownerId) }),
   // Issue #206: field battle reports (in-flight interception). Mirrors
   // ArmyEndpoints.cs's `/field-reports/{reportId}` and
-  // `/settlements/{settlementId}/field-reports` — same flat, unpaged shape
+  // `/worlds/{worldId}/field-reports` — same flat, unpaged shape
   // and same either-party `ownerId` rule as the battle-report endpoints above.
   getFieldReport: (reportId: string, ownerId?: string) =>
     request<FieldBattleReportResponse>(`/field-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementFieldReports: (settlementId: string, ownerId?: string) =>
-    request<FieldBattleReportResponse[]>(`/settlements/${settlementId}/field-reports`, {
+  getWorldFieldReports: (worldId: string, ownerId?: string) =>
+    request<FieldBattleReportResponse[]>(`/worlds/${worldId}/field-reports`, {
       headers: ownerHeader(ownerId),
     }),
   // Wildlife camp fights (hunt / ambush / tower attack) — `ArmyEndpoints`' camp-report routes.
   getCampReport: (reportId: string, ownerId?: string) =>
     request<CampReportResponse>(`/camp-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementCampReports: (settlementId: string, ownerId?: string) =>
-    request<CampReportResponse[]>(`/settlements/${settlementId}/camp-reports`, { headers: ownerHeader(ownerId) }),
+  getWorldCampReports: (worldId: string, ownerId?: string) =>
+    request<CampReportResponse[]>(`/worlds/${worldId}/camp-reports`, { headers: ownerHeader(ownerId) }),
+  // Army reports (army stuck / army starved) belong to the player: listed per world by the caller's own realm, no settlement id.
+  getArmyReport: (reportId: string, ownerId?: string) =>
+    request<ArmyReportResponse>(`/army-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
+  getWorldArmyReports: (worldId: string, ownerId?: string) =>
+    request<ArmyReportResponse[]>(`/worlds/${worldId}/army-reports`, { headers: ownerHeader(ownerId) }),
+  // Per-player read state of the report inbox. Mirrors ReportReadEndpoints.cs: marking one report is 204 with no body
+  // (404 when the caller is not a party to it), marking all returns how many were newly marked.
+  // `keepalive`: the player often reloads or leaves right after opening a report, and a plain fetch is cancelled with
+  // the page, which would lose the read state the badge already dropped.
+  markReportRead: (worldId: string, kind: InboxKind, reportId: string, ownerId?: string) =>
+    request<void>(`/worlds/${worldId}/reports/${kind}/${reportId}/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
+  markAllReportsRead: (worldId: string, ownerId?: string) =>
+    request<MarkReadResponse>(`/worlds/${worldId}/reports/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
   getMyLeaderboardRank: (
     worldId: string,
     scope: LeaderboardScope,
@@ -775,7 +856,15 @@ export const api = {
   // the way there's a public settlement list. Pass the previous response's
   // `etag` for the same rectangle to get a body-less 304 when nothing changed.
   getFogChunks: (worldId: string, ownerId: string, rect: FogChunkRect, etag?: string | null) =>
-    requestFogChunks(worldId, ownerId, rect, etag),
+    requestFogResource<FogChunksResponse>(
+      `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`,
+      ownerId,
+      etag,
+    ),
+  // The whole-world coarse fog mask the shader falls back to past the chunk
+  // window. Same auth, ownership proof and conditional-GET behaviour as getFogChunks.
+  getFogOverview: (worldId: string, ownerId: string, etag?: string | null) =>
+    requestFogResource<FogOverviewResponse>(`/worlds/${worldId}/fog-overview`, ownerId, etag),
   // The backend-owned plot suggestion (see PlotReservationService): pinned
   // per `ownerId` across reloads, held with a short exclusive reservation.
   // `ownerId` is required, same reasoning as getFogChunks's own.

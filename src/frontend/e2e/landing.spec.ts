@@ -2,7 +2,8 @@ import type { Route } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { RING_TIP_GAP_PX } from '../src/lib/map/guidanceArrowGeometry';
-import { bubbleNearestPointerTip, waitForMapReady } from './helpers';
+import { bubbleNearestPointerTip } from './helpers';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 import { SettlementPage } from './pages';
 
 test('landing page is the village view, not a marketing page in front of it', { tag: '@g3' }, async ({ page }) => {
@@ -12,7 +13,7 @@ test('landing page is the village view, not a marketing page in front of it', { 
   // zip 6a: a real plot of terrain is on screen immediately — no world map,
   // no click-through, no separate marketing page.
   await expect(page.locator('canvas')).toBeVisible();
-  await expect(page.getByRole('heading', { name: /put your longhouse somewhere/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toBeVisible();
   await expect(page.getByText('Longhouse & yard')).toBeVisible();
 
   // Founding, then the 2 guided onboarding buildings, then the completion
@@ -58,8 +59,8 @@ test('landing page shows the guided pointer and a step-1 checklist before foundi
   await expect(settlement.guidancePointer).toContainText('Click this plot');
 
   await expect(settlement.checklist).toBeVisible();
-  await expect(settlement.checklist).toContainText('Step 1 of 3');
-  await expect(page.locator('.tray-item.current')).toContainText('Longhouse & yard');
+  await expect(settlement.checklist).toHaveAttribute('aria-label', 'Step 1 of 3');
+  await expect(page.locator('.step.current')).toContainText('Longhouse & yard');
 });
 
 /** The bubble nearest the arrow's tip is the intended one, the tip just outside its rim, and no bubble under the tip. */
@@ -113,7 +114,7 @@ test('onboarding build step uses the map\'s two-lane ring, and the pointer walks
   await expect(settlement.banner).toBeVisible();
   await expect(settlement.banner).toContainText('Your longhouse stands.');
   await expect(settlement.guidancePointer).toContainText('Now build here');
-  await expect(settlement.checklist).toContainText('Step 2 of 3');
+  await expect(settlement.checklist).toHaveAttribute('aria-label', 'Step 2 of 3');
 
   const target = await settlement.findHex({ terrain: 'grass' });
   await settlement.clickHex(target);
@@ -166,10 +167,10 @@ test('onboarding build step uses the map\'s two-lane ring, and the pointer walks
     await settlement.ring.click(herder);
   }
   await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBeGreaterThan(before);
-  await expect(page.locator('.tray-item .sub').nth(1)).toHaveText('Placed');
+  await expect(page.locator('.step.done')).toHaveCount(2);
 
   // Frame 4: one guided building down, the pointer moves on to the other.
-  await expect(settlement.checklist).toContainText('Step 3 of 3');
+  await expect(settlement.checklist).toHaveAttribute('aria-label', 'Step 3 of 3');
   await expect(settlement.guidancePointer).toContainText('One more');
 });
 });
@@ -182,9 +183,10 @@ test('onboarding ring on a forest hex offers the lumberjack, and the map pointer
 
   await settlement.clickHex(await settlement.findHex({ terrain: 'forest' }));
   await settlement.ring.openBuildCategories();
-  await settlement.ring.openCategory('Resource');
-  await expect(settlement.ring.child('Lumberjack').first()).toBeVisible();
-  await expect(settlement.ring.child('Reindeer Herder')).toHaveCount(0);
+  // The forest takes only the Lumberjack, so it stands on the Build lane in place of a one-building Resource category.
+  await expect(settlement.ring.category('Lumberjack').first()).toBeVisible();
+  await expect(settlement.ring.category('Resource')).toHaveCount(0);
+  await expect(settlement.ring.action('Reindeer Herder')).toHaveCount(0);
   // The herder is next but not offered here: no pointer at a ring bubble, the map pointer says where to go.
   await expect(settlement.guidancePointer).toContainText('Now build here');
 });
@@ -202,7 +204,7 @@ test('onboarding completion leads with the profile nudge, then the completion ba
   // covered by the test above; this one is about what happens once they're
   // both actually down.
   await page.evaluate(() => {
-    const world = (window as unknown as { __demoWorld: () => { model: any; selectedSettlementId: string; syncHud: () => void } }).__demoWorld();
+    const world = window.__demoWorld() as { model: any; selectedSettlementId: string; syncHud: () => void };
     const settlementModel = world.model.getSettlement(world.selectedSettlementId);
     const dirs: Array<[number, number]> = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
     const guidedTypes = ['reindeerherder', 'lumberjack'];
@@ -237,7 +239,7 @@ test('onboarding completion leads with the profile nudge, then the completion ba
   await expect(settlement.banner).toContainText('Three buildings built');
 
   await settlement.continueButton.click();
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
 });
 
 test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g3' }, async ({ page }) => {
@@ -269,10 +271,10 @@ test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g
 });
 
 // landing-page-defects.md L1: a visitor with no settlement used to see the
-// full in-game HudNav (WORLD MAP · LEADERBOARDS · REPORTS · ALLIANCE · DOCS ·
+// full in-game HudNav (WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS ·
 // LANDING) plus a locale switcher and an avatar — the mockup
 // (docs/design/img/but_building_on_map.png) has only a wordmark and
-// "I already have a realm" pre-founding.
+// "I have a settlement" pre-founding.
 //
 // Returning-player nav work replaced that bare link with
 // ReturningPlayerMenu.vue — so this now drives the trigger/panel instead of
@@ -287,7 +289,7 @@ test('onboarding ring menu closes on an outside click and on Escape', { tag: '@g
 // click that opened the dropdown. Mocked the same way world-picker.spec.ts
 // mocks WorldList's own two calls, since they go out over real HTTP
 // regardless of DEMO_MODE (see that file's own scope note).
-test('the pre-founding header has no dead in-game nav, only the returning-player menu', { tag: '@g3' }, async ({ page }) => {
+test('the pre-founding view has no header band or dead in-game nav, only How to play and the returning-player menu', { tag: '@g3' }, async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
 
   await page.route('**/api/v1/worlds/joinable', (route: Route) =>
@@ -315,7 +317,12 @@ test('the pre-founding header has no dead in-game nav, only the returning-player
   await SettlementPage.openLanding(page);
 
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'Alliance', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Guild', exact: true })).toHaveCount(0);
+
+  await expect(page.locator('.hud-bar')).toHaveCount(0);
+  const howTo = page.getByTestId('map-how-to-play');
+  await expect(howTo).toBeVisible();
+  await expect(howTo).toHaveAttribute('href', '/docs');
 
   const trigger = page.getByTestId('returning-player-trigger');
   await expect(trigger).toBeVisible();
@@ -323,6 +330,7 @@ test('the pre-founding header has no dead in-game nav, only the returning-player
 
   await trigger.click();
   await expect(page.getByTestId('returning-player-menu')).toBeVisible();
+  await expect(page.getByTestId('returning-player-docs')).toHaveCount(0);
 
   const login = page.getByTestId('returning-player-login');
   await expect(login).toBeVisible();
@@ -337,7 +345,7 @@ test('the pre-founding header has no dead in-game nav, only the returning-player
 });
 
 // Returning-player nav work: Leaderboards requires `auth.isAuthenticated`
-// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Reports/Alliance stay
+// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Reports/Guild stay
 // unconditioned, and the returning-player menu doesn't disappear once
 // founded — it just moves from being the pre-founding header's only content
 // into HudNav's own anonymous-state slot (HudNav.vue's `v-else`).
@@ -346,13 +354,13 @@ test('founding a settlement swaps the pre-founding header for the real in-game n
   const settlement = await SettlementPage.openLanding(page);
   await settlement.claimLandfall();
 
-  // Reports/Alliance live in the returning-player menu, not inline.
+  // Reports/Guild live in the returning-player menu, not inline.
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
   await page.getByTestId('returning-player-trigger').click();
   const menu = page.getByTestId('returning-player-menu');
   await expect(menu.getByRole('menuitem', { name: 'Reports', exact: true })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: 'Alliance', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Guild', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Leaderboards', exact: true })).toHaveCount(0);
   // Founded: the landing page is no destination any more.
   await expect(menu.getByRole('menuitem', { name: 'Landing', exact: true })).toHaveCount(0);
@@ -382,6 +390,6 @@ test('desktop keeps the header and the onboarding checklist visible throughout, 
 test('impressum page is reachable and links back', { tag: '@g3' }, async ({ page }) => {
   await page.goto('/impressum');
   await expect(page.getByRole('heading', { name: 'Impressum' })).toBeVisible();
-  await page.getByRole('button', { name: /back/i }).click();
+  await page.getByRole('link', { name: /back/i }).click();
   await page.waitForURL('**/');
 });
