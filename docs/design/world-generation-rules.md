@@ -222,7 +222,23 @@ on version 2 have their own goldens (`river-generation-v2-golden.json`, `giant-p
 
 **Measured** (seeds 1-8, radius 1000, `scripts/worldgen-preview/mountain-stats.ts`):
 
-MEASUREMENTS
+| | v1 | v2 |
+|---|---|---|
+| mountain share of green-island land (sand included) | 15.0% | 16.7% |
+| mountain share, median over islands with mountains | 15.8% | 17.5% |
+| springs picked per island with springs (mean / median) | 13.1 / 13 | 13.1 / 13 |
+| rivers per island with rivers (mean / median) | 12.7 / 12 | 11.7 / 11 |
+| river tiles on a mountain hex other than a spring | 8286 | 8 (all gorges) |
+| cut-off walkable hexes (outside an island's largest region) | 16504 | 7016 |
+| cut-off regions (all / 10+ hexes) | 363 / 66 | 148 / 39 |
+| valley candidates | 2 | 0 |
+| dropped rivers / truncated branches | 61 / 15 | 315 / 29 |
+
+482 green islands, 1 604 078 land hexes. Version 2 pieces by size (hexes 1 / 2 / 3 / 4 / 7 / 10 / 12 / 19): 154 154 /
+22 079 / 10 036 / 13 913 / 20 398 / 1 871 / 11 799 / 5 836; by kind: 6 225 cores, 72 013 main-way pieces, 91 520 arm pieces,
+70 328 foothills. The 2 341 springs that start a river: seep 65.0%, range-end mouth 9.7%, melt waterfall 9.7%, meltwater
+tarn 9.3%, saddle tarn 2.3%, cirque 1.4%, pair hollow 1.2%, snowmelt 0.9%, ribbon fall, paternoster, steps and saddle falls
+under 0.3% each; 55.9% read well in their rotation, 44.1% are the plain-spring fallback.
 
 ## Rivers and streams
 
