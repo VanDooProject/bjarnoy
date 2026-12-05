@@ -514,7 +514,7 @@ public static class BuildingCatalogue
             [BuildingType.Tower] = (BuildingRingCategory.Defense, 0),
             [BuildingType.Palisade] = (BuildingRingCategory.Defense, 1),
             [BuildingType.PalisadeGate] = (BuildingRingCategory.Defense, 2),
-            [BuildingType.Bridge] = (BuildingRingCategory.Defense, 3),
+            [BuildingType.Bridge] = (BuildingRingCategory.Logistics, 5),
             [BuildingType.ShrineOfThor] = (BuildingRingCategory.Religion, 0),
             [BuildingType.ShrineOfFreyja] = (BuildingRingCategory.Religion, 1),
             [BuildingType.ShrineOfUllr] = (BuildingRingCategory.Religion, 2),

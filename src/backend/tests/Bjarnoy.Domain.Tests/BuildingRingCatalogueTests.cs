@@ -45,6 +45,7 @@ public class BuildingRingCatalogueTests
     [Theory]
     [InlineData(BuildingType.Tower, BuildingRingCategory.Defense)]
     [InlineData(BuildingType.Palisade, BuildingRingCategory.Defense)]
+    [InlineData(BuildingType.Bridge, BuildingRingCategory.Logistics)]
     [InlineData(BuildingType.Smithy, BuildingRingCategory.Military)]
     [InlineData(BuildingType.SiegeWorkshop, BuildingRingCategory.Military)]
     [InlineData(BuildingType.FishingHut, BuildingRingCategory.Resource)]
