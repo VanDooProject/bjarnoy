@@ -8,8 +8,12 @@ import { ApiError } from '../api/client';
 import { useAuthStore } from '../stores/auth';
 import { useWorldStore } from '../stores/world';
 import { createTestI18n } from '../test/i18n';
-import { storeExternalNonce, readExternalNonce } from '../lib/externalNonce';
+import { storeExternalNonce, readExternalNonce, storeExternalOrigin } from '../lib/externalNonce';
+import { useLoginFlowStore } from '../stores/loginFlow';
+import { usePlayerStore } from '../stores/player';
+import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 import enLogin from '../i18n/locales/en/login.json';
+import enHud from '../i18n/locales/en/hud.json';
 import enRegister from '../i18n/locales/en/register.json';
 import enExternalLogin from '../i18n/locales/en/externalLogin.json';
 import type { ExternalCompleteResponse } from '../api/types';
@@ -43,7 +47,7 @@ async function mountDone(query: Record<string, string>): Promise<{ wrapper: Retu
   await router.push({ path: '/auth/external/done', query });
   await router.isReady();
   const wrapper = mount(ExternalDoneView, {
-    global: { plugins: [router, createTestI18n({ login: enLogin, register: enRegister, externalLogin: enExternalLogin })] },
+    global: { plugins: [router, createTestI18n({ login: enLogin, register: enRegister, hud: enHud, externalLogin: enExternalLogin })] },
   });
   await flushPromises();
   return { wrapper, router };
@@ -93,9 +97,9 @@ describe('ExternalDoneView', () => {
     expect(router.currentRoute.value.path).toBe('/');
   });
 
-  it('goes to the settlement of a founded player when the login started on the landing page', async () => {
+  it('goes to the settlement of a founded player when the login started on the landing panel', async () => {
     const { auth } = mockStores();
-    const { usePlayerStore } = await import('../stores/player');
+    storeExternalOrigin({ gate: true, from: '/' });
     const player = usePlayerStore();
     Object.defineProperty(player, 'hasFoundedSettlement', { value: true });
     auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/'));
@@ -116,6 +120,74 @@ describe('ExternalDoneView', () => {
     expect(router.currentRoute.value.path).toBe('/settings');
   });
 
+  describe('ending a login like the screen it started from', () => {
+    it('shows the no-realm notice after a login on the landing panel, when the account has no realm in this world', async () => {
+      const { auth, world } = mockStores();
+      world.worldId = 'w9';
+      world.worldName = 'Midgard';
+      storeExternalOrigin({ gate: true, from: '/' });
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/'));
+
+      const { router } = await mountDone({ code: 'c1' });
+
+      expect(world.joinWorld).toHaveBeenCalledWith('w9');
+      expect(useLoginFlowStore().noRealm).toEqual({ worldId: 'w9', worldName: 'Midgard' });
+      expect(router.currentRoute.value.path).toBe('/');
+    });
+
+    it('just lands on the landing page after a login on /login, like the password form', async () => {
+      const { auth, world } = mockStores();
+      world.worldId = 'w9';
+      storeExternalOrigin({ gate: false, from: '/login' });
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/'));
+
+      const { router } = await mountDone({ code: 'c1' });
+
+      expect(useLoginFlowStore().noRealm).toBeNull();
+      expect(router.currentRoute.value.path).toBe('/');
+    });
+
+    it('keeps a failed restore retryable on the page, offers no way back to the login and retries through the overlay', async () => {
+      const { auth, world } = mockStores();
+      world.worldId = 'w9';
+      world.joinWorld = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+      auth.user = user;
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const { wrapper, router } = await mountDone({ code: 'c1' });
+      const flow = useLoginFlowStore();
+
+      expect(flow.phase).toBe('restore');
+      expect(flow.restoreError).not.toBeNull();
+      expect(wrapper.text()).not.toContain('Back to log in');
+      expect(wrapper.findComponent(MapStatusOverlay).props('error')).not.toBeNull();
+
+      wrapper.findComponent(MapStatusOverlay).vm.$emit('retry');
+      await flushPromises();
+
+      expect(world.joinWorld).toHaveBeenCalledTimes(2);
+      expect(router.currentRoute.value.path).toBe('/profile');
+      expect(flow.phase).toBe('idle');
+    });
+
+    it('resets a failed restore when the page is left, so the next login is not ignored', async () => {
+      const { auth, world } = mockStores();
+      world.worldId = 'w9';
+      world.joinWorld = vi.fn().mockRejectedValue(new Error('boom'));
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const { wrapper } = await mountDone({ code: 'c1' });
+      expect(useLoginFlowStore().restoreError).not.toBeNull();
+
+      wrapper.unmount();
+
+      expect(useLoginFlowStore().phase).toBe('idle');
+      expect(useLoginFlowStore().restoreError).toBeNull();
+    });
+  });
+
   describe('name step', () => {
     const nameRequired: ExternalCompleteResponse = { status: 'nameRequired', provider: 'discord', suggestedUserName: 'ragnar' };
 
@@ -134,6 +206,40 @@ describe('ExternalDoneView', () => {
       await flushPromises();
       expect(readExternalNonce()).toBeNull();
       expect(router.currentRoute.value.path).toBe('/register');
+    });
+
+    it('keeps the typed name and the step after a server failure, and sends it again with the same code', async () => {
+      const { auth } = mockStores();
+      auth.completeExternal = vi
+        .fn()
+        .mockResolvedValueOnce(nameRequired)
+        .mockRejectedValueOnce(new ApiError(503, undefined))
+        .mockResolvedValueOnce(signedIn('/profile'));
+      const { wrapper, router } = await mountDone({ code: 'c1' });
+
+      await wrapper.find('#externalUserName').setValue('Ragnar the Red');
+      await wrapper.find('form').trigger('submit.prevent');
+      await flushPromises();
+      expect((wrapper.find('#externalUserName').element as HTMLInputElement).value).toBe('Ragnar the Red');
+      expect(wrapper.find('[data-testid=external-done-error]').exists()).toBe(true);
+
+      await wrapper.find('form').trigger('submit.prevent');
+      await flushPromises();
+
+      expect(auth.completeExternal).toHaveBeenLastCalledWith('c1', 'Ragnar the Red');
+      expect(router.currentRoute.value.path).toBe('/profile');
+    });
+
+    it('cancels back to the screen the flow started from', async () => {
+      const { auth } = mockStores();
+      storeExternalOrigin({ gate: false, from: '/login?redirect=%2Fprofile' });
+      auth.completeExternal = vi.fn().mockResolvedValue(nameRequired);
+      const { wrapper, router } = await mountDone({ code: 'c1' });
+
+      await wrapper.find('[data-testid=external-done-cancel]').trigger('click');
+      await flushPromises();
+
+      expect(router.currentRoute.value.fullPath).toBe('/login?redirect=/profile');
     });
 
     it('trims the name and refuses a whitespace-only one with the normal invalid-name message', async () => {
@@ -207,7 +313,7 @@ describe('ExternalDoneView', () => {
 
       const { wrapper } = await mountDone({ code: 'c1' });
 
-      expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('This sign-in has expired. Please try again.');
+      expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('This sign-in has expired. Start it again.');
       expect(wrapper.text()).toContain('Back to log in');
     });
 

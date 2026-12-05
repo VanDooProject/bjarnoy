@@ -165,12 +165,6 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
 }
 
 /**
- * True for a 404 whose body says the *world itself* doesn't exist — see
- * `WorldEndpoints.WorldNotFoundProblem` — as opposed to a bare 404 for some
- * other reason. A caller can safely drop a stored world id on this signal
- * without risking dropping it over a transient failure.
- */
-/**
  * The connection failed or the server had an error, so the request may be repeated as it was: a one-time code sent with
  * it is still good. Any other `ApiError` is the server's verdict on the request itself.
  */
@@ -179,6 +173,12 @@ export function isTransientFailure(err: unknown): boolean {
   return err.status === 0 || err.status >= 500;
 }
 
+/**
+ * True for a 404 whose body says the *world itself* doesn't exist — see
+ * `WorldEndpoints.WorldNotFoundProblem` — as opposed to a bare 404 for some
+ * other reason. A caller can safely drop a stored world id on this signal
+ * without risking dropping it over a transient failure.
+ */
 export function isWorldNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.problem?.error === 'world_not_found';
 }

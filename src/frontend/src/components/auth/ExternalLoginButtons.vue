@@ -13,6 +13,9 @@ import { externalReturnUrl } from '../../lib/externalReturnUrl';
 import type { ExternalProviderInfo } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 
+// `gate`: used on the landing page's returning-login panel, which ends a login differently than a page does.
+const props = withDefaults(defineProps<{ gate?: boolean }>(), { gate: false });
+
 const auth = useAuthStore();
 const player = usePlayerStore();
 const route = useRoute();
@@ -31,7 +34,10 @@ async function start(provider: ExternalProviderInfo) {
   error.value = null;
   starting.value = provider.id;
   try {
-    await auth.startExternal(provider.id, 'login', { returnUrl: externalReturnUrl(route), existingOwnerId: player.id });
+    await auth.startExternal(provider.id, 'login', { returnUrl: externalReturnUrl(route),
+      existingOwnerId: player.id,
+      origin: { gate: props.gate, from: route.fullPath },
+    });
     // The page is being replaced by the provider's: keep the buttons busy until it is.
   } catch (err) {
     starting.value = null;

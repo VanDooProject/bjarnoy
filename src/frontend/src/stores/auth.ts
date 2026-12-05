@@ -11,7 +11,7 @@ import type {
 import { API_BASE_URL } from '../config';
 import { setLocale } from '../i18n';
 import { isSupportedLocale } from '../i18n/locale';
-import { clearExternalNonce, readExternalNonce, storeExternalNonce } from '../lib/externalNonce';
+import { clearExternalNonce, readExternalNonce, storeExternalNonce, storeExternalOrigin, type ExternalOrigin } from '../lib/externalNonce';
 import { leaveToReturningLogin } from '../lib/leaveSession';
 import { clearStoredRefreshToken, readStoredAccountName, readStoredRefreshToken, storeLogin } from '../lib/storedLogin';
 
@@ -146,10 +146,12 @@ export const useAuthStore = defineStore('auth', {
     async startExternal(
       provider: string,
       intent: ExternalIntent,
-      opts: { returnUrl?: string; existingOwnerId?: string | null } = {},
+      opts: { returnUrl?: string; existingOwnerId?: string | null; origin?: ExternalOrigin } = {},
     ): Promise<void> {
-      const { redirectUrl, browserNonce } = await api.startExternalLogin(provider, { intent, ...opts });
+      const { origin, ...body } = opts;
+      const { redirectUrl, browserNonce } = await api.startExternalLogin(provider, { intent, ...body });
       storeExternalNonce(browserNonce);
+      if (origin) storeExternalOrigin(origin);
       window.location.assign(redirectUrl);
     },
     /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */

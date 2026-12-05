@@ -80,6 +80,22 @@ describe('auth store external login', () => {
     expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
   });
 
+  it('keeps where the flow started next to the nonce, outside the request body, and drops both when the flow ends', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { redirectUrl: 'https://discord.example/authorize', browserNonce: 'nonce-1' }))
+      .mockResolvedValueOnce(json(200, { status: 'signedIn', auth, returnUrl: '/' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    await store.startExternal('discord', 'login', { returnUrl: '/', origin: { gate: true, from: '/' } });
+    expect(JSON.parse(session.get('bjarnoy.externalOrigin') ?? 'null')).toEqual({ gate: true, from: '/' });
+    expect(lastCall(fetchMock).body).toEqual({ intent: 'login', returnUrl: '/' });
+
+    await store.completeExternal('code-1');
+    expect(session.has('bjarnoy.externalOrigin')).toBe(false);
+  });
+
   it('sends the stored nonce on complete and clears it once the flow ends', async () => {
     session.set('bjarnoy.externalNonce', 'nonce-1');
     const fetchMock = vi.fn(async () => json(200, { status: 'signedIn', auth, returnUrl: '/' }));

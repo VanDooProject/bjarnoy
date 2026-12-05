@@ -15,7 +15,7 @@ const providers = [
   { id: 'itch', name: 'itch.io' },
 ];
 
-async function mountButtons(location: { path: string; query?: Record<string, string> }, listed = providers) {
+async function mountButtons(location: { path: string; query?: Record<string, string> }, listed = providers, props: { gate?: boolean } = {}) {
   const page = { template: '<div />' };
   const router = createRouter({
     history: createMemoryHistory(),
@@ -32,6 +32,7 @@ async function mountButtons(location: { path: string; query?: Record<string, str
   auth.externalProviders = vi.fn().mockResolvedValue(listed);
   auth.startExternal = vi.fn().mockResolvedValue(undefined);
   const wrapper = mount(ExternalLoginButtons, {
+    props,
     global: { plugins: [router, createTestI18n({ externalLogin: enExternalLogin })] },
   });
   await flushPromises();
@@ -64,6 +65,7 @@ describe('ExternalLoginButtons', () => {
     expect(auth.startExternal).toHaveBeenCalledWith('discord', 'login', {
       returnUrl: '/profile',
       existingOwnerId: usePlayerStore().id,
+      origin: { gate: false, from: '/register?redirect=/profile' },
     });
   });
 
@@ -92,6 +94,14 @@ describe('ExternalLoginButtons', () => {
     await wrapper.find('[data-testid=external-login-discord]').trigger('click');
 
     expect(auth.startExternal).toHaveBeenCalledWith('discord', 'login', expect.objectContaining({ returnUrl: '/profile?tab=a' }));
+  });
+
+  it('records that the flow started on the landing panel', async () => {
+    const { wrapper, auth } = await mountButtons({ path: '/' }, providers, { gate: true });
+
+    await wrapper.find('[data-testid=external-login-discord]').trigger('click');
+
+    expect(auth.startExternal).toHaveBeenCalledWith('discord', 'login', expect.objectContaining({ origin: { gate: true, from: '/' } }));
   });
 
   it('shows why the start failed and frees the buttons again', async () => {

@@ -17,7 +17,7 @@
     "cancelled": "The sign-in was cancelled.",
     "invalidState": "The sign-in expired or was opened twice. Start it again.",
     "providerError": "The provider reported a problem. Try again in a moment.",
-    "invalidCode": "This sign-in has expired. Please try again.",
+    "invalidCode": "This sign-in has expired. Start it again.",
     "userNameTaken": "That name is taken. Pick another one.",
     "identityLinkedElsewhere": "That account is already linked to another player.",
     "providerAlreadyLinked": "A login from this provider is already linked to your account.",

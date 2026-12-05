@@ -17,7 +17,7 @@
     "cancelled": "Du hast die Anmeldung abgebrochen.",
     "invalidState": "Die Anmeldung ist abgelaufen oder wurde doppelt geöffnet. Starte sie neu.",
     "providerError": "Der Anbieter meldet ein Problem. Versuch es gleich noch einmal.",
-    "invalidCode": "Diese Anmeldung ist abgelaufen. Versuch es noch einmal.",
+    "invalidCode": "Diese Anmeldung ist abgelaufen. Starte sie neu.",
     "userNameTaken": "Der Name ist schon vergeben. Wähle einen anderen.",
     "identityLinkedElsewhere": "Dieses Konto ist schon mit einem anderen Spieler verknüpft.",
     "providerAlreadyLinked": "Mit deinem Konto ist schon ein Login dieses Anbieters verknüpft.",

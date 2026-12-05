@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { passwordRedirect } from '../lib/externalReturnUrl';
 import { useLoginForm } from '../composables/useLoginForm';
 import { useLoginRestoreOverlay } from '../composables/useLoginRestoreOverlay';
-import { useLoginFlowStore } from '../stores/loginFlow';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
@@ -19,11 +18,6 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const { userName, password, submit, loginSteps } = useLoginForm();
 const overlay = useLoginRestoreOverlay();
-const flow = useLoginFlowStore();
-// Leaving with a failed restore must not leave the flow busy for the next visit.
-onUnmounted(() => {
-  if (flow.restoreError !== null) flow.reset();
-});
 useUnsavedInput(() => userName.value !== '' || password.value !== '');
 
 // Login↔world linkage (docs/plans/returning-player-world-switching.md):

@@ -14,7 +14,7 @@ import { useLoginRestoreOverlay } from '../composables/useLoginRestoreOverlay';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import { settingsLocation } from '../lib/modalRoute';
 import { externalErrorKey } from '../lib/externalLoginErrors';
-import { clearExternalNonce } from '../lib/externalNonce';
+import { clearExternalNonce, readExternalOrigin } from '../lib/externalNonce';
 import { localPath } from '../lib/externalReturnUrl';
 import type { ExternalProviderInfo } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
@@ -31,7 +31,8 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const { loginSteps } = useLoginForm();
 const overlay = useLoginRestoreOverlay();
 
-// Read once: the query is stripped from the address bar right away.
+// Read once: the query is stripped from the address bar right away, and the flow's end clears the stored origin.
+const origin = readExternalOrigin();
 const code = typeof route.query.code === 'string' ? route.query.code : null;
 const callbackError = typeof route.query.error === 'string' ? route.query.error : null;
 
@@ -67,28 +68,32 @@ async function complete(name?: string) {
     } else if (result.status === 'linked') {
       await router.replace(settingsLocation(router));
     } else {
-      // Where the login was started from: a linked world is joined, anything else is a path inside the app.
+      // Where the login was started from: a linked world is joined, anything else is a path inside the app. A login
+      // started on the landing page's returning-login panel ends like that panel's own (`origin.gate`).
       const returnPath = localPath(result.returnUrl);
       const resolved = router.resolve(returnPath);
       const worldId = typeof resolved.query.worldId === 'string' ? resolved.query.worldId : null;
-      const gate = worldId === null && resolved.path === '/';
+      const gate = worldId === null && origin?.gate === true;
       await flow.finishSignIn(loginSteps({ worldId, redirect: returnPath, gate }), result.auth.user.userName);
     }
   } catch (err) {
     // A taken or invalid name leaves the code valid: stay on the name step and let the player pick another.
-    const code = err instanceof ApiError ? err.problem?.error : undefined;
-    const nameRejected = code === 'userNameTaken' || code === 'invalidUserName';
+    const problem = err instanceof ApiError ? err.problem?.error : undefined;
+    const nameRejected = problem === 'userNameTaken' || problem === 'invalidUserName';
     error.value = t(externalErrorKey(err));
     retryable.value = isTransientFailure(err);
-    if (!nameRejected) step.value = 'failed';
+    // A failure of the connection or the server leaves the name step as it is, with the typed name: pressing Continue
+    // again sends it with the same code.
+    if (!nameRejected && !(step.value === 'name' && retryable.value)) step.value = 'failed';
   } finally {
     submitting.value = false;
   }
 }
 
+/** Back to the screen the flow started from; /register when it is not known. */
 function cancelNameStep() {
   clearExternalNonce();
-  void router.replace('/register');
+  void router.replace(origin ? localPath(origin.from) : '/register');
 }
 
 onMounted(async () => {
@@ -99,7 +104,7 @@ onMounted(async () => {
     clearExternalNonce();
     return;
   }
-  providers.value = await auth.externalProviders();
+  void auth.externalProviders().then((list) => (providers.value = list));
   await complete();
 });
 </script>

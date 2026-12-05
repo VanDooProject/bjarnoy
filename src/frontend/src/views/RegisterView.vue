@@ -8,6 +8,7 @@ import { usePlayerStore } from '../stores/player';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
+import { passwordRedirect } from '../lib/externalReturnUrl';
 import ExternalLoginButtons from '../components/auth/ExternalLoginButtons.vue';
 import UserNameField from '../components/auth/UserNameField.vue';
 
@@ -40,8 +41,7 @@ async function onSubmit() {
     // anonymous player who registers keeps the settlement they already
     // built instead of starting over.
     await auth.register(userName.value, password.value, player.id);
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : '/';
-    await router.push(redirect);
+    await router.push(passwordRedirect(route));
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
       error.value = t('register.errors.usernameTaken');

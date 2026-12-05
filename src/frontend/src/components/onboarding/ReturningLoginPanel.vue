@@ -76,7 +76,7 @@ function startNewRealm() {
       <div class="eyebrow">{{ t('onboarding.returningLogin.eyebrow') }}</div>
       <h1>{{ t('onboarding.returningLogin.title', { name: player.lastAccount }) }}</h1>
       <p class="lede">{{ t('onboarding.returningLogin.body') }}</p>
-      <ExternalLoginButtons />
+      <ExternalLoginButtons gate />
       <LoginFields
         v-model:user-name="userName"
         v-model:password="password"

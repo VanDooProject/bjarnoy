@@ -1,8 +1,9 @@
 // Shared form state behind LoginView.vue and ReturningLoginPanel.vue: the
 // username/password refs plus a thin delegation to the login flow store
 // (stores/loginFlow.ts), which owns the whole attempt (login, error mapping,
-// busy phases, slow hint). Each caller still owns its own restore and
-// navigation (LoginView's linked-world branch differs from the panel's).
+// busy phases, slow hint). `loginSteps` builds what follows a successful login
+// (realm restore, navigation) for every way of logging in: the two forms here
+// and the external login's done page (ExternalDoneView.vue).
 import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
