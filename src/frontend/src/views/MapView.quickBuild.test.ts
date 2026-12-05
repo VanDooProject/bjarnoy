@@ -34,12 +34,12 @@ vi.mock('../api/client', async (importOriginal) => {
   return { ...real, api: new Proxy(real.api, { get: (target, key) => (key === 'queueBuild' ? queueBuild : Reflect.get(target, key)) }) };
 });
 
-const setBuildGhost = vi.hoisted(() => vi.fn());
+const setBuildGhosts = vi.hoisted(() => vi.fn());
 const shakeBuildGhost = vi.hoisted(() => vi.fn());
 /** The renderer the view reaches into: every call does nothing, but the ghost's are recorded. */
 const stubRenderer = new Proxy(
   {},
-  { get: (_t, key) => (key === 'setBuildGhost' ? setBuildGhost : key === 'shakeBuildGhost' ? shakeBuildGhost : () => undefined) },
+  { get: (_t, key) => (key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'hexCenterScreen' ? () => ({ x: 0, y: 0 }) : () => undefined) },
 );
 
 const CanvasStub = defineComponent({
@@ -131,7 +131,7 @@ describe('MapView quick build', () => {
     setActivePinia(createPinia());
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     queueBuild.mockReset();
-    setBuildGhost.mockReset();
+    setBuildGhosts.mockReset();
     shakeBuildGhost.mockReset();
     queueBuild.mockReturnValue(new Promise<void>(() => {}));
   });
@@ -302,22 +302,22 @@ describe('MapView quick build', () => {
 
       hover(canvas, EMPTY);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith(null);
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([]);
 
       quick.setCtrl(true);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith({ coord: EMPTY, type, fits: true });
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([{ coord: EMPTY, type, fits: true }]);
       const tooltip = wrapper.findComponent(HexTooltip);
       expect(tooltip.props('buildGhost')).toMatchObject({ fits: true, name: expect.any(String), time: expect.any(String) });
 
       hover(canvas, ENEMY);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith({ coord: ENEMY, type, fits: false });
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([{ coord: ENEMY, type, fits: false }]);
       expect(wrapper.findComponent(HexTooltip).props('buildGhost')).toMatchObject({ fits: false, reason: "Can't be built here" });
 
       quick.setCtrl(false);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith(null);
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([]);
     });
 
     it('a free account has no ghost', async () => {
@@ -328,7 +328,7 @@ describe('MapView quick build', () => {
       quick.setCtrl(true);
       hover(canvas, EMPTY);
       await flushPromises();
-      expect(setBuildGhost).not.toHaveBeenCalledWith(expect.objectContaining({ coord: EMPTY }));
+      expect(setBuildGhosts).not.toHaveBeenCalledWith([expect.objectContaining({ coord: EMPTY })]);
     });
   });
 
