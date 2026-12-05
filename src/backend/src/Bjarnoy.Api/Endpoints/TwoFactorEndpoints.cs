@@ -119,6 +119,7 @@ public static class TwoFactorEndpoints
         TwoFactorOutcome.TooManyAttempts => Error("tooManyAttempts", StatusCodes.Status429TooManyRequests),
         TwoFactorOutcome.AlreadyEnabled => Error("alreadyEnabled", StatusCodes.Status409Conflict),
         TwoFactorOutcome.NotEnabled => Error("notEnabled", StatusCodes.Status409Conflict),
+        TwoFactorOutcome.LastSecondFactor => Error("lastSecondFactor", StatusCodes.Status409Conflict),
         TwoFactorOutcome.SetupRequired => Error("setupRequired", StatusCodes.Status409Conflict),
         _ => Unauthenticated(),
     };

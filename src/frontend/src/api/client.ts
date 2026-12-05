@@ -12,6 +12,8 @@ import type {
   TwoFactorStatusResponse,
   ExternalStartRequest,
   ExternalStartResponse,
+  ExternalTokenRequest,
+  ExternalTokenResponse,
   SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
@@ -307,6 +309,11 @@ export const api = {
   getExternalProviders: () => request<{ providers: ExternalProviderInfo[] }>('/auth/external/providers'),
   startExternalLogin: (provider: string, body: ExternalStartRequest) =>
     request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  exchangeExternalToken: (provider: string, body: ExternalTokenRequest) =>
+    request<ExternalTokenResponse>(`/auth/external/${encodeURIComponent(provider)}/token`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

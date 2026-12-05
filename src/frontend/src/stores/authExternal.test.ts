@@ -48,6 +48,50 @@ describe('auth store external login', () => {
     assign.mockReset();
   });
 
+  it('posts the fragment token to the provider\'s token route and returns the code', async () => {
+    const fetchMock = vi.fn(async () => json(200, { code: 'c-itch' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+
+    expect(await store.exchangeExternalToken('itch', 'tok-1', 'st-1')).toBe('c-itch');
+    expect(lastCall(fetchMock)).toMatchObject({
+      url: '/api/v1/auth/external/itch/token',
+      method: 'POST',
+      body: { accessToken: 'tok-1', state: 'st-1' },
+    });
+    // The nonce stays: /complete still needs it.
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+  });
+
+  it('ends the flow (drops the nonce) when the token exchange fails', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(400, { error: 'invalidState' })));
+    const store = await loadStore();
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+
+    await expect(store.exchangeExternalToken('itch', 'tok-1', 'st-1')).rejects.toThrow();
+    expect(session.get('bjarnoy.externalNonce')).toBeUndefined();
+  });
+
+  it('sends the second factor with /complete and keeps the nonce after a wrong one', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(400, { error: 'invalidSecondFactor' }))
+      .mockResolvedValueOnce(json(400, { error: 'invalidCode' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+
+    await expect(store.completeExternal('c-itch', undefined, { password: 'wrong' })).rejects.toThrow();
+    expect(lastCall(fetchMock).body).toMatchObject({ code: 'c-itch', browserNonce: 'nonce-1', password: 'wrong' });
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+
+    // A burned code ends the flow.
+    await expect(store.completeExternal('c-itch', undefined, { totpCode: '000000' })).rejects.toThrow();
+    expect(lastCall(fetchMock).body).toMatchObject({ totpCode: '000000' });
+    expect(session.get('bjarnoy.externalNonce')).toBeUndefined();
+  });
+
   it('lists only the providers the server reports', async () => {
     const fetchMock = vi.fn(async () => json(200, { providers: [{ id: 'discord', name: 'Discord' }] }));
     vi.stubGlobal('fetch', fetchMock);

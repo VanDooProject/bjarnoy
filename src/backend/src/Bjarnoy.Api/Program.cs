@@ -63,6 +63,8 @@ builder.Services.AddDataProtection()
 builder.Services.AddSingleton<ExternalLoginUrls>();
 builder.Services.AddHttpClient<DiscordLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());
+builder.Services.AddHttpClient<ItchLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<ItchLoginProvider>());
 builder.Services.AddHttpClient<SteamLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<SteamLoginProvider>());
 builder.Services.AddScoped<ExternalLoginService>();

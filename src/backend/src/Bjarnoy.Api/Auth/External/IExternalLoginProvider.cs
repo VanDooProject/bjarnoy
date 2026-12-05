@@ -31,3 +31,13 @@ public interface IExternalLoginProvider
     Task<ExternalIdentity> ResolveAsync(
         IQueryCollection callbackQuery, string codeVerifier, Uri redirectUri, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// A provider with no redirect-back code exchange (OAuth implicit flow): the access token lands in the URL fragment of
+/// the frontend's done page and is posted to the API, which verifies it here. Its API callback route is not used.
+/// </summary>
+public interface ITokenLoginProvider : IExternalLoginProvider
+{
+    /// <exception cref="ExternalLoginProviderException">The token is not valid or the provider cannot be reached.</exception>
+    Task<ExternalIdentity> ResolveTokenAsync(string accessToken, CancellationToken cancellationToken);
+}
