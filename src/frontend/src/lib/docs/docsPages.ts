@@ -7,6 +7,7 @@
 export type DocsPageId =
   | 'saga'
   | 'tiles'
+  | 'peakMountains'
   | 'bogLands'
   | 'techTree'
   | 'production'
@@ -94,6 +95,7 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
   ]),
   group('island', [
     page('tiles', '/docs/tiles', 'foresttile_SE_variant001', 'icon', ['bogLands', 'production', 'landMovement']),
+    page('peakMountains', '/docs/peak-mountains', 'mountaintile_SE_level000', 'icon', ['tiles', 'landMovement', 'bogLands']),
     page('bogLands', '/docs/bog-lands', 'bog_SE_variant004', 'icon', ['tiles', 'production', 'wildlifeCamps']),
   ]),
   group('building', [

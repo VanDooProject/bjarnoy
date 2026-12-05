@@ -42,6 +42,11 @@
         "production": "Was die Gebäude auf dem jeweiligen Boden erzeugen.",
         "landMovement": "Was jedes Feld eine Armee beim Überqueren kostet."
       },
+      "peakMountains": {
+        "tiles": "Das schlichte Bergfeld, das ältere Welten nutzen.",
+        "landMovement": "Was ein Berg eine Armee beim Überqueren kostet.",
+        "bogLands": "Die anderen Böden deiner Insel."
+      },
       "bogLands": {
         "tiles": "Alle übrigen Bodenarten.",
         "production": "Wie Lehm und Raseneisenerz gewonnen werden.",
@@ -153,6 +158,10 @@
       "tiles": {
         "title": "Kacheln",
         "description": "Der Boden deiner Insel und was du darauf bauen kannst."
+      },
+      "peakMountains": {
+        "title": "Gipfelgebirge",
+        "description": "Ketten aus Gipfeln mit ihren Quellen, Wasserfällen und Bergseen."
       },
       "bogLands": {
         "title": "Moorland",
@@ -474,6 +483,356 @@
         "title": "Fluss",
         "lore": "Wasser, das sich selbst einen Weg durch das Land gräbt, von einer Bergquelle hinunter zum Meer. Die Grafik eines Flussfelds ersetzt das Landgelände, über das er fließt, vollständig.",
         "generation": "Der Fluss verläuft von einer Quelle auf einem geeigneten Gebirgscluster (mindestens 2 zusammenhängende Gebirgsfelder) bergab bis zur Küste und mäandert dabei. Kreuzen sich zwei Flüsse, verschmelzen sie zu einem Zusammenfluss. Alles, was kürzer als 2 Felder ist, wird verworfen."
+      }
+    }
+  },
+  "peakMountains": {
+    "title": "Gipfelgebirge",
+    "intro": "Neuere Welten zeichnen ihre Berge als Gipfelketten: große Stücke aus einem bis neunzehn Feldern, die sich über felsige Sättel zu langen Kämmen verbinden, mit einzelnen Gipfeln an ihrem Fuß. Quellen, Wasserfälle und Bergseen speisen die Bäche. Jedes Stück liegt in einer von sechs Drehungen auf der Karte. Wähl eine aus, dann siehst du es von jeder Seite.",
+    "artPending": "Grafik noch nicht im Spiel",
+    "hexCount": "1 Feld | {n} Felder",
+    "rotationLabel": "Drehung",
+    "sizeHeading": "1 Feld | {n} Felder",
+    "sections": {
+      "base": {
+        "title": "Einzelne Gipfel",
+        "intro": "Gipfel am Fuß eines Kamms. Sie haben keine Sättel und stehen für sich."
+      },
+      "connected": {
+        "title": "Kammstücke",
+        "intro": "Stücke, die sich auf einer oder mehreren Seiten über einen felsigen Sattel mit dem nächsten verbinden. Zusammen ergeben sie die langen Kämme."
+      },
+      "springs": {
+        "title": "Quellen",
+        "intro": "Hier beginnt ein Bach am Fuß eines Kamms."
+      },
+      "waterfalls": {
+        "title": "Wasserfälle",
+        "intro": "Bäche, die in einem Satz oder in Stufen vom Kamm stürzen."
+      },
+      "tarns": {
+        "title": "Bergseen und Klamm",
+        "intro": "Seen hoch im Gebirge und die enge Klamm, durch die sich ein Bach an einer Biegung zwängt."
+      }
+    },
+    "admin": {
+      "snapshot": "Studien-Stand aus der Python-Regel (compose_peakstyle-Kette + compose_peak_water) bei {refs}, Seeds {from}–{to}; wird durch Live-Zahlen ersetzt, sobald die Regel portiert ist.",
+      "sep": " · ",
+      "name": "Katalogname",
+      "footprint": "Grundfläche: {hexes} Felder, {exits} Ausgänge",
+      "straight": "Gerader Durchgang, von der Regel ausgelassen",
+      "placements": "Platzierungen: {count} ({share} aller Platzierungen)",
+      "mapShare": "Anteil an den Kartenfeldern: {map}, an den Bergfeldern: {mountain}",
+      "rangeFoothill": "Platzierungen im Kamm: {range}, am Fuß: {foothill}",
+      "orientations": "Platzierungen je Ausrichtung: {list}",
+      "slot": "Slot: {slot} (Kettenstücke: {pieces})",
+      "competing": "Konkurrierende Varianten im Slot",
+      "noCompeting": "keine",
+      "placedAs": "{count}-mal platziert ({reads}-mal gut lesbar, {partial}-mal teilweise lesbar, {plain}-mal als schlichte Quelle im Rückfall); im Slot blieb {kept}-mal das schlichte Stück ({share})",
+      "notInRule": "Von der Regel noch nicht platziert",
+      "readability": "Lesbarkeit je Ausrichtung",
+      "notRated": "nicht bewertet",
+      "readabilitySource": "Bewertet in {source}",
+      "ratings": {
+        "full": "voll",
+        "good": "gut",
+        "partial": "teilweise",
+        "none": "keine"
+      },
+      "chip": "{cam}: {rating}",
+      "waterBase": "Wasserboden: {family}, am Teil {part}",
+      "fallbackCell": "{count} ({share})",
+      "tiersCell": "{reads} / {partial} / {plain} / {none}",
+      "tableAll": "Alle Stücke und Varianten",
+      "tableSlots": "Wasser-Slots",
+      "coverage": {
+        "heading": "Studie zur Felsabdeckung",
+        "rule": "Referenzregel (Empfehlung der Studie, vom Eigentümer übernommen): Der Stückmittelwert liegt über alle Felder und Kameras bei mindestens {mean}. Jedes Feld erreicht in jeder Kamera mindestens {floor}; Kameras, in denen ein Ausgang zum Betrachter zeigt, zählen nicht. Stücke mit {exempt} Feld sind ausgenommen. Fels ist der Anteil an Fels und Schnee auf der Oberseite eines Feldes, wie gezeichnet; Bäume zählen nicht als Fels. Der Grasfuß und Grastäler zwischen den Stücken bleiben, diese gelockerte Regel ist daher der Maßstab, nicht {mean} auf jedem Feld.",
+        "note": "Messhinweis: {note}",
+        "source": "Quelle: {tool}, siehe {doc}",
+        "tableFamilies": "Weltabdeckung je Familie",
+        "tableSeeds": "Weltabdeckung je Seed",
+        "block": "Felsabdeckung",
+        "verdict": {
+          "pass": "Regel erfüllt",
+          "fail": "Regel verfehlt",
+          "exempt": "ausgenommen (1 Feld)",
+          "none": "–"
+        },
+        "failMean": "Stückmittel unter {value}",
+        "failFloor": "ein Feld unter {value}",
+        "pieceMean": "Stückmittel",
+        "pieceTrees": "Bäume",
+        "exitMark": "*",
+        "exitNote": "* Ausgang zeigt in dieser Kamera zum Betrachter (offenes Sattelende; nicht im schlechtesten Wert)",
+        "centreNote": "Mitte nicht Fels (Bäume zählen hier mit)",
+        "none": "–",
+        "cols": {
+          "family": "Familie",
+          "hexes": "Felder",
+          "rockMean": "Fels im Mittel",
+          "under60": "Felder unter 60 %",
+          "seed": "Seed",
+          "mountainHexes": "Bergfelder",
+          "rockMedian": "Fels Median",
+          "faceGrass": "Gras",
+          "faceRock": "Fels",
+          "faceSnow": "Schnee",
+          "faceTrees": "Bäume",
+          "rule": "Abdeckungsregel",
+          "part": "Feld",
+          "mean": "Mittel über Kameras",
+          "worst": "Schlechteste Kamera",
+          "exits": "Kameras mit Ausgang zum Betrachter",
+          "trees": "Bäume",
+          "centre": "Mitte nicht Fels (Bäume zählen mit)"
+        }
+      },
+      "cols": {
+        "name": "Name",
+        "group": "Gruppe",
+        "hexes": "Felder",
+        "placements": "Platzierungen",
+        "placementShare": "% der Platzierungen",
+        "mapShare": "% der Kartenfelder",
+        "slot": "Slot",
+        "tiers": "Drehungen: lesbar / teilweise / schlicht / keine",
+        "fallback": "Rückfall auf schlichte Quelle",
+        "kept": "Schlichtes Stück behalten"
+      },
+      "groups": {
+        "base": "Einzeln",
+        "connected": "Kamm",
+        "spring": "Quelle",
+        "waterfall": "Wasserfall",
+        "tarn": "Bergsee",
+        "gorge": "Klamm"
+      }
+    },
+    "pieces": {
+      "peaks_grove": {
+        "title": "Nadelhain",
+        "line": "Gar kein Berg, nur Gruppen von Nadelbäumen und Felsblöcke."
+      },
+      "peaks_knoll": {
+        "title": "Kuppe",
+        "line": "Eine niedrige, felsige Kuppe mit einer kleineren daneben. Kein Schnee, dafür mehr Bäume."
+      },
+      "peaks_massif3": {
+        "title": "Dreiecksmassiv",
+        "line": "Ein hoher Gipfel über der Mitte von drei Feldern, dazu drei Schultern."
+      },
+      "peaks_massif7": {
+        "title": "Großes Massiv",
+        "line": "Ein gewaltiger Gipfel, umringt von acht niedrigeren."
+      },
+      "peaks_pair": {
+        "title": "Gipfelpaar",
+        "line": "Ein großer und ein mittlerer Gipfel, dazu zwei kleine zu ihren Füßen."
+      },
+      "peaks_pair_b": {
+        "title": "Gipfelpaar mit Nachbar",
+        "line": "Zwei ähnliche Gipfel und ein dritter daneben."
+      },
+      "peaks_range3": {
+        "title": "Dreierkamm",
+        "line": "Sechs Gipfel, die zu einem Hauptgipfel abseits der Mitte ansteigen."
+      },
+      "peaks_single_l": {
+        "title": "Großer Gipfel",
+        "line": "Ein mächtiger Gipfel mit je einer Schulter links und rechts."
+      },
+      "peaks_single_m": {
+        "title": "Gipfel mit Schulter",
+        "line": "Ein Gipfel mit einem Nebengipfel an seiner Schulter."
+      },
+      "peaks_single_s": {
+        "title": "Kleiner Gipfel",
+        "line": "Ein kleiner Gipfel mit Schneespitze."
+      },
+      "peaks_twin": {
+        "title": "Zwillingsgipfel",
+        "line": "Zwei Gipfel, etwa gleich hoch."
+      },
+      "peaksc_bar": {
+        "title": "Riegel",
+        "line": "Vier Felder in gerader Linie."
+      },
+      "peaksc_bend": {
+        "title": "Knick",
+        "line": "Der Kamm knickt um 60 Grad ab. Die beiden Sättel liegen 120 Grad auseinander."
+      },
+      "peaksc_bend60": {
+        "title": "Haken",
+        "line": "Ein enger Haken: Die beiden Sättel liegen auf benachbarten Seiten."
+      },
+      "peaksc_ell": {
+        "title": "L-Stück",
+        "line": "Vier Felder in L-Form."
+      },
+      "peaksc_ell_m": {
+        "title": "L-Stück, gespiegelt",
+        "line": "Vier Felder in gespiegelter L-Form."
+      },
+      "peaksc_end_a": {
+        "title": "Kammende mit Gipfel",
+        "line": "Schließt einen Kamm oder Seitenarm mit einem Gipfel ab. Ein Sattel führt hinein."
+      },
+      "peaksc_end_b": {
+        "title": "Flaches Kammende",
+        "line": "Ein niedriges Ende des Kamms. Ein Sattel führt hinein."
+      },
+      "peaksc_flower_fork": {
+        "title": "Gipfelblume, drei Wege",
+        "line": "Eine Blume aus sieben Feldern rund um einen Gipfel, mit drei Wegen hinaus."
+      },
+      "peaksc_flower_link": {
+        "title": "Gipfelblume, geradeaus",
+        "line": "Eine Blume aus sieben Feldern rund um einen Gipfel, der Kamm läuft geradeaus hindurch."
+      },
+      "peaksc_flower_turn": {
+        "title": "Gipfelblume, Kurve",
+        "line": "Eine Blume aus sieben Feldern rund um einen Gipfel, der Kamm biegt ab."
+      },
+      "peaksc_fork1": {
+        "title": "Gabelung",
+        "line": "Auf einem Feld treffen sich drei Wege."
+      },
+      "peaksc_line": {
+        "title": "Dreierlinie mit Abzweig",
+        "line": "Drei Felder in einer Linie, geradeaus mit einem Abzweig in der Mitte."
+      },
+      "peaksc_line_fork": {
+        "title": "Dreierlinie mit Gabel",
+        "line": "Drei Felder in einer Linie, die sich am Ende teilt."
+      },
+      "peaksc_line_turn": {
+        "title": "Dreierlinie mit Kurve",
+        "line": "Drei Felder in einer Linie, die am Ende abbiegt."
+      },
+      "peaksc_link": {
+        "title": "Verbindung",
+        "line": "Ein Feld, der Kamm läuft geradeaus hindurch."
+      },
+      "peaksc_massif10": {
+        "title": "Massiv mit Bogen",
+        "line": "Eine Blume aus sieben Feldern, dazu ein Bogen aus drei."
+      },
+      "peaksc_massif12": {
+        "title": "Doppelmassiv",
+        "line": "Zwei Blumen mit zwei Gipfeln und drei Wegen hinaus."
+      },
+      "peaksc_massif12_turn": {
+        "title": "Doppelmassiv, Kurve",
+        "line": "Zwei Blumen mit zwei Gipfeln, der Kamm biegt ab."
+      },
+      "peaksc_massif19": {
+        "title": "Großes Ringmassiv",
+        "line": "Zwei volle Ringe um einen gewaltigen Gipfel, mit drei Wegen hinaus."
+      },
+      "peaksc_massif19_turn": {
+        "title": "Großes Ringmassiv, Kurve",
+        "line": "Zwei volle Ringe um einen gewaltigen Gipfel, der Kamm biegt ab."
+      },
+      "peaksc_pair": {
+        "title": "Paar",
+        "line": "Zwei Felder in gerader Linie."
+      },
+      "peaksc_pair_fork": {
+        "title": "Paar-Gabel",
+        "line": "Zwei Felder, die sich zu einem kurzen Y teilen."
+      },
+      "peaksc_pair_side": {
+        "title": "Paar mit Seitenweg",
+        "line": "Eine Kurve, dazu ein Seitenweg vom nahen Feld."
+      },
+      "peaksc_pair_side_m": {
+        "title": "Paar mit Seitenweg, gespiegelt",
+        "line": "Das Spiegelbild des Paars mit Seitenweg."
+      },
+      "peaksc_pair_spur": {
+        "title": "Paar mit Ausläufer",
+        "line": "Der Kamm biegt auf einem Feld ab. Das andere Feld ist eine Schulter zur Seite."
+      },
+      "peaksc_pair_spur_m": {
+        "title": "Paar mit Ausläufer, gespiegelt",
+        "line": "Das Spiegelbild des Paars mit Ausläufer."
+      },
+      "peaksc_pair_turn": {
+        "title": "Paar, Linkskurve",
+        "line": "Zwei Felder, der Kamm biegt nach links ab."
+      },
+      "peaksc_pair_turn_m": {
+        "title": "Paar, Rechtskurve",
+        "line": "Zwei Felder, der Kamm biegt nach rechts ab."
+      },
+      "peaksc_rhomb": {
+        "title": "Raute",
+        "line": "Vier Felder im Quadrat, zwei Gipfel und eine Kurve."
+      },
+      "peaksc_tri": {
+        "title": "Knoten",
+        "line": "Drei Felder im Dreieck mit drei Wegen hinaus."
+      },
+      "peaksc_tri_turn": {
+        "title": "Dreieck-Kurve",
+        "line": "Drei Felder im Dreieck, der Kamm biegt ab."
+      },
+      "peakt_cirque7": {
+        "title": "Karsee",
+        "line": "Ein See in einer Mulde an der Flanke des Gipfels. Er läuft in zwei Stufen ab."
+      },
+      "peakt_gorge1": {
+        "title": "Klamm",
+        "line": "Eine Biegung, durch die sich der Bach in einem schmalen Felsspalt zwängt, wenn er sonst keinen Ausweg hat."
+      },
+      "peakt_meltwater7": {
+        "title": "Gletschersee",
+        "line": "Ein See am Ende eines Gletschers, auf dem Eisschollen treiben."
+      },
+      "peakt_paternoster3": {
+        "title": "Perlenkette aus Seen",
+        "line": "Drei kleine Seen, die vom Gipfel treppab folgen."
+      },
+      "peakt_saddle4": {
+        "title": "Sattelsee",
+        "line": "Ein See auf dem Pass zwischen zwei Gipfeln. Das Wasser fließt seitlich ab."
+      },
+      "peakspring_bend_crook": {
+        "title": "Quelle am Talschluss",
+        "line": "Wasser stürzt von der Rückwand des Talschlusses zwischen den beiden Ausläufern herab."
+      },
+      "peakspring_end_mouth": {
+        "title": "Quelle am Kammende",
+        "line": "Zwischen Felsblöcken am Fuß des Gipfels tritt Wasser in ein Becken aus. Der Bach verlässt es auf der anderen Seite."
+      },
+      "peakspring_flower_snowmelt": {
+        "title": "Schmelzwasserquelle",
+        "line": "Schmelzwasser rinnt vom Schnee des Gipfels durch eine Rinne in ein Becken."
+      },
+      "peakspring_pair_hollow": {
+        "title": "Quelle in der Mulde",
+        "line": "Ein kurzer Wasserfall unter dem Pass speist ein Becken in der Mulde."
+      },
+      "peakspring_seep": {
+        "title": "Sickerquelle",
+        "line": "Ein breites, zerfranstes Becken zwischen Felsblöcken und Nadelbäumen an einem niedrigen Ende ohne Schnee."
+      },
+      "peakfall_melt1": {
+        "title": "Schmelzwasserfall",
+        "line": "Schmelzwasser unter der Schneespitze rinnt über eine kurze Felswand in ein Becken."
+      },
+      "peakfall_ribbon7": {
+        "title": "Bandfall",
+        "line": "Ein langes Wasserband stürzt knapp unter der Schneekappe durch eine Schlucht in ein Becken."
+      },
+      "peakfall_saddle3": {
+        "title": "Sattelfall",
+        "line": "Ein Hängetal unter dem Pass. Sein See läuft über eine Felswand in das Becken darunter über."
+      },
+      "peakfall_steps3": {
+        "title": "Stufenfall",
+        "line": "Eine Treppe aus zwei Absätzen mit Seen, jeder läuft in den nächsten über."
       }
     }
   },

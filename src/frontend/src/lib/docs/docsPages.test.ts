@@ -39,7 +39,7 @@ describe('docsPages', () => {
   it('keeps the hub order: story, island, building, move, beyond, account', () => {
     expect(DOCS_GROUPS.map((g) => g.id)).toEqual(['story', 'island', 'building', 'move', 'beyond', 'account']);
     expect(DOCS_PAGES.map((p) => p.id)).toEqual([
-      'saga', 'tiles', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'realm', 'training', 'units', 'founding', 'beachCamp', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands', 'frozenLands', 'premium',
+      'saga', 'tiles', 'peakMountains', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'realm', 'training', 'units', 'founding', 'beachCamp', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands', 'frozenLands', 'premium',
     ]);
   });
 
@@ -73,7 +73,7 @@ describe('docsPages', () => {
   it('has a header art mode per page: icon for single-family pages, backdrop for the rest', () => {
     const modes = Object.fromEntries(DOCS_PAGES.map((p) => [p.id, p.headerArt]));
     expect(modes).toEqual({
-      saga: 'backdrop', tiles: 'icon', bogLands: 'icon', walls: 'icon', shrines: 'icon', production: 'icon', wildlifeCamps: 'icon',
+      saga: 'backdrop', tiles: 'icon', peakMountains: 'icon', bogLands: 'icon', walls: 'icon', shrines: 'icon', production: 'icon', wildlifeCamps: 'icon',
       techTree: 'backdrop', training: 'backdrop', units: 'backdrop', founding: 'backdrop', beachCamp: 'backdrop', realm: 'backdrop', landMovement: 'backdrop', ships: 'backdrop', wastedLands: 'backdrop', frozenLands: 'icon', premium: 'backdrop',
     });
   });
@@ -91,7 +91,7 @@ describe('docsPages', () => {
     expect(docsNeighbours('beachCamp')).toMatchObject({ previous: { id: 'founding' }, next: { id: 'landMovement' } });
     expect(docsNeighbours('saga').previous).toBeUndefined();
     expect(docsNeighbours('saga').next?.id).toBe('tiles');
-    expect(docsNeighbours('tiles').previous?.id).toBe('saga');
+    expect(docsNeighbours('tiles')).toMatchObject({ previous: { id: 'saga' }, next: { id: 'peakMountains' } });
     expect(docsNeighbours('wastedLands').next?.id).toBe('premium');
     expect(docsNeighbours('wastedLands', true).next?.id).toBe('frozenLands');
     expect(docsNeighbours('frozenLands', true)).toMatchObject({ previous: { id: 'wastedLands' }, next: { id: 'premium' } });

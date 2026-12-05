@@ -1,0 +1,5898 @@
+{
+ "kind": "study-snapshot",
+ "generator": "scripts/peak-share-snapshot/generate.py",
+ "source": {
+  "repo": "VanDooProject/3D_assets",
+  "checkoutHead": "833782fafd4e6e5c0b6fc107cf8aa2056495345a",
+  "refs": {
+   "main": "f46893552af0e9a833cb958c5da8fd5fee70c3ae"
+  },
+  "rule": "compose_peakstyle.ChainPlan + compose_peak_water.WaterPlan"
+ },
+ "seeds": {
+  "from": 1,
+  "to": 100,
+  "count": 100
+ },
+ "map": {
+  "columns": 22,
+  "rows": 32,
+  "hexes": 704
+ },
+ "totals": {
+  "placements": 10655,
+  "mountainHexes": 28353,
+  "mapHexes": 70400
+ },
+ "pieces": {
+  "peaks_grove": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_knoll": {
+   "placements": 770,
+   "placementShare": 0.07227,
+   "hexes": 770,
+   "mapHexShare": 0.01094,
+   "mountainHexShare": 0.02716,
+   "rangePlacements": 0,
+   "foothillPlacements": 770,
+   "byOrientation": {
+    "W": 123,
+    "NW": 130,
+    "NE": 127,
+    "E": 149,
+    "SE": 115,
+    "SW": 126
+   }
+  },
+  "peaks_massif3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_massif7": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_pair": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_pair_b": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_range3": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_l": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_m": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaks_single_s": {
+   "placements": 800,
+   "placementShare": 0.07508,
+   "hexes": 800,
+   "mapHexShare": 0.01136,
+   "mountainHexShare": 0.02822,
+   "rangePlacements": 0,
+   "foothillPlacements": 800,
+   "byOrientation": {
+    "W": 138,
+    "NW": 128,
+    "NE": 117,
+    "E": 147,
+    "SE": 139,
+    "SW": 131
+   }
+  },
+  "peaks_twin": {
+   "placements": 765,
+   "placementShare": 0.0718,
+   "hexes": 765,
+   "mapHexShare": 0.01087,
+   "mountainHexShare": 0.02698,
+   "rangePlacements": 0,
+   "foothillPlacements": 765,
+   "byOrientation": {
+    "W": 128,
+    "NW": 126,
+    "NE": 129,
+    "E": 132,
+    "SE": 123,
+    "SW": 127
+   }
+  },
+  "peaksc_bar": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_bend": {
+   "placements": 100,
+   "placementShare": 0.00939,
+   "hexes": 100,
+   "mapHexShare": 0.00142,
+   "mountainHexShare": 0.00353,
+   "rangePlacements": 100,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 20,
+    "NW": 18,
+    "NE": 18,
+    "E": 11,
+    "SE": 11,
+    "SW": 22
+   }
+  },
+  "peaksc_bend60": {
+   "placements": 357,
+   "placementShare": 0.03351,
+   "hexes": 357,
+   "mapHexShare": 0.00507,
+   "mountainHexShare": 0.01259,
+   "rangePlacements": 357,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 40,
+    "NW": 55,
+    "NE": 69,
+    "E": 83,
+    "SE": 45,
+    "SW": 65
+   }
+  },
+  "peaksc_ell": {
+   "placements": 181,
+   "placementShare": 0.01699,
+   "hexes": 724,
+   "mapHexShare": 0.01028,
+   "mountainHexShare": 0.02554,
+   "rangePlacements": 181,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 48,
+    "NW": 24,
+    "NE": 34,
+    "E": 31,
+    "SE": 24,
+    "SW": 20
+   }
+  },
+  "peaksc_ell_m": {
+   "placements": 176,
+   "placementShare": 0.01652,
+   "hexes": 704,
+   "mapHexShare": 0.01,
+   "mountainHexShare": 0.02483,
+   "rangePlacements": 176,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 43,
+    "NW": 29,
+    "NE": 21,
+    "E": 21,
+    "SE": 31,
+    "SW": 31
+   }
+  },
+  "peaksc_end_a": {
+   "placements": 1530,
+   "placementShare": 0.14359,
+   "hexes": 1530,
+   "mapHexShare": 0.02173,
+   "mountainHexShare": 0.05396,
+   "rangePlacements": 1530,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 227,
+    "NW": 246,
+    "NE": 280,
+    "E": 258,
+    "SE": 276,
+    "SW": 243
+   }
+  },
+  "peaksc_end_b": {
+   "placements": 1457,
+   "placementShare": 0.13674,
+   "hexes": 1457,
+   "mapHexShare": 0.0207,
+   "mountainHexShare": 0.05139,
+   "rangePlacements": 1457,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 234,
+    "NW": 231,
+    "NE": 247,
+    "E": 271,
+    "SE": 227,
+    "SW": 247
+   }
+  },
+  "peaksc_flower_fork": {
+   "placements": 542,
+   "placementShare": 0.05087,
+   "hexes": 3794,
+   "mapHexShare": 0.05389,
+   "mountainHexShare": 0.13381,
+   "rangePlacements": 542,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 92,
+    "NW": 103,
+    "NE": 102,
+    "E": 88,
+    "SE": 77,
+    "SW": 80
+   }
+  },
+  "peaksc_flower_link": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_flower_turn": {
+   "placements": 109,
+   "placementShare": 0.01023,
+   "hexes": 763,
+   "mapHexShare": 0.01084,
+   "mountainHexShare": 0.02691,
+   "rangePlacements": 109,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 12,
+    "NW": 27,
+    "NE": 5,
+    "E": 26,
+    "SE": 25,
+    "SW": 14
+   }
+  },
+  "peaksc_fork1": {
+   "placements": 327,
+   "placementShare": 0.03069,
+   "hexes": 327,
+   "mapHexShare": 0.00464,
+   "mountainHexShare": 0.01153,
+   "rangePlacements": 327,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 52,
+    "NW": 50,
+    "NE": 53,
+    "E": 67,
+    "SE": 55,
+    "SW": 50
+   }
+  },
+  "peaksc_line": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_line_fork": {
+   "placements": 224,
+   "placementShare": 0.02102,
+   "hexes": 672,
+   "mapHexShare": 0.00955,
+   "mountainHexShare": 0.0237,
+   "rangePlacements": 224,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 46,
+    "NW": 32,
+    "NE": 32,
+    "E": 48,
+    "SE": 40,
+    "SW": 26
+   }
+  },
+  "peaksc_line_turn": {
+   "placements": 188,
+   "placementShare": 0.01764,
+   "hexes": 564,
+   "mapHexShare": 0.00801,
+   "mountainHexShare": 0.01989,
+   "rangePlacements": 188,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 47,
+    "NW": 27,
+    "NE": 16,
+    "E": 48,
+    "SE": 38,
+    "SW": 12
+   }
+  },
+  "peaksc_link": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_massif10": {
+   "placements": 95,
+   "placementShare": 0.00892,
+   "hexes": 950,
+   "mapHexShare": 0.01349,
+   "mountainHexShare": 0.03351,
+   "rangePlacements": 95,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 13,
+    "NW": 11,
+    "NE": 15,
+    "E": 21,
+    "SE": 18,
+    "SW": 17
+   }
+  },
+  "peaksc_massif12": {
+   "placements": 319,
+   "placementShare": 0.02994,
+   "hexes": 3828,
+   "mapHexShare": 0.05437,
+   "mountainHexShare": 0.13501,
+   "rangePlacements": 319,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 47,
+    "NW": 58,
+    "NE": 54,
+    "E": 48,
+    "SE": 59,
+    "SW": 53
+   }
+  },
+  "peaksc_massif12_turn": {
+   "placements": 72,
+   "placementShare": 0.00676,
+   "hexes": 864,
+   "mapHexShare": 0.01227,
+   "mountainHexShare": 0.03047,
+   "rangePlacements": 72,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 10,
+    "NW": 7,
+    "NE": 16,
+    "E": 14,
+    "SE": 12,
+    "SW": 13
+   }
+  },
+  "peaksc_massif19": {
+   "placements": 130,
+   "placementShare": 0.0122,
+   "hexes": 2470,
+   "mapHexShare": 0.03509,
+   "mountainHexShare": 0.08712,
+   "rangePlacements": 130,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 23,
+    "NW": 20,
+    "NE": 18,
+    "E": 18,
+    "SE": 18,
+    "SW": 33
+   }
+  },
+  "peaksc_massif19_turn": {
+   "placements": 20,
+   "placementShare": 0.00188,
+   "hexes": 380,
+   "mapHexShare": 0.0054,
+   "mountainHexShare": 0.0134,
+   "rangePlacements": 20,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 4,
+    "NW": 5,
+    "NE": 4,
+    "E": 2,
+    "SE": 1,
+    "SW": 4
+   }
+  },
+  "peaksc_pair": {
+   "placements": 0,
+   "placementShare": 0.0,
+   "hexes": 0,
+   "mapHexShare": 0.0,
+   "mountainHexShare": 0.0,
+   "rangePlacements": 0,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peaksc_pair_fork": {
+   "placements": 133,
+   "placementShare": 0.01248,
+   "hexes": 266,
+   "mapHexShare": 0.00378,
+   "mountainHexShare": 0.00938,
+   "rangePlacements": 133,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 21,
+    "NW": 17,
+    "NE": 29,
+    "E": 21,
+    "SE": 29,
+    "SW": 16
+   }
+  },
+  "peaksc_pair_side": {
+   "placements": 289,
+   "placementShare": 0.02712,
+   "hexes": 578,
+   "mapHexShare": 0.00821,
+   "mountainHexShare": 0.02039,
+   "rangePlacements": 289,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 30,
+    "NW": 38,
+    "NE": 61,
+    "E": 47,
+    "SE": 41,
+    "SW": 72
+   }
+  },
+  "peaksc_pair_side_m": {
+   "placements": 312,
+   "placementShare": 0.02928,
+   "hexes": 624,
+   "mapHexShare": 0.00886,
+   "mountainHexShare": 0.02201,
+   "rangePlacements": 312,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 35,
+    "NW": 87,
+    "NE": 53,
+    "E": 32,
+    "SE": 58,
+    "SW": 47
+   }
+  },
+  "peaksc_pair_spur": {
+   "placements": 137,
+   "placementShare": 0.01286,
+   "hexes": 274,
+   "mapHexShare": 0.00389,
+   "mountainHexShare": 0.00966,
+   "rangePlacements": 137,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 35,
+    "NW": 21,
+    "NE": 10,
+    "E": 35,
+    "SE": 21,
+    "SW": 15
+   }
+  },
+  "peaksc_pair_spur_m": {
+   "placements": 140,
+   "placementShare": 0.01314,
+   "hexes": 280,
+   "mapHexShare": 0.00398,
+   "mountainHexShare": 0.00988,
+   "rangePlacements": 140,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 36,
+    "NW": 16,
+    "NE": 23,
+    "E": 28,
+    "SE": 15,
+    "SW": 22
+   }
+  },
+  "peaksc_pair_turn": {
+   "placements": 159,
+   "placementShare": 0.01492,
+   "hexes": 318,
+   "mapHexShare": 0.00452,
+   "mountainHexShare": 0.01122,
+   "rangePlacements": 159,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 40,
+    "NW": 33,
+    "NE": 16,
+    "E": 34,
+    "SE": 18,
+    "SW": 18
+   }
+  },
+  "peaksc_pair_turn_m": {
+   "placements": 293,
+   "placementShare": 0.0275,
+   "hexes": 586,
+   "mapHexShare": 0.00832,
+   "mountainHexShare": 0.02067,
+   "rangePlacements": 293,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 84,
+    "NW": 27,
+    "NE": 44,
+    "E": 54,
+    "SE": 26,
+    "SW": 58
+   }
+  },
+  "peaksc_rhomb": {
+   "placements": 227,
+   "placementShare": 0.0213,
+   "hexes": 908,
+   "mapHexShare": 0.0129,
+   "mountainHexShare": 0.03202,
+   "rangePlacements": 227,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 43,
+    "NW": 31,
+    "NE": 45,
+    "E": 42,
+    "SE": 23,
+    "SW": 43
+   }
+  },
+  "peaksc_tri": {
+   "placements": 145,
+   "placementShare": 0.01361,
+   "hexes": 435,
+   "mapHexShare": 0.00618,
+   "mountainHexShare": 0.01534,
+   "rangePlacements": 145,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 34,
+    "NW": 22,
+    "NE": 22,
+    "E": 16,
+    "SE": 30,
+    "SW": 21
+   }
+  },
+  "peaksc_tri_turn": {
+   "placements": 69,
+   "placementShare": 0.00648,
+   "hexes": 207,
+   "mapHexShare": 0.00294,
+   "mountainHexShare": 0.0073,
+   "rangePlacements": 69,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 10,
+    "NW": 13,
+    "NE": 15,
+    "E": 10,
+    "SE": 10,
+    "SW": 11
+   }
+  },
+  "peakt_cirque7": {
+   "placements": 30,
+   "placementShare": 0.00282,
+   "hexes": 210,
+   "mapHexShare": 0.00298,
+   "mountainHexShare": 0.00741,
+   "rangePlacements": 30,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 15,
+    "NE": 3,
+    "E": 12,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakt_gorge1": {
+   "placements": 7,
+   "placementShare": 0.00066,
+   "hexes": 7,
+   "mapHexShare": 0.0001,
+   "mountainHexShare": 0.00025,
+   "rangePlacements": 7,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 2,
+    "NW": 2,
+    "NE": 0,
+    "E": 1,
+    "SE": 2,
+    "SW": 0
+   }
+  },
+  "peakt_meltwater7": {
+   "placements": 147,
+   "placementShare": 0.0138,
+   "hexes": 1029,
+   "mapHexShare": 0.01462,
+   "mountainHexShare": 0.03629,
+   "rangePlacements": 147,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 34,
+    "SE": 73,
+    "SW": 40
+   }
+  },
+  "peakt_paternoster3": {
+   "placements": 4,
+   "placementShare": 0.00038,
+   "hexes": 12,
+   "mapHexShare": 0.00017,
+   "mountainHexShare": 0.00042,
+   "rangePlacements": 4,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 1,
+    "NE": 0,
+    "E": 0,
+    "SE": 2,
+    "SW": 1
+   }
+  },
+  "peakt_saddle4": {
+   "placements": 55,
+   "placementShare": 0.00516,
+   "hexes": 220,
+   "mapHexShare": 0.00313,
+   "mountainHexShare": 0.00776,
+   "rangePlacements": 55,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 11,
+    "NW": 19,
+    "NE": 6,
+    "E": 6,
+    "SE": 10,
+    "SW": 3
+   }
+  },
+  "peakspring_bend_crook": {
+   "placements": 6,
+   "placementShare": 0.00056,
+   "hexes": 6,
+   "mapHexShare": 9e-05,
+   "mountainHexShare": 0.00021,
+   "rangePlacements": 6,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 2,
+    "NW": 3,
+    "NE": 0,
+    "E": 0,
+    "SE": 0,
+    "SW": 1
+   }
+  },
+  "peakspring_end_mouth": {
+   "placements": 73,
+   "placementShare": 0.00685,
+   "hexes": 73,
+   "mapHexShare": 0.00104,
+   "mountainHexShare": 0.00257,
+   "rangePlacements": 73,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 16,
+    "NW": 24,
+    "NE": 33,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakspring_flower_snowmelt": {
+   "placements": 28,
+   "placementShare": 0.00263,
+   "hexes": 196,
+   "mapHexShare": 0.00278,
+   "mountainHexShare": 0.00691,
+   "rangePlacements": 28,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 10,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 10,
+    "SW": 8
+   }
+  },
+  "peakspring_pair_hollow": {
+   "placements": 26,
+   "placementShare": 0.00244,
+   "hexes": 52,
+   "mapHexShare": 0.00074,
+   "mountainHexShare": 0.00183,
+   "rangePlacements": 26,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 7,
+    "NW": 5,
+    "NE": 2,
+    "E": 5,
+    "SE": 6,
+    "SW": 1
+   }
+  },
+  "peakspring_seep": {
+   "placements": 134,
+   "placementShare": 0.01258,
+   "hexes": 134,
+   "mapHexShare": 0.0019,
+   "mountainHexShare": 0.00473,
+   "rangePlacements": 134,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 13,
+    "NW": 12,
+    "NE": 18,
+    "E": 20,
+    "SE": 30,
+    "SW": 41
+   }
+  },
+  "peakfall_melt1": {
+   "placements": 69,
+   "placementShare": 0.00648,
+   "hexes": 69,
+   "mapHexShare": 0.00098,
+   "mountainHexShare": 0.00243,
+   "rangePlacements": 69,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 38,
+    "SE": 31,
+    "SW": 0
+   }
+  },
+  "peakfall_ribbon7": {
+   "placements": 5,
+   "placementShare": 0.00047,
+   "hexes": 35,
+   "mapHexShare": 0.0005,
+   "mountainHexShare": 0.00123,
+   "rangePlacements": 5,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 5,
+    "E": 0,
+    "SE": 0,
+    "SW": 0
+   }
+  },
+  "peakfall_saddle3": {
+   "placements": 3,
+   "placementShare": 0.00028,
+   "hexes": 9,
+   "mapHexShare": 0.00013,
+   "mountainHexShare": 0.00032,
+   "rangePlacements": 3,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 1,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 1,
+    "SW": 1
+   }
+  },
+  "peakfall_steps3": {
+   "placements": 2,
+   "placementShare": 0.00019,
+   "hexes": 6,
+   "mapHexShare": 9e-05,
+   "mountainHexShare": 0.00021,
+   "rangePlacements": 2,
+   "foothillPlacements": 0,
+   "byOrientation": {
+    "W": 0,
+    "NW": 0,
+    "NE": 0,
+    "E": 0,
+    "SE": 1,
+    "SW": 1
+   }
+  }
+ },
+ "slots": [
+  {
+   "id": "bend",
+   "pieces": [
+    "peaksc_bend"
+   ],
+   "placements": 113,
+   "looks": {
+    "peakspring_bend_crook": 6,
+    "peakt_gorge1": 7
+   },
+   "rotationTiers": {
+    "reads": 35,
+    "partial": 21,
+    "plain": 0,
+    "none": 57
+   },
+   "fallback": 0,
+   "fallbackShare": 0.0,
+   "kept": 100,
+   "keptShare": 0.88496
+  },
+  {
+   "id": "end_a+end_b",
+   "pieces": [
+    "peaksc_end_a",
+    "peaksc_end_b"
+   ],
+   "placements": 3263,
+   "looks": {
+    "peakfall_melt1": 69,
+    "peakspring_end_mouth": 73,
+    "peakspring_seep": 134
+   },
+   "rotationTiers": {
+    "reads": 1734,
+    "partial": 1048,
+    "plain": 481,
+    "none": 0
+   },
+   "fallback": 20,
+   "fallbackShare": 0.00613,
+   "kept": 2987,
+   "keptShare": 0.91542
+  },
+  {
+   "id": "flower_fork",
+   "pieces": [
+    "peaksc_flower_fork"
+   ],
+   "placements": 689,
+   "looks": {
+    "peakt_meltwater7": 147
+   },
+   "rotationTiers": {
+    "reads": 689,
+    "partial": 0,
+    "plain": 0,
+    "none": 0
+   },
+   "fallback": 0,
+   "fallbackShare": 0.0,
+   "kept": 542,
+   "keptShare": 0.78665
+  },
+  {
+   "id": "flower_turn",
+   "pieces": [
+    "peaksc_flower_turn"
+   ],
+   "placements": 172,
+   "looks": {
+    "peakfall_ribbon7": 5,
+    "peakspring_flower_snowmelt": 28,
+    "peakt_cirque7": 30
+   },
+   "rotationTiers": {
+    "reads": 115,
+    "partial": 57,
+    "plain": 0,
+    "none": 0
+   },
+   "fallback": 0,
+   "fallbackShare": 0.0,
+   "kept": 109,
+   "keptShare": 0.63372
+  },
+  {
+   "id": "pair_turn",
+   "pieces": [
+    "peaksc_pair_turn"
+   ],
+   "placements": 185,
+   "looks": {
+    "peakspring_pair_hollow": 26
+   },
+   "rotationTiers": {
+    "reads": 44,
+    "partial": 61,
+    "plain": 80,
+    "none": 0
+   },
+   "fallback": 7,
+   "fallbackShare": 0.03784,
+   "kept": 159,
+   "keptShare": 0.85946
+  },
+  {
+   "id": "rhomb",
+   "pieces": [
+    "peaksc_rhomb"
+   ],
+   "placements": 282,
+   "looks": {
+    "peakt_saddle4": 55
+   },
+   "rotationTiers": {
+    "reads": 177,
+    "partial": 105,
+    "plain": 0,
+    "none": 0
+   },
+   "fallback": 0,
+   "fallbackShare": 0.0,
+   "kept": 227,
+   "keptShare": 0.80496
+  },
+  {
+   "id": "tri_turn",
+   "pieces": [
+    "peaksc_tri_turn"
+   ],
+   "placements": 78,
+   "looks": {
+    "peakfall_saddle3": 3,
+    "peakfall_steps3": 2,
+    "peakt_paternoster3": 4
+   },
+   "rotationTiers": {
+    "reads": 25,
+    "partial": 28,
+    "plain": 0,
+    "none": 25
+   },
+   "fallback": 0,
+   "fallbackShare": 0.0,
+   "kept": 69,
+   "keptShare": 0.88462
+  }
+ ],
+ "looks": {
+  "peakt_cirque7": {
+   "kind": "tarn",
+   "slot": "flower_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 30,
+    "partial": 0,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "none"
+    },
+    "NW": {
+     "rating": "good"
+    },
+    "NE": {
+     "rating": "full"
+    },
+    "E": {
+     "rating": "good"
+    },
+    "SE": {
+     "rating": "none"
+    },
+    "SW": {
+     "rating": "none"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakt_gorge1": {
+   "kind": "gorge",
+   "slot": "bend",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 0,
+    "partial": 0,
+    "plain": 0
+   },
+   "readability": null,
+   "readabilitySource": null
+  },
+  "peakt_meltwater7": {
+   "kind": "tarn",
+   "slot": "flower_fork",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 147,
+    "partial": 0,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "partial"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "good"
+    },
+    "SE": {
+     "rating": "full"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakt_paternoster3": {
+   "kind": "tarn",
+   "slot": "tri_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 1,
+    "partial": 3,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "full"
+    },
+    "NW": {
+     "rating": "partial"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakt_saddle4": {
+   "kind": "tarn",
+   "slot": "rhomb",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 38,
+    "partial": 17,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "partial"
+    },
+    "NW": {
+     "rating": "good"
+    },
+    "NE": {
+     "rating": "partial"
+    },
+    "E": {
+     "rating": "good"
+    },
+    "SE": {
+     "rating": "full"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakspring_bend_crook": {
+   "kind": "spring",
+   "slot": "bend",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 5,
+    "partial": 1,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "full"
+    },
+    "NW": {
+     "rating": "good"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "none"
+    },
+    "SW": {
+     "rating": "partial"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakspring_end_mouth": {
+   "kind": "spring",
+   "slot": "end_a+end_b",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 40,
+    "partial": 33,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "full"
+    },
+    "NW": {
+     "rating": "good"
+    },
+    "NE": {
+     "rating": "partial"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "none"
+    },
+    "SW": {
+     "rating": "partial"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakspring_flower_snowmelt": {
+   "kind": "spring",
+   "slot": "flower_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 8,
+    "partial": 20,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "partial"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakspring_pair_hollow": {
+   "kind": "spring",
+   "slot": "pair_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 8,
+    "partial": 11,
+    "plain": 7
+   },
+   "readability": {
+    "W": {
+     "rating": "good"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "partial"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakspring_seep": {
+   "kind": "spring",
+   "slot": "end_a+end_b",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 66,
+    "partial": 48,
+    "plain": 20
+   },
+   "readability": {
+    "W": {
+     "rating": "full"
+    },
+    "NW": {
+     "rating": "good"
+    },
+    "NE": {
+     "rating": "partial"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "good"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakfall_melt1": {
+   "kind": "waterfall",
+   "slot": "end_a+end_b",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 69,
+    "partial": 0,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "none"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "partial"
+    },
+    "E": {
+     "rating": "full"
+    },
+    "SE": {
+     "rating": "good"
+    },
+    "SW": {
+     "rating": "none"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakfall_ribbon7": {
+   "kind": "waterfall",
+   "slot": "flower_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 5,
+    "partial": 0,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "none"
+    },
+    "NW": {
+     "rating": "partial"
+    },
+    "NE": {
+     "rating": "full"
+    },
+    "E": {
+     "rating": "partial"
+    },
+    "SE": {
+     "rating": "none"
+    },
+    "SW": {
+     "rating": "none"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakfall_saddle3": {
+   "kind": "waterfall",
+   "slot": "tri_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 2,
+    "partial": 1,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "partial"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "full"
+    },
+    "SW": {
+     "rating": "full"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  },
+  "peakfall_steps3": {
+   "kind": "waterfall",
+   "slot": "tri_turn",
+   "inRule": true,
+   "placedByTier": {
+    "reads": 1,
+    "partial": 1,
+    "plain": 0
+   },
+   "readability": {
+    "W": {
+     "rating": "good"
+    },
+    "NW": {
+     "rating": "none"
+    },
+    "NE": {
+     "rating": "none"
+    },
+    "E": {
+     "rating": "none"
+    },
+    "SE": {
+     "rating": "partial"
+    },
+    "SW": {
+     "rating": "full"
+    }
+   },
+   "readabilitySource": "the look's catalogue.json"
+  }
+ },
+ "coverage": {
+  "tool": "scripts/peak_coverage.py",
+  "doc": "docs/peak-coverage.md",
+  "rule": {
+   "pieceMean": 0.6,
+   "hexFloor": 0.45,
+   "exemptHexes": 1
+  },
+  "pieces": {
+   "peaks_grove": {
+    "family": "reference (no mountain)",
+    "mean": 0.007,
+    "min": 0.005,
+    "tree": 0.247,
+    "snow": 0.0,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.007,
+      "min": 0.005,
+      "minNoArch": 0.005,
+      "archCameras": [],
+      "tree": 0.247,
+      "snow": 0.0,
+      "rockByCamera": {
+       "SE": 0.007,
+       "E": 0.006,
+       "NE": 0.005,
+       "NW": 0.011,
+       "W": 0.01,
+       "SW": 0.006
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": true
+    }
+   },
+   "peaks_knoll": {
+    "family": "v1 singles",
+    "mean": 0.454,
+    "min": 0.378,
+    "tree": 0.109,
+    "snow": 0.0,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.454,
+      "min": 0.378,
+      "minNoArch": 0.378,
+      "archCameras": [],
+      "tree": 0.109,
+      "snow": 0.0,
+      "rockByCamera": {
+       "SE": 0.496,
+       "E": 0.522,
+       "NE": 0.5,
+       "NW": 0.428,
+       "W": 0.378,
+       "SW": 0.398
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": true
+    }
+   },
+   "peaks_massif3": {
+    "family": "v1 multi-hex",
+    "mean": 0.7,
+    "min": 0.505,
+    "tree": 0.113,
+    "snow": 0.056,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.762,
+      "min": 0.623,
+      "minNoArch": 0.623,
+      "archCameras": [],
+      "tree": 0.068,
+      "snow": 0.045,
+      "rockByCamera": {
+       "SE": 0.793,
+       "E": 0.884,
+       "NE": 0.873,
+       "NW": 0.714,
+       "W": 0.623,
+       "SW": 0.681
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.637,
+      "min": 0.505,
+      "minNoArch": 0.505,
+      "archCameras": [],
+      "tree": 0.152,
+      "snow": 0.067,
+      "rockByCamera": {
+       "SE": 0.561,
+       "E": 0.505,
+       "NE": 0.54,
+       "NW": 0.778,
+       "W": 0.806,
+       "SW": 0.633
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.7,
+      "min": 0.575,
+      "minNoArch": 0.575,
+      "archCameras": [],
+      "tree": 0.118,
+      "snow": 0.057,
+      "rockByCamera": {
+       "SE": 0.761,
+       "E": 0.575,
+       "NE": 0.581,
+       "NW": 0.631,
+       "W": 0.757,
+       "SW": 0.897
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_massif7": {
+    "family": "v1 multi-hex",
+    "mean": 0.775,
+    "min": 0.386,
+    "tree": 0.1,
+    "snow": 0.09,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.969,
+      "min": 0.944,
+      "minNoArch": 0.944,
+      "archCameras": [],
+      "tree": 0.024,
+      "snow": 0.142,
+      "rockByCamera": {
+       "SE": 0.973,
+       "E": 0.981,
+       "NE": 0.982,
+       "NW": 0.953,
+       "W": 0.979,
+       "SW": 0.944
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.844,
+      "min": 0.714,
+      "minNoArch": 0.714,
+      "archCameras": [],
+      "tree": 0.023,
+      "snow": 0.085,
+      "rockByCamera": {
+       "SE": 0.742,
+       "E": 0.714,
+       "NE": 0.815,
+       "NW": 0.938,
+       "W": 0.991,
+       "SW": 0.863
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.83,
+      "min": 0.692,
+      "minNoArch": 0.692,
+      "archCameras": [],
+      "tree": 0.031,
+      "snow": 0.069,
+      "rockByCamera": {
+       "SE": 0.925,
+       "E": 0.779,
+       "NE": 0.692,
+       "NW": 0.721,
+       "W": 0.866,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.659,
+      "min": 0.386,
+      "minNoArch": 0.386,
+      "archCameras": [],
+      "tree": 0.191,
+      "snow": 0.099,
+      "rockByCamera": {
+       "SE": 0.987,
+       "E": 0.817,
+       "NE": 0.503,
+       "NW": 0.386,
+       "W": 0.509,
+       "SW": 0.75
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.669,
+      "min": 0.427,
+      "minNoArch": 0.427,
+      "archCameras": [],
+      "tree": 0.195,
+      "snow": 0.078,
+      "rockByCamera": {
+       "SE": 0.766,
+       "E": 0.999,
+       "NE": 0.75,
+       "NW": 0.5,
+       "W": 0.427,
+       "SW": 0.57
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r-1": {
+      "mean": 0.694,
+      "min": 0.486,
+      "minNoArch": 0.486,
+      "archCameras": [],
+      "tree": 0.148,
+      "snow": 0.084,
+      "rockByCamera": {
+       "SE": 0.564,
+       "E": 0.793,
+       "NE": 0.985,
+       "NW": 0.797,
+       "W": 0.539,
+       "SW": 0.486
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.76,
+      "min": 0.587,
+      "minNoArch": 0.587,
+      "archCameras": [],
+      "tree": 0.085,
+      "snow": 0.073,
+      "rockByCamera": {
+       "SE": 0.587,
+       "E": 0.656,
+       "NE": 0.85,
+       "NW": 1.0,
+       "W": 0.817,
+       "SW": 0.654
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaks_pair": {
+    "family": "v1 multi-hex",
+    "mean": 0.683,
+    "min": 0.487,
+    "tree": 0.094,
+    "snow": 0.037,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.764,
+      "min": 0.707,
+      "minNoArch": 0.707,
+      "archCameras": [],
+      "tree": 0.029,
+      "snow": 0.021,
+      "rockByCamera": {
+       "SE": 0.765,
+       "E": 0.831,
+       "NE": 0.793,
+       "NW": 0.76,
+       "W": 0.725,
+       "SW": 0.707
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.603,
+      "min": 0.487,
+      "minNoArch": 0.487,
+      "archCameras": [],
+      "tree": 0.159,
+      "snow": 0.054,
+      "rockByCamera": {
+       "SE": 0.55,
+       "E": 0.487,
+       "NE": 0.501,
+       "NW": 0.648,
+       "W": 0.758,
+       "SW": 0.674
+      },
+      "centreNotRockCameras": [
+       "NW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_pair_b": {
+    "family": "v1 multi-hex",
+    "mean": 0.655,
+    "min": 0.557,
+    "tree": 0.109,
+    "snow": 0.031,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.691,
+      "min": 0.624,
+      "minNoArch": 0.624,
+      "archCameras": [],
+      "tree": 0.071,
+      "snow": 0.038,
+      "rockByCamera": {
+       "SE": 0.663,
+       "E": 0.717,
+       "NE": 0.821,
+       "NW": 0.672,
+       "W": 0.649,
+       "SW": 0.624
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.62,
+      "min": 0.557,
+      "minNoArch": 0.557,
+      "archCameras": [],
+      "tree": 0.147,
+      "snow": 0.024,
+      "rockByCamera": {
+       "SE": 0.584,
+       "E": 0.557,
+       "NE": 0.589,
+       "NW": 0.622,
+       "W": 0.651,
+       "SW": 0.718
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_range3": {
+    "family": "v1 multi-hex",
+    "mean": 0.63,
+    "min": 0.455,
+    "tree": 0.129,
+    "snow": 0.058,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.764,
+      "min": 0.747,
+      "minNoArch": 0.747,
+      "archCameras": [],
+      "tree": 0.061,
+      "snow": 0.052,
+      "rockByCamera": {
+       "SE": 0.754,
+       "E": 0.752,
+       "NE": 0.761,
+       "NW": 0.747,
+       "W": 0.784,
+       "SW": 0.786
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.568,
+      "min": 0.489,
+      "minNoArch": 0.489,
+      "archCameras": [],
+      "tree": 0.186,
+      "snow": 0.061,
+      "rockByCamera": {
+       "SE": 0.614,
+       "E": 0.701,
+       "NE": 0.611,
+       "NW": 0.491,
+       "W": 0.489,
+       "SW": 0.502
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.557,
+      "min": 0.455,
+      "minNoArch": 0.455,
+      "archCameras": [],
+      "tree": 0.14,
+      "snow": 0.062,
+      "rockByCamera": {
+       "SE": 0.455,
+       "E": 0.506,
+       "NE": 0.566,
+       "NW": 0.64,
+       "W": 0.676,
+       "SW": 0.5
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_single_l": {
+    "family": "v1 singles",
+    "mean": 0.68,
+    "min": 0.608,
+    "tree": 0.068,
+    "snow": 0.006,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.68,
+      "min": 0.608,
+      "minNoArch": 0.608,
+      "archCameras": [],
+      "tree": 0.068,
+      "snow": 0.006,
+      "rockByCamera": {
+       "SE": 0.651,
+       "E": 0.711,
+       "NE": 0.744,
+       "NW": 0.701,
+       "W": 0.667,
+       "SW": 0.608
+      },
+      "centreNotRockCameras": [
+       "W",
+       "SW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_single_m": {
+    "family": "v1 singles",
+    "mean": 0.548,
+    "min": 0.495,
+    "tree": 0.137,
+    "snow": 0.009,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.548,
+      "min": 0.495,
+      "minNoArch": 0.495,
+      "archCameras": [],
+      "tree": 0.137,
+      "snow": 0.009,
+      "rockByCamera": {
+       "SE": 0.495,
+       "E": 0.537,
+       "NE": 0.594,
+       "NW": 0.578,
+       "W": 0.552,
+       "SW": 0.53
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaks_single_s": {
+    "family": "v1 singles",
+    "mean": 0.426,
+    "min": 0.398,
+    "tree": 0.206,
+    "snow": 0.024,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.426,
+      "min": 0.398,
+      "minNoArch": 0.398,
+      "archCameras": [],
+      "tree": 0.206,
+      "snow": 0.024,
+      "rockByCamera": {
+       "SE": 0.447,
+       "E": 0.441,
+       "NE": 0.415,
+       "NW": 0.398,
+       "W": 0.418,
+       "SW": 0.436
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "SW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": true
+    }
+   },
+   "peaks_twin": {
+    "family": "v1 singles",
+    "mean": 0.522,
+    "min": 0.461,
+    "tree": 0.141,
+    "snow": 0.05,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.522,
+      "min": 0.461,
+      "minNoArch": 0.461,
+      "archCameras": [],
+      "tree": 0.141,
+      "snow": 0.05,
+      "rockByCamera": {
+       "SE": 0.547,
+       "E": 0.493,
+       "NE": 0.501,
+       "NW": 0.461,
+       "W": 0.525,
+       "SW": 0.608
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_bar": {
+    "family": "3/4-hex",
+    "mean": 0.604,
+    "min": 0.201,
+    "tree": 0.148,
+    "snow": 0.048,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.811,
+      "min": 0.771,
+      "minNoArch": 0.771,
+      "archCameras": [],
+      "tree": 0.026,
+      "snow": 0.007,
+      "rockByCamera": {
+       "SE": 0.826,
+       "E": 0.795,
+       "NE": 0.828,
+       "NW": 0.818,
+       "W": 0.771,
+       "SW": 0.827
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.617,
+      "min": 0.465,
+      "minNoArch": 0.573,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.128,
+      "snow": 0.066,
+      "rockByCamera": {
+       "SE": 0.7,
+       "E": 0.738,
+       "NE": 0.573,
+       "NW": 0.542,
+       "W": 0.465,
+       "SW": 0.683
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.361,
+      "min": 0.201,
+      "minNoArch": 0.201,
+      "archCameras": [],
+      "tree": 0.33,
+      "snow": 0.091,
+      "rockByCamera": {
+       "SE": 0.231,
+       "E": 0.379,
+       "NE": 0.201,
+       "NW": 0.31,
+       "W": 0.668,
+       "SW": 0.374
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW"
+      ],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.625,
+      "min": 0.573,
+      "minNoArch": 0.585,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.11,
+      "snow": 0.029,
+      "rockByCamera": {
+       "SE": 0.631,
+       "E": 0.573,
+       "NE": 0.706,
+       "NW": 0.656,
+       "W": 0.585,
+       "SW": 0.599
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_bend": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.601,
+    "min": 0.527,
+    "tree": 0.089,
+    "snow": 0.03,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.601,
+      "min": 0.527,
+      "minNoArch": 0.604,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.089,
+      "snow": 0.03,
+      "rockByCamera": {
+       "SE": 0.611,
+       "E": 0.546,
+       "NE": 0.748,
+       "NW": 0.527,
+       "W": 0.572,
+       "SW": 0.604
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_bend60": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.5,
+    "min": 0.463,
+    "tree": 0.124,
+    "snow": 0.028,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.5,
+      "min": 0.463,
+      "minNoArch": 0.463,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.124,
+      "snow": 0.028,
+      "rockByCamera": {
+       "SE": 0.545,
+       "E": 0.535,
+       "NE": 0.478,
+       "NW": 0.484,
+       "W": 0.463,
+       "SW": 0.497
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NE",
+       "SW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_ell": {
+    "family": "3/4-hex",
+    "mean": 0.65,
+    "min": 0.379,
+    "tree": 0.125,
+    "snow": 0.043,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.667,
+      "min": 0.559,
+      "minNoArch": 0.559,
+      "archCameras": [],
+      "tree": 0.146,
+      "snow": 0.067,
+      "rockByCamera": {
+       "SE": 0.762,
+       "E": 0.808,
+       "NE": 0.653,
+       "NW": 0.559,
+       "W": 0.576,
+       "SW": 0.642
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.48,
+      "min": 0.379,
+      "minNoArch": 0.421,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.194,
+      "snow": 0.012,
+      "rockByCamera": {
+       "SE": 0.481,
+       "E": 0.578,
+       "NE": 0.421,
+       "NW": 0.493,
+       "W": 0.379,
+       "SW": 0.526
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.834,
+      "min": 0.774,
+      "minNoArch": 0.774,
+      "archCameras": [],
+      "tree": 0.017,
+      "snow": 0.013,
+      "rockByCamera": {
+       "SE": 0.774,
+       "E": 0.818,
+       "NE": 0.79,
+       "NW": 0.902,
+       "W": 0.896,
+       "SW": 0.825
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r1": {
+      "mean": 0.618,
+      "min": 0.465,
+      "minNoArch": 0.597,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.144,
+      "snow": 0.079,
+      "rockByCamera": {
+       "SE": 0.662,
+       "E": 0.62,
+       "NE": 0.465,
+       "NW": 0.587,
+       "W": 0.597,
+       "SW": 0.775
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_ell_m": {
+    "family": "3/4-hex",
+    "mean": 0.613,
+    "min": 0.421,
+    "tree": 0.138,
+    "snow": 0.04,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.822,
+      "min": 0.8,
+      "minNoArch": 0.8,
+      "archCameras": [],
+      "tree": 0.005,
+      "snow": 0.015,
+      "rockByCamera": {
+       "SE": 0.835,
+       "E": 0.853,
+       "NE": 0.827,
+       "NW": 0.804,
+       "W": 0.8,
+       "SW": 0.814
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.568,
+      "min": 0.421,
+      "minNoArch": 0.533,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.128,
+      "snow": 0.074,
+      "rockByCamera": {
+       "SE": 0.533,
+       "E": 0.73,
+       "NE": 0.582,
+       "NW": 0.593,
+       "W": 0.421,
+       "SW": 0.549
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.571,
+      "min": 0.477,
+      "minNoArch": 0.477,
+      "archCameras": [],
+      "tree": 0.205,
+      "snow": 0.067,
+      "rockByCamera": {
+       "SE": 0.514,
+       "E": 0.477,
+       "NE": 0.486,
+       "NW": 0.586,
+       "W": 0.723,
+       "SW": 0.639
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE",
+       "NW"
+      ],
+      "exit": false
+     },
+     "q2_r-1": {
+      "mean": 0.491,
+      "min": 0.437,
+      "minNoArch": 0.445,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.213,
+      "snow": 0.003,
+      "rockByCamera": {
+       "SE": 0.437,
+       "E": 0.562,
+       "NE": 0.47,
+       "NW": 0.484,
+       "W": 0.445,
+       "SW": 0.547
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_end_a": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.529,
+    "min": 0.427,
+    "tree": 0.195,
+    "snow": 0.035,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.529,
+      "min": 0.427,
+      "minNoArch": 0.427,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.195,
+      "snow": 0.035,
+      "rockByCamera": {
+       "SE": 0.516,
+       "E": 0.427,
+       "NE": 0.502,
+       "NW": 0.574,
+       "W": 0.513,
+       "SW": 0.645
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": true
+    }
+   },
+   "peaksc_end_b": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.409,
+    "min": 0.353,
+    "tree": 0.213,
+    "snow": 0.008,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.409,
+      "min": 0.353,
+      "minNoArch": 0.354,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.213,
+      "snow": 0.008,
+      "rockByCamera": {
+       "SE": 0.398,
+       "E": 0.354,
+       "NE": 0.393,
+       "NW": 0.485,
+       "W": 0.353,
+       "SW": 0.47
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": true
+    }
+   },
+   "peaksc_flower_fork": {
+    "family": "flowers",
+    "mean": 0.829,
+    "min": 0.501,
+    "tree": 0.047,
+    "snow": 0.155,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.98,
+      "min": 0.945,
+      "minNoArch": 0.945,
+      "archCameras": [],
+      "tree": 0.016,
+      "snow": 0.203,
+      "rockByCamera": {
+       "SE": 0.988,
+       "E": 0.98,
+       "NE": 0.945,
+       "NW": 1.0,
+       "W": 0.985,
+       "SW": 0.982
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.836,
+      "min": 0.623,
+      "minNoArch": 0.882,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.012,
+      "snow": 0.111,
+      "rockByCamera": {
+       "SE": 0.794,
+       "E": 0.623,
+       "NE": 0.808,
+       "NW": 0.882,
+       "W": 1.0,
+       "SW": 0.911
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": true
+     },
+     "q0_r1": {
+      "mean": 0.731,
+      "min": 0.501,
+      "minNoArch": 0.501,
+      "archCameras": [],
+      "tree": 0.122,
+      "snow": 0.133,
+      "rockByCamera": {
+       "SE": 0.866,
+       "E": 0.608,
+       "NE": 0.501,
+       "NW": 0.596,
+       "W": 0.816,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.84,
+      "min": 0.612,
+      "minNoArch": 0.89,
+      "archCameras": [
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.005,
+      "snow": 0.119,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.89,
+       "NE": 0.78,
+       "NW": 0.612,
+       "W": 0.815,
+       "SW": 0.945
+      },
+      "centreNotRockCameras": [
+       "NW"
+      ],
+      "exit": true
+     },
+     "q-1_r0": {
+      "mean": 0.848,
+      "min": 0.718,
+      "minNoArch": 0.718,
+      "archCameras": [],
+      "tree": 0.033,
+      "snow": 0.184,
+      "rockByCamera": {
+       "SE": 0.894,
+       "E": 1.0,
+       "NE": 0.942,
+       "NW": 0.813,
+       "W": 0.718,
+       "SW": 0.718
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r-1": {
+      "mean": 0.823,
+      "min": 0.6,
+      "minNoArch": 0.906,
+      "archCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "tree": 0.014,
+      "snow": 0.163,
+      "rockByCamera": {
+       "SE": 0.753,
+       "E": 0.906,
+       "NE": 1.0,
+       "NW": 0.914,
+       "W": 0.767,
+       "SW": 0.6
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": true
+     },
+     "q1_r-1": {
+      "mean": 0.743,
+      "min": 0.514,
+      "minNoArch": 0.514,
+      "archCameras": [],
+      "tree": 0.124,
+      "snow": 0.169,
+      "rockByCamera": {
+       "SE": 0.514,
+       "E": 0.584,
+       "NE": 0.855,
+       "NW": 1.0,
+       "W": 0.867,
+       "SW": 0.642
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_flower_link": {
+    "family": "flowers",
+    "mean": 0.8,
+    "min": 0.334,
+    "tree": 0.074,
+    "snow": 0.134,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.979,
+      "min": 0.959,
+      "minNoArch": 0.959,
+      "archCameras": [],
+      "tree": 0.017,
+      "snow": 0.147,
+      "rockByCamera": {
+       "SE": 0.986,
+       "E": 0.959,
+       "NE": 0.995,
+       "NW": 0.991,
+       "W": 0.967,
+       "SW": 0.976
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.816,
+      "min": 0.588,
+      "minNoArch": 0.894,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.027,
+      "snow": 0.143,
+      "rockByCamera": {
+       "SE": 0.804,
+       "E": 0.588,
+       "NE": 0.71,
+       "NW": 0.894,
+       "W": 1.0,
+       "SW": 0.898
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": true
+     },
+     "q0_r1": {
+      "mean": 0.784,
+      "min": 0.593,
+      "minNoArch": 0.593,
+      "archCameras": [],
+      "tree": 0.1,
+      "snow": 0.133,
+      "rockByCamera": {
+       "SE": 0.885,
+       "E": 0.667,
+       "NE": 0.593,
+       "NW": 0.694,
+       "W": 0.865,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.778,
+      "min": 0.571,
+      "minNoArch": 0.571,
+      "archCameras": [],
+      "tree": 0.082,
+      "snow": 0.166,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.863,
+       "NE": 0.672,
+       "NW": 0.571,
+       "W": 0.673,
+       "SW": 0.891
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.829,
+      "min": 0.594,
+      "minNoArch": 0.895,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.01,
+      "snow": 0.126,
+      "rockByCamera": {
+       "SE": 0.918,
+       "E": 1.0,
+       "NE": 0.895,
+       "NW": 0.765,
+       "W": 0.594,
+       "SW": 0.802
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q0_r-1": {
+      "mean": 0.774,
+      "min": 0.587,
+      "minNoArch": 0.587,
+      "archCameras": [],
+      "tree": 0.097,
+      "snow": 0.122,
+      "rockByCamera": {
+       "SE": 0.671,
+       "E": 0.797,
+       "NE": 1.0,
+       "NW": 0.888,
+       "W": 0.699,
+       "SW": 0.587
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.639,
+      "min": 0.334,
+      "minNoArch": 0.334,
+      "archCameras": [],
+      "tree": 0.187,
+      "snow": 0.103,
+      "rockByCamera": {
+       "SE": 0.334,
+       "E": 0.512,
+       "NE": 0.822,
+       "NW": 1.0,
+       "W": 0.72,
+       "SW": 0.445
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_flower_turn": {
+    "family": "flowers",
+    "mean": 0.789,
+    "min": 0.441,
+    "tree": 0.086,
+    "snow": 0.117,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.96,
+      "min": 0.926,
+      "minNoArch": 0.926,
+      "archCameras": [],
+      "tree": 0.034,
+      "snow": 0.103,
+      "rockByCamera": {
+       "SE": 0.969,
+       "E": 1.0,
+       "NE": 0.961,
+       "NW": 0.934,
+       "W": 0.926,
+       "SW": 0.968
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.695,
+      "min": 0.444,
+      "minNoArch": 0.444,
+      "archCameras": [],
+      "tree": 0.179,
+      "snow": 0.125,
+      "rockByCamera": {
+       "SE": 0.576,
+       "E": 0.444,
+       "NE": 0.539,
+       "NW": 0.788,
+       "W": 1.0,
+       "SW": 0.821
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.769,
+      "min": 0.611,
+      "minNoArch": 0.611,
+      "archCameras": [],
+      "tree": 0.087,
+      "snow": 0.074,
+      "rockByCamera": {
+       "SE": 0.828,
+       "E": 0.68,
+       "NE": 0.611,
+       "NW": 0.664,
+       "W": 0.83,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.668,
+      "min": 0.441,
+      "minNoArch": 0.441,
+      "archCameras": [],
+      "tree": 0.173,
+      "snow": 0.102,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.802,
+       "NE": 0.601,
+       "NW": 0.446,
+       "W": 0.441,
+       "SW": 0.719
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.794,
+      "min": 0.583,
+      "minNoArch": 0.853,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.042,
+      "snow": 0.122,
+      "rockByCamera": {
+       "SE": 0.853,
+       "E": 1.0,
+       "NE": 0.857,
+       "NW": 0.771,
+       "W": 0.583,
+       "SW": 0.701
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q0_r-1": {
+      "mean": 0.802,
+      "min": 0.629,
+      "minNoArch": 0.629,
+      "archCameras": [],
+      "tree": 0.073,
+      "snow": 0.15,
+      "rockByCamera": {
+       "SE": 0.736,
+       "E": 0.915,
+       "NE": 1.0,
+       "NW": 0.86,
+       "W": 0.674,
+       "SW": 0.629
+      },
+      "centreNotRockCameras": [
+       "NW"
+      ],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.837,
+      "min": 0.601,
+      "minNoArch": 0.903,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.013,
+      "snow": 0.141,
+      "rockByCamera": {
+       "SE": 0.601,
+       "E": 0.805,
+       "NE": 0.927,
+       "NW": 1.0,
+       "W": 0.903,
+       "SW": 0.783
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_fork1": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.655,
+    "min": 0.592,
+    "tree": 0.0,
+    "snow": 0.016,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.655,
+      "min": 0.592,
+      "minNoArch": 1.0,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.0,
+      "snow": 0.016,
+      "rockByCamera": {
+       "SE": 0.698,
+       "E": 0.592,
+       "NE": 0.716,
+       "NW": 0.604,
+       "W": 0.723,
+       "SW": 0.596
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "SW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_line": {
+    "family": "3/4-hex",
+    "mean": 0.615,
+    "min": 0.376,
+    "tree": 0.129,
+    "snow": 0.047,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.734,
+      "min": 0.675,
+      "minNoArch": 0.725,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.057,
+      "snow": 0.015,
+      "rockByCamera": {
+       "SE": 0.767,
+       "E": 0.727,
+       "NE": 0.675,
+       "NW": 0.782,
+       "W": 0.729,
+       "SW": 0.725
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": true
+     },
+     "q-1_r0": {
+      "mean": 0.486,
+      "min": 0.376,
+      "minNoArch": 0.431,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.207,
+      "snow": 0.057,
+      "rockByCamera": {
+       "SE": 0.454,
+       "E": 0.72,
+       "NE": 0.431,
+       "NW": 0.449,
+       "W": 0.376,
+       "SW": 0.485
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.626,
+      "min": 0.548,
+      "minNoArch": 0.573,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.123,
+      "snow": 0.068,
+      "rockByCamera": {
+       "SE": 0.612,
+       "E": 0.548,
+       "NE": 0.608,
+       "NW": 0.573,
+       "W": 0.766,
+       "SW": 0.647
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "SW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_line_fork": {
+    "family": "3/4-hex",
+    "mean": 0.632,
+    "min": 0.362,
+    "tree": 0.124,
+    "snow": 0.036,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.556,
+      "min": 0.362,
+      "minNoArch": 0.362,
+      "archCameras": [],
+      "tree": 0.235,
+      "snow": 0.089,
+      "rockByCamera": {
+       "SE": 0.647,
+       "E": 0.763,
+       "NE": 0.454,
+       "NW": 0.362,
+       "W": 0.504,
+       "SW": 0.607
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "NW"
+      ],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.605,
+      "min": 0.513,
+      "minNoArch": 0.565,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.118,
+      "snow": 0.004,
+      "rockByCamera": {
+       "SE": 0.565,
+       "E": 0.622,
+       "NE": 0.642,
+       "NW": 0.706,
+       "W": 0.513,
+       "SW": 0.584
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.734,
+      "min": 0.631,
+      "minNoArch": 0.806,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "SW"
+      ],
+      "tree": 0.019,
+      "snow": 0.014,
+      "rockByCamera": {
+       "SE": 0.656,
+       "E": 0.746,
+       "NE": 0.631,
+       "NW": 0.782,
+       "W": 0.806,
+       "SW": 0.785
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE",
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_line_turn": {
+    "family": "3/4-hex",
+    "mean": 0.644,
+    "min": 0.274,
+    "tree": 0.127,
+    "snow": 0.045,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.819,
+      "min": 0.769,
+      "minNoArch": 0.769,
+      "archCameras": [],
+      "tree": 0.027,
+      "snow": 0.013,
+      "rockByCamera": {
+       "SE": 0.8,
+       "E": 0.769,
+       "NE": 0.794,
+       "NW": 0.84,
+       "W": 0.867,
+       "SW": 0.842
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.675,
+      "min": 0.519,
+      "minNoArch": 0.7,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.094,
+      "snow": 0.064,
+      "rockByCamera": {
+       "SE": 0.7,
+       "E": 0.775,
+       "NE": 0.75,
+       "NW": 0.686,
+       "W": 0.519,
+       "SW": 0.622
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.438,
+      "min": 0.274,
+      "minNoArch": 0.274,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.26,
+      "snow": 0.058,
+      "rockByCamera": {
+       "SE": 0.274,
+       "E": 0.32,
+       "NE": 0.343,
+       "NW": 0.629,
+       "W": 0.714,
+       "SW": 0.347
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_link": {
+    "family": "1-hex ends/links/bends/forks",
+    "mean": 0.663,
+    "min": 0.551,
+    "tree": 0.036,
+    "snow": 0.027,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.663,
+      "min": 0.551,
+      "minNoArch": 1.0,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.036,
+      "snow": 0.027,
+      "rockByCamera": {
+       "SE": 0.698,
+       "E": 0.551,
+       "NE": 0.707,
+       "NW": 0.72,
+       "W": 0.575,
+       "SW": 0.727
+      },
+      "centreNotRockCameras": [
+       "E",
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": true,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_massif10": {
+    "family": "10/12/19",
+    "mean": 0.757,
+    "min": 0.247,
+    "tree": 0.122,
+    "snow": 0.126,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.964,
+      "min": 0.909,
+      "minNoArch": 0.909,
+      "archCameras": [],
+      "tree": 0.031,
+      "snow": 0.095,
+      "rockByCamera": {
+       "SE": 0.954,
+       "E": 1.0,
+       "NE": 0.909,
+       "NW": 0.945,
+       "W": 0.973,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.903,
+      "min": 0.785,
+      "minNoArch": 0.785,
+      "archCameras": [],
+      "tree": 0.085,
+      "snow": 0.189,
+      "rockByCamera": {
+       "SE": 0.961,
+       "E": 0.86,
+       "NE": 0.785,
+       "NW": 0.894,
+       "W": 1.0,
+       "SW": 0.917
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.707,
+      "min": 0.494,
+      "minNoArch": 0.494,
+      "archCameras": [],
+      "tree": 0.17,
+      "snow": 0.126,
+      "rockByCamera": {
+       "SE": 0.887,
+       "E": 0.632,
+       "NE": 0.545,
+       "NW": 0.494,
+       "W": 0.684,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "W"
+      ],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.728,
+      "min": 0.482,
+      "minNoArch": 0.77,
+      "archCameras": [
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.089,
+      "snow": 0.091,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.77,
+       "NE": 0.654,
+       "NW": 0.482,
+       "W": 0.661,
+       "SW": 0.8
+      },
+      "centreNotRockCameras": [
+       "NW"
+      ],
+      "exit": true
+     },
+     "q-1_r0": {
+      "mean": 0.698,
+      "min": 0.458,
+      "minNoArch": 0.458,
+      "archCameras": [],
+      "tree": 0.15,
+      "snow": 0.11,
+      "rockByCamera": {
+       "SE": 0.887,
+       "E": 1.0,
+       "NE": 0.693,
+       "NW": 0.458,
+       "W": 0.497,
+       "SW": 0.655
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": false
+     },
+     "q0_r-1": {
+      "mean": 0.816,
+      "min": 0.575,
+      "minNoArch": 0.872,
+      "archCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "tree": 0.03,
+      "snow": 0.08,
+      "rockByCamera": {
+       "SE": 0.782,
+       "E": 0.872,
+       "NE": 1.0,
+       "NW": 0.898,
+       "W": 0.767,
+       "SW": 0.575
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": true
+     },
+     "q1_r-1": {
+      "mean": 0.723,
+      "min": 0.43,
+      "minNoArch": 0.43,
+      "archCameras": [],
+      "tree": 0.187,
+      "snow": 0.21,
+      "rockByCamera": {
+       "SE": 0.43,
+       "E": 0.762,
+       "NE": 0.947,
+       "NW": 1.0,
+       "W": 0.752,
+       "SW": 0.446
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q2_r-1": {
+      "mean": 0.806,
+      "min": 0.677,
+      "minNoArch": 0.677,
+      "archCameras": [],
+      "tree": 0.078,
+      "snow": 0.105,
+      "rockByCamera": {
+       "SE": 0.677,
+       "E": 0.755,
+       "NE": 0.858,
+       "NW": 0.971,
+       "W": 0.815,
+       "SW": 0.763
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.767,
+      "min": 0.583,
+      "minNoArch": 0.737,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.076,
+      "snow": 0.17,
+      "rockByCamera": {
+       "SE": 0.743,
+       "E": 0.583,
+       "NE": 0.746,
+       "NW": 0.737,
+       "W": 0.892,
+       "SW": 0.902
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": true
+     },
+     "q1_r1": {
+      "mean": 0.459,
+      "min": 0.247,
+      "minNoArch": 0.247,
+      "archCameras": [],
+      "tree": 0.328,
+      "snow": 0.084,
+      "rockByCamera": {
+       "SE": 0.587,
+       "E": 0.295,
+       "NE": 0.247,
+       "NW": 0.345,
+       "W": 0.556,
+       "SW": 0.724
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NE",
+       "NW",
+       "W"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_massif12": {
+    "family": "10/12/19",
+    "mean": 0.774,
+    "min": 0.264,
+    "tree": 0.119,
+    "snow": 0.127,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.967,
+      "min": 0.896,
+      "minNoArch": 0.896,
+      "archCameras": [],
+      "tree": 0.028,
+      "snow": 0.079,
+      "rockByCamera": {
+       "SE": 0.987,
+       "E": 1.0,
+       "NE": 1.0,
+       "NW": 0.969,
+       "W": 0.896,
+       "SW": 0.949
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.923,
+      "min": 0.798,
+      "minNoArch": 0.798,
+      "archCameras": [],
+      "tree": 0.029,
+      "snow": 0.187,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.855,
+       "NE": 0.798,
+       "NW": 0.884,
+       "W": 1.0,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.81,
+      "min": 0.568,
+      "minNoArch": 0.851,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.034,
+      "snow": 0.1,
+      "rockByCamera": {
+       "SE": 0.903,
+       "E": 0.772,
+       "NE": 0.568,
+       "NW": 0.765,
+       "W": 0.851,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": true
+     },
+     "q-1_r1": {
+      "mean": 0.707,
+      "min": 0.53,
+      "minNoArch": 0.53,
+      "archCameras": [],
+      "tree": 0.152,
+      "snow": 0.07,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.756,
+       "NE": 0.532,
+       "NW": 0.53,
+       "W": 0.632,
+       "SW": 0.791
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.742,
+      "min": 0.495,
+      "minNoArch": 0.807,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.098,
+      "snow": 0.08,
+      "rockByCamera": {
+       "SE": 0.807,
+       "E": 1.0,
+       "NE": 0.823,
+       "NW": 0.645,
+       "W": 0.495,
+       "SW": 0.681
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q0_r-1": {
+      "mean": 0.721,
+      "min": 0.466,
+      "minNoArch": 0.466,
+      "archCameras": [],
+      "tree": 0.152,
+      "snow": 0.152,
+      "rockByCamera": {
+       "SE": 0.567,
+       "E": 0.879,
+       "NE": 1.0,
+       "NW": 0.772,
+       "W": 0.643,
+       "SW": 0.466
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.911,
+      "min": 0.771,
+      "minNoArch": 0.771,
+      "archCameras": [],
+      "tree": 0.034,
+      "snow": 0.176,
+      "rockByCamera": {
+       "SE": 0.771,
+       "E": 1.0,
+       "NE": 1.0,
+       "NW": 1.0,
+       "W": 0.873,
+       "SW": 0.821
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r-1": {
+      "mean": 0.957,
+      "min": 0.907,
+      "minNoArch": 0.907,
+      "archCameras": [],
+      "tree": 0.037,
+      "snow": 0.088,
+      "rockByCamera": {
+       "SE": 0.922,
+       "E": 0.947,
+       "NE": 1.0,
+       "NW": 1.0,
+       "W": 0.964,
+       "SW": 0.907
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q3_r-1": {
+      "mean": 0.553,
+      "min": 0.287,
+      "minNoArch": 0.287,
+      "archCameras": [],
+      "tree": 0.299,
+      "snow": 0.109,
+      "rockByCamera": {
+       "SE": 0.298,
+       "E": 0.287,
+       "NE": 0.446,
+       "NW": 0.745,
+       "W": 1.0,
+       "SW": 0.541
+      },
+      "centreNotRockCameras": [
+       "E",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q3_r-2": {
+      "mean": 0.701,
+      "min": 0.459,
+      "minNoArch": 0.725,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.132,
+      "snow": 0.103,
+      "rockByCamera": {
+       "SE": 0.459,
+       "E": 0.609,
+       "NE": 0.725,
+       "NW": 0.984,
+       "W": 0.792,
+       "SW": 0.636
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": true
+     },
+     "q2_r-2": {
+      "mean": 0.563,
+      "min": 0.264,
+      "minNoArch": 0.264,
+      "archCameras": [],
+      "tree": 0.281,
+      "snow": 0.18,
+      "rockByCamera": {
+       "SE": 0.433,
+       "E": 0.679,
+       "NE": 1.0,
+       "NW": 0.727,
+       "W": 0.277,
+       "SW": 0.264
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.736,
+      "min": 0.501,
+      "minNoArch": 0.501,
+      "archCameras": [],
+      "tree": 0.158,
+      "snow": 0.2,
+      "rockByCamera": {
+       "SE": 0.811,
+       "E": 0.639,
+       "NE": 0.501,
+       "NW": 0.558,
+       "W": 0.906,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [
+       "NW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_massif12_turn": {
+    "family": "10/12/19",
+    "mean": 0.773,
+    "min": 0.319,
+    "tree": 0.121,
+    "snow": 0.113,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.988,
+      "min": 0.971,
+      "minNoArch": 0.971,
+      "archCameras": [],
+      "tree": 0.01,
+      "snow": 0.025,
+      "rockByCamera": {
+       "SE": 0.972,
+       "E": 1.0,
+       "NE": 0.999,
+       "NW": 0.984,
+       "W": 1.0,
+       "SW": 0.971
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.891,
+      "min": 0.743,
+      "minNoArch": 0.743,
+      "archCameras": [],
+      "tree": 0.062,
+      "snow": 0.189,
+      "rockByCamera": {
+       "SE": 0.999,
+       "E": 0.762,
+       "NE": 0.743,
+       "NW": 0.89,
+       "W": 1.0,
+       "SW": 0.955
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.825,
+      "min": 0.672,
+      "minNoArch": 0.672,
+      "archCameras": [],
+      "tree": 0.051,
+      "snow": 0.103,
+      "rockByCamera": {
+       "SE": 0.901,
+       "E": 0.741,
+       "NE": 0.672,
+       "NW": 0.743,
+       "W": 0.894,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.705,
+      "min": 0.435,
+      "minNoArch": 0.435,
+      "archCameras": [],
+      "tree": 0.175,
+      "snow": 0.08,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.908,
+       "NE": 0.656,
+       "NW": 0.435,
+       "W": 0.492,
+       "SW": 0.741
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.751,
+      "min": 0.464,
+      "minNoArch": 0.789,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.079,
+      "snow": 0.076,
+      "rockByCamera": {
+       "SE": 0.789,
+       "E": 1.0,
+       "NE": 0.87,
+       "NW": 0.785,
+       "W": 0.464,
+       "SW": 0.601
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q0_r-1": {
+      "mean": 0.665,
+      "min": 0.441,
+      "minNoArch": 0.441,
+      "archCameras": [],
+      "tree": 0.195,
+      "snow": 0.1,
+      "rockByCamera": {
+       "SE": 0.465,
+       "E": 0.736,
+       "NE": 1.0,
+       "NW": 0.779,
+       "W": 0.57,
+       "SW": 0.441
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.884,
+      "min": 0.726,
+      "minNoArch": 0.726,
+      "archCameras": [],
+      "tree": 0.068,
+      "snow": 0.202,
+      "rockByCamera": {
+       "SE": 0.848,
+       "E": 0.993,
+       "NE": 0.925,
+       "NW": 1.0,
+       "W": 0.81,
+       "SW": 0.726
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r-1": {
+      "mean": 0.947,
+      "min": 0.894,
+      "minNoArch": 0.894,
+      "archCameras": [],
+      "tree": 0.045,
+      "snow": 0.042,
+      "rockByCamera": {
+       "SE": 0.924,
+       "E": 0.925,
+       "NE": 0.894,
+       "NW": 0.966,
+       "W": 0.972,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q3_r-1": {
+      "mean": 0.623,
+      "min": 0.398,
+      "minNoArch": 0.398,
+      "archCameras": [],
+      "tree": 0.233,
+      "snow": 0.088,
+      "rockByCamera": {
+       "SE": 0.497,
+       "E": 0.398,
+       "NE": 0.519,
+       "NW": 0.687,
+       "W": 0.999,
+       "SW": 0.64
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q3_r-2": {
+      "mean": 0.673,
+      "min": 0.395,
+      "minNoArch": 0.678,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.144,
+      "snow": 0.108,
+      "rockByCamera": {
+       "SE": 0.395,
+       "E": 0.581,
+       "NE": 0.678,
+       "NW": 0.994,
+       "W": 0.765,
+       "SW": 0.627
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": true
+     },
+     "q2_r-2": {
+      "mean": 0.731,
+      "min": 0.535,
+      "minNoArch": 0.535,
+      "archCameras": [],
+      "tree": 0.14,
+      "snow": 0.172,
+      "rockByCamera": {
+       "SE": 0.599,
+       "E": 0.776,
+       "NE": 1.0,
+       "NW": 0.879,
+       "W": 0.595,
+       "SW": 0.535
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.595,
+      "min": 0.319,
+      "minNoArch": 0.319,
+      "archCameras": [],
+      "tree": 0.249,
+      "snow": 0.165,
+      "rockByCamera": {
+       "SE": 0.67,
+       "E": 0.449,
+       "NE": 0.319,
+       "NW": 0.379,
+       "W": 0.773,
+       "SW": 0.981
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "NW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_massif19": {
+    "family": "10/12/19",
+    "mean": 0.817,
+    "min": 0.3,
+    "tree": 0.099,
+    "snow": 0.118,
+    "hexes": {
+     "q0_r0": {
+      "mean": 1.0,
+      "min": 1.0,
+      "minNoArch": 1.0,
+      "archCameras": [],
+      "tree": 0.0,
+      "snow": 0.16,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 1.0,
+       "NE": 1.0,
+       "NW": 1.0,
+       "W": 1.0,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.964,
+      "min": 0.847,
+      "minNoArch": 0.847,
+      "archCameras": [],
+      "tree": 0.031,
+      "snow": 0.066,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 1.0,
+       "NE": 0.977,
+       "NW": 0.847,
+       "W": 0.99,
+       "SW": 0.97
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.916,
+      "min": 0.788,
+      "minNoArch": 0.788,
+      "archCameras": [],
+      "tree": 0.071,
+      "snow": 0.108,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 1.0,
+       "NE": 0.906,
+       "NW": 0.788,
+       "W": 0.814,
+       "SW": 0.986
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r-1": {
+      "mean": 0.967,
+      "min": 0.893,
+      "minNoArch": 0.893,
+      "archCameras": [],
+      "tree": 0.028,
+      "snow": 0.099,
+      "rockByCamera": {
+       "SE": 0.893,
+       "E": 0.938,
+       "NE": 1.0,
+       "NW": 1.0,
+       "W": 1.0,
+       "SW": 0.971
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.981,
+      "min": 0.947,
+      "minNoArch": 0.947,
+      "archCameras": [],
+      "tree": 0.015,
+      "snow": 0.155,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.947,
+       "NE": 0.975,
+       "NW": 0.966,
+       "W": 1.0,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.881,
+      "min": 0.686,
+      "minNoArch": 0.686,
+      "archCameras": [],
+      "tree": 0.103,
+      "snow": 0.115,
+      "rockByCamera": {
+       "SE": 0.686,
+       "E": 0.882,
+       "NE": 0.99,
+       "NW": 1.0,
+       "W": 0.959,
+       "SW": 0.771
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.963,
+      "min": 0.873,
+      "minNoArch": 0.873,
+      "archCameras": [],
+      "tree": 0.031,
+      "snow": 0.108,
+      "rockByCamera": {
+       "SE": 0.931,
+       "E": 0.873,
+       "NE": 0.981,
+       "NW": 1.0,
+       "W": 1.0,
+       "SW": 0.996
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-2_r0": {
+      "mean": 0.774,
+      "min": 0.671,
+      "minNoArch": 0.671,
+      "archCameras": [],
+      "tree": 0.099,
+      "snow": 0.168,
+      "rockByCamera": {
+       "SE": 0.846,
+       "E": 0.999,
+       "NE": 0.726,
+       "NW": 0.718,
+       "W": 0.671,
+       "SW": 0.685
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-2_r1": {
+      "mean": 0.633,
+      "min": 0.432,
+      "minNoArch": 0.432,
+      "archCameras": [],
+      "tree": 0.247,
+      "snow": 0.063,
+      "rockByCamera": {
+       "SE": 0.86,
+       "E": 0.793,
+       "NE": 0.54,
+       "NW": 0.432,
+       "W": 0.436,
+       "SW": 0.737
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": false
+     },
+     "q-2_r2": {
+      "mean": 0.635,
+      "min": 0.48,
+      "minNoArch": 0.562,
+      "archCameras": [
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.178,
+      "snow": 0.148,
+      "rockByCamera": {
+       "SE": 0.939,
+       "E": 0.649,
+       "NE": 0.607,
+       "NW": 0.48,
+       "W": 0.569,
+       "SW": 0.562
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW"
+      ],
+      "exit": true
+     },
+     "q-1_r-1": {
+      "mean": 0.845,
+      "min": 0.685,
+      "minNoArch": 0.685,
+      "archCameras": [],
+      "tree": 0.062,
+      "snow": 0.062,
+      "rockByCamera": {
+       "SE": 0.88,
+       "E": 1.0,
+       "NE": 0.969,
+       "NW": 0.818,
+       "W": 0.685,
+       "SW": 0.72
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r2": {
+      "mean": 0.733,
+      "min": 0.517,
+      "minNoArch": 0.517,
+      "archCameras": [],
+      "tree": 0.153,
+      "snow": 0.069,
+      "rockByCamera": {
+       "SE": 0.978,
+       "E": 0.837,
+       "NE": 0.627,
+       "NW": 0.517,
+       "W": 0.576,
+       "SW": 0.861
+      },
+      "centreNotRockCameras": [
+       "NW",
+       "W"
+      ],
+      "exit": false
+     },
+     "q0_r-2": {
+      "mean": 0.843,
+      "min": 0.611,
+      "minNoArch": 0.91,
+      "archCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "tree": 0.002,
+      "snow": 0.166,
+      "rockByCamera": {
+       "SE": 0.802,
+       "E": 0.91,
+       "NE": 0.999,
+       "NW": 0.924,
+       "W": 0.809,
+       "SW": 0.611
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": true
+     },
+     "q0_r2": {
+      "mean": 0.854,
+      "min": 0.751,
+      "minNoArch": 0.751,
+      "archCameras": [],
+      "tree": 0.037,
+      "snow": 0.164,
+      "rockByCamera": {
+       "SE": 0.899,
+       "E": 0.845,
+       "NE": 0.751,
+       "NW": 0.753,
+       "W": 0.875,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r-2": {
+      "mean": 0.678,
+      "min": 0.484,
+      "minNoArch": 0.484,
+      "archCameras": [],
+      "tree": 0.211,
+      "snow": 0.044,
+      "rockByCamera": {
+       "SE": 0.495,
+       "E": 0.484,
+       "NE": 0.721,
+       "NW": 0.975,
+       "W": 0.821,
+       "SW": 0.571
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r1": {
+      "mean": 0.814,
+      "min": 0.64,
+      "minNoArch": 0.64,
+      "archCameras": [],
+      "tree": 0.083,
+      "snow": 0.121,
+      "rockByCamera": {
+       "SE": 0.764,
+       "E": 0.64,
+       "NE": 0.707,
+       "NW": 0.847,
+       "W": 0.988,
+       "SW": 0.941
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r-2": {
+      "mean": 0.511,
+      "min": 0.3,
+      "minNoArch": 0.3,
+      "archCameras": [],
+      "tree": 0.32,
+      "snow": 0.167,
+      "rockByCamera": {
+       "SE": 0.316,
+       "E": 0.396,
+       "NE": 0.656,
+       "NW": 0.919,
+       "W": 0.48,
+       "SW": 0.3
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE",
+       "W"
+      ],
+      "exit": false
+     },
+     "q2_r-1": {
+      "mean": 0.79,
+      "min": 0.691,
+      "minNoArch": 0.691,
+      "archCameras": [],
+      "tree": 0.111,
+      "snow": 0.093,
+      "rockByCamera": {
+       "SE": 0.691,
+       "E": 0.714,
+       "NE": 0.748,
+       "NW": 0.949,
+       "W": 0.91,
+       "SW": 0.726
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.733,
+      "min": 0.517,
+      "minNoArch": 0.716,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.092,
+      "snow": 0.164,
+      "rockByCamera": {
+       "SE": 0.65,
+       "E": 0.517,
+       "NE": 0.721,
+       "NW": 0.842,
+       "W": 0.953,
+       "SW": 0.716
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "SW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_massif19_turn": {
+    "family": "10/12/19",
+    "mean": 0.751,
+    "min": 0.291,
+    "tree": 0.142,
+    "snow": 0.087,
+    "hexes": {
+     "q0_r0": {
+      "mean": 1.0,
+      "min": 0.999,
+      "minNoArch": 0.999,
+      "archCameras": [],
+      "tree": 0.0,
+      "snow": 0.043,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 1.0,
+       "NE": 0.999,
+       "NW": 1.0,
+       "W": 1.0,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.953,
+      "min": 0.818,
+      "minNoArch": 0.818,
+      "archCameras": [],
+      "tree": 0.04,
+      "snow": 0.05,
+      "rockByCamera": {
+       "SE": 0.986,
+       "E": 1.0,
+       "NE": 0.998,
+       "NW": 0.935,
+       "W": 0.983,
+       "SW": 0.818
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r1": {
+      "mean": 0.864,
+      "min": 0.702,
+      "minNoArch": 0.702,
+      "archCameras": [],
+      "tree": 0.102,
+      "snow": 0.052,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.888,
+       "NE": 0.702,
+       "NW": 0.749,
+       "W": 0.846,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r-1": {
+      "mean": 0.851,
+      "min": 0.655,
+      "minNoArch": 0.655,
+      "archCameras": [],
+      "tree": 0.131,
+      "snow": 0.075,
+      "rockByCamera": {
+       "SE": 0.843,
+       "E": 0.961,
+       "NE": 1.0,
+       "NW": 0.978,
+       "W": 0.667,
+       "SW": 0.655
+      },
+      "centreNotRockCameras": [
+       "W",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.828,
+      "min": 0.651,
+      "minNoArch": 0.651,
+      "archCameras": [],
+      "tree": 0.152,
+      "snow": 0.053,
+      "rockByCamera": {
+       "SE": 0.937,
+       "E": 0.745,
+       "NE": 0.651,
+       "NW": 0.714,
+       "W": 0.925,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW"
+      ],
+      "exit": false
+     },
+     "q1_r-1": {
+      "mean": 0.943,
+      "min": 0.858,
+      "minNoArch": 0.858,
+      "archCameras": [],
+      "tree": 0.049,
+      "snow": 0.093,
+      "rockByCamera": {
+       "SE": 0.865,
+       "E": 0.985,
+       "NE": 1.0,
+       "NW": 1.0,
+       "W": 0.951,
+       "SW": 0.858
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.94,
+      "min": 0.757,
+      "minNoArch": 0.757,
+      "archCameras": [],
+      "tree": 0.054,
+      "snow": 0.106,
+      "rockByCamera": {
+       "SE": 0.995,
+       "E": 0.954,
+       "NE": 0.757,
+       "NW": 0.932,
+       "W": 1.0,
+       "SW": 1.0
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-2_r0": {
+      "mean": 0.77,
+      "min": 0.593,
+      "minNoArch": 0.758,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.045,
+      "snow": 0.144,
+      "rockByCamera": {
+       "SE": 0.821,
+       "E": 0.982,
+       "NE": 0.758,
+       "NW": 0.68,
+       "W": 0.593,
+       "SW": 0.783
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q-2_r1": {
+      "mean": 0.595,
+      "min": 0.339,
+      "minNoArch": 0.339,
+      "archCameras": [],
+      "tree": 0.253,
+      "snow": 0.072,
+      "rockByCamera": {
+       "SE": 0.832,
+       "E": 0.754,
+       "NE": 0.574,
+       "NW": 0.381,
+       "W": 0.339,
+       "SW": 0.689
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": false
+     },
+     "q-2_r2": {
+      "mean": 0.623,
+      "min": 0.498,
+      "minNoArch": 0.498,
+      "archCameras": [],
+      "tree": 0.172,
+      "snow": 0.143,
+      "rockByCamera": {
+       "SE": 0.93,
+       "E": 0.617,
+       "NE": 0.549,
+       "NW": 0.498,
+       "W": 0.512,
+       "SW": 0.633
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     },
+     "q-1_r-1": {
+      "mean": 0.555,
+      "min": 0.291,
+      "minNoArch": 0.291,
+      "archCameras": [],
+      "tree": 0.265,
+      "snow": 0.047,
+      "rockByCamera": {
+       "SE": 0.39,
+       "E": 0.703,
+       "NE": 0.801,
+       "NW": 0.741,
+       "W": 0.404,
+       "SW": 0.291
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q-1_r2": {
+      "mean": 0.559,
+      "min": 0.441,
+      "minNoArch": 0.441,
+      "archCameras": [],
+      "tree": 0.271,
+      "snow": 0.039,
+      "rockByCamera": {
+       "SE": 0.732,
+       "E": 0.54,
+       "NE": 0.503,
+       "NW": 0.456,
+       "W": 0.441,
+       "SW": 0.681
+      },
+      "centreNotRockCameras": [
+       "W",
+       "SW"
+      ],
+      "exit": false
+     },
+     "q0_r-2": {
+      "mean": 0.619,
+      "min": 0.493,
+      "minNoArch": 0.493,
+      "archCameras": [],
+      "tree": 0.205,
+      "snow": 0.137,
+      "rockByCamera": {
+       "SE": 0.584,
+       "E": 0.632,
+       "NE": 0.892,
+       "NW": 0.493,
+       "W": 0.562,
+       "SW": 0.549
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": false
+     },
+     "q0_r2": {
+      "mean": 0.556,
+      "min": 0.436,
+      "minNoArch": 0.436,
+      "archCameras": [],
+      "tree": 0.257,
+      "snow": 0.137,
+      "rockByCamera": {
+       "SE": 0.536,
+       "E": 0.475,
+       "NE": 0.436,
+       "NW": 0.452,
+       "W": 0.54,
+       "SW": 0.896
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": false
+     },
+     "q1_r-2": {
+      "mean": 0.64,
+      "min": 0.445,
+      "minNoArch": 0.445,
+      "archCameras": [],
+      "tree": 0.23,
+      "snow": 0.047,
+      "rockByCamera": {
+       "SE": 0.445,
+       "E": 0.458,
+       "NE": 0.784,
+       "NW": 0.865,
+       "W": 0.661,
+       "SW": 0.625
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": false
+     },
+     "q1_r1": {
+      "mean": 0.69,
+      "min": 0.555,
+      "minNoArch": 0.555,
+      "archCameras": [],
+      "tree": 0.181,
+      "snow": 0.053,
+      "rockByCamera": {
+       "SE": 0.756,
+       "E": 0.561,
+       "NE": 0.555,
+       "NW": 0.584,
+       "W": 0.798,
+       "SW": 0.886
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r-2": {
+      "mean": 0.691,
+      "min": 0.468,
+      "minNoArch": 0.58,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.107,
+      "snow": 0.149,
+      "rockByCamera": {
+       "SE": 0.468,
+       "E": 0.805,
+       "NE": 0.866,
+       "NW": 0.907,
+       "W": 0.58,
+       "SW": 0.517
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "exit": true
+     },
+     "q2_r-1": {
+      "mean": 0.829,
+      "min": 0.639,
+      "minNoArch": 0.639,
+      "archCameras": [],
+      "tree": 0.078,
+      "snow": 0.07,
+      "rockByCamera": {
+       "SE": 0.657,
+       "E": 0.639,
+       "NE": 0.852,
+       "NW": 0.991,
+       "W": 0.995,
+       "SW": 0.84
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q2_r0": {
+      "mean": 0.755,
+      "min": 0.611,
+      "minNoArch": 0.611,
+      "archCameras": [],
+      "tree": 0.104,
+      "snow": 0.138,
+      "rockByCamera": {
+       "SE": 0.663,
+       "E": 0.611,
+       "NE": 0.702,
+       "NW": 0.716,
+       "W": 0.978,
+       "SW": 0.86
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_pair": {
+    "family": "pairs",
+    "mean": 0.638,
+    "min": 0.423,
+    "tree": 0.118,
+    "snow": 0.028,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.727,
+      "min": 0.603,
+      "minNoArch": 0.74,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.036,
+      "snow": 0.013,
+      "rockByCamera": {
+       "SE": 0.789,
+       "E": 0.74,
+       "NE": 0.774,
+       "NW": 0.721,
+       "W": 0.603,
+       "SW": 0.733
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.549,
+      "min": 0.423,
+      "minNoArch": 0.505,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.199,
+      "snow": 0.043,
+      "rockByCamera": {
+       "SE": 0.533,
+       "E": 0.423,
+       "NE": 0.577,
+       "NW": 0.569,
+       "W": 0.689,
+       "SW": 0.505
+      },
+      "centreNotRockCameras": [
+       "E"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_pair_fork": {
+    "family": "pairs",
+    "mean": 0.62,
+    "min": 0.403,
+    "tree": 0.123,
+    "snow": 0.036,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.539,
+      "min": 0.403,
+      "minNoArch": 0.466,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.208,
+      "snow": 0.059,
+      "rockByCamera": {
+       "SE": 0.599,
+       "E": 0.691,
+       "NE": 0.466,
+       "NW": 0.476,
+       "W": 0.403,
+       "SW": 0.597
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NW",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.701,
+      "min": 0.611,
+      "minNoArch": 0.709,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE",
+       "NW",
+       "SW"
+      ],
+      "tree": 0.038,
+      "snow": 0.014,
+      "rockByCamera": {
+       "SE": 0.622,
+       "E": 0.732,
+       "NE": 0.611,
+       "NW": 0.748,
+       "W": 0.709,
+       "SW": 0.784
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_pair_side": {
+    "family": "pairs",
+    "mean": 0.676,
+    "min": 0.461,
+    "tree": 0.07,
+    "snow": 0.028,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.593,
+      "min": 0.461,
+      "minNoArch": 0.523,
+      "archCameras": [
+       "SE",
+       "E",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.117,
+      "snow": 0.041,
+      "rockByCamera": {
+       "SE": 0.615,
+       "E": 0.745,
+       "NE": 0.523,
+       "NW": 0.5,
+       "W": 0.461,
+       "SW": 0.714
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.759,
+      "min": 0.582,
+      "minNoArch": 0.808,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.022,
+      "snow": 0.015,
+      "rockByCamera": {
+       "SE": 0.808,
+       "E": 0.744,
+       "NE": 0.582,
+       "NW": 0.761,
+       "W": 0.809,
+       "SW": 0.85
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_pair_side_m": {
+    "family": "pairs",
+    "mean": 0.654,
+    "min": 0.449,
+    "tree": 0.084,
+    "snow": 0.034,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.582,
+      "min": 0.449,
+      "minNoArch": 0.484,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.125,
+      "snow": 0.043,
+      "rockByCamera": {
+       "SE": 0.484,
+       "E": 0.748,
+       "NE": 0.586,
+       "NW": 0.732,
+       "W": 0.449,
+       "SW": 0.492
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.727,
+      "min": 0.605,
+      "minNoArch": 0.737,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.044,
+      "snow": 0.024,
+      "rockByCamera": {
+       "SE": 0.605,
+       "E": 0.73,
+       "NE": 0.737,
+       "NW": 0.761,
+       "W": 0.766,
+       "SW": 0.76
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_pair_spur": {
+    "family": "pairs",
+    "mean": 0.587,
+    "min": 0.359,
+    "tree": 0.158,
+    "snow": 0.034,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.687,
+      "min": 0.587,
+      "minNoArch": 0.785,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.026,
+      "snow": 0.023,
+      "rockByCamera": {
+       "SE": 0.785,
+       "E": 0.719,
+       "NE": 0.619,
+       "NW": 0.699,
+       "W": 0.587,
+       "SW": 0.712
+      },
+      "centreNotRockCameras": [
+       "NE",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.487,
+      "min": 0.359,
+      "minNoArch": 0.359,
+      "archCameras": [],
+      "tree": 0.289,
+      "snow": 0.044,
+      "rockByCamera": {
+       "SE": 0.412,
+       "E": 0.359,
+       "NE": 0.404,
+       "NW": 0.531,
+       "W": 0.703,
+       "SW": 0.515
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_pair_spur_m": {
+    "family": "pairs",
+    "mean": 0.5,
+    "min": 0.171,
+    "tree": 0.177,
+    "snow": 0.028,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.716,
+      "min": 0.611,
+      "minNoArch": 0.787,
+      "archCameras": [
+       "SE",
+       "E",
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.007,
+      "snow": 0.023,
+      "rockByCamera": {
+       "SE": 0.659,
+       "E": 0.77,
+       "NE": 0.787,
+       "NW": 0.725,
+       "W": 0.611,
+       "SW": 0.746
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.284,
+      "min": 0.171,
+      "minNoArch": 0.171,
+      "archCameras": [],
+      "tree": 0.348,
+      "snow": 0.033,
+      "rockByCamera": {
+       "SE": 0.257,
+       "E": 0.196,
+       "NE": 0.171,
+       "NW": 0.255,
+       "W": 0.526,
+       "SW": 0.296
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": false
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": false,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_pair_turn": {
+    "family": "pairs",
+    "mean": 0.619,
+    "min": 0.431,
+    "tree": 0.123,
+    "snow": 0.03,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.53,
+      "min": 0.431,
+      "minNoArch": 0.458,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.204,
+      "snow": 0.044,
+      "rockByCamera": {
+       "SE": 0.532,
+       "E": 0.667,
+       "NE": 0.458,
+       "NW": 0.51,
+       "W": 0.431,
+       "SW": 0.581
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.709,
+      "min": 0.616,
+      "minNoArch": 0.684,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.042,
+      "snow": 0.016,
+      "rockByCamera": {
+       "SE": 0.764,
+       "E": 0.736,
+       "NE": 0.616,
+       "NW": 0.719,
+       "W": 0.684,
+       "SW": 0.734
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_pair_turn_m": {
+    "family": "pairs",
+    "mean": 0.615,
+    "min": 0.385,
+    "tree": 0.129,
+    "snow": 0.033,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.701,
+      "min": 0.603,
+      "minNoArch": 0.673,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.052,
+      "snow": 0.025,
+      "rockByCamera": {
+       "SE": 0.716,
+       "E": 0.673,
+       "NE": 0.798,
+       "NW": 0.743,
+       "W": 0.603,
+       "SW": 0.673
+      },
+      "centreNotRockCameras": [
+       "W"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.529,
+      "min": 0.385,
+      "minNoArch": 0.385,
+      "archCameras": [
+       "SE",
+       "E",
+       "SW"
+      ],
+      "tree": 0.205,
+      "snow": 0.041,
+      "rockByCamera": {
+       "SE": 0.503,
+       "E": 0.544,
+       "NE": 0.405,
+       "NW": 0.385,
+       "W": 0.674,
+       "SW": 0.66
+      },
+      "centreNotRockCameras": [
+       "SE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   },
+   "peaksc_rhomb": {
+    "family": "3/4-hex",
+    "mean": 0.745,
+    "min": 0.349,
+    "tree": 0.093,
+    "snow": 0.099,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.867,
+      "min": 0.793,
+      "minNoArch": 0.793,
+      "archCameras": [],
+      "tree": 0.02,
+      "snow": 0.06,
+      "rockByCamera": {
+       "SE": 0.793,
+       "E": 0.837,
+       "NE": 0.909,
+       "NW": 0.998,
+       "W": 0.824,
+       "SW": 0.839
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q-1_r0": {
+      "mean": 0.617,
+      "min": 0.349,
+      "minNoArch": 0.552,
+      "archCameras": [
+       "NW",
+       "W",
+       "SW"
+      ],
+      "tree": 0.17,
+      "snow": 0.121,
+      "rockByCamera": {
+       "SE": 0.552,
+       "E": 0.849,
+       "NE": 0.875,
+       "NW": 0.629,
+       "W": 0.349,
+       "SW": 0.448
+      },
+      "centreNotRockCameras": [
+       "W",
+       "SW"
+      ],
+      "exit": true
+     },
+     "q-1_r1": {
+      "mean": 0.774,
+      "min": 0.638,
+      "minNoArch": 0.638,
+      "archCameras": [],
+      "tree": 0.1,
+      "snow": 0.094,
+      "rockByCamera": {
+       "SE": 1.0,
+       "E": 0.862,
+       "NE": 0.638,
+       "NW": 0.651,
+       "W": 0.704,
+       "SW": 0.79
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q0_r1": {
+      "mean": 0.721,
+      "min": 0.53,
+      "minNoArch": 0.683,
+      "archCameras": [
+       "E",
+       "NE",
+       "NW"
+      ],
+      "tree": 0.081,
+      "snow": 0.122,
+      "rockByCamera": {
+       "SE": 0.683,
+       "E": 0.645,
+       "NE": 0.53,
+       "NW": 0.686,
+       "W": 0.919,
+       "SW": 0.865
+      },
+      "centreNotRockCameras": [
+       "NE"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_tri": {
+    "family": "3/4-hex",
+    "mean": 0.718,
+    "min": 0.518,
+    "tree": 0.089,
+    "snow": 0.06,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.782,
+      "min": 0.645,
+      "minNoArch": 0.805,
+      "archCameras": [
+       "SE",
+       "W",
+       "SW"
+      ],
+      "tree": 0.039,
+      "snow": 0.017,
+      "rockByCamera": {
+       "SE": 0.818,
+       "E": 0.805,
+       "NE": 0.853,
+       "NW": 0.805,
+       "W": 0.764,
+       "SW": 0.645
+      },
+      "centreNotRockCameras": [
+       "SW"
+      ],
+      "exit": true
+     },
+     "q1_r0": {
+      "mean": 0.683,
+      "min": 0.518,
+      "minNoArch": 0.628,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.121,
+      "snow": 0.08,
+      "rockByCamera": {
+       "SE": 0.579,
+       "E": 0.518,
+       "NE": 0.722,
+       "NW": 0.805,
+       "W": 0.846,
+       "SW": 0.628
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW"
+      ],
+      "exit": true
+     },
+     "q0_r1": {
+      "mean": 0.689,
+      "min": 0.566,
+      "minNoArch": 0.624,
+      "archCameras": [
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.106,
+      "snow": 0.083,
+      "rockByCamera": {
+       "SE": 0.662,
+       "E": 0.624,
+       "NE": 0.657,
+       "NW": 0.566,
+       "W": 0.766,
+       "SW": 0.856
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": true,
+     "pass": true
+    }
+   },
+   "peaksc_tri_turn": {
+    "family": "3/4-hex",
+    "mean": 0.675,
+    "min": 0.404,
+    "tree": 0.128,
+    "snow": 0.054,
+    "hexes": {
+     "q0_r0": {
+      "mean": 0.799,
+      "min": 0.757,
+      "minNoArch": 0.757,
+      "archCameras": [],
+      "tree": 0.035,
+      "snow": 0.011,
+      "rockByCamera": {
+       "SE": 0.829,
+       "E": 0.848,
+       "NE": 0.829,
+       "NW": 0.764,
+       "W": 0.757,
+       "SW": 0.767
+      },
+      "centreNotRockCameras": [],
+      "exit": false
+     },
+     "q1_r0": {
+      "mean": 0.644,
+      "min": 0.457,
+      "minNoArch": 0.655,
+      "archCameras": [
+       "SE",
+       "E",
+       "NE"
+      ],
+      "tree": 0.142,
+      "snow": 0.075,
+      "rockByCamera": {
+       "SE": 0.615,
+       "E": 0.457,
+       "NE": 0.601,
+       "NW": 0.655,
+       "W": 0.871,
+       "SW": 0.666
+      },
+      "centreNotRockCameras": [
+       "E",
+       "NW",
+       "SW"
+      ],
+      "exit": true
+     },
+     "q0_r1": {
+      "mean": 0.581,
+      "min": 0.404,
+      "minNoArch": 0.404,
+      "archCameras": [
+       "NE",
+       "NW",
+       "W"
+      ],
+      "tree": 0.208,
+      "snow": 0.076,
+      "rockByCamera": {
+       "SE": 0.548,
+       "E": 0.404,
+       "NE": 0.497,
+       "NW": 0.47,
+       "W": 0.699,
+       "SW": 0.87
+      },
+      "centreNotRockCameras": [
+       "SE",
+       "NE",
+       "NW"
+      ],
+      "exit": true
+     }
+    },
+    "rule": {
+     "exempt": false,
+     "meanOk": true,
+     "floorOk": false,
+     "pass": false
+    }
+   }
+  },
+  "world": {
+   "seeds": [
+    {
+     "seed": 1,
+     "landHexes": 704,
+     "mountainHexes": 308,
+     "rockMean": 0.76,
+     "rockMedian": 0.79,
+     "under60": 74,
+     "under60Share": 0.24,
+     "faces": {
+      "grass": 0.58,
+      "rock": 0.3,
+      "snow": 0.06,
+      "trees": 0.06
+     }
+    },
+    {
+     "seed": 2,
+     "landHexes": 704,
+     "mountainHexes": 276,
+     "rockMean": 0.73,
+     "rockMedian": 0.77,
+     "under60": 73,
+     "under60Share": 0.26,
+     "faces": {
+      "grass": 0.62,
+      "rock": 0.27,
+      "snow": 0.06,
+      "trees": 0.05
+     }
+    },
+    {
+     "seed": 3,
+     "landHexes": 704,
+     "mountainHexes": 271,
+     "rockMean": 0.75,
+     "rockMedian": 0.79,
+     "under60": 66,
+     "under60Share": 0.24,
+     "faces": {
+      "grass": 0.63,
+      "rock": 0.26,
+      "snow": 0.06,
+      "trees": 0.05
+     }
+    },
+    {
+     "seed": 4,
+     "landHexes": 704,
+     "mountainHexes": 255,
+     "rockMean": 0.73,
+     "rockMedian": 0.76,
+     "under60": 66,
+     "under60Share": 0.26,
+     "faces": {
+      "grass": 0.65,
+      "rock": 0.25,
+      "snow": 0.06,
+      "trees": 0.05
+     }
+    },
+    {
+     "seed": 5,
+     "landHexes": 704,
+     "mountainHexes": 258,
+     "rockMean": 0.74,
+     "rockMedian": 0.77,
+     "under60": 66,
+     "under60Share": 0.26,
+     "faces": {
+      "grass": 0.64,
+      "rock": 0.25,
+      "snow": 0.06,
+      "trees": 0.05
+     }
+    },
+    {
+     "seed": 6,
+     "landHexes": 704,
+     "mountainHexes": 276,
+     "rockMean": 0.75,
+     "rockMedian": 0.8,
+     "under60": 69,
+     "under60Share": 0.25,
+     "faces": {
+      "grass": 0.62,
+      "rock": 0.27,
+      "snow": 0.07,
+      "trees": 0.05
+     }
+    }
+   ],
+   "families": [
+    {
+     "family": "1-hex ends/links/bends/forks",
+     "hexes": 255,
+     "rockMean": 0.62,
+     "under60Share": 0.5
+    },
+    {
+     "family": "10/12/19",
+     "hexes": 441,
+     "rockMean": 0.81,
+     "under60Share": 0.14
+    },
+    {
+     "family": "3/4-hex",
+     "hexes": 260,
+     "rockMean": 0.72,
+     "under60Share": 0.2
+    },
+    {
+     "family": "flowers",
+     "hexes": 364,
+     "rockMean": 0.85,
+     "under60Share": 0.1
+    },
+    {
+     "family": "pairs",
+     "hexes": 174,
+     "rockMean": 0.72,
+     "under60Share": 0.24
+    },
+    {
+     "family": "v1 singles",
+     "hexes": 150,
+     "rockMean": 0.57,
+     "under60Share": 0.65
+    }
+   ]
+  },
+  "note": "Measured on sandbox renders of 3D_assets main (16 samples, denoised) with scripts/peak_coverage.py; world maps: compose_peakstyle chain, seeds 1-6, W view. The forest tiles were not rendered, so they are not drawn on the maps: whole-map grass/trees and the foothills' in-place figures differ from docs/peak-coverage.md (foothills 57 % here against 48 % there, since no forest stands in front of them); the other families are within 2 points."
+ }
+}
