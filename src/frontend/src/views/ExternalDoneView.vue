@@ -1,96 +1,106 @@
 <script setup lang="ts">
 // Where the provider's callback lands: `/auth/external/done?code=…` or `?error=…`. A code is traded for the result of
-// the login: `signedIn` (tokens stored like a password login, then on to the route the player left from), `nameRequired`
-// (a first login: pick the jarl's name, then complete again with it) or `linked` (a settings link finished).
-import { onMounted, ref } from 'vue';
+// the login: `signedIn` (the session is applied like a password login, then the shared login ending runs: realm restore
+// and navigation), `nameRequired` (a first login: choose the account's username, then complete again with it) or
+// `linked` (a settings link finished).
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { ApiError } from '../api/client';
+import { ApiError, isTransientFailure } from '../api/client';
 import { useAuthStore } from '../stores/auth';
-import { useWorldStore } from '../stores/world';
+import { useLoginFlowStore } from '../stores/loginFlow';
 import { useLoginForm } from '../composables/useLoginForm';
+import { useLoginRestoreOverlay } from '../composables/useLoginRestoreOverlay';
+import { useUnsavedInput } from '../composables/useUnsavedInput';
 import { settingsLocation } from '../lib/modalRoute';
-import { externalErrorKey, isLinkFailure } from '../lib/externalLoginErrors';
-import type { ExternalProviderId } from '../api/types';
+import { externalErrorKey } from '../lib/externalLoginErrors';
+import { clearExternalNonce } from '../lib/externalNonce';
+import { localPath } from '../lib/externalReturnUrl';
+import type { ExternalProviderInfo } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
 import UserNameField from '../components/auth/UserNameField.vue';
 import AuthPrimaryButton from '../components/auth/AuthPrimaryButton.vue';
+import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 
 const auth = useAuthStore();
-const world = useWorldStore();
+const flow = useLoginFlowStore();
 const router = useRouter();
 const route = useRoute();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
-const { restoreRealmIfAny } = useLoginForm();
+const { loginSteps } = useLoginForm();
+const overlay = useLoginRestoreOverlay();
 
-const providerNames: Record<ExternalProviderId, string> = { discord: 'Discord', steam: 'Steam', itch: 'itch.io' };
-
+// Read once: the query is stripped from the address bar right away.
 const code = typeof route.query.code === 'string' ? route.query.code : null;
 const callbackError = typeof route.query.error === 'string' ? route.query.error : null;
 
 const step = ref<'working' | 'name' | 'failed'>(code ? 'working' : 'failed');
 const error = ref<string | null>(code ? null : t(externalErrorKey(callbackError ?? '')));
-const provider = ref<ExternalProviderId>('discord');
+const retryable = ref(false);
+const providers = ref<ExternalProviderInfo[]>([]);
+const provider = ref<string>('');
+const suggestedName = ref('');
 const userName = ref('');
 const submitting = ref(false);
-const linkFailed = ref(false);
+useUnsavedInput(() => step.value === 'name' && userName.value !== suggestedName.value);
 
-/** Only a path inside the app: the server echoes what the client sent, and a link must not leave the site. */
-function localPath(url: string): string {
-  return url.startsWith('/') && !url.startsWith('//') ? url : '/';
-}
+const providerName = computed(() => providers.value.find((p) => p.id === provider.value)?.name ?? provider.value);
 
 async function complete(name?: string) {
   if (!code || submitting.value) return;
+  const trimmed = name?.trim();
+  if (trimmed !== undefined && (trimmed.length < 3 || trimmed.length > 50)) {
+    error.value = t('externalLogin.errors.invalidUserName');
+    return;
+  }
   submitting.value = true;
   error.value = null;
+  retryable.value = false;
   try {
-    const result = await auth.completeExternal(code, name);
+    const result = await auth.completeExternal(code, trimmed);
     if (result.status === 'nameRequired') {
       provider.value = result.provider;
+      suggestedName.value = result.suggestedUserName;
       if (userName.value === '') userName.value = result.suggestedUserName;
       step.value = 'name';
     } else if (result.status === 'linked') {
       await router.replace(settingsLocation(router));
     } else {
-      await finishSignIn(localPath(result.returnUrl));
+      // Where the login was started from: a linked world is joined, anything else is a path inside the app.
+      const returnPath = localPath(result.returnUrl);
+      const resolved = router.resolve(returnPath);
+      const worldId = typeof resolved.query.worldId === 'string' ? resolved.query.worldId : null;
+      const gate = worldId === null && resolved.path === '/';
+      await flow.finishSignIn(loginSteps({ worldId, redirect: returnPath, gate }), result.auth.user.userName);
     }
   } catch (err) {
     // A taken or invalid name leaves the code valid: stay on the name step and let the player pick another.
     const code = err instanceof ApiError ? err.problem?.error : undefined;
     const nameRejected = code === 'userNameTaken' || code === 'invalidUserName';
     error.value = t(externalErrorKey(err));
-    // A failed link has spent its code: back to settings to start over.
-    linkFailed.value = isLinkFailure(err);
+    retryable.value = isTransientFailure(err);
     if (!nameRejected) step.value = 'failed';
   } finally {
     submitting.value = false;
   }
 }
 
-/** Same ending as the password login (LoginView.vue): restore the account's realm, or join the world the login was started for. */
-async function finishSignIn(returnPath: string) {
-  const linkedWorldId = router.resolve(returnPath).query.worldId;
-  try {
-    if (typeof linkedWorldId === 'string') {
-      await world.joinWorld(linkedWorldId);
-      await router.replace('/');
-    } else {
-      await restoreRealmIfAny();
-      await router.replace(returnPath);
-    }
-  } catch (err) {
-    console.error('external login restore failed', err);
-    step.value = 'failed';
-    error.value = t('externalLogin.done.restoreFailed');
-  }
+function cancelNameStep() {
+  clearExternalNonce();
+  void router.replace('/register');
 }
 
-onMounted(() => {
+onMounted(async () => {
   // The code is single-use: don't keep it in the address bar or the history.
   void router.replace({ path: route.path });
-  if (code) void complete();
+  if (!code) {
+    // A callback error ends the flow: the browser nonce of its start is of no use any more.
+    clearExternalNonce();
+    return;
+  }
+  providers.value = await auth.externalProviders();
+  await complete();
 });
 </script>
 
@@ -104,7 +114,7 @@ onMounted(() => {
       <p v-if="step === 'working'" class="status" role="status">{{ t('externalLogin.done.working') }}</p>
       <template v-else-if="step === 'name'">
         <h1>{{ t('externalLogin.done.nameTitle') }}</h1>
-        <p class="hint">{{ t('externalLogin.done.nameHint', { provider: providerNames[provider] }) }}</p>
+        <p class="hint">{{ t('externalLogin.done.nameHint', { provider: providerName }) }}</p>
         <form class="form" @submit.prevent="complete(userName)">
           <UserNameField id="externalUserName" v-model="userName" />
           <p v-if="error" class="error" role="alert" data-testid="external-done-error">{{ error }}</p>
@@ -112,20 +122,36 @@ onMounted(() => {
             {{ submitting ? t('externalLogin.done.nameSubmitting') : t('externalLogin.done.nameSubmit') }}
           </AuthPrimaryButton>
         </form>
+        <button class="back" type="button" data-testid="external-done-cancel" @click="cancelNameStep">
+          {{ t('externalLogin.done.cancel') }}
+        </button>
       </template>
       <template v-else>
         <p v-if="error" class="error" role="alert" data-testid="external-done-error">{{ error }}</p>
-        <button v-if="linkFailed" class="back" type="button" @click="router.replace(settingsLocation(router))">
+        <button v-if="retryable" class="back" type="button" data-testid="external-done-retry" @click="complete()">
+          {{ t('externalLogin.done.retry') }}
+        </button>
+        <!-- A signed-in player got here from settings (a failed link): back there, never to the login. -->
+        <button v-if="auth.isAuthenticated" class="back" type="button" data-testid="external-done-back" @click="router.replace(settingsLocation(router))">
           {{ t('externalLogin.done.backToSettings') }}
         </button>
-        <button v-else class="back" type="button" @click="router.replace('/login')">{{ t('externalLogin.done.back') }}</button>
+        <button v-else class="back" type="button" data-testid="external-done-back" @click="router.replace('/login')">
+          {{ t('externalLogin.done.back') }}
+        </button>
       </template>
     </main>
+    <MapStatusOverlay
+      :step="overlay.step.value"
+      :error="overlay.error.value"
+      :error-title="overlay.errorTitle.value"
+      @retry="overlay.retry"
+    />
   </div>
 </template>
 
 <style scoped>
 .done {
+  position: relative;
   width: 100vw;
   height: 100vh;
   height: 100dvh;

@@ -9,12 +9,10 @@
 // Submitting reuses the same shared login logic LoginView.vue uses
 // (useLoginForm) so 403/401 handling and post-login realm restoration stay
 // in one place.
-import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { usePlayerStore } from '../../stores/player';
 import { useLoginForm } from '../../composables/useLoginForm';
 import { useLoginFlowStore } from '../../stores/loginFlow';
-import { useWorldStore } from '../../stores/world';
 import ExternalLoginButtons from '../auth/ExternalLoginButtons.vue';
 import LoginFields from '../auth/LoginFields.vue';
 import AuthPrimaryButton from '../auth/AuthPrimaryButton.vue';
@@ -22,12 +20,10 @@ import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import type { MessageSchema } from '../../i18n/schema';
 
 const player = usePlayerStore();
-const world = useWorldStore();
 const flow = useLoginFlowStore();
-const router = useRouter();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-const { userName, password, submit, restoreRealmIfAny } = useLoginForm();
+const { userName, password, submit, loginSteps } = useLoginForm();
 
 // Prefilled from `lastAccount` but still editable — the device might be
 // shared, or the visitor might actually want a different account's login
@@ -37,27 +33,7 @@ userName.value = player.lastAccount ?? '';
 useUnsavedInput(() => password.value !== '' || userName.value !== (player.lastAccount ?? ''));
 
 function onSubmit() {
-  let restored = false;
-  return submit({
-    restore: async () => {
-      restored = await restoreRealmIfAny();
-    },
-    done: async () => {
-      // Straight to the settlement, not `router.push('/')`: this panel already
-      // lives on '/', and vue-router treats a push to the current location as a
-      // duplicate navigation that never re-runs the guard (router/index.ts) that
-      // would otherwise forward a founded player to /settlement — so the player
-      // stayed on the landing page after a successful login.
-      if (player.hasFoundedSettlement) {
-        await router.push({ name: 'settlement' });
-      } else if (restored) {
-        // The restore ran and found no realm of this account in this world:
-        // say so (LandingView keeps the gate up while this is set) instead of
-        // the panel just vanishing. Demo mode runs no restore: no notice.
-        flow.noRealm = { worldId: world.worldId ?? '', worldName: world.worldName ?? '' };
-      }
-    },
-  });
+  return submit(loginSteps({ worldId: null, redirect: '/', gate: true }));
 }
 
 // "Start a settlement here" after the no-realm notice: ends the gate so the normal

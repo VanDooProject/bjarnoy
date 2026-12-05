@@ -147,4 +147,36 @@ describe('loginFlow store', () => {
     await vi.advanceTimersByTimeAsync(LOGIN_SLOW_MS);
     expect(flow.slow).toBe(true);
   });
+  describe('finishSignIn (the session is already applied, as after an external login)', () => {
+    it('runs restore and done without a credentials step, naming the account for the restore progress', async () => {
+      const { flow, auth } = setup();
+      const order: string[] = [];
+
+      await flow.finishSignIn(
+        { restore: async () => void order.push('restore'), done: async () => void order.push('done') },
+        'ragnar',
+      );
+
+      expect(auth.login).not.toHaveBeenCalled();
+      expect(order).toEqual(['restore', 'done']);
+      expect(flow.accountName).toBe('ragnar');
+      expect(flow.phase).toBe('idle');
+    });
+
+    it('keeps a failed restore retryable, like after a password login', async () => {
+      const { flow } = setup();
+      const restore = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
+      const done = vi.fn().mockResolvedValue(undefined);
+
+      await flow.finishSignIn({ restore, done }, 'ragnar');
+      expect(flow.phase).toBe('restore');
+      expect(flow.restoreError).not.toBeNull();
+      expect(done).not.toHaveBeenCalled();
+
+      await flow.retryRestore();
+      expect(restore).toHaveBeenCalledTimes(2);
+      expect(done).toHaveBeenCalledOnce();
+      expect(flow.phase).toBe('idle');
+    });
+  });
 });

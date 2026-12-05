@@ -9,17 +9,18 @@
     "nameSubmit": "Continue",
     "nameSubmitting": "Creating account…",
     "back": "← Back to log in",
-    "restoreFailed": "You're signed in, but your settlement didn't load. Reload the page to try again.",
-    "backToSettings": "← Back to settings"
+    "backToSettings": "← Back to settings",
+    "retry": "Try again",
+    "cancel": "Cancel"
   },
   "errors": {
     "cancelled": "The sign-in was cancelled.",
     "invalidState": "The sign-in expired or was opened twice. Start it again.",
     "providerError": "The provider reported a problem. Try again in a moment.",
-    "invalidCode": "This sign-in link is no longer valid. Start it again.",
+    "invalidCode": "This sign-in has expired. Please try again.",
     "userNameTaken": "That name is taken. Pick another one.",
     "identityLinkedElsewhere": "That account is already linked to another player.",
-    "providerAlreadyLinked": "You already linked an account of this provider.",
+    "providerAlreadyLinked": "A login from this provider is already linked to your account.",
     "accountDisabled": "This account has been disabled.",
     "lastLoginMethod": "This is your only way to log in. Set a password or link another account first.",
     "invalidPassword": "The password is wrong or too short (at least 8 characters).",
@@ -32,7 +33,7 @@
   },
   "linked": {
     "title": "Linked accounts",
-    "hint": "Log in with these accounts instead of (or as well as) your password.",
+    "hint": "Log in with a linked account instead of a username and password.",
     "empty": "No account linked yet.",
     "linkedSince": "linked {date}",
     "link": "Link {provider}",

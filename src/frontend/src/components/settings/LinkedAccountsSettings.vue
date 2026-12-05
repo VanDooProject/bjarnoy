@@ -77,10 +77,11 @@ function savePassword() {
 </script>
 
 <template>
-  <section v-if="links" class="linked-accounts" data-testid="linked-accounts">
+  <section class="linked-accounts" data-testid="linked-accounts">
     <h3>{{ t('externalLogin.linked.title') }}</h3>
     <p class="hint">{{ t('externalLogin.linked.hint') }}</p>
 
+    <template v-if="links">
     <ul v-if="links.links.length > 0" class="list">
       <li v-for="link in links.links" :key="link.provider" class="row" :data-testid="`linked-${link.provider}`">
         <span class="who">
@@ -122,6 +123,7 @@ function savePassword() {
       <button type="submit" :disabled="busy" data-testid="password-submit">{{ t('externalLogin.linked.passwordSubmit') }}</button>
     </form>
     <p v-if="passwordSaved" class="ok" role="status" data-testid="password-saved">{{ t('externalLogin.linked.passwordSaved') }}</p>
+    </template>
     <p v-if="error" class="error" role="alert" data-testid="linked-error">{{ error }}</p>
   </section>
 </template>

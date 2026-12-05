@@ -4,13 +4,17 @@
 // busy phases, slow hint). Each caller still owns its own restore and
 // navigation (LoginView's linked-world branch differs from the panel's).
 import { ref } from 'vue';
+import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useLoginFlowStore, type LoginSteps } from '../stores/loginFlow';
 import { useWorldStore } from '../stores/world';
+import { usePlayerStore } from '../stores/player';
 import { DEMO_MODE } from '../config';
 
 export function useLoginForm() {
   const world = useWorldStore();
+  const player = usePlayerStore();
+  const router = useRouter();
   const flow = useLoginFlowStore();
   const { phase, slow, error, credentialsRejected } = storeToRefs(flow);
 
@@ -39,5 +43,34 @@ export function useLoginForm() {
     return false;
   }
 
-  return { userName, password, phase, slow, error, credentialsRejected, submit, restoreRealmIfAny };
+  /**
+   * What follows a successful login, for every screen and every way of logging in (password form, external provider):
+   * restore the account's realm, then navigate. `worldId` is the world the login was started for (joined instead of
+   * the loaded one, then on to '/'); otherwise the player goes to `redirect`. `gate` is the landing page's returning-
+   * login panel, which already sits on '/': a founded player goes straight to the settlement, one without a realm in
+   * this world gets the no-realm notice (flow.noRealm), and a push to '/' from another screen brings them there.
+   */
+  function loginSteps(target: { worldId: string | null; redirect: string; gate?: boolean }): LoginSteps {
+    let restored = false;
+    return {
+      restore: async () => {
+        if (target.worldId) await world.joinWorld(target.worldId);
+        else restored = await restoreRealmIfAny();
+      },
+      done: async () => {
+        if (target.worldId) {
+          await router.push('/');
+        } else if (!target.gate) {
+          await router.push(target.redirect);
+        } else if (player.hasFoundedSettlement) {
+          await router.push({ name: 'settlement' });
+        } else {
+          if (restored) flow.noRealm = { worldId: world.worldId ?? '', worldName: world.worldName ?? '' };
+          if (router.currentRoute.value.path !== '/') await router.push('/');
+        }
+      },
+    };
+  }
+
+  return { userName, password, loginSteps, phase, slow, error, credentialsRejected, submit, restoreRealmIfAny };
 }

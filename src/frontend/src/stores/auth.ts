@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ApiError, api, authHooks } from '../api/client';
+import { ApiError, api, authHooks, isTransientFailure } from '../api/client';
 import type {
   AuthResponse,
   ExternalCompleteResponse,
@@ -49,12 +49,6 @@ async function post<T>(path: string, body: unknown, opts: { timeoutMs?: number }
     throw new ApiError(res.status, problem);
   }
   if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
-}
-
-async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`);
-  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => undefined));
   return (await res.json()) as T;
 }
 
@@ -140,7 +134,7 @@ export const useAuthStore = defineStore('auth', {
     /** The configured external login providers; unconfigured ones are not listed. A failure just means none are offered. */
     async externalProviders(): Promise<ExternalProviderInfo[]> {
       try {
-        return (await getJson<{ providers: ExternalProviderInfo[] }>('/auth/external/providers')).providers;
+        return (await api.getExternalProviders()).providers;
       } catch {
         return [];
       }
@@ -164,9 +158,10 @@ export const useAuthStore = defineStore('auth', {
       try {
         response = await api.completeExternalLogin({ code, browserNonce: readExternalNonce(), userName });
       } catch (err) {
-        // The code stays usable after a rejected name; every other failure ends the flow.
+        // The code stays usable after a rejected name and after a failure of the connection or the server (a retry
+        // sends the same code and nonce); every other failure ends the flow.
         const problem = err instanceof ApiError ? err.problem?.error : undefined;
-        if (problem !== 'userNameTaken' && problem !== 'invalidUserName') clearExternalNonce();
+        if (problem !== 'userNameTaken' && problem !== 'invalidUserName' && !isTransientFailure(err)) clearExternalNonce();
         throw err;
       }
       if (response.status !== 'nameRequired') clearExternalNonce();

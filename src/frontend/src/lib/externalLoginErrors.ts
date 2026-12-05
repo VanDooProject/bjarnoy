@@ -23,15 +23,9 @@ export function isExternalErrorCode(code: unknown): code is ExternalErrorCode {
   return typeof code === 'string' && (KNOWN_CODES as readonly string[]).includes(code);
 }
 
-/** After these the code is spent: the player starts over from settings instead of retrying the name step. */
-export function isLinkFailure(source: unknown): boolean {
-  const code = source instanceof ApiError ? source.problem?.error : source;
-  return code === 'identityLinkedElsewhere' || code === 'providerAlreadyLinked';
-}
-
 /**
  * The `externalLogin.errors.*` key for a failure: the error code in a callback query (a string), or whatever an API call
- * threw. The server sends the code as `problem.error`; a 400 on a password call without a code is still `invalidPassword`.
+ * threw. The server sends the code as `problem.error`.
  */
 export function externalErrorKey(source: unknown): `externalLogin.errors.${ExternalErrorCode | 'authenticationRequired' | 'network' | 'generic'}` {
   if (typeof source === 'string') {

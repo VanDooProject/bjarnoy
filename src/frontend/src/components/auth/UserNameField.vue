@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The jarl-name input of RegisterView.vue and the external login's name step (ExternalDoneView.vue): one field, one
+// The username input of RegisterView.vue and the external login's name step (ExternalDoneView.vue): one field, one
 // validation (3-50 characters), one label.
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';

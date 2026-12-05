@@ -2,13 +2,14 @@
 // "Continue with Discord / Steam / itch.io" above the username/password form of RegisterView.vue and of the login
 // surfaces (LoginView.vue, ReturningLoginPanel.vue). Only providers the server lists get a button; with none, nothing
 // renders at all. The guest `player.id` rides along as `existingOwnerId`, like on register, and the player returns to
-// the current route.
+// where the password form would send them (externalReturnUrl).
 import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { usePlayerStore } from '../../stores/player';
 import { externalErrorKey } from '../../lib/externalLoginErrors';
+import { externalReturnUrl } from '../../lib/externalReturnUrl';
 import type { ExternalProviderInfo } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 
@@ -30,7 +31,7 @@ async function start(provider: ExternalProviderInfo) {
   error.value = null;
   starting.value = provider.id;
   try {
-    await auth.startExternal(provider.id, 'login', { returnUrl: route.fullPath, existingOwnerId: player.id });
+    await auth.startExternal(provider.id, 'login', { returnUrl: externalReturnUrl(route), existingOwnerId: player.id });
     // The page is being replaced by the provider's: keep the buttons busy until it is.
   } catch (err) {
     starting.value = null;

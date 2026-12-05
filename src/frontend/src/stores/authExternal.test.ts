@@ -113,6 +113,23 @@ describe('auth store external login', () => {
     expect(session.has('bjarnoy.externalNonce')).toBe(false);
   });
 
+  it('keeps the nonce after a connection or server failure, so a retry sends the same code and nonce', async () => {
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(503, {}))
+      .mockResolvedValueOnce(json(200, { status: 'signedIn', auth, returnUrl: '/' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    await expect(store.completeExternal('code-1')).rejects.toMatchObject({ status: 503 });
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+    await store.completeExternal('code-1');
+
+    expect(lastCall(fetchMock).body).toEqual({ code: 'code-1', browserNonce: 'nonce-1' });
+    expect(session.has('bjarnoy.externalNonce')).toBe(false);
+  });
+
   it('sends the bearer on complete when logged in, so a link completion is accepted', async () => {
     const fetchMock = vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settings' }));
     vi.stubGlobal('fetch', fetchMock);
@@ -137,7 +154,7 @@ describe('auth store external login', () => {
     expect(storage.get('bjarnoy.refreshToken')).toBe('refresh-1');
   });
 
-  it('keeps the player signed out while the jarl name is still needed, and sends the name on the second call', async () => {
+  it('keeps the player signed out while the name is still needed, and sends the name on the second call', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(json(200, { status: 'nameRequired', provider: 'discord', suggestedUserName: 'ragnar' }))

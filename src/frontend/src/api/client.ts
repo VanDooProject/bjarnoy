@@ -5,6 +5,7 @@ import type { InboxKind } from '../lib/units/inbox';
 import type {
   ExternalCompleteRequest,
   ExternalCompleteResponse,
+  ExternalProviderInfo,
   ExternalLinksResponse,
   ExternalStartRequest,
   ExternalStartResponse,
@@ -169,6 +170,15 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
  * other reason. A caller can safely drop a stored world id on this signal
  * without risking dropping it over a transient failure.
  */
+/**
+ * The connection failed or the server had an error, so the request may be repeated as it was: a one-time code sent with
+ * it is still good. Any other `ApiError` is the server's verdict on the request itself.
+ */
+export function isTransientFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status >= 500;
+}
+
 export function isWorldNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.problem?.error === 'world_not_found';
 }
@@ -291,6 +301,7 @@ async function requestFogResource<T>(
 
 export const api = {
   // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
+  getExternalProviders: () => request<{ providers: ExternalProviderInfo[] }>('/auth/external/providers'),
   startExternalLogin: (provider: string, body: ExternalStartRequest) =>
     request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
       method: 'POST',
