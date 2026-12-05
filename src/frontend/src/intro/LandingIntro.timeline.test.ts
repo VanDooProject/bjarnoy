@@ -84,9 +84,9 @@ describe('LandingIntro timeline', () => {
     await press(w, 'Home');
     expect(beat(w)).toBe('fire');
     // the beat runs on from where it was entered
-    await vi.advanceTimersByTimeAsync(at('fire').durMs - 1);
+    await advanceAndRender(at('fire').durMs - 1);
     expect(beat(w)).toBe('fire');
-    await vi.advanceTimersByTimeAsync(1);
+    await advanceAndRender(1);
     expect(beat(w)).toBe('prophecy');
   });
 
@@ -246,7 +246,7 @@ describe('LandingIntro timeline', () => {
       expect(w.findAll('.beat-layer')).toHaveLength(1);
       expect(layerFade()).toBe('false');
       expect(narrationFade()).toContain('intro-instant');
-      await vi.advanceTimersByTimeAsync(at('prophecy').durMs);
+      await advanceAndRender(at('prophecy').durMs);
       expect(beat(w)).toBe('sending');
       expect(layerFade()).toBe('true');
       expect(narrationFade()).not.toContain('intro-instant');
