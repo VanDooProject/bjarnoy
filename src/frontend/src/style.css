@@ -150,7 +150,7 @@
      ring menu tints each build category and its buildings by category — see
      `Tile Menu 2a`. */
   --shrine: #b391d4;
-  /* The water build category (fishing hut, harbour) — a blue distinct from
+  /* The Ships build category's blue (harbour, shipyard) — distinct from
      the resource palette above, since it isn't one of the four resources. */
   --water: #5aa8c9;
 
@@ -162,7 +162,7 @@
   --cat-defense: #8fb8d8;
   --cat-logistics: #e88fb4;
   --cat-religion: #c7aaf0;
-  --cat-water: var(--water);
+  --cat-ships: var(--water);
 
   /* Army time line (ArmyTimelineBar.vue): the legs of an army's trip. Spare food is --food, a stranded army --rival, the "now" tick --gold. */
   --army-march: #6fb0e0;

@@ -157,7 +157,7 @@
       "logistics": "Logistics",
       "religion": "Shrines",
       "defense": "Defence",
-      "water": "Water"
+      "ships": "Ships"
     },
     "actions": {
       "attackRaid": "Attack / Raid",
