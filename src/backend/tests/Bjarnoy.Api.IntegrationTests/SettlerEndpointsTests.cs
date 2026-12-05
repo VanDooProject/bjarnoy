@@ -5,12 +5,14 @@ using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
@@ -277,8 +279,24 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Whether a land army can march from <paramref name="from"/> to a hex, by the server's own pathfinder over the world's terrain and
+    /// rivers (mountains and wide rivers block it), in at most <paramref name="maxSteps"/> steps (the provisions a test party carries
+    /// cover a short march, not a long detour round a range), so a test never picks a target the generated map makes unreachable.
+    /// </summary>
+    private async Task<Func<HexCoord, bool>> WalkabilityAsync(Guid worldId, HexCoord from, int maxSteps = 25)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        return to => HexPathfinder.FindPath(from, to, sampler.TerrainAt, true, rivers.IsRiver, rivers.IsWide) is { } path && path.Count <= maxSteps;
+    }
+
+    /// <summary>
     /// The closest sand hex on a shore (a sea neighbour), at least <paramref name="minDistance"/> hexes from <paramref name="settlement"/>,
-    /// that a land army can walk to from it (a real BFS over the world's generated terrain) and nothing stands on yet.
+    /// that a land army can walk to from it (a BFS over the world's generated terrain, then the server's own pathfinder, since mountains
+    /// and wide rivers block a march) and nothing stands on yet.
     /// </summary>
     private async Task<TileCoordinate> FindSandShoreTargetAsync(
         HttpClient client, Guid worldId, SettlementResponse settlement, int minDistance = 0)
@@ -291,6 +309,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var occupied = settlement.Buildings.Select(b => (b.Q, b.R)).ToHashSet();
 
+        var canWalk = await WalkabilityAsync(worldId, new HexCoord(settlement.Q, settlement.R));
         var start = (settlement.Q, settlement.R);
         var visited = new HashSet<(int Q, int R)> { start };
         var queue = new Queue<(int Q, int R)>();
@@ -300,7 +319,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             var (q, r) = queue.Dequeue();
             if (terrainAt[(q, r)] == "sand" && !occupied.Contains((q, r))
                 && HexDistance(settlement.Q, settlement.R, q, r) >= minDistance
-                && AxialNeighbourOffsets.Any(o => terrainAt.TryGetValue((q + o.Dq, r + o.Dr), out var t) && t == "sea"))
+                && AxialNeighbourOffsets.Any(o => terrainAt.TryGetValue((q + o.Dq, r + o.Dr), out var t) && t == "sea")
+                && canWalk(new HexCoord(q, r)))
             {
                 return new TileCoordinate(q, r);
             }
@@ -846,6 +866,17 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     {
         using var client = Client();
         var (worldId, home, _, site, army, tokens, _, _) = await DispatchCampBuildersAsync(client);
+        // The closest free sand shore depends on the generated terrain and can lie well outside the home's own claim. Give the realm
+        // towers (their discs are part of the claim) towards the site until the site touches it, so the test does not hinge on the map.
+        // Two claims link when their centres are at most the radii plus one apart; the camp's own radius is 0.
+        await using (var towerScope = _factory.Services.CreateAsyncScope())
+        {
+            var homeClaim = Settlement.ClaimRadiusForLonghouseLevel(10);
+            await RealmTowers.AddTowardsAsync(
+                towerScope.ServiceProvider.GetRequiredService<GameDbContext>(), home.Id, new HexCoord(home.Q, home.R), homeClaim,
+                centreReach: homeClaim + 1, towerReach: Settlement.TowerClaimRadius(BuildingCatalogue.MaxLevelFor(BuildingType.Tower)) + 1,
+                new HexCoord(site.Q, site.R), Ct);
+        }
 
         _factory.Time.Advance(OutboundTime(army) + BeachCamp.BuildDuration + TimeSpan.FromMinutes(1));
         await RefreshAsync(client, tokens.RefreshToken);
@@ -1174,12 +1205,12 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     private static Task<HttpResponseMessage> SendPartyAsync(
-        HttpClient client, SettlementResponse settlement, int builders, int thralls, TileCoordinate to, string? mission = null) =>
+        HttpClient client, SettlementResponse settlement, int builders, int thralls, TileCoordinate to, string? mission = null, double provisions = 100) =>
         client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
             new DispatchArmyRequest(
                 [new(settlement.Spot(), [new UnitCountRequest("campbuilder", builders), new UnitCountRequest("thrall", thralls)])],
-                null, new HexPointRequest(to.Q, to.R), 100, mission),
+                null, new HexPointRequest(to.Q, to.R), provisions, mission),
             Ct);
 
     private async Task<ResourceAmounts> LootOfAsync(Guid armyId) =>
@@ -1244,9 +1275,10 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             $"/api/v1/worlds/{worldId}/tiles?qMin={site.Q - 1}&qMax={site.Q + 1}&rMin={site.R - 1}&rMax={site.R + 1}",
             SqliteApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
+        var canWalk = await WalkabilityAsync(worldId, new HexCoord(settlement.Q, settlement.R));
         var beside = AxialNeighbourOffsets
             .Select(o => (Q: site.Q + o.Dq, R: site.R + o.Dr))
-            .First(h => terrainAt.TryGetValue(h, out var t) && t is not ("sea" or "lake" or "mountain"));
+            .First(h => terrainAt.TryGetValue(h, out var t) && t is not ("sea" or "lake" or "mountain") && canWalk(new HexCoord(h.Q, h.R)));
 
         var sent = await SendPartyAsync(client, settlement, builders, thralls, new TileCoordinate(beside.Q, beside.R));
         Assert.True(sent.IsSuccessStatusCode, $"setup dispatch was refused: {await sent.Content.ReadAsStringAsync(Ct)}");

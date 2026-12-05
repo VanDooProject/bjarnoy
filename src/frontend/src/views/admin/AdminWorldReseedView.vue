@@ -265,6 +265,7 @@ function buildPreviewModel(result: WorldSeedPreviewResponse): WorldModel {
       })),
     ),
   );
+  model.addPeakPlansOnDemand();
   model.setGiants(
     result.islands.flatMap((island) =>
       island.giants.map((giant) => ({

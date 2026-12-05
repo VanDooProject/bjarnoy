@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/river-generation-golden.json';
 import { coordKey, neighbors, type AxialCoord } from '../hex/coords';
-import { DEFAULT_GENERATION, islandDepthAt, terrainAt, wastedDepthAt, type WorldSeed } from './worldGenerator';
+import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, islandDepthAt, terrainAt, wastedDepthAt, type WorldSeed } from './worldGenerator';
 import { generateRivers } from './riverGenerator';
 import { riverArtFor } from './textures';
 import { mouthSeaDirection } from './types';
@@ -52,7 +52,7 @@ describe('river-generation golden fixture (river generation parity)', () => {
     // via the same `worldGenerator.ts` this island's terrain itself came
     // from — agree byte-for-byte with what the backend's `TerrainSampler`
     // computed for it.
-    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000 } };
+    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000, mountainGenVersion: MOUNTAIN_GEN_V1 } };
     const depthAt = (c: AxialCoord) => (scenario.wasted ? wastedDepthAt(c.q, c.r, world) : islandDepthAt(c.q, c.r, world));
     const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
 
