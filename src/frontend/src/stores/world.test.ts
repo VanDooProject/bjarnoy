@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generationResponse } from '../lib/map/testing/generationFixture';
 import { isPendingOrder, makePendingOrder } from '../lib/hud/pendingBuild';
 import type { UnitDefinitionResponse } from '../api/types';
@@ -56,6 +56,16 @@ vi.stubGlobal('localStorage', {
   setItem: () => {},
   removeItem: () => {},
 });
+
+// The store's module graph (~120 modules: world model, generators, i18n
+// bundles) is transformed by vite on first use. Under a full parallel run
+// every worker queues on that one transformer, so whichever test imports the
+// store first used to pay the whole cold cost inside its own 5 s budget and
+// timed out. Pay it once here, in a hook with its own budget; `loadStoreModule`
+// then only re-evaluates already-transformed modules.
+beforeAll(async () => {
+  await import('./world');
+}, 60_000);
 
 async function loadStoreModule(demoMode: boolean) {
   vi.resetModules();
@@ -163,7 +173,8 @@ async function loadStoreModule(demoMode: boolean) {
 // textures.ts, atlas.ts and every eagerly imported atlas manifest into the
 // store's module graph — the first (cold) `loadStoreModule` took ~4s on its
 // own and blew the 5s test timeout under a full parallel run. The store has
-// no business loading the renderer; keep it that way.
+// no business loading the renderer; keep it that way. (The cold transform of
+// the remaining graph is paid in the `beforeAll` above, not in this test.)
 describe('useWorldStore module graph', () => {
   it('does not load pixi.js (the renderer) just by importing the store', async () => {
     let pixiLoaded = false;
