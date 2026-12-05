@@ -84,22 +84,20 @@ export function stackOrder<T extends { x: number; hovered?: boolean }>(markers: 
   return [...markers].sort((a, b) => Number(!!a.hovered) - Number(!!b.hovered) || a.x - b.x);
 }
 
-/** One marker as the pointer sees it: its dial disc and box on screen (canvas px) and its stacking order (higher = on top). */
+/** One marker as the pointer sees it: its dial disc on screen (canvas px) and its stacking order (higher = on top). The box takes no pointer. */
 export interface MarkerHitArea {
   key: string;
   /** The hex ("q,r") the marker stands for. */
   hexKey: string;
   disc: { cx: number; cy: number; r: number };
-  box?: { x: number; y: number; w: number; h: number };
   z: number;
 }
 
-/** The top-most marker whose dial disc or box holds `point`, or null when the point is on none: the one hit test of hover and tap. */
+/** The top-most marker whose dial disc holds `point`, or null when the point is on none: the one hit test of hover and tap. */
 export function markerAt<T extends MarkerHitArea>(point: { x: number; y: number }, areas: Iterable<T>): T | null {
   let best: T | null = null;
   for (const a of areas) {
-    const hit = Math.hypot(point.x - a.disc.cx, point.y - a.disc.cy) <= a.disc.r || (a.box !== undefined && pointInRect(point, a.box));
-    if (hit && (best === null || a.z > best.z)) best = a;
+    if (Math.hypot(point.x - a.disc.cx, point.y - a.disc.cy) <= a.disc.r && (best === null || a.z > best.z)) best = a;
   }
   return best;
 }
@@ -188,8 +186,8 @@ export interface BuildingHudInput {
   /** Odin's Wisdom: the settlement's build time factor (`WorldModel.wisdomFactor`); 1 when omitted. */
   wisdomFactor?: number;
   /** For `buildingStatsFor`. */
-  matchingNeighbours?: number;
   onLake?: boolean;
+  radiusBoostPercent?: number;
   feast?: { secondsLeft: number | null; totalSeconds: number; renownGain: number } | null;
   /** Settlement-wide garrison; only the Longhouse shows it for now. */
   garrison?: readonly UnitStackResponse[];
@@ -199,20 +197,6 @@ export interface BuildingHudInput {
   orderDial?: ConstructionDial | null;
   /** `Date.now()` for the order dial's phase; tests pin it. */
   nowMs?: number;
-}
-
-/** Seconds until `rates` cover every `missing` line: the slowest one counts. Null when a missing resource has no income. */
-export function affordableInSeconds(
-  missing: readonly { resource: RingResourceKey; amount: number }[],
-  rates: Readonly<Record<RingResourceKey, number>>,
-): number | null {
-  let seconds = 0;
-  for (const { resource, amount } of missing) {
-    const rate = rates[resource];
-    if (!(rate > 0)) return null;
-    seconds = Math.max(seconds, (amount / rate) * 3600);
-  }
-  return seconds;
 }
 
 function sameHex(o: AxialCoord, c: AxialCoord): boolean {
@@ -304,7 +288,7 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
   const maxLevel = maxLevelFor(type as BuildingKind);
   const isLonghouse = type === 'longhouse';
   const crown = false;
-  const stats = buildingStatsFor(type as BuildingKind, level, input.matchingNeighbours ?? 0, input.onLake ?? false);
+  const stats = buildingStatsFor(type as BuildingKind, level, input.onLake ?? false, input.radiusBoostPercent ?? 0);
 
   const vm: BuildingHudViewModel = {
     coord,
@@ -401,6 +385,10 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
     queue: input.queue,
     locked: requirements.length > 0,
     hexBusy,
+    rates: input.rates,
+    storageCap: input.storageCap,
+    // The view model keeps the time for every account; `rowsFor` shows it to premium accounts only.
+    premium: true,
   });
   const base = {
     targetLevel: verdict.nextLevel,
@@ -419,7 +407,7 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
       resource: key,
       amount: availability.shortfall[key]!,
     }));
-    vm.upgrade = { ...base, state: 'short', missing, affordableInSeconds: affordableInSeconds(missing, input.rates) };
+    vm.upgrade = { ...base, state: 'short', missing, affordableInSeconds: availability.resourcesReadyInSeconds };
   } else {
     // Affordable but maybe unable to start right now (slots busy, hex waits behind an order): still "ready" — it queues.
     vm.upgrade = { ...base, state: 'ready' };

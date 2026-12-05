@@ -130,6 +130,33 @@ public sealed class WorldBridgesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bear_rapids_camp_hex_is_a_ford_at_the_stream_price_and_a_standing_bridge_on_it_wins()
+    {
+        await using var db = CreateContext();
+        var (world, owner, settlement) = await SeedAsync(db, level: 0);
+        var island = await db.Islands.SingleAsync(i => i.WorldId == world.Id, Ct);
+        island.Camps =
+        [
+            new CampRecord(SpanHex.Q, SpanHex.R, CampFamilies.Bearrapids, 1, 0),
+            new CampRecord(5, 5, CampFamilies.Wolfden, 1, 0),
+        ];
+        await db.SaveChangesAsync(Ct);
+
+        // Only the bear rapids hex is a ford; the foundation on it opens nothing, so the ford's price applies.
+        var forded = await WorldBridges.IndexAsync(db, world.Id, _ => Terrain.Grass, DateTimeOffset.UtcNow, Ct);
+        Assert.False(forded.IsEmpty);
+        Assert.Equal(9.0, forded.CrossingCost(SpanHex, owner.Id));
+        Assert.Null(forded.CrossingCost(new HexCoord(5, 5), owner.Id));
+
+        // A king's bridge on the ford hex wins over the ford.
+        var building = await db.PlacedBuildings.SingleAsync(b => b.SettlementId == settlement.Id, Ct);
+        building.Level = 3;
+        await db.SaveChangesAsync(Ct);
+        var bridged = await WorldBridges.IndexAsync(db, world.Id, _ => Terrain.Grass, DateTimeOffset.UtcNow, Ct);
+        Assert.Equal(1.5, bridged.CrossingCost(SpanHex, Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task The_route_index_hands_a_land_army_both_the_walls_and_the_bridges_of_its_world()
     {
         await using var db = CreateContext();

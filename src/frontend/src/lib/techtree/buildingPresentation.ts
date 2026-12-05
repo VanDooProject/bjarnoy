@@ -103,7 +103,7 @@ export function art(type: string): ArtRef {
  * The single categorisation both the dependency graph's legend and
  * TechTreeView's own page sections/table of contents draw from — mirrors
  * the catalogue's `ringCategory` (the ring menu's own grouping), with
- * shrines and water buildings split out as their own families the way the
+ * shrines and ships split out as their own families the way the
  * ring menu already treats them, rather than folded into a generic
  * "production" bucket. One table, so a type added here shows up correctly
  * in both places instead of two hand-kept lists drifting apart.
@@ -115,7 +115,7 @@ export const GRAPH_CATEGORY_ORDER = [
   'defense',
   'logistics',
   'religion',
-  'water',
+  'ships',
 ] as const;
 export type GraphCategory = (typeof GRAPH_CATEGORY_ORDER)[number];
 
@@ -150,9 +150,9 @@ const GRAPH_CATEGORY_OF: Record<string, GraphCategory> = {
   shrineofullr: 'religion',
   shrineofnjord: 'religion',
   odinstatue: 'religion',
-  fishinghut: 'water',
-  harbour: 'water',
-  shipyard: 'water',
+  fishinghut: 'production',
+  harbour: 'ships',
+  shipyard: 'ships',
 };
 
 export function graphCategoryOf(type: string): GraphCategory {
@@ -167,7 +167,7 @@ export const GRAPH_CATEGORY_COLOR: Record<GraphCategory, string> = {
   defense: 'var(--cat-defense)',
   logistics: 'var(--cat-logistics)',
   religion: 'var(--cat-religion)',
-  water: 'var(--cat-water)',
+  ships: 'var(--cat-ships)',
 };
 
 /**
@@ -180,5 +180,5 @@ export const GRAPH_LEGEND: ReadonlyArray<{ id: GraphCategory; label: string }> =
   { id: 'defense', label: 'Defence' },
   { id: 'logistics', label: 'Logistics' },
   { id: 'religion', label: 'Shrines' },
-  { id: 'water', label: 'Water' },
+  { id: 'ships', label: 'Ships' },
 ];

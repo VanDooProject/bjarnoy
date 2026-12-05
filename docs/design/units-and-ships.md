@@ -62,7 +62,7 @@ Land units (cost: wood / brick / food / iron):
 | Bowman | 20 / 12 | 4 | 2 | 40 | 0.5 | 2 | yes | 80 / 50 / 20 / 35 | 15 min |
 | Skirmisher | 10 / 3 | 6 | 2 | 30 | 0.25 | 1 | yes | 60 / 25 / 20 / 15 | 8 min |
 
-Provisioner, Settler, Camp Builder, Ram and Catapult keep their stats. Archers carry almost no loot: their arrows and
+Provisioner, Settler, Ram and Catapult keep their stats. The Camp Builder carries 150 loot (food 40, speed 4, 1 ship slot): two builders hold exactly the one camp cost (300) they take along, so a builders-only party can set up a camp. Archers carry almost no loot: their arrows and
 spears fill their hands. The Skirmisher has vision 2 like the other foot units.
 
 Every fighter is best at something per resource (iron counted 4×): Spearman defence, Axeman loot among fighters,
@@ -99,8 +99,8 @@ Ships:
 ## 4. The volley
 
 - Before the main fight of a land fight, the ranged units (Bowman, Skirmisher) of **both** sides strike once.
-- Each side loses `min(1/3, ranged attack of the other side ÷ its own total defence)` of every unit type. The defender's
-  total defence includes the tower bonus. Both volleys use the armies as they arrive and are taken at the same time.
+- Each side loses `min(1/3, ranged attack of the other side ÷ its own total defence)` of every unit type. The total defence of the
+  side that holds the fight hex (`docs/design/combat.md`) includes the tower bonus; the other side's does not. Both volleys use the armies as they arrive and are taken at the same time.
 - Then the main fight runs as before on what is left; the ranged units fight again with their normal stats.
 - It applies to every land fight: attacks, raids, field battles, camp fights and endgame fights. Ship fights have no volley.
 - The battle report shows each side's volley power and splits each unit line's losses into volley and fight.

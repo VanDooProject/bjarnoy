@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -146,7 +147,7 @@ public sealed class MigrationTests
         var exitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, output, Ct);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, output.ToString());
         var worlds = await factory.GetWorldsAsync(Ct);
         var world = Assert.Single(worlds);
         Assert.Equal(MigrationCommand.DefaultWorldName, world.Name);
@@ -160,18 +161,37 @@ public sealed class MigrationTests
         // catastrophe rather than a nuisance.
         await using var factory = BjarnoyApiFactory.Sqlite();
         await using var first = new StringWriter();
-        await MigrationCommand.RunAsync(
+        var firstExitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, first, Ct);
+        Assert.True(firstExitCode == 0, first.ToString());
         var seeded = Assert.Single(await factory.GetWorldsAsync(Ct));
 
         await using var second = new StringWriter();
         var exitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, second, Ct);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, second.ToString());
         var after = Assert.Single(await factory.GetWorldsAsync(Ct));
         Assert.Equal(seeded.Id, after.Id);
         Assert.Contains("created nothing", second.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Ensuring_a_world_that_cannot_be_generated_fails_and_says_why()
+    {
+        // No island fits in radius 1, so every seed the seeding draws comes up
+        // empty. The deploy must stop on that and its log must say so, not
+        // "No world was created" with no reason.
+        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var tiny = factory.WithWebHostBuilder(
+            b => b.UseSetting(MigrationCommand.DefaultWorldRadiusKey, "1"));
+        await using var output = new StringWriter();
+
+        var exitCode = await MigrationCommand.RunAsync(
+            tiny.Services, MigrationCommandKind.ApplyAndEnsureWorld, output, Ct);
+
+        Assert.Equal(MigrationCommand.FailureExitCode, exitCode);
+        Assert.Contains("produced no islands", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

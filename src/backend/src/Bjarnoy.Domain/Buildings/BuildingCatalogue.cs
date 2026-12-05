@@ -165,8 +165,8 @@ public static class BuildingCatalogue
     /// </para>
     /// <para>
     /// The Reindeer Herder is the starting food building (LH 1). Farm and Pumpkin
-    /// Farm both unlock at LH 4 behind a level-3 Herder; Pumpkin Farm stays
-    /// soil-gated (see <see cref="Settlement.PlanBuild"/>'s islandSoil parameter).
+    /// Farm both unlock at LH 4 behind a level-3 Herder; each island takes
+    /// only the one its soil grows (see <see cref="Settlement.PlanBuild"/>'s islandSoil parameter).
     /// </para>
     /// </remarks>
     private static readonly IReadOnlyDictionary<BuildingType, int> UnlockLevels =
@@ -318,7 +318,7 @@ public static class BuildingCatalogue
             [BuildingType.SiegeWorkshop] = [new(BuildingType.ArcheryRange, 3)],
             [BuildingType.CartWorkshop] = [new(BuildingType.TownSquare, 3)],
             [BuildingType.BogOreWorks] = [new(BuildingType.ClayBrickworks, 3)],
-            [BuildingType.Meadery] = [new(BuildingType.Farm, 5)],
+            [BuildingType.Meadery] = [new(BuildingType.Farm, 5, SoilType.Wheat), new(BuildingType.PumpkinFarm, 5, SoilType.Pumpkin)],
             [BuildingType.DruidHut] = [new(BuildingType.TownSquare, 5)],
             [BuildingType.Smithy] = [new(BuildingType.Barracks, 10)],
             [BuildingType.GreatStorehouse] = [new(BuildingType.StorageHouse, 25)],
@@ -326,13 +326,24 @@ public static class BuildingCatalogue
             [BuildingType.CropMill] = [new(BuildingType.Farm, 10)],
             [BuildingType.Hammerschmiede] = [new(BuildingType.BogOreWorks, 10)],
             [BuildingType.ShrineOfUllr] = [new(BuildingType.Sawmill, 5)],
-            [BuildingType.ShrineOfFreyja] = [new(BuildingType.CropMill, 5)],
+            [BuildingType.ShrineOfFreyja] = [new(BuildingType.CropMill, 5, SoilType.Wheat), new(BuildingType.PumpkinFarm, 15, SoilType.Pumpkin)],
             [BuildingType.ShrineOfNjord] = [new(BuildingType.Harbour, 10)],
             [BuildingType.ShrineOfThor] = [new(BuildingType.Smithy, 5)],
             // A settlement holds only one shrine, so Odin cannot ask for
             // another one as a feeder; the Druid Hut is the civic line's end.
             [BuildingType.OdinStatue] = [new(BuildingType.DruidHut, 10)],
         };
+
+    /// <summary>
+    /// The island soil a building can be newly placed on (<see cref="BuildingDefinition.RequiredSoil"/>), or
+    /// <see langword="null"/> for any island. The Crop Mill grinds wheat, so it follows Farm.
+    /// </summary>
+    private static SoilType? RequiredSoilFor(BuildingType type) => type switch
+    {
+        BuildingType.Farm or BuildingType.CropMill => SoilType.Wheat,
+        BuildingType.PumpkinFarm => SoilType.Pumpkin,
+        _ => null,
+    };
 
     /// <summary>
     /// The prerequisites attached to one level's definition. Prerequisites gate
@@ -364,20 +375,18 @@ public static class BuildingCatalogue
             BuildingType.BeachCamp => BeachCamp(level),
             BuildingType.Lumberjack => Producer(type, level, Forest, new ResourceAmounts(Wood: 8, 0, 0, 0), new ResourceAmounts(Wood: 16, Stone: 49, Food: 30, Iron: 0), brickFreeLevels: StartBrickFreeLevels),
             BuildingType.Quarry => Producer(type, level, Ridge, new ResourceAmounts(0, Stone: 8, 0, 0), new ResourceAmounts(Wood: 55, Stone: 8, Food: 33, Iron: 0)),
-            // The starting food building: any grass, any island, LH 1. No
-            // terrain boost, like Farm (a herd is not a concentrating resource).
+            // The starting food building: any grass, any island, LH 1.
             BuildingType.ReindeerHerder => Producer(type, level, Grass, new ResourceAmounts(0, 0, Food: 8, 0), new ResourceAmounts(Wood: 52, Stone: 36, Food: 7, Iron: 0), brickFreeLevels: StartBrickFreeLevels),
-            // Buildable on any island regardless of soil, from LH 4 behind a
+            // Only buildable on a Wheat-soil island, from LH 4 behind a
             // level-3 Reindeer Herder (it and PumpkinFarm are one tech-tree
             // card, split into two types only by their soil rule).
             BuildingType.Farm => Producer(type, level, Grass, new ResourceAmounts(0, 0, Food: 12, 0), new ResourceAmounts(Wood: 57, Stone: 29, Food: 9, Iron: 0)),
             BuildingType.StorageHouse => StorageHouse(level),
             BuildingType.Tower => Tower(level),
             BuildingType.FishingHut => FishingHut(level),
-            // The bonus crop: only buildable on a Pumpkin-soil island
+            // Only buildable on a Pumpkin-soil island, where it replaces Farm
             // (Settlement.PlanBuild's islandSoil parameter, from
-            // World.TerrainSampler.SoilAt) — not a free player choice, and
-            // not gated the other way (Farm stays buildable everywhere).
+            // World.TerrainSampler.SoilAt) — not a free player choice.
             // Yields more than Farm: an indirect fertility signal via the
             // production curve rather than a separate bonus multiplier —
             // that's what makes a Pumpkin-soil island "more fertile".
@@ -439,7 +448,7 @@ public static class BuildingCatalogue
                 Producer(type, level, Bog, new ResourceAmounts(0, Stone: 8, 0, 0), new ResourceAmounts(Wood: 52, Stone: 10, Food: 33, Iron: 0), brickFreeLevels: 1, brickPhaseIn: false)
                     with { RequiresBogKind = PlainBogOnly },
             // Iron, on plain bog moss only (not a shore, mouth, creek or lake). Its own P1 is tuned in the Economy lab
-            // (docs/design/economy.md section 8); terrain boost in Boosts, the Hammerschmiede's radius boost below.
+            // (docs/design/economy.md section 8); the Hammerschmiede's radius boost below.
             BuildingType.BogOreWorks =>
                 Producer(type, level, Bog, new ResourceAmounts(0, 0, 0, Iron: BogOreWorksIronAtLevelOne), new ResourceAmounts(Wood: 42, Stone: 34, Food: 20, Iron: 0))
                     with { RequiresBogKind = PlainBogOnly },
@@ -466,6 +475,7 @@ public static class BuildingCatalogue
         {
             Cost = NiceRound(definition.Cost),
             Prerequisites = PrerequisitesFor(type, level),
+            RequiredSoil = RequiredSoilFor(type),
             RequiredLonghouseLevel = RequiredLonghouseLevelFor(type, level),
             RingCategory = ring.Category,
             RingOrder = ring.Order,
@@ -491,6 +501,7 @@ public static class BuildingCatalogue
             [BuildingType.ClayBrickworks] = (BuildingRingCategory.Resource, 8),
             [BuildingType.BogOreWorks] = (BuildingRingCategory.Resource, 9),
             [BuildingType.Hammerschmiede] = (BuildingRingCategory.Resource, 10),
+            [BuildingType.FishingHut] = (BuildingRingCategory.Resource, 11),
             [BuildingType.ArcheryRange] = (BuildingRingCategory.Military, 0),
             [BuildingType.SiegeWorkshop] = (BuildingRingCategory.Military, 1),
             [BuildingType.Barracks] = (BuildingRingCategory.Military, 2),
@@ -503,15 +514,14 @@ public static class BuildingCatalogue
             [BuildingType.Tower] = (BuildingRingCategory.Defense, 0),
             [BuildingType.Palisade] = (BuildingRingCategory.Defense, 1),
             [BuildingType.PalisadeGate] = (BuildingRingCategory.Defense, 2),
-            [BuildingType.Bridge] = (BuildingRingCategory.Defense, 3),
+            [BuildingType.Bridge] = (BuildingRingCategory.Logistics, 5),
             [BuildingType.ShrineOfThor] = (BuildingRingCategory.Religion, 0),
             [BuildingType.ShrineOfFreyja] = (BuildingRingCategory.Religion, 1),
             [BuildingType.ShrineOfUllr] = (BuildingRingCategory.Religion, 2),
             [BuildingType.OdinStatue] = (BuildingRingCategory.Religion, 3),
-            [BuildingType.FishingHut] = (BuildingRingCategory.Water, 0),
-            [BuildingType.Harbour] = (BuildingRingCategory.Water, 1),
-            [BuildingType.Shipyard] = (BuildingRingCategory.Water, 2),
-            [BuildingType.ShrineOfNjord] = (BuildingRingCategory.Water, 3),
+            [BuildingType.ShrineOfNjord] = (BuildingRingCategory.Religion, 4),
+            [BuildingType.Harbour] = (BuildingRingCategory.Ships, 0),
+            [BuildingType.Shipyard] = (BuildingRingCategory.Ships, 1),
         };
 
     public static BuildingDefinition Get(BuildingType type, int level) =>
@@ -526,11 +536,11 @@ public static class BuildingCatalogue
     /// Summed from the current level of each building rather than accumulated
     /// as buildings finish, so the settlement's rate is always a function of
     /// what is standing — a razed or captured building simply stops counting.
-    /// This overload has no position, so it never applies a
-    /// <see cref="TerrainBoost"/> — it exists for callers that total a
-    /// building set with no hex to look neighbours up from (e.g. founding,
-    /// which only ever totals a fresh Longhouse). <see cref="Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>
-    /// is the terrain-aware overload real settlement production goes through.
+    /// This overload has no position, so it never applies a radius boost — it
+    /// exists for callers that total a building set with no hex (e.g. founding,
+    /// which only ever totals a fresh Longhouse).
+    /// <see cref="Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>
+    /// is the overload real settlement production goes through.
     /// </remarks>
     public static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) Totals(
         IEnumerable<(BuildingType Type, int Level)> buildings)
@@ -563,16 +573,15 @@ public static class BuildingCatalogue
 
     /// <summary>
     /// Total production and storage a completed set of placed buildings
-    /// contributes, applying each terrain-bound producer's adjacency boost
-    /// (see <see cref="Boosts"/>) from <paramref name="terrainAt"/> and each
-    /// radius-boost producer's (Sawmill, Crop Mill — see
-    /// <see cref="RadiusBoostTargets"/>) reach over its own neighbourhood.
+    /// contributes, applying each radius-boost producer's (Sawmill, Crop Mill,
+    /// Hammerschmiede — see <see cref="RadiusBoostTargets"/>) reach over its own
+    /// neighbourhood. Terrain around a building gives no boost: a producer's output
+    /// depends only on its level and the mills in range.
     /// </summary>
     /// <param name="terrainAt">
-    /// Terrain of any hex on the map, land or sea, in or out of the
-    /// settlement's claim. <see langword="null"/> disables boosts entirely
-    /// (every building totals as if it had no matching neighbours) — callers
-    /// that have no terrain source can still get a total this way.
+    /// Unused: production no longer depends on terrain. The parameter is kept
+    /// only because it is threaded through many <see cref="Settlement"/>
+    /// signatures and their callers; it can be dropped in a separate cleanup.
     /// </param>
     public static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) Totals(
         IEnumerable<PlacedBuilding> buildings, Func<HexCoord, Terrain>? terrainAt)
@@ -606,21 +615,13 @@ public static class BuildingCatalogue
                     && b.Coord.DistanceTo(building.Coord) <= b.Range)
                 .Sum(b => b.Percent);
 
-            var multiplier = BoostMultiplier(building.Type, building.Coord, terrainAt) * (1.0 + radiusBoostPercent / 100.0);
+            var multiplier = 1.0 + radiusBoostPercent / 100.0;
             production += definition.ProductionPerHour * multiplier;
             capacity += definition.StorageCapacity;
         }
 
         return (production, capacity);
     }
-
-    /// <summary>
-    /// How much a matching neighbour hex is worth, and how high that can add
-    /// up, for one <see cref="BuildingType"/>. Adding a future terrain-bound
-    /// building to this boost (a hypothetical mine boosted by Mountain, say)
-    /// is a one-line data entry, not new code.
-    /// </summary>
-    public sealed record TerrainBoost(IReadOnlySet<Terrain> Matching, double PerTilePercent, double CapPercent);
 
     /// <summary>
     /// How many Towers a settlement with a Longhouse at
@@ -659,45 +660,14 @@ public static class BuildingCatalogue
     private static readonly IReadOnlySet<Terrain> Forest = new HashSet<Terrain> { Terrain.Forest };
     private static readonly IReadOnlySet<Terrain> Ridge = new HashSet<Terrain> { Terrain.Mountain };
     private static readonly IReadOnlySet<Terrain> Grass = new HashSet<Terrain> { Terrain.Grass };
-    private static readonly IReadOnlySet<Terrain> Sea = new HashSet<Terrain> { Terrain.Sea };
     private static readonly IReadOnlySet<Terrain> Bog = new HashSet<Terrain> { Terrain.Bog };
-
-    /// <summary>Bog and lake hexes: what boosts a bog-ore works (the bog around it, its creeks and lakes) and a lake fishing hut (the lake).</summary>
-    private static readonly IReadOnlySet<Terrain> BogOrLake = new HashSet<Terrain> { Terrain.Bog, Terrain.Lake };
-
-    /// <summary>The water a Fishing Hut counts: inland-lake water counts like the sea.</summary>
-    private static readonly IReadOnlySet<Terrain> FishingWater = new HashSet<Terrain> { Terrain.Sea, Terrain.Lake, Terrain.InlandLake };
 
     private static readonly IReadOnlySet<BogTileKind> PlainBogOnly = new HashSet<BogTileKind> { BogTileKind.Bog };
     private static readonly IReadOnlySet<BogTileKind> CreekOnly = new HashSet<BogTileKind> { BogTileKind.Creek };
-    private static readonly IReadOnlySet<BogTileKind> HalfShoreOnly = new HashSet<BogTileKind> { BogTileKind.Half };
+    private static readonly IReadOnlySet<BogTileKind> LakeInletShoreAndHalfShore = new HashSet<BogTileKind> { BogTileKind.Inlet, BogTileKind.Shore, BogTileKind.Half };
 
     /// <summary>Iron per hour a level-1 bog-ore works adds (its increment I1, the level total follows <see cref="ProductionFor"/>) (<c>docs/design/economy.md</c> section 8); the Economy lab numbers are in that page.</summary>
     public const double BogOreWorksIronAtLevelOne = 4;
-
-    /// <summary>
-    /// Terrain-bound producers boosted by their matching neighbour terrain.
-    /// Deliberately excludes <see cref="BuildingType.Farm"/> and
-    /// <see cref="BuildingType.PumpkinFarm"/> — they work a fixed field, not
-    /// a resource that concentrates nearby the way trees, ore and fish do.
-    /// </summary>
-    private static readonly IReadOnlyDictionary<BuildingType, TerrainBoost> Boosts =
-        new Dictionary<BuildingType, TerrainBoost>
-        {
-            [BuildingType.Lumberjack] = new(Forest, PerTilePercent: 0.10, CapPercent: 0.50),
-            [BuildingType.Quarry] = new(Ridge, PerTilePercent: 0.10, CapPercent: 0.50),
-            // The hut itself already stands on coastal water; more open sea
-            // around it (rather than the land it backs onto) is what makes a
-            // fishing spot better.
-            // A lake Fishing Hut (on a half shore) counts the lake hexes around it the way the coastal one counts sea.
-            [BuildingType.FishingHut] = new(FishingWater, PerTilePercent: 0.10, CapPercent: 0.50),
-            // The bog around a bog-ore works: any bog hex (moss, shore, creek, spring, mouth) or lake water.
-            [BuildingType.BogOreWorks] = new(BogOrLake, PerTilePercent: 0.10, CapPercent: 0.50),
-            // Sawmill no longer has an entry here — it produces nothing of
-            // its own to boost with terrain any more, see RadiusBoostTargets
-            // below for its replacement mechanic (boosting Lumberjack
-            // instead of being boosted by Forest).
-        };
 
     /// <summary>
     /// Which building type a radius-boost producer (Sawmill, Crop Mill)
@@ -706,7 +676,7 @@ public static class BuildingCatalogue
     /// <see cref="Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>.
     /// Crop Mill grinds grain, so it only boosts Farm — PumpkinFarm is a
     /// different crop (see <see cref="BuildingType.PumpkinFarm"/>'s own doc
-    /// comment: the Pumpkin-soil-only bonus, not the staple a mill grinds).
+    /// comment: the Pumpkin-soil island's crop, not grain a mill grinds).
     /// </summary>
     private static readonly IReadOnlyDictionary<BuildingType, IReadOnlySet<BuildingType>> RadiusBoostTargets =
         new Dictionary<BuildingType, IReadOnlySet<BuildingType>>
@@ -735,26 +705,6 @@ public static class BuildingCatalogue
     /// </summary>
     public static int RadiusBoostRange(int level) =>
         1 + (Math.Clamp(level, 1, RadiusBoostMaxLevel) - 1) / 4;
-
-    /// <summary>
-    /// The production multiplier <paramref name="type"/> earns at
-    /// <paramref name="coord"/>: 1.0 (no change) for a building with no
-    /// entry in <see cref="Boosts"/>, or for a <see langword="null"/>
-    /// <paramref name="terrainAt"/>; otherwise 1.0 plus 10% per direct
-    /// neighbour hex (see <see cref="HexCoord.Neighbours"/>) matching the
-    /// building's boost terrain, capped at 50% (5 of 6 neighbours) so a
-    /// perfect hex is a nice-to-have rather than mandatory.
-    /// </summary>
-    public static double BoostMultiplier(BuildingType type, HexCoord coord, Func<HexCoord, Terrain>? terrainAt)
-    {
-        if (terrainAt is null || !Boosts.TryGetValue(type, out var boost))
-        {
-            return 1.0;
-        }
-
-        var matching = coord.Neighbours().Count(neighbour => boost.Matching.Contains(terrainAt(neighbour)));
-        return 1.0 + Math.Min(matching * boost.PerTilePercent, boost.CapPercent);
-    }
 
     /// <summary><c>growth^(level−1)</c>: 1 at level 1.</summary>
     private static double Geometric(double growth, int level) => Math.Pow(growth, level - 1);
@@ -1052,8 +1002,8 @@ public static class BuildingCatalogue
         BuildDuration = BuildTime(BuildingType.FishingHut, level),
         ProductionPerHour = ProductionFor(new ResourceAmounts(0, 0, Food: 16, 0), level),
         RequiresCoastalWater = true,
-        // Also on a lake's half shore (three water edges), drawn with the lake art.
-        LakeShoreKinds = HalfShoreOnly,
+        // Also on a lake's inlet (one water edge), shore (two) or half shore (three), drawn with the lake art.
+        LakeShoreKinds = LakeInletShoreAndHalfShore,
         // And on an inland lake that borders land.
         AlsoOnInlandLakeShore = true,
     };
@@ -1061,9 +1011,9 @@ public static class BuildingCatalogue
     /// <summary>
     /// A river building may only stand where its art matches the hex's river
     /// art: Sawmill on Straight/the gentler 60°-off Bend/the tight 60°
-    /// Bend60, Crop Mill on Straight only. River art variants
-    /// (bend180_island/meander, bend120_island/meander) count as their base
-    /// shape; bend60_loop does not allow a Sawmill — see
+    /// Bend60, Crop Mill on Straight/the gentler Bend (never Bend60). River art
+    /// variants (bend180_island/meander, bend120_island/meander) count as their
+    /// base shape; bend60_loop does not allow a Sawmill — see
     /// <see cref="SawmillExcludedRiverVariants"/>. See
     /// <see cref="BuildingDefinition.RequiresRiverShape"/>/
     /// <see cref="BuildingDefinition.ExcludedRiverVariants"/> and the
@@ -1088,12 +1038,14 @@ public static class BuildingCatalogue
         new HashSet<RiverVariant> { RiverVariant.Loop };
 
     /// <summary>
-    /// Unlike the Sawmill, the Crop Mill's vendor art only has a Straight-
-    /// river composite — its waterwheel stands directly in the current. See
-    /// <see cref="SawmillRiverShapes"/>'s doc comment for the general rule.
+    /// Unlike the Sawmill, the Crop Mill's vendor art has no composite for the
+    /// tight Bend60 — its waterwheel stands directly in the current, which
+    /// needs the full-width Straight or the gentler Bend (art family
+    /// <c>cropmillbend</c>). See <see cref="SawmillRiverShapes"/>'s doc comment
+    /// for the general rule.
     /// </summary>
     private static readonly IReadOnlySet<RiverTileShape> CropMillRiverShapes =
-        new HashSet<RiverTileShape> { RiverTileShape.Straight };
+        new HashSet<RiverTileShape> { RiverTileShape.Straight, RiverTileShape.Bend };
 
     /// <summary>
     /// A shrine contributes no flat production or storage of its own — its

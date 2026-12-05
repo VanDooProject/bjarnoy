@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bjarnoy.Infrastructure.Services;
 
 /// <summary>
-/// Army reports ("army stuck", "army starved"): written once, by the service that notices it, and never changed — plain
+/// Army reports ("army stuck", "army starved", "fleet stuck"): written once, by the service that notices it, and never changed — plain
 /// queries, no settle-on-read step, like <see cref="CampReportService"/>. A report belongs to the player
 /// (<see cref="ArmyReportEntity.OwnerId"/>), not to a settlement.
 /// </summary>

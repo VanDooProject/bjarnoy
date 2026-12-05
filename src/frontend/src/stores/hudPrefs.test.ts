@@ -65,17 +65,28 @@ describe('hudPrefs store', () => {
     expect(prefs.barPosition).toBe('bottom');
   });
 
-  it('shows building info by default, and remembers turning it off', () => {
+  it('starts with the building HUD off, and remembers the chosen mode', () => {
     const backing = stubLocalStorage();
     const prefs = useHudPrefsStore();
-    expect(prefs.buildingInfo).toBe(true);
-    prefs.setBuildingInfo(false);
-    expect(backing.get('bjarnoy.hudBuildingInfo')).toBe('off');
+    expect(prefs.buildingHudMode).toBe('off');
+    expect(prefs.buildingInfo).toBe(false);
+    prefs.setBuildingHudMode('levels');
+    expect(backing.get('bjarnoy.hudBuildingInfo')).toBe('levels');
     setActivePinia(createPinia());
+    expect(useHudPrefsStore().buildingHudMode).toBe('levels');
+    useHudPrefsStore().setBuildingHudMode('off');
+    setActivePinia(createPinia());
+    expect(useHudPrefsStore().buildingHudMode).toBe('off');
     expect(useHudPrefsStore().buildingInfo).toBe(false);
   });
 
-  it('keeps building info on in memory when storage is unavailable', () => {
+  it('reads the old on/off value: on is the full HUD', () => {
+    const backing = stubLocalStorage();
+    backing.set('bjarnoy.hudBuildingInfo', 'on');
+    expect(useHudPrefsStore().buildingHudMode).toBe('full');
+  });
+
+  it('keeps the mode in memory when storage is unavailable', () => {
     vi.stubGlobal('localStorage', {
       getItem: () => {
         throw new Error('storage disabled');
@@ -86,31 +97,41 @@ describe('hudPrefs store', () => {
       removeItem: () => {},
     });
     const prefs = useHudPrefsStore();
-    expect(prefs.buildingInfo).toBe(true);
-    expect(() => prefs.setBuildingInfo(false)).not.toThrow();
-    expect(prefs.buildingInfo).toBe(false);
+    expect(prefs.buildingHudMode).toBe('off');
+    expect(() => prefs.setBuildingHudMode('full')).not.toThrow();
+    expect(prefs.buildingHudMode).toBe('full');
   });
 
-  it('toggleBuildingInfo flips the preference and persists it', () => {
+  it('cycleBuildingHud steps full, levels only, off and back to full, and persists each step', () => {
     const backing = stubLocalStorage();
     const prefs = useHudPrefsStore();
-    prefs.toggleBuildingInfo();
-    expect(prefs.buildingInfo).toBe(false);
+    prefs.cycleBuildingHud();
+    expect(prefs.buildingHudMode).toBe('full');
+    expect(backing.get('bjarnoy.hudBuildingInfo')).toBe('full');
+    prefs.cycleBuildingHud();
+    expect(prefs.buildingHudMode).toBe('levels');
+    expect(backing.get('bjarnoy.hudBuildingInfo')).toBe('levels');
+    prefs.cycleBuildingHud();
+    expect(prefs.buildingHudMode).toBe('off');
     expect(backing.get('bjarnoy.hudBuildingInfo')).toBe('off');
-    prefs.toggleBuildingInfo();
-    expect(prefs.buildingInfo).toBe(true);
+    prefs.cycleBuildingHud();
+    expect(prefs.buildingHudMode).toBe('full');
   });
 
   describe('dockable panels', () => {
     const def = (side: 'left' | 'right', align: 'top' | 'bottom') => ({ open: true, collapsed: false, side, column: 0, align, order: 0 });
 
-    it('defaults to every panel open and expanded in the first spots', () => {
+    // Reports sits above the quests and starts closed: its icon carries the unread count until the player opens it.
+    const reportsDef = { open: false, collapsed: false, side: 'left', column: 0, align: 'bottom', order: 1 };
+
+    it('defaults to every panel but reports open and expanded in the first spots', () => {
       stubLocalStorage();
       expect(useHudPrefsStore().panels).toEqual({
         construction: def('left', 'top'),
         garrison: def('right', 'top'),
         armies: def('right', 'bottom'),
         quests: def('left', 'bottom'),
+        reports: reportsDef,
       });
     });
 
@@ -166,6 +187,7 @@ describe('hudPrefs store', () => {
         garrison: def('right', 'top'),
         armies: def('right', 'bottom'),
         quests: def('left', 'bottom'),
+        reports: reportsDef,
       });
     });
 

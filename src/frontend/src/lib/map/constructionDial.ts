@@ -318,7 +318,7 @@ export function dialFinishFrame(msSinceEnd: number): DialFinishFrame | null {
 
 /** How long the rejection animation (shake, pop, red cross, fade out) plays. */
 export const DIAL_REJECT_MS = 1500;
-const REJECT_SHAKE_MS = 420;
+export const REJECT_SHAKE_MS = 420;
 
 export interface DialRejectFrame {
   /** Horizontal shake offset in px. */
@@ -350,6 +350,18 @@ export const REFUSED_DIAL_OPTIONS: DialRejectOptions = { cross: true, fadeOut: t
 export const BLOCKED_DIAL_OPTIONS: DialRejectOptions = { cross: false, fadeOut: false };
 
 /**
+ * The sideways shake (screen px) `msSinceReject` into a refusal: seven evenly spaced keyframes, linearly interpolated, over
+ * REJECT_SHAKE_MS; 0 outside it and always 0 with reduced motion. The refused construction dial and the quick build's ghost shake
+ * the same way.
+ */
+export function rejectShakeOffset(msSinceReject: number, reducedMotion: boolean): number {
+  if (reducedMotion || msSinceReject < 0 || msSinceReject >= REJECT_SHAKE_MS) return 0;
+  const pos = (msSinceReject / REJECT_SHAKE_MS) * (REJECT_SHAKE_OFFSETS.length - 1);
+  const i = Math.min(REJECT_SHAKE_OFFSETS.length - 2, Math.floor(pos));
+  return REJECT_SHAKE_OFFSETS[i] + (REJECT_SHAKE_OFFSETS[i + 1] - REJECT_SHAKE_OFFSETS[i]) * (pos - i);
+}
+
+/**
  * Rejection animation state `msSinceReject` after the server refused the
  * build: shake (420 ms), pop, red flash, a cross drawn over it, two red
  * shockwaves, then fade and shrink from 1150 ms; null outside 0..1500 ms.
@@ -359,13 +371,7 @@ export const BLOCKED_DIAL_OPTIONS: DialRejectOptions = { cross: false, fadeOut: 
 export function dialRejectFrame(msSinceReject: number, reducedMotion: boolean, options: DialRejectOptions = REFUSED_DIAL_OPTIONS): DialRejectFrame | null {
   if (msSinceReject < 0 || msSinceReject >= DIAL_REJECT_MS) return null;
   const s = msSinceReject;
-  let offsetX = 0;
-  if (!reducedMotion && s < REJECT_SHAKE_MS) {
-    // Seven evenly spaced keyframes, linearly interpolated.
-    const pos = (s / REJECT_SHAKE_MS) * (REJECT_SHAKE_OFFSETS.length - 1);
-    const i = Math.min(REJECT_SHAKE_OFFSETS.length - 2, Math.floor(pos));
-    offsetX = REJECT_SHAKE_OFFSETS[i] + (REJECT_SHAKE_OFFSETS[i + 1] - REJECT_SHAKE_OFFSETS[i]) * (pos - i);
-  }
+  const offsetX = rejectShakeOffset(s, reducedMotion);
   let scale = 1;
   if (!reducedMotion) {
     if (s < 150) scale = 1 + 0.12 * easeOut(s / 150);

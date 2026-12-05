@@ -1,0 +1,99 @@
+using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bjarnoy.Infrastructure.Services;
+
+/// <summary>
+/// Who holds which hex of a world (<see cref="TerritoryHolders"/>) and which sides count as holding it: a side holds a hex when the
+/// holder is its own settlement or a guildmate's (a peace treaty does not share territory). The one place settlement fights and field
+/// battles read the location rule from, so both agree.
+/// </summary>
+public sealed class WorldTerritory
+{
+    private readonly IReadOnlyList<TerritoryClaimant> _claimants;
+    private readonly IReadOnlyDictionary<Guid, (Guid UserId, string OwnerId)> _ownerOf;
+    private readonly Func<Guid, Guid, GuildRelation> _relationOf;
+    private readonly IGiantIndex _giants;
+
+    private WorldTerritory(
+        IReadOnlyList<TerritoryClaimant> claimants, IReadOnlyDictionary<Guid, (Guid UserId, string OwnerId)> ownerOf,
+        Func<Guid, Guid, GuildRelation> relationOf, IGiantIndex giants)
+    {
+        _claimants = claimants;
+        _ownerOf = ownerOf;
+        _relationOf = relationOf;
+        _giants = giants;
+    }
+
+    /// <summary>Loads every settlement of <paramref name="worldId"/> (stored state), its realm and the guild relations.</summary>
+    public static async Task<WorldTerritory> LoadAsync(
+        GameDbContext dbContext, Guid worldId, IGiantIndex giants, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        var rows = await dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => new
+            {
+                s.Id,
+                s.UserId,
+                s.OwnerId,
+                s.IslandId,
+                s.CentreQ,
+                s.CentreR,
+                Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
+            })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var settlements = rows.Select(r => new PlayerRealms.Row(
+            r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
+            [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])).ToList();
+        var realms = PlayerRealms.Resolve(settlements);
+        var relationOf = await GuildRelations.LoadAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        return new WorldTerritory(
+            [.. settlements.Select(s => new TerritoryClaimant(s.Id, s.Centre, s.Buildings, realms[s.Id]))],
+            settlements.ToDictionary(s => s.Id, s => (s.UserId, s.OwnerId)),
+            relationOf, giants);
+    }
+
+    /// <summary>The settlement holding <paramref name="hex"/> and the bonus its claim gives there, or null when nobody does.</summary>
+    public TerritoryHolder? HolderAt(HexCoord hex) => TerritoryHolders.HolderOf(hex, _claimants, _giants);
+
+    /// <summary>Whether a side (account and owner id) holds the hex <paramref name="holder"/> holds: the holder is its own or a guildmate's.</summary>
+    public bool Holds(Guid userId, string ownerId, TerritoryHolder holder)
+    {
+        if (!_ownerOf.TryGetValue(holder.SettlementId, out var owner))
+        {
+            return false;
+        }
+
+        return PlayerRealms.PlayerKey(userId, ownerId) == PlayerRealms.PlayerKey(owner.UserId, owner.OwnerId)
+            || _relationOf(userId, owner.UserId) == GuildRelation.SameGuild;
+    }
+
+    /// <summary>
+    /// The ground of an attack by (<paramref name="attackerUserId"/>, <paramref name="attackerOwnerId"/>) on
+    /// (<paramref name="defenderUserId"/>, <paramref name="defenderOwnerId"/>) fought on <paramref name="hex"/>: who holds it and the
+    /// holder's bonus. The two are never friends, so at most one of them holds it.
+    /// </summary>
+    public FightGround GroundAt(
+        HexCoord hex, Guid attackerUserId, string attackerOwnerId, Guid defenderUserId, string defenderOwnerId)
+    {
+        if (HolderAt(hex) is not { } holder)
+        {
+            return new FightGround(FightHolder.Neither, 0);
+        }
+
+        if (Holds(defenderUserId, defenderOwnerId, holder))
+        {
+            return new FightGround(FightHolder.Defender, holder.DefenseBonusPercent);
+        }
+
+        return Holds(attackerUserId, attackerOwnerId, holder)
+            ? new FightGround(FightHolder.Attacker, holder.DefenseBonusPercent)
+            : new FightGround(FightHolder.Neither, 0);
+    }
+}

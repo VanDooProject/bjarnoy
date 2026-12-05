@@ -1,6 +1,6 @@
-# Guild / alliance system
+# Guild system
 
-Design for Bjarnoy's guild (alliance) system: a world-scoped group of players
+Design for Bjarnoy's guild system: a world-scoped group of players
 that runs a small message board, and can make peace with other guilds. Drafted with Fable, then scoped down to a buildable
 v1 slice for this repo's current state (no trade/market system, no army/unit
 system, no invites/applications infrastructure yet).
@@ -117,6 +117,12 @@ The `Officer` role in the rules above is decided to be replaced, see
 - Battle and raid reports and camp fight reports can be shared to the guild
   board. A shared report is a snapshot: it shows what was shared, also after
   the original report changes or is deleted.
+
+### Shared vision
+
+Members of a guild share vision in their world: each member's settlements, towers and marching armies reveal the map
+for all of them, and each member's explored ground counts as explored for all of them. Ground seen only through
+guildmates is not kept after leaving. Full rules: `map-fog-v2.md` §1a.
 
 ### Map colours
 

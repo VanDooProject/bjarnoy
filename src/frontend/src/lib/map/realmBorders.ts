@@ -5,6 +5,8 @@ import { neighbors, type AxialCoord } from '../hex/coords';
 /** The slice of `WorldModel` the border rules read. */
 export interface RealmBorderSource {
   realmBorderOwnerAt(q: number, r: number): string | undefined;
+  /** The realm a hex's border belongs to: the members of a linked group share it (`WorldModel.realmBorderKeyAt`). */
+  realmBorderKeyAt(q: number, r: number): string | undefined;
   isRivalRealm(settlementId: string): boolean;
   isExplored(q: number, r: number): boolean;
   isRivalDataVisible(q: number, r: number): boolean;
@@ -35,11 +37,14 @@ export function neighbourAcrossEdge(c: AxialCoord, edge: number): AxialCoord {
 }
 const EDGE_OFFSETS: readonly AxialCoord[] = DIR_FOR_EDGE.map((dir) => neighbors({ q: 0, r: 0 })[dir]);
 
-/** Per edge (corner `i` to `i + 1` of isoTopPoints()), whether the neighbour across it belongs to the same realm. */
-export function ownedAcrossEdges(source: Pick<RealmBorderSource, 'realmBorderOwnerAt'>, c: AxialCoord, ownerId: string): boolean[] {
+/**
+ * Per edge (corner `i` to `i + 1` of isoTopPoints()), whether the neighbour across it belongs to the same realm (`realmKey`, see
+ * `realmBorderKeyAt`): the seam between two settlements of one linked realm is inside the realm, not a border.
+ */
+export function ownedAcrossEdges(source: Pick<RealmBorderSource, 'realmBorderKeyAt'>, c: AxialCoord, realmKey: string): boolean[] {
   const owned: boolean[] = new Array(6).fill(false);
   neighbors(c).forEach((n, i) => {
-    owned[EDGE_FOR_DIR[i]] = source.realmBorderOwnerAt(n.q, n.r) === ownerId;
+    owned[EDGE_FOR_DIR[i]] = source.realmBorderKeyAt(n.q, n.r) === realmKey;
   });
   return owned;
 }

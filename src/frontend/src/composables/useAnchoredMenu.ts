@@ -91,9 +91,11 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
     open.value = true;
   }
 
+  /** The menu items the arrow keys can reach: an item that is hidden right now (e.g. a row's hover-only buttons) can't take focus. */
   function items(): HTMLElement[] {
     const panel = options.panel.value;
-    return panel ? Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
+    if (!panel) return [];
+    return Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter((el) => getComputedStyle(el).visibility !== 'hidden');
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -126,7 +128,11 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
     if (isOpen) {
       document.addEventListener('pointerdown', onOutsidePointerDown, true);
       document.addEventListener('keydown', onKeydown);
-      void nextTick(() => items()[0]?.focus({ preventScroll: true }));
+      // Focus lands on the current item (`aria-current`) when the menu has one, otherwise on the first.
+      void nextTick(() => {
+        const list = items();
+        (list.find((el) => el.getAttribute('aria-current') === 'true') ?? list[0])?.focus({ preventScroll: true });
+      });
     } else {
       removeListeners();
     }
