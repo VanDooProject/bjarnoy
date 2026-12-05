@@ -122,7 +122,7 @@ let invalidClickTimer: ReturnType<typeof setTimeout> | undefined;
 // same-island rivals so the "empty plot" scene reflects other visitors
 // founding nearby without a reload — comfortably inside the backend
 // reservation's 3-minute sliding TTL. Paused while the tab is hidden (see
-// `onVisibilityChange`) rather than wasting requests on a backgrounded tab.
+// `usePreviewPoll`) rather than wasting requests on a backgrounded tab.
 const PREVIEW_POLL_MS = 20000;
 
 // The pre-founding preview camera biases right so the island clears the left
@@ -808,10 +808,11 @@ async function foundHere(coord: AxialCoord) {
   // founding: founding clears the plot suggestion, so its late answer reads as
   // a new plot and puts the preview (and its camera framing) back over the
   // settlement that was just founded. If that answer says this owner has
-  // already founded, it has already recovered into that settlement.
+  // already founded, it has already recovered into that settlement; if it
+  // says no plot is left, the page already shows that instead.
   try {
     await previewPoll.stopAndSettle();
-    if (player.hasFoundedSettlement) return;
+    if (player.hasFoundedSettlement || noPlotAvailable.value) return;
     const realmName = player.nickname
       ? t('landing.foundHere.namedRealm', { nickname: player.nickname })
       : t('landing.foundHere.unnamedRealm');
