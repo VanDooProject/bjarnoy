@@ -80,7 +80,7 @@ public class LandingOnboardingCompletionTests(AppHostFixture fixture)
         var forestTile = await LiveFrontendTestHelpers.FindGuidedBuildHexAsync(
             apiClient, world.Id, centre, "forest", cancellationToken);
 
-        // --- Admin: speed the world up so both builds resolve quickly.
+        // --- Admin: tune the world's speed to a fixed order duration (OrderSeconds, below).
         var frontendEvent = await resourceNotifications.WaitForResourceAsync(
             "frontend",
             evt => evt.Snapshot.Urls.Any(u => u.DisplayProperties?.DisplayName == "Log in as admin"),
@@ -98,9 +98,9 @@ public class LandingOnboardingCompletionTests(AppHostFixture fixture)
         // *starts* after the orders exist (the one in flight at queue time answers with the old, empty
         // queue), so the worst case is that response + one full LIVE_POLL_MS (4 s) + the next response,
         // handled between the map's frames, which CI's software renderer blocks for up to ~1 s each. A
-        // 10 s budget with 18 s orders flaked there (card rendered, main thread still blocked at the
-        // timeout). The orders have to outlast the 20 s budget below, so the card cannot come and go
-        // inside it, and finish inside the 60 s wait for it to clear. PlanBuild divides BuildDuration by
+        // 10 s budget flaked there (card rendered, main thread still blocked at the timeout). The orders
+        // have to outlast the 20 s budget below, so the card cannot come and go inside it, and finish
+        // inside the 60 s wait for it to clear. PlanBuild divides BuildDuration by
         // the SpeedFactor when an order is planned, so this is set before queuing.
         const double OrderSeconds = 40;
         var longestBuild = Math.Max(
@@ -140,8 +140,8 @@ public class LandingOnboardingCompletionTests(AppHostFixture fixture)
         await LiveFrontendTestHelpers.EnsureSuccessWithBodyAsync(queuedLumberjack, cancellationToken);
 
         // startHudSync()'s poll (already running since founding) picks both
-        // orders up with no reload/click. Farm and Lumberjack share the same
-        // BuildDuration at level 1 (BuildingCatalogue.cs's Producer factory),
+        // orders up with no reload/click. Reindeer Herder and Lumberjack share the same
+        // BuildDuration at level 1 (the same BuildTime curve in BuildingCatalogue.cs),
         // so queued back-to-back like this they resolve within the same poll
         // tick rather than at two cleanly separate, assertable moments — and
         // by design, the tick that finishes the second one also flips
