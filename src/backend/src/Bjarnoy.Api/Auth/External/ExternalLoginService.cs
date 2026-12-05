@@ -47,6 +47,7 @@ public sealed class ExternalLoginService(
     GameDbContext db,
     AuthService authService,
     IEnumerable<IExternalLoginProvider> providers,
+    ExternalLoginUrls urls,
     TimeProvider time)
 {
     public static readonly TimeSpan StateLifetime = TimeSpan.FromMinutes(10);
@@ -81,7 +82,7 @@ public sealed class ExternalLoginService(
 
     public async Task<StartResult> StartAsync(
         IExternalLoginProvider provider, string intent, Guid? userId, string? returnUrl, string? existingOwnerId,
-        Uri redirectUri, CancellationToken ct)
+        CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
@@ -106,7 +107,7 @@ public sealed class ExternalLoginService(
         });
         await db.SaveChangesAsync(ct);
 
-        return new StartResult(provider.BuildAuthorizeUrl(state, challenge, redirectUri), nonce);
+        return new StartResult(provider.BuildAuthorizeUrl(state, challenge, urls.CallbackUri(provider.Id)), nonce);
     }
 
     /// <summary>
@@ -139,7 +140,7 @@ public sealed class ExternalLoginService(
     /// <c>/auth/external/done?...</c>).
     /// </summary>
     public async Task<string> HandleCallbackAsync(
-        IExternalLoginProvider provider, IQueryCollection query, Uri redirectUri, CancellationToken ct)
+        IExternalLoginProvider provider, IQueryCollection query, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var rawState = query["state"].ToString();
@@ -176,7 +177,11 @@ public sealed class ExternalLoginService(
         ExternalIdentity identity;
         try
         {
-            identity = await provider.ResolveAsync(query, state.CodeVerifier, redirectUri, ct);
+            identity = await provider.ResolveAsync(query, state.CodeVerifier, urls.CallbackUri(provider.Id), ct);
+        }
+        catch (ExternalLoginCancelledException)
+        {
+            return Done("error", "cancelled");
         }
         catch (ExternalLoginProviderException)
         {
@@ -387,10 +392,20 @@ public sealed class ExternalLoginService(
 
     public async Task<UnlinkOutcome> UnlinkAsync(Guid userId, string provider, CancellationToken ct)
     {
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
-        var links = await db.UserExternalLogins.Where(l => l.UserId == userId).ToListAsync(ct);
+        // The "last login method" check and the delete must not interleave with another unlink of the same account:
+        // two parallel unlinks would each see the other link and remove both. The first statement of the transaction
+        // writes the user row (a no-op update), which serialises concurrent unlinks per account (a row lock on
+        // PostgreSQL, the database write lock on SQLite); the reads below then see what the winner committed.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.UserName, u => u.UserName), ct) == 0)
+        {
+            return UnlinkOutcome.NotLinked;
+        }
+
+        var user = await db.Users.AsNoTracking().FirstAsync(u => u.Id == userId, ct);
+        var links = await db.UserExternalLogins.AsNoTracking().Where(l => l.UserId == userId).ToListAsync(ct);
         var link = links.FirstOrDefault(l => string.Equals(l.Provider, provider, StringComparison.OrdinalIgnoreCase));
-        if (user is null || link is null)
+        if (link is null)
         {
             return UnlinkOutcome.NotLinked;
         }
@@ -400,8 +415,8 @@ public sealed class ExternalLoginService(
             return UnlinkOutcome.LastLoginMethod;
         }
 
-        db.UserExternalLogins.Remove(link);
-        await db.SaveChangesAsync(ct);
+        await db.UserExternalLogins.Where(l => l.Id == link.Id).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         return UnlinkOutcome.Success;
     }
 
