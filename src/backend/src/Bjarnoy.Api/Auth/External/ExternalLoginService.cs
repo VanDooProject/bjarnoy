@@ -243,16 +243,33 @@ public sealed class ExternalLoginService(
                 ? await CompleteLinkAsync(code, existing, now, ct)
                 : await CompleteLoginAsync(code, existing, userName, now, ct);
         }
-        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
         {
             // A unique index lost a race: the same identity was claimed by a parallel completion, or the chosen name
-            // was taken a moment after our check. Nothing of this attempt was written. No query here: on PostgreSQL
-            // the failed statement has aborted the unit of work's transaction.
+            // was taken a moment after our check. EF rolled the failed save back to its savepoint, so nothing of this
+            // attempt was written. Every other database error (lock timeouts, serialization failures, ...) is not
+            // caught here and propagates, so ConcurrentWriteExecutor can retry what it can.
             db.ChangeTracker.Clear();
             return IsUserNameViolation(ex)
                 ? new ExternalCompleteResult(ExternalCompleteOutcome.UserNameTaken)
                 : new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);
         }
+    }
+
+    /// <summary>PostgreSQL 23505, or SQLite's UNIQUE / PRIMARY KEY constraint codes (extended 2067 / 1555 under result code 19).</summary>
+    private static bool IsUniqueViolation(Exception exception)
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+        {
+            switch (ex)
+            {
+                case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }:
+                case SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 or 1555 }:
+                    return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsUserNameViolation(Exception exception)

@@ -618,6 +618,25 @@ public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Two_identities_choosing_one_name_in_parallel_leave_one_account_and_a_name_taken_refusal()
+    {
+        _discord.Users["wim"] = new("1026", "Wim", "wim");
+        _discord.Users["xena"] = new("1027", "Xena", "xena");
+        using var client = Client();
+        var wim = await CodeAsync(client, "wim");
+        var xena = await CodeAsync(client, "xena");
+        var name = Unique("shared-");
+
+        // Whether the second one is stopped by the name check or by the unique index on the normalised name, it must
+        // end as a plain userNameTaken, on both providers.
+        var responses = await Task.WhenAll(CompleteAsync(client, wim, name), CompleteAsync(client, xena, name.ToUpperInvariant()));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        var loser = Assert.Single(responses, r => r.StatusCode != HttpStatusCode.OK);
+        await AssertErrorAsync(loser, HttpStatusCode.Conflict, "userNameTaken");
+    }
+
+    [Fact]
     public async Task Parallel_callbacks_with_one_state_yield_one_code_and_invalid_state_for_the_rest()
     {
         _discord.Users["uma"] = new("1024", "Uma", "uma");
