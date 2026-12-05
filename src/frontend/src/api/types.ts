@@ -809,6 +809,17 @@ export interface ExternalCompleteRequest {
   userName?: string;
 }
 
+/** The implicit-flow provider's fragment values, posted to `/auth/external/{provider}/token`. */
+export interface ExternalTokenRequest {
+  accessToken: string;
+  state: string;
+}
+
+export interface ExternalTokenResponse {
+  /** The one-time completion code, used like the callback's `?code=`. */
+  code: string;
+}
+
 export interface ExternalStartRequest {
   intent: ExternalIntent;
   returnUrl?: string;

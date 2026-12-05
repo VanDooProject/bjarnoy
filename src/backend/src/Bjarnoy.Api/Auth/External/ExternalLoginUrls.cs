@@ -24,6 +24,9 @@ public sealed class ExternalLoginUrls(IConfiguration configuration)
     public Uri CallbackUri(string providerId) =>
         new($"{BaseUrl!.ToString().TrimEnd('/')}/api/v1/auth/external/{providerId}/callback");
 
+    /// <summary>The frontend's done route on the same origin; where a token-in-fragment provider (itch.io) redirects the browser.</summary>
+    public Uri DoneUri => new($"{BaseUrl!.ToString().TrimEnd('/')}/auth/external/done");
+
     /// <summary>Scheme and host (with port) of the base URL: Steam's <c>openid.realm</c>.</summary>
     public string Realm => BaseUrl!.GetLeftPart(UriPartial.Authority);
 }

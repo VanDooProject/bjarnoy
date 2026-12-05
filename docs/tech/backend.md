@@ -605,8 +605,8 @@ that pattern would earn real immutable caching.
 
 ## External login (OAuth)
 
-Players can sign up and log in through an external provider instead of (or next to) a password. Discord and Steam are
-in; itch.io plugs into the same interface. The result of every external login is the existing
+Players can sign up and log in through an external provider instead of (or next to) a password. Discord, Steam and
+itch.io are the providers. The result of every external login is the existing
 token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to read the identity and thrown away.
 
 - **Providers** implement `IExternalLoginProvider` (`Bjarnoy.Api.Auth.External`), hand-rolled over `HttpClient` (no
@@ -646,6 +646,19 @@ token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to
   - errors (`{error}`): 400 `invalidCode`, 400 `invalidUserName`, 409 `userNameTaken`, 409 `identityLinkedElsewhere`,
     409 `providerAlreadyLinked`, 403 `accountDisabled` (banned; a banned account's link code is consumed), 401
     `authentication_required` and 403 `forbidden` (link only, see above)
+- **itch.io** (`ItchLoginProvider`, `ITokenLoginProvider`): itch only offers the OAuth implicit flow, so there is no client
+  secret, no code exchange and no PKCE. Config: `Auth:External:Itch:ClientId` (env `Auth__External__Itch__ClientId`),
+  configured when set and the public base URL is set (see **Callback URL**). `start` returns `https://itch.io/user/oauth?client_id=…&scope=profile:me&response_type=token&redirect_uri=<PublicBaseUrl>/auth/external/done&state=…`:
+  the redirect is the **frontend** done route (`ExternalLoginUrls.DoneUri`, from `Auth:External:PublicBaseUrl`, never from the request), because the access token
+  comes back in the URL *fragment* and never reaches the server. `GET /itch/callback` is not used (404). The done page
+  reads `#access_token=…&state=…`, strips it from the URL and posts `POST /api/v1/auth/external/itch/token`
+  (`{accessToken, state}` → `{code}`). That consumes the state exactly like the callback (`ExternalLoginService.ConsumeStateAsync`:
+  atomic, single use, provider match, expiry; failure → 400 `invalidState`), verifies the token with
+  `GET https://itch.io/api/1/key/me` (`Authorization: Bearer`; id = `user.id`, name = `user.display_name`, else
+  `user.username`; any failure, timeout or malformed body → 400 `providerError`, the state is spent either way) and
+  issues the completion code through the same `IssueCodeAsync` as the callback, carrying the browser nonce hash. The
+  frontend then calls `/complete` as for the other providers. Register at itch.io (app settings → OAuth redirect URI)
+  `https://<public host>/auth/external/done`; `/token` exists for token providers only (404 for others).
 - **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
   (ids are time-ordered, the lifetime is fixed; SQLite cannot compare the `DateTimeOffset` column in SQL).
 - **Callback URL**: `https://<public host>/api/v1/auth/external/<provider>/callback`, built by `ExternalLoginUrls` from

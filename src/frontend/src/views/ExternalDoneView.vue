@@ -1,5 +1,7 @@
 <script setup lang="ts">
-// Where the provider's callback lands: `/auth/external/done?code=…` or `?error=…`. A code is traded for the result of
+// Where the provider's callback lands: `/auth/external/done?code=…` or `?error=…`. itch.io has no code exchange: its
+// access token arrives in the URL fragment (`#access_token=…&state=…`), is posted to the API and answered with the
+// same code. A code is traded for the result of
 // the login: `signedIn` (the session is applied like a password login, then the shared login ending runs: realm restore
 // and navigation), `nameRequired` (a first login: choose the account's username, then complete again with it) or
 // `linked` (a settings link finished).
@@ -23,6 +25,9 @@ import UserNameField from '../components/auth/UserNameField.vue';
 import AuthPrimaryButton from '../components/auth/AuthPrimaryButton.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 
+/** The one provider without a code exchange; its authorize URL asks for `response_type=token`. */
+const TOKEN_FLOW_PROVIDER = 'itch';
+
 const auth = useAuthStore();
 const flow = useLoginFlowStore();
 const router = useRouter();
@@ -33,11 +38,16 @@ const overlay = useLoginRestoreOverlay();
 
 // Read once: the query is stripped from the address bar right away, and the flow's end clears the stored origin.
 const origin = readExternalOrigin();
-const code = typeof route.query.code === 'string' ? route.query.code : null;
-const callbackError = typeof route.query.error === 'string' ? route.query.error : null;
+const fragment = new URLSearchParams(route.hash.replace(/^#/, ''));
+const fragmentToken = fragment.get('access_token');
+const fragmentState = fragment.get('state');
+const tokenFlow = Boolean(fragmentToken && fragmentState);
+const code = ref(typeof route.query.code === 'string' ? route.query.code : null);
+const callbackError =
+  typeof route.query.error === 'string' ? route.query.error : fragment.get('error');
 
-const step = ref<'working' | 'name' | 'failed'>(code ? 'working' : 'failed');
-const error = ref<string | null>(code ? null : t(externalErrorKey(callbackError ?? '')));
+const step = ref<'working' | 'name' | 'failed'>(code.value || tokenFlow ? 'working' : 'failed');
+const error = ref<string | null>(code.value || tokenFlow ? null : t(externalErrorKey(callbackError ?? '')));
 const retryable = ref(false);
 const providers = ref<ExternalProviderInfo[]>([]);
 const provider = ref<string>('');
@@ -49,7 +59,7 @@ useUnsavedInput(() => step.value === 'name' && userName.value !== suggestedName.
 const providerName = computed(() => providers.value.find((p) => p.id === provider.value)?.name ?? provider.value);
 
 async function complete(name?: string) {
-  if (!code || submitting.value) return;
+  if (!code.value || submitting.value) return;
   const trimmed = name?.trim();
   if (trimmed !== undefined && (trimmed.length < 3 || trimmed.length > 50)) {
     error.value = t('externalLogin.errors.invalidUserName');
@@ -59,7 +69,7 @@ async function complete(name?: string) {
   error.value = null;
   retryable.value = false;
   try {
-    const result = await auth.completeExternal(code, trimmed);
+    const result = await auth.completeExternal(code.value, trimmed);
     if (result.status === 'nameRequired') {
       provider.value = result.provider;
       suggestedName.value = result.suggestedUserName;
@@ -97,9 +107,19 @@ function cancelNameStep() {
 }
 
 onMounted(async () => {
-  // The code is single-use: don't keep it in the address bar or the history.
+  // The code and the token are single-use secrets: don't keep them in the address bar or the history.
   void router.replace({ path: route.path });
-  if (!code) {
+  if (tokenFlow) {
+    try {
+      code.value = await auth.exchangeExternalToken(TOKEN_FLOW_PROVIDER, fragmentToken!, fragmentState!);
+    } catch (err) {
+      // Nothing to retry: the token is gone from the address bar and the state is spent.
+      error.value = t(externalErrorKey(err));
+      step.value = 'failed';
+      return;
+    }
+  }
+  if (!code.value) {
     // A callback error ends the flow: the browser nonce of its start is of no use any more.
     clearExternalNonce();
     return;

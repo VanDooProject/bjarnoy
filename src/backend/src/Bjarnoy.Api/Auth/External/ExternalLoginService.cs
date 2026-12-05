@@ -32,6 +32,9 @@ public sealed record ExternalCompleteResult(
     string? Provider = null,
     string? SuggestedUserName = null);
 
+/// <param name="Code">The completion code, or null when <paramref name="Error"/> (<c>invalidState</c> / <c>providerError</c>) is set.</param>
+public sealed record TokenExchangeResult(string? Code, string? Error);
+
 public enum UnlinkOutcome
 {
     Success,
@@ -143,28 +146,8 @@ public sealed class ExternalLoginService(
         IExternalLoginProvider provider, IQueryCollection query, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var rawState = query["state"].ToString();
-
-        ExternalLoginStateEntity? state = null;
-        if (!string.IsNullOrEmpty(rawState))
-        {
-            var hash = AuthService.HashToken(rawState);
-            state = await db.ExternalLoginStates.FirstOrDefaultAsync(s => s.StateHash == hash, ct);
-        }
-
-        if (state is null || state.Provider != provider.Id)
-        {
-            return Done("error", "invalidState");
-        }
-
-        // Single use, whatever happens next. One conditional DELETE: of two parallel callbacks with the same state
-        // only one removes the row, the other sees 0 rows and reports an invalid state.
-        if (await db.ExternalLoginStates.Where(s => s.Id == state.Id).ExecuteDeleteAsync(ct) != 1)
-        {
-            return Done("error", "invalidState");
-        }
-
-        if (state.ExpiresAt <= now)
+        var state = await ConsumeStateAsync(provider, query["state"].ToString(), now, ct);
+        if (state is null)
         {
             return Done("error", "invalidState");
         }
@@ -188,6 +171,66 @@ public sealed class ExternalLoginService(
             return Done("error", "providerError");
         }
 
+        return Done("code", await IssueCodeAsync(provider, identity, state, now, ct));
+    }
+
+    /// <summary>
+    /// For providers whose access token reaches the browser instead of the callback (implicit flow): consumes the state
+    /// like <see cref="HandleCallbackAsync"/>, verifies the token and issues the same completion code.
+    /// </summary>
+    public async Task<TokenExchangeResult> ExchangeTokenAsync(
+        ITokenLoginProvider provider, string? accessToken, string? rawState, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var state = await ConsumeStateAsync(provider, rawState, now, ct);
+        if (state is null)
+        {
+            return new TokenExchangeResult(null, "invalidState");
+        }
+
+        ExternalIdentity identity;
+        try
+        {
+            identity = await provider.ResolveTokenAsync(accessToken ?? string.Empty, ct);
+        }
+        catch (ExternalLoginProviderException)
+        {
+            return new TokenExchangeResult(null, "providerError");
+        }
+
+        return new TokenExchangeResult(await IssueCodeAsync(provider, identity, state, now, ct), null);
+    }
+
+    /// <summary>Atomic single-use state lookup: null when unknown, for another provider, replayed or expired.</summary>
+    private async Task<ExternalLoginStateEntity?> ConsumeStateAsync(
+        IExternalLoginProvider provider, string? rawState, DateTimeOffset now, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(rawState))
+        {
+            return null;
+        }
+
+        var hash = AuthService.HashToken(rawState);
+        var state = await db.ExternalLoginStates.FirstOrDefaultAsync(s => s.StateHash == hash, ct);
+        if (state is null || state.Provider != provider.Id)
+        {
+            return null;
+        }
+
+        // Single use, whatever happens next. One conditional DELETE: of two parallel callbacks with the same state
+        // only one removes the row, the other sees 0 rows and reports an invalid state.
+        if (await db.ExternalLoginStates.Where(s => s.Id == state.Id).ExecuteDeleteAsync(ct) != 1)
+        {
+            return null;
+        }
+
+        return state.ExpiresAt <= now ? null : state;
+    }
+
+    private async Task<string> IssueCodeAsync(
+        IExternalLoginProvider provider, ExternalIdentity identity, ExternalLoginStateEntity state, DateTimeOffset now,
+        CancellationToken ct)
+    {
         var code = RandomToken();
         db.ExternalLoginCodes.Add(new ExternalLoginCodeEntity
         {
@@ -203,8 +246,7 @@ public sealed class ExternalLoginService(
             ExpiresAt = now + CodeLifetime,
         });
         await db.SaveChangesAsync(ct);
-
-        return Done("code", code);
+        return code;
     }
 
     /// <param name="callerUserId">The authenticated caller, if any; a link can only be completed by the account it was started for.</param>

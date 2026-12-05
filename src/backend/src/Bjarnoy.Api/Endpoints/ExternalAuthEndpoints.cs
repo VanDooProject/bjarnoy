@@ -28,6 +28,10 @@ public static class ExternalAuthEndpoints
             .WithName("ExternalLoginCallback")
             .WithSummary("Provider-facing redirect target; sends the browser on to the SPA's done page.");
 
+        external.MapPost("/{provider}/token", Token)
+            .WithName("ExternalLoginToken")
+            .WithSummary("Implicit-flow providers only: verifies the access token the browser got and returns the completion code.");
+
         external.MapPost("/complete", Complete)
             .WithName("ExternalLoginComplete")
             .WithSummary("Exchanges the one-time code from the done page for a session, a name prompt or a link result.")
@@ -90,13 +94,29 @@ public static class ExternalAuthEndpoints
         string provider, HttpContext http, ExternalLoginService service, CancellationToken ct)
     {
         var found = service.FindConfigured(provider);
-        if (found is null)
+        if (found is null or ITokenLoginProvider)
         {
             return Results.NotFound();
         }
 
         var next = await service.HandleCallbackAsync(found, http.Request.Query, ct);
         return Results.Redirect(next);
+    }
+
+    private static async Task<IResult> Token(
+        string provider, ExternalTokenRequest request, ExternalLoginService service, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (service.FindConfigured(provider) is not ITokenLoginProvider found)
+        {
+            return Results.NotFound();
+        }
+
+        var result = await service.ExchangeTokenAsync(found, request.AccessToken, request.State, ct);
+        return result.Code is { } code
+            ? Results.Ok(new ExternalTokenResponse(code))
+            : Error(result.Error!, StatusCodes.Status400BadRequest);
     }
 
     private static async Task<IResult> Complete(

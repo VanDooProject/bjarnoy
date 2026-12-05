@@ -67,6 +67,7 @@ public sealed class EndpointAccessPolicyTests
         ["GET /api/v1/auth/external/providers"] = "Lists the configured login providers for the login screen — needed before a session exists.",
         ["POST /api/v1/auth/external/{provider}/start"] = "Begins an external login before a session exists; a link intent checks the bearer itself and answers 401 without one.",
         ["GET /api/v1/auth/external/{provider}/callback"] = "Provider-facing redirect target; the browser arrives from the provider with no session, authenticity is the single-use state.",
+        ["POST /api/v1/auth/external/{provider}/token"] = "Implicit-flow providers (itch.io): the browser posts the access token from the done page before a session exists; authenticity is the single-use state plus the provider verifying the token.",
         ["POST /api/v1/auth/external/complete"] = "Exchanges the single-use code from the callback for a session — must be callable before one exists.",
 
         // --- Static catalogues: the same data for every player, every world ---

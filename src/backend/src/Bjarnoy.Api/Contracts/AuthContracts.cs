@@ -83,6 +83,11 @@ public sealed record ExternalCompleteRequest(
     [property: Required] string BrowserNonce,
     string? UserName = null);
 
+/// <summary>Not <c>[Required]</c> on purpose: a missing token or state is reported as <c>providerError</c> / <c>invalidState</c>.</summary>
+public sealed record ExternalTokenRequest(string? AccessToken, string? State);
+
+public sealed record ExternalTokenResponse(string Code);
+
 /// <param name="Status"><c>signedIn</c>, <c>nameRequired</c> or <c>linked</c>; the other fields are set per status.</param>
 public sealed record ExternalCompleteResponse(
     string Status,
