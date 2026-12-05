@@ -992,6 +992,95 @@ export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
 }
 
+/** One hex of a green island where the peak rule (mountain generation version 2) may put a mountain. */
+export interface PeakEligibleCell {
+  q: number;
+  r: number;
+  /** `spineAt`'s arc length, signed distance and half-width at the hex */
+  s: number;
+  d: number;
+  w: number;
+  /** the hex axis (0: q, 1: r, 2: q = -r; the peak frame's directions k and k + 3) most along the spine there */
+  axis: number;
+}
+
+/** What the peak rule reads of one green island (see `peakRule.ts`). */
+export interface PeakIslandInput {
+  cellCol: number;
+  cellRow: number;
+  /** total spine length */
+  len: number;
+  /** every hex of the island that is land (sand included), sorted by (q, r) */
+  land: Array<[number, number]>;
+  /** the land hexes at depth `MOUNTAIN_MAX_DEPTH` or less with a spine, sorted by (q, r) */
+  eligible: PeakEligibleCell[];
+}
+
+// The hex axes as offset-space (col, row) vectors: peak-frame direction 0 (1, 0), 1 (0, 1), 2 (-1, 1); a
+// step in q moves the row by half a hex on average.
+const PEAK_AXIS_COL = [1, 0, -1];
+const PEAK_AXIS_ROW = [0.5, 1, 0.5];
+
+/** The hex axis most along the spine segment nearest `(qx, qy)` (the segment `spineAt` picks). */
+export function spineAxisAt(is: IslandShape, qx: number, qy: number): number {
+  const n = is.sx.length;
+  let bestV = Infinity;
+  let bdx = 0;
+  let bdy = 0;
+  for (let k = 0; k < n - 1; k++) {
+    const x0 = is.sx[k];
+    const y0 = is.sy[k];
+    const dx = is.sx[k + 1] - x0;
+    const dy = is.sy[k + 1] - y0;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((qx - x0) * dx + (qy - y0) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = qx - (x0 + t * dx);
+    const ey = qy - (y0 + t * dy);
+    const w = is.w[k] + (is.w[k + 1] - is.w[k]) * t;
+    const v = Math.sqrt(ex * ex + ey * ey) / w;
+    if (v < bestV) {
+      bestV = v;
+      bdx = dx;
+      bdy = dy;
+    }
+  }
+  let best = 0;
+  let bestScore = -1;
+  for (let a = 0; a < 3; a++) {
+    const dot = bdx * PEAK_AXIS_COL[a] + bdy * PEAK_AXIS_ROW[a];
+    const score = (dot * dot) / (PEAK_AXIS_COL[a] * PEAK_AXIS_COL[a] + PEAK_AXIS_ROW[a] * PEAK_AXIS_ROW[a]);
+    if (score > bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  }
+  return best;
+}
+
+/** The peak rule's input for green island `is`: its land and the hexes where a mountain may stand. */
+export function peakIslandInput(is: IslandShape, world: WorldSeed): PeakIslandInput {
+  const land: Array<[number, number]> = [];
+  const eligible: PeakEligibleCell[] = [];
+  let len = 0;
+  for (let col = is.minCol; col <= is.maxCol; col++) {
+    for (let row = is.minRow; row <= is.maxRow; row++) {
+      const c = closestIsland(col, row, world, false);
+      if (!c || c.is.cellCol !== is.cellCol || c.is.cellRow !== is.cellRow) continue;
+      const { q, r } = oddQToAxial({ col, row });
+      land.push([q, r]);
+      if (c.t > MOUNTAIN_MAX_DEPTH) continue;
+      const sp = spineAt(is, c.qx, c.qy, world.seed);
+      if (!sp) continue;
+      len = sp.len;
+      eligible.push({ q, r, s: sp.s, d: sp.d, w: sp.w, axis: spineAxisAt(is, c.qx, c.qy) });
+    }
+  }
+  land.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  eligible.sort((a, b) => a.q - b.q || a.r - b.r);
+  return { cellCol: is.cellCol, cellRow: is.cellRow, len, land, eligible };
+}
+
 // ---- Green-island mountains and forests -------------------------------------------------
 // Mountains are chains along an island's spine and forests are round groves; wasted islands keep
 // the plain noise rule (`wastedTerrainAt`). Mirrors `TerrainSampler` (C#) bit for bit: no
