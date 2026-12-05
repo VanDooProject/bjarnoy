@@ -32,7 +32,8 @@ import type { Tile } from '../lib/map/types';
 
 vi.mock('../config', async (importOriginal) => ({ ...(await importOriginal<object>()), DEMO_MODE: false }));
 
-const stubRenderer = new Proxy({}, { get: () => () => undefined });
+/** Every call does nothing, but `hexCenterScreen` returns a point as the real one does: anchored overlays read it every frame. */
+const stubRenderer = new Proxy({}, { get: (_t, key) => (key === 'hexCenterScreen' ? () => ({ x: 0, y: 0 }) : () => undefined) });
 
 /** Stands in for the canvas: hands the view army taps and hovers on demand, and answers the tap-stops query like the renderer does. */
 const CanvasStub = defineComponent({

@@ -34,8 +34,20 @@ vi.mock('../api/client', async (importOriginal) => {
 /** The renderer's call the quick upgrade makes on a blocked building: its marker plays the refusal animation. */
 const flashBlockedMarker = vi.hoisted(() => vi.fn());
 
-/** The renderer the view reaches into: every call does nothing, but the one under test is recorded. */
-const stubRenderer = new Proxy({}, { get: (_t, key) => (key === 'flashBlockedMarker' ? flashBlockedMarker : () => undefined) });
+/**
+ * The renderer the view reaches into: every call does nothing, but the one under test is recorded. `hexCenterScreen` returns a
+ * point, as the real one does: the refusal chip pins itself to the blocked hex through it on the next animation frame.
+ */
+const stubRenderer = new Proxy(
+  {},
+  {
+    get: (_t, key) => {
+      if (key === 'flashBlockedMarker') return flashBlockedMarker;
+      if (key === 'hexCenterScreen') return () => ({ x: 0, y: 0 });
+      return () => undefined;
+    },
+  },
+);
 
 /** Stands in for the canvas: hands the view a hex click on demand, and the stand-in renderer. */
 const CanvasStub = defineComponent({
@@ -209,6 +221,10 @@ describe('MapView quick upgrade', () => {
     const chip = wrapper.getComponent(BuildRefusalChip);
     expect(chip.props('message')).toBe(ringHint);
     expect(chip.props('coord')).toEqual(BARRACKS);
+    // The chip pins itself to the building's hex on the next animation frame. Regression: the stand-in renderer once
+    // answered `hexCenterScreen` with nothing, so that frame threw an unhandled error whenever it ran before the unmount.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    expect((chip.element as HTMLElement).style.getPropertyValue('--anchor-x')).toBe('0px');
     // The marker of that building plays the refusal animation, once.
     expect(flashBlockedMarker).toHaveBeenCalledTimes(1);
     expect(flashBlockedMarker).toHaveBeenCalledWith(BARRACKS);
