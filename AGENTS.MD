@@ -547,7 +547,9 @@
 # debugging a deployed world with an API key
 - to read or change a running deployment's worlds (not the local dev stack), request a scoped API key instead of asking me for a password — the whole flow is in `docs/tech/api-keys.md`
 - ask for the least you need: only the features (`GET /api/v1/api-keys/features`) and worlds the task touches, `Read` unless you must write, a short lifetime (60 min) — I can widen it on approval
-- request it, then show me the `userCode` and `approvalUrl` from the response and poll the token endpoint every `pollIntervalSeconds` until I approve:
+- request it, then show me the `userCode` and `approvalUrl` from the response and poll the token endpoint every `pollIntervalSeconds` until I approve.
+  Put the `approvalUrl` as a full clickable link in the chat text itself, in the same message as the request and again whenever I
+  ask about the key or approval is still pending; a link that only appears in tool output or in a status table is not shown to me:
   ```bash
   curl -sX POST https://<host>/api/v1/api-key-requests -H 'Content-Type: application/json' -d '{
     "name":"claude <task>", "purpose":"<what you need to find out>",

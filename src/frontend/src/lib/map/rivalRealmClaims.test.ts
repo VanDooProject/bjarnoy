@@ -114,3 +114,19 @@ describe('a rival\'s claim', () => {
     expect(model.realmBorderOwnerAt(1, 0)).toBe(OLDER);
   });
 });
+
+// Docs/design/economy.md, "A linked group is one realm": the members of a rival's linked group (same `realmId`) share one border,
+// while two different rival realms that touch still each draw their own.
+describe('a rival\'s linked realm border', () => {
+  it('shares the realm key between linked members and keeps it apart from another realm', () => {
+    const linked = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: OLDER });
+    linked.claimAllTerritory();
+    expect(linked.realmBorderOwnerAt(2, 0)).toBe(OLDER);
+    expect(linked.realmBorderOwnerAt(3, 0)).toBe(NEWER);
+    expect(linked.realmBorderKeyAt(2, 0)).toBe(linked.realmBorderKeyAt(3, 0));
+
+    const apart = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: NEWER });
+    apart.claimAllTerritory();
+    expect(apart.realmBorderKeyAt(2, 0)).not.toBe(apart.realmBorderKeyAt(3, 0));
+  });
+});

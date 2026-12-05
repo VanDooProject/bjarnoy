@@ -2260,6 +2260,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("REAL");
 
@@ -2332,8 +2335,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("REAL");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("INTEGER");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("REAL");

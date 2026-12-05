@@ -2265,6 +2265,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("double precision");
 
@@ -2337,8 +2340,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("integer");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("double precision");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("integer");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("double precision");

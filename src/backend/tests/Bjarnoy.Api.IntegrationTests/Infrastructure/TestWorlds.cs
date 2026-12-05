@@ -15,6 +15,15 @@ internal static class TestWorlds
     /// <summary>The smallest radius that reliably leaves room for several compact islands.</summary>
     public const int MinimumRadius = 300;
 
+    /// <summary>
+    /// The radius the factory gives the default world (<c>World:DefaultRadius</c>, used by
+    /// <c>--ensure-world</c>). That world is generated with the production island sizes, not the
+    /// compact preset, so <see cref="MinimumRadius"/> is too small for it: at 300 about half of all
+    /// seeds draw no green island, and the ten draws the seeding makes all miss often enough to
+    /// flake. At 400 about one draw in ten misses (all ten: ~1e-10), at ~0.3 s per draw.
+    /// </summary>
+    public const int DefaultWorldRadius = 400;
+
     /// <summary>The compact options for <paramref name="seed"/>; a smaller <paramref name="radius"/> than the minimum is raised to it.</summary>
     public static WorldGenerationOptions For(int seed, int radius = MinimumRadius) =>
         WorldGenerationOptions.Compact(seed, Math.Max(radius, MinimumRadius));

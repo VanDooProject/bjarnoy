@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -419,6 +420,76 @@ public class ArmyAttackTests
         Assert.True(withBonus.Battle!.DefensePower > withoutBonus.Battle!.DefensePower);
     }
 
+    private static (Army Army, DateTimeOffset At) AttackerOf(UnitType unit = UnitType.Axeman, int count = 10)
+    {
+        var decision = DispatchAttack(Found(), Guid.CreateVersion7(), provisions: 100, requested: [new UnitStack(unit, count)]);
+        return (decision.Army!, ((ArmyLocation.InTransit)decision.Army!.Location).Movement.ArrivesAt);
+    }
+
+    private static readonly UnitStack[] Spearmen = [new UnitStack(UnitType.Spearman, 10)];
+
+    private static double AttackSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Attack * count;
+
+    private static double DefenseSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Defense * count;
+
+    [Fact]
+    public void The_fight_is_fought_on_the_target_centre_and_the_defender_holding_it_defends_with_its_defense_and_bonus()
+    {
+        var (army, at) = AttackerOf();
+        HexCoord? asked = null;
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: hex =>
+            {
+                asked = hex;
+                return new FightGround(FightHolder.Defender, 20);
+            });
+
+        Assert.Equal(TargetHex, asked);
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(DefenseSum(UnitType.Spearman, 10) * 1.2, arrival.Battle.DefensePower, precision: 6);
+    }
+
+    [Fact]
+    public void An_attacker_holding_the_target_hex_defends_with_its_defense_and_the_defender_attacks()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Attacker, 20));
+
+        Assert.Equal(DefenseSum(UnitType.Axeman, 10) * 1.2, arrival.Battle!.AttackPower, precision: 6);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void When_nobody_holds_the_hex_both_sides_fight_with_their_attack()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void A_tie_goes_to_the_defender_even_when_nobody_holds_the_hex()
+    {
+        var (army, at) = AttackerOf(UnitType.Spearman, 10);
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(arrival.Battle!.AttackPower, arrival.Battle.DefensePower);
+        Assert.Equal(BattleWinner.Defender, arrival.Battle.Winner);
+    }
+
     [Fact]
     public void A_cut_off_tower_gives_no_defense_bonus_and_a_connected_one_does()
     {
@@ -710,6 +781,33 @@ public class ArmyAttackTests
         Assert.NotNull(arrival.Siege);
         Assert.False(arrival.Siege!.Applied);
         Assert.Equal(defender.Buildings.Count, arrival.DefenderSettlement.Buildings.Count);
+    }
+
+    // --- camp materials ride in the loot through a fight ---
+
+    [Theory]
+    [InlineData(ArmyMission.Attack)]
+    [InlineData(ArmyMission.Raid)]
+    public void Camp_materials_stay_in_the_loot_after_a_won_fight_and_the_plunder_only_fills_the_rest(ArmyMission mission)
+    {
+        var party = new UnitStack[] { new(UnitType.Axeman, 20), new(UnitType.CampBuilder, 2) };
+        var decision = TestArmy.PlanDispatch(
+            Found(garrison: [new UnitStack(UnitType.Axeman, 100), new UnitStack(UnitType.CampBuilder, 4)]),
+            party, 100, [], TargetHex, T0, Guid.CreateVersion7(), AllGrass(), mission, Guid.CreateVersion7());
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        var army = decision.Army!;
+        Assert.True(army.Loot.Covers(BeachCamp.Cost));
+        var movement = ((ArmyLocation.InTransit)army.Location).Movement;
+
+        var defender = Found(centre: TargetHex, garrison: []);
+        var arrival = Army.SettleArrival(army, defender, defenderSpeedFactor: 1.0, movement.ArrivesAt, seed: 7);
+
+        Assert.Equal(BattleWinner.Attacker, arrival.Battle!.Winner);
+        var loot = arrival.Army!.Loot;
+        Assert.True(loot.Covers(BeachCamp.Cost), "the camp materials survive the fight");
+        Assert.True(loot.Total > BeachCamp.Cost.Total, "plunder is added on top");
+        Assert.True(loot.Total <= arrival.Army.LootCapacity + 1e-6, "the plunder fills only the remaining capacity");
+        Assert.Equal(army.Loot + arrival.Battle.LootTaken, loot);
     }
 
     // --- Raid mission (issue #40 phase 7) ---

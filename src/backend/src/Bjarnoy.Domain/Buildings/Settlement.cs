@@ -45,14 +45,18 @@ public readonly record struct PlacedBuilding(
 public sealed record Settlement
 {
     /// <summary>
-    /// Waiting-queue depth for a premium settlement (issue #158) — orders
-    /// queued behind whatever is already occupying every construction slot.
-    /// Zero for non-premium and anonymous settlements
-    /// (<c>SettlementService.QueueBuildAsync</c> passes 0 for those), which is
-    /// how a client tells "queue is premium-locked" apart from "queue is
-    /// full" — see <see cref="BuildRejection.NoFreeSlot"/>.
+    /// Smallest waiting-queue depth a premium settlement gets (issue #158), however few construction slots it has.
     /// </summary>
-    public const int MaxWaitingOrders = 3;
+    public const int MinWaitingOrders = 3;
+
+    /// <summary>
+    /// Waiting-queue depth for a premium settlement — orders queued behind whatever is already occupying every
+    /// construction slot: as many as it has <see cref="ConstructionSlots"/>, at least <see cref="MinWaitingOrders"/>.
+    /// The callers pass 0 instead for non-premium and anonymous settlements (<c>SettlementService.QueueBuildAsync</c>),
+    /// which is how a client tells "queue is premium-locked" apart from "queue is full" — see
+    /// <see cref="BuildRejection.NoFreeSlot"/>.
+    /// </summary>
+    public int MaxWaitingOrders => Math.Max(MinWaitingOrders, ConstructionSlots);
 
     /// <summary>
     /// Default cap on simultaneously queued/building orders on one hex
@@ -709,11 +713,8 @@ public sealed record Settlement
     /// across the actual guest <c>ArmyEntity</c> rows.
     /// </param>
     /// <param name="terrainAt">
-    /// Terrain lookup for a terrain-bound producer's neighbour-adjacency
-    /// boost (<see cref="BuildingCatalogue.BoostMultiplier"/>).
-    /// <see langword="null"/> (the default) settles with no boost applied —
-    /// callers with no terrain source (e.g. tests exercising other rules)
-    /// still get a correct, if unboosted, total.
+    /// Unused by production (terrain no longer boosts production);
+    /// see <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>.
     /// </param>
     public SettleResult SettleTo(
         DateTimeOffset now,
@@ -2709,7 +2710,7 @@ public sealed record Settlement
     /// <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>,
     /// with shrine favour and slotted runes applied as a percentage on top —
     /// the multiplicative layer, evaluated after that method's own
-    /// terrain-adjacency boost.
+    /// radius boosts.
     /// </summary>
     private static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) BoostedTotals(
         IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes, Func<HexCoord, Terrain>? terrainAt)

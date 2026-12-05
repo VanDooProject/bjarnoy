@@ -33,7 +33,32 @@ public class HexPathfinderTests
     }
 
     [Fact]
-    public void Search_that_finds_its_route_reports_how_many_nodes_it_expanded()
+    public void Search_that_hits_its_limit_reports_how_far_it_got_towards_the_goal()
+    {
+        var from = new HexCoord(0, 0);
+        var to = new HexCoord(20, 0);
+
+        var small = HexPathfinder.Search(from, to, AllGrass(), isLandUnit: true, maxExpandedNodes: 5);
+        var larger = HexPathfinder.Search(from, to, AllGrass(), isLandUnit: true, maxExpandedNodes: 12);
+
+        // Open grass: the search heads straight for the goal, so each expansion gains about one hex of the 20.
+        Assert.True(small.LimitReached && larger.LimitReached);
+        Assert.InRange(small.Progress, 0.2, 0.35);
+        Assert.True(larger.Progress > small.Progress);
+        Assert.InRange(larger.Progress, 0.4, 0.7);
+    }
+
+    [Fact]
+    public void Search_that_is_not_cut_short_reports_no_progress()
+    {
+        var found = HexPathfinder.Search(new HexCoord(0, 0), new HexCoord(4, 0), AllGrass(), isLandUnit: true);
+
+        Assert.False(found.LimitReached);
+        Assert.Equal(0, found.Progress);
+    }
+
+    [Fact]
+    public void Search_that_is_not_cut_short_reports_how_many_nodes_it_expanded()
     {
         var search = HexPathfinder.Search(new HexCoord(0, 0), new HexCoord(4, 0), AllGrass(), isLandUnit: true);
 

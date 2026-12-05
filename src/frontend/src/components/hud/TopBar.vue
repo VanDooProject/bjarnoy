@@ -30,7 +30,6 @@ import { useSettlementRename } from '../../composables/useSettlementRename';
 import { useHiddenUnderPhoneLayer, usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import { fadePopover } from '../../lib/hud/chipMotion';
 import { HUD_COMPACT_QUERY, HUD_RAIL_QUERY } from '../../lib/breakpoints';
-import { buildingName } from '../../i18n/catalogueNames';
 import SettlementMenu from './SettlementMenu.vue';
 import SettlementNameInput from './SettlementNameInput.vue';
 import SettlementRenameCard from './SettlementRenameCard.vue';
@@ -39,7 +38,7 @@ import type { MessageSchema } from '../../i18n/schema';
 const props = defineProps<{
   /** Overrides the settlement name — for a page with no settlement of its own (the docs). */
   title?: string;
-  /** Overrides the island/longhouse caption. Only shown when there is a title to sit under. */
+  /** A caption under the title. Only shown when there is a title to sit under. */
   caption?: string;
   /**
    * Lay the bar out as a page header rather than a map overlay: it sits in
@@ -93,24 +92,8 @@ function onRenameLeave(el: Element, done: () => void) {
   void fadePopover(el, 'out').then(done, done);
 }
 
-const islandName = computed(() => {
-  const settlement = world.selectedSettlementId ? world.model.getSettlement(world.selectedSettlementId) : undefined;
-  if (!settlement?.islandId) return null;
-  return world.model.listIslands().find((i) => i.id === settlement.islandId)?.name ?? null;
-});
-
-// A beach camp has no Longhouse level: the bar names what it is instead.
-const selectedIsCamp = computed(() => !!world.selectedSettlementId && world.model.isBeachCamp(world.selectedSettlementId));
-
-const caption = computed(() => {
-  if (props.caption) return props.caption;
-  // A caller that names the bar itself gets only the caption it asked for —
-  // a docs page has no island or longhouse to report.
-  if (props.title) return null;
-  const kind = selectedIsCamp.value ? buildingName('beachcamp').toUpperCase() : `LONGHOUSE ${world.hud.level}`;
-  const parts = [islandName.value?.toUpperCase(), kind].filter(Boolean);
-  return parts.length ? parts.join(' · ') : null;
-});
+// Only a page that names itself (`title`) has a caption to show; a real settlement's island is on the picker trigger (SettlementMenu).
+const caption = computed(() => (props.title ? (props.caption ?? null) : null));
 
 // --- Mobile pull-down drawer ---
 
@@ -118,7 +101,7 @@ const isCompact = useMediaQuery(HUD_COMPACT_QUERY);
 // Group C decision (finding #9): the grip/drag/drawer trio is only ever
 // warranted when the caller actually gave this bar something to show inside
 // the drawer — a bare `<TopBar>` with no `#drawer` slot (the pre-founding
-// landing page: just a locale switcher and "I already have a realm") would
+// landing page: just a locale switcher and "I have a settlement") would
 // otherwise get a grip that opens an empty sheet. `docked` no longer gates
 // this at all (finding #8): every docs-style page that renders `<HudNav>`
 // passes a `#drawer` slot of its own now (see those views), so this reduces
@@ -523,18 +506,11 @@ const backdropStyle = computed(() => {
         </svg>
       </span>
       <div class="titles" v-if="settlementName">
-        <div class="name-row">
-          <button v-if="nameTappable" type="button" class="name name-btn" :title="t('hud.focusHome')" @click="emit('focus-home')">{{ settlementName }}</button>
-          <span v-else class="name">{{ settlementName }}</span>
-          <SettlementMenu
-            v-if="nameTappable"
-            :name="settlementName"
-            @focus-home="emit('focus-home')"
-            @focus-realm="(at) => emit('focus-realm', at)"
-            @rename="rename.begin()"
-          />
-        </div>
-        <span v-if="caption" class="caption">{{ caption }}</span>
+        <SettlementMenu v-if="nameTappable" :name="settlementName" @focus-home="emit('focus-home')" @focus-realm="(at) => emit('focus-realm', at)" @rename="rename.begin()" />
+        <template v-else>
+          <span class="name">{{ settlementName }}</span>
+          <span v-if="caption" class="caption">{{ caption }}</span>
+        </template>
         <Transition :css="false" @enter="onRenameEnter" @leave="onRenameLeave">
           <SettlementRenameCard v-if="nameTappable && rename.editing" :rename="rename" />
         </Transition>
@@ -647,17 +623,8 @@ const backdropStyle = computed(() => {
         <span class="bubble-counter">{{ rename.counter }}</span>
       </div>
     </template>
-    <template v-else>
-      <button type="button" class="bubble-name name-btn" :title="t('hud.focusHome')" @click="emit('focus-home')">{{ settlementName }}</button>
-      <span class="bubble-meta">{{ selectedIsCamp ? buildingName('beachcamp') : t('hud.realmPanel.levelShort', { level: world.hud.level }) }}</span>
-      <SettlementMenu
-        :name="settlementName ?? ''"
-        touch
-        @focus-home="emit('focus-home')"
-        @focus-realm="(at) => emit('focus-realm', at)"
-        @rename="rename.begin()"
-      />
-    </template>
+    <!-- Stays mounted while the bubble is the rename field (only its trigger hides), so a closing sheet finishes its slide-out. -->
+    <SettlementMenu v-show="!bubbleEditing" :name="settlementName ?? ''" touch @focus-home="emit('focus-home')" @focus-realm="(at) => emit('focus-realm', at)" @rename="rename.begin()" />
   </div>
   <div
     v-if="dragEnabled"
@@ -787,28 +754,20 @@ const backdropStyle = computed(() => {
   stroke-width: 4;
 }
 .titles {
-  /* The settlement menu and the rename card hang from this box. */
+  /* The realm picker's trigger (SettlementMenu) and the rename card hang from this box. */
   position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   line-height: 1.2;
 }
-/* Layout-neutral: the name sits in column 1 row 1, the caption below it, the menu arrow (SettlementMenu) in column 2 across both. */
-.name-row {
-  display: contents;
-}
 .titles .name {
-  grid-column: 1;
-  grid-row: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .titles .caption {
-  grid-column: 1;
-  grid-row: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -832,16 +791,6 @@ const backdropStyle = computed(() => {
   font-weight: 700;
   font-size: 17px;
   color: var(--text);
-}
-.name-btn {
-  appearance: none;
-  background: none;
-  border: 0;
-  padding: 0;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  pointer-events: auto;
 }
 .caption {
   font-size: 11px;
@@ -1169,8 +1118,7 @@ const backdropStyle = computed(() => {
   align-items: center;
   gap: 8px;
   max-width: calc(58vw - 16px);
-  /* Right padding is small: the menu chevron ends the row and its 44px tap area already reaches past its glyph. */
-  padding: 6px 4px 6px 8px;
+  padding: 6px 14px 6px 8px;
   border-radius: 999px;
   background: rgba(6, 12, 16, 0.94);
   border: 1px solid var(--panel-border);
@@ -1182,24 +1130,6 @@ const backdropStyle = computed(() => {
      already handle fill/stroke — only the size differs here. */
   width: 20px;
   height: 20px;
-}
-.bubble-name {
-  font-weight: 700;
-  font-size: 14px;
-  color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.bubble-meta {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  /* With the menu chevron in the bubble the row is tight: the meta gives way first, so the name stays readable. */
-  flex: 0 1000 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 /* Renaming on a phone: the bubble becomes the field, across the screen between the 16px gutters, with a 44px save and
    cancel and the counter / error hanging below it. */

@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -176,6 +177,37 @@ public class ArmyHuntTests
         // The food burned on the way out is already gone: 10 axemen for the outbound hours.
         var outboundHours = (battleInstant - outbound.DepartedAt).TotalHours;
         Assert.Equal(army.Provisions - (army.TotalUpkeepPerHour * outboundHours), returning.Provisions, 6);
+    }
+
+    [Fact]
+    public void A_hunt_keeps_the_camp_materials_in_the_loot_and_adds_the_plunder()
+    {
+        var decision = DispatchHunt(
+            Found(garrison: [new UnitStack(UnitType.Axeman, 100), new UnitStack(UnitType.CampBuilder, 4)]),
+            CampHex, requested: [new UnitStack(UnitType.Axeman, 10), new UnitStack(UnitType.CampBuilder, 2)]);
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        var army = decision.Army!;
+        var battleInstant = ((ArmyLocation.InTransit)army.Location).Movement.ArrivesAt;
+        var plunder = new ResourceAmounts(Wood: 0, Stone: 0, Food: 120, Iron: 30);
+
+        var returning = army.SettleHuntArrival(Plan(CampFightWinner.Army, army.Stacks, plunder), battleInstant)!;
+
+        Assert.Equal(BeachCamp.Cost + plunder, returning.Loot);
+    }
+
+    [Fact]
+    public void The_hunts_plunder_fills_only_the_capacity_the_camp_materials_leave()
+    {
+        var camp = new Camp(CampHex, CampFamilies.Harewarren, 1, TileOrientation.E);
+        var army = new[] { new UnitStack(UnitType.Axeman, 10), new UnitStack(UnitType.CampBuilder, 2) };
+        var capacity = BattleResolver.LootCapacity(army);
+        var leftover = new ResourceAmounts(Wood: 100_000, Stone: 100_000, Food: 100_000, Iron: 100_000);
+
+        var plan = CampBattleResolver.Hunt(
+            army, CampGarrison.Empty, camp, 1, seed: 3, double.PositiveInfinity, 0, leftover, alreadyCarried: BeachCamp.Cost);
+
+        Assert.Equal(CampFightWinner.Army, plan.Winner);
+        Assert.Equal(capacity - BeachCamp.Cost.Total, plan.Loot.Total, 6);
     }
 
     [Fact]

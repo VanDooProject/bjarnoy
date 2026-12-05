@@ -667,6 +667,71 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.True(afterEnable!.FrozenIslesEnabled);
     }
 
+    [Fact]
+    public async Task Mountain_style_round_trips_through_admin_and_public_world_responses()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+
+        var before = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal("singleTile", before!.MountainStyle);
+        Assert.Equal(MountainGenVersions.V1, before.Generation.MountainGenVersion);
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { MountainStyle = "peak" },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("peak", updated.MountainStyle);
+        Assert.Equal(MountainGenVersions.V1, updated.Generation.MountainGenVersion);
+
+        // Omitted from the next PATCH: left as it was.
+        var second = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings", new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }, Ct);
+        var afterSecond = await second.ReadStrictAsync<AdminWorldResponse>(Ct);
+        Assert.Equal("peak", afterSecond.MountainStyle);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        var after = await client.GetFromJsonAsync<WorldResponse>(
+            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal("peak", after!.MountainStyle);
+    }
+
+    [Fact]
+    public async Task An_unknown_mountain_style_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var response = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { MountainStyle = "volcano" },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_mountain_generation_version_this_build_does_not_generate_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/preview-seed",
+            new PreviewWorldSeedRequest(
+                Seed: 1,
+                Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: MountainGenVersions.Latest + 1)),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
     // ---- Seed preview and reseed (issue #133) ----
 
     /// <summary>The stored facts a reseed is supposed to change, read straight from the database.</summary>

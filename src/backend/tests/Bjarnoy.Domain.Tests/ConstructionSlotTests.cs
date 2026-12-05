@@ -33,6 +33,18 @@ public sealed class ConstructionSlotTests
         };
     }
 
+    /// <summary>The premium waiting queue is as deep as the construction slots, but never below the minimum of 3.</summary>
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(5, 3)]
+    [InlineData(6, 4)]
+    [InlineData(10, 6)]
+    [InlineData(20, 11)]
+    public void Waiting_queue_depth_equals_the_construction_slots_with_a_minimum_of_three(int longhouseLevel, int expected)
+    {
+        Assert.Equal(expected, Found(longhouseLevel).MaxWaitingOrders);
+    }
+
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 2)]

@@ -188,6 +188,15 @@ describe('report read state', () => {
     expect((init?.headers as Record<string, string>)['X-Owner-Id']).toBe('player-1');
   });
 
+  it('sends both mark-read requests with keepalive so a reload right after opening a report cannot cancel them', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(undefined, 204));
+    await api.markReportRead('w1', 'camp', 'r1', 'player-1');
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ markedRead: 0 }));
+    await api.markAllReportsRead('w1', 'player-1');
+
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => init?.keepalive)).toEqual([true, true]);
+  });
+
   it('marks every report read and returns how many were newly marked', async () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse({ markedRead: 3 }));
 

@@ -61,7 +61,7 @@ public sealed class WorldGenerator
         var islands = new List<GeneratedIsland>(green.Count + wasted.Count);
         foreach (var island in green.Concat(wasted))
         {
-            islands.Add(island with { Name = NextUniqueName(island.Index, usedNames) });
+            islands.Add(island with { Name = IslandNames.NextUnique(_options.Seed, island.Index, usedNames) });
         }
 
         return new GeneratedWorld
@@ -317,37 +317,6 @@ public sealed class WorldGenerator
         }
 
         return new Landmass(land, lowest);
-    }
-
-    /// <summary>
-    /// Picks a name for the island at <paramref name="index"/> that no earlier
-    /// island in this world already has, trying successive candidates from
-    /// <see cref="IslandNames"/> until one is free.
-    /// </summary>
-    private string NextUniqueName(int index, HashSet<string> usedNames)
-    {
-        for (var attempt = 0; attempt < IslandNames.CombinationsPerIsland; attempt++)
-        {
-            var candidate = IslandNames.For(_options.Seed, index, attempt);
-            if (usedNames.Add(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        // Every stem/ending combination is already spoken for (a world with more
-        // islands than the name list has room for): fall back to a numbered
-        // variant of the first candidate rather than looping forever.
-        var fallback = IslandNames.For(_options.Seed, index);
-        var suffix = 2;
-        string numbered;
-        do
-        {
-            numbered = $"{fallback} {suffix++}";
-        }
-        while (!usedNames.Add(numbered));
-
-        return numbered;
     }
 
     /// <summary>

@@ -29,6 +29,7 @@ const WORLD = {
   runState: 'running',
   runStateSince: '2026-01-01T00:00:00Z',
   createdAt: '2026-01-01T00:00:00Z',
+  mountainStyle: 'singleTile',
   generation: {
     islandCellSize: 260,
     islandChance: 0.8,
@@ -54,6 +55,7 @@ const WORLD = {
     // A world created before the island-density change: legacy reach budget, no min gap.
     islandMaxReach: 0,
     islandMinGap: 0,
+    mountainGenVersion: 1,
   },
 };
 

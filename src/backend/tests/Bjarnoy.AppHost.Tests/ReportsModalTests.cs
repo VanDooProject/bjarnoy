@@ -62,7 +62,8 @@ namespace Bjarnoy.AppHost.Tests;
 /// player's session on reload) — it never goes through <c>LoginView</c> or a
 /// JWT at all, since a plain anonymous player never does either. The rival
 /// settlement is founded the same way, under an unrelated <c>ownerId</c>, so
-/// it is never adopted by the same browser.
+/// it is never adopted by the same browser, and then claimed by registering an account for it (players without an account
+/// never fight each other).
 /// </para>
 /// <para>
 /// Both settlements are founded directly against
@@ -207,6 +208,14 @@ public class ReportsModalTests(AppHostFixture fixture)
         var rivalSettlement =
             (await rivalFoundResponse.Content.ReadFromJsonAsync<SettlementResponse>(cancellationToken))!;
 
+        // The rival then registers, claiming Rivaltown for its account: players without an account never fight each other, so the
+        // anonymous attacker may only attack a settlement that belongs to an account.
+        var rivalRegisterResponse = await rivalHttpClient.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest($"rival{Guid.NewGuid():N}"[..20], "rival-password-1", rivalOwnerId),
+            cancellationToken);
+        rivalRegisterResponse.EnsureSuccessStatusCode();
+
         playerHttpClient.DefaultRequestHeaders.Add("X-Owner-Id", playerOwnerId);
 
         // --- Speed the world up before dispatch (travel time is fixed at
@@ -299,6 +308,17 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
         await Assertions.Expect(menuBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
 
+        // The mark-read request is held back until the page has been reloaded, so the reload happens while it
+        // is still in flight: the read state must survive a reload right after opening a report.
+        var releaseMarkRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var markReadContinued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await desktopPage.RouteAsync("**/reports/*/*/read", async route =>
+        {
+            await releaseMarkRead.Task;
+            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* a plain fetch is already gone with the page */ }
+            markReadContinued.TrySetResult();
+        });
+
         await panelToggle.ClickAsync();
         var reportsPanel = desktopPage.Locator("[data-testid=\"reports-panel\"]");
         await Assertions.Expect(reportsPanel).ToBeVisibleAsync(new() { Timeout = 15_000 });
@@ -315,6 +335,22 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
         await Assertions.Expect(menuBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
         await Assertions.Expect(reportsPanel.Locator("[data-unread=\"true\"]")).ToHaveCountAsync(0);
+
+        // Reload while the mark-read request is still held, then let it go: it has to reach the backend anyway.
+        await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
+        await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
+        releaseMarkRead.SetResult();
+        await markReadContinued.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        await desktopPage.UnrouteAsync("**/reports/*/*/read");
+        var readOnBackend = false;
+        for (var attempt = 0; attempt < 30 && !readOnBackend; attempt++)
+        {
+            var current = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
+                $"/api/v1/worlds/{playerSettlement.WorldId}/reports", cancellationToken);
+            readOnBackend = current!.Single().Read;
+            if (!readOnBackend) await Task.Delay(500, cancellationToken);
+        }
+        Assert.True(readOnBackend, "Opening a report right before a reload must still mark it read on the backend.");
 
         await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
         await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });

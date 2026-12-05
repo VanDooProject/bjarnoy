@@ -69,7 +69,8 @@ public static class CampBattleResolver
     /// (<c>min(food, the survivors' food capacity - <paramref name="provisionsAtBattle"/>)</c>, <see cref="CampFightPlan.Refill"/>), then takes
     /// <c>ComputeLootWithCapacity(survivors' carry capacity, what is left)</c>; a fleet's carry capacity is its surviving ships' alone.
     /// An already empty garrison is no fight: a costless army win that takes up to the whole army's
-    /// carry from <paramref name="leftover"/> only (zero when there is none), refill first like any win.
+    /// carry from <paramref name="leftover"/> only (zero when there is none), refill first like any win. What the army already carries
+    /// (<paramref name="alreadyCarried"/>, e.g. camp materials) counts against the capacity.
     /// </remarks>
     public static CampFightPlan Hunt(
         IReadOnlyList<UnitStack> army,
@@ -79,7 +80,8 @@ public static class CampBattleResolver
         int seed,
         double provisionsAtBattle,
         double landAttackBonusPercent = 0,
-        ResourceAmounts leftover = default)
+        ResourceAmounts leftover = default,
+        ResourceAmounts alreadyCarried = default)
     {
         ArgumentNullException.ThrowIfNull(army);
 
@@ -105,7 +107,7 @@ public static class CampBattleResolver
         // land army. The food that refills the provisions of every survivor, passengers included, comes off the top.
         var (loot, refill) = plan.Winner == CampFightWinner.Army
             ? BattleResolver.TakeLootAndRefill(
-                BattleResolver.LootCapacity(survivors),
+                BattleResolver.RemainingLootCapacity(survivors, alreadyCarried),
                 BattleResolver.FoodCapacity(survivors), provisionsAtBattle, plan.LootAvailable)
             : (ResourceAmounts.Zero, 0);
         return plan with { ArmyLosses = losses, ArmySurvivors = survivors, Loot = loot, Refill = refill };

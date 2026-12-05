@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
 namespace Bjarnoy.Domain.Settlers;
@@ -10,14 +11,25 @@ namespace Bjarnoy.Domain.Settlers;
 /// </summary>
 public static class BeachCamp
 {
-    /// <summary>Camp builders that set a camp up: exactly this many, and they are used up doing it.</summary>
+    /// <summary>Camp builders that set a camp up: this many are used up doing it (one full set).</summary>
     public const int RequiredBuilders = 2;
 
     /// <summary>
-    /// What a camp costs, taken from the launching settlement at dispatch and carried in the army's <see cref="Army.Loot"/>
-    /// until the camp is up (consumed) or the army comes home (deposited back).
+    /// What a camp costs. Every army that sets out from a realm with camp builders takes one of these per full set of
+    /// <see cref="RequiredBuilders"/> out of the stock (<see cref="CostFor"/>) and carries it in its <see cref="Army.Loot"/>
+    /// until a camp is set up (one is consumed, the rest goes into the camp's piles) or the army comes home (deposited back).
     /// </summary>
     public static ResourceAmounts Cost { get; } = new(Wood: 200, Stone: 100, Food: 0, Iron: 0);
+
+    /// <summary>How many camp builders <paramref name="stacks"/> hold.</summary>
+    public static int BuildersIn(IEnumerable<UnitStack> stacks) =>
+        stacks.Where(s => s.Type == UnitType.CampBuilder).Sum(s => s.Count);
+
+    /// <summary>
+    /// The camp materials an army with <paramref name="stacks"/> carries: one <see cref="Cost"/> per full set of
+    /// <see cref="RequiredBuilders"/> builders (3 builders: one cost, 4: two). The one place this is computed.
+    /// </summary>
+    public static ResourceAmounts CostFor(IEnumerable<UnitStack> stacks) => Cost * (BuildersIn(stacks) / RequiredBuilders);
 
     /// <summary>How long the army stands on the site before the camp is up, at world speed 1.</summary>
     public static TimeSpan BuildDuration { get; } = TimeSpan.FromMinutes(10);

@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 
 namespace Bjarnoy.Domain.Tests;
@@ -19,6 +20,8 @@ public class UnitCatalogueTests
         Assert.Equal(settler.Speed, builder.Speed);
         Assert.Equal(settler.FoodCarryCapacity, builder.FoodCarryCapacity);
         Assert.Equal(settler.CargoSlots, builder.CargoSlots);
+        // Two builders hold exactly the one camp cost they take along.
+        Assert.Equal(BeachCamp.Cost.Total, 2 * builder.CarryCapacity);
         Assert.Equal(settler.UpkeepPerHour, builder.UpkeepPerHour);
         Assert.Equal(settler.RequiredLonghouseLevel, builder.RequiredLonghouseLevel);
         Assert.Equal(BuildingType.CartWorkshop, builder.RequiredBuildingType);
