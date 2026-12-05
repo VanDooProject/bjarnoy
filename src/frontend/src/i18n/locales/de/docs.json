@@ -1280,14 +1280,15 @@
     },
     "setup": {
       "heading": "Ein Lager errichten",
-      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt 150, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
+      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt {carry}, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
         "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
         "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",
         "plundered": "Wurden die Lagerkosten unterwegs geplündert, können die Lagerbauer das Lager nicht bauen.",
         "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",
         "waiting": "Solange das Lager entsteht, warten die Truppen auf seinem Feld und die Schiffe ein Feld weit draußen auf dem Wasser.",
-        "garrison": "Die Lagerbauer werden dabei verbraucht. Alles andere, was du mitgeschickt hast, bleibt als Besatzung im Lager.",
+        "garrison": "Zwei Lagerbauer werden dabei verbraucht. Weitere Lagerbauer und alles andere, was du mitgeschickt hast, bleiben als Besatzung im Lager.",
+        "sea": "Zur See tragen die Schiffe das Baumaterial, und nur ihr Stauraum zählt. Eine {karve} oder eine {snekkja} allein schafft die Lagerkosten nicht, eine zweite {karve} oder ein {knarr} schon.",
         "home": "Rufst du die Armee zurück oder besetzt jemand die Stelle, während das Lager entsteht, kommen Lagerbauer und Rohstoffe wieder heim."
       }
     },

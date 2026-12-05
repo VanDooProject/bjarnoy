@@ -6,6 +6,8 @@ Part of [Skirmish](README.md). The base for landing from the sea (see [Conquest 
 - Building a camp costs resources and takes build time, clearly less than a Longhouse.
 - A camp can only go on a sand hex on the shore with no building on it. The buildings next to it don't matter.
 - While the camp is built, the troops wait on the camp's hex and the ships wait one hex out on the water.
+- Two camp builders are used up setting up the camp. Extra builders stay in the camp as garrison, like every other unit that came
+  along.
 - A camp may stand inside an enemy realm. It claims only its own hex, there too.
 - A camp is a settlement of its own: a one-hex settlement with a stock, garrisons and no production. It follows the rules of a
   settlement with a Longhouse, with two differences: its claim is always its own hex only, and it does not count as a Longhouse
@@ -33,7 +35,9 @@ Starting values, to be tuned.
 - A camp is set up with 2 camp builders and one camp cost (200 wood and 100 brick) from the army's loot, and takes 10 min to
   build. Every army that sets out with camp builders, on any mission, takes one camp cost per full set of two builders out of
   the realm's stock into its loot, using its loot capacity (on a fleet, the ships' storage). It can't set out if the realm
-  can't pay or the loot doesn't fit. If the loot no longer holds a full camp cost when the camp is due (it was plundered), the
+  can't pay or the loot doesn't fit. By sea the ships carry the camp materials and only their storage counts, so one Karve or
+  Snekkja can't carry a camp cost; two Karves or a Knarr can. The dispatch form shows the materials the dispatch takes and
+  blocks Send, with the reason, when the realm can't pay them or the loot capacity can't hold them. If the loot no longer holds a full camp cost when the camp is due (it was plundered), the
   builders can't set up a camp. Materials that are not used go into the camp's piles; an army coming home unloads them into
   the stock like any loot.
 - If the fleet is recalled before the camp is built, or the shore is no longer free when it arrives, the camp builders and the

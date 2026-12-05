@@ -9,8 +9,10 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import BeachCampView from './BeachCampView.vue';
 import { useAuthStore } from '../stores/auth';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
+import { useUnitCatalogueStore } from '../stores/unitCatalogue';
+import unitCatalogue from '../data/unit-catalogue.json';
 import buildingCatalogue from '../data/building-catalogue.json';
-import type { BuildingDefinitionResponse, UserResponse } from '../api/types';
+import type { BuildingDefinitionResponse, UnitDefinitionResponse, UserResponse } from '../api/types';
 import { createTestI18n } from '../test/i18n';
 import enDocs from '../i18n/locales/en/docs.json';
 
@@ -34,6 +36,7 @@ beforeEach(() => {
   localStorage.clear();
   setActivePinia(createPinia());
   useBuildingCatalogueStore().definitions = buildingCatalogue.data as BuildingDefinitionResponse[];
+  useUnitCatalogueStore().definitions = unitCatalogue.data as UnitDefinitionResponse[];
   useAuthStore().user = { role: 'player' } as unknown as UserResponse;
 });
 
@@ -46,6 +49,7 @@ describe('BeachCampView', () => {
     expect(setup).toContain('Every set of 2 builders that sets out carries 200 Wood · 100 Brick');
     expect(setup).toContain('200 Wood · 100 Brick');
     expect(setup).toContain('10 minutes');
+    expect(setup).toContain('each builder carries 150'); // read from the unit catalogue
     expect(wrapper.find('#setup a[href]').exists()).toBe(true); // the Cart Workshop link
     wrapper.unmount();
   });
@@ -54,13 +58,16 @@ describe('BeachCampView', () => {
     const wrapper = await mountPage();
 
     const rules = wrapper.findAll('#setup li').map((li) => li.text());
-    expect(rules).toHaveLength(7);
+    expect(rules).toHaveLength(8);
     expect(rules[0]).toContain('sand hex');
     expect(rules[1]).toContain('enemy');
     expect(rules[2]).toContain('one hex out on the water');
-    expect(rules[4]).toContain('recall');
-    expect(rules[5]).toContain('already out in the field');
-    expect(rules[6]).toContain('plundered');
+    expect(rules[3]).toContain('Two camp builders are used up');
+    expect(rules[4]).toContain('only their storage counts');
+    expect(rules[4]).toContain('One Karve or Snekkja on its own');
+    expect(rules[5]).toContain('recall');
+    expect(rules[6]).toContain('already out in the field');
+    expect(rules[7]).toContain('plundered');
     wrapper.unmount();
   });
 
