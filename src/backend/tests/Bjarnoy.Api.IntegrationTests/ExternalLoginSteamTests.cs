@@ -29,9 +29,9 @@ public abstract partial class ExternalLoginEndpointsTests
         Assert.Equal("checkid_setup", query["openid.mode"]);
         Assert.Equal("http://specs.openid.net/auth/2.0/identifier_select", query["openid.identity"]);
         Assert.Equal("http://specs.openid.net/auth/2.0/identifier_select", query["openid.claimed_id"]);
-        Assert.Matches(@"^https?://[^/]+$", query["openid.realm"]!);
+        Assert.Equal(PublicBaseUrl, query["openid.realm"]);
         var returnTo = new Uri(query["openid.return_to"]!);
-        Assert.EndsWith("/api/v1/auth/external/steam/callback", returnTo.AbsolutePath);
+        Assert.Equal($"{PublicBaseUrl}/api/v1/auth/external/steam/callback", returnTo.GetLeftPart(UriPartial.Path));
         var state = System.Web.HttpUtility.ParseQueryString(returnTo.Query)["state"]!;
         return (state, body.BrowserNonce, authorize);
     }
@@ -187,6 +187,40 @@ public abstract partial class ExternalLoginEndpointsTests
     }
 
     [Fact]
+    public async Task Steam_assertion_for_another_host_is_refused_even_when_the_request_host_matches()
+    {
+        // The attack: an assertion Steam issued for evil.example (valid, nonce known to the stub) replayed here with
+        // Host: evil.example. The expected return_to comes from config, so it can't match.
+        using var client = Client();
+        var (state, _, authorize) = await SteamStartAsync(client);
+        var assertion = SteamAssertion(authorize, state, "76561198000000010", new Dictionary<string, string?>
+        {
+            ["openid.return_to"] = $"https://evil.example/api/v1/auth/external/steam/callback?state={state}",
+        });
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get, QueryHelpers.AddQueryString("/api/v1/auth/external/steam/callback", assertion));
+        request.Headers.Host = "evil.example";
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        var callback = await client.SendAsync(request, Ct);
+        Assert.Equal("/auth/external/done?error=providerError", callback.Headers.Location!.ToString());
+    }
+
+    [Fact]
+    public async Task Steam_verification_that_fails_or_times_out_is_a_provider_error()
+    {
+        using var client = Client();
+        _steam.VerificationStatus = HttpStatusCode.InternalServerError;
+        var (_, serverError) = await SteamCallbackAsync(client, "76561198000000011");
+        Assert.Equal("/auth/external/done?error=providerError", serverError);
+
+        _steam.VerificationStatus = null;
+        _steam.VerificationTimesOut = true;
+        var (_, timedOut) = await SteamCallbackAsync(client, "76561198000000011");
+        Assert.Equal("/auth/external/done?error=providerError", timedOut);
+    }
+
+    [Fact]
     public async Task Steam_return_to_of_another_flow_is_refused()
     {
         using var client = Client();
@@ -235,9 +269,13 @@ public abstract partial class ExternalLoginEndpointsTests
         var linkCode = await SteamCodeAsync(authed, "76561198000000009", intent: "link");
         Assert.Equal("linked", (await (await CompleteAsync(authed, linkCode)).ReadStrictAsync<ExternalCompleteResponse>(Ct)).Status);
 
+        // Both requests have read "two links" before either deletes (the gate lines them up); only serialised
+        // unlinks still get the right answer.
+        _linkReads.Arm();
         var responses = await Task.WhenAll(
             authed.DeleteAsync("/api/v1/auth/external/links/discord", Ct),
             authed.DeleteAsync("/api/v1/auth/external/links/steam", Ct));
+        _linkReads.Disarm();
 
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.NoContent);
         await AssertErrorAsync(responses.Single(r => r.StatusCode != HttpStatusCode.NoContent), HttpStatusCode.Conflict, "lastLoginMethod");

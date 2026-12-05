@@ -19,6 +19,12 @@ public sealed class SteamStub : HttpMessageHandler
     /// <summary>Makes the persona lookup answer 500.</summary>
     public bool PersonaLookupFails { get; set; }
 
+    /// <summary>How <c>check_authentication</c> misbehaves; null answers normally.</summary>
+    public HttpStatusCode? VerificationStatus { get; set; }
+
+    /// <summary>Makes <c>check_authentication</c> time out.</summary>
+    public bool VerificationTimesOut { get; set; }
+
     /// <summary>The form fields of the last <c>check_authentication</c> request.</summary>
     public Dictionary<string, string> LastVerification { get; private set; } = [];
 
@@ -30,6 +36,16 @@ public sealed class SteamStub : HttpMessageHandler
             var form = System.Web.HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(cancellationToken));
             LastVerification = form.AllKeys.ToDictionary(k => k!, k => form[k]!);
             Assert.Equal("check_authentication", form["openid.mode"]);
+            if (VerificationTimesOut)
+            {
+                throw new TaskCanceledException("simulated timeout");
+            }
+
+            if (VerificationStatus is { } status)
+            {
+                return new HttpResponseMessage(status);
+            }
+
             var valid = ValidNonces.Contains(form["openid.response_nonce"] ?? string.Empty);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {

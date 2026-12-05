@@ -23,6 +23,8 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
 {
     private readonly DiscordStub _discord = new();
     private readonly SteamStub _steam = new();
+    private readonly LinkReadGate _linkReads = new();
+    private const string PublicBaseUrl = "https://bjarnoy.test";
     private BjarnoyApiFactory _baseFactory = null!;
     private WebApplicationFactory<Program> _factory = null!;
 
@@ -40,10 +42,12 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
             builder.UseSetting("Auth:External:Discord:ClientId", "test-client");
             builder.UseSetting("Auth:External:Discord:ClientSecret", "test-secret");
             builder.UseSetting("Auth:External:Steam:ApiKey", SteamStub.ApiKey);
+            builder.UseSetting("Auth:External:PublicBaseUrl", PublicBaseUrl);
             builder.ConfigureTestServices(services =>
             {
                 services.AddHttpClient<DiscordLoginProvider>().ConfigurePrimaryHttpMessageHandler(() => _discord);
                 services.AddHttpClient<SteamLoginProvider>().ConfigurePrimaryHttpMessageHandler(() => _steam);
+                services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(_linkReads));
             });
         });
     }
@@ -98,6 +102,7 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
         Assert.Equal("discord.com", redirect.Host);
         Assert.Equal("S256", query["code_challenge_method"]);
         Assert.Equal("identify", query["scope"]);
+        Assert.Equal($"{PublicBaseUrl}/api/v1/auth/external/discord/callback", query["redirect_uri"]);
 
         // The stub checks the verifier the server later presents against this challenge.
         _discord.Challenges[discordCode] = query["code_challenge"]!;
@@ -446,6 +451,50 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
         Assert.Equal(
             [new ExternalProviderInfo("discord", "Discord"), new ExternalProviderInfo("steam", "Steam")],
             providers.Providers.OrderBy(p => p.Id));
+    }
+
+    [Fact]
+    public async Task A_provider_with_credentials_but_no_public_base_url_is_not_listed_and_start_is_404()
+    {
+        await using var noBase = BjarnoyApiFactory.Sqlite();
+        await noBase.MigrateAsync(Ct);
+        await using var factory = noBase.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Auth:External:Discord:ClientId", "test-client");
+            builder.UseSetting("Auth:External:Discord:ClientSecret", "test-secret");
+            builder.UseSetting("Auth:External:Steam:ApiKey", SteamStub.ApiKey);
+        });
+        using var client = factory.CreateClient();
+
+        var providers = await (await client.GetAsync("/api/v1/auth/external/providers", Ct)).ReadStrictAsync<ExternalProvidersResponse>(Ct);
+        Assert.Empty(providers.Providers);
+        foreach (var provider in new[] { "discord", "steam" })
+        {
+            var start = await client.PostJsonAsync($"/api/v1/auth/external/{provider}/start", new ExternalStartRequest("login"), Ct);
+            Assert.Equal(HttpStatusCode.NotFound, start.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task The_callback_url_comes_from_config_not_from_the_request_host()
+    {
+        using var client = Client();
+        foreach (var provider in new[] { "discord", "steam" })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/auth/external/{provider}/start")
+            {
+                Content = JsonContent.Create(new ExternalStartRequest("login")),
+            };
+            request.Headers.Host = "evil.example";
+            request.Headers.Add("X-Forwarded-Proto", "http");
+            var response = await client.SendAsync(request, Ct);
+            var body = await response.ReadStrictAsync<ExternalStartResponse>(Ct);
+
+            var query = System.Web.HttpUtility.ParseQueryString(new Uri(body.RedirectUrl).Query);
+            var callback = provider == "discord" ? query["redirect_uri"]! : query["openid.return_to"]!;
+            Assert.StartsWith($"{PublicBaseUrl}/api/v1/auth/external/{provider}/callback", callback);
+            Assert.DoesNotContain("evil.example", body.RedirectUrl);
+        }
     }
 
     [Fact]

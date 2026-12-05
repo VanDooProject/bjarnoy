@@ -8,8 +8,8 @@ namespace Bjarnoy.Api.Auth.External;
 /// Steam sign-in: OpenID 2.0 (not OAuth, so the PKCE values of the shared flow are unused). The assertion is verified by
 /// posting it back to Steam (<c>check_authentication</c>); the display name is the persona name from the Web API.
 /// </summary>
-/// <remarks>Config: <c>Auth:External:Steam:ApiKey</c> (a Steam Web API key, used only for the persona lookup).</remarks>
-public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration configuration) : IExternalLoginProvider
+/// <remarks>Config: <c>Auth:External:Steam:ApiKey</c> (a Steam Web API key, used only for the persona lookup), plus the shared <c>Auth:External:PublicBaseUrl</c>.</remarks>
+public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration configuration, ExternalLoginUrls urls) : IExternalLoginProvider
 {
     public const string ProviderId = "steam";
 
@@ -28,7 +28,7 @@ public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration c
 
     public string Name => "Steam";
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey) && urls.IsConfigured;
 
     public Uri BuildAuthorizeUrl(string state, string codeChallenge, Uri redirectUri) =>
         new(QueryHelpers.AddQueryString(OpenIdEndpoint, new Dictionary<string, string?>
@@ -36,7 +36,7 @@ public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration c
             ["openid.ns"] = OpenIdNamespace,
             ["openid.mode"] = "checkid_setup",
             ["openid.return_to"] = ReturnTo(redirectUri, state),
-            ["openid.realm"] = redirectUri.GetLeftPart(UriPartial.Authority),
+            ["openid.realm"] = urls.Realm,
             ["openid.identity"] = IdentifierSelect,
             ["openid.claimed_id"] = IdentifierSelect,
         }));
@@ -79,8 +79,7 @@ public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration c
         {
             await VerifyAssertionAsync(callbackQuery, cancellationToken);
         }
-        catch (Exception ex) when (
-            ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        catch (Exception ex) when (ExternalLoginHttp.IsProviderFailure(ex, cancellationToken))
         {
             throw new ExternalLoginProviderException("Steam verification failed.", ex);
         }
@@ -126,9 +125,9 @@ public sealed partial class SteamLoginProvider(HttpClient http, IConfiguration c
             return player.GetProperty("personaname").GetString() ?? string.Empty;
         }
         catch (Exception ex) when (
-            ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException
-                or ArgumentOutOfRangeException or IndexOutOfRangeException
-            || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            ExternalLoginHttp.IsProviderFailure(ex, cancellationToken)
+            || ex is JsonException or KeyNotFoundException or InvalidOperationException
+                or ArgumentOutOfRangeException or IndexOutOfRangeException)
         {
             return string.Empty;
         }

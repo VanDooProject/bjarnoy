@@ -611,12 +611,13 @@ token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to
 
 - **Providers** implement `IExternalLoginProvider` (`Bjarnoy.Api.Auth.External`), hand-rolled over `HttpClient` (no
   external cookie scheme, no aspnet-contrib handlers). A provider is *configured* when its credentials are set;
-  unconfigured ones are not listed and `start`/`callback` answer 404. Discord: `Auth:External:Discord:ClientId` and
+  unconfigured ones are not listed and `start`/`callback` answer 404. Every provider also needs the public base URL
+  (see **Callback URL**), otherwise it counts as unconfigured. Discord: `Auth:External:Discord:ClientId` and
   `:ClientSecret` (env `Auth__External__Discord__ClientId`, ...). OAuth2 code + PKCE (S256), scope `identify`,
   identity from `GET /users/@me` (`global_name`, else `username`).
 - **Steam** (`SteamLoginProvider`) is OpenID 2.0, not OAuth: `Auth:External:Steam:ApiKey` (env
-  `Auth__External__Steam__ApiKey`, a Steam Web API key; configured = key set). The authorize URL is
-  `https://steamcommunity.com/openid/login` (`checkid_setup`, `identifier_select`, `realm` = callback origin,
+  `Auth__External__Steam__ApiKey`, a Steam Web API key; configured = key and public base URL set). The authorize URL is
+  `https://steamcommunity.com/openid/login` (`checkid_setup`, `identifier_select`, `realm` = origin of the public base URL,
   `return_to` = callback + `?state=<state>`); the PKCE values of the shared flow are unused. The callback is accepted
   only if `openid.mode=id_res`, `openid.return_to` is the exact URL sent, `openid.op_endpoint` is Steam's, `claimed_id`
   matches `https://steamcommunity.com/openid/id/<17 digits>` (and `identity` equals it), Steam signed those fields
@@ -647,8 +648,16 @@ token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to
     `authentication_required` and 403 `forbidden` (link only, see above)
 - **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
   (ids are time-ordered, the lifetime is fixed; SQLite cannot compare the `DateTimeOffset` column in SQL).
-- **Callback origin**: the provider-facing callback is built from the request's scheme/host (forwarded headers apply),
-  so register `https://<public host>/api/v1/auth/external/<provider>/callback` at the provider.
+- **Callback URL**: `https://<public host>/api/v1/auth/external/<provider>/callback`, built by `ExternalLoginUrls` from
+  `Auth:External:PublicBaseUrl` (env `Auth__External__PublicBaseUrl`, the origin the API is reachable at, e.g.
+  `https://bjarnoy.example`; an absolute http(s) URL, a trailing slash is ignored) and never from the request: the Host
+  header and `X-Forwarded-Proto` are attacker-controlled (`AllowedHosts` is `*`, forwarded headers are trusted from
+  anywhere) and OpenID 2.0 has no registered redirect URI, so a request-derived `return_to` would let an assertion issued
+  for another site be replayed here. Discord's `redirect_uri` and Steam's `return_to` / `realm` all come from there; register
+  the Discord one at Discord. It is a separate setting from `ApiKeys:PublicBaseUrl` (that one only builds the approval
+  link and falls back to the request).
+- **Provider HTTP**: each provider's `HttpClient` has a 10 s timeout (`ExternalLoginHttp.Timeout`); a failure or timeout
+  is `providerError`.
 - **No automatic linking** by email (accounts store none): linking happens only while logged in.
 - **Accounts without a password**: `UserEntity.PasswordHash` is nullable; password login of such an account fails like
   a wrong password. `POST /api/v1/auth/password` (`{newPassword, currentPassword?}`, bearer) sets one; the current
