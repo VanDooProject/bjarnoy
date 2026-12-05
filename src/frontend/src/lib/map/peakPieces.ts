@@ -22,8 +22,8 @@ import { TILE_ORIENTATIONS, type TileOrientation } from './types';
 export const PEAK_ROTATION_ORIENTATION: readonly TileOrientation[] = ['W', 'NW', 'NE', 'E', 'SE', 'SW'];
 
 /**
- * A base drawn under one covered hex in place of the grass base: a water look's outflow hex (the stream's channel out to
- * the edge) or a gorge. `family` is the base art's generator name (looked up through `peakArtFamily`); it is drawn from
+ * A base drawn under one covered hex in place of the grass base: a 1-hex range piece's own base (`peaksc_end_base`, ...), a
+ * water look's outflow hex (the stream's channel out to the edge) or a gorge. `family` is the base art's generator name (looked up through `peakArtFamily`); it is drawn from
  * `orientation`, which is the piece's own camera (turned further only where the look says so, e.g. a gorge's `base_rot`).
  */
 export interface PeakBase {
@@ -54,7 +54,7 @@ export interface PeakPlacement {
    * a piece without water.
    */
   outflow?: { cell: AxialCoord; direction: TileOrientation };
-  /** Base overrides on covered hexes (a look's outflow base, a gorge's base); every other covered hex draws the grass base. */
+  /** Base overrides on covered hexes (a 1-hex range piece's base, a look's outflow base, a gorge's base); every other covered hex draws the grass base. */
   bases?: PeakBase[];
 }
 
@@ -73,6 +73,8 @@ export const PEAK_ART_FAMILY: Readonly<Record<string, string>> = Object.fromEntr
     'peaksc_pair_spur_m', 'peaksc_pair_turn', 'peaksc_pair_turn_m', 'peaksc_rhomb', 'peaksc_tri', 'peaksc_tri_turn',
     'peaks_grove', 'peaks_knoll', 'peaks_massif3', 'peaks_massif7', 'peaks_pair', 'peaks_pair_b', 'peaks_range3',
     'peaks_single_l', 'peaks_single_m', 'peaks_single_s', 'peaks_twin',
+    // the 1-hex range pieces' own bases, turned with the piece (3D_assets #222; end_a and end_b share one)
+    'peaksc_end_base', 'peaksc_link_base', 'peaksc_bend_base', 'peaksc_bend60_base', 'peaksc_fork1_base',
     // water looks and their bases
     'peakspring_bend_crook', 'peakspring_end_mouth', 'peakspring_flower_snowmelt', 'peakspring_pair_hollow', 'peakspring_seep',
     'peakspring_bend_crook_base', 'peakspring_end_mouth_base', 'peakspring_flower_snowmelt_base', 'peakspring_pair_hollow_base',
