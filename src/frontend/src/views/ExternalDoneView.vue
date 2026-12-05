@@ -10,7 +10,7 @@ import { useAuthStore } from '../stores/auth';
 import { useWorldStore } from '../stores/world';
 import { useLoginForm } from '../composables/useLoginForm';
 import { settingsLocation } from '../lib/modalRoute';
-import { externalErrorKey } from '../lib/externalLoginErrors';
+import { externalErrorKey, isLinkFailure } from '../lib/externalLoginErrors';
 import type { ExternalProviderId } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
@@ -34,6 +34,7 @@ const error = ref<string | null>(code ? null : t(externalErrorKey(callbackError 
 const provider = ref<ExternalProviderId>('discord');
 const userName = ref('');
 const submitting = ref(false);
+const linkFailed = ref(false);
 
 /** Only a path inside the app: the server echoes what the client sent, and a link must not leave the site. */
 function localPath(url: string): string {
@@ -56,10 +57,13 @@ async function complete(name?: string) {
       await finishSignIn(localPath(result.returnUrl));
     }
   } catch (err) {
-    // A taken name leaves the code valid: stay on the name step and let the player pick another.
-    const nameTaken = err instanceof ApiError && err.problem?.error === 'userNameTaken';
+    // A taken or invalid name leaves the code valid: stay on the name step and let the player pick another.
+    const code = err instanceof ApiError ? err.problem?.error : undefined;
+    const nameRejected = code === 'userNameTaken' || code === 'invalidUserName';
     error.value = t(externalErrorKey(err));
-    if (!nameTaken) step.value = 'failed';
+    // A failed link has spent its code: back to settings to start over.
+    linkFailed.value = isLinkFailure(err);
+    if (!nameRejected) step.value = 'failed';
   } finally {
     submitting.value = false;
   }
@@ -109,7 +113,10 @@ onMounted(() => {
       </template>
       <template v-else>
         <p v-if="error" class="error" role="alert" data-testid="external-done-error">{{ error }}</p>
-        <button class="back" type="button" @click="router.replace('/login')">{{ t('externalLogin.done.back') }}</button>
+        <button v-if="linkFailed" class="back" type="button" @click="router.replace(settingsLocation(router))">
+          {{ t('externalLogin.done.backToSettings') }}
+        </button>
+        <button v-else class="back" type="button" @click="router.replace('/login')">{{ t('externalLogin.done.back') }}</button>
       </template>
     </main>
   </div>

@@ -9,7 +9,8 @@
     "nameSubmit": "Continue",
     "nameSubmitting": "Creating account…",
     "back": "← Back to log in",
-    "restoreFailed": "You're signed in, but your settlement didn't load. Reload the page to try again."
+    "restoreFailed": "You're signed in, but your settlement didn't load. Reload the page to try again.",
+    "backToSettings": "← Back to settings"
   },
   "errors": {
     "cancelled": "The sign-in was cancelled.",
@@ -17,14 +18,16 @@
     "providerError": "The provider reported a problem. Try again in a moment.",
     "invalidCode": "This sign-in link is no longer valid. Start it again.",
     "userNameTaken": "That name is taken. Pick another one.",
-    "nameInvalid": "The name must be at least 3 characters.",
     "identityLinkedElsewhere": "That account is already linked to another player.",
     "providerAlreadyLinked": "You already linked an account of this provider.",
     "accountDisabled": "This account has been disabled.",
     "lastLoginMethod": "This is your only way to log in. Set a password or link another account first.",
     "invalidPassword": "The password is wrong or too short (at least 8 characters).",
     "network": "No connection to the server. Check your internet and try again.",
-    "generic": "Something went wrong. Try again in a moment."
+    "generic": "Something went wrong. Try again in a moment.",
+    "invalidUserName": "The name must be 3 to 50 characters.",
+    "invalidIntent": "This sign-in could not be started. Try again.",
+    "authenticationRequired": "Log in first to link an account."
   },
   "linked": {
     "title": "Linked accounts",
