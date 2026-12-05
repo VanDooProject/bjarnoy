@@ -1357,6 +1357,78 @@ describe('RingMenu', () => {
       expect(wrapper.find('.card-badge').exists()).toBe(false);
     });
 
+    describe('a building bubble', () => {
+      const holdable = (flag: boolean): RingCategory[] => [
+        {
+          id: 'housing',
+          label: 'Housing',
+          color: 'var(--gold)',
+          buildings: [
+            { id: 'hut', label: 'Hut', cost: { wood: 100 }, holdable: flag },
+            { id: 'longhouse', label: 'Hall', cost: { wood: 200 }, holdable: flag, disabled: true, hint: 'Not now' },
+          ],
+        },
+        // A category with one building: its building stands in for it on the inner lane.
+        { id: 'defense', label: 'Defense', color: 'var(--iron)', buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 120 }, holdable: flag }] },
+      ];
+
+      async function openHousing(flag: boolean) {
+        const wrapper = ring({ categories: holdable(flag) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await bubble(wrapper, 'Housing').trigger('click');
+        return wrapper;
+      }
+
+      it('emits hold with the building id after LONG_PRESS_MS and swallows the click of the release', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(true);
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        await wrapper.vm.$nextTick();
+        expect(wrapper.emitted('hold')).toEqual([['hut']]);
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        expect(wrapper.emitted('select')).toBeUndefined();
+      });
+
+      it('releasing earlier is the normal build click', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS - 50);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+        expect(wrapper.emitted('select')).toEqual([['hut']]);
+      });
+
+      it('a disabled building can be held too', async () => {
+        const wrapper = await openHousing(true);
+        await pointer(bubble(wrapper, 'Hall'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['longhouse']]);
+      });
+
+      it('a lone promoted building on the inner lane can be held', async () => {
+        const wrapper = ring({ categories: holdable(true) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await pointer(bubble(wrapper, 'Watchtower'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['tower']]);
+      });
+
+      it('is not holdable unless flagged', async () => {
+        const wrapper = await openHousing(false);
+        await pointer(bubble(wrapper, 'Hut'), 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+      });
+    });
+
     it('a disabled holdable bubble can still be held', async () => {
       const wrapper = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', holdable: true, disabled: true, hint: 'Max level' }] });
       await pointer(bubble(wrapper, 'Upgrade'), 'pointerdown');
@@ -1373,5 +1445,25 @@ describe('RingMenu', () => {
       await bubble(plain, 'Upgrade').trigger('mouseenter');
       expect(plain.find('[data-testid="ring-hold-hint"]').exists()).toBe(false);
     });
+  });
+});
+
+describe('RingMenu startPath', () => {
+  it('opens on the build categories as the first ring, and Back leads to the root ring', async () => {
+    const wrapper = ring({ startPath: ['build'] });
+    // The categories are the first ring; the root actions are not shown.
+    expect(bubble(wrapper, 'Housing').exists()).toBe(true);
+    expect(bubble(wrapper, 'Defense').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(false);
+    // The back bubble is there.
+    await wrapper.find('.ring-bubble.back').trigger('click');
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
+  });
+
+  it('without a start path it opens on the root', () => {
+    const wrapper = ring();
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
   });
 });

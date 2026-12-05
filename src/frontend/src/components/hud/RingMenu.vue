@@ -76,7 +76,7 @@ export interface RingAction {
   /** Read-out card shown while this root action is hovered (Upgrade). */
   card?: RingCard;
   /**
-   * A root bubble that can also be held (LONG_PRESS_MS): the hold fills a ring around it and emits `hold` with its id instead
+   * A bubble (a root action, or a building of the build ring) that can also be held (LONG_PRESS_MS): the hold fills a ring around it and emits `hold` with its id instead
    * of `select`. A disabled bubble stays holdable. Releasing early is the bubble's normal click.
    */
   holdable?: boolean;
@@ -183,6 +183,11 @@ const props = withDefaults(
      * of floating it beside the ring. Null keeps the floating desktop card.
      */
     dock?: RingDock | null;
+    /**
+     * The layer the ring opens on (and returns to when the pointer moves to another hex): `[]` the root (default), `['build']` the
+     * build categories as the first ring (premium Shift+click, docs/design/quick-build.md). Back from it leads to the root.
+     */
+    startPath?: string[];
   }>(),
   {
     scale: 1,
@@ -194,6 +199,7 @@ const props = withDefaults(
     stock: undefined,
     error: null,
     dock: null,
+    startPath: () => [],
   },
 );
 
@@ -225,7 +231,7 @@ const emit = defineEmits<{
 }>();
 
 /** [] = root · ['build'] = categories · ['build', catId] = that category's buildings. */
-const path = ref<string[]>([]);
+const path = ref<string[]>([...props.startPath]);
 /** The backdrop element: the choreography in lib/map/ringMotion.ts finds the bubbles, links and hub inside it. */
 const rootEl = ref<HTMLElement | null>(null);
 /**
@@ -298,7 +304,7 @@ onUnmounted(() => {
 watch(
   () => [props.x, props.y],
   () => {
-    path.value = [];
+    path.value = [...props.startPath];
     hover.value = null;
     hoverLane1.value = null;
     armed.value = null;
@@ -343,6 +349,7 @@ const laneItems = computed<RingAction[]>(() => {
       disabled: only.disabled,
       state: state === 'locked' || state === 'waiting' ? state : undefined,
       card: cardOf(only),
+      holdable: only.holdable,
     };
   });
 });
@@ -770,6 +777,10 @@ function onLaneClick(e: MouseEvent, item: RingAction) {
   if (!deferDuringSwap(act)) act();
 }
 function onBuildingClick(e: MouseEvent, building: RingBuilding) {
+  if (swallowClick) {
+    swallowClick = false;
+    return;
+  }
   const el = e.currentTarget as HTMLElement;
   if (building.disabled || !isActionable(stateOf(building))) {
     blockedFeedback(el);
@@ -851,7 +862,7 @@ const holdTracker = new LongPressTracker(
 );
 function onLanePointerDown(e: PointerEvent, item: RingAction) {
   swallowClick = false;
-  if (!atRoot.value || !item.holdable || swapping.value || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  if (!item.holdable || swapping.value || (e.pointerType === 'mouse' && e.button !== 0)) return;
   holdId = item.id;
   holdTracker.start({ x: e.clientX, y: e.clientY });
 }
@@ -1011,6 +1022,7 @@ function onBackdropPointerDown(e: PointerEvent) {
       :class="{
         hot: hover === b.building.id,
         glow: glowing(b.building),
+        holdable: b.building.holdable,
         locked: stateOf(b.building) === 'locked',
         waiting: stateOf(b.building) === 'waiting',
         disabled: b.building.disabled,
@@ -1028,6 +1040,12 @@ function onBackdropPointerDown(e: PointerEvent) {
       }"
       :aria-disabled="!isActionable(stateOf(b.building)) || b.building.disabled || undefined"
       @touchstart="onBuildingTouchStart($event, b.building)"
+      @pointerdown="onLanePointerDown($event, b.building)"
+      @pointermove="onLanePointerMove"
+      @pointerup="holdTracker.cancel()"
+      @pointercancel="holdTracker.cancel()"
+      @pointerleave="holdTracker.cancel()"
+      @contextmenu="onLaneContextMenu"
       @click="onBuildingClick($event, b.building)"
       @mouseenter="hover = b.building.id"
     >
@@ -1036,7 +1054,8 @@ function onBackdropPointerDown(e: PointerEvent) {
         <svg v-if="stateOf(b.building) === 'locked'" viewBox="0 0 12 12"><rect x="2.5" y="5.5" width="7" height="5" rx="1" /><path d="M4 5.5V4a2 2 0 0 1 4 0v1.5" /></svg>
         <svg v-else viewBox="0 0 12 12"><circle cx="6" cy="6" r="4.5" /><path d="M6 3.4V6l1.8 1.1" /></svg>
       </span><span
-        v-if="armed === b.building.id && !b.building.disabled && isActionable(stateOf(b.building))" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" />
+        v-if="armed === b.building.id && !b.building.disabled && isActionable(stateOf(b.building))" class="arm-badge" data-testid="ring-arm-badge" aria-hidden="true" /><span
+        v-if="holdingId === b.building.id" class="hold-ring" :style="{ '--hold-pad': `${px(9)}px` }"><HoldProgress :size="px(BUB2) + px(18)" tone="gold" /></span>
     </button>
 
     <RingCardPanel
