@@ -603,6 +603,55 @@ revalidates and gets a 304 rather than skipping the request entirely.
 in its name, and it does not recognise Vite's `name-HASH.ext` form. Teaching it
 that pattern would earn real immutable caching.
 
+## External login (OAuth)
+
+Players can sign up and log in through an external provider instead of (or next to) a password. Discord is the
+first provider; Steam and itch.io plug into the same interface. The result of every external login is the existing
+token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to read the identity and thrown away.
+
+- **Providers** implement `IExternalLoginProvider` (`Bjarnoy.Api.Auth.External`), hand-rolled over `HttpClient` (no
+  external cookie scheme, no aspnet-contrib handlers). A provider is *configured* when its credentials are set;
+  unconfigured ones are not listed and `start`/`callback` answer 404. Discord: `Auth:External:Discord:ClientId` and
+  `:ClientSecret` (env `Auth__External__Discord__ClientId`, ...). OAuth2 code + PKCE (S256), scope `identify`,
+  identity from `GET /users/@me` (`global_name`, else `username`).
+- **Flow**: `POST /api/v1/auth/external/{provider}/start` (`{intent: login|link, returnUrl?, existingOwnerId?}`;
+  a bearer is required for `link`) stores a single-use `ExternalLoginStateEntity` (10 min, hashed state, PKCE
+  verifier, hash of a browser nonce) and returns `{redirectUrl, browserNonce}`. The browser keeps the nonce. The provider redirects
+  to `GET /api/v1/auth/external/{provider}/callback`, which resolves the identity and redirects the browser to the SPA's
+  `/auth/external/done?code=<code>` (or `?error=cancelled|invalidState|providerError`). The code is an
+  `ExternalLoginCodeEntity` (10 min, hashed, single use, carries the nonce hash). `POST /api/v1/auth/external/complete`
+  (`{code, browserNonce, userName?}`) exchanges it. The nonce must match the one from `start`, otherwise 400
+  `invalidCode` and the code stays usable: whoever merely holds a code (it travels in a URL) cannot complete it, so an
+  authorize URL approved in a victim's browser cannot log the attacker in or link the victim's identity to the
+  attacker's account. A `link` code can additionally only be completed with a bearer of the account it was started for
+  (401 `authentication_required` without one, 403 `forbidden` for another account; the code stays usable).
+  Consumption is atomic (`ConsumedAt` is a concurrency token and `/complete` runs under `WithConcurrencyRetry`), so of
+  parallel calls with one code exactly one succeeds and the rest get `invalidCode`; a lost unique-index race on the
+  identity is `invalidCode` too, on the username `userNameTaken`. Outcomes:
+  - known identity → `{status: "signedIn", auth, returnUrl}`
+  - new identity without `userName` → `{status: "nameRequired", provider, suggestedUserName}`, code not consumed
+  - new identity with `userName` (3–50 chars) → account created, identity linked, guest island claimed → `signedIn`
+  - intent `link` → `{status: "linked", provider, returnUrl}`
+  - errors (`{error}`): 400 `invalidCode`, 400 `invalidUserName`, 409 `userNameTaken`, 409 `identityLinkedElsewhere`,
+    409 `providerAlreadyLinked`, 403 `accountDisabled` (banned; a banned account's link code is consumed), 401
+    `authentication_required` and 403 `forbidden` (link only, see above)
+- **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
+  (ids are time-ordered, the lifetime is fixed; SQLite cannot compare the `DateTimeOffset` column in SQL).
+- **Callback origin**: the provider-facing callback is built from the request's scheme/host (forwarded headers apply),
+  so register `https://<public host>/api/v1/auth/external/<provider>/callback` at the provider.
+- **No automatic linking** by email (accounts store none): linking happens only while logged in.
+- **Accounts without a password**: `UserEntity.PasswordHash` is nullable; password login of such an account fails like
+  a wrong password. `POST /api/v1/auth/password` (`{newPassword, currentPassword?}`, bearer) sets one; the current
+  password is required (and checked) only if one is set; 400 `invalidPassword` otherwise.
+- **Links**: `GET /api/v1/auth/external/links` → `{hasPassword, links: [{provider, displayName, linkedAt}]}`;
+  `DELETE /api/v1/auth/external/links/{provider}` → 204, or 409 `lastLoginMethod` when no password is set and it is
+  the only link.
+- **Guest island**: the claim of unclaimed settlements/armies by the browser's `existingOwnerId` lives in
+  `AuthService.CreateAccountAsync`, shared by password registration and external signup.
+- `returnUrl` must be a relative path starting with `/` (not `//`, not `/\`); anything else becomes `/`.
+- All of it is `ApiKeyForbidden` like the rest of the auth group. Entities: `UserExternalLoginEntity` (unique
+  `(Provider, ProviderUserId)` and `(UserId, Provider)`), `ExternalLoginStateEntity`, `ExternalLoginCodeEntity`.
+
 ## Not in here yet
 
 Auth has landed (JWT access tokens + rotating refresh tokens, `Bjarnoy.Api.Auth`),

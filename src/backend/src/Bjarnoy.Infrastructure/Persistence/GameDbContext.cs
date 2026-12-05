@@ -67,6 +67,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
 
     public DbSet<RefreshTokenEntity> RefreshTokens => Set<RefreshTokenEntity>();
 
+    public DbSet<UserExternalLoginEntity> UserExternalLogins => Set<UserExternalLoginEntity>();
+
+    public DbSet<ExternalLoginStateEntity> ExternalLoginStates => Set<ExternalLoginStateEntity>();
+
+    public DbSet<ExternalLoginCodeEntity> ExternalLoginCodes => Set<ExternalLoginCodeEntity>();
+
     public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
 
     public DbSet<ApiKeyRequestEntity> ApiKeyRequests => Set<ApiKeyRequestEntity>();
@@ -795,7 +801,6 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             user.Property(u => u.Id).ValueGeneratedNever();
             user.Property(u => u.UserName).HasMaxLength(50).IsRequired();
             user.Property(u => u.NormalizedUserName).HasMaxLength(50).IsRequired();
-            user.Property(u => u.PasswordHash).IsRequired();
             user.Property(u => u.Role).HasConversion<int>();
             user.Property(u => u.Status).HasConversion<int>();
             user.Property(u => u.DisplayName).HasMaxLength(100);
@@ -873,6 +878,56 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
 
             // Looked up by hash on every refresh/logout call.
             token.HasIndex(t => t.TokenHash).IsUnique();
+        });
+
+        modelBuilder.Entity<UserExternalLoginEntity>(login =>
+        {
+            login.ToTable("user_external_logins");
+            login.HasKey(l => l.Id);
+            login.Property(l => l.Id).ValueGeneratedNever();
+            login.Property(l => l.Provider).HasMaxLength(32).IsRequired();
+            login.Property(l => l.ProviderUserId).HasMaxLength(200).IsRequired();
+            login.Property(l => l.DisplayName).HasMaxLength(200).IsRequired();
+            login.HasIndex(l => new { l.Provider, l.ProviderUserId }).IsUnique();
+            login.HasIndex(l => new { l.UserId, l.Provider }).IsUnique();
+            login.HasOne(l => l.User)
+                .WithMany()
+                .HasForeignKey(l => l.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ExternalLoginStateEntity>(state =>
+        {
+            state.ToTable("external_login_states");
+            state.HasKey(s => s.Id);
+            state.Property(s => s.Id).ValueGeneratedNever();
+            state.Property(s => s.StateHash).HasMaxLength(64).IsRequired();
+            state.Property(s => s.Provider).HasMaxLength(32).IsRequired();
+            state.Property(s => s.Intent).HasMaxLength(16).IsRequired();
+            state.Property(s => s.ExistingOwnerId).HasMaxLength(200);
+            state.Property(s => s.ReturnUrl).HasMaxLength(2000).IsRequired();
+            state.Property(s => s.CodeVerifier).HasMaxLength(128).IsRequired();
+            state.Property(s => s.BrowserNonceHash).HasMaxLength(64).IsRequired();
+            state.HasIndex(s => s.StateHash).IsUnique();
+            state.HasIndex(s => s.ExpiresAt);
+        });
+
+        modelBuilder.Entity<ExternalLoginCodeEntity>(code =>
+        {
+            code.ToTable("external_login_codes");
+            code.HasKey(c => c.Id);
+            code.Property(c => c.Id).ValueGeneratedNever();
+            code.Property(c => c.CodeHash).HasMaxLength(64).IsRequired();
+            code.Property(c => c.Provider).HasMaxLength(32).IsRequired();
+            code.Property(c => c.ProviderUserId).HasMaxLength(200).IsRequired();
+            code.Property(c => c.DisplayName).HasMaxLength(200).IsRequired();
+            code.Property(c => c.Intent).HasMaxLength(16).IsRequired();
+            code.Property(c => c.ExistingOwnerId).HasMaxLength(200);
+            code.Property(c => c.ReturnUrl).HasMaxLength(2000).IsRequired();
+            code.Property(c => c.BrowserNonceHash).HasMaxLength(64).IsRequired();
+            code.Property(c => c.ConsumedAt).IsConcurrencyToken();
+            code.HasIndex(c => c.CodeHash).IsUnique();
+            code.HasIndex(c => c.ExpiresAt);
         });
 
         modelBuilder.Entity<ApiKeyEntity>(key =>

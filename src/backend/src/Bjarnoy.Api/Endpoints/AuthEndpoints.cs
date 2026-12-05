@@ -47,7 +47,36 @@ public static class AuthEndpoints
             // Public to a key (overriding the group's Forbidden): "who am I acting as" is how an agent checks its key.
             .ApiKeyPublic();
 
+        auth.MapPost("/password", SetPassword)
+            .WithName("SetPassword")
+            .WithSummary("Sets a password (current one required only if one is set).")
+            .RequireAuthorization();
+
+        auth.MapExternalAuthEndpoints();
+
         return app;
+    }
+
+    private static async Task<IResult> SetPassword(
+        SetPasswordRequest request,
+        ClaimsPrincipal principal,
+        AuthService authService,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (principal.GetUserId() is not { } id)
+        {
+            return Unauthenticated();
+        }
+
+        return await authService.SetPasswordAsync(id, request.NewPassword, request.CurrentPassword, cancellationToken) switch
+        {
+            PasswordChangeOutcome.Success => Results.NoContent(),
+            PasswordChangeOutcome.InvalidPassword =>
+                Results.Json(new AuthErrorResponse("invalidPassword"), statusCode: StatusCodes.Status400BadRequest),
+            _ => Unauthenticated(),
+        };
     }
 
     private static async Task<IResult> Register(
@@ -131,8 +160,7 @@ public static class AuthEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        var idClaim = principal.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(idClaim, out var id))
+        if (principal.GetUserId() is not { } id)
         {
             return Unauthenticated();
         }
@@ -156,7 +184,7 @@ public static class AuthEndpoints
     private static IResult Unauthenticated() =>
         Results.Json(new AuthErrorResponse("authentication_required"), statusCode: StatusCodes.Status401Unauthorized);
 
-    private static AuthResponse ToAuthResponse(
+    internal static AuthResponse ToAuthResponse(
         Bjarnoy.Infrastructure.Entities.UserEntity user, string refreshToken, JwtTokenService tokens, TimeProvider time) =>
         new(tokens.CreateAccessToken(user), refreshToken, UserResponse.From(user, time));
 }
