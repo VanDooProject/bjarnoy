@@ -97,6 +97,11 @@
         "walls": "Deine eigenen Mauern, aus Holz gebaut.",
         "landMovement": "Wie Armeen das Land bis dorthin durchqueren."
       },
+      "frozenLands": {
+        "wastedLands": "Das andere Land am Ende der Welt, aus Asche statt aus Eis.",
+        "tiles": "Die lebendigen Felder der Heimatinseln.",
+        "landMovement": "Wie Armeen das Land durchqueren."
+      },
       "saga": {
         "founding": "Wie deine erste Landung im Spiel abläuft.",
         "realm": "Was das Reich ausmacht, das du für den Sohn des Jarls aufbaust.",
@@ -204,6 +209,10 @@
       "wastedLands": {
         "title": "Ödlande",
         "description": "Das Endspiel: Utgard steigt aus dem Meer, und die Gilden ziehen in den Krieg."
+      },
+      "frozenLands": {
+        "title": "Eislande",
+        "description": "Nur für Admins: die Eisland-Grafiken, Feld für Feld."
       },
       "premium": {
         "title": "Premium",
@@ -636,6 +645,53 @@
       "placementNote": "Lage: sieben Felder offene See (der Ankerpunkt und seine sechs Nachbarn), keines davon in umschlossenem Wasser oder auf dem Land irgendeiner Insel, jedes {min} bis {max} Felder vom Land dieser Insel entfernt. Von allen solchen Stellen gewinnt die, die Utgards Ankerpunkt am nächsten liegt; bei Gleichstand das kleinere q, dann das kleinere r. Hat die Insel keine solche Stelle, gibt es dort kein Naglfar. Es entsteht mit der Welt, nach den Wachtürmen, und bleibt mit der Insel verborgen, bis der Endboss erwacht. Kämpfe und Wachreichweite werden vom Ankerfeld aus gemessen.",
       "artNote": "Als siebenteilige Riesenkachel gezeichnet (Art-Familie naglfar): level001, solange die Besatzung steht, level000, sobald die Besatzung leer ist.",
       "history": "Nach nordischem Glauben wurde Naglfar aus den Finger- und Zehennägeln der Toten gebaut. Deshalb schnitt man Sterbenden die Nägel: Jeder ungeschnittene Nagel brachte das Schiff der Riesen seiner Fertigstellung ein Stück näher. In Snorris Gylfaginning liegt es vertäut, bis zum Ragnarök die See steigt und es sich losreißt."
+    }
+  },
+  "frozenLands": {
+    "title": "Die Eislande",
+    "intro": "Schnee, Packeis und Gletscher: die gefrorenen Felder, Familie für Familie. Vorerst nur für Admins.",
+    "techNote": "Bisher erzeugt nichts Eisland. Diese Seite zeigt die fertigen Grafiken des Eis-Pakets, das eine Welt lädt, wenn ihr Schalter „Eisinseln aktiv“ an ist (Admin → Welten).",
+    "tiles": {
+      "heading": "Die Felder",
+      "body": "Alle Feldfamilien des Eis-Pakets. Wähl eine Variante, um die anderen zu sehen.",
+      "looks": "Variante",
+      "families": {
+        "snowfield": {
+          "name": "Schneefeld",
+          "body": "Offenes Land unter Schnee."
+        },
+        "snowforest": {
+          "name": "Schneewald",
+          "body": "Kiefern unter schwerem Schnee."
+        },
+        "frostshingle": {
+          "name": "Frostkies",
+          "body": "Ein gefrorener Kiesstrand."
+        },
+        "icecoast": {
+          "name": "Eisküste",
+          "body": "Eis, wo das Land aufs Meer trifft."
+        },
+        "packice": {
+          "name": "Packeis",
+          "body": "Eisschollen, die sich auf dem Wasser ineinanderschieben."
+        },
+        "glacier": {
+          "name": "Gletscher",
+          "body": "Ein Berg aus Eis und die vereiste Quelle, aus der ein Fluss entspringt."
+        },
+        "river": {
+          "name": "Gefrorener Fluss",
+          "body": "Ein Fluss, den das Eis festhält."
+        }
+      },
+      "looksNames": {
+        "glacier": "Gletscher",
+        "glacierSpring": "Gletscherquelle",
+        "straight": "Gerade",
+        "bend": "Biegung",
+        "bend60": "Enge Biegung"
+      }
     }
   },
   "wildlifeCamps": {

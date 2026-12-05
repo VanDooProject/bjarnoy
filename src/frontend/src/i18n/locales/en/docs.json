@@ -97,6 +97,11 @@
         "walls": "Your own walls, built in wood.",
         "landMovement": "How armies cross the land to get there."
       },
+      "frozenLands": {
+        "wastedLands": "The other end-of-world land, built from ash instead of ice.",
+        "tiles": "The living tiles on the home islands.",
+        "landMovement": "How armies cross the land."
+      },
       "saga": {
         "founding": "How your first landfall works in the game.",
         "realm": "What the realm you build for the jarl's son is made of.",
@@ -204,6 +209,10 @@
       "wastedLands": {
         "title": "Wasted lands",
         "description": "The endgame: Utgard rises from the sea and the guilds go to war."
+      },
+      "frozenLands": {
+        "title": "Frozen lands",
+        "description": "Admin only: the frozen-land art, tile by tile."
       },
       "premium": {
         "title": "Premium",
@@ -636,6 +645,53 @@
       "placementNote": "Placement: seven hexes of open sea (the anchor and its six neighbours), none of them in enclosed water or on any island's land, each {min} to {max} hexes from this island's land. Of all such spots the one closest to Utgard's anchor is chosen, ties going to the lower q, then the lower r; an island with no such spot gets no Naglfar. It is generated with the world, after the watchtowers, and stays hidden with the island until the endboss rises. Fights and the guard range are measured from the anchor hex.",
       "artNote": "Drawn as a seven-piece giant tile (art family naglfar): level001 while the crew stands, level000 once the garrison is empty.",
       "history": "The Norse believed the dead's fingernails and toenails were used to build Naglfar, so it was the custom to pare the nails of the dying: every nail left uncut brought the giants' ship a little closer to finished. In Snorri's Gylfaginning it stays moored until Ragnarök, when the sea floods and it slips its moorings."
+    }
+  },
+  "frozenLands": {
+    "title": "The Frozen Lands",
+    "intro": "Snow, pack ice and glaciers: the frozen tiles, one family at a time. Admins only for now.",
+    "techNote": "Nothing generates frozen land yet. This page shows the finished art of the frozen pack, which a world loads when its \"Frozen isles enabled\" flag is on (Admin → Worlds).",
+    "tiles": {
+      "heading": "The tiles",
+      "body": "Every tile family of the frozen pack. Pick a look to see the others.",
+      "looks": "Look",
+      "families": {
+        "snowfield": {
+          "name": "Snowfield",
+          "body": "Open ground under snow."
+        },
+        "snowforest": {
+          "name": "Snow forest",
+          "body": "Pines heavy with snow."
+        },
+        "frostshingle": {
+          "name": "Frost shingle",
+          "body": "A frozen pebble shore."
+        },
+        "icecoast": {
+          "name": "Ice coast",
+          "body": "Ice where the land meets the sea."
+        },
+        "packice": {
+          "name": "Pack ice",
+          "body": "Floes jammed together on the water."
+        },
+        "glacier": {
+          "name": "Glacier",
+          "body": "A mountain of ice, and the ice-bound spring a river rises from."
+        },
+        "river": {
+          "name": "Frozen river",
+          "body": "A river locked in ice."
+        }
+      },
+      "looksNames": {
+        "glacier": "Glacier",
+        "glacierSpring": "Glacier spring",
+        "straight": "Straight",
+        "bend": "Bend",
+        "bend60": "Tight bend"
+      }
     }
   },
   "wildlifeCamps": {
