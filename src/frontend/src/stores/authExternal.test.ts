@@ -1,0 +1,145 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const storage = new Map<string, string>();
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => storage.get(k) ?? null,
+  setItem: (k: string, v: string) => void storage.set(k, v),
+  removeItem: (k: string) => void storage.delete(k),
+});
+const assign = vi.fn();
+vi.stubGlobal('window', { location: { assign } });
+
+vi.mock('../config', () => ({ API_BASE_URL: '/api/v1', DEMO_MODE: false }));
+vi.mock('../i18n', () => ({ setLocale: () => {} }));
+
+const user = { id: 'u1', userName: 'ragnar', role: 'player', preferredLocale: null };
+const auth = { user, accessToken: 'access-1', refreshToken: 'refresh-1' };
+
+function json(status: number, body?: unknown): Response {
+  return new Response(body === undefined ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+async function loadStore() {
+  vi.resetModules();
+  const { useAuthStore } = await import('./auth');
+  setActivePinia(createPinia());
+  return useAuthStore();
+}
+
+function lastCall(fetchMock: ReturnType<typeof vi.fn>) {
+  const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+  return { url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body as string) : undefined };
+}
+
+describe('auth store external login', () => {
+  beforeEach(() => {
+    storage.clear();
+    assign.mockReset();
+  });
+
+  it('lists only the providers the server reports', async () => {
+    const fetchMock = vi.fn(async () => json(200, { providers: [{ id: 'discord', name: 'Discord' }] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    expect(await store.externalProviders()).toEqual([{ id: 'discord', name: 'Discord' }]);
+    expect(lastCall(fetchMock).url).toBe('/api/v1/auth/external/providers');
+  });
+
+  it('offers no providers when the list cannot be loaded', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(500)));
+    const store = await loadStore();
+
+    expect(await store.externalProviders()).toEqual([]);
+  });
+
+  it('starts a login with the guest id and return route, then leaves for the provider', async () => {
+    const fetchMock = vi.fn(async () => json(200, { redirectUrl: 'https://discord.example/authorize' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    await store.startExternal('discord', 'login', { returnUrl: '/register', existingOwnerId: 'player_1' });
+
+    expect(lastCall(fetchMock)).toMatchObject({
+      url: '/api/v1/auth/external/discord/start',
+      method: 'POST',
+      body: { intent: 'login', returnUrl: '/register', existingOwnerId: 'player_1' },
+    });
+    expect(assign).toHaveBeenCalledWith('https://discord.example/authorize');
+  });
+
+  it('stores the tokens of a signedIn completion like a password login', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { status: 'signedIn', auth, returnUrl: '/settlement' })));
+    const store = await loadStore();
+
+    const result = await store.completeExternal('code-1');
+
+    expect(result.status).toBe('signedIn');
+    expect(store.isAuthenticated).toBe(true);
+    expect(store.accessToken).toBe('access-1');
+    expect(storage.get('bjarnoy.refreshToken')).toBe('refresh-1');
+  });
+
+  it('keeps the player signed out while the jarl name is still needed, and sends the name on the second call', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { status: 'nameRequired', provider: 'discord', suggestedUserName: 'ragnar' }))
+      .mockResolvedValueOnce(json(200, { status: 'signedIn', auth, returnUrl: '/' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    const first = await store.completeExternal('code-1');
+    expect(first).toEqual({ status: 'nameRequired', provider: 'discord', suggestedUserName: 'ragnar' });
+    expect(store.isAuthenticated).toBe(false);
+
+    await store.completeExternal('code-1', 'Ragnar the Red');
+    expect(lastCall(fetchMock).body).toEqual({ code: 'code-1', userName: 'Ragnar the Red' });
+    expect(store.isAuthenticated).toBe(true);
+  });
+
+  it('does not sign in on a linked completion', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settings' })));
+    const store = await loadStore();
+
+    await store.completeExternal('code-1');
+
+    expect(store.isAuthenticated).toBe(false);
+  });
+
+  it('surfaces the server error code of a rejected completion', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(409, { error: 'userNameTaken' })));
+    const store = await loadStore();
+
+    await expect(store.completeExternal('code-1', 'taken')).rejects.toMatchObject({
+      status: 409,
+      problem: { error: 'userNameTaken' },
+    });
+  });
+
+  it('sends the bearer on links, unlink and set-password calls', async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET') === 'GET') return json(200, { hasPassword: false, links: [] });
+      return json(204);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+    store.accessToken = 'access-1';
+
+    expect(await store.fetchExternalLinks()).toEqual({ hasPassword: false, links: [] });
+    await store.unlinkExternal('discord');
+    expect(lastCall(fetchMock)).toMatchObject({ url: '/api/v1/auth/external/links/discord', method: 'DELETE' });
+    await store.setPassword('hunter22!');
+    expect(lastCall(fetchMock)).toMatchObject({
+      url: '/api/v1/auth/password',
+      method: 'POST',
+      body: { newPassword: 'hunter22!' },
+    });
+    for (const [, init] of fetchMock.mock.calls) {
+      expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer access-1');
+    }
+  });
+});

@@ -3,6 +3,9 @@ import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
 import type {
+  ExternalLinksResponse,
+  ExternalStartRequest,
+  SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
   AdjustGarrisonRequest,
@@ -284,6 +287,17 @@ async function requestFogResource<T>(
 }
 
 export const api = {
+  // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
+  startExternalLogin: (provider: string, body: ExternalStartRequest) =>
+    request<{ redirectUrl: string }>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getExternalLinks: () => request<ExternalLinksResponse>('/auth/external/links'),
+  unlinkExternal: (provider: string) =>
+    request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+  setPassword: (body: SetPasswordRequest) =>
+    request<void>('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see
   // adminCreateWorld below); this listing is the minimal public info a
   // player picks a world from, not the game-client config getWorld returns.

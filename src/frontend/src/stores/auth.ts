@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia';
-import { ApiError, authHooks } from '../api/client';
-import type { AuthResponse, UserResponse } from '../api/types';
+import { ApiError, api, authHooks } from '../api/client';
+import type {
+  AuthResponse,
+  ExternalCompleteResponse,
+  ExternalIntent,
+  ExternalLinksResponse,
+  ExternalProviderInfo,
+  UserResponse,
+} from '../api/types';
 import { API_BASE_URL } from '../config';
 import { setLocale } from '../i18n';
 import { isSupportedLocale } from '../i18n/locale';
@@ -41,6 +48,12 @@ async function post<T>(path: string, body: unknown, opts: { timeoutMs?: number }
     throw new ApiError(res.status, problem);
   }
   if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`);
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => undefined));
   return (await res.json()) as T;
 }
 
@@ -122,6 +135,41 @@ export const useAuthStore = defineStore('auth', {
     async login(userName: string, password: string) {
       const response = await post<AuthResponse>('/auth/login', { userName, password }, { timeoutMs: LOGIN_TIMEOUT_MS });
       this.applyAuthResponse(response);
+    },
+    /** The configured external login providers; unconfigured ones are not listed. A failure just means none are offered. */
+    async externalProviders(): Promise<ExternalProviderInfo[]> {
+      try {
+        return (await getJson<{ providers: ExternalProviderInfo[] }>('/auth/external/providers')).providers;
+      } catch {
+        return [];
+      }
+    },
+    /**
+     * Asks the server for the provider's sign-in URL and leaves for it. `returnUrl` is where the player lands afterwards;
+     * `existingOwnerId` (login only) is the guest id, so a settlement founded under it gets claimed like on register.
+     */
+    async startExternal(
+      provider: string,
+      intent: ExternalIntent,
+      opts: { returnUrl?: string; existingOwnerId?: string | null } = {},
+    ): Promise<void> {
+      const { redirectUrl } = await api.startExternalLogin(provider, { intent, ...opts });
+      window.location.assign(redirectUrl);
+    },
+    /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */
+    async completeExternal(code: string, userName?: string): Promise<ExternalCompleteResponse> {
+      const response = await post<ExternalCompleteResponse>('/auth/external/complete', { code, userName });
+      if (response.status === 'signedIn') this.applyAuthResponse(response.auth);
+      return response;
+    },
+    fetchExternalLinks(): Promise<ExternalLinksResponse> {
+      return api.getExternalLinks();
+    },
+    unlinkExternal(provider: string): Promise<void> {
+      return api.unlinkExternal(provider);
+    },
+    setPassword(newPassword: string, currentPassword?: string): Promise<void> {
+      return api.setPassword({ newPassword, currentPassword });
     },
     /**
      * Revokes the session server-side and forgets the stored refresh token,

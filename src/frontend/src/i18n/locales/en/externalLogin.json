@@ -1,0 +1,48 @@
+{
+  "continueWith": "Continue with {provider}",
+  "or": "or use a password",
+  "redirecting": "Opening {provider}…",
+  "done": {
+    "working": "Signing you in…",
+    "nameTitle": "Name your jarl",
+    "nameHint": "Your {provider} account is ready. Choose the name your jarl goes by.",
+    "nameSubmit": "Continue",
+    "nameSubmitting": "Creating account…",
+    "back": "← Back to log in",
+    "restoreFailed": "You're signed in, but your settlement didn't load. Reload the page to try again."
+  },
+  "errors": {
+    "cancelled": "The sign-in was cancelled.",
+    "invalidState": "The sign-in expired or was opened twice. Start it again.",
+    "providerError": "The provider reported a problem. Try again in a moment.",
+    "invalidCode": "This sign-in link is no longer valid. Start it again.",
+    "userNameTaken": "That name is taken. Pick another one.",
+    "nameInvalid": "The name must be at least 3 characters.",
+    "identityLinkedElsewhere": "That account is already linked to another player.",
+    "providerAlreadyLinked": "You already linked an account of this provider.",
+    "accountDisabled": "This account has been disabled.",
+    "lastLoginMethod": "This is your only way to log in. Set a password or link another account first.",
+    "invalidPassword": "The password is wrong or too short (at least 8 characters).",
+    "network": "No connection to the server. Check your internet and try again.",
+    "generic": "Something went wrong. Try again in a moment."
+  },
+  "linked": {
+    "title": "Linked accounts",
+    "hint": "Log in with these accounts instead of (or as well as) your password.",
+    "empty": "No account linked yet.",
+    "linkedSince": "linked {date}",
+    "link": "Link {provider}",
+    "unlink": "Unlink",
+    "unlinkConfirm": "Unlink {provider}?",
+    "unlinkYes": "Unlink",
+    "unlinkNo": "Keep",
+    "loading": "Loading…",
+    "passwordTitle": "Password",
+    "passwordNone": "You have no password yet. Set one to also log in with your username.",
+    "passwordSet": "Change your password.",
+    "currentPassword": "Current password",
+    "newPassword": "New password",
+    "passwordSubmit": "Save password",
+    "passwordSaved": "Password saved."
+  }
+}

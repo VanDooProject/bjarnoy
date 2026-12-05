@@ -1,0 +1,48 @@
+{
+  "continueWith": "Mit {provider} fortfahren",
+  "or": "oder mit Passwort",
+  "redirecting": "{provider} wird geöffnet…",
+  "done": {
+    "working": "Du wirst angemeldet…",
+    "nameTitle": "Benenne deinen Jarl",
+    "nameHint": "Dein {provider}-Konto ist bereit. Wähle den Namen, unter dem dein Jarl auftritt.",
+    "nameSubmit": "Weiter",
+    "nameSubmitting": "Konto wird erstellt…",
+    "back": "← Zurück zur Anmeldung",
+    "restoreFailed": "Du bist angemeldet, aber deine Siedlung ließ sich nicht laden. Lade die Seite neu und versuche es noch einmal."
+  },
+  "errors": {
+    "cancelled": "Du hast die Anmeldung abgebrochen.",
+    "invalidState": "Die Anmeldung ist abgelaufen oder wurde doppelt geöffnet. Starte sie neu.",
+    "providerError": "Der Anbieter meldet ein Problem. Versuch es gleich noch einmal.",
+    "invalidCode": "Dieser Anmeldelink gilt nicht mehr. Starte die Anmeldung neu.",
+    "userNameTaken": "Der Name ist schon vergeben. Wähle einen anderen.",
+    "nameInvalid": "Der Name braucht mindestens 3 Zeichen.",
+    "identityLinkedElsewhere": "Dieses Konto ist schon mit einem anderen Spieler verknüpft.",
+    "providerAlreadyLinked": "Du hast bei diesem Anbieter schon ein Konto verknüpft.",
+    "accountDisabled": "Dieses Konto ist gesperrt.",
+    "lastLoginMethod": "Das ist dein einziger Zugang. Lege erst ein Passwort fest oder verknüpfe ein anderes Konto.",
+    "invalidPassword": "Das Passwort ist falsch oder zu kurz (mindestens 8 Zeichen).",
+    "network": "Keine Verbindung zum Server. Prüfe dein Internet und versuch es erneut.",
+    "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal."
+  },
+  "linked": {
+    "title": "Verknüpfte Konten",
+    "hint": "Melde dich mit diesen Konten an, statt mit deinem Passwort oder zusätzlich dazu.",
+    "empty": "Noch kein Konto verknüpft.",
+    "linkedSince": "verknüpft am {date}",
+    "link": "{provider} verknüpfen",
+    "unlink": "Trennen",
+    "unlinkConfirm": "{provider} trennen?",
+    "unlinkYes": "Trennen",
+    "unlinkNo": "Behalten",
+    "loading": "Lädt…",
+    "passwordTitle": "Passwort",
+    "passwordNone": "Du hast noch kein Passwort. Lege eines fest, um dich auch mit deinem Benutzernamen anzumelden.",
+    "passwordSet": "Ändere dein Passwort.",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "passwordSubmit": "Passwort speichern",
+    "passwordSaved": "Passwort gespeichert."
+  }
+}
