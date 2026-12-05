@@ -1053,7 +1053,7 @@ public sealed partial record Army
             raid: army.Mission == ArmyMission.Raid,
             landAttackBonusPercent: landAttackBonusPercent,
             shipAttackBonusPercent: shipAttackBonusPercent,
-            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle, ground.Holder);
+            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle, ground.Holder, army.Loot);
         var plan = attack.Overall;
 
         // Loot leaves the defender's stock at the instant of battle even
@@ -1123,7 +1123,7 @@ public sealed partial record Army
         {
             Stacks = plan.AttackerSurvivors,
             Location = new ArmyLocation.InTransit(returning),
-            Loot = plan.LootTaken,
+            Loot = army.Loot + plan.LootTaken,
         }).WithProvisionsAt(battleInstant, provisionsAtBattle + attack.Refill);
 
         return new ArmyArrivalResult(survivorArmy, finalDefender, Fought: true, plan, guestLosses, siege, attack, defenderPostBattle.Garrison);
@@ -1173,7 +1173,7 @@ public sealed partial record Army
         {
             Stacks = plan.ArmySurvivors,
             Location = new ArmyLocation.InTransit(returning),
-            Loot = plan.Loot,
+            Loot = Loot + plan.Loot,
         }).WithProvisionsAt(battleInstant, provisionsAtBattle + plan.Refill);
     }
 

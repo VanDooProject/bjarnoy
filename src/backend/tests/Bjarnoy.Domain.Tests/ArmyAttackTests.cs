@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -780,6 +781,33 @@ public class ArmyAttackTests
         Assert.NotNull(arrival.Siege);
         Assert.False(arrival.Siege!.Applied);
         Assert.Equal(defender.Buildings.Count, arrival.DefenderSettlement.Buildings.Count);
+    }
+
+    // --- camp materials ride in the loot through a fight ---
+
+    [Theory]
+    [InlineData(ArmyMission.Attack)]
+    [InlineData(ArmyMission.Raid)]
+    public void Camp_materials_stay_in_the_loot_after_a_won_fight_and_the_plunder_only_fills_the_rest(ArmyMission mission)
+    {
+        var party = new UnitStack[] { new(UnitType.Axeman, 20), new(UnitType.CampBuilder, 2) };
+        var decision = TestArmy.PlanDispatch(
+            Found(garrison: [new UnitStack(UnitType.Axeman, 100), new UnitStack(UnitType.CampBuilder, 4)]),
+            party, 100, [], TargetHex, T0, Guid.CreateVersion7(), AllGrass(), mission, Guid.CreateVersion7());
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        var army = decision.Army!;
+        Assert.True(army.Loot.Covers(BeachCamp.Cost));
+        var movement = ((ArmyLocation.InTransit)army.Location).Movement;
+
+        var defender = Found(centre: TargetHex, garrison: []);
+        var arrival = Army.SettleArrival(army, defender, defenderSpeedFactor: 1.0, movement.ArrivesAt, seed: 7);
+
+        Assert.Equal(BattleWinner.Attacker, arrival.Battle!.Winner);
+        var loot = arrival.Army!.Loot;
+        Assert.True(loot.Covers(BeachCamp.Cost), "the camp materials survive the fight");
+        Assert.True(loot.Total > BeachCamp.Cost.Total, "plunder is added on top");
+        Assert.True(loot.Total <= arrival.Army.LootCapacity + 1e-6, "the plunder fills only the remaining capacity");
+        Assert.Equal(army.Loot + arrival.Battle.LootTaken, loot);
     }
 
     // --- Raid mission (issue #40 phase 7) ---

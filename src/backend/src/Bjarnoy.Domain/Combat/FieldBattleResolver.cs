@@ -332,11 +332,7 @@ public static class FieldBattleResolver
         IReadOnlyList<UnitStack> winnerSurvivors, ResourceAmounts winnerAlreadyCarried, ResourceAmounts loserCarried,
         double winnerProvisions)
     {
-        var totalCapacity = BattleResolver.LootCapacity(winnerSurvivors);
-        var alreadyUsed = winnerAlreadyCarried.Wood + winnerAlreadyCarried.Stone
-            + winnerAlreadyCarried.Food + winnerAlreadyCarried.Iron;
-        var remainingCapacity = Math.Max(0, totalCapacity - alreadyUsed);
         return BattleResolver.TakeLootAndRefill(
-            remainingCapacity, BattleResolver.FoodCapacity(winnerSurvivors), winnerProvisions, loserCarried);
+            BattleResolver.RemainingLootCapacity(winnerSurvivors, winnerAlreadyCarried), BattleResolver.FoodCapacity(winnerSurvivors), winnerProvisions, loserCarried);
     }
 }

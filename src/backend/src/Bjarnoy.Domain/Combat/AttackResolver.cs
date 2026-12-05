@@ -84,6 +84,7 @@ public static class AttackResolver
     /// <param name="terrainAt">Needed for a fleet: Fire Ships only burn a building standing on a sea hex.</param>
     /// <param name="provisionsAtBattle">The attacker's provisions at the battle instant: a won land fight refills them from the target's food first.</param>
     /// <param name="holder">Who holds the fight hex (<see cref="FightHolder"/>); both fights use it. The default is the defender.</param>
+    /// <param name="alreadyCarried">The loot the army already carries (camp materials): the plunder only fills the capacity left over.</param>
     public static AttackPlan Resolve(
         IReadOnlyList<UnitStack> attackerStacks,
         IReadOnlyList<UnitStack> defenderHome,
@@ -98,7 +99,8 @@ public static class AttackResolver
         IReadOnlyList<PlacedBuilding> defenderBuildings,
         Func<HexCoord, Terrain>? terrainAt,
         double provisionsAtBattle,
-        FightHolder holder = FightHolder.Defender)
+        FightHolder holder = FightHolder.Defender,
+        ResourceAmounts alreadyCarried = default)
     {
         ArgumentNullException.ThrowIfNull(attackerStacks);
         ArgumentNullException.ThrowIfNull(defenderHome);
@@ -112,13 +114,13 @@ public static class AttackResolver
         {
             return ResolveLandArmy(
                 attackerStacks, homeLand, guestLand, defenseBonusPercent, lootAvailable, seed, raid, landAttackBonusPercent,
-                targetBuildingCoord, defenderBuildings, provisionsAtBattle, holder);
+                targetBuildingCoord, defenderBuildings, provisionsAtBattle, holder, alreadyCarried);
         }
 
         ArgumentNullException.ThrowIfNull(terrainAt);
         return ResolveFleet(
             attackerStacks, defenderHome, defenderGuests, homeLand, guestLand, defenseBonusPercent, lootAvailable, seed, raid,
-            landAttackBonusPercent, shipAttackBonusPercent, targetBuildingCoord, defenderBuildings, terrainAt, provisionsAtBattle, holder);
+            landAttackBonusPercent, shipAttackBonusPercent, targetBuildingCoord, defenderBuildings, terrainAt, provisionsAtBattle, holder, alreadyCarried);
     }
 
     private static AttackPlan ResolveLandArmy(
@@ -133,7 +135,8 @@ public static class AttackResolver
         HexCoord? targetBuildingCoord,
         IReadOnlyList<PlacedBuilding> defenderBuildings,
         double provisionsAtBattle,
-        FightHolder holder)
+        FightHolder holder,
+        ResourceAmounts alreadyCarried)
     {
         var landFight = BattleResolver.Resolve(
             attackerStacks, Army.MergeStacksByType(homeLand, guestLand), defenseBonusPercent, ResourceAmounts.Zero, seed,
@@ -142,7 +145,7 @@ public static class AttackResolver
         // The land army carries the loot itself; the food that refills its provisions comes off the top.
         var (loot, refill) = landFight.Winner == BattleWinner.Attacker
             ? BattleResolver.TakeLootAndRefill(
-                BattleResolver.CarryCapacity(landFight.AttackerSurvivors), BattleResolver.FoodCapacity(landFight.AttackerSurvivors),
+                BattleResolver.RemainingLootCapacity(landFight.AttackerSurvivors, alreadyCarried), BattleResolver.FoodCapacity(landFight.AttackerSurvivors),
                 provisionsAtBattle, lootAvailable)
             : (ResourceAmounts.Zero, 0);
         landFight = landFight with { LootTaken = loot };
@@ -184,7 +187,8 @@ public static class AttackResolver
         IReadOnlyList<PlacedBuilding> defenderBuildings,
         Func<HexCoord, Terrain> terrainAt,
         double provisionsAtBattle,
-        FightHolder holder)
+        FightHolder holder,
+        ResourceAmounts alreadyCarried)
     {
         var (ships, passengers) = ShipCargo.SplitForFight(attackerStacks);
         var homeShips = ShipCargo.Ships(defenderHome);
@@ -256,7 +260,7 @@ public static class AttackResolver
         // refills the provisions of everyone aboard comes off the top.
         var (loot, refill) = landWon
             ? BattleResolver.TakeLootAndRefill(
-                BattleResolver.LootCapacity(shipSurvivors), BattleResolver.FoodCapacity(survivors), provisionsAtBattle, lootAvailable)
+                BattleResolver.RemainingLootCapacity(shipSurvivors, alreadyCarried), BattleResolver.FoodCapacity(survivors), provisionsAtBattle, lootAvailable)
             : (ResourceAmounts.Zero, 0);
         if (landFight is not null)
         {
