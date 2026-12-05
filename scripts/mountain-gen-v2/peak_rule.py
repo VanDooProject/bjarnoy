@@ -25,13 +25,15 @@ Island changes against the study (docs/design/world-generation-rules.md, "Mounta
     it touches stays one connected region, so no range ever cuts an island in two; the next-best candidate
     is tried when the best would.
 
-Coordinates are the game's axial (q, r). Directions k index DIRA (the study's order, counter-clockwise in
-the peak frame); the game's `HexCoord.Directions` index of k is (6 - k) % 6.
+Everything is in the game's frame: axial (q, r), directions k index DIRA = `HexCoord.Directions` /
+`NEIGHBOR_DIRS`, and a rotation turns k into k + 1. The catalogue is already converted from the asset frame
+(build_catalogue.py: cell (q, r) -> (-r, -q), direction k -> (k + 2) % 6); the asset frame's rotation index carries
+over unchanged, so a piece placed with rotation `rot` is drawn from camera CAM[rot] of compose_peakstyle.
 """
 import json
 import sys
 
-DIRA = [(1, 0), (0, 1), (-1, 1), (-1, 0), (0, -1), (1, -1)]
+DIRA = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)]
 DOT2 = [2, 1, -1, -2, -1, 1]          # 2 cos(60 (k - h)) by (k - h) mod 6
 
 # ---- hash salts (docs/design/river-generation.md, hash-offset registry): odd numbers 701..727
@@ -120,11 +122,11 @@ def hexdist(a, b):
 
 
 def rot_cell(c, k):
-    x, z = c[0], c[1]
-    y = -x - z
+    """Cell c turned k steps of DIRA (DIRA[i] -> DIRA[i + 1]) about the origin."""
+    q, r = c
     for _ in range(k % 6):
-        x, y, z = -z, -x, -y
-    return (x, z)
+        q, r = q + r, -q
+    return (q, r)
 
 
 def turn_sign(travel, k):

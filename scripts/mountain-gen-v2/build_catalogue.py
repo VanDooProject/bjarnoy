@@ -22,32 +22,50 @@ SIZE = {"peaksc_end_a": 0, "peaksc_end_b": 0, "peaksc_link": 1, "peaksc_bend": 1
 FOOTHILLS = ("peaks_single_s", "peaks_knoll", "peaks_twin")
 
 root, out = sys.argv[1], sys.argv[2]
+
+
+# The asset catalogues use compose_peakstyle's frame (pointy-top world(), DIRA (1,0),(0,1),(-1,1),...). Under the
+# compositor's screen() that frame shows asset direction 0 straight up and 1 up-left; the game's flat-top axial shows
+# (0,-1) up and (-1,0) up-left, so the game cell of asset cell (q, r) is (-r, -q) and asset direction k is game
+# direction (k + 2) % 6 (HexCoord.Directions order). A rotation by one step is the same turn in both frames, so the
+# rotation index (and the per-rotation readability) carries over.
+def cell(c):
+    return [-c[1], -c[0]]
+
+
+def conv(e):
+    return dict(e, cells=[cell(c) for c in e["cells"]], exits=[[cell(c), (k + 2) % 6] for c, k in e["exits"]])
+
 peak = os.path.join(root, "MapTiles", "hextile", "peakstyle")
 cat = json.load(open(os.path.join(peak, "catalogue.json")))
-pieces = [dict(name=n, size=SIZE[n], cells=e["cells"], exits=e["exits"]) for n, e in cat.items() if n in SIZE]
-pieces += [dict(name=n, size=-1, cells=cat[n]["cells"], exits=[]) for n in FOOTHILLS]
+pieces = [dict(name=n, size=SIZE[n], cells=[cell(c) for c in e["cells"]],
+               exits=[[cell(c), (k + 2) % 6] for c, k in e["exits"]]) for n, e in cat.items() if n in SIZE]
+pieces += [dict(name=n, size=-1, cells=[cell(c) for c in cat[n]["cells"]], exits=[]) for n in FOOTHILLS]
 assert len(pieces) == len(SIZE) + len(FOOTHILLS)
 looks = []
 tarn = json.load(open(os.path.join(peak, "tarns", "catalogue.json")))
 for n, e in tarn.items():
     if "outflow" in e:
         looks.append(dict(name=n, cells=e["cells"], exits=e["exits"], outflowCell=e["outflow"]["cell"],
-                          outflowEdge=e["outflow"]["edge"], readability=e["readability"]))
+                          outflowEdge=e["outflow"]["edge"], readability=e["readability"], base=e["outflow"]["base"]))
 for n, e in json.load(open(os.path.join(peak, "springs", "catalogue.json"))).items():
     looks.append(dict(name=n, cells=e["cells"], exits=e["exits"], outflowCell=e["spring"]["cell"],
-                      outflowEdge=e["spring"]["edge"], readability=e["readability"]))
+                      outflowEdge=e["spring"]["edge"], readability=e["readability"], base=e["spring"]["base"]))
 for n, e in json.load(open(os.path.join(peak, "waterfalls", "catalogue.json"))).items():
     if e.get("animated"):
         continue
     looks.append(dict(name=n, cells=e["cells"], exits=e["exits"], outflowCell=e["pool"]["cell"],
-                      outflowEdge=e["pool"]["mouth"], readability=e["readability"]))
+                      outflowEdge=e["pool"]["mouth"], readability=e["readability"], base=e["pool"]["base"]))
+looks = [dict(lk, cells=[cell(c) for c in lk["cells"]], exits=[[cell(c), (k + 2) % 6] for c, k in lk["exits"]],
+              outflowCell=cell(lk["outflowCell"]), outflowEdge=(lk["outflowEdge"] + 2) % 6) for lk in looks]
 gorge = tarn["peakt_gorge1"]
 doc = {
     "source": "VanDooProject/3D_assets MapTiles/hextile/peakstyle (catalogue.json, tarns/, springs/, waterfalls/); "
               "built by scripts/mountain-gen-v2/build_catalogue.py",
     "pieces": pieces,
     "looks": looks,
-    "gorge": {"piece": gorge["base"], "look": "peakt_gorge1", "edges": gorge["gorge"]["edges"]},
+    "gorge": {"piece": gorge["base"], "look": "peakt_gorge1", "edges": [(k + 2) % 6 for k in gorge["gorge"]["edges"]],
+              "base": gorge["gorge"]["base"], "baseRot": gorge["gorge"]["base_rot"]},
 }
 with open(out, "w") as f:
     f.write("{\n")
@@ -83,9 +101,11 @@ lines += ["    ];", "", "    public static readonly PeakLookDef[] Looks =", "   
 for lk in looks:
     rd = ", ".join(f'"{x}"' for x in lk["readability"])
     lines.append(f'        new("{lk["name"]}", {cells_cs(lk["cells"])}, {exits_cs(lk["exits"])}, '
-                 f'new({lk["outflowCell"][0]}, {lk["outflowCell"][1]}), {lk["outflowEdge"]}, [{rd}]),')
+                 f'new({lk["outflowCell"][0]}, {lk["outflowCell"][1]}), {lk["outflowEdge"]}, [{rd}], "{lk["base"]}"),')
 lines += ["    ];", "", f'    public const string GorgePiece = "{gorge["base"]}";', "",
-          f'    public static readonly int[] GorgeEdges = [{", ".join(str(k) for k in gorge["gorge"]["edges"])}];', "}", ""]
+          f'    public static readonly int[] GorgeEdges = [{", ".join(str((k + 2) % 6) for k in gorge["gorge"]["edges"])}];', "",
+          f'    public const string GorgeBase = "{gorge["gorge"]["base"]}";', "",
+          f'    public const int GorgeBaseRot = {gorge["gorge"]["base_rot"]};', "}", ""]
 os.makedirs(os.path.dirname(cs_out), exist_ok=True)
 with open(cs_out, "w") as f:
     f.write("\n".join(lines))
