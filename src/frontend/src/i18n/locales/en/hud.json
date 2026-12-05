@@ -44,7 +44,7 @@
     "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
-    "nameJarlTrigger": "Name your jarl",
+    "nameJarlTrigger": "Create account",
     "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
@@ -505,11 +505,11 @@
     "campInstructions": "The last hex of the route is where the beach camp is set up. Two camp builders go, and you can add ships and escorts. It costs {cost} and takes {time} to build once the army is there.",
     "foundInstructions": "The last hex of the route is where the settlement is founded. Five settlers go, and you can add ships and escorts. With ships the convoy sails and lands on the last hex.",
     "dispatchInstructions": "Click hexes on the map to plot a route — the last click is the destination. {count} {hexWord} plotted.",
-    "targetInstructions": "Choose a settlement to {mission}, then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
+    "targetInstructions": "Choose a target settlement ({mission}), then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
     "waypointWord": "waypoint | waypoints",
     "target": "Target:",
     "change": "Change",
-    "searchSettlements": "Search settlements to {mission}…",
+    "searchSettlements": "Search target settlements ({mission})…",
     "noSettlementsFound": "No other settlements found yet.",
     "supportNote": "The host feeds your troops once they arrive, but they still need enough food loaded for the round trip home if recalled.",
     "buildingPickerHint": "Preferred siege target — may change if it's no longer there by the time your army arrives.",
