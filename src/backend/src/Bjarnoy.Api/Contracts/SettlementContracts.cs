@@ -228,7 +228,7 @@ public sealed record TrainingOrderResponse(
 /// <param name="MaxWaitingOrders">
 /// Zero means the waiting queue is premium-locked for this settlement — the
 /// client's only signal that premium is required, so it never needs its own
-/// premium flag. Non-zero (currently always <c>Settlement.MaxWaitingOrders</c>)
+/// premium flag. Non-zero (<c>Settlement.MaxWaitingOrders</c>: the construction slots, at least 3)
 /// means the player can queue behind a full set of slots.
 /// </param>
 /// <param name="MaxOrdersPerHex">
@@ -359,7 +359,7 @@ public sealed record SettlementResponse(
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
         var speedFactor = session.SpeedFactor;
-        var maxWaitingOrders = session.Anchor.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? Settlement.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Anchor.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? domain.MaxWaitingOrders : 0;
 
         // Only a fishing hut needs its own orientation (see PlacedBuildingResponse), read off its own member's shore.
         string? OrientationFor(SettlementEntity member, BuildingType type, HexCoord coord) =>
@@ -483,7 +483,10 @@ public sealed record WorldClockResponse(
 /// Another building the settlement must already have standing, at
 /// <paramref name="Level"/> or higher, before this one may be placed.
 /// </summary>
-public sealed record BuildingPrerequisiteResponse(string Type, int Level);
+/// <param name="Soil">
+/// <c>wheat</c> or <c>pumpkin</c> when the prerequisite applies only on islands of that soil; null when it applies everywhere.
+/// </param>
+public sealed record BuildingPrerequisiteResponse(string Type, int Level, string? Soil = null);
 
 /// <param name="AllowedTerrain">
 /// Empty both for "any land" and for a <paramref name="RequiresCoastalWater"/>
@@ -505,9 +508,13 @@ public sealed record BuildingPrerequisiteResponse(string Type, int Level);
 /// <param name="NewPlacementDisabled">The building can no longer be placed anew (the Quarry); standing ones keep working.</param>
 /// <param name="RequiresBogKinds">Bog tile kinds the building must stand on (empty: no such requirement): plain moss, a creek.</param>
 /// <param name="AlsoOnBogKinds">Bog tile kinds a land building may also stand on (the tower and the walls: plain moss).</param>
-/// <param name="LakeShoreKinds">Bog tile kinds a coastal-water building may stand on instead of coastal water (the Fishing Hut: half shore).</param>
+/// <param name="LakeShoreKinds">Bog tile kinds a coastal-water building may stand on instead of coastal water (the Fishing Hut: inlet, shore and half shore).</param>
 /// <param name="RequiresRiverShapes">River tile shapes a river building's own hex must have (empty: no river building; the bridge's shapes too).</param>
 /// <param name="ExcludedRiverVariants">River art variants that disqualify an otherwise matching shape (the Sawmill: the hairpin loop).</param>
+/// <param name="RequiredSoil">
+/// <c>wheat</c> or <c>pumpkin</c> when the building can only be newly placed on an island with that soil (Farm, Crop Mill: wheat;
+/// Pumpkin Farm: pumpkin); null for any island.
+/// </param>
 /// <param name="Prerequisites">
 /// Other buildings that must stand before this one may be placed — <em>all</em>
 /// of them, not any one. Empty when there are none. These gate placement, so
@@ -531,6 +538,7 @@ public sealed record BuildingDefinitionResponse(
     bool OccupiesMostSlots,
     int ClaimRadius,
     IReadOnlyList<BuildingPrerequisiteResponse> Prerequisites,
+    string? RequiredSoil,
     string? RingCategory,
     int RingOrder,
     bool NewPlacementDisabled,
@@ -559,7 +567,8 @@ public sealed record BuildingDefinitionResponse(
             definition.SlotCost,
             definition.OccupiesMostSlots,
             definition.ClaimRadius,
-            [.. definition.Prerequisites.Select(p => new BuildingPrerequisiteResponse(p.Type.ToWireName(), p.Level))],
+            [.. definition.Prerequisites.Select(p => new BuildingPrerequisiteResponse(p.Type.ToWireName(), p.Level, p.Soil?.ToString().ToLowerInvariant()))],
+            definition.RequiredSoil?.ToString().ToLowerInvariant(),
             definition.RingCategory?.ToString().ToLowerInvariant(),
             definition.RingOrder,
             BuildingCatalogue.NewPlacementDisabled.Contains(definition.Type),
@@ -616,15 +625,27 @@ public static class SettlementRelations
         GameDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isMine);
+        var relationOfUser = await OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
+        return s => isMine(s) ? Mine : relationOfUser(s.UserId);
+    }
+
+    /// <summary>
+    /// A lookup from an owner's account to how it stands to the caller: <c>mine</c> for the caller's own account, else <c>guild</c>
+    /// or <c>treaty</c> through <see cref="GuildRelations"/>, else <c>rival</c> (an anonymous owner or caller is in no guild). The
+    /// key a client colours by when it must not learn the owner's ids (a foreign army: <see cref="ForeignArmyResponse"/>).
+    /// </summary>
+    public static async Task<Func<Guid, string>> OfUserForCallerAsync(
+        GameDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
+    {
         var guildRelation = callerUserId is not null
             ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)
             : null;
 
-        return s =>
+        return userId =>
         {
-            if (isMine(s)) return Mine;
             if (guildRelation is null || callerUserId is not { } caller) return Rival;
-            return guildRelation(caller, s.UserId) switch
+            if (userId == caller) return Mine;
+            return guildRelation(caller, userId) switch
             {
                 GuildRelation.SameGuild => Guild,
                 GuildRelation.Treaty => Treaty,
@@ -690,12 +711,15 @@ public sealed record UnitDefinitionResponse(
     int CargoSlots,
     int ShipSlots,
     double UpkeepPerHour,
+    bool Ranged,
     ResourceLine TrainingCost,
     double TrainingSeconds,
     int RequiredLonghouseLevel,
     string? RequiredUnitType,
     string RequiredBuildingType,
-    IReadOnlyList<string> SiegeTargets)
+    int RequiredBuildingLevel,
+    IReadOnlyList<string> SiegeTargets,
+    int FireCraftPerLevel)
 {
     public static UnitDefinitionResponse From(UnitDefinition definition)
     {
@@ -713,12 +737,15 @@ public sealed record UnitDefinitionResponse(
             definition.CargoSlots,
             definition.ShipSlots,
             definition.UpkeepPerHour,
+            definition.Ranged,
             ResourceLine.From(definition.TrainingCost),
             definition.TrainingDuration.TotalSeconds,
             definition.RequiredLonghouseLevel,
             definition.RequiredUnitType?.ToWireName(),
             definition.RequiredBuildingType.ToWireName(),
-            SiegeTargetNames(definition.SiegeTargets));
+            definition.RequiredBuildingLevel,
+            SiegeTargetNames(definition.SiegeTargets),
+            definition.FireCraftPerLevel);
     }
 
     /// <summary>The lowercase wire names of the kinds of building a siege engine can damage: <c>walls</c>, <c>towers</c>, <c>buildings</c>.</summary>

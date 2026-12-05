@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.Movement;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -125,18 +126,35 @@ public class ArmyGatheringTests
     }
 
     [Fact]
-    public void Every_route_search_of_a_gathered_dispatch_draws_from_one_budget()
+    public void A_gathered_dispatch_fits_when_its_first_search_does_however_many_groups_search_the_same_leg()
     {
         var tower = new HexCoord(3, 0);
         var target = new HexCoord(10, 0);
         var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
         var longest = HexPathfinder.Search(Centre, target, Grass, isLandUnit: true).Expanded;
 
-        // Enough for the longest single search, not for all the searches the order makes together.
+        // The budget is exactly the longest single search: the other group's search to the same stop and the merged army's way on
+        // (the rest of the anchor's route) must not be paid for again out of the order's budget.
         var decision = Send(
             settlement, 100, [], target, Grass, longest, false, (Centre, Spearmen(10)), (tower, Spearmen(10)));
 
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(tower, Assert.Single(decision.Gatherings!).Hex);
+    }
+
+    [Fact]
+    public void A_gathered_dispatch_whose_first_search_is_too_long_is_refused()
+    {
+        var tower = new HexCoord(3, 0);
+        var target = new HexCoord(10, 0);
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var longest = HexPathfinder.Search(Centre, target, Grass, isLandUnit: true).Expanded;
+
+        var decision = Send(
+            settlement, 100, [], target, Grass, longest - 1, false, (Centre, Spearmen(10)), (tower, Spearmen(10)));
+
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
+        Assert.InRange(decision.RouteProgress, 0.5, 1);
         Assert.True(Send(settlement, 100, [], target, Grass, (Centre, Spearmen(10)), (tower, Spearmen(10))).Accepted);
     }
 
@@ -254,7 +272,7 @@ public class ArmyGatheringTests
     {
         var dock = new HexCoord(3, 0);
         UnitStack[] ships = [new UnitStack(UnitType.Karve, 1)];
-        var settlement = WithUnits(Found((dock, BuildingType.Dockyard)), (Centre, Spearmen(8)), (dock, ships));
+        var settlement = WithUnits(Found((dock, BuildingType.Harbour)), (Centre, Spearmen(8)), (dock, ships));
         var decision = Send(settlement, 100, [], new HexCoord(6, 0), Strait, (Centre, Spearmen(8)), (dock, ships));
         var group = GroupAt(decision, Centre);
         var crowded = group with { Stacks = [new UnitStack(UnitType.Spearman, 15)] };
@@ -406,7 +424,7 @@ public class ArmyGatheringTests
     {
         var dock = new HexCoord(3, 0);
         UnitStack[] ships = [new UnitStack(UnitType.Karve, 1)];
-        var settlement = WithUnits(Found((dock, BuildingType.Dockyard)), (Centre, Spearmen(5)), (dock, ships));
+        var settlement = WithUnits(Found((dock, BuildingType.Harbour)), (Centre, Spearmen(5)), (dock, ships));
 
         var decision = Send(settlement, 100, [], new HexCoord(6, 0), Strait, (Centre, Spearmen(5)), (dock, ships));
 
@@ -430,7 +448,7 @@ public class ArmyGatheringTests
         var far = new HexCoord(3, 12);
         UnitStack[] ships = [new UnitStack(UnitType.Karve, 2)];
         var settlement = WithUnits(
-            Found((near, BuildingType.Dockyard), (far, BuildingType.Dockyard)), (Centre, Spearmen(5)), (near, ships), (far, ships));
+            Found((near, BuildingType.Harbour), (far, BuildingType.Harbour)), (Centre, Spearmen(5)), (near, ships), (far, ships));
 
         var decision = Send(settlement, 200, [], new HexCoord(7, 6), Strait, (Centre, Spearmen(5)), (near, ships), (far, ships));
 
@@ -449,13 +467,39 @@ public class ArmyGatheringTests
     }
 
     [Fact]
+    public void A_fleet_gathered_from_two_docks_fits_the_budget_a_single_dock_dispatch_to_the_same_target_needs()
+    {
+        // The far dock's way to the target runs through the near dock, where the fleets meet and which is also the home spot.
+        var near = new HexCoord(3, 0);
+        var far = new HexCoord(3, 4);
+        var target = new HexCoord(3, -4);
+        UnitStack[] ships = [new UnitStack(UnitType.Karve, 1)];
+        var settlement = WithUnits(Found((near, BuildingType.Harbour), (far, BuildingType.Shipyard)), (near, ships), (far, ships));
+
+        // The budget one-dock dispatches to the target need: the dearer of the two just fits, one less is refused.
+        var budget = Math.Max(
+            HexPathfinder.Search(near, target, Strait, isLandUnit: false).Expanded,
+            HexPathfinder.Search(far, target, Strait, isLandUnit: false).Expanded);
+        Assert.True(Send(settlement, 200, [], target, Strait, budget, false, (far, ships)).Accepted);
+        Assert.Equal(
+            DispatchRejection.RouteTooLong, Send(settlement, 200, [], target, Strait, budget - 1, false, (far, ships)).Rejection);
+
+        // Both docks' searches to the stop together cost more than that; the repeat from the second dock and the merged fleet's way on
+        // must not be paid for out of the order's budget again.
+        var decision = Send(settlement, 200, [], target, Strait, budget, false, (near, ships), (far, ships));
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(2, decision.Armies!.Count);
+    }
+
+    [Fact]
     public void The_dock_is_chosen_by_free_slots_before_the_walk()
     {
         // 12 spearmen need 12 slots: the near dock's single karve offers 10, the far dock's two offer 20.
         var near = new HexCoord(3, 0);
         var far = new HexCoord(3, 12);
         var settlement = WithUnits(
-            Found((near, BuildingType.Dockyard), (far, BuildingType.Dockyard)),
+            Found((near, BuildingType.Harbour), (far, BuildingType.Harbour)),
             (Centre, Spearmen(12)), (near, [new UnitStack(UnitType.Karve, 1)]), (far, [new UnitStack(UnitType.Karve, 2)]));
 
         var decision = Send(
@@ -473,7 +517,7 @@ public class ArmyGatheringTests
         var far = new HexCoord(3, 12);
         UnitStack[] ships = [new UnitStack(UnitType.Karve, 1)];
         var settlement = WithUnits(
-            Found((near, BuildingType.Dockyard), (far, BuildingType.Dockyard)), (Centre, Spearmen(15)), (near, ships), (far, ships));
+            Found((near, BuildingType.Harbour), (far, BuildingType.Harbour)), (Centre, Spearmen(15)), (near, ships), (far, ships));
 
         var decision = Send(settlement, 200, [], new HexCoord(7, 6), Strait, (Centre, Spearmen(15)), (near, ships), (far, ships));
 
@@ -506,6 +550,31 @@ public class ArmyGatheringTests
             departed.Provisions, 6);
         Assert.Equal(gathering.HomeSpot, departed.HomeSpot);
         Assert.Null(departed.GatheringId);
+    }
+
+    [Fact]
+    public void The_departure_gives_every_search_its_own_budget_so_it_does_not_fail_where_the_plan_succeeded()
+    {
+        // Two walls, each with its gap far out: the way on to the stop and the way home each need a long detour (~150k expansions, under one
+        // budget of 250k), together over one. The plan does not pay for the join -> first stop leg again, so the departure must not either.
+        const int d = 280;
+        static Terrain Walled(HexCoord c) =>
+            Math.Abs(c.Q) == d / 2 && Math.Abs(c.R) < d ? Terrain.Sea : Terrain.Grass;
+
+        var tower = new HexCoord(3, 0);
+        var stop = new HexCoord(d, 0);
+        var home = new HexCoord(-d, 0);
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var decision = Send(settlement, 100, [], new HexCoord(10, 0), Grass, (Centre, Spearmen(10)), (tower, Spearmen(10)));
+        var gathering = Assert.Single(decision.Gatherings!) with { Hex = Centre, Stops = [stop], HomeSpot = home };
+        var merged = Army.MergeGatheringMembers([GroupAt(decision, Centre), GroupAt(decision, tower)], gathering.DepartAt);
+
+        var onward = HexPathfinder.Search(Centre, stop, Walled, isLandUnit: true).Expanded;
+        var homeward = HexPathfinder.Search(Centre, home, Walled, isLandUnit: true).Expanded;
+        Assert.InRange(Math.Max(onward, homeward), 1, HexPathfinder.MaxExpandedNodes);
+        Assert.True(onward + homeward > HexPathfinder.MaxExpandedNodes, $"searches too cheap to exceed one budget: {onward} + {homeward}");
+
+        Assert.NotNull(Army.PlanGatheringDeparture(merged, gathering, gathering.DepartAt, Walled));
     }
 
     [Fact]
@@ -588,5 +657,23 @@ public class ArmyGatheringTests
         Assert.True(order.Accepted, $"expected accept, got {order.Rejection}");
         Assert.Null(order.Army!.GatheringId);
         Assert.Equal(standing.GatheringId, order.Remainder!.GatheringId);
+    }
+
+    [Fact]
+    public void A_gathered_dispatch_takes_one_camp_cost_per_full_set_of_builders_over_all_groups_in_the_first_armys_loot()
+    {
+        // One builder at each spot: together a full set, so one camp cost, carried within the whole army's loot capacity.
+        var tower = new HexCoord(3, 0);
+        UnitStack[] centreGroup = [new UnitStack(UnitType.CampBuilder, 1)];
+        UnitStack[] towerGroup = [new UnitStack(UnitType.CampBuilder, 1)];
+        var settlement = WithUnits(Found((tower, BuildingType.Tower)), (Centre, centreGroup), (tower, towerGroup));
+
+        var decision = Send(settlement, 80, [], new HexCoord(10, 0), Grass, (Centre, centreGroup), (tower, towerGroup));
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        Assert.Equal(BeachCamp.Cost, decision.Armies!.Aggregate(ResourceAmounts.Zero, (sum, a) => sum + a.Loot));
+        var paid = settlement.Resources.At(T0) - decision.Settlement!.Resources.At(T0);
+        Assert.Equal(200, paid.Wood, 6);
+        Assert.Equal(100, paid.Stone, 6);
     }
 }

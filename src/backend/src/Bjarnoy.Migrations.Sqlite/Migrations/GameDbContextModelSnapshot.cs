@@ -343,6 +343,11 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("Mission")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Path")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -365,7 +370,7 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<DateTimeOffset?>("RoutePlannedAt")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("TargetBuildingQ")
@@ -386,6 +391,12 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<DateTimeOffset>("TurnAroundAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("WorldId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GatheringId");
@@ -395,6 +406,8 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.HasIndex("AtHome", "IsSupporting");
 
                     b.HasIndex("TargetSettlementId", "IsSupporting");
+
+                    b.HasIndex("WorldId", "OwnerId");
 
                     b.ToTable("armies", (string)null);
                 });
@@ -426,6 +439,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
 
                     b.Property<int>("R")
                         .HasColumnType("INTEGER");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("TEXT");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");
@@ -505,6 +521,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -532,6 +551,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -555,16 +577,28 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("AttackerReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("AttackerSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("AttackerVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<string>("DefenderOwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("DefenderReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("DefenderSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("DefenderVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<double>("DefensePower")
                         .HasColumnType("REAL");
@@ -717,6 +751,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("Tier")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CampReportId");
@@ -733,6 +770,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<double>("ArmyPower")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("ArmyVolleyPower")
                         .HasColumnType("REAL");
 
                     b.Property<bool>("CampCleared")
@@ -776,6 +816,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Seed")
@@ -932,8 +975,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<double>("SideAPower")
                         .HasColumnType("REAL");
 
+                    b.Property<DateTimeOffset?>("SideAReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SideASettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("SideAVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<bool>("SideAWasDefending")
                         .HasColumnType("INTEGER");
@@ -949,8 +998,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<double>("SideBPower")
                         .HasColumnType("REAL");
 
+                    b.Property<DateTimeOffset?>("SideBReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SideBSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("SideBVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<bool>("SideBWasDefending")
                         .HasColumnType("INTEGER");
@@ -992,6 +1047,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("UnitType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("VolleyCount")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
@@ -1866,6 +1924,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("AcceptorReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("AcceptorSettlementId")
                         .HasColumnType("TEXT");
 
@@ -1887,6 +1948,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<string>("PosterOwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("PosterReadAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("PosterSettlementId")
@@ -2196,6 +2260,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("REAL");
 
@@ -2268,8 +2335,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("REAL");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("INTEGER");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("REAL");
@@ -2280,6 +2353,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Radius")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("RenownFollowsSpeed")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("RunState")
@@ -2369,19 +2445,26 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany()
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "TargetSettlement")
                         .WithMany()
                         .HasForeignKey("TargetSettlementId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.Navigation("Gathering");
 
                     b.Navigation("Settlement");
 
                     b.Navigation("TargetSettlement");
+
+                    b.Navigation("World");
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.ArmyReportEntity", b =>

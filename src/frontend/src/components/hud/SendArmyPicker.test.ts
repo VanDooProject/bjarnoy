@@ -162,6 +162,7 @@ describe('SendArmyPicker', () => {
           garrisonSpots: [],
           buildings: [],
           availableFood: 50,
+          available: { wood: 0, stone: 0, food: 50, iron: 0 },
           armies: [army('far-army', { settlementId: 'far-1' })],
         },
       ];
@@ -221,7 +222,8 @@ describe('SendArmyPicker', () => {
   });
 
   it('a marching army shows the premium lock and cannot be selected without premium', async () => {
-    const world = setup([army('march', {}, inOneHour())]);
+    // A second army that can go keeps the picker a choice (with one option it is picked on its own).
+    const world = setup([army('march', {}, inOneHour()), army('stand')]);
 
     const wrapper = mountPicker();
     await routesArrive();
@@ -281,7 +283,7 @@ describe('SendArmyPicker', () => {
     const count = 10;
     const walkHours = (6 + 4) / spearman.speed;
     const neededFood = walkHours * spearman.upkeepPerHour * count;
-    setup([army('stand', { provisions: neededFood - 1 })]);
+    setup([army('stand', { provisions: neededFood - 1 }), army('fed')]);
 
     const wrapper = mountPicker();
     await routesArrive();
@@ -321,6 +323,35 @@ describe('SendArmyPicker', () => {
     expect(world.dispatchDraft?.route).toEqual([{ q: 4, r: 0 }]);
   });
 
+  it('with only the home garrison able to go it hands over to the dispatch form without a pick', async () => {
+    const returning = army('ret');
+    returning.movement!.isReturning = true;
+    const world = setup([returning]);
+
+    mountPicker();
+    await vi.waitFor(() => expect(world.sendPicker).toBeNull());
+
+    expect(world.dispatchDraft?.route).toEqual([{ q: 4, r: 0 }]);
+  });
+
+  it('with only one field army able to go it is selected and the rows that cannot go are not listed', async () => {
+    const returning = army('ret');
+    returning.movement!.isReturning = true;
+    const world = setup([army('stand'), returning], []);
+
+    const wrapper = mountPicker();
+    // Nothing is picked while a route is still being searched: a pending row may still turn out to go.
+    expect(world.sendPicker?.selectedId).toBeNull();
+    await vi.waitFor(() => expect(world.sendPicker?.selectedId).toBe('stand'));
+    await nextTick();
+
+    expect(wrapper.findAll('.send-row').map((r) => r.attributes('data-source'))).toEqual(['stand']);
+    expect(wrapper.find('.send-go').exists()).toBe(true);
+    // The one option cannot be unselected: there is nothing else to pick.
+    await wrapper.get('[data-source="stand"] .send-row-head').trigger('click');
+    expect(world.sendPicker?.selectedId).toBe('stand');
+  });
+
   it('closing drops the order being composed', async () => {
     const world = setup([army('stand')]);
     const wrapper = mountPicker();
@@ -331,5 +362,44 @@ describe('SendArmyPicker', () => {
 
     expect(world.sendPicker).toBeNull();
     expect(world.fieldOrderDraft).toBeNull();
+  });
+
+  describe('founding', () => {
+    function settlersArmy(id: string) {
+      return army(id, { stacks: [{ unit: 'settler', count: 6 }, { unit: 'spearman', count: 3 }] });
+    }
+    function openFounding(armies: ArmyResponse[], garrison = [{ unit: 'settler', count: 5 }]) {
+      const world = setup(armies, garrison);
+      world.openSendPicker({ q: 4, r: 0 }, { mission: 'found' });
+      return world;
+    }
+
+    it('lists the garrison and the army that hold five settlers, each with its settlers, under the Found settlement mission', async () => {
+      openFounding([settlersArmy('walker'), army('plain')]);
+
+      const wrapper = mountPicker();
+      await routesArrive();
+
+      expect(wrapper.get('.send-picker-title-text').text()).toContain('Found settlement');
+      expect(wrapper.get('[data-source="home:home-1"] .send-row-sub').text()).toBe('Home · 5 settlers');
+      expect(wrapper.get('[data-source="walker"] .send-row-sub').text()).toBe('Army · 6 settlers at (10, 0)');
+      expect(wrapper.get('[data-source="walker"] .send-row-mission').text()).toBe('Found settlement');
+      expect(wrapper.get('[data-source="plain"]').classes()).toContain('is-off');
+      expect(wrapper.get('[data-source="plain"]').text()).toContain('Needs 5 settlers');
+    });
+
+    it('a selected army keeps its five settlers: the minus stops there', async () => {
+      const world = openFounding([settlersArmy('walker')]);
+      const wrapper = mountPicker();
+      await routesArrive();
+
+      await wrapper.get('[data-source="walker"] .send-row-head').trigger('click');
+      world.setFieldOrderUnitCount('settler', 5);
+      await nextTick();
+
+      const settlerRow = wrapper.findAll('.send-stepper').find((r) => r.text().includes('Settler'))!;
+      expect((settlerRow.findAll('.stepper-btn')[0]!.element as HTMLButtonElement).disabled).toBe(true);
+      expect(world.fieldOrderDraft?.mission).toBe('found');
+    });
   });
 });

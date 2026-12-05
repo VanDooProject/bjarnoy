@@ -6,7 +6,7 @@ import MapStatusOverlay from './MapStatusOverlay.vue';
 import type { WorldModel } from '../../lib/map/WorldModel';
 import type { AxialCoord } from '../../lib/hex/coords';
 import type { Tile } from '../../lib/map/types';
-import type { HoverInfo, RenderMode } from '../../lib/map/HexMapRenderer';
+import type { ArmyClickHit, HoverInfo, RenderMode } from '../../lib/map/HexMapRenderer';
 
 const props = defineProps<{
   // Defaults to 'settlement' — every existing caller (SettlementView's ring-
@@ -55,6 +55,9 @@ const props = defineProps<{
   // HexMapRendererOptions.previewSea / confineCamera.
   previewSea?: boolean;
   confineCamera?: boolean;
+  // Asked on a tap on an army's marker (after `army-tap`): true keeps the tap from also reaching the tile below. A prop, not an event,
+  // because an emit cannot return the answer — see HexMapRendererOptions.armyTapStopsAtMarker.
+  armyTapStops?: (armyId: string) => boolean;
 }>();
 const emit = defineEmits<{
   'hex-click': [coord: AxialCoord, tile: Tile, screen: { x: number; y: number }];
@@ -66,7 +69,13 @@ const emit = defineEmits<{
   // into another hex) — see HexMapRendererOptions.onWaypointTap.
   'waypoint-tap': [index: number];
   // An army's marker was tapped — see HexMapRendererOptions.onArmyTap.
-  'army-tap': [armyId: string, screen: { x: number; y: number }];
+  'army-tap': [armyId: string, screen: { x: number; y: number }, hit: ArmyClickHit];
+  // The mouse is over army markers (every marker under it, topmost first; empty = none) — see HexMapRendererOptions.onArmyHover.
+  'army-hover': [armyIds: string[], screen: { x: number; y: number }];
+  // A press held on the map (only while the renderer's long press is on) and the hold filling up to it — see
+  // HexMapRendererOptions.onLongPress / onLongPressProgress.
+  'long-press': [screen: { x: number; y: number }];
+  'long-press-progress': [state: { screen: { x: number; y: number } } | null];
   // Docs/design/zoom-transition.md: a wheel/pinch zoom crossed the enter- or
   // exit-threshold — see HexMapRendererOptions.onZoomModeChange.
   'zoom-mode-change': [mode: RenderMode];
@@ -96,7 +105,11 @@ const { renderer, loadState, animLoad, mountError, retry: retryMount } = useHexM
   onHoverChange: (info) => emit('hover', info),
   onWaypointMove: (index, coord) => emit('waypoint-move', index, coord),
   onWaypointTap: (index) => emit('waypoint-tap', index),
-  onArmyTap: (armyId, screen) => emit('army-tap', armyId, screen),
+  onArmyTap: (armyId, screen, hit) => emit('army-tap', armyId, screen, hit),
+  onArmyHover: (armyIds, screen) => emit('army-hover', armyIds, screen),
+  armyTapStopsAtMarker: (armyId) => props.armyTapStops?.(armyId) ?? false,
+  onLongPress: (screen) => emit('long-press', screen),
+  onLongPressProgress: (state) => emit('long-press-progress', state),
   onZoomModeChange: (mode) => emit('zoom-mode-change', mode),
   onCameraChange: () => emit('camera-change'),
 });

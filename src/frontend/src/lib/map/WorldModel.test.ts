@@ -16,6 +16,7 @@ import { DEFAULT_GENERATION, enumerateIslands, soilAt, springMountainShapeAt } f
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
+import { ownedAcrossEdges } from './realmBorders';
 import {
   guidedBuildTarget,
   guidedTypesStarted,
@@ -759,7 +760,7 @@ describe('WorldModel.applyServerSnapshot — merged fisher hut', () => {
 });
 
 describe('WorldModel.placeBuilding — fishing hut and sawmill', () => {
-  it('places a fishing hut directly on a coastal-water hex, like the fishing hut/dockyard', () => {
+  it('places a fishing hut directly on a coastal-water hex, like the fishing hut/harbour', () => {
     const model = new WorldModel(20260825);
     const { settlement } = foundLandedSettlement(model);
     // A settlement's *founding* spot is guaranteed no sea within two hexes
@@ -1051,7 +1052,7 @@ describe('WorldModel.soilForSettlement / soilAtIslandCentre', () => {
   });
 });
 
-describe('WorldModel.placeBuilding — PumpkinFarm soil gate', () => {
+describe('WorldModel.placeBuilding — farm soil gate', () => {
   it('refuses a new PumpkinFarm on a Wheat-soil island', () => {
     const model = new WorldModel(11);
     const { settlement, at } = foundLandedSettlement(model);
@@ -1082,7 +1083,7 @@ describe('WorldModel.placeBuilding — PumpkinFarm soil gate', () => {
     expect(model.placeBuilding(settlement.id, spot, 'pumpkinfarm')).toBe(true);
   });
 
-  it('never refuses Farm, on either soil', () => {
+  it('accepts a new Farm on a Wheat-soil island', () => {
     const model = new WorldModel(11);
     const { settlement, at } = foundLandedSettlement(model);
     const centre = findIslandCentreWithSoil(model.seed, 'wheat');
@@ -1095,6 +1096,21 @@ describe('WorldModel.placeBuilding — PumpkinFarm soil gate', () => {
     if (!spot) throw new Error('no empty land near founding — pick a different test seed');
 
     expect(model.placeBuilding(settlement.id, spot, 'farm')).toBe(true);
+  });
+
+  it('refuses a new Farm on a Pumpkin-soil island', () => {
+    const model = new WorldModel(11);
+    const { settlement, at } = foundLandedSettlement(model);
+    const centre = findIslandCentreWithSoil(model.seed, 'pumpkin');
+    settlement.islandId = 'isl-pumpkin';
+    model.setIslands([{ id: 'isl-pumpkin', name: 'Pumpkinisle', q: centre.q, r: centre.r }]);
+
+    const spot = hexesInRadius(at, model.borderRadius(settlement)).find(
+      (c) => isEmptyGrass(model, c),
+    );
+    if (!spot) throw new Error('no empty land near founding — pick a different test seed');
+
+    expect(model.placeBuilding(settlement.id, spot, 'farm')).toBe(false);
   });
 
   it('allows PumpkinFarm when the settlement has no resolvable island (permissive default)', () => {
@@ -1699,6 +1715,17 @@ describe('WorldModel wildlife camps', () => {
     expect(model.getTile(3, 4).camp?.family).toBe('wolfden');
   });
 
+  it('fords lists the bear rapids camps only, cleared or not', () => {
+    const model = new WorldModel();
+    model.terrainOf = () => 'grass';
+    model.setCamps([
+      { family: 'bearrapids', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'otterslide', coord: { q: 5, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'wolfden', coord: { q: 7, r: 4 }, level: 2, orientation: 'SE' },
+    ]);
+    expect([...model.fords()]).toEqual(['3,4']);
+  });
+
   it('setCamps gives a whale road (a water camp) no guard range and no start-position exclusion', () => {
     const model = new WorldModel(1);
     model.setCamps([{ family: 'whaleroad', coord: { q: 3, r: 4 }, level: 5, orientation: 'SE' }]);
@@ -2190,7 +2217,7 @@ describe('WorldModel inland lakes', () => {
     expect(lake.every((c) => !model.isSea(c.q, c.r))).toBe(true);
   });
 
-  it('places a Fishing Hut on an inland-lake shore, and refuses a Dockyard and any other building there', () => {
+  it('places a Fishing Hut on an inland-lake shore, and refuses a Harbour and any other building there', () => {
     const model = new WorldModel(20260825);
     const { settlement } = foundLandedSettlement(model);
     settlement.level = 6;
@@ -2201,7 +2228,7 @@ describe('WorldModel inland lakes', () => {
     model.setInlandLakeTiles([shore]);
 
     expect(model.getTile(shore.q, shore.r)).toMatchObject({ terrain: 'inlandlake', isCoastalWater: true });
-    expect(model.placeBuilding(settlement.id, shore, 'dockyard')).toBe(false);
+    expect(model.placeBuilding(settlement.id, shore, 'harbour')).toBe(false);
     expect(model.placeBuilding(settlement.id, shore, 'shrineofnjord')).toBe(false);
     expect(model.placeBuilding(settlement.id, shore, 'farm')).toBe(false);
     expect(model.placeBuilding(settlement.id, shore, 'fishinghut')).toBe(true);
@@ -2308,12 +2335,14 @@ describe('WorldModel bog buildings', () => {
     expect(model.getTile(hex(1).q, hex(1).r).buildingType).toBe('hammerschmiede');
   });
 
-  it('places the Fishing Hut on a lake half shore, and on no other bog hex', () => {
+  it('places the Fishing Hut on a lake inlet, shore or half shore, and on no other bog hex', () => {
     const { model, settlement, hex } = bogSettlement();
-    for (const i of [0, 1, 3, 4, 5, 6, 7]) {
+    for (const i of [0, 1, 4, 5, 7]) {
       expect(model.placeBuilding(settlement.id, hex(i), 'fishinghut'), `hex ${i}`).toBe(false);
     }
     expect(model.placeBuilding(settlement.id, hex(2), 'fishinghut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, hex(3), 'fishinghut')).toBe(true);
+    expect(model.placeBuilding(settlement.id, hex(6), 'fishinghut')).toBe(true);
   });
 
   it('refuses every grass building on bog ground (the PR3 open point)', () => {
@@ -2360,7 +2389,7 @@ describe('WorldModel bog buildings', () => {
 
   describe('lake decorations', () => {
     /** A lake of radius 3 whose shore ring holds half-shore tiles; the settlement (LH 3, radius 3) claims the ring's near side. */
-    function lakeWorld(seed: number) {
+    function lakeWorld(seed: number, shoreKind: 'inlet' | 'shore' | 'half' = 'half') {
       const model = new WorldModel(seed);
       const at = model.findLandfall({ q: 0, r: 0 })!;
       const settlement = model.foundSettlement('p1', 'Tester', 'Testerhold', at);
@@ -2368,7 +2397,7 @@ describe('WorldModel bog buildings', () => {
       model.claimTerritory(settlement.id);
       const centre = { q: at.q + 6, r: at.r };
       const lake = hexesInRadius(centre, 3).map((c) => bogTile(c.q, c.r, 'lake'));
-      const shore = hexRing(centre, 4).map((c) => bogTile(c.q, c.r, 'half', [], null, ['E', 'NE', 'NW']));
+      const shore = hexRing(centre, 4).map((c) => bogTile(c.q, c.r, shoreKind, [], null, shoreKind === 'half' ? ['E', 'NE', 'NW'] : shoreKind === 'shore' ? ['E', 'NE'] : ['E']));
       model.setBogTiles([...lake, ...shore]);
       const huts = shore.filter((s) => model.placeBuilding(settlement.id, s, 'fishinghut'));
       return { model, settlement, lake, shore, huts, centre };
@@ -2389,6 +2418,24 @@ describe('WorldModel bog buildings', () => {
           expect(model.lakePropAt(l.q, l.r)).toBe(expected.get(`${l.q},${l.r}`));
         }
         seen += expected.size;
+      }
+      expect(seen).toBeGreaterThan(0);
+    });
+
+    it('asks for props for a hut on a one- or two-edge shore just as for one on a half shore', () => {
+      let seen = 0;
+      for (const seed of [1, 2, 3, 7, 42, DEMO_SEED]) {
+        for (const kind of ['inlet', 'shore'] as const) {
+          const { model, lake, huts } = lakeWorld(seed, kind);
+          if (huts.length === 0) continue;
+          const expected = placeLakeProps(
+            seed,
+            lake,
+            huts.map((h) => ({ q: h.q, r: h.r, type: 'fishinghut' as const })),
+          );
+          for (const l of lake) expect(model.getTile(l.q, l.r).lakeProp, `seed ${seed} at ${l.q},${l.r}`).toBe(expected.get(`${l.q},${l.r}`));
+          seen += expected.size;
+        }
       }
       expect(seen).toBeGreaterThan(0);
     });
@@ -2812,6 +2859,30 @@ describe('WorldModel.applyRivalBuildings', () => {
     expect(model.getTile(5, 7).buildingType).toBe('longhouse');
   });
 
+  it("a rival's cut-off tower (outsideRealm) claims no disc of its own, a connected one does", () => {
+    const model = new WorldModel(20260825);
+    const rival = model.registerSettlement({
+      id: 'rival-1',
+      ownerId: 'rival-1',
+      ownerName: 'Rival',
+      name: 'Rivalhold',
+      q: 5,
+      r: 5,
+      level: 2,
+      resources: { wood: 0, stone: 0, food: 0, brick: 0, iron: 0 } as never,
+      rates: {} as never,
+      foundedAt: 0,
+    });
+    model.applyRivalBuildings([
+      rivalBuilding(9, 5, { type: 'tower', level: 1 }),
+      { ...rivalBuilding(14, 5, { type: 'tower', level: 1 }), outsideRealm: true },
+    ]);
+
+    const centres = model.claimDiscsOf(rival.id).map((d) => `${d.q},${d.r}`);
+    expect(centres).toContain('9,5');
+    expect(centres).not.toContain('14,5');
+  });
+
   it('replaces the previous set: moved walls follow and walls gone server-side disappear', () => {
     const model = new WorldModel(20260825);
     model.applyRivalBuildings([rivalBuilding(5, 5), rivalBuilding(5, 6)]);
@@ -2961,6 +3032,17 @@ describe('WorldModel chained towers', () => {
     expect(owner(along(5))).toBe(settlement.id);
     expect(model.visionDiscsFor(settlement)).toHaveLength(2);
     expect(model.claimDiscsOf(settlement.id).some((d) => d.q === along(7).q)).toBe(false);
+  });
+
+  it('a tower cut off by a dropped link gets no border of its own, not even on its own hex', () => {
+    const { model, settlement, along, snap } = setup();
+    snap(settlement, [along(3), along(5), along(7)]);
+    expect(model.realmBorderOwnerAt(along(7).q, along(7).r)).toBe(settlement.id);
+
+    snap(settlement, [along(3), along(7)]); // the middle tower is gone: the far one is out of reach
+
+    expect(model.realmBorderOwnerAt(along(7).q, along(7).r)).toBeUndefined();
+    expect(model.realmBorderOwnerAt(along(5).q, along(5).r)).toBe(settlement.id);
   });
 
   it('reconnecting the chain claims the far side again', () => {
@@ -3141,6 +3223,62 @@ describe('WorldModel server-resolved realm', () => {
   });
 });
 
+// Docs/design/economy.md, "A linked group is one realm": two of the player's settlements whose claims touch draw one border around
+// both, not a line along the seam between them (or round a hex one of them owns inside the other's claim).
+describe('WorldModel linked realm border', () => {
+  const setup = () => {
+    const model = new WorldModel(20260825);
+    const { settlement: a, at } = foundLandedSettlement(model);
+    a.level = 2;
+    model.claimTerritory(a.id);
+    const along = (k: number) => ({ q: at.q + k, r: at.r });
+    // Longhouse level 2 claims radius 3, so B six hexes east touches A along along(3).
+    const b = model.registerSettlement({ ...a, id: 'linked-b', name: 'B', ...along(6), level: 2, foundedAt: a.foundedAt + 1 });
+    model.claimTerritory(b.id);
+    return { model, a, b, at, along };
+  };
+  const realmEdges = (model: WorldModel, c: { q: number; r: number }) =>
+    ownedAcrossEdges({ realmBorderKeyAt: (q, r) => model.realmBorderKeyAt(q, r) }, c, model.realmBorderKeyAt(c.q, c.r)!);
+
+  it('draws no line on the seam between two touching settlements of the player', () => {
+    const { model, a, b, along } = setup();
+    const aSide = along(3);
+    const bSide = along(4);
+    expect(model.realmBorderOwnerAt(aSide.q, aSide.r)).toBe(a.id);
+    expect(model.realmBorderOwnerAt(bSide.q, bSide.r)).toBe(b.id);
+    expect(model.realmBorderKeyAt(aSide.q, aSide.r)).toBe(model.realmBorderKeyAt(bSide.q, bSide.r));
+    // Both hexes sit on the axis between the two longhouses, deep inside the joined realm: no outer edge at all.
+    expect(realmEdges(model, aSide).every(Boolean)).toBe(true);
+    expect(realmEdges(model, bSide).every(Boolean)).toBe(true);
+    // The joined realm's far rim still has its outline.
+    const rim = along(9);
+    expect(model.realmBorderOwnerAt(rim.q, rim.r)).toBe(b.id);
+    expect(realmEdges(model, rim).some((owned) => !owned)).toBe(true);
+  });
+
+  it('keeps the line between two settlements of the player on different islands whose claims meet', () => {
+    const { model, a, b, along } = setup();
+    a.islandId = 'island-a';
+    b.islandId = 'island-b';
+    expect(model.realmBorderKeyAt(along(3).q, along(3).r)).not.toBe(model.realmBorderKeyAt(along(4).q, along(4).r));
+  });
+
+  it("keeps a hex inside the realm when B's building stands on ground only A claims", () => {
+    const { model, a, b, at } = setup();
+    const ground = hexesInRadius(at, 1).find((c) => model.isLand(c.q, c.r) && !model.getTile(c.q, c.r).buildingType)!;
+    model.applyServerSnapshot(b.id, {
+      level: b.level,
+      resources: b.resources,
+      rates: b.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [{ q: ground.q, r: ground.r, type: 'farm', level: 1 }],
+    });
+    expect(model.getTile(ground.q, ground.r).ownerId).toBe(b.id);
+    expect(model.realmBorderOwnerAt(ground.q, ground.r)).toBe(a.id);
+    expect(realmEdges(model, ground).every(Boolean)).toBe(true);
+  });
+});
+
 // A settlement whose Longhouse is destroyed (level 0) sees nothing around its centre (docs/design/skirmish/realm-takeover.md);
 // the same decision as its claim (`longhouseDiscs`). Its towers keep their sight only while chained to another Longhouse.
 describe('WorldModel destroyed Longhouse vision', () => {
@@ -3279,5 +3417,63 @@ describe('WorldModel.hexTakesBuilding — the onboarding pointer target', () => 
 
     queue.push(makePendingOrder('lumberjack', pointerTarget(model, settlement, 'lumberjack', queue)!));
     expect(nextGuidedType(guidedTypesStarted(placed, queue))).toBeNull();
+  });
+});
+
+describe('WorldModel: Naglfar, a camp drawn as a 7-hex giant tile', () => {
+  const anchor = { q: 40, r: 40 };
+  const camp = { family: 'naglfar', coord: anchor, level: 1, orientation: 'SE' as const };
+  const stateOf = (empty: boolean) => ({
+    q: anchor.q,
+    r: anchor.r,
+    family: 'naglfar',
+    orientation: 'SE',
+    level: 1,
+    effectiveLevel: 1,
+    strong: true,
+    guardRange: 8,
+    garrison: empty ? { young: 0, adult: 0, alpha: 0 } : { young: 0, adult: 100, alpha: 1 },
+    fullGarrison: { young: 0, adult: 100, alpha: 1 },
+    empty,
+    calmUntil: null,
+    aggressive: !empty,
+    clears: 0,
+    removed: false,
+    leftover: { wood: 0, stone: 0, food: 0, iron: 0 },
+  });
+
+  it('tags all 7 footprint hexes as a naglfar giant of the anchor and resolves each to the one camp', () => {
+    const model = new WorldModel(20260824);
+    model.setCamps([camp]);
+    for (const { coord, part } of giantCoverage(anchor)) {
+      const tile = model.getTile(coord.q, coord.r);
+      expect(tile.giant).toMatchObject({ family: 'naglfar', anchor, part, orientation: 'SE' });
+      expect(model.campAt(coord)?.family).toBe('naglfar');
+      expect(model.campAnchorAt(coord)).toEqual(anchor);
+      expect(model.campTileOf(tile).camp?.family).toBe('naglfar');
+    }
+    expect(model.camps()).toHaveLength(1);
+    expect(model.campAt({ q: anchor.q + 2, r: anchor.r })).toBeUndefined();
+  });
+
+  it('shows the crewed art level while it has crew and the beaten one once its garrison is empty', () => {
+    const model = new WorldModel(20260824);
+    model.setCamps([camp]);
+    const outer = giantCoverage(anchor)[3].coord;
+    expect(model.giantArtLevelAt(model.getTile(outer.q, outer.r))).toBe(1);
+    model.setCampStates([stateOf(false)]);
+    expect(model.giantArtLevelAt(model.getTile(outer.q, outer.r))).toBe(1);
+    expect(model.setCampStates([stateOf(true)])).toBe(true);
+    expect(model.giantArtLevelAt(model.getTile(outer.q, outer.r))).toBe(0);
+    expect(model.giantArtLevelAt(model.getTile(anchor.q, anchor.r))).toBe(0);
+  });
+
+  it('guards 8 hexes from the anchor, and a plain giant keeps art level 0', () => {
+    const model = new WorldModel(20260824);
+    model.setCamps([camp]);
+    expect(model.getTile(anchor.q, anchor.r).camp?.guardRange).toBe(8);
+    model.setGiants([{ family: 'giantmountain', anchor: { q: 60, r: 60 }, orientation: 'SE' }]);
+    expect(model.giantArtLevelAt(model.getTile(60, 60))).toBe(0);
+    expect(model.campAt({ q: 60, r: 60 })).toBeUndefined();
   });
 });

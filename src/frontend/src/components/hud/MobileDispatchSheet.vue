@@ -14,19 +14,20 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../../stores/world';
-import { useUnitCatalogueStore } from '../../stores/unitCatalogue';
 import { useAuthStore } from '../../stores/auth';
 import { DEMO_MODE } from '../../config';
 import type { MessageSchema } from '../../i18n/schema';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchSlots from './DispatchSlots.vue';
+import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import {
   dispatchHasDestination,
   isRouteDestination,
-  maxAffordableProvisions,
 } from '../../lib/units/armyDispatch';
 import DispatchTargetBuildingPicker from './DispatchTargetBuildingPicker.vue';
 import SendArmyPicker from './SendArmyPicker.vue';
@@ -36,7 +37,6 @@ import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 
 const world = useWorldStore();
 const auth = useAuthStore();
-const catalogue = useUnitCatalogueStore();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 // A layer on the phone stack while mounted (MapView mounts it only while an order is being composed).
@@ -78,16 +78,7 @@ function quantityFor(unit: string): number {
   return draft.value?.unitCounts[unit] ?? 0;
 }
 function applyQuantity(unit: string, value: number, max: number) {
-  const clamped = Number.isFinite(value) ? Math.max(0, Math.min(Math.floor(value), max)) : 0;
-  world.setDispatchUnitCount(unit, clamped);
-  // Same re-proposal ArmyPanel's setQuantity does — the carry capacity
-  // changed, so the previous provisions figure may no longer be the
-  // sensible default (the player can still edit it after).
-  if (draft.value) {
-    world.setDispatchProvisions(
-      maxAffordableProvisions(draft.value.unitCounts, catalogue.byType, world.dispatchSource?.availableFood ?? world.hud.available.food),
-    );
-  }
+  world.setDispatchUnitCount(unit, Number.isFinite(value) ? Math.max(0, Math.min(Math.floor(value), max)) : 0);
 }
 function decrement(unit: string, max: number) {
   applyQuantity(unit, quantityFor(unit) - 1, max);
@@ -187,7 +178,11 @@ const summaryText = computed(() => {
   return t('hud.dispatchSheet.stopsSummary', { count: n, stopWord: t('hud.dispatchSheet.stopWord', n) });
 });
 const missionLabel = computed(() =>
-  isFieldOrder.value ? t('hud.dispatchSheet.fieldOrderTitle') : missionName(draft.value?.mission ?? 'move'),
+  isFieldOrder.value
+    ? fieldDraft.value?.mission === 'found' || fieldDraft.value?.mission === 'setupcamp'
+      ? missionName(fieldDraft.value.mission)
+      : t('hud.dispatchSheet.fieldOrderTitle')
+    : missionName(draft.value?.mission ?? 'move'),
 );
 const undoDisabled = computed(() =>
   isFieldOrder.value ? fieldOrderRouteLength.value === 0 : routeLength.value === 0,
@@ -306,26 +301,20 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
               <button type="button" class="stepper-btn" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) === 0" @click="decrement(row.unit, row.available)">{{ t('hud.dispatchSheet.decrement') }}</button>
               <span class="stepper-count">{{ quantityFor(row.unit) }} / {{ row.available }}</span>
               <button type="button" class="stepper-btn" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) >= row.available" @click="increment(row.unit, row.available)">{{ t('hud.dispatchSheet.increment') }}</button>
-              <button type="button" class="stepper-all" :disabled="!isRowSelectable(row.unit)" @click="setAll(row.unit, row.available)">{{ t('hud.dispatchSheet.allButton') }}</button>
+              <button type="button" class="stepper-all" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) >= row.available" @click="setAll(row.unit, row.available)">{{ t('hud.dispatchSheet.allButton') }}</button>
             </div>
           </div>
           <div v-if="!garrisonRows.length" class="status-subtext">{{ t('hud.armyPanel.noUnitsAvailable') }}</div>
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
-        <label class="provisions-field">
-          <span>{{ t('hud.armyPanel.provisions') }}</span>
-          <input
-            type="number"
-            min="0"
-            :value="draft.provisions"
-            @input="world.setDispatchProvisions(Number(($event.target as HTMLInputElement).value))"
-          />
-        </label>
+        <DispatchProvisionsField touch />
       </template>
 
       <template v-else-if="isFieldOrder && fieldDraft">
+        <FieldOrderMissionTabs />
         <p v-if="!auth.isPremium" class="status-subtext waypoint-hint">
           {{ t('hud.armyPanel.freeAccountWaypoints') }}
           <strong>{{ t('hud.armyPanel.premium') }}</strong> {{ t('hud.armyPanel.premiumWaypointsNeeded') }}
@@ -638,22 +627,5 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
 .stepper-all:disabled {
   opacity: 0.4;
   cursor: default;
-}
-.provisions-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text);
-}
-.provisions-field input {
-  width: 90px;
-  padding: 6px;
-  background: transparent;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  color: var(--text);
-  font: inherit;
-  text-align: center;
 }
 </style>

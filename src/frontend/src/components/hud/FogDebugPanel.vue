@@ -27,6 +27,18 @@ const DRIFT_SPEED_MIN = 0;
 const DRIFT_SPEED_MAX = 5;
 const DRIFT_SPEED_STEP = 0.1;
 
+// The dark tier's desaturation filter (FogDesaturateFilter): three strengths, shown as percentages.
+const DESATURATE_SLIDERS: ReadonlyArray<{ key: 'desaturate' | 'brightPull' | 'darken'; label: string; max: number }> = [
+  { key: 'desaturate', label: 'Dark tier: desaturate', max: 1 },
+  { key: 'brightPull', label: 'Dark tier: pull bright tones', max: 1 },
+  { key: 'darken', label: 'Dark tier: darken', max: 0.8 },
+];
+const DESATURATE_STEP = 0.02;
+// The greying's ramp exponent (1 = linear), shown as a plain number.
+const DESATURATE_RAMP_MIN = 1;
+const DESATURATE_RAMP_MAX = 4;
+const DESATURATE_RAMP_STEP = 0.1;
+
 // Labelled to match FogPerfPanel's row names ("Terrain", "Borders", "Mask
 // fetch") so a toggle here and the number it moves there are easy to line
 // up. See map-fog-v2.md §2.8 for why this is a different flag set from v1's.
@@ -68,6 +80,34 @@ watch(
         :step="DRIFT_SPEED_STEP"
         :disabled="!flags.drift"
         v-model.number="tuning.driftSpeed"
+      />
+    </div>
+    <div v-for="slider in DESATURATE_SLIDERS" :key="slider.key" class="row slider-row" :class="{ disabled: !flags.maskOutOfSight }">
+      <span class="slider-label">
+        {{ slider.label }}
+        <span class="slider-value">{{ Math.round(tuning[slider.key] * 100) }}%</span>
+      </span>
+      <input
+        type="range"
+        :min="0"
+        :max="slider.max"
+        :step="DESATURATE_STEP"
+        :disabled="!flags.maskOutOfSight"
+        v-model.number="tuning[slider.key]"
+      />
+    </div>
+    <div class="row slider-row" :class="{ disabled: !flags.maskOutOfSight }">
+      <span class="slider-label">
+        Dark tier: greying ramp
+        <span class="slider-value">{{ tuning.desaturateRamp.toFixed(1) }}</span>
+      </span>
+      <input
+        type="range"
+        :min="DESATURATE_RAMP_MIN"
+        :max="DESATURATE_RAMP_MAX"
+        :step="DESATURATE_RAMP_STEP"
+        :disabled="!flags.maskOutOfSight"
+        v-model.number="tuning.desaturateRamp"
       />
     </div>
   </DebugPanel>

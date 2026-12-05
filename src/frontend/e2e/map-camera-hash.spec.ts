@@ -1,11 +1,12 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { foundSettlement, waitForMapReady } from './helpers';
+import { foundSettlement } from './helpers';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 type CameraView = { coord: { q: number; r: number }; zoom: number };
 const cameraView = (page: import('@playwright/test').Page) =>
   page.evaluate(
-    () => (window as unknown as { __settlementRenderer: () => { cameraView: CameraView } }).__settlementRenderer().cameraView,
+    () => window.__settlementRenderer().cameraView,
   );
 
 // The settlement view keeps its camera in the URL hash. Demo mode keeps its world in memory, so a
@@ -74,4 +75,13 @@ test('an invalid camera hash is ignored', async ({ page }) => {
   });
   await page.waitForTimeout(500);
   expect(await cameraView(page)).toEqual(before);
+});
+
+// The wait every founding flow ends on must still resolve when it starts after the camera hash was
+// written (a loaded runner): a glob without the hash never matches that URL.
+test('waiting for the settlement route still resolves once the camera hash is in the URL', async ({ page }) => {
+  test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+  await foundSettlement(page);
+  await expect.poll(() => new URL(page.url()).hash).toMatch(/^#q=-?\d+&r=-?\d+&z=\d+\.\d{2}$/);
+  await waitForSettlementRoute(page);
 });

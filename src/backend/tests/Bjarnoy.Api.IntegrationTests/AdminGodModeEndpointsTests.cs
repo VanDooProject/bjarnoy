@@ -394,6 +394,52 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(3, completed.Settlement.Garrison.Single(s => s.Unit == "thrall").Count);
     }
 
+    /// <summary>
+    /// The editor draws rivers and bog shores from the island's persisted tiles (the terrain sampler alone shows a river hex as
+    /// plain land): seeded rows must come back on exactly their hex, with their flow, width and lake-shore edges.
+    /// </summary>
+    [Fact]
+    public async Task The_layout_carries_the_persisted_river_and_bog_tile_of_each_hex()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+        var free = plain!.Hexes.Where(h => !h.IsCentre).Take(2).ToList();
+        Assert.All(plain.Hexes, h => { Assert.Null(h.River); Assert.Null(h.Bog); });
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = await db.Islands.FirstAsync(i => i.WorldId == worldId, Ct);
+            // Shape 1 = straight, width 1 = stream; directions are TileOrientation indices (0 = E, 3 = W); bog kind 4 = half.
+            island.RiverTiles = [.. island.RiverTiles, new RiverTileRecord(free[0].Q, free[0].R, 1, [3], 0, 1)];
+            island.BogTiles = [.. island.BogTiles, new BogTileRecord(free[1].Q, free[1].R, 4, [], null, [0, 1, 5])];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+
+        var riverHex = layout!.Hexes.Single(h => h.Q == free[0].Q && h.R == free[0].R);
+        Assert.NotNull(riverHex.River);
+        Assert.Equal("straight", riverHex.River.Shape);
+        Assert.Equal(["W"], riverHex.River.InDirections);
+        Assert.Equal("E", riverHex.River.OutDirection);
+        Assert.Equal("stream", riverHex.River.Width);
+        Assert.Null(riverHex.Bog);
+
+        var bogHex = layout.Hexes.Single(h => h.Q == free[1].Q && h.R == free[1].R);
+        Assert.NotNull(bogHex.Bog);
+        Assert.Equal("half", bogHex.Bog.Kind);
+        Assert.Equal(["E", "NE", "SE"], bogHex.Bog.WaterEdges);
+        Assert.Null(bogHex.River);
+
+        Assert.Equal(2, layout.Hexes.Count(h => h.River is not null || h.Bog is not null));
+    }
+
     [Fact]
     public async Task Instant_build_on_an_unknown_settlement_is_a_404()
     {
@@ -734,7 +780,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        db.Armies.Add(army);
+        db.AddArmyRows(army);
         await db.SaveChangesAsync(Ct);
 
         return army.Id;

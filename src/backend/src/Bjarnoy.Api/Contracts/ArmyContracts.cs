@@ -86,7 +86,7 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 
 /// <summary>
 /// Sends an army already out in the field onward (issue #156) — "move on" when it is standing at its current
-/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt or raid, against the
+/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt, raid, found or setupcamp, against the
 /// same targets and with the same checks as a dispatch from home. A standing army can send only part of itself. See
 /// <see cref="Army.PlanFieldOrder"/> for the exact rules, including when waypoints and continuing a march require a premium
 /// account.
@@ -97,8 +97,10 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 /// <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>, whose destination is always the target settlement's own hex.
 /// </param>
 /// <param name="Mission">
-/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c> or <c>"raid"</c>; <c>"found"</c> is refused
-/// (founding from the field is a retarget).
+/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c>, <c>"raid"</c>, <c>"found"</c> or <c>"setupcamp"</c>.
+/// A <c>"found"</c> order needs at least five settlers among the units that leave (five are used up, the rest garrison the new
+/// settlement); a <c>"setupcamp"</c> order at least two camp builders and one camp cost in the leaving part's loot (two builders and
+/// one cost are used up). Both use the destination hex as the site.
 /// </param>
 /// <param name="TargetSettlementId">Required for <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>.</param>
 /// <param name="TargetBuildingCoord">For <c>"attack"</c>/<c>"raid"</c>: required when the army that leaves is a fleet. For <c>"support"</c>: the garrison spot of the target to join (required).</param>
@@ -182,6 +184,7 @@ public sealed record MovementResponse(
 /// Rings of the map the army sees around itself while it travels: the highest <c>VisionRadius</c> among its unit types plus its
 /// home settlement's Odin's Ravens (<see cref="FogVisionRadii.ArmyVisionRadius"/>). The client's live fog layer draws it as is.
 /// </param>
+/// <param name="SettlementId">The army's home settlement; <see langword="null"/> for an army without a home (it cannot be recalled).</param>
 /// <param name="AtHome">True when the army is standing in its home settlement — <paramref name="Movement"/> is then null.</param>
 /// <param name="Supporting">
 /// True when the army is currently a guest garrison at
@@ -190,7 +193,12 @@ public sealed record MovementResponse(
 /// null here too, since a guest is not travelling.
 /// </param>
 /// <param name="StarvesAt">
-/// When the army's provisions run out and the whole army dies; only set while it cannot get home (<see cref="MovementResponse.IsStranded"/>).
+/// When the army's provisions run out and the whole army dies; only set while it cannot get home (<see cref="MovementResponse.IsStranded"/>,
+/// or it has no home).
+/// </param>
+/// <param name="Loot">
+/// What the army carries in its loot: plunder from a won fight, and the camp materials its camp builders took along (one
+/// camp cost per full set of builders). Zero when it carries nothing.
 /// </param>
 /// <param name="Position">
 /// Current hex: the home settlement's centre while <paramref name="AtHome"/>,
@@ -199,7 +207,7 @@ public sealed record MovementResponse(
 /// </param>
 public sealed record ArmyResponse(
     Guid Id,
-    Guid SettlementId,
+    Guid? SettlementId,
     string Mission,
     Guid? TargetSettlementId,
     bool AtHome,
@@ -212,6 +220,7 @@ public sealed record ArmyResponse(
     IReadOnlyList<ArmyUnitStackResponse> Stacks,
     MovementResponse? Movement,
     DateTimeOffset? StarvesAt,
+    ResourceAmountsResponse Loot,
     Guid? GatheringId = null,
     HexPointResponse? GatherHex = null,
     DateTimeOffset? GatherDepartsAt = null)
@@ -219,10 +228,13 @@ public sealed record ArmyResponse(
     public static ArmyResponse From(ArmyEntity entity, DateTimeOffset gameNow)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        ArgumentNullException.ThrowIfNull(entity.Settlement);
+        if (entity.SettlementId is not null)
+        {
+            ArgumentNullException.ThrowIfNull(entity.Settlement);
+        }
 
         var domain = entity.ToDomain();
-        var home = new HexCoord(entity.Settlement.CentreQ, entity.Settlement.CentreR);
+        var home = entity.Settlement is { } homeSettlement ? new HexCoord(homeSettlement.CentreQ, homeSettlement.CentreR) : domain.HomeSpot;
         var atHome = domain.Location is ArmyLocation.AtHome;
         var supporting = domain.Location is ArmyLocation.Supporting;
         var movement = domain.Location is ArmyLocation.InTransit inTransit ? inTransit.Movement : null;
@@ -248,26 +260,30 @@ public sealed record ArmyResponse(
             domain.ProvisionsAt(gameNow),
             domain.TotalSpeed,
             domain.TotalUpkeepPerHour,
-            FogVisionRadii.ArmyVisionRadius(domain.Stacks, entity.Settlement.ToDomain().VisionBonusRings),
+            // An army without a home has no Odin's Ravens behind it.
+            FogVisionRadii.ArmyVisionRadius(domain.Stacks, entity.Settlement?.ToDomain().VisionBonusRings ?? 0),
             [.. domain.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
             movement is null ? null : MovementResponse.From(movement),
             domain.StarvesAt,
+            ResourceAmountsResponse.From(domain.Loot),
             domain.GatheringId,
             gathering is null ? null : HexPointResponse.From(gathering.Hex),
             gathering?.DepartAt);
     }
 }
 
-/// <summary>An army as it appears in a settlement's army list.</summary>
-public sealed record ArmySummary(Guid Id, string Mission, bool AtHome, bool Supporting, HexPointResponse Position)
+/// <summary>
+/// An army as it appears in a settlement's army list. <paramref name="SettlementId"/> is its home settlement: null for an army
+/// without a home, which every realm of its owner lists.
+/// </summary>
+public sealed record ArmySummary(Guid Id, Guid? SettlementId, string Mission, bool AtHome, bool Supporting, HexPointResponse Position)
 {
     public static ArmySummary From(ArmyEntity entity, DateTimeOffset gameNow)
     {
         ArgumentNullException.ThrowIfNull(entity);
-        ArgumentNullException.ThrowIfNull(entity.Settlement);
 
         var domain = entity.ToDomain();
-        var home = new HexCoord(entity.Settlement.CentreQ, entity.Settlement.CentreR);
+        var home = entity.Settlement is { } homeSettlement ? new HexCoord(homeSettlement.CentreQ, homeSettlement.CentreR) : domain.HomeSpot;
         var atHome = domain.Location is ArmyLocation.AtHome;
         var supporting = domain.Location is ArmyLocation.Supporting;
 
@@ -279,7 +295,7 @@ public sealed record ArmySummary(Guid Id, string Mission, bool AtHome, bool Supp
         };
 
         return new ArmySummary(
-            entity.Id, domain.Mission.ToString().ToLowerInvariant(), atHome, supporting,
+            entity.Id, entity.SettlementId, domain.Mission.ToString().ToLowerInvariant(), atHome, supporting,
             HexPointResponse.From(position));
     }
 }
@@ -292,7 +308,7 @@ public sealed record ArmySummary(Guid Id, string Mission, bool AtHome, bool Supp
 /// via <see cref="ArmySummary"/> on their own settlement's army list.
 /// </summary>
 public sealed record GuestArmySummary(
-    Guid ArmyId, Guid OwnerSettlementId, double TotalUpkeepPerHour, IReadOnlyList<ArmyUnitStackResponse> Stacks)
+    Guid ArmyId, Guid? OwnerSettlementId, double TotalUpkeepPerHour, IReadOnlyList<ArmyUnitStackResponse> Stacks)
 {
     public static GuestArmySummary From(ArmyEntity entity)
     {
@@ -313,9 +329,11 @@ public sealed record ResourceAmountsResponse(double Wood, double Stone, double F
         new(amounts.Wood, amounts.Stone, amounts.Food, amounts.Iron);
 }
 
-public sealed record BattleReportAttackerLineResponse(string Unit, int Sent, int Lost, int Survived);
+/// <param name="Lost">Every loss of the fight; <paramref name="VolleyLost"/> is the part the volley took.</param>
+public sealed record BattleReportAttackerLineResponse(string Unit, int Sent, int Lost, int Survived, int VolleyLost = 0);
 
-public sealed record BattleReportDefenderLineResponse(string Unit, int Lost, int Survived);
+/// <param name="Lost">Every loss of the fight; <paramref name="VolleyLost"/> is the part the volley took.</param>
+public sealed record BattleReportDefenderLineResponse(string Unit, int Lost, int Survived, int VolleyLost = 0);
 
 /// <summary>The building-damage section of a battle report (issue #40 phase 5) — present only when catapult damage actually happened.</summary>
 public sealed record BattleReportSiegeResponse(
@@ -341,8 +359,8 @@ public sealed record BattleReportShipFightResponse(
         fight is null
             ? null
             : new BattleReportShipFightResponse(
-                [.. fight.AttackerLines.Select(l => new BattleReportAttackerLineResponse(l.Type.ToWireName(), l.Sent, l.Lost, l.Survived))],
-                [.. fight.DefenderLines.Select(l => new BattleReportDefenderLineResponse(l.Type.ToWireName(), l.Lost, l.Survived))],
+                [.. fight.AttackerLines.Select(l => new BattleReportAttackerLineResponse(l.Type.ToWireName(), l.Sent, l.Lost, l.Survived, l.VolleyLost))],
+                [.. fight.DefenderLines.Select(l => new BattleReportDefenderLineResponse(l.Type.ToWireName(), l.Lost, l.Survived, l.VolleyLost))],
                 fight.AttackPower,
                 fight.DefensePower,
                 fight.Winner.ToString().ToLowerInvariant());
@@ -355,6 +373,8 @@ public sealed record BattleReportShipFightResponse(
 /// </param>
 /// <param name="Winner">The whole attack's winner: <c>"attacker"</c> unless a fight was lost.</param>
 /// <param name="AttackPower">The land fight's attack power (the only fight of a land army); zero when a fleet fought no land fight.</param>
+/// <param name="AttackerVolleyPower">The attacker's ranged attack in the land fight's volley; zero without ranged units.</param>
+/// <param name="DefenderVolleyPower">The defender's ranged attack in the land fight's volley; zero without ranged units.</param>
 /// <param name="AttackerLines">The land fight's attacking side; empty when a fleet fought no land fight.</param>
 /// <param name="Siege">The siege engines' building damage after a won land fight.</param>
 /// <param name="ShipFight">The fight at sea of a fleet; <see langword="null"/> for a land army, a target without ships and older reports.</param>
@@ -375,6 +395,8 @@ public sealed record BattleReportResponse(
     string Winner,
     double AttackPower,
     double DefensePower,
+    double AttackerVolleyPower,
+    double DefenderVolleyPower,
     int Seed,
     ResourceAmountsResponse LootTaken,
     IReadOnlyList<BattleReportAttackerLineResponse> AttackerLines,
@@ -384,7 +406,8 @@ public sealed record BattleReportResponse(
     IReadOnlyList<ArmyUnitStackResponse> Drowned,
     int FireShipsBurned,
     BattleReportSiegeResponse? FireSiege,
-    string? ViewerSide = null)
+    string? ViewerSide = null,
+    bool Read = false)
 {
     /// <param name="entity">The stored report.</param>
     /// <param name="viewerOwnerId">The reading player; <see cref="ViewerSide"/> is the side that player fought on.</param>
@@ -396,7 +419,13 @@ public sealed record BattleReportResponse(
             : viewerOwnerId == entity.AttackerOwnerId ? "attacker"
             : viewerOwnerId == entity.DefenderOwnerId ? "defender"
             : null;
-        return From(entity.ToDomain()) with { ViewerSide = side };
+        var read = side switch
+        {
+            "attacker" => entity.AttackerReadAt is not null,
+            "defender" => entity.DefenderReadAt is not null,
+            _ => false,
+        };
+        return From(entity.ToDomain()) with { ViewerSide = side, Read = read };
     }
 
     public static BattleReportResponse From(BattleReport domain)
@@ -413,10 +442,12 @@ public sealed record BattleReportResponse(
             domain.Winner.ToString().ToLowerInvariant(),
             domain.AttackPower,
             domain.DefensePower,
+            domain.AttackerVolleyPower,
+            domain.DefenderVolleyPower,
             domain.Seed,
             ResourceAmountsResponse.From(domain.LootTaken),
-            [.. domain.AttackerLines.Select(l => new BattleReportAttackerLineResponse(l.Type.ToWireName(), l.Sent, l.Lost, l.Survived))],
-            [.. domain.DefenderLines.Select(l => new BattleReportDefenderLineResponse(l.Type.ToWireName(), l.Lost, l.Survived))],
+            [.. domain.AttackerLines.Select(l => new BattleReportAttackerLineResponse(l.Type.ToWireName(), l.Sent, l.Lost, l.Survived, l.VolleyLost))],
+            [.. domain.DefenderLines.Select(l => new BattleReportDefenderLineResponse(l.Type.ToWireName(), l.Lost, l.Survived, l.VolleyLost))],
             BattleReportSiegeResponse.From(domain.Siege),
             BattleReportShipFightResponse.From(domain.ShipFight),
             [.. domain.Drowned.Select(d => new ArmyUnitStackResponse(d.Type.ToWireName(), d.Count))],
@@ -425,10 +456,11 @@ public sealed record BattleReportResponse(
     }
 }
 
-public sealed record FieldBattleReportLineResponse(string Side, bool IsLoss, string Unit, int Count)
+/// <param name="VolleyCount">On a loss line: the part of <paramref name="Count"/> the volley took.</param>
+public sealed record FieldBattleReportLineResponse(string Side, bool IsLoss, string Unit, int Count, int VolleyCount = 0)
 {
     public static FieldBattleReportLineResponse From(FieldBattleReportLineEntity line) =>
-        new(line.Side.ToString().ToLowerInvariant(), line.IsLoss, line.UnitType.ToWireName(), line.Count);
+        new(line.Side.ToString().ToLowerInvariant(), line.IsLoss, line.UnitType.ToWireName(), line.Count, line.VolleyCount);
 }
 
 /// <summary>
@@ -454,12 +486,15 @@ public sealed record FieldBattleReportResponse(
     string Winner,
     double SideAPower,
     double SideBPower,
+    double SideAVolleyPower,
+    double SideBVolleyPower,
     bool SideAWasDefending,
     bool SideBWasDefending,
     int Seed,
     ResourceAmountsResponse LootTaken,
     IReadOnlyList<FieldBattleReportLineResponse> Lines,
-    string? ViewerSide = null)
+    string? ViewerSide = null,
+    bool Read = false)
 {
     /// <param name="names">Settlement/owner names by settlement id (<c>FieldBattleReportService.GetSideNamesAsync</c>); a side whose settlement is gone has null names.</param>
     /// <param name="viewerOwnerId">The reading player; <see cref="ViewerSide"/> is the side (<c>"sidea"</c>/<c>"sideb"</c>) that player fought on, null when neither.</param>
@@ -487,6 +522,8 @@ public sealed record FieldBattleReportResponse(
             ((FieldBattleWinner)entity.Winner).ToString().ToLowerInvariant(),
             entity.SideAPower,
             entity.SideBPower,
+            entity.SideAVolleyPower,
+            entity.SideBVolleyPower,
             entity.SideAWasDefending,
             entity.SideBWasDefending,
             entity.Seed,
@@ -495,7 +532,11 @@ public sealed record FieldBattleReportResponse(
             viewerOwnerId is null ? null
                 : viewerOwnerId == entity.SideAOwnerId ? "sidea"
                 : viewerOwnerId == entity.SideBOwnerId ? "sideb"
-                : null);
+                : null,
+            viewerOwnerId is not null
+                && (viewerOwnerId == entity.SideAOwnerId ? entity.SideAReadAt
+                    : viewerOwnerId == entity.SideBOwnerId ? entity.SideBReadAt
+                    : null) is not null);
     }
 }
 
@@ -506,7 +547,8 @@ public sealed record CampReportCampResponse(int Q, int R, string Family, int Eff
 public sealed record CampReportUnitLineResponse(string Type, int Sent, int Lost);
 
 /// <summary>One beast tier's count before a camp fight and how many died.</summary>
-public sealed record CampReportBeastLineResponse(string Tier, int Before, int Lost);
+/// <param name="Lost">Every beast of the tier that died; <paramref name="VolleyLost"/> is the part the army's volley killed.</param>
+public sealed record CampReportBeastLineResponse(string Tier, int Before, int Lost, int VolleyLost = 0);
 
 /// <summary>
 /// A camp fight (hunt, ambush or tower attack), as read from the player's settlement inbox — see
@@ -526,12 +568,14 @@ public sealed record CampReportResponse(
     string Winner,
     double ArmyPower,
     double CampPower,
+    double ArmyVolleyPower,
     IReadOnlyList<CampReportUnitLineResponse> Units,
     IReadOnlyList<CampReportBeastLineResponse> Beasts,
     ResourceAmountsResponse Loot,
     bool CampCleared,
     HexPointResponse? Tower,
-    bool TowerBurned)
+    bool TowerBurned,
+    bool Read = false)
 {
     public static CampReportResponse From(CampReportEntity entity)
     {
@@ -548,12 +592,14 @@ public sealed record CampReportResponse(
             report.Winner == CampFightWinner.Army ? "army" : "camp",
             report.ArmyPower,
             report.CampPower,
+            report.ArmyVolleyPower,
             [.. report.UnitLines.Select(l => new CampReportUnitLineResponse(l.Type.ToWireName(), l.Sent, l.Lost))],
-            [.. report.BeastLines.Select(l => new CampReportBeastLineResponse(l.Tier.ToWireName(), l.Before, l.Lost))],
+            [.. report.BeastLines.Select(l => new CampReportBeastLineResponse(l.Tier.ToWireName(), l.Before, l.Lost, l.VolleyLost))],
             ResourceAmountsResponse.From(report.Loot),
             report.CampCleared,
             report.TowerCoord is { } tower ? HexPointResponse.From(tower) : null,
-            report.TowerBurned);
+            report.TowerBurned,
+            entity.ReadAt is not null);
     }
 }
 
@@ -569,19 +615,29 @@ public sealed record ForeignMovementResponse(
     DateTimeOffset ArrivesAt);
 
 /// <summary>
-/// A marching army of another player inside the viewer's sight. Deliberately nothing but identity (to colour by its realm), kind of
-/// marker and where it is going next: no mission, target, units or provisions.
+/// A marching army of another player inside the viewer's sight. Deliberately nothing but identity (to colour by: its home, and
+/// <paramref name="Relation"/>, how its owner stands to the viewer, <see cref="SettlementRelations"/>, so an army without a home
+/// wears its owner's colour too; never the owner's ids, an anonymous owner id is that player's credential), kind of marker and where
+/// it is going next, and its exact unit stacks (<paramref name="Stacks"/>, as for the viewer's own armies): no mission, target or provisions.
 /// </summary>
+/// <param name="VisionRadius">
+/// How far the army sees, for the viewer's live fog layer. Only for an army whose owner shares vision with the viewer (a guildmate,
+/// <c>docs/design/map-fog-v2.md</c> §1a); null otherwise, so a rival's radius never leaks.
+/// </param>
 public sealed record ForeignArmyResponse(
     Guid Id,
-    Guid SettlementId,
+    Guid? SettlementId,
+    string Relation,
     bool IsFleet,
     HexPointResponse Position,
-    ForeignMovementResponse Movement)
+    ForeignMovementResponse Movement,
+    IReadOnlyList<ArmyUnitStackResponse> Stacks,
+    int? VisionRadius = null)
 {
-    public static ForeignArmyResponse From(ForeignArmy army) => new(
+    public static ForeignArmyResponse From(ForeignArmy army, string relation) => new(
         army.Id,
         army.SettlementId,
+        relation,
         army.IsFleet,
         HexPointResponse.From(army.Position),
         new ForeignMovementResponse(
@@ -589,7 +645,9 @@ public sealed record ForeignArmyResponse(
             [.. army.Stretch.Path.Select(HexPointResponse.From)],
             [.. army.Stretch.CumulativeHours],
             [.. army.Stretch.EdgeHours],
-            army.Stretch.ArrivesAt));
+            army.Stretch.ArrivesAt),
+        [.. army.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
+        army.SharedVisionRadius);
 }
 
 /// <summary>One unit type's count in an army report.</summary>
@@ -598,10 +656,10 @@ public sealed record ArmyReportUnitLineResponse(string Type, int Count);
 /// <summary>
 /// An army report, as read from the player's inbox (it belongs to the player, not to a settlement).
 /// </summary>
-/// <param name="Kind"><c>"stuck"</c> or <c>"starved"</c>.</param>
+/// <param name="Kind"><c>"stuck"</c>, <c>"starved"</c> or <c>"fleetstuck"</c>.</param>
 /// <param name="Hex">Where the army stood.</param>
 /// <param name="Mission">The army's mission when it happened, as the army responses name it.</param>
-/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c>.</param>
+/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c> and <c>"fleetstuck"</c>.</param>
 public sealed record ArmyReportResponse(
     Guid Id,
     string Kind,
@@ -609,7 +667,8 @@ public sealed record ArmyReportResponse(
     Guid ArmyId,
     HexPointResponse Hex,
     string Mission,
-    IReadOnlyList<ArmyReportUnitLineResponse> Units)
+    IReadOnlyList<ArmyReportUnitLineResponse> Units,
+    bool Read = false)
 {
     public static ArmyReportResponse From(ArmyReportEntity entity)
     {
@@ -622,6 +681,7 @@ public sealed record ArmyReportResponse(
             entity.ArmyId,
             new HexPointResponse(entity.Q, entity.R),
             ((ArmyMission)entity.Mission).ToString().ToLowerInvariant(),
-            [.. entity.UnitLines.OrderBy(l => l.UnitType).Select(l => new ArmyReportUnitLineResponse(l.UnitType.ToWireName(), l.Count))]);
+            [.. entity.UnitLines.OrderBy(l => l.UnitType).Select(l => new ArmyReportUnitLineResponse(l.UnitType.ToWireName(), l.Count))],
+            entity.ReadAt is not null);
     }
 }

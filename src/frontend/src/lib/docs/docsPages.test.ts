@@ -35,10 +35,10 @@ describe('docsPages', () => {
     expect(new Set(DOCS_PAGES.map((p) => p.to)).size).toBe(DOCS_PAGES.length);
   });
 
-  it('keeps the hub order: story, island, building, move, beyond', () => {
-    expect(DOCS_GROUPS.map((g) => g.id)).toEqual(['story', 'island', 'building', 'move', 'beyond']);
+  it('keeps the hub order: story, island, building, move, beyond, account', () => {
+    expect(DOCS_GROUPS.map((g) => g.id)).toEqual(['story', 'island', 'building', 'move', 'beyond', 'account']);
     expect(DOCS_PAGES.map((p) => p.id)).toEqual([
-      'saga', 'tiles', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'training', 'founding', 'beachCamp', 'realm', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands',
+      'saga', 'tiles', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'realm', 'training', 'units', 'founding', 'beachCamp', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands', 'premium',
     ]);
   });
 
@@ -73,7 +73,7 @@ describe('docsPages', () => {
     const modes = Object.fromEntries(DOCS_PAGES.map((p) => [p.id, p.headerArt]));
     expect(modes).toEqual({
       saga: 'backdrop', tiles: 'icon', bogLands: 'icon', walls: 'icon', shrines: 'icon', production: 'icon', wildlifeCamps: 'icon',
-      techTree: 'backdrop', training: 'backdrop', founding: 'backdrop', beachCamp: 'backdrop', realm: 'backdrop', landMovement: 'backdrop', ships: 'backdrop', wastedLands: 'backdrop',
+      techTree: 'backdrop', training: 'backdrop', units: 'backdrop', founding: 'backdrop', beachCamp: 'backdrop', realm: 'backdrop', landMovement: 'backdrop', ships: 'backdrop', wastedLands: 'backdrop', premium: 'backdrop',
     });
   });
 
@@ -82,19 +82,22 @@ describe('docsPages', () => {
     expect(docsPageByPath('/docs')).toBeUndefined();
     expect(docsGroupOf('shrines').id).toBe('building');
     expect(docsNeighbours('shrines')).toMatchObject({ previous: { id: 'production' }, next: { id: 'walls' } });
-    expect(docsNeighbours('walls').next?.id).toBe('training');
-    expect(docsNeighbours('training')).toMatchObject({ previous: { id: 'walls' }, next: { id: 'founding' } });
+    expect(docsNeighbours('walls').next?.id).toBe('realm');
+    expect(docsNeighbours('realm')).toMatchObject({ previous: { id: 'walls' }, next: { id: 'training' } });
+    expect(docsNeighbours('training')).toMatchObject({ previous: { id: 'realm' }, next: { id: 'units' } });
+    expect(docsNeighbours('units')).toMatchObject({ previous: { id: 'training' }, next: { id: 'founding' } });
     expect(docsNeighbours('founding').next?.id).toBe('beachCamp');
-    expect(docsNeighbours('beachCamp')).toMatchObject({ previous: { id: 'founding' }, next: { id: 'realm' } });
+    expect(docsNeighbours('beachCamp')).toMatchObject({ previous: { id: 'founding' }, next: { id: 'landMovement' } });
     expect(docsNeighbours('saga').previous).toBeUndefined();
     expect(docsNeighbours('saga').next?.id).toBe('tiles');
     expect(docsNeighbours('tiles').previous?.id).toBe('saga');
-    expect(docsNeighbours('wastedLands').next).toBeUndefined();
+    expect(docsNeighbours('wastedLands').next?.id).toBe('premium');
+    expect(docsNeighbours('premium')).toMatchObject({ previous: { id: 'wastedLands' }, next: undefined });
     expect(docsPageById('ships').to).toBe('/docs/ships');
   });
 
   it('resolves animated art to its still showcase frame', () => {
-    expect(docsStillFrameName('anim:reindeerherder:4')).toBe('reindeerherder_SE_level004');
+    expect(docsStillFrameName('anim:reindeerherder:3')).toBe('reindeerherder_SE_level003');
     expect(docsStillFrameName('camp:boarwallow')).toBe('boarwallow_SE_level000');
     expect(docsStillFrameName('torshrine_SE_level003')).toBe('torshrine_SE_level003');
   });

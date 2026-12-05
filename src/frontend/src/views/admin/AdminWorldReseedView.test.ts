@@ -74,6 +74,8 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    mountainStyle: 'singleTile',
+    renownFollowsSpeed: false,
     hidden: false,
     endbossAt: null,
     endbossTriggeredAt: null,
@@ -404,6 +406,19 @@ describe('AdminWorldReseedView', () => {
     expect(adminPreviewWorldSeed).toHaveBeenCalledWith('world-1', {
       seed: 4242,
       generation: { ...DEFAULT_SETTINGS, islandMinWidth: 25.5 },
+    });
+  });
+
+  it("pre-fills the mountain generation version and sends an edited one to the preview endpoint", async () => {
+    const wrapper = await mountView();
+    expect((wrapper.find('#gen-mountainGenVersion').element as HTMLInputElement).value).toBe('1');
+
+    await wrapper.find('#gen-mountainGenVersion').setValue('2');
+    await previewSeed(wrapper);
+
+    expect(adminPreviewWorldSeed).toHaveBeenCalledWith('world-1', {
+      seed: 4242,
+      generation: { ...DEFAULT_SETTINGS, mountainGenVersion: 2 },
     });
   });
 

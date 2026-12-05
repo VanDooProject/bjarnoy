@@ -448,15 +448,15 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       ground.locator(".variant-button", { hasText: "Plain moss" }),
     ).toHaveCount(0);
 
-    // Ground + eight water shapes + four buildings, each its own entry with a thumbnail.
+    // Ground + eight water shapes + six buildings, each its own entry with a thumbnail.
     await expect(
       page.locator(".bog-lands .tile .thumb .atlas-sprite"),
-    ).toHaveCount(13);
+    ).toHaveCount(15);
     await expect(page.locator("#hammerschmiede .atlas-sprite")).toBeVisible();
     const oreWorks = page.locator("#bogoreworks");
     await expect(
       oreWorks.locator(".variant-button", { hasText: /^\d+$/ }),
-    ).toHaveCount(7);
+    ).toHaveCount(5);
     await oreWorks.getByRole("button", { name: "1", exact: true }).click();
     await expect(oreWorks.locator(".atlas-sprite")).toBeVisible();
 
@@ -544,6 +544,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
         "Resource production",
         "Shrines",
         "Walls",
+        "Extending the realm",
       ]);
       await expect(
         menu.getByRole("menuitem", { name: "Shrines" }),
@@ -565,7 +566,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       await expect(trigger).toBeFocused();
     });
 
-    test("the group crumb lists the five groups and goes to the hub scrolled to that group", async ({
+    test("the group crumb lists the six groups and goes to the hub scrolled to that group", async ({
       page,
     }) => {
       await page.goto("/docs/shrines");
@@ -577,6 +578,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
         "Building up",
         "On the move",
         "Beyond your shores",
+        "Your account",
       ]);
       await menu.getByRole("menuitem", { name: "Your island" }).click();
       await expect(page).toHaveURL(/\/docs#group-island$/);
@@ -642,7 +644,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
   });
 
   test.describe("docs hub", () => {
-    test("shows the five groups and fifteen art cards, and the cards and footer link through", async ({
+    test("shows the six groups and seventeen art cards, and the cards and footer link through", async ({
       page,
     }) => {
       await page.goto("/docs");
@@ -659,19 +661,21 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
         "Building up",
         "On the move",
         "Beyond your shores",
+        "Your account",
       ]) {
         await expect(
           page.getByRole("heading", { level: 2, name }),
         ).toBeVisible();
       }
-      await expect(page.locator(".groups .group")).toHaveCount(5);
-      await expect(page.locator(".groups .group a.card")).toHaveCount(15);
+      await expect(page.locator(".groups .group")).toHaveCount(6);
+      await expect(page.locator(".groups .group a.card")).toHaveCount(17);
       for (const [group, count] of [
         ["story", 1],
         ["island", 2],
-        ["building", 4],
+        ["building", 5],
         ["move", 6],
         ["beyond", 2],
+        ["account", 1],
       ] as const) {
         await expect(
           page.locator(`.group[data-group=${group}] a.card`),
@@ -679,7 +683,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       }
 
       const cards = page.locator(".groups a.card");
-      await expect(cards).toHaveCount(15);
+      await expect(cards).toHaveCount(17);
       for (const title of [
         "The saga",
         "Tiles",
@@ -688,14 +692,16 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
         "Resource production",
         "Shrines",
         "Walls",
+        "Extending the realm",
         "Training troops",
+        "Units",
         "Founding settlements",
         "Beach camp",
-        "Extending the realm",
         "Land movement",
         "Ships and water",
         "Wildlife camps",
         "Wasted lands",
+        "Premium",
       ]) {
         await expect(
           page.locator(".groups a.card .title", {
@@ -706,8 +712,8 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       // Every card's art is drawn from the atlas: a sprite with a background
       // image, or the animated camp's layers.
       const arts = page.getByTestId("docs-card-art");
-      await expect(arts).toHaveCount(15);
-      for (let i = 0; i < 15; i++) {
+      await expect(arts).toHaveCount(17);
+      for (let i = 0; i < 17; i++) {
         const layer = arts
           .nth(i)
           .locator(
@@ -748,7 +754,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
     test("does not overflow horizontally on a phone", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/docs");
-      await expect(page.locator(".groups a.card")).toHaveCount(15);
+      await expect(page.locator(".groups a.card")).toHaveCount(17);
       const overflow = await page
         .locator(".docs-page")
         .evaluate((el) => el.scrollWidth - el.clientWidth);
@@ -825,7 +831,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       "208",
     );
     await expect(page.locator('[data-mill="cropmill"]')).toContainText(
-      "Straight river",
+      "River (straight or bend)",
     );
     // The first mention of a building is the link, and that is its row in the first table.
     await expect(
@@ -916,33 +922,51 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
     await expect(page.getByText("planned but not in the game")).toHaveCount(0);
   });
 
-  test("training page lists which building trains which units and hides the admin note", async ({
+  test("training page shows the unit dependency graph, a list per building on phones, and hides the admin note", async ({
     page,
   }) => {
     await page.goto("/docs/training");
-    await expectPlayerPage(page, "Training troops", "training-table");
-    await expect(page.locator('[data-building="barracks"]')).toContainText(
-      "Spearman",
-    );
-    await expect(page.locator('[data-building="dockyard"]')).toContainText(
-      "Longship",
-    );
-    // The Longhouse trains nothing, so it is not a row.
-    await expect(page.locator('[data-building="longhouse"]')).toHaveCount(0);
     await expect(
-      page.locator(
-        '[data-building="barracks"] th [data-building-link="link"]',
+      page.getByRole("heading", { level: 1, name: "Training troops" }),
+    ).toBeVisible();
+    const graph = page.getByTestId("unit-graph");
+    await expect(graph.locator("svg")).toBeVisible();
+    await expect(graph.locator('svg [data-unit="spearman"]')).toBeVisible();
+    await expect(graph.locator('svg [data-unit="snekkja"]')).toBeVisible();
+    // No unit needs another unit, so the graph has no arrows.
+    await expect(graph.locator("[data-edge]")).toHaveCount(0);
+    // The Longhouse trains nothing, so it has no lane.
+    await expect(
+      graph.locator('.lane-label[data-building="longhouse"]'),
+    ).toHaveCount(0);
+    await expect(
+      graph.locator(
+        '.lane-label[data-building="barracks"] [data-building-link="link"]',
       ),
     ).toHaveCount(1);
+    await expect(page.getByTestId("admin-note")).toHaveCount(0);
+    await expect(page.getByTestId("docs-admin-toggle")).toHaveCount(0);
+
+    // On a phone the graph gives way to a list per building, ordered by level, without horizontal overflow.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(graph.locator("svg")).toBeHidden();
+    const barracks = page.locator('.phone-building[data-building="barracks"]');
+    await expect(barracks).toBeVisible();
+    await expect(barracks).toContainText("Spearman");
+    const overflow = await page
+      .locator(".docs-page")
+      .evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(1);
   });
 
-  test("ships page compares the Karve and the Longship and hides the admin note", async ({
+  test("ships page compares the Karve and the Snekkja and hides the admin note", async ({
     page,
   }) => {
     await page.goto("/docs/ships");
     await expectPlayerPage(page, "Ships and water", "ships-table");
-    await expect(page.locator('[data-row="attack"]')).toContainText("60");
-    await expect(page.locator('[data-row="needs"]')).toContainText("Karve");
+    await expect(page.locator('[data-ship="snekkja"] [data-col="attack"]')).toHaveText("60");
+    await expect(page.locator('[data-ship="karve"] [data-col="cost"]')).toContainText("250");
+    await expect(page.locator("#ships").getByRole("link", { name: "Training troops" })).toHaveAttribute("href", "/docs/training");
     await expect(page.getByText("Under investigation")).toHaveCount(0);
   });
 
@@ -1009,12 +1033,12 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       page.getByTestId("wall-movement-legend").locator("li"),
     ).toHaveCount(11);
 
-    // Sieges are player content now: rams take one level per won siege, three levels per wall hex, and a Fire Ship sent at
+    // Sieges are player content now: rams take one level per won siege, three levels per wall hex, and Fire Hulks and Fire Rafts sent at
     // the sea end of a wall takes a level too.
     const sieges = page.locator("#sieges");
     await expect(sieges.getByRole("heading", { name: "Sieges" })).toBeVisible();
     await expect(sieges.locator("li")).toHaveCount(6);
-    await expect(sieges).toContainText("A Fire Ship sent at a wall's sea end");
+    await expect(sieges).toContainText("Fire Hulks (10 per level) and Fire Rafts (50 per level) sent at a wall's sea end");
     await expect(sieges).toContainText("exactly one level");
     await expect(sieges).toContainText("3 levels");
     // The note on what is still not built (fire) stays admin-only.

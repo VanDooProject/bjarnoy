@@ -3,9 +3,17 @@
 // they're unit-testable without mounting a component or a Pinia store, same
 // reasoning as lib/units/trainingEconomy.ts.
 import { hexDistance, type AxialCoord } from '../hex/coords';
-import type { DispatchArmyRequest, DispatchFromSpot, FieldOrderRequest, HexPoint, UnitDefinitionResponse } from '../../api/types';
+import type {
+  ArmyResponse,
+  DispatchArmyRequest,
+  DispatchFromSpot,
+  FieldOrderRequest,
+  HexPoint,
+  MovementResponse,
+  UnitDefinitionResponse,
+} from '../../api/types';
 import { i18n } from '../../i18n';
-import { BEACH_CAMP_BUILD_SECONDS } from '../founding';
+import { BEACH_CAMP_BUILD_SECONDS, CAMP_BUILDERS_PER_CAMP, campCostFor } from '../founding';
 import { scaledBuildSeconds } from '../map/ringCatalogue';
 import { isShoreBuildingHex, type TerrainLookup } from '../map/shoreline';
 
@@ -198,6 +206,24 @@ export function fleetLacksLandTroops(
   return hasShip && !hasPassenger;
 }
 
+/**
+ * Whether ships could carry a dispatch the server refused for want of a land route: the mission is one a fleet can sail
+ * (not a move, which a fleet ends on water, nor a hunt at a land camp other than sand, which takes no ships), the selection
+ * has no ship, and the garrison it leaves from has one to add.
+ */
+export function shipsCouldCarry(
+  mission: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp',
+  campOnSand: boolean,
+  unitCounts: Record<string, number>,
+  garrison: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  if (mission === 'move' || (mission === 'hunt' && !campOnSand)) return false;
+  const isShip = (type: string) => byType[type]?.class === 'ship';
+  if (Object.entries(unitCounts).some(([type, count]) => count > 0 && isShip(type))) return false;
+  return garrison.some((g) => g.count > 0 && isShip(g.unit));
+}
+
 /** Whether a garrison holds any unit that may lead the hunt (`atSea`: a ship for a water camp, a land unit otherwise). */
 export function garrisonCanHunt(
   garrison: ReadonlyArray<{ unit: string; count: number }>,
@@ -212,7 +238,7 @@ export function garrisonCanHunt(
 
 /** What a field order is for, beyond the route: the mission and its target, and which units leave. */
 export interface FieldOrderOptions {
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string | null;
   targetBuildingCoord?: AxialCoord | null;
   /** The units that leave (a standing army splits); omitted or `null` sends the whole army. */
@@ -284,6 +310,28 @@ export function canFieldOrderArmy(army: {
   return army.mission === 'move' || army.mission === 'found';
 }
 
+/**
+ * Whether an army can be halted (`docs/design/troop-movement-range.md` section 3a): on its way out and not arrived, on its way
+ * home, fleeing after a lost field battle, or a group of a gathering that has not left home yet. Not standing on its
+ * destination, stranded, supporting or at home. Mirrors the backend's `NothingToHalt` rejection (`Army.Halt`). A gathering group
+ * that has not left home is on the move with a route of its own spot alone (`Army.Halt` checks `Path == [HomeSpot]`).
+ */
+export function canHaltArmy(
+  army: Partial<ArmyGatheringFields> & {
+    atHome: boolean;
+    supporting: boolean;
+    mission: string;
+    movement: (ArmyTimingMovement & Pick<MovementResponse, 'path'> & { isFleeing?: boolean }) | null;
+  },
+  now: number,
+): boolean {
+  if (army.supporting || army.atHome) return false;
+  const movement = army.movement;
+  if (movement === null || movement.isStranded) return false;
+  if (army.gatheringId && !movement.isReturning && movement.path.length === 1) return true;
+  return isFieldOrderMidMarch({ movement }, now) || isArmyHeadingHome(army, now) || movement.isFleeing === true;
+}
+
 /** The most waypoints one order takes (`Army.MaxWaypoints` in the backend). */
 export const MAX_WAYPOINTS = 5;
 /** The most waypoints one order takes for a premium account (`Army.MaxWaypointsPremium` in the backend). */
@@ -324,6 +372,64 @@ export function isFieldOrderMidMarch(
   return army.movement !== null && !army.movement.isReturning && Date.parse(army.movement.arrivesAt) > now;
 }
 
+/** The movement fields `isArmyHeadingHome`, `isArmyStanding` and `armyStatusLabel` read — all of them required in `MovementResponse`. */
+type ArmyTimingMovement = Pick<MovementResponse, 'isReturning' | 'isStranded' | 'arrivesAt' | 'turnAroundAt'>;
+
+/** The gathering fields of `ArmyResponse` that `isArmyWaitingToGather` reads. */
+type ArmyGatheringFields = Pick<ArmyResponse, 'gatheringId' | 'gatherDepartsAt'>;
+
+/**
+ * Whether an army is a group of a gathering army (assembled from several garrison spots) that has reached the meeting hex and
+ * waits there for the gathering to leave: outbound, arrived, not stranded, and `gatherDepartsAt` (the gathering's departure from
+ * the meeting hex, `Gathering.DepartAt`) not passed yet. The backend keeps such a group standing past its own `turnAroundAt`
+ * until then (`Army.SettleTo`), and it moves on to the target afterwards, it does not go home.
+ */
+export function isArmyWaitingToGather(
+  army: ArmyGatheringFields & { movement: ArmyTimingMovement | null },
+  now: number,
+): boolean {
+  const movement = army.movement;
+  if (!army.gatheringId || !army.gatherDepartsAt) return false;
+  if (movement === null || movement.isStranded || movement.isReturning) return false;
+  return now >= Date.parse(movement.arrivesAt) && now <= Date.parse(army.gatherDepartsAt);
+}
+
+/**
+ * Whether an army is on its way home: on the return leg, or past `turnAroundAt`, when the backend turns it home by itself
+ * (`Army.SettleTo`) and the next refresh will report `isReturning`. A stranded army has no way home, and a group waiting
+ * for its gathering does not turn around on its own.
+ */
+export function isArmyHeadingHome(
+  army: Partial<ArmyGatheringFields> & { movement: ArmyTimingMovement | null },
+  now: number,
+): boolean {
+  const movement = army.movement;
+  if (movement === null || movement.isStranded) return false;
+  if (isArmyWaitingToGather(army, now)) return false;
+  return movement.isReturning || now >= Date.parse(movement.turnAroundAt);
+}
+
+/**
+ * Whether an army is standing on its destination: outbound, arrived, not stranded and not yet heading home. A hunt army
+ * never stands: it fights the camp on arrival. See `docs/design/troop-movement-range.md` section 2.
+ */
+export function isArmyStanding(
+  army: Partial<ArmyGatheringFields> & { mission: string; movement: ArmyTimingMovement | null },
+  now: number,
+): boolean {
+  const movement = army.movement;
+  if (
+    movement === null ||
+    movement.isStranded ||
+    army.mission === 'hunt' ||
+    isArmyHeadingHome(army, now) ||
+    isArmyWaitingToGather(army, now)
+  ) {
+    return false;
+  }
+  return !isFieldOrderMidMarch({ movement }, now);
+}
+
 /**
  * Whether a dispatch selection is a fleet: any ship among the selected units makes it one, and the land units selected
  * with it are its passengers (`ShipCargo` in the backend). `'land'` when only land units are selected, `'none'` when
@@ -347,6 +453,29 @@ export function classifyUnitSelection(
   if (hasShip) return 'fleet';
   if (hasNonShip) return 'land';
   return 'none';
+}
+
+/** Whether an army of these stacks is a fleet (any ship: its land units are passengers), i.e. its marker is a ship. */
+export function armyStacksAreFleet(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  return classifyUnitSelection(Object.fromEntries(stacks.map((s) => [s.unit, s.count])), byType) === 'fleet';
+}
+
+/** How big an army is: its men (every unit that is not a ship; a unit type the catalogue does not know counts as one) and its ships. */
+export function armyStacksSize(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): { men: number; ships: number } {
+  let men = 0;
+  let ships = 0;
+  for (const s of stacks) {
+    if (s.count <= 0) continue;
+    if (byType[s.unit]?.class === 'ship') ships += s.count;
+    else men += s.count;
+  }
+  return { men, ships };
 }
 
 /**
@@ -418,13 +547,16 @@ export function hasSiegeEngineSelected(
   return selectedSiegeTargets(unitCounts, byType).size > 0;
 }
 
-/** Whether the selected siege engines can damage a `buildingType` building: rams breach walls and towers, catapults the rest. */
+/**
+ * Whether the selected siege engines can damage a `buildingType` building: rams breach walls and towers, catapults the rest. Never a
+ * beach camp — mirrors `SiegeResolver.CanDamage`: a camp falls only to an attack that leaves nobody in it, siege engines never take it down.
+ */
 export function canSiegeDamage(
   unitCounts: Record<string, number>,
   byType: Record<string, UnitDefinitionResponse>,
   buildingType: string,
 ): boolean {
-  return selectedSiegeTargets(unitCounts, byType).has(siegeTargetKindOf(buildingType));
+  return buildingType !== 'beachcamp' && selectedSiegeTargets(unitCounts, byType).has(siegeTargetKindOf(buildingType));
 }
 
 /** Whether a unit type is a ram-like engine: one that can breach walls. */
@@ -500,14 +632,51 @@ export function maxAffordableProvisions(
   byType: Record<string, UnitDefinitionResponse>,
   foodStock: number,
 ): number {
-  let carryCapacity = 0;
+  return Math.max(0, Math.min(foodCarryCapacity(unitCounts, byType), foodStock));
+}
+
+/** How much food the chosen units can carry together: the sum of their `foodCarryCapacity` (the backend's `ProvisionsExceedCarryCapacity` limit). */
+export function foodCarryCapacity(unitCounts: Record<string, number>, byType: Record<string, UnitDefinitionResponse>): number {
+  let capacity = 0;
   for (const [type, count] of Object.entries(unitCounts)) {
     if (count <= 0) continue;
     const definition = byType[type];
     if (!definition) continue;
-    carryCapacity += definition.foodCarryCapacity * count;
+    capacity += definition.foodCarryCapacity * count;
   }
-  return Math.max(0, Math.min(carryCapacity, foodStock));
+  return capacity;
+}
+
+/**
+ * How much loot the chosen units can carry together — mirrors `BattleResolver.LootCapacity`: a fleet carries with its ships alone (the
+ * troops aboard do not count), any other army with every unit's `carryCapacity`.
+ */
+export function lootCapacity(unitCounts: Record<string, number>, byType: Record<string, UnitDefinitionResponse>): number {
+  const chosen = Object.entries(unitCounts)
+    .filter(([type, count]) => count > 0 && byType[type])
+    .map(([type, count]) => ({ definition: byType[type]!, count }));
+  const ships = chosen.filter((c) => c.definition.class === 'ship');
+  return (ships.length > 0 ? ships : chosen).reduce((sum, c) => sum + c.definition.carryCapacity * c.count, 0);
+}
+
+/** What stops a dispatch's camp materials from setting out: the realm can't pay them, or the army's loot capacity can't hold them. */
+export type CampMaterialsBlock = 'resources' | 'capacity';
+
+/**
+ * The camp materials a dispatch takes along (one camp cost per full set of camp builders, `campCostFor`) and what blocks them, or
+ * `null` when fewer than a full set of builders is chosen. `available` is what the realm has free to spend.
+ */
+export function campMaterialsFor(
+  unitCounts: Record<string, number>,
+  byType: Record<string, UnitDefinitionResponse>,
+  available: { wood: number; stone: number; food: number; iron: number },
+): { cost: ReturnType<typeof campCostFor>; block: CampMaterialsBlock | null } | null {
+  const builders = unitCounts.campbuilder ?? 0;
+  if (builders < CAMP_BUILDERS_PER_CAMP) return null;
+  const cost = campCostFor(builders);
+  if (available.wood < cost.wood || available.stone < cost.stone) return { cost, block: 'resources' };
+  if (cost.wood + cost.stone + cost.food + cost.iron > lootCapacity(unitCounts, byType)) return { cost, block: 'capacity' };
+  return { cost, block: null };
 }
 
 /**
@@ -546,9 +715,15 @@ export function totalUpkeepPerHour(
 export function formatEta(targetIso: string, now: number): string {
   const totalSeconds = Math.round((new Date(targetIso).getTime() - now) / 1000);
   if (totalSeconds <= 0) return i18n.global.t('hud.armyStatus.arriving');
-  const h = Math.floor(totalSeconds / 3600);
-  const m = Math.floor((totalSeconds % 3600) / 60);
-  const s = totalSeconds % 60;
+  return formatDurationShort(totalSeconds);
+}
+
+/** A span of seconds as "2h 40m", "5m 12s" or "9s": the countdown style of the army rows. */
+export function formatDurationShort(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
   if (h > 0) return `${h}h ${m}m`;
   if (m > 0) return `${m}m ${s}s`;
   return `${s}s`;
@@ -588,9 +763,13 @@ export function armyStatusLabel(
   army: {
     atHome: boolean;
     supporting: boolean;
-    movement: { isReturning: boolean; isStranded?: boolean } | null;
-    mission?: string;
+    position: HexPoint;
+    movement: ArmyTimingMovement | null;
+    mission: string;
+    gatheringId?: string | null;
+    gatherDepartsAt?: string | null;
   },
+  now: number,
   targetSettlementName?: string | null,
 ): string {
   if (army.atHome) return i18n.global.t('hud.armyStatus.atHome');
@@ -600,7 +779,13 @@ export function armyStatusLabel(
       ? i18n.global.t('hud.armyStatus.supportingNamed', { name: targetSettlementName })
       : i18n.global.t('hud.armyStatus.supporting');
   }
-  if (army.movement?.isReturning) return i18n.global.t('hud.armyStatus.returning');
+  if (isArmyWaitingToGather(army, now)) {
+    return i18n.global.t('hud.armyStatus.waitingToGather', { q: army.position.q, r: army.position.r });
+  }
+  if (isArmyHeadingHome(army, now)) return i18n.global.t('hud.armyStatus.returning');
+  if (isArmyStanding(army, now)) {
+    return i18n.global.t('hud.armyStatus.standingAt', { q: army.position.q, r: army.position.r });
+  }
   if (army.mission === 'hunt') return i18n.global.t('hud.armyStatus.hunting');
   return i18n.global.t('hud.armyStatus.inTransit');
 }

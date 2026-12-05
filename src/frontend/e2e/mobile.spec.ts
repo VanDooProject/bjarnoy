@@ -2,7 +2,10 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
-import { claimLandfall, layoutOverflow, loginTestUser, openHudDrawer, openRingOnGuidedHex, waitForMapReady } from './helpers';
+import { claimLandfall, openHudDrawer, openRingOnGuidedHex } from './helpers';
+import { layoutOverflow } from './support/geometry';
+import { waitForMapReady } from './support/render';
+import { loginTestUser } from './support/session';
 
 // Mobile-readiness audit: every one of these was a real defect at phone width
 // — the onboarding checklist's third card and the guidance chip clipped past
@@ -34,14 +37,7 @@ async function expectNothingOffscreen(page: Page, where: string): Promise<void> 
 /** Whether the preview plot's own screen point hits the canvas, not an overlay on top of it. */
 async function plotHitsCanvas(page: Page): Promise<boolean> {
   return page.evaluate(() => {
-    const renderer = (
-      window as unknown as {
-        __settlementRenderer: () => {
-          previewCenter?: { q: number; r: number };
-          hexCenterScreen: (c: { q: number; r: number }) => { x: number; y: number };
-        };
-      }
-    ).__settlementRenderer();
+    const renderer = window.__settlementRenderer();
     const canvas = document.querySelector('canvas')!;
     const box = canvas.getBoundingClientRect();
     const plot = renderer.hexCenterScreen(renderer.previewCenter!);
@@ -275,7 +271,7 @@ test.describe('mobile tutorial focus', { tag: '@g1' }, () => {
     const settlement = await SettlementPage.openLanding(page);
 
     // Before founding there is no bar, only the floating "How to play" and
-    // "I already have a realm" group at the top right.
+    // "I have a settlement" group at the top right.
     await expect(page.locator('.hud-bar')).toHaveCount(0);
     await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
 
@@ -381,7 +377,7 @@ test.describe('phone overlay layering', { tag: '@g1' }, () => {
     await SettlementPage.found(page);
     // Any queued order mounts the drawer (see queue-drawer.spec.ts's seed).
     await page.evaluate(() => {
-      const world = (window as unknown as { __demoWorld: () => any }).__demoWorld();
+      const world = window.__demoWorld();
       world.hud.garrison = [{ unit: 'spearman', count: 5 }];
       world.hud.tick += 1;
       world.syncHud();
@@ -427,7 +423,7 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
     await SettlementPage.found(page);
 
     await openHudDrawer(page);
-    await page.getByRole('link', { name: 'Alliance' }).click();
+    await page.getByRole('link', { name: 'Guild' }).click();
     await expect(page).toHaveURL(/\/guild$/);
 
     const dialog = page.getByRole('dialog');

@@ -348,6 +348,11 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("Mission")
                         .HasColumnType("integer");
 
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<string>("Path")
                         .IsRequired()
                         .HasColumnType("text");
@@ -370,7 +375,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("RoutePlannedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("uuid");
 
                     b.Property<int?>("TargetBuildingQ")
@@ -391,6 +396,12 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset>("TurnAroundAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorldId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GatheringId");
@@ -400,6 +411,8 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.HasIndex("AtHome", "IsSupporting");
 
                     b.HasIndex("TargetSettlementId", "IsSupporting");
+
+                    b.HasIndex("WorldId", "OwnerId");
 
                     b.ToTable("armies", (string)null);
                 });
@@ -431,6 +444,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<int>("R")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid");
@@ -510,6 +526,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("integer");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -537,6 +556,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("integer");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -560,16 +582,28 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTimeOffset?>("AttackerReadAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("AttackerSettlementId")
                         .HasColumnType("uuid");
+
+                    b.Property<double>("AttackerVolleyPower")
+                        .HasColumnType("double precision");
 
                     b.Property<string>("DefenderOwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTimeOffset?>("DefenderReadAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("DefenderSettlementId")
                         .HasColumnType("uuid");
+
+                    b.Property<double>("DefenderVolleyPower")
+                        .HasColumnType("double precision");
 
                     b.Property<double>("DefensePower")
                         .HasColumnType("double precision");
@@ -722,6 +756,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("Tier")
                         .HasColumnType("integer");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("integer");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CampReportId");
@@ -738,6 +775,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<double>("ArmyPower")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("ArmyVolleyPower")
                         .HasColumnType("double precision");
 
                     b.Property<bool>("CampCleared")
@@ -782,6 +822,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Seed")
                         .HasColumnType("integer");
@@ -937,8 +980,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<double>("SideAPower")
                         .HasColumnType("double precision");
 
+                    b.Property<DateTimeOffset?>("SideAReadAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("SideASettlementId")
                         .HasColumnType("uuid");
+
+                    b.Property<double>("SideAVolleyPower")
+                        .HasColumnType("double precision");
 
                     b.Property<bool>("SideAWasDefending")
                         .HasColumnType("boolean");
@@ -954,8 +1003,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<double>("SideBPower")
                         .HasColumnType("double precision");
 
+                    b.Property<DateTimeOffset?>("SideBReadAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("SideBSettlementId")
                         .HasColumnType("uuid");
+
+                    b.Property<double>("SideBVolleyPower")
+                        .HasColumnType("double precision");
 
                     b.Property<bool>("SideBWasDefending")
                         .HasColumnType("boolean");
@@ -997,6 +1052,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("UnitType")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("VolleyCount")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
@@ -1871,6 +1929,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTimeOffset?>("AcceptorReadAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("AcceptorSettlementId")
                         .HasColumnType("uuid");
 
@@ -1893,6 +1954,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("PosterReadAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("PosterSettlementId")
                         .HasColumnType("uuid");
@@ -2201,6 +2265,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("double precision");
 
@@ -2273,8 +2340,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("integer");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("double precision");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("integer");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("double precision");
@@ -2286,6 +2359,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
                     b.Property<int>("Radius")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("RenownFollowsSpeed")
+                        .HasColumnType("boolean");
 
                     b.Property<int>("RunState")
                         .HasColumnType("integer");
@@ -2374,19 +2450,26 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany()
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "TargetSettlement")
                         .WithMany()
                         .HasForeignKey("TargetSettlementId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.Navigation("Gathering");
 
                     b.Navigation("Settlement");
 
                     b.Navigation("TargetSettlement");
+
+                    b.Navigation("World");
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.ArmyReportEntity", b =>

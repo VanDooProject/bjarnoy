@@ -7,6 +7,7 @@ import DocsPageLink from '../components/docs/DocsPageLink.vue';
 import DocsToc from '../components/docs/DocsToc.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
+import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { unitName } from '../i18n/catalogueNames';
 import { BEACH_CAMP_BUILD_SECONDS, BEACH_CAMP_COST, CAMP_BUILDERS_PER_CAMP } from '../lib/founding';
 import { formatCostLine } from '../lib/units/trainingEconomy';
@@ -16,11 +17,15 @@ import { formatCostLine } from '../lib/units/trainingEconomy';
 
 const { t, n } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const buildings = useBuildingCatalogueStore();
+const units = useUnitCatalogueStore();
 onMounted(() => {
   void buildings.load();
+  void units.load();
 });
 
-const loaded = computed(() => !!buildings.byType.cartworkshop?.length);
+const loaded = computed(() => !!buildings.byType.cartworkshop?.length && !!units.byType.campbuilder);
+// What one camp builder carries, read from the unit catalogue.
+const carry = computed(() => units.byType.campbuilder?.carryCapacity ?? 0);
 const cost = computed(() => formatCostLine(BEACH_CAMP_COST));
 const minutes = BEACH_CAMP_BUILD_SECONDS / 60;
 const CAMP_CAP = 2000;
@@ -50,13 +55,21 @@ const tocLinks = computed(() =>
           <template #workshop><BuildingLink type="cartworkshop" /></template>
           <template #cost>{{ cost }}</template>
           <template #minutes>{{ minutes }}</template>
+          <template #carry>{{ carry }}</template>
         </i18n-t>
         <ul class="rules">
           <li>{{ $t('docs.beachCamp.setup.rules.site') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.inside') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.waiting') }}</li>
           <li>{{ $t('docs.beachCamp.setup.rules.garrison') }}</li>
+          <i18n-t tag="li" keypath="docs.beachCamp.setup.rules.sea" scope="global">
+            <template #karve>{{ unitName('karve') }}</template>
+            <template #snekkja>{{ unitName('snekkja') }}</template>
+            <template #knarr>{{ unitName('knarr') }}</template>
+          </i18n-t>
           <li>{{ $t('docs.beachCamp.setup.rules.home') }}</li>
+          <li>{{ $t('docs.beachCamp.setup.rules.field') }}</li>
+          <li>{{ $t('docs.beachCamp.setup.rules.plundered') }}</li>
         </ul>
       </section>
 
@@ -79,7 +92,12 @@ const tocLinks = computed(() =>
       <section id="risks" class="block">
         <h2>{{ $t('docs.beachCamp.risks.heading') }}</h2>
         <p class="text">{{ $t('docs.beachCamp.risks.attacked') }}</p>
-        <p class="text">{{ $t('docs.beachCamp.risks.empty') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.falls') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.guarded') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.destroyed') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.troopsOut') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.onTheWay') }}</p>
+        <p class="text">{{ $t('docs.beachCamp.risks.withoutHome') }}</p>
       </section>
     </template>
   </DocsPageLayout>

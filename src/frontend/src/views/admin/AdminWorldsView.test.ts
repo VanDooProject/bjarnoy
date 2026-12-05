@@ -38,6 +38,8 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    mountainStyle: 'singleTile',
+    renownFollowsSpeed: false,
     hidden: false,
     endbossAt: null,
     endbossTriggeredAt: null,
@@ -286,6 +288,30 @@ describe('AdminWorldsView', () => {
     );
   });
 
+  it('saves the mountain style alongside the other settings', async () => {
+    const wrapper = await mountView();
+    adminUpdateWorldSettings.mockResolvedValue(world({ mountainStyle: 'peak' }));
+
+    const select = wrapper.find('select#mountain-style-world-1');
+    expect((select.element as HTMLSelectElement).value).toBe('singleTile');
+    await select.setValue('peak');
+
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ mountainStyle: 'peak' }),
+    );
+  });
+
+  it('shows the mountain style and generation version in the world table', async () => {
+    const wrapper = await mountView();
+    const cells = wrapper.findAll('tbody tr')[0].findAll('td').map((td) => td.text());
+    expect(cells).toContain('Single tile');
+    expect(cells).toContain('1');
+  });
+
   it('shows dates as text in the UI language layout and sends them back as ISO', async () => {
     const startsAt = new Date(2026, 2, 5, 19, 30);
     const wrapper = await mountView([world({ startsAt: startsAt.toISOString() })]);
@@ -367,6 +393,36 @@ describe('AdminWorldsView', () => {
       'world-1',
       expect.objectContaining({ name: 'Asgard', hidden: true }),
     );
+  });
+
+  it('sends the renown-follows-speed flag from the panel checkbox', async () => {
+    const wrapper = await mountView();
+    adminUpdateWorldSettings.mockResolvedValue(world({ renownFollowsSpeed: true }));
+
+    const box = wrapper.find('input#renown-speed-world-1');
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    await box.setValue(true);
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ renownFollowsSpeed: true }),
+    );
+  });
+
+  it('shows the renown-follows-speed flag as a column of the overview table', async () => {
+    const wrapper = await mountView([
+      world(),
+      world({ id: 'world-2', name: 'Utgard', renownFollowsSpeed: true }),
+    ]);
+
+    const col = wrapper.findAll('thead th').map((th) => th.text()).indexOf('Renown follows speed');
+    expect(col).toBeGreaterThan(-1);
+
+    const [off, on] = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text()));
+    expect(off[col]).toBe('No');
+    expect(on[col]).toBe('Yes');
   });
 
   it('refuses a panel name shorter than three characters without calling the API', async () => {

@@ -13,15 +13,20 @@ public sealed class RiverIndex
     // Concurrent: one index per world is cached and shared by every request (WorldRivers).
     private readonly ConcurrentDictionary<HexCoord, bool> _wide = new();
 
-    public RiverIndex(IEnumerable<RiverTile> tiles)
+    /// <param name="fords">The world's ford hexes: the bear rapids camps' hexes (wide river a land army wades at the stream price, <c>BridgeIndex</c>). Default: none.</param>
+    public RiverIndex(IEnumerable<RiverTile> tiles, IEnumerable<HexCoord>? fords = null)
     {
         ArgumentNullException.ThrowIfNull(tiles);
+        Fords = fords is null ? new HashSet<HexCoord>() : fords.ToHashSet();
         _tiles = [];
         foreach (var tile in tiles)
         {
             _tiles[tile.Coord] = tile;
         }
     }
+
+    /// <summary>The ford hexes of the world: every bear rapids camp's hex, guarded or cleared. <see cref="IsWide"/> still says wide for them.</summary>
+    public IReadOnlySet<HexCoord> Fords { get; }
 
     /// <summary>The tile on <paramref name="hex"/>, or <see langword="null"/>.</summary>
     public RiverTile? TileAt(HexCoord hex) => _tiles.TryGetValue(hex, out var tile) ? tile : null;

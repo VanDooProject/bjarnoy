@@ -45,13 +45,17 @@ import {
 import type { CampFamily } from './campPlacement';
 import {
   classifyGiantClips,
+  giantClipLevel,
   classifyGiantFrames,
+  giantFrameLevels,
+  giantStageKey,
   giantTop as giantTopLookup,
   type GiantFamilyClip,
   type GiantPart,
   type GiantTextureMap,
 } from './giantTiles';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
+import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
 import type { RiverVariant } from './worldGenerator';
 import {
@@ -87,8 +91,14 @@ export const TILE_ART_NATIVE_H = 300;
 export const TILE_ART_TOPFACE_Y_FRAC = 140 / 200;
 /** Top-face height as a fraction of the tile width (92 / 200). */
 export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
+/**
+ * How far lower, as a fraction of the tile width, the sea art's top face starts than land's (12 / 200): measured on the art, the
+ * watertile, coastalwatertile and taintedwater top faces start at native y 152, the river and bog art at 140 like land. Realm borders
+ * on a coast use it to sit on the visible waterline (`realmBorderWaterline.ts`).
+ */
+export const TILE_ART_SEA_TOPFACE_DROP_FRAC = 12 / 200;
 
-// 'sawmillriver'/'sawmillbend'/'sawmillbend60' aren't real
+// 'sawmillriver'/'sawmillbend'/'sawmillbend60'/'cropmillbend' aren't real
 // `Tile['buildingType']` values — a Sawmill's wire building type always
 // stays 'sawmill' (see `riverBuildingArtFor`) — they're purely extra
 // texture-lookup keys for its river-adjacent art families (one per river
@@ -107,6 +117,8 @@ export type TextureKey =
   | 'sawmillriver'
   | 'sawmillbend'
   | 'sawmillbend60'
+  // The Crop Mill on the 120° bend (3D_assets hextile171); on a straight river it keeps the plain 'cropmill' family.
+  | 'cropmillbend'
   // The river bridge (3D_assets hextile135-137), one family per river shape it spans: like the Sawmill's keys these are texture-lookup keys
   // (a bridge's wire type stays 'bridge').
   | 'riverbridge'
@@ -140,9 +152,11 @@ export type TextureKey =
   | 'lakeweir'
   | 'lakeoreboat'
   | 'lakefishboat'
-  // A Fishing Hut on a bog lake's half shore, and the Hammer Forge on a creek bend (straight creek = `hammerschmiede`):
+  // A Fishing Hut on a bog lake's inlet, shore or half shore, and the Hammer Forge on a creek bend (straight creek = `hammerschmiede`):
   // like the Sawmill's river keys these are texture-lookup keys, not wire building types.
   | 'fisherhutlake'
+  | 'fisherhutinlet'
+  | 'fisherhutlakeshore'
   | 'hammerschmiedebend'
   // The stave tower on sand, on a forest hex and on plain bog moss: texture-lookup keys, the wire type is `tower`.
   | 'towersand'
@@ -215,7 +229,8 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   // The Siege Workshop (3D_assets hextile147): hall, mangonel and ram on the grass base.
   siegeworkshop: 'siegeworkshop',
   greatstorehouse: 'bigstoragehouse',
-  barracks: 'barracks',
+  // The Barracks draws the ring barracks (3D_assets hextile168), which replaced the old `barracks` art.
+  barracks: 'barracksring',
   // Uses the leveled `fisherhut` art family now — the legacy 'fishinghutbuilding'
   // composite (still in the pack, no longer referenced) had no per-level
   // art at all. See buildingArt.ts's matching docs-page choice.
@@ -228,7 +243,9 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   towerbog: 'stavetower_bog',
   // The Longhouse on sand: the same hall with the beach kept round it (3D_assets hextile165).
   longhousesand: 'greathall_sand',
-  dockyard: 'dockyard',
+  // The Harbour has its own `harbour` family (3D_assets hextile166). The Shipyard draws the old Dockyard's `dockyard` art.
+  harbour: 'harbour',
+  shipyard: 'dockyard',
   // A Sawmill is never actually on grass (the backend requires a river
   // shape to place one — BuildingCatalogue.SawmillRiverShapes) — there is
   // deliberately no plain 'sawmill' entry here for the grass/inland family
@@ -239,6 +256,7 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   sawmillriver: 'sawmillriver',
   sawmillbend: 'sawmillbend',
   sawmillbend60: 'sawmillbend60',
+  cropmillbend: 'cropmillbend',
   // hextile135_riverbridge (straight, 180), hextile136_riverbridge_bend (120), hextile137_riverbridge_bend60 (60): level000 the building site, level001-004 the bridges.
   riverbridge: 'riverbridge',
   riverbridgebend: 'riverbridge_bend',
@@ -292,9 +310,11 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   lakeweir: 'boglake',
   lakeoreboat: 'boglake',
   lakefishboat: 'boglake',
-  // The bog-ore works (7 art levels, level000-006) and its helpers. The lake Fishing Hut stands on the half shore base.
+  // The bog-ore works (7 art levels, level000-006) and its helpers. The lake Fishing Hut stands on the inlet (`fisherhut_inlet`), shore (`fisherhut_lakeshore`) or half shore (`fisherhut_lake`) base.
   bogoreworks: 'bogoreworks',
   fisherhutlake: 'fisherhut_lake',
+  fisherhutinlet: 'fisherhut_inlet',
+  fisherhutlakeshore: 'fisherhut_lakeshore',
   // The river hammer mill stands in for a bog-creek Hammer Forge for now (TODO(art): bog-creek Hammer Forge).
   hammerschmiede: 'hammerschmiede',
   hammerschmiedebend: 'hammerschmiede_bend',
@@ -423,6 +443,7 @@ const GIANT_FAMILIES: readonly string[] = [
   'giantshrine',
   'giantvolcano',
   'giantutgard',
+  'naglfar',
   'giantvolcano_wasted',
 ];
 
@@ -1193,7 +1214,8 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
   const giants: TileTextures['giants'] = {};
   for (const family of GIANT_FAMILIES) {
     const frames = framesOf(family);
-    if (frames.length > 0) giants[family] = classifyGiantFrames(frames);
+    // One map per art level, each under its own stage key (Naglfar's crewed level001 next to its beaten level000).
+    for (const level of giantFrameLevels(frames)) giants[giantStageKey(family, level)] = classifyGiantFrames(frames, level);
   }
 
   return {
@@ -1251,25 +1273,29 @@ function withAnimClips(statics: TileTextures, animAtlas: LoadedAtlas): TileTextu
 
 
   const giantAnims: TileTextures['giantAnims'] = {};
+  // One map per art level, under the same stage key as the static frames (`giantStageKey`): Naglfar's crewed level001 animates,
+  // its beaten level000 does not.
   for (const family of GIANT_FAMILIES) {
-    const familyClips: GiantFamilyClip[] = clips.filter((clip) => clip.family === family);
-    if (familyClips.length === 0) continue;
-    const clipMap = classifyGiantClips(familyClips, (name) => animAtlas.textures[name]);
-    const anims = mapOrientations(clipMap, (_o, parts) =>
-      Object.fromEntries(
-        (
-          Object.entries(parts) as [
-            GiantPart,
-            { textures: Texture[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: Texture },
-          ][]
-        ).map(([part, clip]) => [
-          part,
-          { textures: clip.textures, fps: clip.fps, playback: clip.playback, pause: clip.pause, rest: clip.rest },
-        ]),
-      ) as Partial<Record<GiantPart, TileAnimClip>>,
-    );
-    const hasAny = TILE_ORIENTATIONS.some((o) => Object.keys(anims[o]).length > 0);
-    if (hasAny) giantAnims[family] = anims;
+    const allClips: GiantFamilyClip[] = clips.filter((clip) => clip.family === family);
+    for (const level of [...new Set(allClips.map(giantClipLevel))]) {
+      const familyClips = allClips.filter((clip) => giantClipLevel(clip) === level);
+      const clipMap = classifyGiantClips(familyClips, (name) => animAtlas.textures[name]);
+      const anims = mapOrientations(clipMap, (_o, parts) =>
+        Object.fromEntries(
+          (
+            Object.entries(parts) as [
+              GiantPart,
+              { textures: Texture[]; fps: number; playback: 'loop' | 'pingpong'; pause: number; rest?: Texture },
+            ][]
+          ).map(([part, clip]) => [
+            part,
+            { textures: clip.textures, fps: clip.fps, playback: clip.playback, pause: clip.pause, rest: clip.rest },
+          ]),
+        ) as Partial<Record<GiantPart, TileAnimClip>>,
+      );
+      const hasAny = TILE_ORIENTATIONS.some((o) => Object.keys(anims[o]).length > 0);
+      if (hasAny) giantAnims[giantStageKey(family, level)] = anims;
+    }
   }
 
   return { ...statics, animTop, giantAnims };
@@ -1773,9 +1799,10 @@ export function textureKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
   if (tile.lakeProp && !tile.buildingType) return LAKE_PROP_KEY[tile.lakeProp];
   if (tile.buildingType === 'sawmill') return 'sawmillriver';
   if (tile.buildingType === 'bridge') return 'riverbridge';
-  // A Fishing Hut on a bog lake's half shore has its own lake art; the Hammer Forge on a creek is the river hammer mill
+  // A Fishing Hut on a bog lake's inlet, shore or half shore has its own lake art; the Hammer Forge on a creek is the river hammer mill
   // (straight creek or bend), a placeholder until the bog-creek art exists.
-  if (tile.buildingType === 'fishinghut' && tile.bog?.kind === 'half') return 'fisherhutlake';
+  const lakeHut = isLakeFishingHut(tile) ? lakeFishingHutArt(tile.bog?.kind) : undefined;
+  if (lakeHut) return lakeHut.key;
   if (tile.buildingType === 'hammerschmiede' && tile.bog?.kind === 'creek') {
     return bogTextureKey(tile.bog) === 'bogcreek' ? 'hammerschmiede' : 'hammerschmiedebend';
   }
@@ -1874,13 +1901,13 @@ export function bogOrientationFor(bog: BogTile, fallback: TileOrientation): Tile
 
 /**
  * Whether a bog hex renders with its bog kind's own art rotation: bare bog always, and the two buildings whose art is drawn
- * over the hex's own water — the lake Fishing Hut (over the half shore) and the Hammer Forge (over the creek). The other
+ * over the hex's own water — the lake Fishing Hut (over the inlet, shore or half shore) and the Hammer Forge (over the creek). The other
  * bog buildings (bog-ore works, Clay Brickworks) stand on plain moss and keep the tile's cosmetic rotation.
  */
 function usesBogOrientation(tile: Tile): boolean {
   if (!tile.bog || drawnCampOf(tile)) return false;
   if (!tile.buildingType) return true;
-  return tile.buildingType === 'hammerschmiede' || (tile.buildingType === 'fishinghut' && tile.bog.kind === 'half');
+  return tile.buildingType === 'hammerschmiede' || isLakeFishingHut(tile);
 }
 
 /**
@@ -2035,8 +2062,14 @@ export function baseTextureFor(textures: TileTextures, tile: Tile, riverArt?: Ri
   // Also reached while `indexed` exists but every one of its rungs is still
   // a hole (only `buildings-level1` loaded, and this particular family's
   // level 1 base frame hasn't resolved either) — same graceful degradation.
-  const base = textures.base[key] ?? textures.base[tile.terrain];
-  return base![orientation];
+  // The building's own family has no base frame loaded (its atlas page is still loading, or the pack never had one): the hex draws what it
+  // would without the building, as the land-wall branch above does. This is what the tile is anyway: coastal water, wasted art, biome
+  // forest, a bog's own base (bog families live in `baseIndexed`, never in `base`, so a terrain lookup here would find nothing).
+  const base = textures.base[key];
+  if (!base && tile.buildingType) {
+    return baseTextureFor(textures, { ...tile, buildingType: undefined, buildingLevel: undefined }, riverArt);
+  }
+  return (base ?? textures.base[tile.terrain])![orientation];
 }
 
 /** A camp's art levels: `level000` cleared (static), `level001` guarded (animated). */
@@ -2111,8 +2144,35 @@ export function campArtFor(
     return { orientation, riverArt: { key: family, orientation } };
   }
 
-  if (kept.length === 0) return { orientation: camp.orientation };
-  return { orientation: kept[TILE_ORIENTATIONS.indexOf(camp.orientation) % kept.length]! };
+  return { orientation: keptOrientation(camp.orientation, kept) };
+}
+
+/**
+ * Maps a tile's own orientation onto the orientations its art actually ships (`kept`, in `TILE_ORIENTATIONS` order) by modulo:
+ * the art pack decides which camera views a camp or giant has, and every placement lands on one of them. With nothing kept,
+ * the orientation stays as it is.
+ */
+export function keptOrientation(orientation: TileOrientation, kept: readonly TileOrientation[]): TileOrientation {
+  return kept.length === 0 ? orientation : kept[TILE_ORIENTATIONS.indexOf(orientation) % kept.length]!;
+}
+
+/** The orientation a giant of art key `family` (a `giantStageKey`) draws in: its own, mapped onto the views its pack ships. */
+/**
+ * The rotation a tile's top art is drawn in: the tile's own, except for a building whose art ships only some rotations
+ * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's E, SE and SW), whose own rotation is mapped onto
+ * the shipped ones by modulo like a camp's. Its base keeps the tile's own rotation.
+ */
+function topOrientationFor(textures: TileTextures, key: TextureKey, tile: Tile, riverArt?: RiverArt): TileOrientation {
+  const own = tileOrientationFor(tile, riverArt);
+  if (riverArt || !tile.buildingType) return own;
+  const top = textures.top[key];
+  if (!top) return own;
+  return keptOrientation(own, TILE_ORIENTATIONS.filter((o) => top[o].length > 0));
+}
+
+export function giantOrientationFor(textures: TileTextures, family: string, orientation: TileOrientation): TileOrientation {
+  const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[family]?.[o]?.C !== undefined);
+  return keptOrientation(orientation, kept);
 }
 
 /** The top (props/building) layer texture for a tile, or `undefined` if this key has no top layer. */
@@ -2122,7 +2182,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
     return arr[tile.variant ?? 0];
   }
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   if (BOG_TEXTURE_KEYS.has(key)) return arr[bogVariantIn(key, tile, arr)];
@@ -2138,7 +2198,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
  */
 export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): TileAnimClip | undefined {
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   // Bog art has no animated toppings of its own on a plain tile (the boats are placed by the buildings that use them).
@@ -2299,7 +2359,7 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
   if (buildingType === 'sawmill') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else if (buildingType === 'cropmill') {
-    if (river.shape !== 'straight') return undefined;
+    if (river.shape !== 'straight' && river.shape !== 'bend') return undefined;
   } else if (buildingType === 'bridge') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else {
@@ -2318,7 +2378,9 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
     if (shape === 'bend60') return { key: 'sawmillbend60', orientation };
     return undefined;
   }
-  return { key: 'cropmill', orientation };
+  if (shape === 'straight') return { key: 'cropmill', orientation };
+  if (shape === 'bend') return { key: 'cropmillbend', orientation };
+  return undefined;
 }
 
 /**

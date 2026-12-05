@@ -112,6 +112,13 @@ public static class WorldEndpoints
                 "one RGBA8 PNG per chunk (map-fog-v2.md §2.2/§3).")
             .RequireCallerRealm();
 
+        worlds.MapGet("/{worldId:guid}/fog-overview", GetFogOverview)
+            .WithName("GetWorldFogOverview")
+            .WithSummary(
+                "The requesting player's whole-world coarse fog overview as one RGBA8 PNG " +
+                "(map-fog-v2.md §3, Overview), sampled by the client where its chunk window has no data.")
+            .RequireCallerRealm();
+
         worlds.MapGet("/{worldId:guid}/plot-suggestion", GetPlotSuggestion)
             .WithName("GetPlotSuggestion")
             .WithSummary("The plot this visitor is offered to found on, pinned across reloads.")
@@ -432,6 +439,7 @@ public static class WorldEndpoints
         WorldService worlds,
         ForeignArmyService foreignArmies,
         RealmDirectory realms,
+        GameDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -449,7 +457,12 @@ public static class WorldEndpoints
 
         var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
         var seen = await foreignArmies.GetAsync(worldId, realm.OwnerId!, now, cancellationToken);
-        return TypedResults.Ok<IReadOnlyList<ForeignArmyResponse>>([.. seen.Select(ForeignArmyResponse.From)]);
+        var callerIdClaim = httpContext.User.Identity?.IsAuthenticated == true
+            ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+            : null;
+        var callerUserId = Guid.TryParse(callerIdClaim, out var parsedCallerId) ? parsedCallerId : (Guid?)null;
+        var relationOf = await SettlementRelations.OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<ForeignArmyResponse>>([.. seen.Select(a => ForeignArmyResponse.From(a, relationOf(a.UserId)))]);
     }
 
     /// <summary>
@@ -599,9 +612,17 @@ public static class WorldEndpoints
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
         var result = new List<OwnBuildOrdersResponse>();
         var seenRealms = new HashSet<Guid>();
-        foreach (var own in (await settlements.GetForWorldAsync(worldId, cancellationToken))
+
+        // A realm's members all load with its group, so a settlement an earlier session already covered needs no group of its own.
+        var covered = new HashSet<Guid>();
+        foreach (var own in (await settlements.GetForWorldLightAsync(worldId, cancellationToken))
                      .Where(s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId)))
         {
+            if (covered.Contains(own.Id))
+            {
+                continue;
+            }
+
             var session = await settlements.GetGroupAsync(own.Id, cancellationToken);
             if (session is null)
             {
@@ -609,6 +630,11 @@ public static class WorldEndpoints
             }
 
             var realmId = session.Store.RealmIdOf(own.Id);
+            foreach (var member in session.Members.Where(m => session.Store.RealmIdOf(m.Id) == realmId))
+            {
+                covered.Add(member.Id);
+            }
+
             if (!seenRealms.Add(realmId))
             {
                 continue;
@@ -747,6 +773,51 @@ public static class WorldEndpoints
 
         httpContext.Response.Headers.ETag = eTag;
         return TypedResults.Ok(FogChunksResponse.From(cuMin, cuMax, cvMin, cvMax, result.Chunks!));
+    }
+
+    /// <summary>
+    /// <c>GET /worlds/{id}/fog-overview</c>: the caller's whole-world coarse fog mask, scoped like
+    /// <see cref="GetFogChunks"/>. The ETag is the overview's version hash, so an unchanged world is a 304.
+    /// </summary>
+    private static async Task<IResult> GetFogOverview(
+        Guid worldId,
+        HttpContext httpContext,
+        FogOverviewService fogOverview,
+        RealmDirectory realms,
+        CancellationToken cancellationToken)
+    {
+        var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
+        if (realm.Outcome == CallerRealmOutcome.MissingHeader)
+        {
+            return TypedResults.BadRequest(MissingOwnerIdProblem());
+        }
+
+        if (realm.Outcome == CallerRealmOutcome.Refused)
+        {
+            return NotOwnerRefusal();
+        }
+
+        var result = await fogOverview.GetAsync(worldId, realm.OwnerId!, cancellationToken);
+        if (result.Rejection == FogOverviewRejection.WorldNotFound)
+        {
+            return TypedResults.NotFound(WorldNotFoundProblem());
+        }
+
+        var eTag = $"\"{result.Version}\"";
+        if (httpContext.Request.Headers.IfNoneMatch == eTag)
+        {
+            return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        }
+
+        httpContext.Response.Headers.ETag = eTag;
+        return TypedResults.Ok(new FogOverviewResponse(
+            result.Factor,
+            result.Bounds.MinU,
+            result.Bounds.MinV,
+            result.Width,
+            result.Height,
+            result.Version!,
+            Convert.ToBase64String(result.Png!)));
     }
 
     /// <summary>

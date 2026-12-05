@@ -1,4 +1,4 @@
-// The one list of HUD navigation destinations (Settlement, Leaderboards, Messages, Reports, Alliance, Docs, Landing) with their
+// The one list of HUD navigation destinations (Settlement, Leaderboards, Messages, Reports, Guild, Docs, Landing) with their
 // visibility rules, active-route checks, navigation targets and the Reports
 // unread badge. HudNav.vue (desktop top bar) and MobileHudDrawer.vue (phone
 // drawer) both render from it, so an entry or a rule added here shows up on

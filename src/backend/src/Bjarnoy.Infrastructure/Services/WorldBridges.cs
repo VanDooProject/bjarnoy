@@ -87,7 +87,7 @@ public static class WorldBridges
         return await IndexAtAsync(db, worldId, timeline, now, terrainAt, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The bridges of <paramref name="timeline"/> standing at <paramref name="at"/> as a <see cref="BridgeIndex"/>, with the world's friendships for its guarded ones.</summary>
+    /// <summary>The bridges of <paramref name="timeline"/> standing at <paramref name="at"/> as a <see cref="BridgeIndex"/>, with the world's friendships for its guarded ones and its bear rapids fords.</summary>
     public static async Task<BridgeIndex> IndexAtAsync(
         GameDbContext db, Guid worldId, IReadOnlyList<TimedBridge> timeline, DateTimeOffset at, Func<HexCoord, Terrain> terrainAt,
         CancellationToken cancellationToken = default)
@@ -101,7 +101,9 @@ public static class WorldBridges
             ? await WorldPalisades.FriendsAsync(db, worldId, cancellationToken).ConfigureAwait(false)
             : null;
 
-        return new BridgeIndex(standing, terrainAt, areFriends);
+        // The bear rapids fords come with the (cached) river index; a standing bridge on a ford hex wins in BridgeIndex.CrossingCost.
+        var rivers = await WorldRivers.IndexAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        return new BridgeIndex(standing, terrainAt, areFriends, rivers.Fords);
     }
 
     /// <summary>

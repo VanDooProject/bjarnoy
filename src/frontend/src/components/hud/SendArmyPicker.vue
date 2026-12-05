@@ -16,6 +16,7 @@ import type { MessageSchema } from '../../i18n/schema';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import { motionEnabled } from '../../lib/motion';
 import { fleetLacksLandTroops, isHuntUnit } from '../../lib/units/armyDispatch';
+import { minLeaving } from '../../lib/units/foundingSources';
 import { stackCounts, type SendMission } from '../../lib/units/fieldOrderFeasibility';
 import type { SendSource } from '../../lib/units/sendSources';
 import { useSendBlockText, useSendPickerRows } from '../../composables/useSendSources';
@@ -90,13 +91,20 @@ const pickerRows = computed<PickerRow[]>(() =>
     const isFleet = !!army && army.stacks.some((s) => s.count > 0 && catalogue.byType[s.unit]?.class === 'ship');
     const standingAt = army?.movement ? army.movement.path[army.movement.path.length - 1]! : army?.position;
     const n = source.unitCount;
+    // A founding / camp row says how many settlers / camp builders it has, the other missions how many units.
+    const key = source.mission === 'found' ? 'Settlers' : source.mission === 'setupcamp' ? 'Builders' : null;
+    const carriers = key ? source.founders : n;
     const sub = !source.ok
       ? source.block === 'noUnits'
         ? t('hud.sendPicker.homeEmpty')
         : reasonFor(source)
       : home
-        ? t('hud.sendPicker.homeUnits', { count: n }, n)
-        : t(source.standing ? 'hud.sendPicker.armyStandingAt' : 'hud.sendPicker.armyMarchingTo', { count: n, q: standingAt?.q ?? 0, r: standingAt?.r ?? 0 }, n);
+        ? t(key ? `hud.sendPicker.home${key}` : 'hud.sendPicker.homeUnits', { count: carriers }, carriers)
+        : t(
+            key ? `hud.sendPicker.army${key}${source.standing ? 'At' : 'Marching'}` : source.standing ? 'hud.sendPicker.armyStandingAt' : 'hud.sendPicker.armyMarchingTo',
+            { count: carriers, q: standingAt?.q ?? 0, r: standingAt?.r ?? 0 },
+            carriers,
+          );
     return {
       source,
       title: source.realmName,
@@ -110,8 +118,24 @@ const pickerRows = computed<PickerRow[]>(() =>
   }),
 );
 
+// Once every route is in and exactly one source can go, there is nothing to pick: that source is selected (a home row hands over to
+// the dispatch form at once) and the rows that cannot go are not listed.
+const onlyOption = computed<SendSource | null>(() => {
+  if (rows.value.some((s) => s.block === 'pending')) return null;
+  const ok = rows.value.filter((s) => s.ok);
+  return ok.length === 1 ? ok[0]! : null;
+});
+watch(
+  onlyOption,
+  (only) => {
+    if (only && picker.value?.selectedId !== only.id) world.selectSendSource(only.id);
+  },
+  { immediate: true },
+);
+const shownRows = computed(() => (onlyOption.value ? pickerRows.value.filter((r) => r.source.id === onlyOption.value!.id) : pickerRows.value));
+
 function toggle(row: PickerRow) {
-  if (!row.source.ok) return;
+  if (!row.source.ok || onlyOption.value) return;
   if (row.selected) {
     world.selectSendSource(null);
     return;
@@ -206,13 +230,13 @@ watch(
 
     <div class="send-picker-list">
       <div
-        v-for="row in pickerRows"
+        v-for="row in shownRows"
         :key="row.source.id"
         class="send-row"
         :class="{ 'is-home': row.source.kind === 'home', 'is-selected': row.selected, 'is-off': !row.source.ok }"
         :data-source="row.source.id"
       >
-        <button type="button" class="send-row-head" :disabled="!row.source.ok" :aria-pressed="row.selected" @click="toggle(row)">
+        <button type="button" class="send-row-head" :disabled="!row.source.ok || !!onlyOption" :aria-pressed="row.selected" @click="toggle(row)">
           <span class="send-row-icon" aria-hidden="true">
             <img v-if="row.icon" :src="row.icon" alt="" />
             <template v-else>{{ HOME_GLYPH }}</template>
@@ -240,7 +264,7 @@ watch(
                 type="button"
                 class="stepper-btn"
                 :aria-label="t('hud.dispatchSheet.decrement')"
-                :disabled="(leaving[stack.unit] ?? 0) <= 0"
+                :disabled="(leaving[stack.unit] ?? 0) <= minLeaving(draft.mission, stack.unit)"
                 @click="change(stack.unit, -step(stack.count))"
               >
                 {{ t('hud.dispatchSheet.decrement') }}
