@@ -17,6 +17,7 @@
 // `buildings-anim` page's manifest additionally carries a `clips` block
 // (playback/fps/pause per clip) alongside the frames Spritesheet already
 // understands — read directly off the raw manifest, not through Spritesheet.
+import type { PeakPartMeta } from './peakPieces';
 import { Assets, Spritesheet, Texture } from 'pixi.js';
 import {
   MANIFESTS,
@@ -32,6 +33,8 @@ export { atlasManifestVersion, loadAtlasManifests };
 export interface AtlasFrameMeta {
   family: string;
   layer: 'base' | 'top' | 'composite';
+  /** Where an any-footprint giant part (the `peak` pack's pieces) is drawn — see `peakPieces.ts`. Absent on every other frame, flower giant parts included. */
+  giant?: PeakPartMeta;
 }
 
 /**
@@ -187,7 +190,7 @@ const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.w
  * degrades gracefully to "not found" for a pack, same as for any other
  * missing category.
  */
-export const ATLAS_PACKS = ['wasted', 'frozen'] as const;
+export const ATLAS_PACKS = ['wasted', 'frozen', 'peak'] as const;
 export type AtlasPack = (typeof ATLAS_PACKS)[number];
 
 // Exported (only) so atlas.test.ts can build a synthetic index for
@@ -715,6 +718,17 @@ function manifestPriority(category: string): number {
 }
 
 /** Page-byte order: buildings-anim, then the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
+/**
+ * Packs only some worlds ever draw, so the background warm-up leaves them alone: the `peak` pack belongs to worlds whose
+ * `mountainStyle` is `peak` and is fetched by `HexMapRenderer.maybeLoadPeakPack` there, never on another world.
+ */
+const WORLD_STYLE_PACKS: readonly AtlasPack[] = ['peak'];
+
+// Exported (only) so atlas.test.ts can check it.
+export function isPrefetchedCategory(category: string): boolean {
+  return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
+}
+
 function prefetchPriority(category: string): number {
   if (category === 'buildings-anim') return 0;
   return isShowcaseCategory(category) ? 2 : 1;
@@ -815,7 +829,7 @@ export function startBackgroundAtlasLoad(): Promise<void> {
     } catch (err) {
       console.warn('atlas.ts: background manifest preload failed', err);
     }
-    await prefetchAtlasPages(byPriority(discoveredCategories(), prefetchPriority));
+    await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
   })();
   return backgroundLoad;
 }

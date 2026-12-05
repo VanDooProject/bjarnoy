@@ -102,6 +102,8 @@ import {
   giantTopAnimFor,
   giantOrientationFor,
   giantTopTextureFor,
+  peakBaseTextureFor,
+  peakTopTextureFor,
   loadAnimAtlases,
   loadBuildingAtlases,
   loadLevel1Atlases,
@@ -124,6 +126,7 @@ import {
 } from './textures';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
+import type { PeakCoverage } from './peakPieces';
 import { bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
 import { transitionForZoom, zoomTransitionTuning } from './zoomTransition';
 import { PinchTracker } from './pinchGesture';
@@ -1106,9 +1109,29 @@ const BUILD_GHOST_ALPHA = 0.65;
 /** The dark line under the ghost's outline, so green still reads on grass and forest. */
 const BUILD_GHOST_UNDERLINE = 0x0a141b;
 
+/** The ground a peak-covered hex stands on: the grass block, in the hex's own rotation (the pieces are a topping on it). */
+function peakGroundOf(tile: Tile): Tile {
+  return { ...tile, terrain: 'grass', forestKind: undefined, buildingType: undefined, buildingLevel: undefined, giant: undefined };
+}
+
+const loggedMissingPeakHexes = new Set<string>();
+/** Dev only: names a peak-covered hex that draws single-tile because the `peak` pack lacks its frame, once per hex. */
+function logMissingPeakFrame(c: AxialCoord, coverage: PeakCoverage, partMissing: boolean) {
+  const key = coordKey(c);
+  if (loggedMissingPeakHexes.has(key)) return;
+  loggedMissingPeakHexes.add(key);
+  const { placement, hex } = coverage;
+  const what = partMissing
+    ? `part ${hex.q},${hex.r} of ${placement.piece} (${placement.orientation})`
+    : `base ${coverage.base!.family} (${coverage.base!.orientation})`;
+  console.warn(`peak: hex ${c.q},${c.r} draws single-tile, the peak pack has no ${what}`);
+}
+
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
   | { kind: 'giant'; tile: Tile }
+  // A hex a peak piece covers on a `peak` world (peakPieces.ts): its part as the top, its base override or the grass base under it.
+  | { kind: 'peak'; tile: Tile; top: Texture; base?: Texture }
   | { kind: 'river'; river: RiverTile }
   // A camp, endgame site, wall (`animated: false`), river building or plain tile (`plain`).
   | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean; plain?: boolean };
@@ -2629,6 +2652,10 @@ export class HexMapRenderer {
    * once-per-instance guard as `wastedPackLoading`, see `maybeLoadFrozenPack`.
    */
   private frozenPackLoading: Promise<void> | null = null;
+  /** Set once the `peak` pack's load has been kicked off — see `maybeLoadPeakPack`. */
+  private peakPackLoading: Promise<void> | null = null;
+  /** True once the `peak` pack is merged in: a covered hex without its frame only counts as missing art from then on. */
+  private peakPackLoaded = false;
 
   /**
    * Whether `buildings-anim` art should be loaded/drawn — set from outside
@@ -4843,11 +4870,34 @@ export class HexMapRenderer {
       });
   }
 
+  /**
+   * Loads the `peak` atlas pack (`peak-terrain` — see `loadPackAtlases`) on a world whose `mountainStyle` is `peak`, and merges
+   * it into `this.textures`, same shape as `maybeLoadFrozenPack`. A `singleTile` world never loads it. Until it lands (or if it
+   * fails) every peak-covered hex draws single-tile.
+   */
+  private maybeLoadPeakPack() {
+    if (this.options.mode !== 'settlement' || !this.textures) return;
+    if (this.peakPackLoading) return;
+    if (this.options.worldModel.getMountainStyle() !== 'peak') return;
+
+    this.peakPackLoading = loadPackAtlases('peak')
+      .then((peak) => {
+        if (this.destroyed || !this.textures) return;
+        this.textures = mergeTileTextures(this.textures, peak);
+        this.peakPackLoaded = true;
+        this.rebuildAll();
+      })
+      .catch((err) => {
+        console.warn('Peak atlas pack failed to load; peak mountains stay on single-tile art', err);
+      });
+  }
+
   private rebuildAll() {
     if (!this.app) return;
     if (this.options.mode === 'settlement' && !this.textures) return;
     this.maybeLoadWastedPack();
     this.maybeLoadFrozenPack();
+    this.maybeLoadPeakPack();
     this.syncAnimationAtlases();
     this.lastBuiltCamera = { ...this.camera };
     const rebuildStart = performance.now();
@@ -5235,8 +5285,28 @@ export class HexMapRenderer {
     }
     const riverArt = river && tile.buildingType ? riverBuildingArtFor(tile.buildingType, river) : undefined;
     if (riverArt) return { kind: 'art', tile, art: riverArt, animated: true };
+    const peak = this.peakPlanAt(c, tile);
+    if (peak) return peak;
     if (river) return { kind: 'river', river };
     return { kind: 'art', tile, animated: true, plain: true };
+  }
+
+  /**
+   * The peak piece plan of a hex (`peakPieces.ts`), on a world whose `mountainStyle` is `peak` only. A covered hex whose part
+   * frame (or base override, on a water look's outflow hex) is missing from the loaded `peak` pack draws single-tile through the
+   * ordinary plan instead; in dev each such hex is logged once. Without the pack every covered hex draws single-tile.
+   */
+  private peakPlanAt(c: AxialCoord, tile: Tile): TerrainArtPlan | undefined {
+    const { worldModel } = this.options;
+    if (worldModel.getMountainStyle() !== 'peak') return undefined;
+    const coverage = worldModel.peakCoverageAt(c);
+    if (!coverage) return undefined;
+    const textures = this.textures!;
+    const top = peakTopTextureFor(textures, coverage);
+    const base = peakBaseTextureFor(textures, coverage);
+    if (top && (base || !coverage.base)) return { kind: 'peak', tile, top, base };
+    if (import.meta.env.DEV && this.peakPackLoaded) logMissingPeakFrame(c, coverage, !top);
+    return undefined;
   }
 
   /**
@@ -5248,6 +5318,9 @@ export class HexMapRenderer {
     switch (plan.kind) {
       case 'giant':
         return { texture: baseTextureFor(textures, plan.tile) };
+      case 'peak':
+        // Every covered hex stands on the grass block (the pieces are a topping on it), unless the piece names a base there.
+        return { texture: plan.base ?? baseTextureFor(textures, peakGroundOf(plan.tile)) };
       case 'river': {
         const { base, top } = this.riverTexturesAt(c, plan.river);
         return { texture: base, top: { texture: top } };
@@ -5352,6 +5425,9 @@ export class HexMapRenderer {
           // rather than throwing or showing a placeholder.
           topEntries.set(key, { texture: giantTexture, coord: c, crop: giantCrop(giantTexture.height), anim: giantAnim });
         }
+      } else if (plan.kind === 'peak') {
+        // The part depth-sorts with its own hex like any top sprite: the reference compositor's order (compose_peakstyle.py).
+        topEntries.set(key, { texture: plan.top, coord: c, crop: giantCrop(plan.top.height) });
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });

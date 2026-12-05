@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATLAS_PACKS,
   categorySearchOrder,
+  isPrefetchedCategory,
   findClipIn,
   findFrameIn,
   loadAtlasCategory,
@@ -49,12 +50,12 @@ function indexOf(pages: Record<string, AtlasManifest>): AtlasPageIndex {
 }
 
 describe('ATLAS_PACKS / categorySearchOrder', () => {
-  it('lists wasted and frozen', () => {
-    expect(ATLAS_PACKS).toEqual(['wasted', 'frozen']);
+  it('lists wasted, frozen and peak', () => {
+    expect(ATLAS_PACKS).toEqual(['wasted', 'frozen', 'peak']);
   });
 
   it('searches the core category first, then each pack variant', () => {
-    expect(categorySearchOrder('terrain')).toEqual(['terrain', 'wasted-terrain', 'frozen-terrain']);
+    expect(categorySearchOrder('terrain')).toEqual(['terrain', 'wasted-terrain', 'frozen-terrain', 'peak-terrain']);
   });
 
   it('searches buildings-level1 immediately before buildings-static, for the core category and every pack', () => {
@@ -65,11 +66,21 @@ describe('ATLAS_PACKS / categorySearchOrder', () => {
       'wasted-buildings-static',
       'frozen-buildings-level1',
       'frozen-buildings-static',
+      'peak-buildings-level1',
+      'peak-buildings-static',
+    ]);
+  });
+
+  it('keeps the peak pack out of the background prefetch, which only peak-style worlds load', () => {
+    expect(['terrain', 'wasted-terrain', 'peak-terrain', 'peak-buildings-anim', 'showcase'].filter(isPrefetchedCategory)).toEqual([
+      'terrain',
+      'wasted-terrain',
+      'showcase',
     ]);
   });
 
   it('leaves a non-buildings-static category (e.g. buildings-anim) unaffected by the level1 split', () => {
-    expect(categorySearchOrder('buildings-anim')).toEqual(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim']);
+    expect(categorySearchOrder('buildings-anim')).toEqual(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'peak-buildings-anim']);
   });
 });
 

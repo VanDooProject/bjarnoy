@@ -735,6 +735,7 @@ export const useWorldStore = defineStore('world', {
       this.model = markRaw(new WorldModel(world.seed, world.generation));
       this.model.setWastedRevealed(world.endbossTriggered);
       this.model.setFrozenEnabled(world.frozenIslesEnabled);
+      this.model.setMountainStyle(world.mountainStyle);
       let terrain: IslandTerrainResponse[];
       try {
         // The river and bog tiles are big and only change on a reseed, so they come separately (cached, chunked), in parallel
