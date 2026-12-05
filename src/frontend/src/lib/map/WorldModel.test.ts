@@ -12,7 +12,7 @@ import { guardRange, placeCamps } from './campPlacement';
 import { BOG_REACH } from './bogGenerator';
 import { placeLakeProps } from './lakeProps';
 import { FOG_SCOUT_RING, floodFillLandmass, PREVIEW_ISLAND_FLOOD_MAX_RADIUS, PREVIEW_ISLAND_RADIUS, WorldModel } from './WorldModel';
-import { DEFAULT_GENERATION, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
+import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
@@ -911,7 +911,8 @@ describe('WorldModel.riverMouthHexKeys / riverRevision', () => {
 
 describe('WorldModel.islandFootprint', () => {
   it('covers a whole production-size island, so its label clears the real bottom edge', () => {
-    const model = new WorldModel(20260824);
+    // About the footprint, not the mountains: version 1 keeps the scan of twelve production-size islands cheap.
+    const model = new WorldModel(20260824, { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 });
     const islands = enumerateIslands({ seed: 20260824, generation: model.generation }, model.generation.worldRadius);
     const footprints = islands.slice(0, 12).map((island) => model.islandFootprint(island).length);
     // Islands are 1.5k-40k tiles; a footprint capped at a few hundred would put labels inside them.
@@ -2080,7 +2081,8 @@ describe('WorldModel bogland', () => {
   });
 
   it('refuses to build on a lake', () => {
-    const model = new WorldModel(DEMO_SEED);
+    // Pinned to version 1: the hex next to the landfall must be buildable land, which a v2 mountain there would not be.
+    const model = new WorldModel(DEMO_SEED, { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 });
     const at = model.findLandfall({ q: 0, r: 0 })!;
     const settlement = model.foundSettlement('p1', 'Tester', 'Testerhold', at);
     const lake = neighbors(at)[0]!;

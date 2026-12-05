@@ -5,6 +5,7 @@
 // the whole map — memory is bounded by hexes actually visited.
 import { axialToOddQ, hexDistance, hexRing, oddQToAxial, neighbors } from '../hex/coords';
 import { drawsAsSea, TILE_ORIENTATIONS } from './types';
+import { buildPeakPlan, peakKey, type PeakPlan } from './peakRule';
 import type { ForestKind, IslandLabel, RiverTileShape, Terrain, Tile, TileOrientation } from './types';
 
 /**
@@ -15,10 +16,18 @@ import type { ForestKind, IslandLabel, RiverTileShape, Terrain, Tile, TileOrient
  * without duplicating the arithmetic.
  */
 export function hash2(x: number, y: number, seed: number): number {
+  return hash2Int(x, y, seed) / 100000;
+}
+
+/**
+ * `hash2` before its final division: the roll as an integer in `[0, 100000)`. The peak rule (`peakRule.ts`) compares
+ * these integers, so C#, TypeScript and the Python reference agree bit for bit. Mirrors `ValueNoise.Hash2Int`.
+ */
+export function hash2Int(x: number, y: number, seed: number): number {
   let h = x * 374761393 + y * 668265263 + seed * 2147483647;
   h = (h ^ (h >>> 13)) * 1274126177;
   h = h ^ (h >>> 16);
-  return ((h >>> 0) % 100000) / 100000;
+  return (h >>> 0) % 100000;
 }
 
 function smooth(t: number): number {
@@ -42,10 +51,12 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
 
 /** Mountain generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
 export const MOUNTAIN_GEN_V1 = 1;
-/** The version a new world gets; the peak-rule port flips this to 2. Mirrors `MountainGenVersions.NewWorldDefault`. */
-export const MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT = MOUNTAIN_GEN_V1;
+/** Mountain generation version 2: the peak rule (`peakRule.ts`), a plan per green island. */
+export const MOUNTAIN_GEN_V2 = 2;
+/** The version a new world gets. Mirrors `MountainGenVersions.NewWorldDefault`. */
+export const MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT = MOUNTAIN_GEN_V2;
 /** The highest version this build generates. Mirrors `MountainGenVersions.Latest`. */
-export const MOUNTAIN_GEN_VERSION_LATEST = MOUNTAIN_GEN_V1;
+export const MOUNTAIN_GEN_VERSION_LATEST = MOUNTAIN_GEN_V2;
 
 /**
  * The generation constants a world was created with — mirrors the backend's
@@ -269,6 +280,8 @@ interface ShapeCache {
   /** Per cell, the islands of its scan block whose land box overlaps the cell — all a hex in it has to measure. */
   greenNear: Map<number, Map<number, IslandShape[]>>;
   wastedNear: Map<number, Map<number, IslandShape[]>>;
+  /** Per green island (by cell), its peak plan (mountain generation version 2). */
+  peakPlans: Map<number, Map<number, PeakPlan>>;
 }
 
 /** A cell's island before the world edge and the min-gap rule — the backend's `TerrainSampler.Candidate`. */
@@ -315,7 +328,7 @@ function shapeCacheFor(gen: WorldGenerationConstants): ShapeCache {
     }
     if (same) return cache;
   }
-  cache = { params, green: new Map(), wasted: new Map(), greenCandidates: new Map(), wastedCandidates: new Map(), greenNear: new Map(), wastedNear: new Map() };
+  cache = { params, green: new Map(), wasted: new Map(), greenCandidates: new Map(), wastedCandidates: new Map(), greenNear: new Map(), wastedNear: new Map(), peakPlans: new Map() };
   shapeCaches.set(gen, cache);
   return cache;
 }
@@ -924,7 +937,7 @@ export function enumerateIslands(world: WorldSeed, radius: number): IslandLabel[
     // The middle of a crescent or a C is open water: like the backend's `CentreOf`, put the
     // label on the land hex nearest to it (an island cell whose land eroded away entirely,
     // or was only a speck, gets no label).
-    if (terrainAt(center.q, center.r, world) === 'sea') {
+    if (!isGreenLand(center.q, center.r, world)) {
       const land = nearestLandWithin(center, Math.ceil(shape.reach), world);
       if (!land) continue;
       center = land;
@@ -939,9 +952,15 @@ export function enumerateIslands(world: WorldSeed, radius: number): IslandLabel[
   return islands;
 }
 
+/** Whether `(q, r)` is green-island land (`terrainAt` is not `sea`), asked of the island shape alone: no mountain rule runs, so no peak plan is built. */
+function isGreenLand(q: number, r: number, world: WorldSeed): boolean {
+  const { col, row } = axialToOddQ({ q, r });
+  return closestIsland(col, row, world, false) !== null;
+}
+
 function nearestLandWithin(from: { q: number; r: number }, maxRadius: number, world: WorldSeed): { q: number; r: number } | null {
   for (let ring = 1; ring <= maxRadius; ring++) {
-    for (const c of hexRing(from, ring)) if (terrainAt(c.q, c.r, world) !== 'sea') return c;
+    for (const c of hexRing(from, ring)) if (isGreenLand(c.q, c.r, world)) return c;
   }
   return null;
 }
@@ -973,10 +992,13 @@ function seesSea(q: number, r: number, world: WorldSeed, wasted: boolean): boole
   return false;
 }
 
-function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null): boolean {
+function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null, is: IslandShape): boolean {
   switch (world.generation.mountainGenVersion) {
     case MOUNTAIN_GEN_V1:
       return mountainV1At(q, r, t, world.seed, sp);
+    case MOUNTAIN_GEN_V2:
+      // Only an eligible hex (depth within MOUNTAIN_MAX_DEPTH, with a spine) can be in the plan.
+      return sp !== null && peakPlanForIsland(is, world).mountains.has(peakKey(q, r));
     default:
       throw new Error(`Mountain generation version ${world.generation.mountainGenVersion} is not implemented.`);
   }
@@ -988,7 +1010,7 @@ export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   if (!island) return 'sea';
   if (island.t > world.generation.beachThreshold && seesSea(q, r, world, false)) return 'sand';
   const sp = island.t > MOUNTAIN_MAX_DEPTH ? null : spineAt(island.is, island.qx, island.qy, world.seed);
-  if (mountainAt(q, r, island.t, world, sp)) return 'mountain';
+  if (mountainAt(q, r, island.t, world, sp, island.is)) return 'mountain';
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
 }
 
@@ -1000,7 +1022,7 @@ export interface PeakEligibleCell {
   s: number;
   d: number;
   w: number;
-  /** the hex axis (0: q, 1: r, 2: q = -r; the peak frame's directions k and k + 3) most along the spine there */
+  /** the hex axis most along the spine there: `a` stands for the directions `NEIGHBOR_DIRS[a]` and `[a + 3]` */
   axis: number;
 }
 
@@ -1016,10 +1038,10 @@ export interface PeakIslandInput {
   eligible: PeakEligibleCell[];
 }
 
-// The hex axes as offset-space (col, row) vectors: peak-frame direction 0 (1, 0), 1 (0, 1), 2 (-1, 1); a
+// The hex axes as offset-space (col, row) vectors: direction 0 (1, 0), 1 (1, -1), 2 (0, -1) of `NEIGHBOR_DIRS`; a
 // step in q moves the row by half a hex on average.
-const PEAK_AXIS_COL = [1, 0, -1];
-const PEAK_AXIS_ROW = [0.5, 1, 0.5];
+const PEAK_AXIS_COL = [1, 1, 0];
+const PEAK_AXIS_ROW = [0.5, -0.5, -1];
 
 /** The hex axis most along the spine segment nearest `(qx, qy)` (the segment `spineAt` picks). */
 export function spineAxisAt(is: IslandShape, qx: number, qy: number): number {
@@ -1079,6 +1101,52 @@ export function peakIslandInput(is: IslandShape, world: WorldSeed): PeakIslandIn
   land.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   eligible.sort((a, b) => a.q - b.q || a.r - b.r);
   return { cellCol: is.cellCol, cellRow: is.cellRow, len, land, eligible };
+}
+
+function peakPlanForIsland(is: IslandShape, world: WorldSeed): PeakPlan {
+  const plans = cellsFor(shapeCacheFor(world.generation).peakPlans, world.seed);
+  const key = cellKey(is.cellCol, is.cellRow);
+  let plan = plans.get(key);
+  if (plan === undefined) {
+    plan = buildPeakPlan(world.seed, peakIslandInput(is, world), hash2Int);
+    plans.set(key, plan);
+  }
+  return plan;
+}
+
+/**
+ * The peak plan of green island `is` (mountain generation version 2): the pieces, roles, springs and gorges the peak
+ * rule placed. `null` on a world of another mountain version. Mirrors `TerrainSampler.PeakPlanFor`.
+ */
+export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null {
+  return world.generation.mountainGenVersion === MOUNTAIN_GEN_V2 ? peakPlanForIsland(is, world) : null;
+}
+
+/**
+ * The peak plan of the green island whose land holds `(q, r)`; `null` on a world of another mountain version, at sea
+ * and on wasted land. Mirrors `TerrainSampler.PeakPlanAt`.
+ */
+export function peakPlanAt(q: number, r: number, world: WorldSeed): PeakPlan | null {
+  if (world.generation.mountainGenVersion !== MOUNTAIN_GEN_V2) return null;
+  const { col, row } = axialToOddQ({ q, r });
+  const island = closestIsland(col, row, world, false);
+  return island ? peakPlanForIsland(island.is, world) : null;
+}
+
+/**
+ * The mountain shape (`MountainShape` index) the peak plan gives mountain hex `(q, r)` of a version-2 world: summit
+ * cone (0), crest saddleback (2), shoulder table (1), or corrie (3) where the shoulder roll says so. `null` when the
+ * world is not version 2 or the hex is not a plan mountain (wasted land included), so the caller rolls as before.
+ */
+function peakShapeAt(q: number, r: number, world: WorldSeed): number | null {
+  const plan = peakPlanAt(q, r, world);
+  if (!plan) return null;
+  const key = peakKey(q, r);
+  const role = plan.roles.get(key);
+  if (role === undefined) return null;
+  if (role === 'summit') return 0;
+  if (role === 'crest') return 2;
+  return plan.corrieShoulders.has(key) ? 3 : 1;
 }
 
 // ---- Green-island mountains and forests -------------------------------------------------
@@ -1541,7 +1609,9 @@ function landVariantIndex(terrain: Terrain, h: number): number {
 export function variantAt(q: number, r: number, world: WorldSeed): number {
   const h = hash2(q, r, world.seed + 31);
   if (isCoastalWater(q, r, world)) return weightedIndex(h, COASTAL_WATER_VARIANT_WEIGHTS);
-  return landVariantIndex(terrainAt(q, r, world), h);
+  const terrain = terrainAt(q, r, world);
+  if (terrain === 'mountain') return peakShapeAt(q, r, world) ?? landVariantIndex(terrain, h);
+  return landVariantIndex(terrain, h);
 }
 
 /**
@@ -1550,7 +1620,9 @@ export function variantAt(q: number, r: number, world: WorldSeed): number {
  * cannot answer for them.
  */
 export function variantForTerrain(q: number, r: number, world: WorldSeed, terrain: Terrain): number {
-  return landVariantIndex(terrain, hash2(q, r, world.seed + 31));
+  const h = hash2(q, r, world.seed + 31);
+  if (terrain === 'mountain') return peakShapeAt(q, r, world) ?? landVariantIndex(terrain, h);
+  return landVariantIndex(terrain, h);
 }
 
 /**
@@ -1709,7 +1781,7 @@ export function generateTile(q: number, r: number, world: WorldSeed, sample?: Te
   if (coastal) {
     variant = weightedIndex(h, COASTAL_WATER_VARIANT_WEIGHTS);
   } else {
-    variant = landVariantIndex(terrain, h);
+    variant = (terrain === 'mountain' ? peakShapeAt(q, r, world) : null) ?? landVariantIndex(terrain, h);
   }
 
   const tile: Tile = {

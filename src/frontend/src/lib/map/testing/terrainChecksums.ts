@@ -7,7 +7,7 @@
 // game imports this.
 import { hexDistance } from '../../hex/coords';
 import { TILE_ORIENTATIONS } from '../types';
-import { DEFAULT_GENERATION, forestKindAt, orientationAt, terrainAt, variantAt } from '../worldGenerator';
+import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, forestKindAt, orientationAt, terrainAt, variantAt } from '../worldGenerator';
 
 /** Hexes with |q|, |r| <= extent inside the default world disc (radius 4000), every `stride`-th q and r, q-major. */
 export const CHECKSUM_SCAN = { extent: 4000, stride: 20 } as const;
@@ -26,7 +26,8 @@ async function sha256(text: string): Promise<string> {
 }
 
 export async function terrainChecksums(seed: number): Promise<TerrainChecksums> {
-  const world = { seed, generation: DEFAULT_GENERATION };
+  // The checksum fixture is a version-1 world: a world keeps the mountain rule it was created with.
+  const world = { seed, generation: { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 } };
   const { extent, stride } = CHECKSUM_SCAN;
   const origin = { q: 0, r: 0 };
   const terrain: string[] = [];
