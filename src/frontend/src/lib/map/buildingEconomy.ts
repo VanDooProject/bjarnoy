@@ -96,6 +96,14 @@ export function radiusBoostRange(level: number): number {
 const RADIUS_BOOST_MAX_RANGE = radiusBoostRange(RADIUS_BOOST_MAX_LEVEL);
 
 /**
+ * Whether a building takes part in a radius boost (as the mill or as the boosted building): it stands (level 1+), inside the
+ * realm, and belongs to `owner`'s settlement. The one rule `incomingRadiusBoostPercent` and the mill reach overlay share.
+ */
+export function takesPartInRadiusBoost(tile: Pick<Tile, 'buildingLevel' | 'buildingOutsideRealm' | 'ownerId'>, owner: string | undefined): boolean {
+  return (tile.buildingLevel ?? 0) >= 1 && !tile.buildingOutsideRealm && tile.ownerId === owner;
+}
+
+/**
  * Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of every functioning booster of the
  * same settlement (same `ownerId`) within its level's range of `tile` whose targets contain `type`.
  */
@@ -114,8 +122,8 @@ export function incomingRadiusBoostPercent(
       if (distance < 1 || distance > RADIUS_BOOST_MAX_RANGE) continue;
       const other = getTile(c.q, c.r);
       if (!other.buildingType || !RADIUS_BOOST_TARGETS[other.buildingType]?.includes(type)) continue;
+      if (!takesPartInRadiusBoost(other, owner)) continue;
       const level = other.buildingLevel ?? 0;
-      if (level < 1 || other.buildingOutsideRealm || other.ownerId !== owner) continue;
       if (distance <= radiusBoostRange(level)) percent += radiusBoostPercent(level);
     }
   }

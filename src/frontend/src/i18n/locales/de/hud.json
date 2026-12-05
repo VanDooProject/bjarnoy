@@ -816,5 +816,8 @@
       "treaty": "Bündnis"
     },
     "pick": "{who} · {size}"
+  },
+  "millReach": {
+    "boost": "+{percent}%"
   }
 }

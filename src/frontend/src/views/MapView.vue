@@ -5,6 +5,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { buildingName, terrainName } from '../i18n/catalogueNames';
 import { useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
+import { useMillReachOverlay } from '../composables/useMillReachOverlay';
 import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
 import { isModalRouteName } from '../lib/modalRoute';
@@ -985,6 +986,13 @@ const {
   formatModifier,
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
+// The selected own mill shows its reach on the settlement map.
+useMillReachOverlay(
+  () => canvasRef.value?.renderer,
+  selectedCoord,
+  selectedTile,
+  () => mode.value === 'settlement',
+);
 // World zoom only offers the army action, so it has no build ring at all.
 // Premium: every building bubble can be held, which turns the build mode on with that building (onRingHold).
 const ringCategories = computed<RingCategory[]>(() =>
