@@ -78,7 +78,7 @@ onMounted(() => { isHudBarMounted.value = true; });
 onBeforeUnmount(() => { isHudBarMounted.value = false; });
 
 /** Only the real settlement's name takes you back to it; a page that names itself via `title` has nothing to go back to. */
-const emit = defineEmits<{ (e: 'focus-home'): void }>();
+const emit = defineEmits<{ (e: 'focus-home'): void; (e: 'focus-realm', at: { q: number; r: number }): void }>();
 const nameTappable = computed(() => !props.title && !!world.hud.settlementName);
 
 const settlementName = computed(() => props.title || world.hud.settlementName || null);
@@ -101,7 +101,7 @@ const isCompact = useMediaQuery(HUD_COMPACT_QUERY);
 // Group C decision (finding #9): the grip/drag/drawer trio is only ever
 // warranted when the caller actually gave this bar something to show inside
 // the drawer — a bare `<TopBar>` with no `#drawer` slot (the pre-founding
-// landing page: just a locale switcher and "I already have a realm") would
+// landing page: just a locale switcher and "I have a settlement") would
 // otherwise get a grip that opens an empty sheet. `docked` no longer gates
 // this at all (finding #8): every docs-style page that renders `<HudNav>`
 // passes a `#drawer` slot of its own now (see those views), so this reduces
@@ -506,7 +506,7 @@ const backdropStyle = computed(() => {
         </svg>
       </span>
       <div class="titles" v-if="settlementName">
-        <SettlementMenu v-if="nameTappable" :name="settlementName" @focus-home="emit('focus-home')" @rename="rename.begin()" />
+        <SettlementMenu v-if="nameTappable" :name="settlementName" @focus-home="emit('focus-home')" @focus-realm="(at) => emit('focus-realm', at)" @rename="rename.begin()" />
         <template v-else>
           <span class="name">{{ settlementName }}</span>
           <span v-if="caption" class="caption">{{ caption }}</span>
@@ -624,7 +624,7 @@ const backdropStyle = computed(() => {
       </div>
     </template>
     <!-- Stays mounted while the bubble is the rename field (only its trigger hides), so a closing sheet finishes its slide-out. -->
-    <SettlementMenu v-show="!bubbleEditing" :name="settlementName ?? ''" touch @focus-home="emit('focus-home')" @rename="rename.begin()" />
+    <SettlementMenu v-show="!bubbleEditing" :name="settlementName ?? ''" touch @focus-home="emit('focus-home')" @focus-realm="(at) => emit('focus-realm', at)" @rename="rename.begin()" />
   </div>
   <div
     v-if="dragEnabled"

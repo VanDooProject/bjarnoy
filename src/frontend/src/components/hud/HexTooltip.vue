@@ -10,7 +10,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { HoverInfo } from '../../lib/map/HexMapRenderer';
 import type { MessageSchema } from '../../i18n/schema';
-import { formatBuildingModifier } from '../../lib/map/buildingStatsText';
+import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
 import BuildingOutputText from './BuildingOutputText.vue';
 import ResourceCost from '../ResourceCost.vue';
 import { scaleOutput } from '../../lib/map/buildingEconomy';
@@ -130,9 +130,7 @@ const bridgeAccessText = computed(() => {
 });
 
 const output = computed(() => (props.info.stats?.output ? scaleOutput(props.info.stats.output, world.worldSpeedFactor) : undefined));
-const modifierText = computed(() =>
-  props.info.stats?.modifier && props.info.stats.modifier.kind !== 'bridge' ? formatBuildingModifier(props.info.stats.modifier, t) : undefined,
-);
+const modifierText = computed(() => formatStatsModifiers(props.info.stats, t));
 </script>
 
 <template>

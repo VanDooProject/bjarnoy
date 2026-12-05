@@ -2265,6 +2265,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("double precision");
 

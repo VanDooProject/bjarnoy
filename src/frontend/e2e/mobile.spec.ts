@@ -271,7 +271,7 @@ test.describe('mobile tutorial focus', { tag: '@g1' }, () => {
     const settlement = await SettlementPage.openLanding(page);
 
     // Before founding there is no bar, only the floating "How to play" and
-    // "I already have a realm" group at the top right.
+    // "I have a settlement" group at the top right.
     await expect(page.locator('.hud-bar')).toHaveCount(0);
     await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
 
@@ -423,7 +423,7 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
     await SettlementPage.found(page);
 
     await openHudDrawer(page);
-    await page.getByRole('link', { name: 'Alliance' }).click();
+    await page.getByRole('link', { name: 'Guild' }).click();
     await expect(page).toHaveURL(/\/guild$/);
 
     const dialog = page.getByRole('dialog');

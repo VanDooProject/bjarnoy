@@ -723,6 +723,9 @@ export const api = {
     request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
+  // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
+  haltArmy: (armyId: string, ownerId?: string) =>
+    request<ArmyResponse>(`/armies/${armyId}/halt`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // The host's recall of a guest army stationed at its settlement. Mirrors
   // ArmyEndpoints.cs's `/settlements/{id}/guests/{armyId}/send-home`: 204, no
   // body — the guest's full ArmyResponse is owner-only. `ownerId` proves the
@@ -782,10 +785,12 @@ export const api = {
     request<ArmyReportResponse[]>(`/worlds/${worldId}/army-reports`, { headers: ownerHeader(ownerId) }),
   // Per-player read state of the report inbox. Mirrors ReportReadEndpoints.cs: marking one report is 204 with no body
   // (404 when the caller is not a party to it), marking all returns how many were newly marked.
+  // `keepalive`: the player often reloads or leaves right after opening a report, and a plain fetch is cancelled with
+  // the page, which would lose the read state the badge already dropped.
   markReportRead: (worldId: string, kind: InboxKind, reportId: string, ownerId?: string) =>
-    request<void>(`/worlds/${worldId}/reports/${kind}/${reportId}/read`, { method: 'POST', headers: ownerHeader(ownerId) }),
+    request<void>(`/worlds/${worldId}/reports/${kind}/${reportId}/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
   markAllReportsRead: (worldId: string, ownerId?: string) =>
-    request<MarkReadResponse>(`/worlds/${worldId}/reports/read`, { method: 'POST', headers: ownerHeader(ownerId) }),
+    request<MarkReadResponse>(`/worlds/${worldId}/reports/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
   getMyLeaderboardRank: (
     worldId: string,
     scope: LeaderboardScope,

@@ -49,7 +49,6 @@ describe('ResourceProductionView', () => {
       const wrapper = await mountPage();
       expect(wrapper.findAll('[data-testid=producers-table] tbody tr')).toHaveLength(8);
       expect(wrapper.find('[data-producer=quarry]').exists()).toBe(false);
-      expect(wrapper.find('[data-boost=quarry]').exists()).toBe(false);
     } finally {
       setPlacementRules(buildingCatalogue.data as BuildingDefinitionResponse[]);
     }
@@ -91,19 +90,6 @@ describe('ResourceProductionView', () => {
     wrapper.unmount();
   });
 
-  it('shows the neighbour boost with its cap and the buildings it applies to, without the disabled Quarry', async () => {
-    const wrapper = await mountPage();
-
-    expect(wrapper.get('#boost').text()).toContain('adds 10% to its output, up to 50%');
-    expect(wrapper.findAll('[data-testid=boost-table] tbody tr').map((r) => r.attributes('data-boost'))).toEqual([
-      'lumberjack',
-      'fishinghut',
-      'bogoreworks',
-    ]);
-    expect(wrapper.get('[data-boost=fishinghut]').text()).toContain('Open water, Bog lake');
-    wrapper.unmount();
-  });
-
   it('shows what each mill raises and its boost and reach at levels 1, 5, 10 and 20; the Crop Mill raises Farms only', async () => {
     const wrapper = await mountPage();
 
@@ -112,7 +98,7 @@ describe('ResourceProductionView', () => {
     expect(cells('sawmill').slice(3)).toEqual(['5% · 1 ring', '25% · 2 rings', '50% · 3 rings', '100% · 5 rings']);
     expect(cells('cropmill')[0]).toBe('Farm');
     expect(cells('hammerschmiede')[0]).toBe('Bog-Ore Works');
-    expect(cells('cropmill')[1]).toContain('Straight river');
+    expect(cells('cropmill')[1]).toContain('River (straight or bend)');
     expect(cells('cropmill')[1]).toContain('wheat soil');
     expect(cells('sawmill')[1]).not.toContain('soil');
     wrapper.unmount();
@@ -133,8 +119,8 @@ describe('ResourceProductionView', () => {
   it('links a building only at its first mention and links the shrines page', async () => {
     const wrapper = await mountPage();
 
-    // Table subjects (first column) always link: the producers row and the boost row, plus the page's one first-mention link.
-    expect(wrapper.findAll('th [data-building-link=link][data-type=lumberjack]')).toHaveLength(2);
+    // Table subjects (first column) always link: the producers row, plus the page's one first-mention link.
+    expect(wrapper.findAll('th [data-building-link=link][data-type=lumberjack]')).toHaveLength(1);
     expect(wrapper.findAll(':not(th) > [data-building-link=link][data-type=lumberjack]')).toHaveLength(1);
     expect(wrapper.findAll('[data-building-link=plain]').length).toBeGreaterThan(0);
     // The Longhouse row's own name links although the Longhouse was already named in row 1's "Unlocks at" cell.
@@ -157,7 +143,7 @@ describe('ResourceProductionView', () => {
     useDocsAdminNotes().setEnabled(true);
     const wrapper = await mountPage();
 
-    expect(wrapper.get('[data-testid=admin-note]').text()).toContain('include the neighbour boost');
+    expect(wrapper.get('[data-testid=admin-note]').text()).toContain("include the mills' boost");
     wrapper.unmount();
   });
 });

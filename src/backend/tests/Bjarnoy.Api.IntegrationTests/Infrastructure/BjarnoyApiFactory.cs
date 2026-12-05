@@ -227,7 +227,7 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         // The default world (MigrationCommand's --ensure-world, Program.cs's startup seeding) is otherwise
         // generated at the production radius of 4000: minutes of every core, during which every other
         // test's requests starve into HttpClient's 100 s timeout. The tests only need *a* world there.
-        builder.UseSetting(MigrationCommand.DefaultWorldRadiusKey, TestWorlds.MinimumRadius.ToString(CultureInfo.InvariantCulture));
+        builder.UseSetting(MigrationCommand.DefaultWorldRadiusKey, TestWorlds.DefaultWorldRadius.ToString(CultureInfo.InvariantCulture));
 
         // A fixed key so tokens minted by one test are still valid tokens (not
         // that any test relies on that) and so the app has something to sign

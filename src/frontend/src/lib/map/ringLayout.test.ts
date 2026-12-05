@@ -283,6 +283,33 @@ describe('ring layout on a phone', () => {
     expect(first.ang).toBe(-90);
   });
 
+  it('freeTop leaves 12 o\'clock empty at every count, evenly spaced; without it the first bubble sits there', () => {
+    const area = { left: 0, top: 0, right: 1600, bottom: 900 };
+    for (const n of [1, 2, 3, 4, 5]) {
+      const free = lane1Arc(n, 800, 450, area, true)!;
+      expect(free.some((s) => Math.abs(s.ang - -90) < 1e-9)).toBe(false);
+      expect(free).toHaveLength(n);
+      const normal = lane1Arc(n, 800, 450, area)!;
+      expect(normal[0].ang).toBe(-90);
+    }
+  });
+
+  it('a side card docks clear of every bubble and inside the card area', () => {
+    const area = { left: 16, top: 76, right: 1405, bottom: 658 };
+    const layout = layoutRing({ x: 700, y: 360, area, cardArea: area, lane1Count: 3, lane2Count: 0, parentIndex: -1, cardAnchor: null, freeTop: true, sideCardSize: { w: 232, h: 236 } });
+    const side = layout.side!;
+    expect(side.x).toBeGreaterThanOrEqual(area.left);
+    expect(side.x + 232).toBeLessThanOrEqual(area.right);
+    expect(side.y).toBeGreaterThanOrEqual(area.top);
+    expect(side.y + 236).toBeLessThanOrEqual(area.bottom);
+    for (const spot of layout.lane1) {
+      const clearX = spot.x + BUB1 / 2 < side.x || spot.x - BUB1 / 2 > side.x + 232;
+      const clearY = spot.y + BUB1 / 2 < side.y || spot.y - BUB1 / 2 > side.y + 236;
+      expect(clearX || clearY).toBe(true);
+    }
+    expect(layoutRing({ x: 700, y: 360, area, cardArea: area, lane1Count: 3, lane2Count: 0, parentIndex: -1, cardAnchor: null }).side).toBeNull();
+  });
+
   it('draws the ring at maxScale when it fits there, and shrinks below it only where it has to', () => {
     const roomy = { left: 0, top: 0, right: 1600, bottom: 900 };
     expect(ringRoomFor(800, 450, () => roomy, SHAPES, 12, 1.4)).toEqual({ x: 800, y: 450, scale: 1.4 });

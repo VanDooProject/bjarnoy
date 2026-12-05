@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The two icon buttons on the open realm's row in the realm picker: centre on the map, rename. 30px with a mouse, 44px on touch.
+// The two icon buttons on a realm's row in the realm picker (the open realm's always, another realm's on hover): centre on the map, rename. 30px with a mouse, 44px on touch.
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 

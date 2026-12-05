@@ -5,8 +5,10 @@ using System.Text.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Api.Worlds;
+using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -223,6 +225,52 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
         Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
         Assert.Empty(plain.Content.Headers.ContentEncoding);
         Assert.Equal(expected.ToArray(), await plain.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    [Fact]
+    public async Task The_rules_terrain_shows_wasted_land_once_the_endboss_triggers()
+    {
+        var world = await CreateWorldAsync(radius: 300);
+        var wasted = (await StoredIslandsAsync(world.Id, includeWasted: true)).Where(i => i.IsWasted).ToList();
+        Assert.NotEmpty(wasted);
+
+        // Island tiles are not stored: collect each wasted island's land from the plain sampler around its centre.
+        var plain = new TerrainSampler(world.ToGenerationOptions());
+        var wastedTiles = wasted
+            .SelectMany(i => new HexCoord(i.CentreQ, i.CentreR).WithinRadius(40))
+            .Where(c => plain.WastedTerrainAt(c).IsLand())
+            .Distinct()
+            .ToList();
+        Assert.NotEmpty(wastedTiles);
+        // Seed 2 at radius 300 has wasted inland lakes (9 hexes): sea to the rules while hidden, lakes once revealed.
+        var lakes = wasted.SelectMany(i => i.InlandLakeTiles).Select(t => new HexCoord(t.Q, t.R)).ToList();
+        Assert.NotEmpty(lakes);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var hiddenWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
+            var hidden = await WorldTerrain.SamplerAsync(db, hiddenWorld, Ct);
+            Assert.All(wastedTiles, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
+            Assert.All(lakes, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
+        }
+
+        await RevealWastedAsync(world.Id);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var revealedWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
+            var revealed = await WorldTerrain.SamplerAsync(db, revealedWorld, Ct);
+            var lakeSet = lakes.ToHashSet();
+            foreach (var tile in wastedTiles.Where(t => !lakeSet.Contains(t)))
+            {
+                Assert.True(revealed.TerrainAt(tile).IsLand());
+                Assert.Equal(plain.WastedTerrainAt(tile), revealed.TerrainAt(tile));
+            }
+
+            Assert.All(lakes, t => Assert.Equal(Terrain.InlandLake, revealed.TerrainAt(t)));
+        }
     }
 
     [Fact]

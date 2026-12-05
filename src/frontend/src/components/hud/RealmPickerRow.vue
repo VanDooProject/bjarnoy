@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // One clickable realm row of the realm picker. `single` is an island's only realm: the island icon and name on top, the realm's
 // name below. Otherwise the row sits under its island's header (a hex, the realm's name). The open realm's row carries the
-// Centre and Rename buttons on the same line; another realm's row switches to it on a click.
+// Centre and Rename buttons on the same line; with a mouse every other row shows them too while hovered or focused (on touch only
+// the open realm has them). A click on another realm's row switches to it.
 import { useI18n } from 'vue-i18n';
 import type { PickerIsland, PickerRealm } from '../../lib/hud/realmPicker';
 import type { MessageSchema } from '../../i18n/schema';
@@ -47,7 +48,14 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
       <span v-if="queueEmpty" class="empty-dot" data-testid="queue-empty-dot" :title="t('hud.settlementMenu.queueEmpty')" />
       <span v-if="touch && !realm.current" class="cue">{{ t('hud.settlementMenu.switchCue') }}</span>
     </button>
-    <RealmActionButtons v-if="realm.current" :touch="touch" :menuitem="!touch" @centre="emit('centre')" @rename="emit('rename')" />
+    <RealmActionButtons
+      v-if="realm.current || !touch"
+      class="row-actions"
+      :touch="touch"
+      :menuitem="!touch"
+      @centre="emit('centre')"
+      @rename="emit('rename')"
+    />
   </div>
 </template>
 
@@ -112,6 +120,14 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Another realm's buttons: only while the row is hovered or holds keyboard focus. */
+.realm-line:not(.current) .row-actions {
+  visibility: hidden;
+}
+.realm-line:not(.current):hover .row-actions,
+.realm-line:not(.current):focus-within .row-actions {
+  visibility: visible;
 }
 .empty-dot {
   flex: none;

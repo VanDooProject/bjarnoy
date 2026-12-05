@@ -207,12 +207,13 @@ export interface ArmyReportUnitLine {
 }
 
 /**
- * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way)
- * or `starved` (it could not get home and its food ran out). `units` are the troops lost (`starved`) or in the army (`stuck`).
+ * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way),
+ * `fleetstuck` (the wasted lands rose in a fleet's way) or `starved` (it could not get home and its food ran out). `units` are the
+ * troops lost (`starved`) or in the army (`stuck`, `fleetstuck`).
  */
 export interface ArmyReportResponse {
   id: string;
-  kind: 'stuck' | 'starved';
+  kind: 'stuck' | 'starved' | 'fleetstuck';
   occurredAt: string;
   armyId: string;
   hex: { q: number; r: number };
@@ -1409,6 +1410,8 @@ export interface ProblemDetails {
   error?: string;
   /** Present on the plot-suggestion endpoint's `AlreadyFounded` 409 — the caller's existing settlement id. */
   existingSettlementId?: string;
+  /** Present on a `RouteTooLong` 409 — how far (whole percent of the straight-line distance) the route search got before it gave up. */
+  routeProgressPercent?: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/LeaderboardContracts.cs.
@@ -1755,7 +1758,7 @@ export interface ForeignMovementResponse {
 
 /**
  * Mirrors `ForeignArmyResponse` (`GET /worlds/{id}/foreign-armies`): a marching army of another player inside the viewer's sight. Only
- * which realm it belongs to, flag or ship, where it is and its next stretch of route: no mission, target, units or provisions.
+ * which realm it belongs to, flag or ship, where it is, its next stretch of route and its units (`stacks`): no mission, target or provisions.
  */
 export interface ForeignArmyResponse {
   id: string;
@@ -1766,6 +1769,13 @@ export interface ForeignArmyResponse {
   isFleet: boolean;
   position: HexPoint;
   movement: ForeignMovementResponse;
+  /** The units the army is made of, exact; what a viewer sees when they point at or tap its marker. */
+  stacks: ArmyUnitStackResponse[];
+  /**
+   * How far the army sees, for the live fog. Only for an army whose owner shares vision with the viewer (a guildmate,
+   * docs/design/map-fog-v2.md §1a); null otherwise, so a rival's radius never leaks.
+   */
+  visionRadius: number | null;
 }
 
 /**

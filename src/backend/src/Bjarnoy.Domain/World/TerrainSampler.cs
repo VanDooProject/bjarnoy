@@ -45,6 +45,7 @@ public sealed class TerrainSampler
 {
     private readonly WorldGenerationOptions _options;
     private readonly IReadOnlyDictionary<HexCoord, Terrain>? _overlay;
+    private readonly bool _wastedRevealed;
 
     private readonly int _scanSpan;
 
@@ -56,10 +57,11 @@ public sealed class TerrainSampler
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
 
-    private TerrainSampler(WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain> overlay)
+    private TerrainSampler(WorldGenerationOptions options, IReadOnlyDictionary<HexCoord, Terrain>? overlay, bool wastedRevealed)
     {
         _options = options;
         _overlay = overlay;
+        _wastedRevealed = wastedRevealed;
         _scanSpan = IslandShapeConstants.ScanSpan(options);
     }
 
@@ -71,8 +73,16 @@ public sealed class TerrainSampler
     public TerrainSampler WithBogOverlay(IReadOnlyDictionary<HexCoord, Terrain> overlay)
     {
         ArgumentNullException.ThrowIfNull(overlay);
-        return overlay.Count == 0 ? this : new TerrainSampler(_options, overlay);
+        return overlay.Count == 0 ? this : new TerrainSampler(_options, overlay, _wastedRevealed);
     }
+
+    /// <summary>
+    /// The rules' sampler once the world's endboss has triggered: <see cref="TerrainAt"/> then answers the wasted layer
+    /// (<see cref="WastedTerrainAt"/>) for every hex the overlay and the seed's green layer leave as sea. Mirrors the frontend's
+    /// <c>WorldModel.terrainOf</c>. World generation always runs on the plain sampler.
+    /// </summary>
+    public TerrainSampler WithWastedRevealed(bool revealed = true) =>
+        revealed == _wastedRevealed ? this : new TerrainSampler(_options, _overlay, revealed);
 
     public WorldGenerationOptions Options => _options;
 
@@ -737,7 +747,9 @@ public sealed class TerrainSampler
             return overlaid;
         }
 
-        return SeedTerrainAt(coord);
+        var seed = SeedTerrainAt(coord);
+        // SeedTerrainAt answers Sea exactly where no green island is, so the wasted layer needs no green-depth check here.
+        return _wastedRevealed && seed == Terrain.Sea ? WastedLandTerrainAt(coord) : seed;
     }
 
     /// <summary>The terrain the seed alone gives a hex (never a bog or a lake).</summary>
@@ -1115,10 +1127,11 @@ public sealed class TerrainSampler
     /// The terrain of a single hex if it belongs to a wasted island — sea
     /// (i.e. hidden) everywhere else, including on every green island. See
     /// <see cref="WastedDepthAt"/> and the class remarks. Unlike
-    /// <see cref="TerrainAt"/>, this is not what game logic queries: wasted
-    /// land stays sea to every existing caller until the world's endboss is
-    /// triggered, at which point callers that know about the reveal switch to
-    /// this method instead.
+    /// <see cref="TerrainAt"/>, this is not what plain game logic queries:
+    /// wasted land stays sea to <see cref="TerrainAt"/> until the world's
+    /// endboss is triggered. A sampler made with
+    /// <see cref="WithWastedRevealed"/> then answers this layer from
+    /// <see cref="TerrainAt"/> itself.
     /// </summary>
     public Terrain WastedTerrainAt(HexCoord coord)
     {
@@ -1129,6 +1142,12 @@ public sealed class TerrainSampler
             return Terrain.Sea;
         }
 
+        return WastedLandTerrainAt(coord);
+    }
+
+    /// <summary><see cref="WastedTerrainAt"/> for a hex already known to be outside every green island.</summary>
+    private Terrain WastedLandTerrainAt(HexCoord coord)
+    {
         var depth = WastedDepthAt(coord);
         if (depth is null || depth > 1.0)
         {
@@ -1138,9 +1157,11 @@ public sealed class TerrainSampler
         // Nor may it touch green land through any of its six neighbours —
         // this is what stops a wasted island from growing a land bridge onto
         // a green island's coast.
+        // Seed terrain, not TerrainAt: it mirrors the frontend's pure-seed isLand and what world generation saw (the plain
+        // sampler, where both agree); TerrainAt would also recurse on a revealed sampler.
         foreach (var neighbour in coord.Neighbours())
         {
-            if (TerrainAt(neighbour).IsLand())
+            if (SeedTerrainAt(neighbour).IsLand())
             {
                 return Terrain.Sea;
             }

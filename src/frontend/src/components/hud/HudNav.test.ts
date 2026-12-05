@@ -396,7 +396,7 @@ describe('HudNav account menu', () => {
 });
 
 // After "Later" on the nudge, the top-right trigger must not fall back to
-// "I already have a realm" — the player's realm is the one on screen, what
+// "I have a settlement" — the player's realm is the one on screen, what
 // they lack is a jarl (account), so the trigger keeps leading with that.
 describe('HudNav unclaimed-realm trigger label', () => {
   beforeEach(() => {
@@ -411,17 +411,17 @@ describe('HudNav unclaimed-realm trigger label', () => {
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
     expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
     expect(trigger.text()).toContain('Name your jarl');
-    expect(trigger.text()).toContain('or I already have a realm');
+    expect(trigger.text()).toContain('or I have a settlement');
   });
 
-  it('keeps "I already have a realm" before founding', async () => {
+  it('keeps "I have a settlement" before founding', async () => {
     const wrapper = await mountHudNav();
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
-    expect(trigger.text()).toContain('I already have a realm');
+    expect(trigger.text()).toContain('I have a settlement');
     expect(trigger.text()).not.toContain('Name your jarl');
   });
 
-  it('keeps "I already have a realm" once a nickname is set', async () => {
+  it('keeps "I have a settlement" once a nickname is set', async () => {
     const player = usePlayerStore();
     foundAndOnboarded(player);
     player.nickname = 'Ragnar';
@@ -431,7 +431,7 @@ describe('HudNav unclaimed-realm trigger label', () => {
 });
 
 
-// The secondary destinations (Leaderboards, Messages, Reports, Alliance, Docs)
+// The secondary destinations (Leaderboards, Messages, Reports, Guild, Docs)
 // have no room inline next to the resource pills: they live in the avatar
 // menu, and only Settlement stays inline (plus Docs on a wide bar — see the
 // placement tests at the end of this file).
@@ -485,7 +485,7 @@ describe('HudNav secondary entries in the avatar menu', () => {
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
-  it('anonymous: Reports, Alliance and Docs are rows of the returning-player menu, not inline', async () => {
+  it('anonymous: Reports, Guild and Docs are rows of the returning-player menu, not inline', async () => {
     const wrapper = await mountHudNav('/docs');
     expect(inlineLinkTexts(wrapper)).toEqual([]);
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');

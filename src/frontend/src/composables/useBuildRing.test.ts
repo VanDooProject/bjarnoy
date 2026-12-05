@@ -233,7 +233,7 @@ describe('useBuildRing', () => {
   it('offers nothing to build on a stream, a widening or a spring hex, and only the river buildings on a river-width straight', () => {
     const hex = emptyHex(world, 'grass');
     // The model's river map is not reactive: each case gets its own ring, as a fresh selection does.
-    const ringOn = (shape: 'straight' | 'spring' | 'bend', width?: 'stream' | 'widen' | 'river') => {
+    const ringOn = (shape: 'straight' | 'spring' | 'bend' | 'bend60', width?: 'stream' | 'widen' | 'river') => {
       if (width) world.model.setRiverTiles([{ q: hex.q, r: hex.r, shape, inDirections: [], outDirection: null, width }]);
       else world.model.setRiverTiles([]);
       const { ring, select } = mountRing();
@@ -253,12 +253,14 @@ describe('useBuildRing', () => {
     expect(types.every((id) => ['sawmill', 'cropmill', 'bridge'].includes(id))).toBe(true);
     expect(types).toContain('sawmill');
 
-    // On a bend the Crop Mill stays as a disabled bubble that says (without degrees) it needs a straighter piece; the Sawmill is free.
-    const bend = ringOn('bend', 'river').categories.value.flatMap((c) => c.buildings);
-    const cropmill = bend.find((b) => b.id === 'cropmill')!;
+    // A bend takes both mills; on a tight bend the Crop Mill stays as a disabled bubble that says (without degrees) it needs a
+    // straighter piece.
     const tooCurved = (enHud as unknown as { ringMenu: { riverLock: { tooCurved: string } } }).ringMenu.riverLock.tooCurved;
-    expect(cropmill.locks).toContain(tooCurved);
     expect(tooCurved).not.toMatch(/\d|°|degree/i);
+    const bend = ringOn('bend', 'river').categories.value.flatMap((c) => c.buildings);
+    expect(bend.find((b) => b.id === 'cropmill')!.locks).not.toContain(tooCurved);
+    const tight = ringOn('bend60', 'river').categories.value.flatMap((c) => c.buildings);
+    expect(tight.find((b) => b.id === 'cropmill')!.locks).toContain(tooCurved);
     expect(bend.find((b) => b.id === 'sawmill')!.locks).not.toContain(tooCurved);
   });
 

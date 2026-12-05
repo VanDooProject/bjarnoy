@@ -19,7 +19,7 @@ formula changes, re-run the lab and check all of them.
 | T4 | A settlement is "full" (LH 30, producers maxed) after about **4–7 months** (LH 30 needs Great Storehouses, the Longhouse costs ×1.60 per level from level 11) | simulated: active ≈ d254 (about 8.5 months), 4 check-ins ≈ d300 (about 10 months) |
 | T5 | Later levels still pay off, but ever more slowly | producer payback grows ~8% per level (cost ×1.30 vs the level's added output ×1.20) |
 | T6 | Troops come before settling | Cart Workshop (settlers) at LH 10, after Barracks (LH 5) and Harbour (LH 5) |
-| T7 | Territory grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 3 (§5) |
+| T7 | Realm grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 3 (§5) |
 
 ### World speed
 
@@ -249,11 +249,11 @@ optimising player can settle at about the point their first settlement's
 growth flattens (~day 5), which gives them a new, fast-growing settlement to
 play.
 
-### Territory and towers
+### Realm and towers
 
 - **The Longhouse grows the realm only until towers are available.** Its
   claim radius is 2 at LH 1 and 3 from LH 2 on, and it stops there: from
-  LH 3, when the first Tower unlocks, territory grows only through towers.
+  LH 3, when the first Tower unlocks, the realm grows only through towers.
 - **Tower count follows one rule:** 1 tower from LH 3, then one more for
   every second Longhouse level after LH 5:
 
@@ -313,8 +313,8 @@ play.
   the time to gone is max level × 24 h ÷ world speed, clamped between a
   minimum and a maximum that shrink with world speed on a log scale, from
   7 days–30 days at 1× to 1 hour–1 day at 100× (3.8 hours–2.4 days at 30×).
-- **Linked realms share their stores.** Two of your settlements are linked when their realms touch (share a hex edge). Linked settlements share one stock: it is kept split between them in proportion to each one's storage capacity, per resource; production goes into it and a build in any of them draws from all of them in that ratio. When the link breaks, each keeps its share. The oldest settlement of a linked group is the one the game shows; the stock of the others is shown with it.
-- **A linked group is one realm.** It has one name (the oldest settlement's) and one stock. The newer settlements are left out of every list, yours and your rivals', and rivals see the oldest settlement's name on every longhouse of the group. Only their longhouses and the border stay on the map. You run the whole linked realm from the oldest settlement and can build on any of its hexes from there. A raid on any longhouse of the group can loot the whole stock.
+- **Linked settlements share their stores.** Two of your settlements are linked when their realms touch (share a hex edge). Linked settlements share one stock: it is kept split between them in proportion to each one's storage capacity, per resource; production goes into it and a build in any of them draws from all of them in that ratio. When the link breaks, each keeps its share. The oldest settlement of a linked group is the one the game shows; the stock of the others is shown with it.
+- **Linked settlements share one realm.** It has one name (the oldest settlement's) and one stock. The newer settlements are left out of every list, yours and your rivals', and rivals see the oldest settlement's name on every longhouse of the group. Only their longhouses and the border stay on the map. You run the whole linked realm from the oldest settlement and can build on any of its hexes from there. A raid on any longhouse of the group can loot the whole stock.
 - A linked realm has one build queue: its construction slots are the members' slots added up, and a build on any of its hexes joins that queue.
 - In a linked realm, build requirements count for the whole realm: its highest longhouse level unlocks buildings on all of its ground, its tower limit is the members' limits added up, and the Great Storehouse count requirement counts all of its Storage Houses and Great Storehouses.
 - A linked realm's units eat from the shared food. When it runs out, the units with the highest upkeep across the whole realm starve first, until the shared food stops falling.
@@ -322,7 +322,7 @@ play.
 - A linked realm holds one shrine in total, like a settlement: while it holds one or more, no new shrine can be built in it. Settlements that each raised a shrine before they linked keep them all, and all of them keep working, so linking settlements is a way to combine favours.
 - **Switching between your realms.** In the settlement view, tapping a hex of another of your realms switches to it right away: the top bar shows its name, Longhouse level and stock, the queues and garrison are its own, and you can build there as at home. Clicking the realm name in the top bar centres the map on your realm; the arrow beside it lists your realms, and picking one switches to it and centres the map on it.
 - **Sending troops between your realms.** When you send troops, you can pick the home garrison of any of your realms or any of their armies in the field. Troops from the realm you send them to move there; troops from another of your realms go as support.
-- **Producers are limited only by territory:** every matching hex inside
+- **Producers are limited only by the realm:** every matching hex inside
   the claim can hold one.
 - **Rivers and bog creeks block space but pay for it.** A river hex can't
   take an ordinary building, but it is the only place for the mills, and a
@@ -337,7 +337,7 @@ play.
   rest) stands on grass only. A stream, a widening or a river spring takes no
   building. A full-width river hex takes only what has art for its shape:
   the Sawmill on a straight or a bend (not the hairpin loop), the Crop Mill on
-  a straight only, and the bridge on a wide straight or bend. A bog creek
+  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A bog creek
   takes only the Hammer Forge. Walls never stand on rivers, streams or creeks.
   Where a river hex takes a river building in general but this stretch bends
   too much for it, the ring shows the building disabled with the hint that it
@@ -398,7 +398,7 @@ and a level the atlas does not have yet shows the richest rung it has (level 3 s
 `level002` until the fourth stage is rendered).
 
 **Movement** (land armies; fleets are unaffected). The rules apply in this order in
-`HexPathfinder` and in the frontend's `hexPath.ts`: wide river and mountain
+`HexPathfinder` and in the frontend's `hexPath.ts`: wide river (except a bear rapids ford, `troop-movement-range.md` section 5) and mountain
 impassable, then stream flat 9, then half-open end (ground + 3), then blocked (unless a
 friendly gate), then the terrain cost.
 
@@ -482,7 +482,7 @@ The admin building editor places a wall hex without the placement rules.
 
 A bridge over a **wide river** (`BuildingType.Bridge` 32, wire id `bridge`). A wide river
 is impassable to every land army (`troop-movement-range.md` section 5); a bridge is the
-only way to open one. It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
+only way to open one (except a bear rapids ford, `troop-movement-range.md` section 5). It unlocks at Longhouse 7 behind a level-1 Town Square, has **4
 levels** (a causeway, a footbridge, a king's bridge and a guarded bridge), and no
 production, storage or claim. Costs are set per level (no cost growth), times follow the tech curve, wood-heavy,
 with brick from level 3 and no iron:
@@ -504,7 +504,7 @@ art variant is allowed (the bridge swaps it for the plain channel), and so is an
 under the river (grass, forest or sand).
 
 **Movement** (land armies; fleets are unaffected). Only standing bridges count (level 1
-or more): a foundation leaves the river shut. The bridge's price replaces the
+or more): a foundation leaves the river shut (except a bear rapids ford, `troop-movement-range.md` section 5). The bridge's price replaces the
 impassable wide river in `HexPathfinder.LandStepCost`; streams keep their own price.
 A build or raze order is applied when its owner's settlement is next settled, but the river opens
 or shuts for every army from the instant the order **completes**: a finished build order counts at
@@ -808,8 +808,7 @@ them so the levels match. *Implemented:*
 ### Bog-ore works numbers (Economy lab)
 
 The bog-ore works follow the producer formulas (§3): cost 42 / 34 / 20 (its own mix, §3),
- each level adds `I₁ · 1.20^(L−1)`, terrain boost +10% per
-neighbouring bog, creek or lake hex up to +50%, storage-capped (§4). **I₁ = 4
+ each level adds `I₁ · 1.20^(L−1)`, no terrain boost, storage-capped (§4). **I₁ = 4
 iron/h** (the other producers: 8 to 13). The lab places a producer that unlocks late
 (a level-1 gate above Longhouse 1) when its Longhouse level, prerequisites, a
 free slot and the stock allow, instead of assuming it stands from minute 0.

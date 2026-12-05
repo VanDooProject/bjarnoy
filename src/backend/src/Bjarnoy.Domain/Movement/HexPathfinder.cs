@@ -129,7 +129,7 @@ public static class HexPathfinder
     /// <summary>
     /// What a land army pays to enter a hex, or <see langword="null"/> if it cannot: the single
     /// rule both <see cref="FindPath"/> and <see cref="CumulativeHours"/> price a step with, in the same precedence as the frontend's
-    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable; a stream is a flat
+    /// <c>stepCost</c> (hexPath.ts): sea and lakes are not in the cost table; a wide river is impassable unless <paramref name="bridgeCost"/> prices it (a bridge, or a bear rapids ford at the stream price); a stream is a flat
     /// <c>1.0 + <see cref="RiverCrossingCost"/></c> over any land terrain (mountain included); a plain mountain is impassable; a
     /// <paramref name="halfOpen"/> palisade end costs its ground (a stream's flat price included) plus <see cref="HalfOpenEndCost"/>; a <paramref name="blocked"/> hex (a palisade) is
     /// impassable unless <paramref name="friendlyGate"/> holds for it; anything else costs its terrain.
@@ -376,6 +376,7 @@ public static class HexPathfinder
 
         open.Enqueue(from, OpenKey.For(from, 0, from, to));
         var expanded = 0;
+        var nearest = from.DistanceTo(to);
 
         while (open.TryDequeue(out var current, out _))
         {
@@ -389,9 +390,10 @@ public static class HexPathfinder
                 return new PathSearch(Smooth(Reconstruct(cameFrom, current), StepCost), false, expanded);
             }
 
+            nearest = Math.Min(nearest, current.DistanceTo(to));
             if (++expanded > maxExpandedNodes)
             {
-                return new PathSearch(null, true, maxExpandedNodes);
+                return new PathSearch(null, true, maxExpandedNodes, ProgressOf(from, to, nearest));
             }
 
             foreach (var neighbour in current.Neighbours())
@@ -419,6 +421,13 @@ public static class HexPathfinder
         }
 
         return new PathSearch(null, false, expanded);
+    }
+
+    /// <summary>How far a search that gave up got: the share of the straight-line distance from <paramref name="from"/> to <paramref name="to"/> its nearest expanded hex covered, in [0, 1].</summary>
+    private static double ProgressOf(HexCoord from, HexCoord to, int nearestDistance)
+    {
+        var total = from.DistanceTo(to);
+        return total <= 0 ? 0 : Math.Clamp(1.0 - ((double)nearestDistance / total), 0, 1);
     }
 
     /// <summary>
@@ -671,4 +680,8 @@ public static class HexPathfinder
 /// <see langword="true"/> when the search stopped because its expansion budget ran out, so a route may exist but is too long to plan.
 /// </param>
 /// <param name="Expanded">How many nodes the search expanded (the budget itself when <paramref name="LimitReached"/>).</param>
-public readonly record struct PathSearch(IReadOnlyList<HexCoord>? Path, bool LimitReached, int Expanded);
+/// <param name="Progress">
+/// When <paramref name="LimitReached"/>: the best share of the straight-line distance from start to goal that any expanded hex covered
+/// (<c>1 - nearest distance to the goal / start-to-goal distance</c>, between 0 and 1); 0 otherwise.
+/// </param>
+public readonly record struct PathSearch(IReadOnlyList<HexCoord>? Path, bool LimitReached, int Expanded, double Progress = 0);
