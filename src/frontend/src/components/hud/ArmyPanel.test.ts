@@ -272,6 +272,17 @@ describe('ArmyPanel rows', () => {
     expect(wrapper.find('[data-testid="field-order-mission-setupcamp"]').exists()).toBe(false);
   });
 
+  it('shows no mission tabs on an attack order, even for an army that could found', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.startFieldOrder('army-1');
+    world.fieldOrderDraft!.mission = 'attack';
+    world.fieldOrderDraft!.targetSettlementId = 'rival';
+    const wrapper = mountPanel();
+
+    expect(wrapper.find('[data-testid="field-order-mission-tabs"]').exists()).toBe(false);
+  });
+
   it('shows no mission tabs for an army that can only move', async () => {
     const world = useWorldStore();
     world.armies = [army({ id: 'army-1' })];

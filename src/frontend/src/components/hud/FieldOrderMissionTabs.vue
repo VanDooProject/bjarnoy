@@ -16,10 +16,14 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const draft = computed(() => world.fieldOrderDraft);
 const army = computed(() => (draft.value ? world.armyById(draft.value.armyId) : undefined));
 const options = computed(() => (army.value ? fieldOrderMissionOptions(army.value) : []));
+// An order for an attack, support or hunt (from the send picker) is not a move to switch away from: the tabs would drop its target.
+const showTabs = computed(
+  () => options.value.length > 1 && (draft.value?.mission === 'move' || draft.value?.mission === 'found' || draft.value?.mission === 'setupcamp'),
+);
 </script>
 
 <template>
-  <template v-if="draft && options.length > 1">
+  <template v-if="draft && showTabs">
     <div class="mission-tabs" data-testid="field-order-mission-tabs">
       <button
         v-for="mission in options"
