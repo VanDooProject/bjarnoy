@@ -1042,7 +1042,9 @@ export interface BuildGhost {
 /** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
 const BUILD_GHOST_FITS_COLOR = 0x4caf6a;
 const BUILD_GHOST_BLOCKED_COLOR = 0xe2705f;
-const BUILD_GHOST_ALPHA = 0.55;
+const BUILD_GHOST_ALPHA = 0.65;
+/** The dark line under the ghost's outline, so green still reads on grass and forest. */
+const BUILD_GHOST_UNDERLINE = 0x0a141b;
 
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
@@ -2371,10 +2373,12 @@ export class HexMapRenderer {
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
-  // The quick build's ghost (`setBuildGhost`): the hovered hex's would-be building, faded, in one sprite above the ground art. Its
-  // outline is the hover outline, recoloured (`drawHoverOutline`).
+  // The quick build's ghost (`setBuildGhost`): the hovered hex's would-be building, faded, in one sprite above the ground art.
+  // The ghost hex gets its own green or red outline here too (`applyBuildGhost`), above the trees; the hover outline skips it.
   private buildGhostLayer = new Container();
   private buildGhostSprite = new Sprite();
+  // The ghost's hex outline, in the ghost layer above the trees (the settlement view's hover outline lies under them).
+  private buildGhostOutline = new Graphics();
   private buildGhostState: BuildGhost | null = null;
   /** Where the ghost sprite rests (world units); the shake offsets it from here. */
   private buildGhostRest = { x: 0, y: 0 };
@@ -3795,11 +3799,8 @@ export class HexMapRenderer {
   /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhost`). */
   private drawHoverOutline(coord: AxialCoord) {
     const ghost = this.buildGhostState;
-    if (ghost && coordKey(ghost.coord) === coordKey(coord)) {
-      const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
-      drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), color, 0.22, 4, color, 1);
-      return;
-    }
+    // The ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhost`), above the trees.
+    if (ghost && coordKey(ghost.coord) === coordKey(coord)) return;
     drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
   }
 
@@ -3853,6 +3854,15 @@ export class HexMapRenderer {
   private applyBuildGhost() {
     const ghost = this.buildGhostState;
     const sprite = this.buildGhostSprite;
+    const outline = this.buildGhostOutline;
+    outline.clear();
+    if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
+    if (ghost && this.options.mode === 'settlement') {
+      const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
+      const hex = this.hexOutline(ghost.coord, 4);
+      drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
+      drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
+    }
     const art = ghost ? this.buildGhostArt(ghost.coord, ghost.type) : null;
     if (!ghost || !art) {
       sprite.visible = false;

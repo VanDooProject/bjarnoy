@@ -94,7 +94,9 @@ const stat = computed(() => {
   if (subject.kind === 'jotuntower') return t(`hud.hoverTooltip.towerLevel${Math.min(Math.max(subject.level, 0), 2)}`);
   const owner = props.info.owner;
   if (!owner) return t('hud.hoverTooltip.unclaimed');
-  return owner.mine ? t('hud.hoverTooltip.clickToBuildHere') : t('hud.hoverTooltip.claimedGround');
+  // With a quick-build ghost on the hex a click orders the ghost's building, which the ghost section says itself.
+  if (owner.mine) return props.buildGhost ? undefined : t('hud.hoverTooltip.clickToBuildHere');
+  return t('hud.hoverTooltip.claimedGround');
 });
 
 // A wildlife camp's live state: garrison per tier with the beasts' names, then whether it is empty,
@@ -177,13 +179,14 @@ const modifierText = computed(() => formatStatsModifiers(props.info.stats, t));
       </dl>
       <div v-if="buildGhost.reason" class="ghost-reason" data-testid="tooltip-build-reason">{{ buildGhost.reason }}</div>
     </div>
+    <div v-if="buildGhost?.fits" class="cta" data-testid="tooltip-build-cta">{{ t('hud.hoverTooltip.clickToBuild') }}</div>
     <div v-if="info.premiumLocked" class="premium-gate">
       <span class="lock">{{ t('hud.hoverTooltip.lockIcon') }}</span>
       <i18n-t keypath="hud.hoverTooltip.premiumGate" tag="span">
         <template #premium><strong>{{ t('hud.hoverTooltip.premium') }}</strong></template>
       </i18n-t>
     </div>
-    <div v-if="info.openable" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
+    <div v-if="info.openable && !buildGhost" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
   </div>
 </template>
 

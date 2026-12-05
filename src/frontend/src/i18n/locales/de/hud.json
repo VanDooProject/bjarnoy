@@ -70,6 +70,7 @@
   "hoverTooltip": {
     "level": "STUFE {level}",
     "clickToOpen": "KLICKEN ZUM ÖFFNEN",
+    "clickToBuild": "KLICKEN ZUM BAUEN",
     "clickToBuildHere": "Hier klicken zum Bauen",
     "claimedGround": "Beanspruchter Boden",
     "campStrong": "Starkes Lager",

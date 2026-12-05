@@ -70,6 +70,7 @@
   "hoverTooltip": {
     "level": "LEVEL {level}",
     "clickToOpen": "CLICK TO OPEN",
+    "clickToBuild": "CLICK TO BUILD",
     "clickToBuildHere": "Click to build here",
     "claimedGround": "Claimed ground",
     "campStrong": "Strong camp",

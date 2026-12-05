@@ -160,6 +160,26 @@ describe('HexTooltip with the quick build ghost', () => {
     expect(wrapper.find('[data-testid="tooltip-build-time"]').exists()).toBe(false);
   });
 
+  it('on your own empty ground says a click builds the ghost, not the ring\'s "Click to build here"', () => {
+    const own = { ...grass(0, 0), owner: { mine: true, settlementName: 'Home', ownerName: 'me' } } as HoverInfo;
+    const wrapper = mount(HexTooltip, {
+      props: { info: own, buildGhost: { name: 'Farm', fits: true } },
+      global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
+    });
+    expect(wrapper.get('[data-testid="tooltip-build-cta"]').text()).toBe('CLICK TO BUILD');
+    expect(wrapper.text()).not.toContain('Click to build here');
+  });
+
+  it('drops "Click to open" while a ghost is shown, and offers no click when it does not fit', () => {
+    const building = { ...grass(0, 0), openable: true } as HoverInfo;
+    const wrapper = mount(HexTooltip, {
+      props: { info: building, buildGhost: { name: 'Farm', fits: false, reason: "Can't be built here" } },
+      global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
+    });
+    expect(wrapper.text()).not.toContain('CLICK TO OPEN');
+    expect(wrapper.find('[data-testid="tooltip-build-cta"]').exists()).toBe(false);
+  });
+
   it('shows nothing extra without a ghost', () => {
     const wrapper = mount(HexTooltip, { props: { info: grass(0, 0) }, global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] } });
     expect(wrapper.find('[data-testid="tooltip-build-ghost"]').exists()).toBe(false);
