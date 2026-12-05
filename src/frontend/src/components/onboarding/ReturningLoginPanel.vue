@@ -85,6 +85,7 @@ function startNewRealm() {
         user-name-id="returning-login-username"
         password-id="returning-login-password"
         password-testid="returning-login-password"
+        code-testid="returning-login-code"
         submit-testid="returning-login-submit"
         error-testid="returning-login-error"
         @submit="onSubmit"

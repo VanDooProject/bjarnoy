@@ -1,0 +1,56 @@
+{
+  "login": {
+    "hint": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
+    "recoveryHint": "Gib einen deiner Wiederherstellungscodes ein. Jeder gilt nur einmal.",
+    "codeLabel": "Code",
+    "recoveryLabel": "Wiederherstellungscode",
+    "useRecovery": "Wiederherstellungscode verwenden",
+    "useCode": "Code aus der App verwenden",
+    "backToPassword": "← Zurück zum Passwort",
+    "errors": {
+      "invalidCode": "Der Code stimmt nicht.",
+      "invalidChallenge": "Diese Anmeldung ist abgelaufen. Gib dein Passwort noch einmal ein.",
+      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten wieder."
+    }
+  },
+  "settings": {
+    "title": "Zwei-Faktor-Authentifizierung",
+    "hint": "Meldest du dich mit Passwort an, gibst du zusätzlich einen Code aus einer Authenticator-App ein. Bei der Anmeldung über Discord oder Steam entfällt der Code.",
+    "statusOff": "Die Zwei-Faktor-Authentifizierung ist aus.",
+    "statusOn": "Die Zwei-Faktor-Authentifizierung ist an.",
+    "recoveryLeft": "Übrige Wiederherstellungscodes: {count}",
+    "enable": "Einrichten",
+    "password": "Aktuelles Passwort",
+    "continue": "Weiter",
+    "cancel": "Abbrechen",
+    "scanTitle": "Scanne den QR-Code mit deiner Authenticator-App",
+    "qrAlt": "QR-Code für deine Authenticator-App",
+    "secretLabel": "Oder gib diesen Schlüssel von Hand ein",
+    "codeLabel": "Code aus der App",
+    "confirm": "Bestätigen und einschalten",
+    "recoveryTitle": "Speichere deine Wiederherstellungscodes",
+    "recoveryHint": "Verlierst du deine Authenticator-App, meldet dich jeder dieser Codes einmal an. Du siehst sie nur jetzt.",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "download": "Herunterladen",
+    "downloadName": "bjarnoy-wiederherstellungscodes.txt",
+    "saved": "Ich habe sie gespeichert",
+    "disableTitle": "Ausschalten",
+    "disableHint": "Gib einen Code aus der App oder einen Wiederherstellungscode ein.",
+    "disableCodeLabel": "Code oder Wiederherstellungscode",
+    "disable": "Zwei-Faktor-Authentifizierung ausschalten",
+    "regenerateTitle": "Neue Wiederherstellungscodes",
+    "regenerateHint": "Die alten Wiederherstellungscodes gelten dann nicht mehr.",
+    "regenerate": "Neue Codes erstellen",
+    "errors": {
+      "invalidCode": "Der Code stimmt nicht.",
+      "invalidPassword": "Das Passwort ist falsch.",
+      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten wieder.",
+      "alreadyEnabled": "Die Zwei-Faktor-Authentifizierung ist schon an.",
+      "setupRequired": "Starte die Einrichtung noch einmal.",
+      "notEnabled": "Die Zwei-Faktor-Authentifizierung ist aus.",
+      "network": "Keine Verbindung zum Server. Prüfe dein Internet und versuch es erneut.",
+      "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal."
+    }
+  }
+}

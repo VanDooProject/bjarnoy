@@ -36,10 +36,14 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
   // was found for so it can't leak into another world or screen.
   const noRealm = ref<{ worldId: string; worldName: string } | null>(null);
   const accountName = ref<string | null>(null);
+  // Set once the password checked out but the account wants a code too: the form then shows the code step (see
+  // LoginFields.vue) until `submitCode` finishes the login or `backToPassword` drops the challenge.
+  const challenge = ref<string | null>(null);
 
   // Not state: a pending timer and the callbacks `retryRestore` re-runs.
   let slowTimer: ReturnType<typeof setTimeout> | undefined;
   let steps: LoginSteps | null = null;
+  let codeSteps: LoginSteps | null = null;
 
   function clearSlowTimer() {
     if (slowTimer !== undefined) {
@@ -94,10 +98,17 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
     credentialsRejected.value = false;
     restoreError.value = null;
     noRealm.value = null;
+    challenge.value = null;
     accountName.value = userName;
     setPhase('auth');
     try {
-      await auth.login(userName, password);
+      const pending = await auth.login(userName, password);
+      if (pending) {
+        challenge.value = pending.challenge;
+        codeSteps = next;
+        setPhase('idle');
+        return;
+      }
     } catch (err) {
       error.value = messageFor(err);
       credentialsRejected.value = err instanceof ApiError && err.status === 401;
@@ -105,6 +116,43 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
       return;
     }
     await finishSignIn(next);
+  }
+
+  function codeMessageFor(err: unknown): string {
+    const code = err instanceof ApiError ? err.problem?.error : undefined;
+    if (code === 'invalidCode') return t('twoFactor.login.errors.invalidCode');
+    if (code === 'invalidChallenge') return t('twoFactor.login.errors.invalidChallenge');
+    if (code === 'tooManyAttempts') return t('twoFactor.login.errors.tooManyAttempts');
+    return messageFor(err);
+  }
+
+  /** The login's second step: the code (authenticator or recovery) for the challenge `submit` got. */
+  async function submitCode(code: string): Promise<void> {
+    if (phase.value !== 'idle' || challenge.value === null || codeSteps === null) return;
+    const next = codeSteps;
+    error.value = null;
+    setPhase('auth');
+    try {
+      await auth.loginTwoFactor(challenge.value, code);
+    } catch (err) {
+      error.value = codeMessageFor(err);
+      // A challenge the server no longer takes (expired, burned) sends the player back to the password.
+      if (err instanceof ApiError && err.problem?.error === 'invalidChallenge') challenge.value = null;
+      setPhase('idle');
+      return;
+    }
+    challenge.value = null;
+    codeSteps = null;
+    await finishSignIn(next);
+  }
+
+  /** Leaves the code step for the password form; the challenge is dropped. */
+  function backToPassword() {
+    if (phase.value !== 'idle') return;
+    challenge.value = null;
+    codeSteps = null;
+    error.value = null;
+    credentialsRejected.value = false;
   }
 
   /**
@@ -138,6 +186,8 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
   function reset() {
     clearSlowTimer();
     steps = null;
+    codeSteps = null;
+    challenge.value = null;
     phase.value = 'idle';
     slow.value = false;
     error.value = null;
@@ -155,7 +205,10 @@ export const useLoginFlowStore = defineStore('loginFlow', () => {
     restoreError,
     noRealm,
     accountName,
+    challenge,
     submit,
+    submitCode,
+    backToPassword,
     finishSignIn,
     retryRestore,
     clearError,

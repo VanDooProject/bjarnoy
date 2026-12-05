@@ -7,6 +7,9 @@ import type {
   ExternalCompleteResponse,
   ExternalProviderInfo,
   ExternalLinksResponse,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
   ExternalStartRequest,
   ExternalStartResponse,
   SetPasswordRequest,
@@ -315,6 +318,21 @@ export const api = {
     request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
   setPassword: (body: SetPasswordRequest) =>
     request<void>('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
+  // Two-factor (TOTP) management; the login's own second step is `loginTwoFactor` in stores/auth.ts.
+  getTwoFactorStatus: () => request<TwoFactorStatusResponse>('/auth/2fa'),
+  setupTwoFactor: (password?: string) =>
+    request<TwoFactorSetupResponse>('/auth/2fa/setup', { method: 'POST', body: JSON.stringify({ password }) }),
+  enableTwoFactor: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+  disableTwoFactor: (code: string) =>
+    request<void>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ code }) }),
+  regenerateRecoveryCodes: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  adminResetUserTwoFactor: (userId: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(userId)}/two-factor/reset`, { method: 'POST' }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see
   // adminCreateWorld below); this listing is the minimal public info a
   // player picks a world from, not the game-client config getWorld returns.
