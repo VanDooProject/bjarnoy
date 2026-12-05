@@ -38,6 +38,8 @@ import {
   totalSpeed,
   totalUpkeepPerHour,
   trainingSite,
+  lootCapacity,
+  campMaterialsFor,
 } from './armyDispatch';
 
 function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): UnitDefinitionResponse {
@@ -356,6 +358,45 @@ describe('maxAffordableProvisions', () => {
 
   it('never returns negative provisions for an empty selection', () => {
     expect(maxAffordableProvisions({}, byType, 500)).toBe(0);
+  });
+});
+
+describe('lootCapacity and campMaterialsFor', () => {
+  // The catalogue's numbers: a camp builder carries 150, a Karve 200, a Snekkja 80, a Knarr 600; a camp cost is 300.
+  const byType = {
+    campbuilder: unit({ type: 'campbuilder', carryCapacity: 150 }),
+    spearman: unit({ type: 'spearman', carryCapacity: 20 }),
+    karve: unit({ type: 'karve', class: 'ship', carryCapacity: 200 }),
+    snekkja: unit({ type: 'snekkja', class: 'ship', carryCapacity: 80 }),
+    knarr: unit({ type: 'knarr', class: 'ship', carryCapacity: 600 }),
+  };
+  const RICH = { wood: 1000, stone: 1000, food: 0, iron: 0 };
+
+  it('counts every unit on land but only the ships on a fleet', () => {
+    expect(lootCapacity({ campbuilder: 2, spearman: 10 }, byType)).toBe(500);
+    expect(lootCapacity({ campbuilder: 2, spearman: 10, karve: 1 }, byType)).toBe(200);
+    expect(lootCapacity({}, byType)).toBe(0);
+  });
+
+  it('shows no camp materials below a full set of builders', () => {
+    expect(campMaterialsFor({ campbuilder: 1, spearman: 3 }, byType, RICH)).toBeNull();
+  });
+
+  it('takes one camp cost per full set of builders and is clear on land', () => {
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, RICH)).toEqual({ cost: { wood: 200, stone: 100, food: 0, iron: 0 }, block: null });
+    expect(campMaterialsFor({ campbuilder: 5 }, byType, RICH)?.cost).toEqual({ wood: 400, stone: 200, food: 0, iron: 0 });
+  });
+
+  it('blocks when the realm cannot pay', () => {
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, { ...RICH, wood: 199 })?.block).toBe('resources');
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, { ...RICH, stone: 99 })?.block).toBe('resources');
+  });
+
+  it('blocks when the ships alone cannot carry the cost: one Karve or Snekkja is not enough, two Karves or a Knarr are', () => {
+    expect(campMaterialsFor({ campbuilder: 2, karve: 1 }, byType, RICH)?.block).toBe('capacity');
+    expect(campMaterialsFor({ campbuilder: 2, snekkja: 1 }, byType, RICH)?.block).toBe('capacity');
+    expect(campMaterialsFor({ campbuilder: 2, karve: 2 }, byType, RICH)?.block).toBeNull();
+    expect(campMaterialsFor({ campbuilder: 2, knarr: 1 }, byType, RICH)?.block).toBeNull();
   });
 });
 

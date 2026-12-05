@@ -59,8 +59,8 @@ export interface BuildCategory {
   buildings: { type: BuildableType }[];
 }
 
-/** The ring's category order: the water buildings first (a coastal-water hex offers them before its wall end), then the land groups. */
-const CATEGORY_ORDER = ['water', 'resource', 'military', 'logistics', 'defense', 'religion'];
+/** The ring's category order: resources and military first, then the ships, logistics, defence and shrines. */
+const CATEGORY_ORDER = ['resource', 'military', 'ships', 'logistics', 'defense', 'religion'];
 
 /**
  * The ring's categories for a hex, before locks or river and soil refinement: every building the catalogue lists in a ring category
@@ -89,7 +89,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   defense: 'var(--cat-defense)',
   religion: 'var(--cat-religion)',
   logistics: 'var(--cat-logistics)',
-  water: 'var(--cat-water)',
+  ships: 'var(--cat-ships)',
 };
 
 const RESOURCE_KINDS: (keyof Resources)[] = ['wood', 'stone', 'food', 'iron'];

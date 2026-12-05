@@ -409,6 +409,7 @@ function onDrawerLeave(el: Element, done: () => void) {
           @back="detailArmyId = null"
           @show-on-map="showOnMap(detailRow.id)"
           @field-order="beginFieldOrder(detailRow.id)"
+          @found="close()"
           @recall="recall(detailRow.id)"
           @halt="halt(detailRow.id)"
         />

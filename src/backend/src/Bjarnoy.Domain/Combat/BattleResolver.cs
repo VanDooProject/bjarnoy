@@ -315,6 +315,10 @@ public static class BattleResolver
         return CarryCapacity(ships.Count > 0 ? ships : survivors);
     }
 
+    /// <summary><see cref="LootCapacity"/> of <paramref name="survivors"/> minus what they already carry, never below zero.</summary>
+    internal static double RemainingLootCapacity(IReadOnlyList<UnitStack> survivors, ResourceAmounts alreadyCarried) =>
+        Math.Max(0, LootCapacity(survivors) - alreadyCarried.Total);
+
     /// <summary>The summed <see cref="UnitDefinition.CarryCapacity"/> of <paramref name="stacks"/>.</summary>
     internal static double CarryCapacity(IEnumerable<UnitStack> stacks) =>
         stacks.Sum(s => (double)UnitCatalogue.Get(s.Type).CarryCapacity * s.Count);

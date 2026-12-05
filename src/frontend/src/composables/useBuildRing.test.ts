@@ -211,12 +211,20 @@ describe('useBuildRing', () => {
     expect(categoriesFor({ terrain: 'mountain' } as Tile)).toEqual([]);
     expect(categoriesFor({ terrain: 'lake' } as Tile)).toEqual([]);
     expect(categoriesFor({ terrain: 'sea', isCoastalWater: false } as Tile)).toEqual([]);
-    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile).map((c) => c.id)).toEqual(['water', 'defense']);
+    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile).map((c) => c.id)).toEqual(['resource', 'ships', 'defense', 'religion']);
+  });
+
+  it('files the water buildings by what they are: Fishing Hut under Resource, Njörd under Shrines, Harbour and Shipyard under Ships', () => {
+    const byId = new Map(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile).map((c) => [c.id, c.buildings.map((b) => b.type)]));
+    expect(byId.get('resource')).toEqual(['fishinghut']);
+    expect(byId.get('religion')).toEqual(['shrineofnjord']);
+    expect(byId.get('ships')).toEqual(['harbour', 'shipyard']);
+    expect(byId.has('water')).toBe(false);
   });
 
   it('offers an inland-lake hex beside land only the Fishing Hut, and an interior one nothing', () => {
     const shore = categoriesFor({ terrain: 'inlandlake', isCoastalWater: true } as Tile);
-    expect(shore.map((c) => c.id)).toEqual(['water']);
+    expect(shore.map((c) => c.id)).toEqual(['resource']);
     expect(shore[0].buildings.map((b) => b.type)).toEqual(['fishinghut']);
     expect(categoriesFor({ terrain: 'inlandlake', isCoastalWater: false } as Tile)).toEqual([]);
   });
@@ -226,7 +234,7 @@ describe('useBuildRing', () => {
     expect(sand.map((c) => c.id)).toEqual(['defense']);
     expect(sand[0].buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate', 'bridge']);
     const half = categoriesFor({ terrain: 'bog', bog: { kind: 'half' } } as Tile);
-    expect(half.map((c) => c.id)).toEqual(['water']);
+    expect(half.map((c) => c.id)).toEqual(['resource']);
     expect(half[0].buildings.map((b) => b.type)).toEqual(['fishinghut']);
   });
 

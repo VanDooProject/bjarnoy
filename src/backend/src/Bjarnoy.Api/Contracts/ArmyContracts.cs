@@ -86,7 +86,7 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 
 /// <summary>
 /// Sends an army already out in the field onward (issue #156) — "move on" when it is standing at its current
-/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt or raid, against the
+/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt, raid, found or setupcamp, against the
 /// same targets and with the same checks as a dispatch from home. A standing army can send only part of itself. See
 /// <see cref="Army.PlanFieldOrder"/> for the exact rules, including when waypoints and continuing a march require a premium
 /// account.
@@ -97,8 +97,10 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 /// <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>, whose destination is always the target settlement's own hex.
 /// </param>
 /// <param name="Mission">
-/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c> or <c>"raid"</c>; <c>"found"</c> is refused
-/// (founding from the field is a retarget).
+/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c>, <c>"raid"</c>, <c>"found"</c> or <c>"setupcamp"</c>.
+/// A <c>"found"</c> order needs at least five settlers among the units that leave (five are used up, the rest garrison the new
+/// settlement); a <c>"setupcamp"</c> order at least two camp builders and one camp cost in the leaving part's loot (two builders and
+/// one cost are used up). Both use the destination hex as the site.
 /// </param>
 /// <param name="TargetSettlementId">Required for <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>.</param>
 /// <param name="TargetBuildingCoord">For <c>"attack"</c>/<c>"raid"</c>: required when the army that leaves is a fleet. For <c>"support"</c>: the garrison spot of the target to join (required).</param>
@@ -194,6 +196,10 @@ public sealed record MovementResponse(
 /// When the army's provisions run out and the whole army dies; only set while it cannot get home (<see cref="MovementResponse.IsStranded"/>,
 /// or it has no home).
 /// </param>
+/// <param name="Loot">
+/// What the army carries in its loot: plunder from a won fight, and the camp materials its camp builders took along (one
+/// camp cost per full set of builders). Zero when it carries nothing.
+/// </param>
 /// <param name="Position">
 /// Current hex: the home settlement's centre while <paramref name="AtHome"/>,
 /// the host settlement's centre while <paramref name="Supporting"/>, else the
@@ -214,6 +220,7 @@ public sealed record ArmyResponse(
     IReadOnlyList<ArmyUnitStackResponse> Stacks,
     MovementResponse? Movement,
     DateTimeOffset? StarvesAt,
+    ResourceAmountsResponse Loot,
     Guid? GatheringId = null,
     HexPointResponse? GatherHex = null,
     DateTimeOffset? GatherDepartsAt = null)
@@ -258,6 +265,7 @@ public sealed record ArmyResponse(
             [.. domain.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
             movement is null ? null : MovementResponse.From(movement),
             domain.StarvesAt,
+            ResourceAmountsResponse.From(domain.Loot),
             domain.GatheringId,
             gathering is null ? null : HexPointResponse.From(gathering.Hex),
             gathering?.DepartAt);

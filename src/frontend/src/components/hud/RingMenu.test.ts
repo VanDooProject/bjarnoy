@@ -140,6 +140,30 @@ describe('RingMenu', () => {
     expect(wrapper.emitted('select')).toEqual([['lumberjack']]);
   });
 
+  it('on a coastal-water hex the Fishing Hut and the Shrine of Njörd stand in place of their categories beside Ships and Defence', async () => {
+    const wrapper = ring({
+      categories: [
+        { id: 'resource', label: 'Resource', color: 'var(--cat-resource)', buildings: [{ id: 'fishinghut', label: 'Fishing Hut', cost: { wood: 50 } }] },
+        {
+          id: 'ships',
+          label: 'Ships',
+          color: 'var(--cat-ships)',
+          buildings: [
+            { id: 'harbour', label: 'Harbour', cost: { wood: 100 } },
+            { id: 'shipyard', label: 'Shipyard', cost: { wood: 150 } },
+          ],
+        },
+        CATEGORIES[1],
+        { id: 'religion', label: 'Shrines', color: 'var(--cat-religion)', buildings: [{ id: 'shrineofnjord', label: 'Shrine of Njörd', cost: { wood: 80 } }] },
+      ],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(labels(wrapper)).toEqual(['Fishing Hut', 'Ships', 'Defense', 'Shrine of Njörd', '‹ BACK']);
+
+    await bubble(wrapper, 'Shrine of Njörd').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['shrineofnjord']]);
+  });
+
   it('a lone building in place of its category still refuses to commit while locked', async () => {
     const wrapper = ring({
       categories: [{ id: 'religion', label: 'Religion', color: 'var(--cat-religion)', buildings: [{ id: 'druidhut', label: 'Druid Hut', cost: { wood: 50 }, lock: 'Requires longhouse 3' }] }],

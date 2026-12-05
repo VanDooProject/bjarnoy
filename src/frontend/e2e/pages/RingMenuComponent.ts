@@ -58,7 +58,7 @@ export class RingMenuComponent {
     return this.page.locator('.ring-bubble', { hasText: labelText(label) });
   }
 
-  /** An inner-lane bubble by label, e.g. "Military", "Shrines", "Water". */
+  /** An inner-lane bubble by label, e.g. "Military", "Shrines", "Ships". */
   category(label: string): Locator {
     return this.page.locator('.ring-bubble:not(.back):not(.child)', { hasText: labelText(label) });
   }

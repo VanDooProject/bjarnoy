@@ -4183,6 +4183,7 @@ describe('useWorldStore other realms as send sources', () => {
         garrisonSpots: [expect.objectContaining({ kind: 'longhouse' })],
         buildings: [],
         availableFood: 77,
+        available: expect.objectContaining({ food: 77 }),
         armies: [{ id: 'fa', settlementId: 'far', stacks: [] }],
       },
     ]);
@@ -4351,5 +4352,240 @@ describe('useWorldStore renameSettlement', () => {
 
     expect(renameSettlement).not.toHaveBeenCalled();
     expect(store.hud.settlementName).toBe('Nyhavn');
+  });
+});
+
+// "Send settlers" / "Land here" / "Settle here" / "Set up camp": the store starts the founding from whoever can do it.
+describe('useWorldStore startFoundingAt', () => {
+  const GONE = '2020-01-01T05:00:00Z'; // long arrived: standing
+  function field(id: string, stacks: { unit: string; count: number }[], overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      settlementId: 'home-1',
+      mission: 'move',
+      targetSettlementId: null,
+      atHome: false,
+      supporting: false,
+      position: { q: 10, r: 0 },
+      provisions: 100,
+      loot: { wood: 0, stone: 0, food: 0, iron: 0 },
+      totalSpeed: 2,
+      totalUpkeepPerHour: 10,
+      stacks,
+      movement: {
+        departedAt: '2020-01-01T00:00:00Z',
+        path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+        cumulativeHours: [0, 5],
+        edgeHours: [0, 2.5],
+        arrivesAt: GONE,
+        returnPath: [],
+        returnCumulativeHours: [],
+        returnEdgeHours: [],
+        turnAroundAt: '2099-01-01T00:00:00Z',
+        returnArrivesAt: '2099-01-02T00:00:00Z',
+        isReturning: false,
+      },
+      ...overrides,
+    };
+  }
+  const SETTLERS = [{ unit: 'settler', count: 6 }, { unit: 'spearman', count: 3 }];
+  const NO_STOCK = { wood: 0, stone: 0, food: 0, iron: 0 };
+
+  async function setup() {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrison = [];
+    store.hud.available = { ...NO_STOCK };
+    return store;
+  }
+
+  it('one realm garrison with five settlers starts its dispatch form directly', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 7 }];
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toBeNull();
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', route: [{ q: 3, r: 1 }], sourceRealmId: null, unitCounts: { settler: 5 } });
+  });
+
+  it('a lone other realm with the settlers starts from that realm', async () => {
+    const store = await setup();
+    store.otherRealms = [
+      { realmId: 'other-1', name: 'Vik', garrison: [{ unit: 'settler', count: 5 }], garrisonSpots: [], buildings: [], availableFood: 10, available: { ...NO_STOCK }, armies: [] },
+    ] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', sourceRealmId: 'other-1' });
+  });
+
+  it('a lone field army with the settlers opens the picker with it selected, every unit chosen', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', selectedId: 'walker' });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', mission: 'found', route: [{ q: 3, r: 1 }], units: { settler: 6, spearman: 3 } });
+  });
+
+  it('a marching army goes whole', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS, { movement: { ...field('x', []).movement, arrivesAt: '2099-01-01T00:00:00Z' } })] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', units: null });
+  });
+
+  it('two sources open the picker for the mission without choosing', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('walker', SETTLERS)] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', coord: { q: 3, r: 1 }, selectedId: null });
+    expect(store.dispatchDraft).toBeNull();
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('an army standing on the hex takes it over the other sources', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('here', SETTLERS), field('elsewhere', SETTLERS, { position: { q: 20, r: 0 }, movement: { ...field('x', []).movement, path: [{ q: 0, r: 0 }, { q: 20, r: 0 }] } })] as never;
+
+    store.startFoundingAt({ q: 10, r: 0 }, 'found');
+
+    expect(store.sendPicker?.selectedId).toBe('here');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'here', route: [{ q: 10, r: 0 }] });
+  });
+
+  it('an army without a home, or one with fewer than five settlers, is no source', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('homeless', SETTLERS, { settlementId: null }), field('few', [{ unit: 'settler', count: 4 }])] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found' });
+    expect(store.sendPicker).toBeNull();
+  });
+
+  it('a camp needs the builders and its cost: at home in the stock, in a field army in its loot', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'campbuilder', count: 2 }];
+    store.hud.available = { wood: 199, stone: 100, food: 0, iron: 0 };
+    store.armies = [
+      field('poor', [{ unit: 'campbuilder', count: 2 }]),
+      field('rich', [{ unit: 'campbuilder', count: 2 }], { loot: { wood: 200, stone: 100, food: 0, iron: 0 } }),
+    ] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'setupcamp');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'setupcamp', selectedId: 'rich' });
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'setupcamp', route: [{ q: 3, r: 1 }], units: { campbuilder: 2 } });
+  });
+
+  it('settlers cannot be trimmed below five, camp builders below two', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    store.setFieldOrderUnitCount('settler', 1);
+    store.setFieldOrderUnitCount('spearman', 1);
+
+    expect(store.fieldOrderDraft?.units).toEqual({ settler: 5, spearman: 1 });
+
+    store.setFieldOrderUnitCount('settler', 99);
+    expect(store.fieldOrderDraft?.units?.settler).toBe(6);
+  });
+
+  it('confirming sends the found order with the chosen units', async () => {
+    fieldOrderArmy.mockReset().mockResolvedValue({});
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+    store.setFieldOrderUnitCount('spearman', 0);
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy).toHaveBeenCalledWith(
+      'walker',
+      { destination: { q: 3, r: 1 }, mission: 'found', units: [{ unit: 'settler', count: 6 }] },
+      undefined,
+    );
+  });
+});
+
+// "Move on" on the army panel composes a plain move; an army that holds settlers or camp builders can switch it to a founding or a camp.
+describe('useWorldStore setFieldOrderMission', () => {
+  const standing = {
+    id: 'walker',
+    settlementId: 'home-1',
+    mission: 'move',
+    targetSettlementId: null,
+    atHome: false,
+    supporting: false,
+    position: { q: 10, r: 0 },
+    loot: { wood: 200, stone: 100, food: 0, iron: 0 },
+    movement: {
+      departedAt: '2020-01-01T00:00:00Z',
+      path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+      cumulativeHours: [0, 5],
+      edgeHours: [0, 2.5],
+      arrivesAt: '2020-01-01T05:00:00Z',
+      returnPath: [],
+      returnCumulativeHours: [],
+      returnEdgeHours: [],
+      turnAroundAt: '2099-01-01T00:00:00Z',
+      returnArrivesAt: '2099-01-02T00:00:00Z',
+      isReturning: false,
+    },
+  };
+
+  it('keeps the route and lifts the split to five settlers when switching to Settle, and back to a plain move', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 8 }, { unit: 'spearman', count: 6 }] }] as never;
+    store.startFieldOrder('walker');
+    store.addFieldOrderWaypoint({ q: 11, r: 0 });
+    store.fieldOrderDraft!.units = { settler: 2, spearman: 6 };
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 11, r: 0 }], units: { settler: 5, spearman: 6 } });
+    store.setFieldOrderUnitCount('settler', 1);
+    expect(store.fieldOrderDraft!.units!.settler).toBe(5);
+
+    store.setFieldOrderMission('move');
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'move', route: [{ q: 11, r: 0 }] });
+  });
+
+  it('switches to Set up camp only for an army with two builders and a camp cost in its loot', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [
+      { ...standing, id: 'camp', stacks: [{ unit: 'campbuilder', count: 3 }] },
+      { ...standing, id: 'poor', stacks: [{ unit: 'campbuilder', count: 3 }], loot: { wood: 10, stone: 0, food: 0, iron: 0 } },
+    ] as never;
+
+    store.startFieldOrder('camp');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('setupcamp');
+    expect(store.fieldOrderDraft!.units).toBeNull();
+
+    store.startFieldOrder('poor');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+
+  it('ignores Settle for an army without five settlers', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 4 }] }] as never;
+    store.startFieldOrder('walker');
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft!.mission).toBe('move');
   });
 });

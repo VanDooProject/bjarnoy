@@ -16,6 +16,9 @@ import enHud from '../../i18n/locales/en/hud.json';
 import enCatalogue from '../../i18n/locales/en/catalogue.json';
 import type { ForeignArmyResponse, UnitDefinitionResponse } from '../../api/types';
 
+// The tile ring offers a beach camp in live mode only, and so does the army ring.
+vi.mock('../../config', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../config')>()), DEMO_MODE: false }));
+
 const NOW = ARMY_FIXTURE_NOW;
 
 const foe = (id: string, size: number, relation: ForeignArmyResponse['relation'] = 'rival') =>
@@ -203,5 +206,93 @@ describe('ArmyRingMenu', () => {
 
     await ring.get('.ring-hub').trigger('click');
     expect(ring.emitted('close')).toHaveLength(1);
+  });
+
+  // Settle / Land here and Set up camp: the tile ring's founding bubbles for an own army standing on its hex.
+  describe('founding from the army ring', () => {
+    const HERE = { q: 4, r: 0 };
+    const FIELD_BUILDERS = [{ unit: 'campbuilder', count: 2 }];
+    const standing = (overrides: Partial<ReturnType<typeof ownArmy>> = {}) =>
+      ownArmy({
+        position: HERE,
+        stacks: [{ unit: 'settler', count: 5 }],
+        loot: { wood: 200, stone: 100, food: 0, iron: 0 },
+        // Arrived long ago.
+        movement: { ...ownArmy().movement!, path: [{ q: 0, r: 0 }, HERE], arrivesAt: '2025-12-31T00:00:00Z', turnAroundAt: '2026-06-01T00:00:00Z', returnArrivesAt: '2026-06-02T00:00:00Z' },
+        ...overrides,
+      });
+    function world(terrain: 'grass' | 'sand', owned = false) {
+      const coast = terrain === 'sand';
+      const w = useWorldStore();
+      w.selectedSettlementId = 'home-1';
+      w.model = {
+        getTile: (q: number, r: number) => ({ q, r, terrain, ownerId: owned ? 'someone' : undefined }),
+        terrainOf: (q: number, r: number) => (coast && q === 5 && r === 0 ? 'sea' : terrain),
+        giantAnchorAt: () => null,
+        getSettlement: () => undefined,
+      } as never;
+      w.hud.renown = { total: 99, requiredForNextSettlement: 10, canFoundAnother: true } as never;
+      return w;
+    }
+
+    it('a standing army with five settlers on free inland land offers Settle here, and picking it starts the founding at its hex', async () => {
+      const w = world('grass');
+      w.armies = [standing()];
+      const start = vi.spyOn(w, 'startFoundingAt').mockImplementation(() => undefined);
+      const ring = mountRing(['own-1']);
+
+      expect(labels(ring)).toContain('Settle here');
+      expect(labels(ring)).not.toContain('Set up camp');
+      await bubble(ring, 'Settle here').trigger('click');
+
+      expect(start).toHaveBeenCalledWith(HERE, 'found');
+      expect(ring.emitted('close')).toHaveLength(1);
+    });
+
+    it('on a shoreline hex it says Land here, and a sand hex with two builders and a camp cost also offers Set up camp', async () => {
+      const w = world('sand');
+      w.armies = [standing({ stacks: [{ unit: 'settler', count: 5 }, ...FIELD_BUILDERS] })];
+      const start = vi.spyOn(w, 'startFoundingAt').mockImplementation(() => undefined);
+      const ring = mountRing(['own-1']);
+
+      expect(labels(ring)).toContain('Land here');
+      await bubble(ring, 'Set up camp').trigger('click');
+      expect(start).toHaveBeenCalledWith(HERE, 'setupcamp');
+    });
+
+    it('is not offered to a marching army, one with too few settlers, or on a claimed hex', () => {
+      const w = world('grass');
+      w.armies = [standing({ movement: { ...standing().movement!, arrivesAt: '2026-06-01T00:00:00Z' } })];
+      expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
+
+      w.armies = [standing({ stacks: [{ unit: 'settler', count: 4 }] })];
+      expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
+
+      world('grass', true).armies = [standing()];
+      expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
+    });
+
+    it('Set up camp is not offered without the camp cost in the army\'s loot or with a single builder', () => {
+      const w = world('sand');
+      w.armies = [standing({ stacks: FIELD_BUILDERS, loot: { wood: 199, stone: 100, food: 0, iron: 0 } })];
+      expect(labels(mountRing(['own-1']))).not.toContain('Set up camp');
+
+      w.armies = [standing({ stacks: [{ unit: 'campbuilder', count: 1 }] })];
+      expect(labels(mountRing(['own-1']))).not.toContain('Set up camp');
+    });
+
+    it('the founding renown lock shows the bubble disabled with its hint and starts nothing', async () => {
+      const w = world('grass');
+      w.hud.renown = { total: 3, requiredForNextSettlement: 10, canFoundAnother: false } as never;
+      w.armies = [standing()];
+      const start = vi.spyOn(w, 'startFoundingAt').mockImplementation(() => undefined);
+      const ring = mountRing(['own-1']);
+
+      const locked = ring.findAll('.ring-bubble').find((b) => b.text() === 'Settle here')!;
+      expect(locked.attributes('aria-disabled')).toBe('true');
+      expect(locked.attributes('aria-description')).toBeTruthy();
+      await locked.trigger('click');
+      expect(start).not.toHaveBeenCalled();
+    });
   });
 });

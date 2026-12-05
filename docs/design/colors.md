@@ -64,8 +64,8 @@ tree. Lifted so a rim reads on the dark bubble; no two categories share a hue, n
 | `--cat-defense` | `#8fb8d8` | Defense buildings. |
 | `--cat-logistics` | `#e88fb4` | Logistics buildings. |
 | `--cat-religion` | `#c7aaf0` | Religion buildings. |
-| `--cat-water` | `var(--water)` | Water buildings (fishing hut, dockyard). |
-| `--water` | `#5aa8c9` | The water build category's blue; read only through `--cat-water`. |
+| `--cat-ships` | `var(--water)` | Ships buildings (Harbour, Shipyard). |
+| `--water` | `#5aa8c9` | The Ships build category's blue; read only through `--cat-ships`. |
 | `--shrine` | `#b391d4` | Meant as the shrine tint in the build ring; nothing reads it at the moment. |
 
 ## Colors outside `style.css`

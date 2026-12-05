@@ -245,7 +245,7 @@ describe('SettlementMenu', () => {
       world.armies = [{ id: 'a1', atHome: false }, { id: 'a2', atHome: true }] as never;
       world.otherBuildOrders = [{ settlementId: 's2', queue: [] }];
       world.otherBuildOrdersFetchedAt = Date.now();
-      world.otherRealms = [{ realmId: 's2', name: 'Nyhavn', garrison: [{ unit: 'spear', count: 9 }], garrisonSpots: [], buildings: [], availableFood: 0, armies: [] }];
+      world.otherRealms = [{ realmId: 's2', name: 'Nyhavn', garrison: [{ unit: 'spear', count: 9 }], garrisonSpots: [], buildings: [], availableFood: 0, available: { wood: 0, stone: 0, food: 0, iron: 0 }, armies: [] }];
     });
 
     it("shows the realm's coordinates in the detail", async () => {
