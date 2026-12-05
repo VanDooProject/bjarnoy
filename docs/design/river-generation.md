@@ -719,3 +719,21 @@ Other per-hex properties keep their own offsets (`+2` rockiness, `+29` orientati
 spring shape, `+41` soil, `+67` river variant); `+201`..`+223` and `+400`.. overlap none of them because those
 draws use the hex coordinates, not the cell's. A new cell-hashed parameter should avoid `200-223`, `300-359`
 and `400-423`.
+
+The green-island mountain rules hash hex coordinates on the world seed too: version 1 (`TerrainSampler`, see "Mountain ranges and
+forest patches") uses the odd offsets `+601`..`+633`; version 2, the peak rule (`scripts/mountain-gen-v2/peak_rule.py`,
+`PeakRule.cs`, `peakRule.ts`), the odd offsets `+701`..`+725` (as `Hash2Int`, the roll in [0, 100000)):
+
+| Offset | Peak rule draw |
+|---|---|
+| `+701` | order of a range's core candidates |
+| `+703`, `+705` | core piece and core rotation tried first |
+| `+707` | arm length (pieces) |
+| `+709`, `+711` | an arm opening with a summit, and its size |
+| `+713` | summit size on a main way |
+| `+715` | piece score jitter (keyed on hex, piece and rotation) |
+| `+717`, `+719`, `+721` | foothill chance, kind and rotation |
+| `+723` | order of a piece's spring looks |
+| `+725` | a shoulder hex drawn as table or corrie |
+
+`+791` is taken by the camps (`CampGenerator`).
