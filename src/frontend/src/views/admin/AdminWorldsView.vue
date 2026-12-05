@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import DateTimeField from '../../components/admin/DateTimeField.vue';
-import type { AdminWorldResponse } from '../../api/types';
+import type { AdminWorldResponse, MountainStyle } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { dateTimePattern, formatDateTime, formatRelativeTime, parseDateTime } from '../../lib/dateTimeFormat';
@@ -23,6 +23,7 @@ interface Draft {
   startsAt: string;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   renownFollowsSpeed: boolean;
   hidden: boolean;
   endbossAt: string;
@@ -42,6 +43,7 @@ function draftFor(world: AdminWorldResponse): Draft {
     startsAt: formatDateTime(world.startsAt, locale.value),
     joinsClosed: world.joinsClosed,
     frozenIslesEnabled: world.frozenIslesEnabled,
+    mountainStyle: world.mountainStyle,
     renownFollowsSpeed: world.renownFollowsSpeed,
     hidden: world.hidden,
     endbossAt: formatDateTime(world.endbossAt, locale.value),
@@ -75,7 +77,7 @@ const newWorld = reactive({
 });
 
 function editedFields(d: Draft): string {
-  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes]);
+  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes]);
 }
 
 // A new-world form with a name or seed typed, or a world setting changed but not saved.
@@ -221,6 +223,7 @@ async function saveSettings(world: AdminWorldResponse) {
       startsAt: startsAt.iso,
       joinsClosed: draft.joinsClosed,
       frozenIslesEnabled: draft.frozenIslesEnabled,
+      mountainStyle: draft.mountainStyle,
       renownFollowsSpeed: draft.renownFollowsSpeed,
       hidden: draft.hidden,
       endbossAt: endbossAt.iso,
@@ -235,6 +238,12 @@ async function saveSettings(world: AdminWorldResponse) {
   } finally {
     draft.saving = false;
   }
+}
+
+const MOUNTAIN_STYLES: readonly MountainStyle[] = ['singleTile', 'peak'];
+
+function mountainStyleName(style: MountainStyle): string {
+  return t(`adminWorlds.mountainStyles.${style}`);
 }
 
 // The run states a world can be put in, with the backend action that gets
@@ -339,6 +348,8 @@ async function applyRunState(world: AdminWorldResponse) {
           <th>{{ $t('adminWorlds.columns.joinable') }}</th>
           <th>{{ $t('adminWorlds.columns.endboss') }}</th>
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
+          <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
+          <th>{{ $t('adminWorlds.columns.mountainGenVersion') }}</th>
           <th>{{ $t('adminWorlds.columns.renownFollowsSpeed') }}</th>
           <th>{{ $t('adminWorlds.columns.hidden') }}</th>
           <th>{{ $t('adminWorlds.columns.seed') }}</th>
@@ -354,6 +365,8 @@ async function applyRunState(world: AdminWorldResponse) {
           <td>{{ world.joinsClosed ? $t('adminWorlds.joins.closed') : $t('adminWorlds.joins.open') }}</td>
           <td>{{ world.endbossTriggeredAt ? $t('adminWorlds.endbossStatus.triggered') : world.endbossAt ? $t('adminWorlds.endbossStatus.scheduled') : $t('adminWorlds.endbossStatus.none') }}</td>
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
+          <td>{{ mountainStyleName(world.mountainStyle) }}</td>
+          <td>{{ world.generation.mountainGenVersion }}</td>
           <td>{{ world.renownFollowsSpeed ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.hidden ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.seed }}</td>
@@ -390,6 +403,11 @@ async function applyRunState(world: AdminWorldResponse) {
 
         <label :for="`frozen-${world.id}`">{{ $t('adminWorlds.fields.frozenIslesEnabled') }}</label>
         <input :id="`frozen-${world.id}`" v-model="drafts[world.id].frozenIslesEnabled" type="checkbox" />
+
+        <label :for="`mountain-style-${world.id}`">{{ $t('adminWorlds.fields.mountainStyle') }}</label>
+        <select :id="`mountain-style-${world.id}`" v-model="drafts[world.id].mountainStyle">
+          <option v-for="style in MOUNTAIN_STYLES" :key="style" :value="style">{{ mountainStyleName(style) }}</option>
+        </select>
 
         <label :for="`renown-speed-${world.id}`">{{ $t('adminWorlds.fields.renownFollowsSpeed') }}</label>
         <input :id="`renown-speed-${world.id}`" v-model="drafts[world.id].renownFollowsSpeed" type="checkbox" />

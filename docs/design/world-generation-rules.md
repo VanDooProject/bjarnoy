@@ -16,6 +16,7 @@ the requirement list for the whole overhaul, delivered in several PRs; each sect
 | Wildlife camps: placement, levels, guard ranges, rendering (no gameplay) | Implemented (camps PR; bog camps in the bog PR) |
 | Island density: about twice the islands, same island sizes, no fused islands | Implemented (island-density PR) |
 | Mountain chains with passes, grove forests | Implemented (terrain chains PR) |
+| Mountain generation version and mountain style per world | Implemented (version seam PR; only version 1 and `singleTile` art exist) |
 
 ## World and islands
 
@@ -143,6 +144,24 @@ Every one of them keeps the 24-hex gap from green land and from each other.
   short ridges branch off the massifs.
 - Forest grows as round groves; mixed with a broader forest pattern so groves gather into larger woods in some areas
   and leave open meadow in others.
+
+### Mountain generation version and mountain style
+
+- Every world stores a **mountain generation version** (`mountainGenVersion`, a number): which rule decides which hexes of
+  its green islands are mountain. Version 1 is the rule above. Version 2 is the coming peak rule (multi-hex peak pieces);
+  it is not implemented yet, and a world cannot be set to it.
+- A world keeps its version for its whole life: terrain is recomputed from the seed, so a later release must still
+  produce every hex of a version-1 world exactly as before. The version only changes through a reseed (the admin
+  reseed/preview form, or the generation settings of a new world). Every world that existed before the version was
+  introduced is version 1; new worlds get version 1 until the peak rule ships, then version 2.
+- Every world also stores a **mountain style** (`mountainStyle`): `singleTile` (each mountain hex shows its own shape
+  art: cone, table, saddleback or corrie) or `peak` (the peak art). The style is art only: an admin can change it on a
+  running world without a reseed. Existing and new worlds use `singleTile` until the peak art exists.
+- Wasted islands and frozen isles always use version-1 generation and `singleTile` art, whatever the world's version
+  and style.
+- The version-1 output is pinned by a golden fixture (`src/shared/mountain-gen-v1-golden.json`, checked by
+  `MountainGenGoldenTests` and `mountainGenV1.golden.test.ts`): terrain, variant and spring mountain shape of every
+  green-island hex and the giant placements, for the compact and the normal preset. No change may move it.
 
 ## Rivers and streams
 

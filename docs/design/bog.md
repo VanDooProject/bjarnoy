@@ -260,7 +260,7 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
 
 ## Buildings
 
-*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`, `Boosts`,
+*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`,
 `RadiusBoostTargets`), mirrored on the client in `ringCatalogue.ts` (`buildingAllowedOnHex`) and
 `buildingEconomy.ts`; `BogBuildingTests.cs` and the frontend tests pin them.
 
@@ -268,10 +268,9 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
   (`BogTileKind.Bog`: not a shore, mouth, creek, spring or lake). Unlocks at LH 3 behind a level-3 Clay
   Brickworks, max level 25, storage-capped like the other producers. 7 art levels (level000-006);
   game level `L` shows art level `min(L, 6)`, the same clamp every producer uses. Iron P₁ is
-  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. Terrain boost:
-  +10% per neighbouring bog, creek or lake hex (any bog kind), capped at +50%.
+  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. No terrain boost: the bog around it adds nothing.
 - **Clay Brickworks**: allowed terrain is plain bog now (it was grass); art was already on the bog base.
-- **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Its boost counts neighbouring lake hexes the way the coastal hut counts sea. Coastal behaviour is unchanged.
+- **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Like the coastal hut it has no terrain boost.
 - **Hammer Forge** (`hammerschmiede`): a radius-boost building like the Sawmill and Crop Mill,
   on a **bog creek** (`BogTileKind.Creek`, straight or bend; never a mouth, spring or lake).
   Unlocks at LH 20 behind bog-ore works level 10, max level 20. Boosts bog-ore works within
@@ -351,5 +350,5 @@ client that knows the same buildings draws the same lake:
 >    maintainer's (see the 3D_assets `AGENTS.md`).
 >
 > Tests: landing spots (none offered without bog in reach), the map
-> rules), placement rules for the buildings, the terrain boost, and the unit
+> rules), placement rules for the buildings, and the unit
 > cost and gate changes. (All done; see the sections above.)

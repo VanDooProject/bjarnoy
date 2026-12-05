@@ -7,6 +7,7 @@ import type { MessageSchema } from '../i18n/schema';
 import type { IslandSoil } from '../api/types';
 import { buildingName } from '../i18n/catalogueNames';
 import { useWorldStore } from '../stores/world';
+import { useAuthStore } from '../stores/auth';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import { DEMO_MODE } from '../config';
 import type { AxialCoord } from '../lib/hex/coords';
@@ -58,8 +59,8 @@ export interface BuildCategory {
   buildings: { type: BuildableType }[];
 }
 
-/** The ring's category order: the water buildings first (a coastal-water hex offers them before its wall end), then the land groups. */
-const CATEGORY_ORDER = ['water', 'resource', 'military', 'logistics', 'defense', 'religion'];
+/** The ring's category order: resources and military first, then the ships, logistics, defence and shrines. */
+const CATEGORY_ORDER = ['resource', 'military', 'ships', 'logistics', 'defense', 'religion'];
 
 /**
  * The ring's categories for a hex, before locks or river and soil refinement: every building the catalogue lists in a ring category
@@ -88,7 +89,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   defense: 'var(--cat-defense)',
   religion: 'var(--cat-religion)',
   logistics: 'var(--cat-logistics)',
-  water: 'var(--cat-water)',
+  ships: 'var(--cat-ships)',
 };
 
 const RESOURCE_KINDS: (keyof Resources)[] = ['wood', 'stone', 'food', 'iron'];
@@ -120,6 +121,7 @@ export function ownBuildings(world: WorldStore): { q: number; r: number; type: s
 export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<AxialCoord | null | undefined>) {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const world = useWorldStore();
+  const auth = useAuthStore();
   const buildingCatalogue = useBuildingCatalogueStore();
   function tileAt(q: number, r: number): Tile {
     return world.model.getTile(q, r);
@@ -278,12 +280,14 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       queue: world.hud.queue,
       locked,
       hexBusy,
+      // The "enough in ..." time on the card is a premium line (docs/design/premium-gating-ux.md).
+      premium: auth.isPremium,
     });
   }
 
   function ringBuildingFor(type: BuildableType, coord: AxialCoord, levels: Record<string, number>): RingBuilding {
     const definition = buildingCatalogue.byType[type]?.find((d) => d.level === 1);
-    const stats = buildingStatsAt(type, 1, tileAt(coord.q, coord.r), tileAt);
+    const stats = buildingStatsAt(type, 1, { ...tileAt(coord.q, coord.r), ownerId: world.selectedSettlementId ?? undefined }, tileAt);
     const cost = definition?.cost ?? buildingUpgradeCost(type, 1);
     const locks = [
       longhouseLock(definition?.requiredLonghouseLevel, world.hud.level),

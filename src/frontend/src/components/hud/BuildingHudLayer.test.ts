@@ -12,6 +12,7 @@ import { useWorldStore } from '../../stores/world';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { useAuthStore } from '../../stores/auth';
 import { useQuickUpgradeStore } from '../../stores/quickUpgrade';
+import type { PointerTarget } from '../../lib/map/HexMapRenderer';
 import { installFakeAnimate, type FakeAnimate } from '../../test/fakeAnimate';
 import { DIAL_REJECT_MS, constructionDialsFromQueue, rejectDialAt, type BlockedMarker, type ConstructionDial } from '../../lib/map/constructionDial';
 import { markerScale } from '../../lib/hud/buildingHud';
@@ -61,9 +62,12 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     setTapObserver(fn: ((screen: { x: number; y: number }) => void) | null) {
       this.tapObserver = fn;
     },
+    target: null as PointerTarget | null,
+    /** The layer's answer to `at` (the hex the dial at a point belongs to), as the renderer calls it; null when unset. */
     pointerTarget: null as ((screen: { x: number; y: number }) => { q: number; r: number } | null) | null,
-    setPointerTarget(fn: ((screen: { x: number; y: number }) => { q: number; r: number } | null) | null) {
-      this.pointerTarget = fn;
+    setPointerTarget(target: PointerTarget | null) {
+      this.target = target;
+      this.pointerTarget = target ? (screen) => target.at(screen) : null;
     },
     frameObserver: null as (() => void) | null,
     setFrameObserver(fn: (() => void) | null) {
@@ -89,6 +93,7 @@ function fakeRenderer(overrides: Partial<BuildingHudRenderer> = {}) {
     hoveredHexKey: string | null;
     tapObserver: ((screen: { x: number; y: number }) => void) | null;
     pointerTarget: ((screen: { x: number; y: number }) => { q: number; r: number } | null) | null;
+    target: PointerTarget | null;
     frameObserver: (() => void) | null;
     badgeCovered: boolean;
     constructionDialList: ConstructionDial[];
@@ -603,6 +608,21 @@ describe('BuildingHudLayer', () => {
     expect(renderer.pointerTarget!({ x: 262, y: 310 })).toEqual({ q: 2, r: 0 });
     // Off every marker: the map's own hex under the pointer.
     expect(renderer.pointerTarget!({ x: 600, y: 50 })).toBeNull();
+  });
+
+  it('tells the map which hexes carry a marker, so the tile tooltip stays away there', () => {
+    seedBuildings();
+    const renderer = fakeRenderer();
+    wrapper = mountLayer(renderer);
+    runFrame();
+    expect(renderer.target!.marksHex('1,0')).toBe(true);
+    expect(renderer.target!.marksHex('9,9')).toBe(false);
+    // Building info off: no marker, the hex is a plain tile again.
+    useHudPrefsStore().setBuildingHudMode('off');
+    return flushPromises().then(() => {
+      runFrame();
+      expect(renderer.target!.marksHex('1,0')).toBe(false);
+    });
   });
 
   it('leaves a click on a marker to the hex under it while a route is plotted or the send picker is open', () => {

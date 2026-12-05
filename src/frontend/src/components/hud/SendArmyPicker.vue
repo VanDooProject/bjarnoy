@@ -16,6 +16,7 @@ import type { MessageSchema } from '../../i18n/schema';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import { motionEnabled } from '../../lib/motion';
 import { fleetLacksLandTroops, isHuntUnit } from '../../lib/units/armyDispatch';
+import { minLeaving } from '../../lib/units/foundingSources';
 import { stackCounts, type SendMission } from '../../lib/units/fieldOrderFeasibility';
 import type { SendSource } from '../../lib/units/sendSources';
 import { useSendBlockText, useSendPickerRows } from '../../composables/useSendSources';
@@ -90,13 +91,20 @@ const pickerRows = computed<PickerRow[]>(() =>
     const isFleet = !!army && army.stacks.some((s) => s.count > 0 && catalogue.byType[s.unit]?.class === 'ship');
     const standingAt = army?.movement ? army.movement.path[army.movement.path.length - 1]! : army?.position;
     const n = source.unitCount;
+    // A founding / camp row says how many settlers / camp builders it has, the other missions how many units.
+    const key = source.mission === 'found' ? 'Settlers' : source.mission === 'setupcamp' ? 'Builders' : null;
+    const carriers = key ? source.founders : n;
     const sub = !source.ok
       ? source.block === 'noUnits'
         ? t('hud.sendPicker.homeEmpty')
         : reasonFor(source)
       : home
-        ? t('hud.sendPicker.homeUnits', { count: n }, n)
-        : t(source.standing ? 'hud.sendPicker.armyStandingAt' : 'hud.sendPicker.armyMarchingTo', { count: n, q: standingAt?.q ?? 0, r: standingAt?.r ?? 0 }, n);
+        ? t(key ? `hud.sendPicker.home${key}` : 'hud.sendPicker.homeUnits', { count: carriers }, carriers)
+        : t(
+            key ? `hud.sendPicker.army${key}${source.standing ? 'At' : 'Marching'}` : source.standing ? 'hud.sendPicker.armyStandingAt' : 'hud.sendPicker.armyMarchingTo',
+            { count: carriers, q: standingAt?.q ?? 0, r: standingAt?.r ?? 0 },
+            carriers,
+          );
     return {
       source,
       title: source.realmName,
@@ -256,7 +264,7 @@ watch(
                 type="button"
                 class="stepper-btn"
                 :aria-label="t('hud.dispatchSheet.decrement')"
-                :disabled="(leaving[stack.unit] ?? 0) <= 0"
+                :disabled="(leaving[stack.unit] ?? 0) <= minLeaving(draft.mission, stack.unit)"
                 @click="change(stack.unit, -step(stack.count))"
               >
                 {{ t('hud.dispatchSheet.decrement') }}

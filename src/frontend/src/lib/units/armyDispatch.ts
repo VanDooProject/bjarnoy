@@ -13,7 +13,7 @@ import type {
   UnitDefinitionResponse,
 } from '../../api/types';
 import { i18n } from '../../i18n';
-import { BEACH_CAMP_BUILD_SECONDS } from '../founding';
+import { BEACH_CAMP_BUILD_SECONDS, CAMP_BUILDERS_PER_CAMP, campCostFor } from '../founding';
 import { scaledBuildSeconds } from '../map/ringCatalogue';
 import { isShoreBuildingHex, type TerrainLookup } from '../map/shoreline';
 
@@ -206,6 +206,24 @@ export function fleetLacksLandTroops(
   return hasShip && !hasPassenger;
 }
 
+/**
+ * Whether ships could carry a dispatch the server refused for want of a land route: the mission is one a fleet can sail
+ * (not a move, which a fleet ends on water, nor a hunt at a land camp other than sand, which takes no ships), the selection
+ * has no ship, and the garrison it leaves from has one to add.
+ */
+export function shipsCouldCarry(
+  mission: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp',
+  campOnSand: boolean,
+  unitCounts: Record<string, number>,
+  garrison: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  if (mission === 'move' || (mission === 'hunt' && !campOnSand)) return false;
+  const isShip = (type: string) => byType[type]?.class === 'ship';
+  if (Object.entries(unitCounts).some(([type, count]) => count > 0 && isShip(type))) return false;
+  return garrison.some((g) => g.count > 0 && isShip(g.unit));
+}
+
 /** Whether a garrison holds any unit that may lead the hunt (`atSea`: a ship for a water camp, a land unit otherwise). */
 export function garrisonCanHunt(
   garrison: ReadonlyArray<{ unit: string; count: number }>,
@@ -220,7 +238,7 @@ export function garrisonCanHunt(
 
 /** What a field order is for, beyond the route: the mission and its target, and which units leave. */
 export interface FieldOrderOptions {
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string | null;
   targetBuildingCoord?: AxialCoord | null;
   /** The units that leave (a standing army splits); omitted or `null` sends the whole army. */
@@ -290,6 +308,28 @@ export function canFieldOrderArmy(army: {
   if (army.movement?.isFleeing || army.movement?.isStranded) return true;
   if (army.movement?.isReturning) return false;
   return army.mission === 'move' || army.mission === 'found';
+}
+
+/**
+ * Whether an army can be halted (`docs/design/troop-movement-range.md` section 3a): on its way out and not arrived, on its way
+ * home, fleeing after a lost field battle, or a group of a gathering that has not left home yet. Not standing on its
+ * destination, stranded, supporting or at home. Mirrors the backend's `NothingToHalt` rejection (`Army.Halt`). A gathering group
+ * that has not left home is on the move with a route of its own spot alone (`Army.Halt` checks `Path == [HomeSpot]`).
+ */
+export function canHaltArmy(
+  army: Partial<ArmyGatheringFields> & {
+    atHome: boolean;
+    supporting: boolean;
+    mission: string;
+    movement: (ArmyTimingMovement & Pick<MovementResponse, 'path'> & { isFleeing?: boolean }) | null;
+  },
+  now: number,
+): boolean {
+  if (army.supporting || army.atHome) return false;
+  const movement = army.movement;
+  if (movement === null || movement.isStranded) return false;
+  if (army.gatheringId && !movement.isReturning && movement.path.length === 1) return true;
+  return isFieldOrderMidMarch({ movement }, now) || isArmyHeadingHome(army, now) || movement.isFleeing === true;
 }
 
 /** The most waypoints one order takes (`Army.MaxWaypoints` in the backend). */
@@ -413,6 +453,29 @@ export function classifyUnitSelection(
   if (hasShip) return 'fleet';
   if (hasNonShip) return 'land';
   return 'none';
+}
+
+/** Whether an army of these stacks is a fleet (any ship: its land units are passengers), i.e. its marker is a ship. */
+export function armyStacksAreFleet(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): boolean {
+  return classifyUnitSelection(Object.fromEntries(stacks.map((s) => [s.unit, s.count])), byType) === 'fleet';
+}
+
+/** How big an army is: its men (every unit that is not a ship; a unit type the catalogue does not know counts as one) and its ships. */
+export function armyStacksSize(
+  stacks: ReadonlyArray<{ unit: string; count: number }>,
+  byType: Record<string, UnitDefinitionResponse>,
+): { men: number; ships: number } {
+  let men = 0;
+  let ships = 0;
+  for (const s of stacks) {
+    if (s.count <= 0) continue;
+    if (byType[s.unit]?.class === 'ship') ships += s.count;
+    else men += s.count;
+  }
+  return { men, ships };
 }
 
 /**
@@ -582,6 +645,38 @@ export function foodCarryCapacity(unitCounts: Record<string, number>, byType: Re
     capacity += definition.foodCarryCapacity * count;
   }
   return capacity;
+}
+
+/**
+ * How much loot the chosen units can carry together — mirrors `BattleResolver.LootCapacity`: a fleet carries with its ships alone (the
+ * troops aboard do not count), any other army with every unit's `carryCapacity`.
+ */
+export function lootCapacity(unitCounts: Record<string, number>, byType: Record<string, UnitDefinitionResponse>): number {
+  const chosen = Object.entries(unitCounts)
+    .filter(([type, count]) => count > 0 && byType[type])
+    .map(([type, count]) => ({ definition: byType[type]!, count }));
+  const ships = chosen.filter((c) => c.definition.class === 'ship');
+  return (ships.length > 0 ? ships : chosen).reduce((sum, c) => sum + c.definition.carryCapacity * c.count, 0);
+}
+
+/** What stops a dispatch's camp materials from setting out: the realm can't pay them, or the army's loot capacity can't hold them. */
+export type CampMaterialsBlock = 'resources' | 'capacity';
+
+/**
+ * The camp materials a dispatch takes along (one camp cost per full set of camp builders, `campCostFor`) and what blocks them, or
+ * `null` when fewer than a full set of builders is chosen. `available` is what the realm has free to spend.
+ */
+export function campMaterialsFor(
+  unitCounts: Record<string, number>,
+  byType: Record<string, UnitDefinitionResponse>,
+  available: { wood: number; stone: number; food: number; iron: number },
+): { cost: ReturnType<typeof campCostFor>; block: CampMaterialsBlock | null } | null {
+  const builders = unitCounts.campbuilder ?? 0;
+  if (builders < CAMP_BUILDERS_PER_CAMP) return null;
+  const cost = campCostFor(builders);
+  if (available.wood < cost.wood || available.stone < cost.stone) return { cost, block: 'resources' };
+  if (cost.wood + cost.stone + cost.food + cost.iron > lootCapacity(unitCounts, byType)) return { cost, block: 'capacity' };
+  return { cost, block: null };
 }
 
 /**

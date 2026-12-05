@@ -17,10 +17,14 @@ export interface WorldResponse {
   startsAt: string | null;
   endbossTriggered: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   speedFactor: number;
   generation: WorldGenerationResponse;
   movement: WorldMovementResponse;
 }
+
+/** How a world's mountains are drawn: art only, switchable on a running world. Mirrors the backend `MountainStyle` wire names. */
+export type MountainStyle = 'singleTile' | 'peak';
 
 /**
  * Mirrors `WorldSummaryResponse` — one row of `GET /worlds`, the minimal
@@ -67,6 +71,7 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  mountainGenVersion: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */
@@ -197,6 +202,8 @@ export interface CampReportResponse {
   campCleared: boolean;
   tower: { q: number; r: number } | null;
   towerBurned: boolean;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 export interface ArmyReportUnitLine {
@@ -205,17 +212,20 @@ export interface ArmyReportUnitLine {
 }
 
 /**
- * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way)
- * or `starved` (it could not get home and its food ran out). `units` are the troops lost (`starved`) or in the army (`stuck`).
+ * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way),
+ * `fleetstuck` (the wasted lands rose in a fleet's way) or `starved` (it could not get home and its food ran out). `units` are the
+ * troops lost (`starved`) or in the army (`stuck`, `fleetstuck`).
  */
 export interface ArmyReportResponse {
   id: string;
-  kind: 'stuck' | 'starved';
+  kind: 'stuck' | 'starved' | 'fleetstuck';
   occurredAt: string;
   armyId: string;
   hex: { q: number; r: number };
   mission: string;
   units: ArmyReportUnitLine[];
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 /**
@@ -700,6 +710,8 @@ export interface TradeReportResponse {
   travelHours: number;
   /** The side the reading player traded on (a player's reports cover all their settlements); null when neither. */
   viewerSide: 'poster' | 'acceptor' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 export interface CreateWorldRequest {
@@ -797,6 +809,7 @@ export interface AdminWorldResponse {
   startsAt: string | null;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   /** Whether the renown buildings earn follows the world speed factor. */
   renownFollowsSpeed: boolean;
   /** Left out of every public world list for non-admins. */
@@ -840,6 +853,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  mountainGenVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -871,6 +885,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
+  mountainGenVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;
@@ -888,6 +903,8 @@ export interface UpdateWorldSettingsRequest {
   startsAt?: string | null;
   joinsClosed?: boolean;
   frozenIslesEnabled?: boolean;
+  /** Art only: no reseed. */
+  mountainStyle?: MountainStyle;
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
@@ -1180,6 +1197,10 @@ export interface AdminSettlementHexResponse {
   building: string | null;
   level: number | null;
   isCentre: boolean;
+  /** The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any. */
+  bog?: BogTileResponse | null;
+  /** The island's persisted river tile on this hex (shape, flow, width), if any. */
+  river?: RiverTileResponse | null;
 }
 
 export interface AdminSettlementLayoutResponse {
@@ -1403,6 +1424,8 @@ export interface ProblemDetails {
   error?: string;
   /** Present on the plot-suggestion endpoint's `AlreadyFounded` 409 — the caller's existing settlement id. */
   existingSettlementId?: string;
+  /** Present on a `RouteTooLong` 409 — how far (whole percent of the straight-line distance) the route search got before it gave up. */
+  routeProgressPercent?: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/LeaderboardContracts.cs.
@@ -1696,7 +1719,7 @@ export interface DispatchArmyRequest {
 export interface FieldOrderRequest {
   waypoints?: HexPoint[];
   destination?: HexPoint;
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string;
   targetBuildingCoord?: HexPoint;
   units?: { unit: string; count: number }[];
@@ -1749,7 +1772,7 @@ export interface ForeignMovementResponse {
 
 /**
  * Mirrors `ForeignArmyResponse` (`GET /worlds/{id}/foreign-armies`): a marching army of another player inside the viewer's sight. Only
- * which realm it belongs to, flag or ship, where it is and its next stretch of route: no mission, target, units or provisions.
+ * which realm it belongs to, flag or ship, where it is, its next stretch of route and its units (`stacks`): no mission, target or provisions.
  */
 export interface ForeignArmyResponse {
   id: string;
@@ -1760,6 +1783,13 @@ export interface ForeignArmyResponse {
   isFleet: boolean;
   position: HexPoint;
   movement: ForeignMovementResponse;
+  /** The units the army is made of, exact; what a viewer sees when they point at or tap its marker. */
+  stacks: ArmyUnitStackResponse[];
+  /**
+   * How far the army sees, for the live fog. Only for an army whose owner shares vision with the viewer (a guildmate,
+   * docs/design/map-fog-v2.md §1a); null otherwise, so a rival's radius never leaks.
+   */
+  visionRadius: number | null;
 }
 
 /**
@@ -1781,6 +1811,8 @@ export interface ArmyResponse {
   supporting: boolean;
   position: HexPoint;
   provisions: number;
+  /** What the army carries off its raids and set-out: a camp builders' army starts with one camp cost per full set of builders. */
+  loot?: ResourceLine;
   totalSpeed: number;
   totalUpkeepPerHour: number;
   /** Rings of the map the army sees around itself while it travels: its best-sighted unit type plus the home settlement's Odin's Ravens (`ArmyResponse.VisionRadius`). The live fog layer draws it as is. */
@@ -1911,6 +1943,8 @@ export interface BattleReportResponse {
   fireSiege: BattleReportSiege | null;
   /** The side the reading player fought on (a player's reports cover all their settlements); null when neither. */
   viewerSide: 'attacker' | 'defender' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 // Issue #206 (frontend): in-flight field battles — army-vs-army interception
@@ -1957,6 +1991,8 @@ export interface FieldBattleReportResponse {
   lines: FieldBattleReportLine[];
   /** The side the reading player fought on (a player's reports cover all their settlements); null when neither. */
   viewerSide: 'sidea' | 'sideb' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 // Issue #40 phase 7 (frontend): the premium fight simulator. Mirrors

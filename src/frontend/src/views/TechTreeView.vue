@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -69,7 +70,7 @@ const CATEGORY_LABELS: Record<(typeof GRAPH_CATEGORY_ORDER)[number], string> = {
   defense: t('docs.techTree.categories.defense'),
   logistics: t('docs.techTree.categories.logistics'),
   religion: t('docs.techTree.categories.religion'),
-  water: t('docs.techTree.categories.water'),
+  ships: t('docs.techTree.categories.ships'),
 };
 
 // Buildings on their way out of the game are left off the page entirely —
@@ -153,6 +154,10 @@ const ART_VARIANTS: Partial<Record<string, { id: string; family: string; labelKe
     { id: 'river', family: 'sawmillriver', labelKey: 'docs.techTree.sawmillVariants.river' },
     { id: 'bend', family: 'sawmillbend', labelKey: 'docs.techTree.sawmillVariants.bend' },
     { id: 'bend60', family: 'sawmillbend60', labelKey: 'docs.techTree.sawmillVariants.bend60' },
+  ],
+  cropmill: [
+    { id: 'river', family: 'cropmill', labelKey: 'docs.techTree.cropmillVariants.river' },
+    { id: 'bend', family: 'cropmillbend', labelKey: 'docs.techTree.cropmillVariants.bend' },
   ],
   // The two mountain landforms the pack carves a quarry into.
   quarry: [
@@ -342,7 +347,7 @@ function formatAmount(value: number): string {
             </div>
           </div>
         </div>
-        <div class="table-scroll">
+        <DocsTableScroll>
           <table @mouseleave="resetThumb(type)">
             <thead>
               <tr>
@@ -407,7 +412,7 @@ function formatAmount(value: number): string {
               </tr>
             </tbody>
           </table>
-        </div>
+        </DocsTableScroll>
       </section>
     </div>
   </DocsPageLayout>
@@ -561,9 +566,6 @@ function formatAmount(value: number): string {
   color: #20160a;
   background: var(--gold);
   border-color: var(--gold);
-}
-.table-scroll {
-  overflow-x: auto;
 }
 table {
   width: 100%;

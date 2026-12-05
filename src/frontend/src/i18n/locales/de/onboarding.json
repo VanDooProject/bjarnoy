@@ -1,6 +1,6 @@
 {
   "profileNudge": {
-    "eyebrow": "Dein Reich läuft",
+    "eyebrow": "Deine Siedlung läuft",
     "title": "Drei Gebäude, kein Jarl.",
     "body": "Benenne deins über das Zeichen hier oben, und diese Insel folgt dir auf jedes Gerät. Dauert eine Minute — nur Benutzername und Passwort.",
     "cta": "Jarl benennen",
@@ -16,13 +16,13 @@
     "footer": "Jederzeit änderbar: Profil → Grafik"
   },
   "returningLogin": {
-    "eyebrow": "Dein Reich wartet",
+    "eyebrow": "Deine Siedlung wartet",
     "title": "Willkommen zurück, {name}",
-    "body": "Melde dich wieder an, um dein Reich dort fortzusetzen, wo du aufgehört hast.",
-    "newRealm": "Stattdessen ein neues Reich beginnen",
-    "noRealmTitle": "Du hast kein Reich in {world}",
-    "noRealmBody": "Du bist angemeldet. Gründe hier ein Reich oder such dir eine andere Welt aus.",
-    "startHere": "Hier ein Reich gründen",
+    "body": "Melde dich wieder an, um deine Siedlung dort fortzusetzen, wo du aufgehört hast.",
+    "newRealm": "Stattdessen eine neue Siedlung beginnen",
+    "noRealmTitle": "Du hast keine Siedlung in {world}",
+    "noRealmBody": "Du bist angemeldet. Gründe hier eine Siedlung oder such dir eine andere Welt aus.",
+    "startHere": "Hier eine Siedlung gründen",
     "pickWorld": "Andere Welt wählen"
   }
 }

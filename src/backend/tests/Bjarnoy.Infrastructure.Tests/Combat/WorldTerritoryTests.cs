@@ -1,0 +1,168 @@
+using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Combat;
+using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bjarnoy.Infrastructure.Tests.Combat;
+
+/// <summary>The location rule over real rows: who holds a hex, and which side of a fight counts as holding it.</summary>
+public sealed class WorldTerritoryTests : IDisposable
+{
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public WorldTerritoryTests()
+    {
+        _connection.Open();
+        using var setup = CreateContext();
+        setup.Database.EnsureCreated();
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    private GameDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+
+    private sealed record Scene(GameDbContext Db, Guid WorldId, Guid IslandId);
+
+    private Scene NewScene()
+    {
+        var db = CreateContext();
+        var world = new WorldEntity { Name = "Test", MaxPlayers = 100 };
+        db.Worlds.Add(world);
+        var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0, StartPositions = [new HexPoint(0, 0)] };
+        db.Islands.Add(island);
+        return new Scene(db, world.Id, island.Id);
+    }
+
+    private static Guid AddUser(GameDbContext db)
+    {
+        var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"U-{Guid.NewGuid()}", PasswordHash = "h" };
+        db.Users.Add(user);
+        return user.Id;
+    }
+
+    private static SettlementEntity AddSettlement(Scene scene, Guid userId, Guid id, HexCoord centre, params (BuildingType Type, HexCoord At, int Level)[] extra)
+    {
+        var entity = new SettlementEntity
+        {
+            Id = id,
+            WorldId = scene.WorldId,
+            IslandId = scene.IslandId,
+            Name = "S",
+            OwnerName = "O",
+            OwnerId = userId.ToString(),
+            UserId = userId,
+            CentreQ = centre.Q,
+            CentreR = centre.R,
+        };
+        entity.Buildings.Add(new PlacedBuildingEntity { SettlementId = id, Q = centre.Q, R = centre.R, Type = BuildingType.Longhouse, Level = 3 });
+        foreach (var (type, at, level) in extra)
+        {
+            entity.Buildings.Add(new PlacedBuildingEntity { SettlementId = id, Q = at.Q, R = at.R, Type = type, Level = level });
+        }
+
+        scene.Db.Settlements.Add(entity);
+        return entity;
+    }
+
+    private static readonly Guid OldId = new("00000000-0000-7000-8000-000000000001");
+    private static readonly Guid NewId = new("00000000-0000-7000-8000-000000000002");
+
+    private static (Guid User, string Owner) Who(SettlementEntity s) => (s.UserId, s.OwnerId);
+
+    [Fact]
+    public async Task The_defender_inside_its_own_realm_holds_the_hex_with_its_towers_bonus()
+    {
+        var s = NewScene();
+        var attacker = AddSettlement(s, AddUser(s.Db), NewId, new HexCoord(40, 0));
+        var defender = AddSettlement(s, AddUser(s.Db), OldId, new HexCoord(0, 0), (BuildingType.Tower, new HexCoord(1, 0), 4));
+        await s.Db.SaveChangesAsync(Ct);
+
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Ct);
+        var (au, ao) = Who(attacker);
+        var (du, dobj) = Who(defender);
+
+        var ground = territory.GroundAt(new HexCoord(0, 0), au, ao, du, dobj);
+
+        Assert.Equal(new FightGround(FightHolder.Defender, BuildingCatalogue.TowerDefenseBonusPercent(4)), ground);
+    }
+
+    [Fact]
+    public async Task A_target_inside_an_older_realm_of_the_attacker_makes_the_attacker_the_holder()
+    {
+        var s = NewScene();
+        var attackerUser = AddUser(s.Db);
+        var defenderUser = AddUser(s.Db);
+        var attacker = AddSettlement(s, attackerUser, OldId, new HexCoord(0, 0));
+        var defender = AddSettlement(s, defenderUser, NewId, new HexCoord(1, 0));
+        await s.Db.SaveChangesAsync(Ct);
+
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Ct);
+
+        var ground = territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId);
+
+        Assert.Equal(FightHolder.Attacker, ground.Holder);
+    }
+
+    [Fact]
+    public async Task A_third_partys_older_realm_over_the_hex_means_neither_side_holds_it()
+    {
+        var s = NewScene();
+        var thirdUser = AddUser(s.Db);
+        var attackerUser = AddUser(s.Db);
+        var defenderUser = AddUser(s.Db);
+        AddSettlement(s, thirdUser, OldId, new HexCoord(0, 0));
+        var attacker = AddSettlement(s, attackerUser, new Guid("00000000-0000-7000-8000-000000000003"), new HexCoord(60, 0));
+        var defender = AddSettlement(s, defenderUser, NewId, new HexCoord(1, 0));
+        await s.Db.SaveChangesAsync(Ct);
+
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Ct);
+
+        var ground = territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId);
+
+        Assert.Equal(new FightGround(FightHolder.Neither, 0), ground);
+    }
+
+    [Fact]
+    public async Task A_guildmates_older_realm_counts_as_the_sides_own_territory_but_a_peace_partners_does_not()
+    {
+        var s = NewScene();
+        var mate = AddUser(s.Db);
+        var partner = AddUser(s.Db);
+        var defenderUser = AddUser(s.Db);
+        var attackerUser = AddUser(s.Db);
+        AddSettlement(s, mate, OldId, new HexCoord(0, 0));
+        AddSettlement(s, partner, new Guid("00000000-0000-7000-8000-000000000003"), new HexCoord(30, 0));
+        var defender = AddSettlement(s, defenderUser, NewId, new HexCoord(1, 0));
+        var defenderAtPartner = AddSettlement(s, defenderUser, new Guid("00000000-0000-7000-8000-000000000004"), new HexCoord(31, 0));
+        var attacker = AddSettlement(s, attackerUser, new Guid("00000000-0000-7000-8000-000000000005"), new HexCoord(90, 0));
+
+        var defenderGuild = new GuildEntity { WorldId = s.WorldId, Name = "D", Tag = "DDD" };
+        defenderGuild.Memberships.Add(new GuildMembershipEntity { UserId = defenderUser });
+        defenderGuild.Memberships.Add(new GuildMembershipEntity { UserId = mate });
+        var partnerGuild = new GuildEntity { WorldId = s.WorldId, Name = "P", Tag = "PPP" };
+        partnerGuild.Memberships.Add(new GuildMembershipEntity { UserId = partner });
+        s.Db.Guilds.AddRange(defenderGuild, partnerGuild);
+        s.Db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
+        {
+            ProposerGuildId = defenderGuild.Id, TargetGuildId = partnerGuild.Id, ProposedByUserId = defenderUser,
+            Status = Bjarnoy.Domain.Guilds.PeaceTreatyStatus.Active,
+        });
+        await s.Db.SaveChangesAsync(Ct);
+
+        var territory = await WorldTerritory.LoadAsync(s.Db, s.WorldId, GiantIndex.Empty, Ct);
+
+        Assert.Equal(
+            FightHolder.Defender,
+            territory.GroundAt(new HexCoord(1, 0), attackerUser, attacker.OwnerId, defenderUser, defender.OwnerId).Holder);
+        Assert.Equal(
+            FightHolder.Neither,
+            territory.GroundAt(new HexCoord(30, 0), attackerUser, attacker.OwnerId, defenderUser, defenderAtPartner.OwnerId).Holder);
+    }
+}

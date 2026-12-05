@@ -225,6 +225,7 @@ const wallFrame = computed(() => {
 // --- Endgame (docs/design/endgame.md) -------------------------------------
 
 const ENDGAME_RULES = [
+  "reveal",
   "fullBattles",
   "towers",
   "assault",

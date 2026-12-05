@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
-import { apiErrorMessage } from '../i18n/apiErrors';
+import { apiErrorMessage, rejectionCodeOf } from '../i18n/apiErrors';
 import { i18n } from '../i18n';
 import type {
   ArmyResponse,
@@ -26,6 +26,7 @@ import type {
   WorldMovementResponse,
   WorldSummaryResponse,
   OwnBuildOrders,
+  ResourceLine,
 } from '../api/types';
 import { DEMO_MODE } from '../config';
 import type { TrainingSplit } from '../lib/units/trainingEconomy';
@@ -45,12 +46,14 @@ import {
   isHuntUnit,
   wouldExceedWaypointLimit,
   maxAffordableProvisions,
+  shipsCouldCarry,
 } from '../lib/units/armyDispatch';
 import { CAMP_BUILDERS_PER_CAMP, SETTLERS_PER_FOUNDING } from '../lib/founding';
 import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
 import { useUnitCatalogueStore } from './unitCatalogue';
 import { stackCounts } from '../lib/units/fieldOrderFeasibility';
 import { homeSourceId, isHomeSourceId, missionFor, type SendRealm } from '../lib/units/sendSources';
+import { fieldOrderMissionOptions, foundingArmiesStandingAt, foundingSources, isFoundingMission, minLeaving, type FoundingMission } from '../lib/units/foundingSources';
 import { allocateFromSpots, toDispatchFrom } from '../lib/units/garrisonSpots';
 import { DemoTradeError, WorldModel } from '../lib/map/WorldModel';
 import { evaluateDemoQuests, questBit } from '../lib/quests';
@@ -90,7 +93,12 @@ const LIVE_POLL_MS = 4000;
 // design doc's own PositionAt is discrete, last-hex-reached; this just keeps
 // that discrete position from ever looking stale for long) rather than a
 // full websocket/animation loop, which the design doc explicitly defers.
+// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms and the
+// camps change slowly and are polled with the live poll.
 const ARMY_POLL_MS = 2000;
+
+// Keys of the background polls (`trackPoll`) that are still running.
+const pollsInFlight = new Set<string>();
 
 // The fog overview only matters past the chunk window and regenerates whenever an army trail moves, so it is polled
 // slower than the live poll (an unchanged overview is a body-less 304).
@@ -101,7 +109,7 @@ const FOG_OVERVIEW_POLL_MS = 30_000;
  * the food a dispatch from it can load, its buildings (where a land army leaves from) and the armies it has out in the field.
  */
 export interface SendPickerTarget {
-  mission?: 'attack' | 'hunt';
+  mission?: 'attack' | 'hunt' | 'found' | 'setupcamp';
   /** An attack's target settlement. */
   targetSettlementId?: string;
   /** A hex of the player's own realm: that realm moves there, its other realms go as support to the garrison spot `targetBuildingCoord`. */
@@ -116,6 +124,8 @@ export interface OtherRealmSnapshot {
   garrisonSpots: GarrisonSpotResponse[];
   buildings: PlacedBuildingResponse[];
   availableFood: number;
+  /** What the realm has free to spend (a beach camp's cost is loaded from it). */
+  available: ResourceLine;
   armies: ArmyResponse[];
 }
 
@@ -425,7 +435,7 @@ export const useWorldStore = defineStore('world', {
       // What the order is for. The ArmyPanel "Move on"/"Append goal" flow is a plain 'move'; the send picker (`sendPicker`) also
       // sends a field army to attack, support or hunt. An attack/support names its target settlement and its route only holds
       // waypoints (the server derives the destination); a move/hunt route ends on the destination (a hunt's: the camp's hex).
-      mission: 'move' | 'attack' | 'support' | 'hunt';
+      mission: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
       targetSettlementId: string | null;
       // A fleet's attack must name the shore building it sails to, a land attack may prefer one for its siege engines.
       targetBuildingCoord: AxialCoord | null;
@@ -436,7 +446,7 @@ export const useWorldStore = defineStore('world', {
     // menu and which source (`'home'` or a field army's id) is selected. Selecting a field army composes its order in
     // `fieldOrderDraft`; selecting home hands over to a dispatch draft, which closes the picker. `null` while no picker is open.
     sendPicker: null as {
-      mission: 'move' | 'attack' | 'hunt';
+      mission: 'move' | 'attack' | 'hunt' | 'found' | 'setupcamp';
       coord: AxialCoord;
       targetSettlementId: string | null;
       // A hex of the player's own realm: that realm moves there, the player's other realms go as support to it (to the garrison spot
@@ -576,13 +586,13 @@ export const useWorldStore = defineStore('world', {
     isRealmSettlement: (state) => (settlementId: string | null | undefined): boolean =>
       !!settlementId && (settlementId === state.selectedSettlementId || state.linkedMemberIds.includes(settlementId)),
     /** The player's realms, one row per realm (a linked group is one realm, named and levelled by its oldest member). */
-    realmList: (state): { id: string; name: string; level: number; q: number; r: number; isBeachCamp: boolean }[] => {
+    realmList: (state): { id: string; name: string; level: number; q: number; r: number; isBeachCamp: boolean; islandId: string | null }[] => {
       const byRealm = new Map<string, SettlementSummary>();
       for (const s of state.myRealms) {
         const key = s.realmId ?? s.id;
         if (!byRealm.has(key) || s.id === key) byRealm.set(key, s);
       }
-      return [...byRealm.entries()].map(([id, s]) => ({ id, name: s.name, level: s.longhouseLevel, q: s.q, r: s.r, isBeachCamp: s.isBeachCamp }));
+      return [...byRealm.entries()].map(([id, s]) => ({ id, name: s.name, level: s.longhouseLevel, q: s.q, r: s.r, isBeachCamp: s.isBeachCamp, islandId: s.islandId ?? null }));
     },
     /** The realm id (oldest linked member) of `settlementId` when it belongs to the local player, else null. */
     ownRealmOf: (state) => (settlementId: string | null | undefined): string | null => {
@@ -603,11 +613,12 @@ export const useWorldStore = defineStore('world', {
           name: state.model.getSettlement(open)?.name ?? state.hud.settlementName,
           current: true,
           garrison: state.hud.garrison,
+          available: state.hud.available,
           armies: state.armies,
         },
       ];
       for (const other of state.otherRealms) {
-        realms.push({ realmId: other.realmId, name: other.name, current: false, garrison: other.garrison, armies: other.armies });
+        realms.push({ realmId: other.realmId, name: other.name, current: false, garrison: other.garrison, available: other.available, armies: other.armies });
       }
       return realms;
     },
@@ -631,6 +642,7 @@ export const useWorldStore = defineStore('world', {
           garrisonSpots: state.hud.garrisonSpots,
           buildings: state.hud.buildings,
           availableFood: state.hud.available.food,
+          available: state.hud.available,
         };
       }
       const other = state.otherRealms.find((r) => r.realmId === draft.sourceRealmId);
@@ -641,6 +653,7 @@ export const useWorldStore = defineStore('world', {
             garrisonSpots: other.garrisonSpots,
             buildings: other.buildings,
             availableFood: other.availableFood,
+            available: other.available,
           }
         : null;
     },
@@ -1507,6 +1520,7 @@ export const useWorldStore = defineStore('world', {
       this.dispatchTargetBuildingsFor = null;
       this.dispatchTargetBuildingsError = false;
       void this.trackPoll('armies', () => this.refreshArmies());
+      void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
       void this.trackPoll('trade', () => this.refreshTradeAsync());
     },
     /**
@@ -1787,14 +1801,6 @@ export const useWorldStore = defineStore('world', {
       return this.ownerId ?? usePlayerStore().id;
     },
     /**
-     * Pulls this settlement's armies (and, issue #40 phase 4, the guest
-     * armies currently supporting it) from the backend in the same tick — one
-     * poll interval (`ARMY_POLL_MS`) covers both rather than a third
-     * independent timer, since guests change no more often than the owner's
-     * own army list does. No-op in demo mode. See `armies`'s own comment for
-     * why home garrison never appears here.
-     */
-    /**
      * Live mode: fetches every camp's live state (`GET /worlds/{id}/camps`) and merges it onto the
      * model's camps (`WorldModel.setCampStates`) after adding the camps the model does not know yet — the
      * server sends states only for islands the player has seen, so a newly seen island's camps first arrive
@@ -1832,12 +1838,24 @@ export const useWorldStore = defineStore('world', {
         console.warn('foreign armies refresh failed', err);
       }
     },
+    /**
+     * Pulls this settlement's armies (and, issue #40 phase 4, the guest
+     * armies currently supporting it) from the backend in the same tick — one
+     * poll interval (`ARMY_POLL_MS`) covers both rather than a third
+     * independent timer, since guests change no more often than the owner's
+     * own army list does. The foreign armies in sight are read in parallel. The other realms
+     * (`refreshOtherRealms`) and the camps (`refreshCampStates`) have their own, slower poll in `startHudSync`.
+     * No-op in demo mode. See `armies`'s own comment for why home garrison never appears here.
+     */
     async refreshArmies() {
       const id = this.selectedSettlementId;
       if (DEMO_MODE || !id) return;
-      const [summaries, guests] = await Promise.all([
-        api.getSettlementArmies(id, this.ownerId ?? undefined),
-        api.getSettlementGuests(id, this.ownerId ?? undefined),
+      const [[summaries, guests]] = await Promise.all([
+        Promise.all([
+          api.getSettlementArmies(id, this.ownerId ?? undefined),
+          api.getSettlementGuests(id, this.ownerId ?? undefined),
+        ]),
+        this.refreshForeignArmies(),
       ]);
       if (this.selectedSettlementId !== id) return;
       // ArmySummary (the list endpoint) omits unit composition/movement/
@@ -1849,13 +1867,8 @@ export const useWorldStore = defineStore('world', {
       if (this.selectedSettlementId !== id) return;
       this.armies = details;
       this.armiesFetchedAt = Date.now();
-      await this.refreshOtherRealms();
-      if (this.selectedSettlementId !== id) return;
       this.guestArmies = guests;
       this.guestArmiesFetchedAt = Date.now();
-      // Hunts, ambushes and regrowth change camps; piggy-back the camp refresh on the army poll.
-      await this.refreshCampStates();
-      await this.refreshForeignArmies();
       // An army that arrived home (and was folded back/deleted — see the
       // `armies` state comment) simply stops appearing in the list; drop a
       // selection that's no longer valid rather than leaving the map overlay
@@ -1866,7 +1879,7 @@ export const useWorldStore = defineStore('world', {
     },
     /**
      * Live mode: reads the garrison and field armies of each of the player's realms other than the open one (the send picker lists
-     * them as sources), on the army poll. A realm whose read fails keeps its last snapshot; one that is gone drops out.
+     * them as sources), on the live poll. A realm whose read fails keeps its last snapshot; one that is gone drops out.
      */
     async refreshOtherRealms() {
       if (DEMO_MODE || !useAuthStore().isAuthenticated || !this.worldId || !this.selectedSettlementId) return;
@@ -1889,6 +1902,7 @@ export const useWorldStore = defineStore('world', {
               garrisonSpots: settlement.garrisonSpots,
               buildings: settlement.buildings,
               availableFood: settlement.resources.available.food,
+              available: settlement.resources.available,
               armies,
             };
           } catch (err) {
@@ -1914,6 +1928,12 @@ export const useWorldStore = defineStore('world', {
     /** Live mode: recalls an in-transit army, then refreshes so its turned-around state shows immediately. Throws `ApiError` on rejection (e.g. it's already heading home). */
     async recallArmyLive(armyId: string) {
       await api.recallArmy(armyId, this.ownerId ?? undefined);
+      // The army may belong to another realm (the send picker lists those), whose snapshot holds it.
+      await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
+    },
+    /** Live mode: halts an army on the move, then refreshes so it shows standing on its hex. Throws `ApiError` on rejection (`NothingToHalt`). */
+    async haltArmyLive(armyId: string) {
+      await api.haltArmy(armyId, this.ownerId ?? undefined);
       await this.refreshArmies();
     },
     /** Live mode: the host sends a guest army stationed at the selected settlement home, then refreshes so the row disappears. Throws `ApiError` on rejection (e.g. no route home). */
@@ -1999,6 +2019,30 @@ export const useWorldStore = defineStore('world', {
         if (picker.mission === 'hunt') this.dropNonHuntUnits();
       }
     },
+    /**
+     * The ring's "Send settlers" / "Land here" / "Settle here" / "Set up camp": starts a founding (`found`) or a beach camp
+     * (`setupcamp`) at `coord` from whoever can do it, the one place that choice lives. An own army standing on the hex goes first
+     * (a lone one is selected at once with all its units); otherwise exactly one source that holds what the mission needs is
+     * started directly (a realm's dispatch form, or a field army in the picker), and two or more open the picker. Which of them can
+     * actually get there is the picker's own verdict.
+     */
+    startFoundingAt(coord: AxialCoord, mission: FoundingMission) {
+      const realms = this.sendRealms;
+      const here = foundingArmiesStandingAt(mission, realms, coord, Date.now());
+      if (here.length === 1) {
+        this.openSendPicker(coord, { mission });
+        this.selectSendSource(here[0]!.id);
+        return;
+      }
+      const sources = here.length === 0 ? foundingSources(mission, realms, useUnitCatalogueStore().byType) : [];
+      const only = sources.length === 1 ? sources[0]! : null;
+      if (only?.kind === 'home') {
+        this.startDispatchAt(coord, { mission, sourceRealmId: only.realmId === this.selectedSettlementId ? undefined : only.realmId });
+        return;
+      }
+      this.openSendPicker(coord, { mission });
+      if (only?.armyId) this.selectSendSource(only.armyId);
+    },
     /** Closes the picker and drops the field order it was composing. */
     closeSendPicker() {
       this.sendPicker = null;
@@ -2035,7 +2079,7 @@ export const useWorldStore = defineStore('world', {
         this.sendPicker = null;
         this.fieldOrderDraft = null;
         this.startDispatchAt(picker.coord, {
-          mission: where.mission === 'move' ? undefined : (where.mission as 'attack' | 'support' | 'hunt'),
+          mission: where.mission === 'move' ? undefined : (where.mission as 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp'),
           targetSettlementId: where.targetSettlementId ?? undefined,
           targetBuildingCoord: where.targetBuildingCoord ?? undefined,
           sourceRealmId: realmId === this.selectedSettlementId ? undefined : realmId,
@@ -2050,7 +2094,7 @@ export const useWorldStore = defineStore('world', {
       const standing = !isFieldOrderMidMarch(army, Date.now());
       this.fieldOrderDraft = {
         armyId: id,
-        route: where.mission === 'move' || where.mission === 'hunt' ? [{ q: where.coord.q, r: where.coord.r }] : [],
+        route: where.mission === 'move' || where.mission === 'hunt' || isFoundingMission(where.mission) ? [{ q: where.coord.q, r: where.coord.r }] : [],
         submitting: false,
         error: null,
         mission: where.mission,
@@ -2075,13 +2119,29 @@ export const useWorldStore = defineStore('world', {
       const byType = useUnitCatalogueStore().byType;
       for (const unit of Object.keys(draft.units)) if (!isHuntUnit(unit, byType, atSea, onSand)) draft.units[unit] = 0;
     },
+    /**
+     * Switches the army panel's "Move on" order between a plain move, founding a settlement and setting up a camp. The route stays
+     * (the last hex is the site either way); a mission the army cannot do is ignored. A standing army's split is lifted to the units
+     * the mission needs (five settlers, two builders), the same floor `setFieldOrderUnitCount` keeps.
+     */
+    setFieldOrderMission(mission: 'move' | 'found' | 'setupcamp') {
+      const draft = this.fieldOrderDraft;
+      const army = draft ? this.armyById(draft.armyId) : undefined;
+      if (!draft || !army || !fieldOrderMissionOptions(army).includes(mission)) return;
+      draft.mission = mission;
+      draft.error = null;
+      if (draft.units) {
+        for (const unit of Object.keys(draft.units)) this.setFieldOrderUnitCount(unit, draft.units[unit]);
+      }
+    },
     /** Sets how many of one unit of the selected field army leave (a standing army's split), clamped to what the army holds. */
     setFieldOrderUnitCount(unit: string, count: number) {
       const draft = this.fieldOrderDraft;
       const army = draft ? this.armyById(draft.armyId) : undefined;
       if (!draft?.units || !army) return;
       const max = army.stacks.find((s) => s.unit === unit)?.count ?? 0;
-      draft.units[unit] = Math.min(max, Math.max(0, Math.floor(count)));
+      // A founding keeps its five settlers, a camp its two builders: they cannot be trimmed away.
+      draft.units[unit] = Math.min(max, Math.max(minLeaving(draft.mission, unit), Math.floor(count), 0));
     },
     /** The preferred or required target building of whichever order is being composed (dispatch from home, or a field order). */
     setActiveTargetBuilding(coord: { q: number; r: number } | null) {
@@ -2103,7 +2163,7 @@ export const useWorldStore = defineStore('world', {
         return;
       }
 
-      if (wouldExceedWaypointLimit(draft.route.length, draft.mission === 'move' || draft.mission === 'hunt', useAuthStore().isPremium)) {
+      if (wouldExceedWaypointLimit(draft.route.length, draft.mission !== 'attack' && draft.mission !== 'support', useAuthStore().isPremium)) {
         draft.error = i18n.global.t('apiErrors.rejections.TooManyWaypoints');
         return;
       }
@@ -2163,7 +2223,7 @@ export const useWorldStore = defineStore('world', {
         await api.fieldOrderArmy(draft.armyId, request, this.ownerId ?? undefined);
         this.fieldOrderDraft = null;
         this.sendPicker = null;
-        await this.refreshArmies();
+        await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
       } catch (err) {
         draft.error = apiErrorMessage(err, i18n.global.t('common.errors.fieldOrderFailed'));
       } finally {
@@ -2450,10 +2510,22 @@ export const useWorldStore = defineStore('world', {
         this.dispatchTargetBuildings = null;
         this.dispatchTargetBuildingsFor = null;
         this.dispatchTargetBuildingsError = false;
-        await this.refreshArmies();
+        // The units left the source realm, which may be another realm than the open one.
+        await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
         await this.refreshLiveSettlement(); // garrison shrank by the dispatched units
       } catch (err) {
-        draft.error = apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const message = apiErrorMessage(err, i18n.global.t('common.errors.dispatchFailed'));
+        const camp = draft.targetCamp ? this.model.campAt(draft.targetCamp) : undefined;
+        const addShips =
+          rejectionCodeOf(err) === 'UnreachableLeg' &&
+          shipsCouldCarry(
+            draft.mission,
+            !!camp && isSandCampFamily(camp.family),
+            draft.unitCounts,
+            source.garrisonSpots.flatMap((spot) => spot.stacks),
+            useUnitCatalogueStore().byType,
+          );
+        draft.error = addShips ? `${message} ${i18n.global.t('apiErrors.hints.addShips')}` : message;
       } finally {
         draft.submitting = false;
       }
@@ -2498,6 +2570,9 @@ export const useWorldStore = defineStore('world', {
      * Never rejects.
      */
     async trackPoll(key: string, poll: () => Promise<unknown>) {
+      // A poll slower than its interval must not pile up a second copy of itself: the next tick skips until this one is done.
+      if (pollsInFlight.has(key)) return;
+      pollsInFlight.add(key);
       const connection = useConnectionStatusStore();
       try {
         await poll();
@@ -2505,6 +2580,8 @@ export const useWorldStore = defineStore('world', {
       } catch (err) {
         console.warn(`poll "${key}" failed`, err);
         connection.report(key, err);
+      } finally {
+        pollsInFlight.delete(key);
       }
     },
     startHudSync() {
@@ -2518,6 +2595,10 @@ export const useWorldStore = defineStore('world', {
           void this.trackPoll('settlement', () => this.refreshLiveSettlement());
           void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
           void this.trackPoll('trade', () => this.refreshTradeAsync());
+          // Slow-changing, so they ride the live poll, not the army poll: the other realms' snapshots and the camps' live state
+          // (hunts, ambushes and regrowth).
+          void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
+          void this.trackPoll('camps', () => this.refreshCampStates());
           // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
           void this.trackPoll('renown', () => this.refreshRenown());
           void this.fetchFogMask();

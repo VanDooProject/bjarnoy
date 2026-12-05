@@ -257,6 +257,78 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_admin_editor_paints_only_the_selected_members_own_territory()
+    {
+        var scene = await SetUpAsync();
+        using var admin = _factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await CreateAdminTokenAsync(admin));
+        var reach = Settlement.ClaimRadiusForLonghouseLevel(1);
+
+        foreach (var (id, centre) in new[] { (scene.Oldest, scene.OldestCentre), (scene.Newest, scene.NewestCentre) })
+        {
+            var layout = await GetAsync<AdminSettlementLayoutResponse>(admin, $"/api/v1/admin/settlements/{id}/layout");
+
+            // Its own longhouse disc and nothing of the other member's: the other one has its own editor.
+            var painted = layout.Hexes.Select(h => new HexCoord(h.Q, h.R)).ToHashSet();
+            Assert.Contains(centre, painted);
+            Assert.All(painted, h => Assert.True(centre.DistanceTo(h) <= reach, $"{h} lies outside {centre}'s disc"));
+            var longhouse = Assert.Single(layout.Hexes, h => h.Building is not null);
+            Assert.Equal((centre.Q, centre.R, "longhouse"), (longhouse.Q, longhouse.R, longhouse.Building));
+        }
+    }
+
+    [Fact]
+    public async Task The_admin_editor_still_paints_a_members_building_that_stands_on_a_siblings_ground()
+    {
+        var scene = await SetUpAsync();
+        // The realm-wide claim rule lets the newer member build on ground only the oldest member's disc claims.
+        var onSiblingGround = scene.OldestOnlyHexes[0];
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.Add(new PlacedBuildingEntity
+            {
+                SettlementId = scene.Newest, Q = onSiblingGround.Q, R = onSiblingGround.R, Type = BuildingType.StorageHouse, Level = 1,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        using var admin = _factory.CreateClient();
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await CreateAdminTokenAsync(admin));
+        var newest = await GetAsync<AdminSettlementLayoutResponse>(admin, $"/api/v1/admin/settlements/{scene.Newest}/layout");
+        var oldest = await GetAsync<AdminSettlementLayoutResponse>(admin, $"/api/v1/admin/settlements/{scene.Oldest}/layout");
+
+        var hex = Assert.Single(newest.Hexes, h => h.Q == onSiblingGround.Q && h.R == onSiblingGround.R);
+        Assert.Equal(("storagehouse", 1), (hex.Building, hex.Level));
+        // The rest of the sibling's ground stays out of the newer member's editor; the oldest member's editor paints the hex
+        // without the building, which is not its own.
+        Assert.DoesNotContain(newest.Hexes, h => h.Q == scene.OldestOnlyHexes[1].Q && h.R == scene.OldestOnlyHexes[1].R);
+        Assert.Null(Assert.Single(oldest.Hexes, h => h.Q == onSiblingGround.Q && h.R == onSiblingGround.R).Building);
+    }
+
+    private async Task<string> CreateAdminTokenAsync(HttpClient client)
+    {
+        var userName = $"a-{Guid.CreateVersion7():N}"[..20];
+        var registered = await client.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(userName, "correct-horse-battery"), Ct);
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        var auth = await registered.ReadStrictAsync<AuthResponse>(Ct);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
+            user.Role = UserRole.Admin;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var loggedIn = await client.PostJsonAsync(
+            "/api/v1/auth/login", new LoginRequest(userName, "correct-horse-battery"), Ct);
+        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        return (await loggedIn.ReadStrictAsync<AuthResponse>(Ct)).AccessToken;
+    }
+
+    [Fact]
     public async Task The_tower_hint_is_the_realms_limit_and_towers_held_for_every_member()
     {
         var scene = await SetUpAsync();

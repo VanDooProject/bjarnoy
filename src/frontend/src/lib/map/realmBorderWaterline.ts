@@ -21,8 +21,8 @@ import { insetBorderCorners, isBackEdge, splitBorderEdges } from './realmBorderE
 import { neighbourAcrossEdge, outerEdgesOf, ownedAcrossEdges, type RealmBorderSource } from './realmBorders';
 import { TILE_ART_SEA_TOPFACE_DROP_FRAC } from './textures';
 
-/** What the geometry reads from the world: who owns a hex, and whether its art is drawn lowered (sea in settlement mode). */
-export interface WaterlineBorderSource extends Pick<RealmBorderSource, 'realmBorderOwnerAt'> {
+/** What the geometry reads from the world: whose realm a hex is in, and whether its art is drawn lowered (sea in settlement mode). */
+export interface WaterlineBorderSource extends Pick<RealmBorderSource, 'realmBorderKeyAt'> {
   isLowered(q: number, r: number): boolean;
 }
 
@@ -224,10 +224,10 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
     return { end1, end2, link: tf2 ? [end1, end2] : null };
   };
 
-  /** The wash polygon and border line pieces of `c`, whose realm is `ownerId`. */
-  const hexGeometry = (c: AxialCoord, ownerId: string): HexBorderGeometry => {
+  /** The wash polygon and border line pieces of `c`, whose realm is `realmKey` (`realmBorderKeyAt`). */
+  const hexGeometry = (c: AxialCoord, realmKey: string): HexBorderGeometry => {
     const top = topOf(c);
-    const owned = ownedAcrossEdges(source, c, ownerId);
+    const owned = ownedAcrossEdges(source, c, realmKey);
     const inset = insetBorderCorners(top, owned);
     const { back, front } = splitBorderEdges(outerEdgesOf(owned));
     const lines: BorderLinePiece[] = [];
@@ -263,12 +263,12 @@ export function createWaterlineBorders(source: WaterlineBorderSource, tileW: num
         // The realm's other outline edge at this corner: the border is a closed loop, so there is one.
         let other: EdgeId | null = null;
         for (const h of corner.hexes) {
-          if (source.realmBorderOwnerAt(h.c.q, h.c.r) !== ownerId) continue;
+          if (source.realmBorderKeyAt(h.c.q, h.c.r) !== realmKey) continue;
           for (const oe of [(h.k + 5) % 6, h.k]) {
             const id = edgeId(h.c, oe);
             if (sameEdge(id, self)) continue;
             const n = neighbourAcrossEdge(h.c, oe);
-            if (source.realmBorderOwnerAt(n.q, n.r) !== ownerId) other = id;
+            if (source.realmBorderKeyAt(n.q, n.r) !== realmKey) other = id;
           }
         }
         if (!other) throw new Error(`realm border: no second outline edge at corner ${v.x},${v.y} of hex ${c.q},${c.r}`);

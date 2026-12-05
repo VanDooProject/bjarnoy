@@ -19,6 +19,7 @@ const base: ArmyReportResponse = {
   hex: { q: 4, r: -2 },
   mission: 'move',
   units: [{ type: 'axeman', count: 12 }],
+  read: false,
 };
 
 const router = createRouter({
@@ -49,6 +50,14 @@ describe('ArmyReportCard', () => {
     const w = mountCard({ ...base, kind: 'stuck' });
     expect(w.find('.banner').text()).toBe('Army stuck');
     expect(w.find('[data-testid="army-report-text"]').text()).toBe('Army stuck: a wall blocks its way. It stopped at (4, -2).');
+    expect(w.find('[data-testid="army-report-units"] h3').text()).toBe('Troops in the army');
+    w.unmount();
+  });
+
+  it('shows a stuck fleet: where it stopped because the wasted lands rose, and the ships in the fleet', () => {
+    const w = mountCard({ ...base, kind: 'fleetstuck', units: [{ type: 'karve', count: 5 }] });
+    expect(w.find('.banner').text()).toBe('Fleet stuck');
+    expect(w.find('[data-testid="army-report-text"]').text()).toBe('Fleet stuck: the wasted lands rose in its way. It stopped at (4, -2).');
     expect(w.find('[data-testid="army-report-units"] h3').text()).toBe('Troops in the army');
     w.unmount();
   });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -11,6 +12,7 @@ import { useDocsAdminNotes } from '../composables/useDocsAdminNotes';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { terrainName, unitName } from '../i18n/catalogueNames';
+import { MAX_WAYPOINTS, MAX_WAYPOINTS_PREMIUM } from '../lib/units/armyDispatch';
 import { ravensRings } from '../lib/map/buildingEconomy';
 import {
   BRIDGE_LEVELS,
@@ -77,8 +79,9 @@ const tocLinks = computed(() =>
       <h2>{{ $t('docs.landMovement.cost.heading') }}</h2>
       <p class="text">{{ $t('docs.landMovement.cost.body') }}</p>
       <p class="text">{{ $t('docs.landMovement.cost.summary') }}</p>
+      <p class="text" data-testid="ford">{{ $t('docs.landMovement.cost.ford') }}</p>
       <DocsAdminNote>
-        <div class="table-scroll">
+        <DocsTableScroll>
           <table data-testid="ground-table">
             <thead>
               <tr>
@@ -109,7 +112,7 @@ const tocLinks = computed(() =>
               </tr>
             </tbody>
           </table>
-        </div>
+        </DocsTableScroll>
       </DocsAdminNote>
       <i18n-t keypath="docs.landMovement.cost.walls" tag="p" class="text" scope="global">
         <template #walls>
@@ -126,7 +129,7 @@ const tocLinks = computed(() =>
         <template #level>{{ BRIDGE_UNLOCK.townSquare }}</template>
         <template #townsquare><BuildingLink type="townsquare" /></template>
       </i18n-t>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table data-testid="bridge-table">
           <thead>
             <tr>
@@ -143,7 +146,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <ul class="rules">
         <li>{{ $t('docs.landMovement.bridges.rules.where') }}</li>
         <li>{{ $t('docs.landMovement.bridges.rules.site') }}</li>
@@ -164,7 +167,7 @@ const tocLinks = computed(() =>
       <p class="text">{{ $t('docs.landMovement.pace.start') }}</p>
       <p v-if="spearman" class="text">{{ $t('docs.landMovement.pace.example', { unit: unitName('spearman'), minutes: spearman }) }}</p>
       <p v-if="units.loading" class="muted">{{ $t('docs.status.loading') }}</p>
-      <div v-if="unitRows.length > 0" class="table-scroll">
+      <DocsTableScroll v-if="unitRows.length > 0">
         <table data-testid="pace-table">
           <thead>
             <tr>
@@ -185,7 +188,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <p v-if="adminNotes" class="muted">{{ $t('docs.landMovement.pace.note') }}</p>
       <p v-if="slowest" class="text">{{ $t('docs.landMovement.pace.slowest', { unit: unitName(slowest.type) }) }}</p>
     </section>
@@ -198,7 +201,7 @@ const tocLinks = computed(() =>
         <li>{{ $t('docs.landMovement.food.turnBack') }}</li>
         <li>{{ $t('docs.landMovement.food.noWayHome') }}</li>
       </ul>
-      <div v-if="unitRows.length > 0" class="table-scroll">
+      <DocsTableScroll v-if="unitRows.length > 0">
         <table class="small" data-testid="food-table">
           <thead>
             <tr>
@@ -215,7 +218,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section id="road" class="block">
@@ -231,7 +234,13 @@ const tocLinks = computed(() =>
         <li>{{ $t('docs.landMovement.road.enemies') }}</li>
         <li>{{ $t('docs.landMovement.road.fleeing') }}</li>
         <li>{{ $t('docs.landMovement.road.newWalls') }}</li>
-        <li>{{ $t('docs.landMovement.road.orders') }}</li>
+        <i18n-t keypath="docs.landMovement.road.orders" tag="li" scope="global">
+          <template #free>{{ MAX_WAYPOINTS }}</template>
+          <template #premium>{{ MAX_WAYPOINTS_PREMIUM }}</template>
+          <template #link>
+            <DocsPageLink to="/docs/premium">{{ $t('docs.landMovement.road.ordersLink') }}</DocsPageLink>
+          </template>
+        </i18n-t>
         <li>{{ $t('docs.landMovement.road.fogStops') }}</li>
       </ul>
     </section>
@@ -244,6 +253,7 @@ const tocLinks = computed(() =>
         <li>{{ $t('docs.landMovement.sendOut.split') }}</li>
         <li>{{ $t('docs.landMovement.sendOut.reach') }}</li>
         <li>{{ $t('docs.landMovement.sendOut.support') }}</li>
+        <li>{{ $t('docs.landMovement.sendOut.halt') }}</li>
       </ul>
     </section>
 
@@ -283,11 +293,6 @@ const tocLinks = computed(() =>
 }
 .rules li {
   margin-bottom: 6px;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

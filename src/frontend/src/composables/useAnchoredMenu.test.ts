@@ -116,6 +116,22 @@ describe('useAnchoredMenu', () => {
     expect(menu.open.value).toBe(false);
   });
 
+  it('skips items that are hidden right now (hover-only buttons), so the arrow keys never get stuck on one', async () => {
+    const { wrapper } = await mountMenu({ top: 10, bottom: 40, left: 0, right: 30 });
+    await wrapper.find('.trigger').trigger('click');
+    await flushPromises();
+    const hidden = document.createElement('button');
+    hidden.setAttribute('role', 'menuitem');
+    hidden.className = 'hidden';
+    hidden.style.visibility = 'hidden';
+    document.querySelector('.panel')!.insertBefore(hidden, document.querySelector('.b'));
+    expect(document.activeElement?.className).toBe('a');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement?.className).toBe('b');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect(document.activeElement?.className).toBe('a');
+  });
+
   it('focuses the first item, moves with the arrow keys, and closes on Escape returning focus', async () => {
     const { wrapper } = await mountMenu({ top: 10, bottom: 40, left: 0, right: 30 });
     await wrapper.find('.trigger').trigger('click');

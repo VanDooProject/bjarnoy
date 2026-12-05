@@ -98,7 +98,7 @@ export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
  */
 export const TILE_ART_SEA_TOPFACE_DROP_FRAC = 12 / 200;
 
-// 'sawmillriver'/'sawmillbend'/'sawmillbend60' aren't real
+// 'sawmillriver'/'sawmillbend'/'sawmillbend60'/'cropmillbend' aren't real
 // `Tile['buildingType']` values — a Sawmill's wire building type always
 // stays 'sawmill' (see `riverBuildingArtFor`) — they're purely extra
 // texture-lookup keys for its river-adjacent art families (one per river
@@ -117,6 +117,8 @@ export type TextureKey =
   | 'sawmillriver'
   | 'sawmillbend'
   | 'sawmillbend60'
+  // The Crop Mill on the 120° bend (3D_assets hextile171); on a straight river it keeps the plain 'cropmill' family.
+  | 'cropmillbend'
   // The river bridge (3D_assets hextile135-137), one family per river shape it spans: like the Sawmill's keys these are texture-lookup keys
   // (a bridge's wire type stays 'bridge').
   | 'riverbridge'
@@ -162,8 +164,6 @@ export type TextureKey =
   | 'towerbog'
   // The Longhouse on sand (3D_assets hextile165): a texture-lookup key, the wire type is `longhouse`.
   | 'longhousesand'
-  // The Reindeer Herder on a forest hex (3D_assets hextile152): a texture-lookup key, the wire type is `reindeerherder`.
-  | 'reindeerherderforest'
   // The palisade's six pieces (`palisadeArtFor`): which one a wall hex draws is decided by its wall neighbours, so these are
   // texture-lookup keys, not wire building types (the wire types are `palisade` and `palisadegate`).
   | 'palisadestraight'
@@ -221,8 +221,6 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   // choice. Pumpkin Farm stays on the legacy `farm_pumpkin` family for now.
   // The Reindeer Herder is the starting food building (LH 1), also scripted art.
   reindeerherder: 'reindeerherder',
-  // The Reindeer Herder on a forest hex: the herd among the trees (3D_assets hextile152).
-  reindeerherderforest: 'reindeerherder_mixed',
   farm: 'farm',
   pumpkinfarm: 'farm_pumpkin',
   lumberjack: 'lumberjack',
@@ -258,6 +256,7 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   sawmillriver: 'sawmillriver',
   sawmillbend: 'sawmillbend',
   sawmillbend60: 'sawmillbend60',
+  cropmillbend: 'cropmillbend',
   // hextile135_riverbridge (straight, 180), hextile136_riverbridge_bend (120), hextile137_riverbridge_bend60 (60): level000 the building site, level001-004 the bridges.
   riverbridge: 'riverbridge',
   riverbridgebend: 'riverbridge_bend',
@@ -1809,12 +1808,10 @@ export function textureKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
   }
   // A tower replaces the tile it stands on, so its art depends on the ground: sand, forest and plain bog moss have their own, grass is `tower`.
   // A Longhouse on sand has its own art too (the same hall, the beach kept round it); on grass it is `longhouse`.
-  // A Reindeer Herder on forest has its own art (the herd among the trees); on grass it is `reindeerherder`.
   if (tile.buildingType === 'tower' && tile.bog?.kind === 'bog') return 'towerbog';
   if (tile.buildingType === 'tower' && tile.terrain === 'forest') return 'towerforest';
   if (tile.buildingType === 'tower' && tile.terrain === 'sand') return 'towersand';
   if (tile.buildingType === 'longhouse' && tile.terrain === 'sand') return 'longhousesand';
-  if (tile.buildingType === 'reindeerherder' && tile.terrain === 'forest') return 'reindeerherderforest';
   if (tile.buildingType) return tile.buildingType;
   if (tile.wasted) return WASTED_TEXTURE_KEY[seaArt(tile.terrain)] ?? seaArt(tile.terrain);
   if (tile.bog) return bogTextureKey(tile.bog);
@@ -2160,6 +2157,19 @@ export function keptOrientation(orientation: TileOrientation, kept: readonly Til
 }
 
 /** The orientation a giant of art key `family` (a `giantStageKey`) draws in: its own, mapped onto the views its pack ships. */
+/**
+ * The rotation a tile's top art is drawn in: the tile's own, except for a building whose art ships only some rotations
+ * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's E, SE and SW), whose own rotation is mapped onto
+ * the shipped ones by modulo like a camp's. Its base keeps the tile's own rotation.
+ */
+function topOrientationFor(textures: TileTextures, key: TextureKey, tile: Tile, riverArt?: RiverArt): TileOrientation {
+  const own = tileOrientationFor(tile, riverArt);
+  if (riverArt || !tile.buildingType) return own;
+  const top = textures.top[key];
+  if (!top) return own;
+  return keptOrientation(own, TILE_ORIENTATIONS.filter((o) => top[o].length > 0));
+}
+
 export function giantOrientationFor(textures: TileTextures, family: string, orientation: TileOrientation): TileOrientation {
   const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[family]?.[o]?.C !== undefined);
   return keptOrientation(orientation, kept);
@@ -2172,7 +2182,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
     return arr[tile.variant ?? 0];
   }
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   if (BOG_TEXTURE_KEYS.has(key)) return arr[bogVariantIn(key, tile, arr)];
@@ -2188,7 +2198,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
  */
 export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): TileAnimClip | undefined {
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   // Bog art has no animated toppings of its own on a plain tile (the boats are placed by the buildings that use them).
@@ -2349,7 +2359,7 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
   if (buildingType === 'sawmill') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else if (buildingType === 'cropmill') {
-    if (river.shape !== 'straight') return undefined;
+    if (river.shape !== 'straight' && river.shape !== 'bend') return undefined;
   } else if (buildingType === 'bridge') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else {
@@ -2368,7 +2378,9 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
     if (shape === 'bend60') return { key: 'sawmillbend60', orientation };
     return undefined;
   }
-  return { key: 'cropmill', orientation };
+  if (shape === 'straight') return { key: 'cropmill', orientation };
+  if (shape === 'bend') return { key: 'cropmillbend', orientation };
+  return undefined;
 }
 
 /**

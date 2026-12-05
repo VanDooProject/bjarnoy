@@ -47,7 +47,7 @@ describe('MobileHudDrawer entries', () => {
       ...nav.findAll('.menu-entries .row-entry').map((b) => b.text().replace(/\s*\d+$/, '')),
     ];
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Messages', 'Reports', 'Alliance', 'Docs']);
+    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Messages', 'Reports', 'Guild', 'Docs']);
   });
 
   it('anonymous before founding: offers Landing on both surfaces', async () => {
@@ -55,7 +55,7 @@ describe('MobileHudDrawer entries', () => {
     await nav.find('[data-testid="returning-player-trigger"]').trigger('click');
     const navTexts = nav.findAll('.menu-entries .row-entry').map((b) => b.text());
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Reports', 'Alliance', 'Docs', 'Landing']);
+    expect(navTexts).toEqual(['Reports', 'Guild', 'Docs', 'Landing']);
   });
 
   it('shows the unread reports count and closes after a click', async () => {

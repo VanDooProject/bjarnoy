@@ -4,7 +4,9 @@ using System.Net.Http.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.Settlers;
+using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
@@ -321,8 +323,9 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// Trains the camp builders and dispatches them (with food for the trip and the build wait) at the closest free sand shore at
-    /// least <paramref name="siteMinDistance"/> hexes away (far enough, and the camp stands alone instead of joining the home realm).
+    /// Trains the camp builders and dispatches them, carrying their own camp materials (and food for
+    /// the trip and the build wait), at the closest free sand shore at least <paramref name="siteMinDistance"/> hexes away (far enough,
+    /// and the camp stands alone instead of joining the home realm).
     /// </summary>
     private async Task<(Guid WorldId, SettlementResponse Settlement, AuthResponse Player, TileCoordinate Site, ArmyResponse Army, AuthResponse Tokens,
         SettlementResponse Before, SettlementResponse After)>
@@ -338,7 +341,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var dispatch = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
             new DispatchArmyRequest(
-                [new(settlement.Spot(), [new UnitCountRequest("campbuilder", BeachCamp.RequiredBuilders)])], null, new HexPointRequest(site.Q, site.R), 80, "setupcamp"),
+                [new(settlement.Spot(), [new UnitCountRequest("campbuilder", BeachCamp.RequiredBuilders)])],
+                null, new HexPointRequest(site.Q, site.R), 80, "setupcamp"),
             Ct);
         Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
         var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
@@ -725,6 +729,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var (_, settlement, player, site, army, _, before, after) = await DispatchCampBuildersAsync(client);
 
         Assert.Equal("setupcamp", army.Mission);
+        Assert.Equal(ResourceAmountsResponse.From(BeachCamp.Cost), army.Loot);
         // 200 wood and 100 brick left the stock (80 food went with the army as provisions).
         Assert.InRange(before.Resources.Stock.Wood - after.Resources.Stock.Wood, 199, 201);
         Assert.InRange(before.Resources.Stock.Stone - after.Resources.Stock.Stone, 99, 101);
@@ -806,11 +811,11 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var centre = Assert.Single(camp.Buildings);
         Assert.Equal("beachcamp", centre.Type);
         Assert.Equal((site.Q, site.R), (centre.Q, centre.R));
-        // The two builders are used up; nothing else came along.
+        // The two builders are used up, so nobody garrisons the camp.
         Assert.Empty(camp.Garrison);
 
         // The camp's food is what the army had left when the camp was finished: what it set out with, minus what it ate on the
-        // way out and while the camp was built. The 200 wood / 100 brick were spent on the camp, not deposited.
+        // way out and while the camp was built. The one camp cost was spent on the camp, not deposited.
         var upkeep = army.TotalUpkeepPerHour;
         var expectedFood = army.Provisions - upkeep * (outbound + BeachCamp.BuildDuration).TotalHours;
         Assert.InRange(camp.Resources.Stock.Food, expectedFood - 1, expectedFood + 1);
@@ -831,7 +836,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var owner = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Settlements.AsNoTracking().SingleAsync(s => s.Id == home.Id, Ct);
 
         var camp = await settlements.FoundCampFromConvoyAsync(
-            worldId, site, owner.UserId, owner.OwnerName, owner.OwnerId, "Camp", [], food: 5_000, _factory.Time.GetUtcNow(), Ct);
+            worldId, site, owner.UserId, owner.OwnerName, owner.OwnerId, "Camp", [], food: 5_000, default, _factory.Time.GetUtcNow(), Ct);
 
         Assert.Equal(BuildingCatalogue.BeachCampStorage, camp.ToDomain().Resources.At(_factory.Time.GetUtcNow()).Food);
     }
@@ -927,5 +932,409 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, tokens.RefreshToken);
 
         await AssertCampCancelledAndCostHomeAsync(client, worldId, home, army, afterDispatch);
+    }
+
+    // ---- a field order that founds ----
+
+    /// <summary>The first grass hex next to <paramref name="settlement"/> (a short walk for the army that is later sent on).</summary>
+    private async Task<TileCoordinate> FindGrassNeighbourAsync(HttpClient client, Guid worldId, SettlementResponse settlement)
+    {
+        var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
+            $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - 2}&qMax={settlement.Q + 2}&rMin={settlement.R - 2}&rMax={settlement.R + 2}",
+            SqliteApiFixture.StrictJson, Ct);
+        var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
+        var occupied = settlement.Buildings.Select(b => (b.Q, b.R)).ToHashSet();
+        var neighbour = AxialNeighbourOffsets
+            .Select(o => (Q: settlement.Q + o.Dq, R: settlement.R + o.Dr))
+            .First(h => terrainAt.TryGetValue(h, out var t) && t == "grass" && !occupied.Contains(h));
+        return new TileCoordinate(neighbour.Q, neighbour.R);
+    }
+
+    /// <summary>Puts <paramref name="count"/> units straight into the settlement's garrison (a test shortcut past training).</summary>
+    private async Task GrantUnitsAsync(SettlementResponse settlement, UnitType type, int count)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = type, Count = count });
+        await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>
+    /// A player who may found a second settlement, with <paramref name="settlers"/> settlers and <paramref name="axemen"/> axemen sent on a
+    /// move next to home and standing there. Returns the standing army and the refreshed tokens.
+    /// </summary>
+    private async Task<(Guid WorldId, SettlementResponse Settlement, AuthResponse Player, ArmyResponse Standing, TileCoordinate Foundable, AuthResponse Tokens)>
+        StandingSettlersAsync(HttpClient client, int settlers, int axemen, bool enoughRenown = true)
+    {
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await GrantUnitsAsync(settlement, UnitType.Settler, settlers);
+        if (axemen > 0)
+        {
+            await GrantUnitsAsync(settlement, UnitType.Axeman, axemen);
+        }
+
+        if (enoughRenown)
+        {
+            await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        }
+
+        var neighbour = await FindGrassNeighbourAsync(client, worldId, settlement);
+        var foundable = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+
+        var units = new List<UnitCountRequest> { new("settler", settlers) };
+        if (axemen > 0)
+        {
+            units.Add(new UnitCountRequest("axeman", axemen));
+        }
+
+        var dispatch = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), units)], null, new HexPointRequest(neighbour.Q, neighbour.R), 200),
+            Ct);
+        Assert.True(dispatch.IsSuccessStatusCode, $"setup dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
+        var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
+
+        _factory.Time.Advance(TimeSpan.FromHours(1));
+        var tokens = await RefreshAsync(client, player.RefreshToken);
+        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.True(_factory.Time.GetUtcNow() >= standing!.Movement!.ArrivesAt, "the army should be standing at its destination");
+        return (worldId, settlement, player, standing, foundable, tokens);
+    }
+
+    private static Task<HttpResponseMessage> FoundOrderAsync(
+        HttpClient client, Guid armyId, TileCoordinate target, IReadOnlyList<UnitCountRequest>? units = null) =>
+        client.PostJsonAsync(
+            $"/api/v1/armies/{armyId}/orders",
+            new FieldOrderRequest(null, new HexPointRequest(target.Q, target.R), "found", Units: units), Ct);
+
+    [Fact]
+    public async Task A_split_of_a_standing_army_with_six_settlers_founds_with_five_and_the_sixth_garrisons_the_new_settlement()
+    {
+        using var client = Client();
+        var (worldId, home, _, standing, target, tokens) = await StandingSettlersAsync(client, settlers: 6, axemen: 3);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target, [new UnitCountRequest("settler", 6), new UnitCountRequest("axeman", 1)]);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var army = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal("found", army.Mission);
+        Assert.NotEqual(standing.Id, army.Id);
+        // The two axemen that stayed behind keep standing.
+        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal(2, remainder!.Stacks.Single(u => u.Unit == "axeman").Count);
+
+        _factory.Time.Advance(TimeSpan.FromDays(2));
+        await RefreshAsync(client, tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+
+        var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
+            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+        var founded = Assert.Single(mine!, s => s.Q == target.Q && s.R == target.R);
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal(1, settlement!.Garrison.Single(g => g.Unit == "settler").Count);
+        Assert.Equal(1, settlement.Garrison.Single(g => g.Unit == "axeman").Count);
+        Assert.NotEqual(home.Id, founded.Id);
+    }
+
+    private async Task SetArmyLootAsync(Guid armyId, double iron)
+    {
+        await WithDbAsync(async db =>
+        {
+            var entity = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            entity.LootIron = iron;
+            return await db.SaveChangesAsync(Ct);
+        });
+    }
+
+    private async Task<SettlementResponse> FoundedByFieldOrderAsync(
+        HttpClient client, double lootIron)
+    {
+        var (worldId, _, _, standing, target, tokens) = await StandingSettlersAsync(client, settlers: 5, axemen: 3);
+        await SetArmyLootAsync(standing.Id, lootIron);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target);
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+
+        _factory.Time.Advance(TimeSpan.FromDays(2));
+        await RefreshAsync(client, tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode); // consumed by founding
+        var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
+            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+        var founded = Assert.Single(mine!, s => s.Q == target.Q && s.R == target.R);
+        return (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct))!;
+    }
+
+    [Fact]
+    public async Task The_loot_of_a_founding_army_is_added_to_the_new_settlements_founding_stock()
+    {
+        using var client = Client();
+
+        var settlement = await FoundedByFieldOrderAsync(client, lootIron: 40);
+
+        // The founding stock has no iron: whatever iron stands there came with the army.
+        Assert.InRange(settlement.Resources.Stock.Iron, 40, settlement.Resources.Capacity.Iron);
+    }
+
+    [Fact]
+    public async Task The_loot_of_a_founding_army_is_capped_at_the_new_settlements_storage()
+    {
+        using var client = Client();
+
+        var settlement = await FoundedByFieldOrderAsync(client, lootIron: 1_000_000);
+
+        Assert.Equal(settlement.Resources.Capacity.Iron, settlement.Resources.Stock.Iron, 3);
+    }
+
+    [Fact]
+    public async Task A_whole_standing_army_of_five_settlers_founds_when_ordered_to()
+    {
+        using var client = Client();
+        var (worldId, _, _, standing, target, tokens) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(standing.Id, (await ordered.ReadStrictAsync<ArmyResponse>(Ct)).Id);
+
+        _factory.Time.Advance(TimeSpan.FromDays(2));
+        await RefreshAsync(client, tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
+        var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
+            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+        Assert.Contains(mine!, s => s.Q == target.Q && s.R == target.R);
+    }
+
+    [Fact]
+    public async Task A_found_order_with_fewer_than_five_settlers_leaving_is_refused()
+    {
+        using var client = Client();
+        var (_, _, _, standing, target, _) = await StandingSettlersAsync(client, settlers: 6, axemen: 3);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target, [new UnitCountRequest("settler", 4), new UnitCountRequest("axeman", 3)]);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("WrongSettlerCount", await ordered.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_found_order_without_the_renown_for_another_settlement_is_refused()
+    {
+        using var client = Client();
+        var (_, _, _, standing, target, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0, enoughRenown: false);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("RenownOrSettlementSlotRequirementNotMet", await ordered.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_found_order_on_a_hex_inside_the_homes_claim_is_refused_for_spacing()
+    {
+        using var client = Client();
+        var (worldId, home, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
+        var tooClose = await FindGrassNeighbourAsync(client, worldId, home);
+
+        var ordered = await FoundOrderAsync(client, standing.Id, tooClose);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await ordered.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_standing_army_without_a_home_cannot_found()
+    {
+        using var client = Client();
+        var (_, _, _, standing, target, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var entity = await db.Armies.SingleAsync(a => a.Id == standing.Id, Ct);
+            entity.SettlementId = null;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var ordered = await FoundOrderAsync(client, standing.Id, target);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("FoundingRequiresHome", await ordered.RejectionAsync(Ct));
+    }
+
+    // ---- camp materials travel with the builders; a field order can set up a camp ----
+
+    /// <summary>A player ready to expand with <paramref name="builders"/> camp builders and <paramref name="thralls"/> thralls in the garrison.</summary>
+    private async Task<(Guid WorldId, SettlementResponse Settlement, AuthResponse Player)> CampPartyAtHomeAsync(HttpClient client, int builders, int thralls)
+    {
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await GrantUnitsAsync(settlement, UnitType.CampBuilder, builders);
+        await GrantUnitsAsync(settlement, UnitType.Thrall, thralls);
+        return (worldId, settlement, player);
+    }
+
+    private static Task<HttpResponseMessage> SendPartyAsync(
+        HttpClient client, SettlementResponse settlement, int builders, int thralls, TileCoordinate to, string? mission = null) =>
+        client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest(
+                [new(settlement.Spot(), [new UnitCountRequest("campbuilder", builders), new UnitCountRequest("thrall", thralls)])],
+                null, new HexPointRequest(to.Q, to.R), 100, mission),
+            Ct);
+
+    private async Task<ResourceAmounts> LootOfAsync(Guid armyId) =>
+        await WithDbAsync(async db => (await db.Armies.AsNoTracking().Include(a => a.Stacks).SingleAsync(a => a.Id == armyId, Ct)).ToDomain().Loot);
+
+    private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> query)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+    }
+
+    [Fact]
+    public async Task A_move_with_four_camp_builders_takes_two_camp_costs_out_of_the_stock_into_its_loot()
+    {
+        using var client = Client();
+        var (worldId, settlement, _) = await CampPartyAtHomeAsync(client, builders: 4, thralls: 10);
+        var to = await FindGrassNeighbourAsync(client, worldId, settlement);
+        var before = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+
+        var sent = await SendPartyAsync(client, settlement, 4, 10, to);
+
+        Assert.True(sent.IsSuccessStatusCode, await sent.Content.ReadAsStringAsync(Ct));
+        var army = await sent.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal("move", army.Mission);
+        Assert.Equal(BeachCamp.Cost * 2, await LootOfAsync(army.Id));
+        Assert.Equal(new ResourceAmountsResponse(400, 200, 0, 0), army.Loot);
+        var after = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.InRange(before!.Resources.Stock.Wood - after!.Resources.Stock.Wood, 399, 401);
+        Assert.InRange(before.Resources.Stock.Stone - after.Resources.Stock.Stone, 199, 201);
+    }
+
+    [Fact]
+    public async Task An_army_with_camp_builders_cannot_set_out_when_the_realm_cannot_pay_their_materials()
+    {
+        using var client = Client();
+        var (worldId, settlement, _) = await CampPartyAtHomeAsync(client, builders: 4, thralls: 10);
+        var to = await FindGrassNeighbourAsync(client, worldId, settlement);
+        await WithDbAsync(async db =>
+        {
+            var entity = await db.Settlements.SingleAsync(s => s.Id == settlement.Id, Ct);
+            entity.StockWood = 300;
+            entity.RateWood = 0;
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        var sent = await SendPartyAsync(client, settlement, 4, 10, to);
+
+        Assert.Equal(HttpStatusCode.Conflict, sent.StatusCode);
+        Assert.Equal("InsufficientResources", await sent.RejectionAsync(Ct));
+    }
+
+    /// <summary>
+    /// A camp party sent on a move to a land hex next to a free sand shore far from home, and standing there. Returns the site and the
+    /// standing army.
+    /// </summary>
+    private async Task<(Guid WorldId, SettlementResponse Home, TileCoordinate Site, ArmyResponse Standing, AuthResponse Tokens)>
+        StandingCampPartyAsync(HttpClient client, int builders, int thralls)
+    {
+        var (worldId, settlement, player) = await CampPartyAtHomeAsync(client, builders, thralls);
+        var site = await FindSandShoreTargetAsync(client, worldId, settlement, UnlinkedSiteDistance);
+        var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
+            $"/api/v1/worlds/{worldId}/tiles?qMin={site.Q - 1}&qMax={site.Q + 1}&rMin={site.R - 1}&rMax={site.R + 1}",
+            SqliteApiFixture.StrictJson, Ct);
+        var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
+        var beside = AxialNeighbourOffsets
+            .Select(o => (Q: site.Q + o.Dq, R: site.R + o.Dr))
+            .First(h => terrainAt.TryGetValue(h, out var t) && t is not ("sea" or "lake" or "mountain"));
+
+        var sent = await SendPartyAsync(client, settlement, builders, thralls, new TileCoordinate(beside.Q, beside.R));
+        Assert.True(sent.IsSuccessStatusCode, $"setup dispatch was refused: {await sent.Content.ReadAsStringAsync(Ct)}");
+        var army = await sent.ReadStrictAsync<ArmyResponse>(Ct);
+
+        _factory.Time.Advance(OutboundTime(army) + TimeSpan.FromMinutes(1));
+        var tokens = await RefreshAsync(client, player.RefreshToken);
+        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.False(standing!.Movement!.IsReturning);
+        return (worldId, settlement, site, standing, tokens);
+    }
+
+    private static Task<HttpResponseMessage> CampOrderAsync(
+        HttpClient client, Guid armyId, TileCoordinate site, IReadOnlyList<UnitCountRequest>? units = null) =>
+        client.PostJsonAsync(
+            $"/api/v1/armies/{armyId}/orders",
+            new FieldOrderRequest(null, new HexPointRequest(site.Q, site.R), "setupcamp", Units: units), Ct);
+
+    [Fact]
+    public async Task A_field_order_sets_up_a_camp_and_the_extra_materials_and_builders_go_into_it()
+    {
+        using var client = Client();
+        var (worldId, _, site, standing, tokens) = await StandingCampPartyAsync(client, builders: 4, thralls: 10);
+
+        var ordered = await CampOrderAsync(client, standing.Id, site);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var army = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal("setupcamp", army.Mission);
+        Assert.Equal(BeachCamp.Cost * 2, await LootOfAsync(army.Id));
+        // The response shows the loot the field army carries.
+        Assert.Equal(new ResourceAmountsResponse(400, 200, 0, 0), army.Loot);
+
+        _factory.Time.Advance(OutboundTime(army) + BeachCamp.BuildDuration + TimeSpan.FromMinutes(1));
+        await RefreshAsync(client, tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+
+        var summary = Assert.Single(await MySettlementsAsync(client, worldId), s => s.Q == site.Q && s.R == site.R);
+        var camp = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{summary.Id}", SqliteApiFixture.StrictJson, Ct);
+        Assert.Equal(2, camp!.Garrison.Single(g => g.Unit == "campbuilder").Count);
+        Assert.Equal(10, camp.Garrison.Single(g => g.Unit == "thrall").Count);
+        // One camp cost was used up; the second set's materials are in the camp's piles.
+        Assert.Equal(BeachCamp.Cost.Wood, camp.Resources.Stock.Wood, 3);
+        Assert.Equal(BeachCamp.Cost.Stone, camp.Resources.Stock.Stone, 3);
+    }
+
+    [Fact]
+    public async Task A_camp_order_without_a_camp_cost_in_the_loot_is_refused()
+    {
+        using var client = Client();
+        var (_, _, site, standing, _) = await StandingCampPartyAsync(client, builders: 2, thralls: 5);
+        await WithDbAsync(async db =>
+        {
+            var entity = await db.Armies.SingleAsync(a => a.Id == standing.Id, Ct);
+            entity.LootStone = 0;
+            return await db.SaveChangesAsync(Ct);
+        });
+
+        var ordered = await CampOrderAsync(client, standing.Id, site);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("CampCostNotCarried", await ordered.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_camp_order_with_a_single_builder_leaving_is_refused()
+    {
+        using var client = Client();
+        var (_, _, site, standing, _) = await StandingCampPartyAsync(client, builders: 3, thralls: 10);
+
+        var ordered = await CampOrderAsync(client, standing.Id, site, [new UnitCountRequest("campbuilder", 1), new UnitCountRequest("thrall", 5)]);
+
+        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
+        Assert.Equal("WrongCampBuilderCount", await ordered.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task On_a_split_the_camp_cost_goes_with_the_builders_and_the_rest_stays_with_the_remainder()
+    {
+        using var client = Client();
+        var (_, _, site, standing, _) = await StandingCampPartyAsync(client, builders: 4, thralls: 10);
+
+        var ordered = await CampOrderAsync(client, standing.Id, site, [new UnitCountRequest("campbuilder", 2), new UnitCountRequest("thrall", 5)]);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var leaving = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.NotEqual(standing.Id, leaving.Id);
+        Assert.Equal(BeachCamp.Cost, await LootOfAsync(leaving.Id));
+        Assert.Equal(BeachCamp.Cost, await LootOfAsync(standing.Id));
     }
 }

@@ -47,9 +47,9 @@ no avatar). `TopBar`/`HudNav`/`ResourceBar` were already mounted in **both** `Se
   for onboarding). This is a deliberate scope decision, called out in the code comment on `populationFor` and
   here: it makes the HUD honest about *displaying* population like every other resource, without pretending a
   full population *system* exists yet.
-- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Alliance" placeholders (visually matching
-  "WORLD MAP / REPORTS / ALLIANCE") and a round avatar badge with the player's initials, replacing the old
-  nickname pill. Reports/Alliance are deliberately non-functional (`disabled`, tooltip "Not implemented
+- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Guild" placeholders (visually matching
+  "WORLD MAP / REPORTS / GUILD") and a round avatar badge with the player's initials, replacing the old
+  nickname pill. Reports/Guild are deliberately non-functional (`disabled`, tooltip "Not implemented
   yet") rather than linking to a page that doesn't exist.
 
 **Files:** `components/hud/TopBar.vue`, `components/hud/ResourceBar.vue`, `components/hud/HudNav.vue`,
@@ -618,3 +618,8 @@ order it produces.
 - `lib/map/types.ts` — `Settlement.islandId` (§6)
 - `stores/world.ts` — `hud.population` (§1), `islandId` plumbing (§6)
 - `components/map/SettlementCanvas.vue`, `WorldMapCanvas.vue` — updated `hex-click` emit signature (§2)
+
+## Build ring categories
+- Resource, Military, Ships, Logistics, Defense, Shrines.
+- Ships: Harbour and Shipyard. The Fishing Hut is a Resource building, the Shrine of Njörd a Shrine.
+- A category with only one building on a hex shows that building in its place on the first ring.

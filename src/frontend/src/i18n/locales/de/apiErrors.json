@@ -2,7 +2,7 @@
   "rejections": {
     "UnknownBuildingLevel": "Diese Gebäudestufe gibt es nicht.",
     "TerrainNotAllowed": "Dieses Gebäude kann dort nicht platziert werden.",
-    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Siedlungsgebiets.",
+    "HexNotInSettlement": "Dieses Feld liegt außerhalb deines Reichs.",
     "HexOccupied": "Dieses Feld ist bereits belegt.",
     "NotEnoughResources": "Nicht genug Ressourcen auf Lager dafür.",
     "LonghouseTooLow": "Das Langhaus ist noch nicht hoch genug ausgebaut.",
@@ -51,8 +51,9 @@
     "WaypointNotLand": "Ein Wegpunkt muss an Land liegen.",
     "UnreachableLeg": "Kein Landweg: Berge und breite Flüsse lassen sich nicht überqueren.",
     "NoSeaRoute": "Kein Seeweg: Dorthin kommen deine Schiffe übers Wasser nicht.",
-    "RouteTooLong": "Die Reise ist zu weit. Wähle ein näheres Ziel.",
+    "RouteTooLong": "Dieser Weg übersteigt das Routenlimit des Servers. Die Planung endete bei {percent} % der Luftlinie.",
     "NothingToRecall": "Die Armee ist schon auf dem Heimweg.",
+    "NothingToHalt": "Die Armee ist nicht unterwegs.",
     "NoHome": "Die Armee hat kein Zuhause mehr, in das sie zurückkehren kann. Schick sie stattdessen zu einem deiner Garnisonsorte.",
     "NoRouteHome": "Von ihrem jetzigen Standort aus findet die Armee keinen Weg nach Hause.",
     "RouteRateLimited": "Zu viele Marschbefehle auf einmal. Warte kurz und versuch es dann noch mal.",
@@ -61,6 +62,7 @@
     "TargetSettlementRequired": "Für diese Mission wird eine Zielsiedlung benötigt.",
     "TargetSettlementNotFound": "Diese Zielsiedlung existiert nicht.",
     "CannotAttackOwnSettlement": "Du kannst deine eigene Siedlung nicht angreifen.",
+    "CannotAttackFriendlySettlement": "Du kannst keine Siedlung von dir, von Gildenmitgliedern oder von einer befriedeten Gilde angreifen oder plündern.",
     "CannotSupportOwnSettlement": "Du kannst deine eigene Siedlung nicht unterstützen.",
     "DestinationRequired": "Ein Ziel wird benötigt.",
     "TargetBuildingRequiresAttackMission": "Ein Gebäude als Ziel erfordert eine Angriffsmission.",
@@ -68,7 +70,10 @@
     "WaypointNotSea": "Ein Wegpunkt muss auf dem Wasser liegen.",
     "FleetTargetBuildingRequired": "Schick deine Flotte zu einem Gebäude am Ufer des Gegners.",
     "FleetTargetBuildingNotOnShore": "Dieses Gebäude liegt nicht am Ufer des Gegners, deine Flotte kommt also nicht heran.",
-    "WrongSettlerCount": "Für eine Gründung brauchst du genau fünf Siedler.",
+    "WrongSettlerCount": "Für eine Gründung brauchst du fünf Siedler. Schickst du sie von zu Hause los, müssen es genau fünf sein, aus einer Armee im Feld mindestens fünf.",
+    "FoundingRequiresHome": "Eine Armee, die ihre Heimat verloren hat, kann keine Siedlung gründen.",
+    "CampCostNotCarried": "Die Armee hat das Holz und die Ziegel für das Lager verloren, ihre Lagerbauer können es nicht errichten.",
+    "InsufficientLootCapacityForCampCost": "Die Armee hat keinen Platz mehr, um Holz und Ziegel für das Lager zu tragen.",
     "InsufficientShipCapacity": "Auf den Schiffen ist nicht genug Platz für die Truppen.",
     "RenownOrSettlementSlotRequirementNotMet": "Du erfüllst die Ansehens- oder Siedlungsplatz-Voraussetzung für eine weitere Siedlung nicht.",
     "TargetHexNotFoundable": "Auf diesem Feld kann keine Siedlung gegründet werden.",
@@ -101,9 +106,10 @@
     "HuntRequiresFleet": "Ein Lager auf See kannst du nur mit Schiffen jagen. Landeinheiten erreichen es nicht.",
     "HexOccupiedByCamp": "Wilde Tiere halten dieses Feld noch.",
     "HexOccupiedByEndgameSite": "Auf diesem Feld steht eine Utgardmauer oder ein Jötunn-Wachturm.",
-    "WrongCampBuilderCount": "Für ein Strandlager brauchst du genau zwei Lagerbauer.",
+    "WrongCampBuilderCount": "Für ein Strandlager brauchst du zwei Lagerbauer. Schickst du sie von zu Hause los, müssen es genau zwei sein, aus einer Armee im Feld mindestens zwei.",
     "CampSiteNotSandShore": "Ein Strandlager kannst du nur auf einem Sandfeld am Ufer errichten.",
     "CampSiteNotFree": "Dieses Feld ist belegt: Hier steht schon etwas.",
+    "CampRequiresHome": "Eine Armee, die ihre Heimat verloren hat, kann kein Strandlager errichten.",
     "NotAGarrisonSpot": "Ein Garnisonsort, von dem diese Einheiten aufbrechen, ist weg: Sein Gebäude wurde abgerissen oder ging verloren. Warte kurz, bis dein Reich aktualisiert ist, und schick sie dann noch einmal los.",
     "SupportSpotRequired": "Wähl den Garnisonsort des Ziels, dem sich deine Armee anschließen soll.",
     "SupportSpotCannotHold": "Dieser Garnisonsort des Ziels kann deine Armee nicht aufnehmen: Er ist weg, oder er hat nicht für alle Einheiten Platz. Wähl einen anderen.",
@@ -138,5 +144,8 @@
   "transport": {
     "network": "Der Server ist nicht erreichbar. Prüf deine Verbindung und versuch es noch einmal.",
     "server": "Auf dem Server ist ein Fehler aufgetreten. Versuch es gleich noch einmal."
+  },
+  "hints": {
+    "addShips": "Nimm Schiffe mit, dann kommst du übers Wasser dorthin."
   }
 }

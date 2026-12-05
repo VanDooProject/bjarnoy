@@ -52,7 +52,7 @@ public sealed class FogOverviewService(GameDbContext dbContext, IMemoryCache cac
         }
 
         var (min, max) = FogChunkLayout.WorldChunkRange(area.WorldRadius);
-        var history = await _exploredArea.LoadRectAsync(worldId, ownerId, min, max, cancellationToken).ConfigureAwait(false);
+        var history = await _exploredArea.LoadRectAsync(worldId, area.MemberOwnerIds, min, max, cancellationToken).ConfigureAwait(false);
 
         // Read-only: the current discs are laid over the stored history in memory with the same merge the fog chunk read
         // persists, so this poll writes nothing (only the fog chunk read owns "exploring").

@@ -16,6 +16,7 @@ import { DEFAULT_GENERATION, enumerateIslands, soilAt, springMountainShapeAt } f
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
+import { ownedAcrossEdges } from './realmBorders';
 import {
   guidedBuildTarget,
   guidedTypesStarted,
@@ -1714,6 +1715,17 @@ describe('WorldModel wildlife camps', () => {
     expect(model.getTile(3, 4).camp?.family).toBe('wolfden');
   });
 
+  it('fords lists the bear rapids camps only, cleared or not', () => {
+    const model = new WorldModel();
+    model.terrainOf = () => 'grass';
+    model.setCamps([
+      { family: 'bearrapids', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'otterslide', coord: { q: 5, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'wolfden', coord: { q: 7, r: 4 }, level: 2, orientation: 'SE' },
+    ]);
+    expect([...model.fords()]).toEqual(['3,4']);
+  });
+
   it('setCamps gives a whale road (a water camp) no guard range and no start-position exclusion', () => {
     const model = new WorldModel(1);
     model.setCamps([{ family: 'whaleroad', coord: { q: 3, r: 4 }, level: 5, orientation: 'SE' }]);
@@ -3208,6 +3220,62 @@ describe('WorldModel server-resolved realm', () => {
     snap(a, [], [{ settlementId: a.id, discs: [aDisc] }]);
     expect(owner(probe)).toBeUndefined();
     expect(model.claimDiscsOf(b.id)).toEqual([{ ...bHome }]);
+  });
+});
+
+// Docs/design/economy.md, "A linked group is one realm": two of the player's settlements whose claims touch draw one border around
+// both, not a line along the seam between them (or round a hex one of them owns inside the other's claim).
+describe('WorldModel linked realm border', () => {
+  const setup = () => {
+    const model = new WorldModel(20260825);
+    const { settlement: a, at } = foundLandedSettlement(model);
+    a.level = 2;
+    model.claimTerritory(a.id);
+    const along = (k: number) => ({ q: at.q + k, r: at.r });
+    // Longhouse level 2 claims radius 3, so B six hexes east touches A along along(3).
+    const b = model.registerSettlement({ ...a, id: 'linked-b', name: 'B', ...along(6), level: 2, foundedAt: a.foundedAt + 1 });
+    model.claimTerritory(b.id);
+    return { model, a, b, at, along };
+  };
+  const realmEdges = (model: WorldModel, c: { q: number; r: number }) =>
+    ownedAcrossEdges({ realmBorderKeyAt: (q, r) => model.realmBorderKeyAt(q, r) }, c, model.realmBorderKeyAt(c.q, c.r)!);
+
+  it('draws no line on the seam between two touching settlements of the player', () => {
+    const { model, a, b, along } = setup();
+    const aSide = along(3);
+    const bSide = along(4);
+    expect(model.realmBorderOwnerAt(aSide.q, aSide.r)).toBe(a.id);
+    expect(model.realmBorderOwnerAt(bSide.q, bSide.r)).toBe(b.id);
+    expect(model.realmBorderKeyAt(aSide.q, aSide.r)).toBe(model.realmBorderKeyAt(bSide.q, bSide.r));
+    // Both hexes sit on the axis between the two longhouses, deep inside the joined realm: no outer edge at all.
+    expect(realmEdges(model, aSide).every(Boolean)).toBe(true);
+    expect(realmEdges(model, bSide).every(Boolean)).toBe(true);
+    // The joined realm's far rim still has its outline.
+    const rim = along(9);
+    expect(model.realmBorderOwnerAt(rim.q, rim.r)).toBe(b.id);
+    expect(realmEdges(model, rim).some((owned) => !owned)).toBe(true);
+  });
+
+  it('keeps the line between two settlements of the player on different islands whose claims meet', () => {
+    const { model, a, b, along } = setup();
+    a.islandId = 'island-a';
+    b.islandId = 'island-b';
+    expect(model.realmBorderKeyAt(along(3).q, along(3).r)).not.toBe(model.realmBorderKeyAt(along(4).q, along(4).r));
+  });
+
+  it("keeps a hex inside the realm when B's building stands on ground only A claims", () => {
+    const { model, a, b, at } = setup();
+    const ground = hexesInRadius(at, 1).find((c) => model.isLand(c.q, c.r) && !model.getTile(c.q, c.r).buildingType)!;
+    model.applyServerSnapshot(b.id, {
+      level: b.level,
+      resources: b.resources,
+      rates: b.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [{ q: ground.q, r: ground.r, type: 'farm', level: 1 }],
+    });
+    expect(model.getTile(ground.q, ground.r).ownerId).toBe(b.id);
+    expect(model.realmBorderOwnerAt(ground.q, ground.r)).toBe(a.id);
+    expect(realmEdges(model, ground).every(Boolean)).toBe(true);
   });
 });
 

@@ -1,7 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generationResponse } from '../lib/map/testing/generationFixture';
 import { isPendingOrder, makePendingOrder } from '../lib/hud/pendingBuild';
+import type { UnitDefinitionResponse } from '../api/types';
 
 // Issue #40 phase 4: `refreshArmies` now also pulls the host's guest-army
 // view (`GET /settlements/{id}/guests`) in the same tick as the owner's own
@@ -55,6 +56,16 @@ vi.stubGlobal('localStorage', {
   setItem: () => {},
   removeItem: () => {},
 });
+
+// The store's module graph (~120 modules: world model, generators, i18n
+// bundles) is transformed by vite on first use. Under a full parallel run
+// every worker queues on that one transformer, so whichever test imports the
+// store first used to pay the whole cold cost inside its own 5 s budget and
+// timed out. Pay it once here, in a hook with its own budget; `loadStoreModule`
+// then only re-evaluates already-transformed modules.
+beforeAll(async () => {
+  await import('./world');
+}, 60_000);
 
 async function loadStoreModule(demoMode: boolean) {
   vi.resetModules();
@@ -162,7 +173,8 @@ async function loadStoreModule(demoMode: boolean) {
 // textures.ts, atlas.ts and every eagerly imported atlas manifest into the
 // store's module graph — the first (cold) `loadStoreModule` took ~4s on its
 // own and blew the 5s test timeout under a full parallel run. The store has
-// no business loading the renderer; keep it that way.
+// no business loading the renderer; keep it that way. (The cold transform of
+// the remaining graph is paid in the `beforeAll` above, not in this test.)
 describe('useWorldStore module graph', () => {
   it('does not load pixi.js (the renderer) just by importing the store', async () => {
     let pixiLoaded = false;
@@ -312,6 +324,82 @@ describe('useWorldStore confirmDispatch with no land route', () => {
     expect(store.dispatchDraft!.route).toEqual([{ q: 5, r: 0 }]);
     expect(store.dispatchDraft!.submitting).toBe(false);
     expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
+  });
+
+  const NO_LAND_ROUTE = "No land route: mountains and wide rivers can't be crossed.";
+  const ADD_SHIPS = `${NO_LAND_ROUTE} Add ships to sail there.`;
+
+  async function refusedNoLandRoute() {
+    const store = await loadStoreModule(false);
+    const { ApiError } = await import('../api/client');
+    const { useUnitCatalogueStore } = await import('./unitCatalogue');
+    useUnitCatalogueStore().definitions = [
+      { type: 'settler', class: 'civilian' },
+      { type: 'spearman', class: 'infantry' },
+      { type: 'karve', class: 'ship' },
+    ] as unknown as UnitDefinitionResponse[];
+    dispatchArmy.mockReset().mockRejectedValue(new ApiError(409, { title: 'The dispatch was refused.', rejection: 'UnreachableLeg' }));
+    store.selectedSettlementId = 'home-1';
+    return store;
+  }
+
+  it('suggests adding ships when a founding party has none and the garrison does', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(ADD_SHIPS);
+
+    // With a ship aboard the order sails, so a refusal is not about ships missing.
+    store.setDispatchUnitCount('karve', 1);
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships the garrison does not have', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships for a move, which a fleet ends on water', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'spearman', count: 2 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 });
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+    store.dispatchDraft!.provisions = 10;
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it("reads the ships from the garrison of the realm the dispatch leaves from", async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.otherRealms = [
+      {
+        realmId: 'far',
+        name: 'Vik',
+        garrison: [{ unit: 'settler', count: 5 }],
+        garrisonSpots: [{ ...LONGHOUSE_SPOT, q: 20, r: 20, stacks: [{ unit: 'settler', count: 5 }] }],
+        buildings: [],
+        availableFood: 77,
+        armies: [],
+      },
+    ] as never;
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found', sourceRealmId: 'far' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
   });
 });
 
@@ -2727,6 +2815,35 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
+  it('trackPoll does not start a poll again while the previous one of the same key is still pending', async () => {
+    const { store } = await loadWithConnection();
+    let finish!: () => void;
+    const first = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const second = vi.fn().mockResolvedValue(undefined);
+
+    const running = store.trackPoll('armies', first);
+    await store.trackPoll('armies', second);
+    expect(second).not.toHaveBeenCalled();
+    // Another key is independent.
+    await store.trackPoll('trade', second);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    finish();
+    await running;
+    await store.trackPoll('armies', second);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it('trackPoll frees its key after a failing poll', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store } = await loadWithConnection();
+    await store.trackPoll('renown', vi.fn().mockRejectedValue(new Error('x')));
+    const again = vi.fn().mockResolvedValue(undefined);
+    await store.trackPoll('renown', again);
+    expect(again).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('startHudSync records a failing settlement poll under the "settlement" key', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store, connection } = await loadWithConnection();
@@ -3050,6 +3167,7 @@ describe('useWorldStore refreshForeignArmies', () => {
     isFleet: false,
     position: { q: 1, r: 2 },
     movement: { departedAt: '2026-01-01T00:00:00Z', path: [{ q: 1, r: 2 }], cumulativeHours: [0], edgeHours: [0], arrivesAt: '2026-01-01T00:00:00Z' },
+    stacks: [{ unit: 'swordsman', count: 3 }],
   };
 
   it('stores what the endpoint returns and refetches it with the army poll', async () => {
@@ -3065,6 +3183,26 @@ describe('useWorldStore refreshForeignArmies', () => {
 
     expect(getForeignArmies).toHaveBeenCalledWith('world-1', expect.any(String));
     expect(store.foreignArmies).toEqual([foreign]);
+  });
+
+  it('refreshArmies reads only the open realm\'s armies and guests plus the foreign armies: no camps, no other realms', async () => {
+    getForeignArmies.mockReset().mockResolvedValue([]);
+    getSettlementArmies.mockReset().mockResolvedValue([]);
+    getSettlementGuests.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getSettlement.mockReset();
+    listMySettlements.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'settlement-1';
+
+    await store.refreshArmies();
+
+    expect(getWorldCamps).not.toHaveBeenCalled();
+    expect(listMySettlements).not.toHaveBeenCalled();
+    expect(getSettlement).not.toHaveBeenCalled();
+    expect(getSettlementArmies).toHaveBeenCalledTimes(1);
+    expect(getForeignArmies).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the previous list when the fetch fails and never throws', async () => {
@@ -3557,6 +3695,8 @@ describe('useWorldStore linked realms', () => {
     const poll = vi.spyOn(store, 'refreshLiveSettlement');
     store.dispatchDraft = { stale: true } as never;
     store.selectedArmyId = 'army-a';
+    // The army poll the restore of A started has to be done: a poll still running would swallow the one of the switch (trackPoll's in-flight guard).
+    await vi.waitFor(() => expect(store.armiesFetchedAt).toBeGreaterThan(0));
 
     await store.switchToSettlement('B');
 
@@ -4054,6 +4194,7 @@ describe('useWorldStore other realms as send sources', () => {
         garrisonSpots: [expect.objectContaining({ kind: 'longhouse' })],
         buildings: [],
         availableFood: 77,
+        available: expect.objectContaining({ food: 77 }),
         armies: [{ id: 'fa', settlementId: 'far', stacks: [] }],
       },
     ]);
@@ -4222,5 +4363,240 @@ describe('useWorldStore renameSettlement', () => {
 
     expect(renameSettlement).not.toHaveBeenCalled();
     expect(store.hud.settlementName).toBe('Nyhavn');
+  });
+});
+
+// "Send settlers" / "Land here" / "Settle here" / "Set up camp": the store starts the founding from whoever can do it.
+describe('useWorldStore startFoundingAt', () => {
+  const GONE = '2020-01-01T05:00:00Z'; // long arrived: standing
+  function field(id: string, stacks: { unit: string; count: number }[], overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      settlementId: 'home-1',
+      mission: 'move',
+      targetSettlementId: null,
+      atHome: false,
+      supporting: false,
+      position: { q: 10, r: 0 },
+      provisions: 100,
+      loot: { wood: 0, stone: 0, food: 0, iron: 0 },
+      totalSpeed: 2,
+      totalUpkeepPerHour: 10,
+      stacks,
+      movement: {
+        departedAt: '2020-01-01T00:00:00Z',
+        path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+        cumulativeHours: [0, 5],
+        edgeHours: [0, 2.5],
+        arrivesAt: GONE,
+        returnPath: [],
+        returnCumulativeHours: [],
+        returnEdgeHours: [],
+        turnAroundAt: '2099-01-01T00:00:00Z',
+        returnArrivesAt: '2099-01-02T00:00:00Z',
+        isReturning: false,
+      },
+      ...overrides,
+    };
+  }
+  const SETTLERS = [{ unit: 'settler', count: 6 }, { unit: 'spearman', count: 3 }];
+  const NO_STOCK = { wood: 0, stone: 0, food: 0, iron: 0 };
+
+  async function setup() {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrison = [];
+    store.hud.available = { ...NO_STOCK };
+    return store;
+  }
+
+  it('one realm garrison with five settlers starts its dispatch form directly', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 7 }];
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toBeNull();
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', route: [{ q: 3, r: 1 }], sourceRealmId: null, unitCounts: { settler: 5 } });
+  });
+
+  it('a lone other realm with the settlers starts from that realm', async () => {
+    const store = await setup();
+    store.otherRealms = [
+      { realmId: 'other-1', name: 'Vik', garrison: [{ unit: 'settler', count: 5 }], garrisonSpots: [], buildings: [], availableFood: 10, available: { ...NO_STOCK }, armies: [] },
+    ] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', sourceRealmId: 'other-1' });
+  });
+
+  it('a lone field army with the settlers opens the picker with it selected, every unit chosen', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', selectedId: 'walker' });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', mission: 'found', route: [{ q: 3, r: 1 }], units: { settler: 6, spearman: 3 } });
+  });
+
+  it('a marching army goes whole', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS, { movement: { ...field('x', []).movement, arrivesAt: '2099-01-01T00:00:00Z' } })] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', units: null });
+  });
+
+  it('two sources open the picker for the mission without choosing', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('walker', SETTLERS)] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', coord: { q: 3, r: 1 }, selectedId: null });
+    expect(store.dispatchDraft).toBeNull();
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('an army standing on the hex takes it over the other sources', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('here', SETTLERS), field('elsewhere', SETTLERS, { position: { q: 20, r: 0 }, movement: { ...field('x', []).movement, path: [{ q: 0, r: 0 }, { q: 20, r: 0 }] } })] as never;
+
+    store.startFoundingAt({ q: 10, r: 0 }, 'found');
+
+    expect(store.sendPicker?.selectedId).toBe('here');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'here', route: [{ q: 10, r: 0 }] });
+  });
+
+  it('an army without a home, or one with fewer than five settlers, is no source', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('homeless', SETTLERS, { settlementId: null }), field('few', [{ unit: 'settler', count: 4 }])] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found' });
+    expect(store.sendPicker).toBeNull();
+  });
+
+  it('a camp needs the builders and its cost: at home in the stock, in a field army in its loot', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'campbuilder', count: 2 }];
+    store.hud.available = { wood: 199, stone: 100, food: 0, iron: 0 };
+    store.armies = [
+      field('poor', [{ unit: 'campbuilder', count: 2 }]),
+      field('rich', [{ unit: 'campbuilder', count: 2 }], { loot: { wood: 200, stone: 100, food: 0, iron: 0 } }),
+    ] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'setupcamp');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'setupcamp', selectedId: 'rich' });
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'setupcamp', route: [{ q: 3, r: 1 }], units: { campbuilder: 2 } });
+  });
+
+  it('settlers cannot be trimmed below five, camp builders below two', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    store.setFieldOrderUnitCount('settler', 1);
+    store.setFieldOrderUnitCount('spearman', 1);
+
+    expect(store.fieldOrderDraft?.units).toEqual({ settler: 5, spearman: 1 });
+
+    store.setFieldOrderUnitCount('settler', 99);
+    expect(store.fieldOrderDraft?.units?.settler).toBe(6);
+  });
+
+  it('confirming sends the found order with the chosen units', async () => {
+    fieldOrderArmy.mockReset().mockResolvedValue({});
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+    store.setFieldOrderUnitCount('spearman', 0);
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy).toHaveBeenCalledWith(
+      'walker',
+      { destination: { q: 3, r: 1 }, mission: 'found', units: [{ unit: 'settler', count: 6 }] },
+      undefined,
+    );
+  });
+});
+
+// "Move on" on the army panel composes a plain move; an army that holds settlers or camp builders can switch it to a founding or a camp.
+describe('useWorldStore setFieldOrderMission', () => {
+  const standing = {
+    id: 'walker',
+    settlementId: 'home-1',
+    mission: 'move',
+    targetSettlementId: null,
+    atHome: false,
+    supporting: false,
+    position: { q: 10, r: 0 },
+    loot: { wood: 200, stone: 100, food: 0, iron: 0 },
+    movement: {
+      departedAt: '2020-01-01T00:00:00Z',
+      path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+      cumulativeHours: [0, 5],
+      edgeHours: [0, 2.5],
+      arrivesAt: '2020-01-01T05:00:00Z',
+      returnPath: [],
+      returnCumulativeHours: [],
+      returnEdgeHours: [],
+      turnAroundAt: '2099-01-01T00:00:00Z',
+      returnArrivesAt: '2099-01-02T00:00:00Z',
+      isReturning: false,
+    },
+  };
+
+  it('keeps the route and lifts the split to five settlers when switching to Settle, and back to a plain move', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 8 }, { unit: 'spearman', count: 6 }] }] as never;
+    store.startFieldOrder('walker');
+    store.addFieldOrderWaypoint({ q: 11, r: 0 });
+    store.fieldOrderDraft!.units = { settler: 2, spearman: 6 };
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 11, r: 0 }], units: { settler: 5, spearman: 6 } });
+    store.setFieldOrderUnitCount('settler', 1);
+    expect(store.fieldOrderDraft!.units!.settler).toBe(5);
+
+    store.setFieldOrderMission('move');
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'move', route: [{ q: 11, r: 0 }] });
+  });
+
+  it('switches to Set up camp only for an army with two builders and a camp cost in its loot', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [
+      { ...standing, id: 'camp', stacks: [{ unit: 'campbuilder', count: 3 }] },
+      { ...standing, id: 'poor', stacks: [{ unit: 'campbuilder', count: 3 }], loot: { wood: 10, stone: 0, food: 0, iron: 0 } },
+    ] as never;
+
+    store.startFieldOrder('camp');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('setupcamp');
+    expect(store.fieldOrderDraft!.units).toBeNull();
+
+    store.startFieldOrder('poor');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+
+  it('ignores Settle for an army without five settlers', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 4 }] }] as never;
+    store.startFieldOrder('walker');
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft!.mission).toBe('move');
   });
 });

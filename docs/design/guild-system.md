@@ -1,6 +1,6 @@
-# Guild / alliance system
+# Guild system
 
-Design for Bjarnoy's guild (alliance) system: a world-scoped group of players
+Design for Bjarnoy's guild system: a world-scoped group of players
 that runs a small message board, and can make peace with other guilds. Drafted with Fable, then scoped down to a buildable
 v1 slice for this repo's current state (no trade/market system, no army/unit
 system, no invites/applications infrastructure yet).
@@ -98,6 +98,12 @@ rather than needing a separate mechanism.
 - **Accept/Reject**: `Leader`/`Officer` of the target guild. Accepting is
   refused if the target guild is itself at its cap.
 - **Break**: `Leader` of either guild, on an `Active` treaty only.
+
+### Shared vision
+
+Members of a guild share vision in their world: each member's settlements, towers and marching armies reveal the map
+for all of them, and each member's explored ground counts as explored for all of them. Ground seen only through
+guildmates is not kept after leaving. Full rules: `map-fog-v2.md` §1a.
 
 ### Map colours
 
