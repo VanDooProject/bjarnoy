@@ -37,6 +37,7 @@ import {
   type UnitRequirement,
 } from '../../lib/units/trainingEconomy';
 import ResourceCost from '../ResourceCost.vue';
+import TrainingSplitPicker from './TrainingSplitPicker.vue';
 import type { ResourceLine, UnitDefinitionResponse } from '../../api/types';
 import { hasShorelineInTerritory } from '../../lib/map/shoreline';
 
@@ -395,59 +396,13 @@ async function cancelOrder(id: string) {
           </ol>
         </section>
 
-        <div v-if="canDistribute" class="selectors">
-          <div class="selector" role="group" :aria-label="t('hud.trainingModal.trainIn')">
-            <span class="selector-label">{{ t('hud.trainingModal.trainIn') }}</span>
-            <button
-              type="button"
-              class="seg"
-              :class="{ active: mode === 'here' }"
-              :aria-pressed="mode === 'here'"
-              @click="mode = 'here'"
-            >
-              {{ t('hud.trainingModal.thisBuilding') }}
-            </button>
-            <button
-              type="button"
-              class="seg"
-              :class="{ active: mode === 'distribute' }"
-              :aria-pressed="mode === 'distribute'"
-              @click="mode = 'distribute'"
-            >
-              {{ t('hud.trainingModal.distribute', { count: distributeCount }) }}
-            </button>
-          </div>
-          <div v-if="mode === 'distribute'" class="selector" role="group" :aria-label="t('hud.trainingModal.splitLabel')">
-            <span class="selector-label">{{ t('hud.trainingModal.splitLabel') }}</span>
-            <button
-              type="button"
-              class="seg"
-              :class="{ active: distributeSplit === 'evenly' }"
-              :aria-pressed="distributeSplit === 'evenly'"
-              @click="distributeSplit = 'evenly'"
-            >
-              {{ t('hud.trainingModal.evenly') }}
-            </button>
-            <button
-              type="button"
-              class="seg fastest"
-              :class="{ active: distributeSplit === 'fastest' }"
-              :aria-pressed="distributeSplit === 'fastest'"
-              :disabled="fastestLocked"
-              @click="distributeSplit = 'fastest'"
-            >
-              <span v-if="fastestLocked" aria-hidden="true">🔒 </span>{{ t('hud.trainingModal.fastest') }}
-            </button>
-          </div>
-          <i18n-t
-            v-if="mode === 'distribute' && fastestLocked"
-            keypath="hud.trainingModal.fastestPremium"
-            tag="p"
-            class="desc premium-note"
-          >
-            <template #premium><strong>{{ t('hud.trainingModal.premium') }}</strong></template>
-          </i18n-t>
-        </div>
+        <TrainingSplitPicker
+          v-if="canDistribute"
+          v-model:mode="mode"
+          v-model:split="distributeSplit"
+          :distribute-count="distributeCount"
+          :fastest-locked="fastestLocked"
+        />
         <p v-if="split === 'here' && slotsFreeHere === 0" class="desc error-note">
           {{ t('hud.trainingModal.full', { used: ordersHere, max: MAX_TRAINING_ORDERS_PER_BUILDING }) }}
         </p>
@@ -825,47 +780,6 @@ async function cancelOrder(id: string) {
   border: 1px solid rgba(255, 197, 92, 0.5);
   border-radius: 4px;
   padding: 0 4px;
-}
-.selectors {
-  margin-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.selector {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.selector-label {
-  flex: none;
-  min-width: 64px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.seg {
-  padding: 6px 10px;
-  background: transparent;
-  border: 1px solid var(--panel-border);
-  border-radius: 7px;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.seg.active {
-  border-color: var(--gold);
-  color: var(--gold);
-}
-.seg:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-.premium-note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 12px;
 }
 .roster {
   margin-top: 18px;

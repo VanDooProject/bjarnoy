@@ -101,6 +101,11 @@
         "founding": "Wie deine erste Landung im Spiel abläuft.",
         "realm": "Was das Reich ausmacht, das du für den Sohn des Jarls aufbaust.",
         "ships": "Die Langschiffe, die dich hergebracht haben."
+      },
+      "premium": {
+        "training": "Premium bringt die Aufteilung „Am schnellsten“.",
+        "landMovement": "Wegpunkte und Folgebefehle für Armeen.",
+        "wildlifeCamps": "Premium markiert jedes Lager auf der Weltkarte."
       }
     }
   },
@@ -129,6 +134,10 @@
       "beyond": {
         "title": "Jenseits deiner Küste",
         "description": "Andere Inseln, ihre Bestien und das Ende des Zeitalters."
+      },
+      "account": {
+        "title": "Dein Konto",
+        "description": "Was Premium dem Spiel hinzufügt."
       }
     },
     "pages": {
@@ -195,6 +204,10 @@
       "wastedLands": {
         "title": "Ödlande",
         "description": "Das Endspiel: Utgard steigt aus dem Meer, und die Gilden ziehen in den Krieg."
+      },
+      "premium": {
+        "title": "Premium",
+        "description": "Was Premium bringt, gezeigt an den Ansichten des Spiels selbst."
       }
     },
     "footer": {
@@ -1457,7 +1470,8 @@
       "enemies": "Treffen feindliche Armeen unterwegs aufeinander, kämpfen sie eine Feldschlacht. Armeen desselben Besitzers, derselben Gilde oder von Gilden, die Frieden geschlossen haben, kämpfen nie gegeneinander. Stehen zwei deiner Armeen auf demselben Feld, vereinen sie sich zu einer.",
       "fleeing": "Nur eine Armee, die nach einer verlorenen Feldschlacht flieht, ist vor Feldschlachten und Überfällen aus Wildtierlagern sicher, höchstens 6 Stunden lang. Du kannst ihr Befehle geben wie jeder anderen Armee, doch mit dem ersten Befehl endet dieser Schutz.",
       "newWalls": "Versperrt eine neue Palisade einer Armee den Weg, sucht sie sich einen anderen – auf dem Hinweg wie auf dem Heimweg. Findet sie keinen, bleibt sie auf dem letzten Feld vor der Palisade stehen, und du bekommst einen Bericht. Steckt sie auf dem Hinweg fest, gibt sie ihr Ziel auf und wartet dort.",
-      "orders": "Jeder Befehl hat ein Ziel gratis. Wegpunkte unterwegs sind eine Premium-Funktion.",
+      "orders": "Jeder Befehl hat ein Ziel und bis zu {free} Wegpunkte gratis. Mit Premium sind es bis zu {premium} Wegpunkte, und du kannst Folgebefehle geben: weitere Stationen, wenn du eine Armee von ihrem Standort aus weiterschickst, und eine Armee umleiten, die noch marschiert. Mehr dazu auf der Seite {link}.",
+      "ordersLink": "Premium",
       "fogStops": "Setzt du einen Wegpunkt oder ein Ziel ins Unerforschte und liegt dort Wasser (bei Schiffen: Land), zieht deine Armee stattdessen zum nächsten Küstenfeld."
     },
     "sendOut": {
@@ -1643,6 +1657,90 @@
       "„Land!“ Der Nebel hebt sich, und deine Siedlung beginnt."
     ],
     "watch": "Intro ansehen"
+  },
+  "premium": {
+    "title": "Premium",
+    "intro": "Premium unterstützt das Spiel und bringt nur Komfort: weniger Warten, bequemere Befehle und ein paar zusätzliche Ansichten. Jeder Abschnitt zeigt die Funktion an den Ansichten des Spiels selbst, links ohne Premium und rechts mit Premium, wo es beides gibt.",
+    "toc": {
+      "get": "Premium bekommen",
+      "queue": "Warteschlange beim Bauen",
+      "quick": "Schnellausbau",
+      "army": "Armeebefehle",
+      "split": "Aufteilung „Am schnellsten“",
+      "simulator": "Kampfsimulator",
+      "realms": "Reichsdetails",
+      "leaderboard": "Bestenliste im Rückblick",
+      "camps": "Lager auf der Weltkarte"
+    },
+    "compare": {
+      "free": "Ohne Premium",
+      "premium": "Mit Premium"
+    },
+    "get": {
+      "heading": "Premium bekommen",
+      "body": "Dein Konto zu registrieren ist eine Aufgabe: {quest}. Sie bringt dir statt Rohstoffen {days} Tage Premium. Du kannst sie in deiner ersten Siedlung einer Welt einlösen. Löst du sie später noch einmal ein, kommen die Tage ans Ende des Premiums, das du dann noch hast.",
+      "reward": "Belohnung",
+      "techNote": "Admins können auf der Admin-Seite für Nutzer dauerhaft Premium vergeben. Ein Konto gilt als Premium, solange diese dauerhafte Markierung gesetzt ist oder sein Premium-Ende in der Zukunft liegt. Der Server prüft das bei jeder Anfrage."
+    },
+    "queue": {
+      "heading": "Warteschlange beim Bauen",
+      "body": "Jede Siedlung hat nur wenige Bauplätze. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Bauplätze belegt sind. Mit Premium warten Aufträge hinter den Bauplätzen, so viele, wie die Siedlung Bauplätze hat, mindestens aber {min}. Ihre Kosten legt das Spiel sofort zurück, und sie starten der Reihe nach, sobald Plätze frei werden.",
+      "lapse": "Endet dein Premium, bleiben die wartenden Aufträge bestehen und starten trotzdem. Einen neuen kannst du erst hinzufügen, wenn alle gestartet sind.",
+      "freeCaption": "Beide Bauplätze sind belegt: Die Karte sagt, dass kein Bauplatz frei ist.",
+      "premiumCaption": "Der Auftrag wartet hinter den laufenden Bauten und startet von selbst."
+    },
+    "quick": {
+      "heading": "Schnellausbau",
+      "body": "Mit Premium baust du ein Gebäude auf der Karte per Umschalt+Klick um eine Stufe aus. Hältst du die Ausbau-Blase des Ringmenüs gedrückt, schaltet sich der Schnellausbau ein: Danach baut jeder Tipp auf ein Gebäude es aus.",
+      "free": "Ohne Premium baust du über die Ausbau-Blase des Ringmenüs aus. Hältst du Umschalt über einem Gebäude gedrückt, zeigt sein Kasten stattdessen eine gesperrte Premium-Zeile.",
+      "time": "Premium sagt dir außerdem, wie lange es dauert, bis du den nächsten Ausbau bezahlen kannst: im Kasten des Gebäudes und auf der Karte des Ringmenüs. Ohne Premium siehst du nur, dass Rohstoffe fehlen.",
+      "boxFreeCaption": "Rohstoffe fehlen, und Umschalt ist gedrückt.",
+      "boxPremiumCaption": "Die Zeit, bis du es bezahlen kannst, und mit Umschalt der Schnellausbau.",
+      "cardFreeCaption": "Die Karte nennt, was fehlt.",
+      "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
+      "shortLabel": "Rohstoffe fehlen",
+      "shiftLabel": "Umschalt gedrückt"
+    },
+    "army": {
+      "heading": "Armeebefehle",
+      "send": "Schickst du eine Armee von zu Hause los, kannst du ihr gratis bis zu {free} Wegpunkte mitgeben. Mit Premium sind es bis zu {premium}.",
+      "followUp": "Folgebefehle gehen an eine Armee, die schon draußen ist. Sie von ihrem Standort aus weiterzuschicken ist mit einem Ziel gratis; weitere Stationen unterwegs brauchen Premium. Auch eine Armee umzuleiten, die noch marschiert, braucht Premium: mit {append} an der Armee oder indem du in der Auswahl eine marschierende Armee wählst.",
+      "freeCaption": "Eine marschierende Armee: Ihr Befehlsknopf ist gesperrt.",
+      "premiumCaption": "Dieselbe Armee: Du kannst sie umleiten.",
+      "techNote": "Auch der Server verlangt Premium, um einen Marsch umzuleiten oder von unterwegs zusätzliche Stationen zu planen. Das Spiel zeigt die Knöpfe vorher gesperrt an."
+    },
+    "split": {
+      "heading": "Aufteilung „Am schnellsten“",
+      "body": "Hat eine Siedlung mehrere Gebäude derselben Art, kannst du einen Ausbildungsauftrag auf sie verteilen. Ohne Premium bildest du in diesem Gebäude aus oder verteilst gleichmäßig. Premium bringt {fastest}: Es teilt die Einheiten so auf, dass jeder Auftrag so früh wie möglich fertig wird und alle dicht beieinander. Mehr dazu auf der Seite {training}.",
+      "fastest": "Am schnellsten",
+      "trainingLink": "Truppen ausbilden"
+    },
+    "simulator": {
+      "heading": "Kampfsimulator",
+      "body": "Mit Premium kannst du eine Schlacht zwischen Armeen, die du selbst zusammenstellst, durchspielen, ohne jemanden loszuschicken. Nichts wird gespeichert, und in deinem Spiel ändert sich nichts. Du findest ihn unter {path}, sobald du angemeldet bist.",
+      "caption": "Ein simulierter Kampf liest sich wie ein echter Kampfbericht."
+    },
+    "realms": {
+      "heading": "Reichsdetails",
+      "body": "Mit Premium bekommst du die erweiterte Reichsauswahl automatisch, du musst nichts einstellen. Ohne Premium ist die Auswahl die schlichte Liste deiner Inseln und Reiche, in der du das Reich wechselst, die Karte zentrierst und umbenennst.",
+      "desktop": "Mit Premium zeigt ein Detailbereich neben der Liste das Reich unter deinem Mauszeiger. Du siehst seine Insel und seinen Namen, jedes Langhaus mit seiner Stufe, was gerade gebaut wird und wie lange noch, die Armeen unterwegs und die Besatzung. Mit einem Knopf wechselst du dorthin. Ein goldener Punkt markiert ein Reich ohne Bauauftrag, und neben dem Reichsnamen in der oberen Leiste steht, wie viele Reiche das sind. Strandlager zählen nie mit.",
+      "phone": "Auf dem Handy erscheinen die Reiche als Karten unter den Insel-Tabs, jede mit ihren Langhäusern und einer Statuszeile. Hat eine Insel nur ein Reich, zeigt ihre Karte alle Details samt Wechseln-Knopf.",
+      "freeCaption": "Die schlichte Inselliste.",
+      "premiumCaption": "Die Inselliste, daneben die Details eines Reichs."
+    },
+    "leaderboard": {
+      "heading": "Bestenliste im Rückblick",
+      "body": "Ohne Premium siehst du nur die aktuelle Bestenliste. Mit Premium blätterst du durch die letzten {weeks} abgeschlossenen Wochen zurück."
+    },
+    "camps": {
+      "heading": "Lager auf der Weltkarte",
+      "body": "Mit Premium markiert die Weltkarte jedes bestehende Wildtierlager auf den Inseln, die du gesehen hast, mit einer Pfote: rot bei einem starken Lager, hell bei einem schwachen. Ohne Premium zeigt die Weltkarte keine Lagermarken, auf der Inselkarte siehst du die Lager aber weiterhin, wenn du dort hinschaust. Mehr dazu auf der Seite {link}.",
+      "link": "Wildtierlager",
+      "freeCaption": "Keine Lagermarken auf der Weltkarte.",
+      "premiumCaption": "Eine Pfote auf jedem bestehenden Lager.",
+      "loading": "Karte wird geladen…",
+      "techNote": "Die Pfoten zeichnet der Weltkarten-Renderer unter dem Nebel. Die Lagerdaten erreichen den Client nur für Inseln, die der Spieler gesehen hat."
+    }
   },
   "historyNotes": {
     "toggle": "Geschichte zeigen",

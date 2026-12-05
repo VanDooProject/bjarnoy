@@ -12,6 +12,7 @@ import { useDocsAdminNotes } from '../composables/useDocsAdminNotes';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { terrainName, unitName } from '../i18n/catalogueNames';
+import { MAX_WAYPOINTS, MAX_WAYPOINTS_PREMIUM } from '../lib/units/armyDispatch';
 import { ravensRings } from '../lib/map/buildingEconomy';
 import {
   BRIDGE_LEVELS,
@@ -233,7 +234,13 @@ const tocLinks = computed(() =>
         <li>{{ $t('docs.landMovement.road.enemies') }}</li>
         <li>{{ $t('docs.landMovement.road.fleeing') }}</li>
         <li>{{ $t('docs.landMovement.road.newWalls') }}</li>
-        <li>{{ $t('docs.landMovement.road.orders') }}</li>
+        <i18n-t keypath="docs.landMovement.road.orders" tag="li" scope="global">
+          <template #free>{{ MAX_WAYPOINTS }}</template>
+          <template #premium>{{ MAX_WAYPOINTS_PREMIUM }}</template>
+          <template #link>
+            <DocsPageLink to="/docs/premium">{{ $t('docs.landMovement.road.ordersLink') }}</DocsPageLink>
+          </template>
+        </i18n-t>
         <li>{{ $t('docs.landMovement.road.fogStops') }}</li>
       </ul>
     </section>

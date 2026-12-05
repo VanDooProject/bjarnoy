@@ -35,10 +35,10 @@ describe('docsPages', () => {
     expect(new Set(DOCS_PAGES.map((p) => p.to)).size).toBe(DOCS_PAGES.length);
   });
 
-  it('keeps the hub order: story, island, building, move, beyond', () => {
-    expect(DOCS_GROUPS.map((g) => g.id)).toEqual(['story', 'island', 'building', 'move', 'beyond']);
+  it('keeps the hub order: story, island, building, move, beyond, account', () => {
+    expect(DOCS_GROUPS.map((g) => g.id)).toEqual(['story', 'island', 'building', 'move', 'beyond', 'account']);
     expect(DOCS_PAGES.map((p) => p.id)).toEqual([
-      'saga', 'tiles', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'realm', 'training', 'units', 'founding', 'beachCamp', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands',
+      'saga', 'tiles', 'bogLands', 'techTree', 'production', 'shrines', 'walls', 'realm', 'training', 'units', 'founding', 'beachCamp', 'landMovement', 'ships', 'wildlifeCamps', 'wastedLands', 'premium',
     ]);
   });
 
@@ -73,7 +73,7 @@ describe('docsPages', () => {
     const modes = Object.fromEntries(DOCS_PAGES.map((p) => [p.id, p.headerArt]));
     expect(modes).toEqual({
       saga: 'backdrop', tiles: 'icon', bogLands: 'icon', walls: 'icon', shrines: 'icon', production: 'icon', wildlifeCamps: 'icon',
-      techTree: 'backdrop', training: 'backdrop', units: 'backdrop', founding: 'backdrop', beachCamp: 'backdrop', realm: 'backdrop', landMovement: 'backdrop', ships: 'backdrop', wastedLands: 'backdrop',
+      techTree: 'backdrop', training: 'backdrop', units: 'backdrop', founding: 'backdrop', beachCamp: 'backdrop', realm: 'backdrop', landMovement: 'backdrop', ships: 'backdrop', wastedLands: 'backdrop', premium: 'backdrop',
     });
   });
 
@@ -91,7 +91,8 @@ describe('docsPages', () => {
     expect(docsNeighbours('saga').previous).toBeUndefined();
     expect(docsNeighbours('saga').next?.id).toBe('tiles');
     expect(docsNeighbours('tiles').previous?.id).toBe('saga');
-    expect(docsNeighbours('wastedLands').next).toBeUndefined();
+    expect(docsNeighbours('wastedLands').next?.id).toBe('premium');
+    expect(docsNeighbours('premium')).toMatchObject({ previous: { id: 'wastedLands' }, next: undefined });
     expect(docsPageById('ships').to).toBe('/docs/ships');
   });
 

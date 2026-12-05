@@ -20,9 +20,10 @@ export type DocsPageId =
   | 'landMovement'
   | 'ships'
   | 'wildlifeCamps'
-  | 'wastedLands';
+  | 'wastedLands'
+  | 'premium';
 
-export type DocsGroupId = 'story' | 'island' | 'building' | 'move' | 'beyond';
+export type DocsGroupId = 'story' | 'island' | 'building' | 'move' | 'beyond' | 'account';
 
 /**
  * How a page's art sits in its header: `icon` beside the title (a page about one tile or building family),
@@ -109,6 +110,9 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
   group('beyond', [
     page('wildlifeCamps', '/docs/wildlife-camps', 'camp:boarwallow', 'icon', ['landMovement', 'bogLands', 'wastedLands']),
     page('wastedLands', '/docs/wasted-lands', 'jotunwatchtower_SE_level002', 'backdrop', ['wildlifeCamps', 'walls', 'landMovement']),
+  ]),
+  group('account', [
+    page('premium', '/docs/premium', 'greathall_SE_level003', 'backdrop', ['training', 'landMovement', 'wildlifeCamps']),
   ]),
 ];
 

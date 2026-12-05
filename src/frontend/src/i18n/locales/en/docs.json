@@ -101,6 +101,11 @@
         "founding": "How your first landfall works in the game.",
         "realm": "What the realm you build for the jarl's son is made of.",
         "ships": "The longships that carried you here."
+      },
+      "premium": {
+        "training": "Premium adds the Fastest split.",
+        "landMovement": "Waypoints and follow-up orders for armies.",
+        "wildlifeCamps": "Premium marks every camp on the world map."
       }
     }
   },
@@ -129,6 +134,10 @@
       "beyond": {
         "title": "Beyond your shores",
         "description": "Other islands, their beasts, the end of the age."
+      },
+      "account": {
+        "title": "Your account",
+        "description": "What Premium adds to the game."
       }
     },
     "pages": {
@@ -195,6 +204,10 @@
       "wastedLands": {
         "title": "Wasted lands",
         "description": "The endgame: Utgard rises from the sea and the guilds go to war."
+      },
+      "premium": {
+        "title": "Premium",
+        "description": "What Premium adds, shown with the game's own screens."
       }
     },
     "footer": {
@@ -1457,7 +1470,8 @@
       "enemies": "Hostile armies that meet on the road fight a field battle. Armies of the same owner, the same guild or guilds with a peace treaty never fight each other. Two of your armies that stand on the same hex join into one.",
       "fleeing": "Only an army fleeing from a lost field battle is safe from field battles and camp ambushes, for up to 6 hours. You can give it orders like any other army, but an order ends that protection.",
       "newWalls": "If a new wall blocks an army's way, out or home, it looks for another route. If there is none, it stops on the last hex before the wall and you get a report. An army stuck on its way out drops its target and stands there.",
-      "orders": "Every order has one destination for free. Waypoints along the way are a premium feature.",
+      "orders": "Every order has one destination and up to {free} waypoints for free. Premium raises that to {premium} waypoints and also allows follow-up orders: extra stops when you move an army on from where it stands, and redirecting an army that is still marching. See {link}.",
+      "ordersLink": "Premium",
       "fogStops": "If you set a waypoint or destination in unexplored land and it turns out to be water (or land, for ships), your army goes to the nearest shore hex instead."
     },
     "sendOut": {
@@ -1643,6 +1657,90 @@
       "“Land!” The fog lifts, and your settlement begins."
     ],
     "watch": "Watch the intro"
+  },
+  "premium": {
+    "title": "Premium",
+    "intro": "Premium supports the game and only adds quality-of-life features: less waiting, handier orders and a few extra views. Each section below shows the feature on the game's own screens, free on the left and Premium on the right wherever both exist.",
+    "toc": {
+      "get": "Getting Premium",
+      "queue": "Waiting build queue",
+      "quick": "Quick upgrade",
+      "army": "Army orders",
+      "split": "Fastest training split",
+      "simulator": "Fight simulator",
+      "realms": "Realm details",
+      "leaderboard": "Leaderboard history",
+      "camps": "Camps on the world map"
+    },
+    "compare": {
+      "free": "Free",
+      "premium": "Premium"
+    },
+    "get": {
+      "heading": "Getting Premium",
+      "body": "Registering your account is a quest: {quest}. Instead of resources it pays {days} days of Premium. You can claim it on your first settlement in a world, and claiming it again later adds the days to the end of the Premium you still have.",
+      "reward": "Reward",
+      "techNote": "Admins can grant permanent Premium on the admin users page. An account counts as premium while that permanent flag is set or its Premium end date lies in the future; the server checks this on every request."
+    },
+    "queue": {
+      "heading": "Waiting build queue",
+      "body": "Every settlement has a few construction slots. Without Premium you cannot order another build while every slot is busy. With Premium orders wait behind the slots, as many as the settlement has construction slots but at least {min}: their costs are set aside right away, and they start in order as slots free up.",
+      "lapse": "When your Premium ends, the orders already waiting stay and still start. You cannot add a new one until all of them have started.",
+      "freeCaption": "Both slots are busy: the card says there is no free slot.",
+      "premiumCaption": "The order waits behind the running builds and starts by itself."
+    },
+    "quick": {
+      "heading": "Quick upgrade",
+      "body": "With Premium, Shift+click on a building on the map upgrades it by one level. Hold the Upgrade bubble of the ring menu and quick upgrade mode turns on: from then on, every tap on a building upgrades it.",
+      "free": "Without Premium you upgrade through the Upgrade bubble of the ring menu. If you hold Shift over a building, its box shows a locked Premium line instead.",
+      "time": "Premium also tells you how long until you can afford the next upgrade, in the building's box and on the ring menu's card. Without it you only see that resources are short.",
+      "boxFreeCaption": "Short of resources, and holding Shift.",
+      "boxPremiumCaption": "The time until you can afford it, and with Shift the quick upgrade.",
+      "cardFreeCaption": "The card names what is missing.",
+      "cardPremiumCaption": "The card adds the time, and how to turn on quick upgrade.",
+      "shortLabel": "Short of resources",
+      "shiftLabel": "Holding Shift"
+    },
+    "army": {
+      "heading": "Army orders",
+      "send": "When you send an army from home, you can give it up to {free} waypoints for free. With Premium it is up to {premium}.",
+      "followUp": "Follow-up orders go to an army that is already out. Moving it on from where it stands is free for one destination; extra stops along the way need Premium. Redirecting an army that is still marching needs Premium too, with {append} on the army or by picking a marching army in the send list.",
+      "freeCaption": "An army on the march: its order button is locked.",
+      "premiumCaption": "The same army: it can be redirected.",
+      "techNote": "Redirecting a march and plotting extra stops from the field are Premium orders on the server too; the game shows the buttons locked beforehand."
+    },
+    "split": {
+      "heading": "Fastest training split",
+      "body": "When a settlement has several buildings of one kind, a training order can be spread over them. Free, you train in this building or spread the order evenly. Premium adds {fastest}: it splits the units so that every order finishes as early as possible and all of them close together. See {training}.",
+      "fastest": "Fastest",
+      "trainingLink": "Training"
+    },
+    "simulator": {
+      "heading": "Fight simulator",
+      "body": "With Premium you can simulate a battle between armies you choose without sending anyone. Nothing is saved and nothing in your game changes. You find it at {path}, once you are logged in.",
+      "caption": "A simulated fight reads like a real battle report."
+    },
+    "realms": {
+      "heading": "Realm details",
+      "body": "Premium gives you the extended realm picker automatically; there is no setting for it. Without Premium the picker is the plain list of your islands and realms, where you switch realm, centre the map and rename.",
+      "desktop": "With Premium, a detail pane beside the list shows the realm under your pointer: its island and name, every Longhouse with its level, what is being built and the time left, the armies out and the garrison, and a button to switch to it. A gold dot marks a realm whose build queue is empty, and the realm name in the top bar carries a badge that counts them. Beach camps never count.",
+      "phone": "On a phone the realms sit as cards under the island tabs, each with its Longhouses and a status line. An island with only one realm shows its full detail with a Switch button.",
+      "freeCaption": "The plain island list.",
+      "premiumCaption": "The island list, with the details of a realm beside it."
+    },
+    "leaderboard": {
+      "heading": "Leaderboard history",
+      "body": "Without Premium you see the current board only. With Premium you can step back through the last {weeks} closed weeks."
+    },
+    "camps": {
+      "heading": "Camps on the world map",
+      "body": "With Premium the world map marks every standing wildlife camp on the islands you have seen with a paw: red for a strong camp, light for a weak one. Without Premium the world map shows no camp marks, but camps still show on the island map when you look there. See {link}.",
+      "link": "Wildlife camps",
+      "freeCaption": "No camp marks on the world map.",
+      "premiumCaption": "A paw on every standing camp.",
+      "loading": "Loading the map…",
+      "techNote": "The paws are drawn by the world map renderer under the fog. The camp data only reaches the client for islands the player has seen."
+    }
   },
   "historyNotes": {
     "toggle": "Show history",
