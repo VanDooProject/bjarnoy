@@ -14,6 +14,7 @@ import { clearRouteCache, routeCacheVersion, routeKey, routeOrQueue, type RouteJ
 import { gamePathContext } from '../lib/map/movementContext';
 import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
 import { fieldOrderFeasibility, type FeasibilityArmy, type FeasibilityEnv, type SendMission } from '../lib/units/fieldOrderFeasibility';
+import { BEACH_CAMP_COST, CAMP_BUILDERS_PER_CAMP, SETTLERS_PER_FOUNDING } from '../lib/founding';
 import { evaluateSendSources, type SendSource, type SendTarget } from '../lib/units/sendSources';
 
 // Cached routes live while a send picker is open: the terrain, the walls and the armies move on, so each opening searches afresh.
@@ -137,6 +138,18 @@ export function useSendBlockText() {
         return t('hud.sendPicker.reasons.noFood');
       case 'pending':
         return t('hud.sendPicker.reasons.checking');
+      case 'needsSettlers':
+        return t('hud.sendPicker.reasons.needsSettlers', { count: SETTLERS_PER_FOUNDING });
+      case 'needsBuilders':
+        return t('hud.sendPicker.reasons.needsBuilders', { count: CAMP_BUILDERS_PER_CAMP });
+      case 'needsHome':
+        return t(target?.mission === 'setupcamp' ? 'hud.sendPicker.reasons.needsHomeCamp' : 'hud.sendPicker.reasons.needsHome');
+      case 'needsCampCarry':
+        return t('hud.sendPicker.reasons.needsCampCarry');
+      case 'needsCampCost':
+        return source.kind === 'home'
+          ? t('hud.sendPicker.reasons.needsCampCostHome', { wood: BEACH_CAMP_COST.wood, stone: BEACH_CAMP_COST.stone })
+          : t('hud.sendPicker.reasons.needsCampCostLoot');
       default:
         return '';
     }

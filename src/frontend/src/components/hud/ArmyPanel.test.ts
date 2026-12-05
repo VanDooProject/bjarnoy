@@ -257,6 +257,40 @@ describe('ArmyPanel rows', () => {
 
     expect(start).toHaveBeenCalledWith('army-1');
   });
+
+  it('a Move on draft of an army with five settlers offers a Settle tab that keeps the route', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.startFieldOrder('army-1');
+    world.addFieldOrderWaypoint({ q: 3, r: 3 });
+    const wrapper = mountPanel();
+
+    await wrapper.get('[data-testid="field-order-mission-found"]').trigger('click');
+
+    expect(world.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 3, r: 3 }] });
+    expect(wrapper.get('[data-testid="field-order-mission-found"]').classes()).toContain('active');
+    expect(wrapper.find('[data-testid="field-order-mission-setupcamp"]').exists()).toBe(false);
+  });
+
+  it('shows no mission tabs on an attack order, even for an army that could found', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.startFieldOrder('army-1');
+    world.fieldOrderDraft!.mission = 'attack';
+    world.fieldOrderDraft!.targetSettlementId = 'rival';
+    const wrapper = mountPanel();
+
+    expect(wrapper.find('[data-testid="field-order-mission-tabs"]').exists()).toBe(false);
+  });
+
+  it('shows no mission tabs for an army that can only move', async () => {
+    const world = useWorldStore();
+    world.armies = [army({ id: 'army-1' })];
+    world.startFieldOrder('army-1');
+    const wrapper = mountPanel();
+
+    expect(wrapper.find('[data-testid="field-order-mission-tabs"]').exists()).toBe(false);
+  });
 });
 
 describe('ArmyPanel dispatch unit rows', () => {
@@ -281,6 +315,65 @@ describe('ArmyPanel dispatch unit rows', () => {
     const spearman = (unitSnapshot.data as UnitDefinitionResponse[]).find((u) => u.type === 'spearman')!;
     expect(world.dispatchDraft!.provisions).toBe(spearman.foodCarryCapacity * 7);
     expect((all.element as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ArmyPanel dispatch camp materials', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  function openDraft(garrison: Array<{ unit: string; count: number }>, wood = 1000) {
+    const world = useWorldStore();
+    useUnitCatalogueStore().definitions = unitSnapshot.data as UnitDefinitionResponse[];
+    world.selectedSettlementId = 'home-1';
+    world.hud.garrison = garrison;
+    world.hud.available.food = 100_000;
+    world.hud.available.wood = wood;
+    world.hud.available.stone = 1000;
+    world.startDispatch();
+    world.addWaypoint({ q: 2, r: 2 });
+    for (const g of garrison) world.setDispatchUnitCount(g.unit, g.count);
+    const wrapper = mount(ArmyPanel, {
+      global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
+    });
+    return wrapper;
+  }
+  const sendDisabled = (wrapper: ReturnType<typeof openDraft>) => (wrapper.get('.dispatch-actions .primary').element as HTMLButtonElement).disabled;
+
+  it('shows what the builders take along and sends when the realm can pay and the builders carry it', async () => {
+    const wrapper = openDraft([{ unit: 'campbuilder', count: 2 }]);
+    await nextTick();
+
+    expect(wrapper.get('[data-testid="camp-materials"]').text()).toContain('200 Wood · 100 Brick');
+    expect(wrapper.find('.materials-over').exists()).toBe(false);
+    expect(sendDisabled(wrapper)).toBe(false);
+  });
+
+  it('blocks Send with a reason when the realm cannot pay the materials', async () => {
+    const wrapper = openDraft([{ unit: 'campbuilder', count: 2 }], 199);
+    await nextTick();
+
+    expect(wrapper.get('.materials-over').text()).toContain('does not have these materials free');
+    expect(sendDisabled(wrapper)).toBe(true);
+  });
+
+  it('blocks Send on a fleet whose ships cannot carry a camp cost: one Karve is not enough, two are', async () => {
+    const one = openDraft([{ unit: 'campbuilder', count: 2 }, { unit: 'karve', count: 1 }]);
+    await nextTick();
+    expect(one.get('.materials-over').text()).toContain('only the ships');
+    expect(sendDisabled(one)).toBe(true);
+
+    setActivePinia(createPinia());
+    const two = openDraft([{ unit: 'campbuilder', count: 2 }, { unit: 'karve', count: 2 }]);
+    await nextTick();
+    expect(two.find('.materials-over').exists()).toBe(false);
+    expect(sendDisabled(two)).toBe(false);
+  });
+
+  it('shows nothing without a full pair of camp builders', async () => {
+    const wrapper = openDraft([{ unit: 'spearman', count: 3 }]);
+    await nextTick();
+
+    expect(wrapper.find('[data-testid="camp-materials"]').exists()).toBe(false);
   });
 });
 

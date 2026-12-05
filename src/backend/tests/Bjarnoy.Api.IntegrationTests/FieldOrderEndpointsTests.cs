@@ -228,8 +228,9 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, missing.StatusCode);
         Assert.Equal("TargetSettlementNotFound", await missing.RejectionAsync(Ct));
 
+        // Founding needs settlers among the units that leave: this army is made of axemen.
         var found = await OrderAsync(client, standing.Id, new FieldOrderRequest(null, Point(setup.GrassNeighbours[1]), "found"));
-        Assert.Equal("MissionNotAllowed", await found.RejectionAsync(Ct));
+        Assert.Equal("WrongSettlerCount", await found.RejectionAsync(Ct));
 
         var unknown = await OrderAsync(client, standing.Id, new FieldOrderRequest(null, null, "conquer"));
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);

@@ -461,17 +461,12 @@ public sealed partial record Army
             return GatheredDispatchDecision.Rejected(settlementDecision.Rejection);
         }
 
-        // The camp's cost leaves the stock now, like the provisions, and rides in the Loot of the first group's army.
-        var dispatchedFrom = settlementDecision.Settlement!;
-        var isCampMission = mission == ArmyMission.SetUpCamp;
-        if (isCampMission)
+        // Camp builders take their camp materials along, on any mission: one camp cost per full set of builders across all groups,
+        // within the loot capacity of the whole army once it has met. They ride in the Loot of the first group's army and merge with it.
+        var (campRejection, dispatchedFrom, campMaterials) = LoadCampMaterials(settlementDecision.Settlement!, union, now);
+        if (campRejection != DispatchRejection.None)
         {
-            if (!dispatchedFrom.TrySpendAvailable(BeachCamp.Cost, now, out var paidForCamp))
-            {
-                return GatheredDispatchDecision.Rejected(DispatchRejection.InsufficientResources);
-            }
-
-            dispatchedFrom = dispatchedFrom with { Resources = paidForCamp };
+            return GatheredDispatchDecision.Rejected(campRejection);
         }
 
         var (endpointRejection, routeWaypoints, snappedDestination) = ResolveStops(
@@ -749,7 +744,7 @@ public sealed partial record Army
                 Location = new ArmyLocation.InTransit(created),
                 Provisions = shares[i],
                 Mission = ArmyMission.Move,
-                Loot = isCampMission && i == 0 ? BeachCamp.Cost : default,
+                Loot = i == 0 ? campMaterials : default,
             }.JoinGathering(member.Gathering.Id, member.Gathering.DepartAt));
         }
 

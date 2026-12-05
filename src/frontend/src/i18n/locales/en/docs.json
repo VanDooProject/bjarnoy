@@ -1212,7 +1212,7 @@
         "minutes": "{n} min"
       },
       "order": "Costs are {resources}.",
-      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast.",
+      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there.",
       "escorts": "You can send escorts along with the settlers. They stay at the new settlement as its garrison.",
       "provisions": "Each settler carries {food} food, {total} for all five. Load enough for the way there and back.",
       "ambush": "On the way, overland settlers can be ambushed by strong wildlife camps (see {camps}). How fast they cross each ground is on the {movement} page.",
@@ -1257,7 +1257,8 @@
     "new": {
       "heading": "A new settlement",
       "body": "It starts with a level 1 {longhouse}. Its claim reaches {claim1} hexes, {claim2} from level 2, and its stores hold {stock} each of wood, brick and food, and no iron.",
-      "garrison": "Every unit that travelled with the settlers, other than the settlers themselves, stays as its garrison."
+      "garrison": "Every unit that travelled with the settlers stays as its garrison; only five settlers are used up. Extra settlers, for example from an army that was already out, stay too.",
+      "loot": "What the army carries in its loot goes into the new settlement's stock, as far as its storage holds it."
     },
     "adminNote": {
       "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a land hex with a sea neighbour (Shoreline.IsShoreline), reached by the route's last hop."
@@ -1279,12 +1280,15 @@
     },
     "setup": {
       "heading": "Setting up a camp",
-      "body": "You need exactly {count} {builders}, trained at the {workshop}, and {cost}, paid when the army sets out. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp.",
+      "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it; each builder carries {carry}, so a pair of builders alone is enough on land. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
       "rules": {
         "site": "It goes only on a sand hex on the shore with nothing built on it.",
+        "field": "An army already out in the field with camp builders and a camp cost in its loot can set up a camp too.",
+        "plundered": "If the camp cost is plundered on the way, the builders can't build the camp.",
         "inside": "It may stand inside another realm, an enemy's too.",
         "waiting": "While the camp goes up, the troops wait on its hex and the ships wait one hex out on the water.",
-        "garrison": "The camp builders are used up. Everything else you sent stays in the camp as its garrison.",
+        "garrison": "Two camp builders are used up. Extra camp builders and everything else you sent stay in the camp as its garrison.",
+        "sea": "By sea the ships carry the camp materials, and only their storage counts. One {karve} or {snekkja} on its own can't carry a camp cost; a second {karve} or a {knarr} can.",
         "home": "If you recall the army, or someone takes the site while the camp goes up, the camp builders and the resources come home."
       }
     },
@@ -1459,7 +1463,7 @@
     "sendOut": {
       "heading": "Sending an army that is already out",
       "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. To send troops to another realm of yours, tap one of its hexes: they join its garrison as support at the spot you tapped, or at its longhouse.",
-      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
+      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
       "split": "You can send only part of a standing army. The rest keeps standing where it is. An army on the march always goes whole.",
       "reach": "An army only goes if it can get there and still has the food for the way home. The ones that cannot stay in the list, greyed out, with the reason.",
       "support": "An army that is supporting another settlement has to be recalled first.",

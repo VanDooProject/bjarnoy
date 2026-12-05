@@ -341,7 +341,7 @@
       "defense": 3,
       "speed": 4,
       "visionRadius": 2,
-      "carryCapacity": 0,
+      "carryCapacity": 150,
       "foodCarryCapacity": 40,
       "cargoSlots": 1,
       "shipSlots": 0,

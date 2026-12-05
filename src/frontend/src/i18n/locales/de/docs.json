@@ -1212,7 +1212,7 @@
         "minutes": "{n} Min."
       },
       "order": "Die Kosten sind {resources}.",
-      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“.",
+      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen.",
       "escorts": "Du kannst den Siedlern Begleitschutz mitgeben. Er bleibt als Besatzung in der neuen Siedlung.",
       "provisions": "Jeder Siedler trägt {food} Nahrung, alle fünf zusammen {total}. Nimm genug für Hin- und Rückweg mit.",
       "ambush": "Unterwegs können starke Wildtierlager deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
@@ -1257,7 +1257,8 @@
     "new": {
       "heading": "Eine neue Siedlung",
       "body": "Sie startet mit einem {longhouse} auf Stufe 1. Es beansprucht {claim1} Felder, ab Stufe 2 sind es {claim2}. Das Lager enthält je {stock} Holz, Ziegel und Nahrung, aber kein Eisen.",
-      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, nur die Siedler selbst nicht."
+      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, verbraucht werden nur fünf Siedler. Zusätzliche Siedler, etwa aus einer Armee, die schon draußen war, bleiben ebenfalls.",
+      "loot": "Was die Armee als Beute bei sich trägt, wandert in den Vorrat der neuen Siedlung, soweit ihr Lager es fasst."
     },
     "adminNote": {
       "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Landfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline), das die Route mit dem letzten Schritt erreicht."
@@ -1279,12 +1280,15 @@
     },
     "setup": {
       "heading": "Ein Lager errichten",
-      "body": "Du brauchst genau {count} {builders} aus der {workshop} und {cost}. Die Kosten zahlst du, sobald die Armee aufbricht. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an und wähle „Strandlager errichten“.",
+      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt {carry}, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
         "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
+        "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",
+        "plundered": "Wurden die Lagerkosten unterwegs geplündert, können die Lagerbauer das Lager nicht bauen.",
         "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",
         "waiting": "Solange das Lager entsteht, warten die Truppen auf seinem Feld und die Schiffe ein Feld weit draußen auf dem Wasser.",
-        "garrison": "Die Lagerbauer werden dabei verbraucht. Alles andere, was du mitgeschickt hast, bleibt als Besatzung im Lager.",
+        "garrison": "Zwei Lagerbauer werden dabei verbraucht. Weitere Lagerbauer und alles andere, was du mitgeschickt hast, bleiben als Besatzung im Lager.",
+        "sea": "Zur See tragen die Schiffe das Baumaterial, und nur ihr Stauraum zählt. Eine {karve} oder eine {snekkja} allein schafft die Lagerkosten nicht, eine zweite {karve} oder ein {knarr} schon.",
         "home": "Rufst du die Armee zurück oder besetzt jemand die Stelle, während das Lager entsteht, kommen Lagerbauer und Rohstoffe wieder heim."
       }
     },
@@ -1459,7 +1463,7 @@
     "sendOut": {
       "heading": "Eine Armee losschicken, die schon unterwegs ist",
       "spots": "Deine Truppen stehen in deinem Langhaus, in deinen Wachtürmen, in deinen Häfen und in deinen Werften. Schiffe liegen in Häfen und Werften, im Langhaus nur dann, wenn es am Meer auf Sand steht. Neue Einheiten ziehen an den nächstgelegenen Ort, der sie aufnehmen kann, und eine Armee kehrt dorthin zurück, wo sie losgezogen ist. Hast du sie aus mehreren Orten zusammengestellt, kehrt sie an den Ort zurück, der dem Treffpunkt ihrer Gruppen am nächsten liegt. Willst du Truppen in ein anderes deiner Reiche schicken, tippst du auf eines seiner Felder: Sie verstärken dort als Unterstützung die Besatzung, auf dem Feld, das du angetippt hast, oder im Langhaus.",
-      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
+      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Hat sie Siedler oder Lagerbauer dabei, kann sie außerdem eine Siedlung gründen oder ein Strandlager errichten: Bei „Weiterziehen“ gibt es dann für jedes einen Reiter. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
       "split": "Von einer stehenden Armee kannst du nur einen Teil losschicken. Der Rest bleibt, wo er steht. Eine marschierende Armee zieht immer komplett los.",
       "reach": "Eine Armee zieht nur los, wenn sie das Ziel erreicht und danach noch genug Proviant für den Rückweg hat. Alle anderen siehst du ausgegraut in der Liste, zusammen mit dem Grund.",
       "support": "Eine Armee, die eine andere Siedlung unterstützt, musst du erst zurückrufen.",
