@@ -135,10 +135,10 @@ function layout(overrides: Partial<AdminSettlementLayoutResponse> = {}): AdminSe
 }
 
 /** Opens the first row's management panel, with every child panel's fetch stubbed. */
-async function openDetail(detailResponse = detail()) {
+async function openDetail(detailResponse = detail(), layoutResponse = layout()) {
   adminSearchSettlements.mockResolvedValue({ items: [summary()], totalCount: 1, page: 1, pageSize: 25 });
   adminGetSettlement.mockResolvedValue(detailResponse);
-  adminGetSettlementLayout.mockResolvedValue(layout());
+  adminGetSettlementLayout.mockResolvedValue(layoutResponse);
   adminListArmies.mockResolvedValue([]);
   getUnitCatalogue.mockResolvedValue([
     { type: 'spearman' },
@@ -444,6 +444,32 @@ describe('AdminSettlementsView', () => {
 
     await wrapper.findAll('.zoom-controls button').find((b) => b.text() === 'Reset zoom')!.trigger('click');
     expect(widthOf()).toBeCloseTo(initial, 5);
+  });
+
+  it('draws a river path and a lake-shore wedge from the layout\'s water tiles', async () => {
+    const base = layout();
+    const wrapper = await openDetail(
+      detail(),
+      layout({
+        hexes: [
+          base.hexes[0]!,
+          {
+            ...base.hexes[1]!,
+            river: { q: 1, r: 0, shape: 'straight', inDirections: ['W'], outDirection: 'E', width: 'stream' },
+          },
+          {
+            ...base.hexes[2]!,
+            terrain: 'bog',
+            bog: { q: 0, r: 1, kind: 'half', inDirections: [], outDirection: null, waterEdges: ['E', 'NE', 'NW'] },
+          },
+        ],
+      }),
+    );
+    expect(wrapper.findAll('path.river')).toHaveLength(1);
+    expect(wrapper.findAll('polygon.shore-wedge')).toHaveLength(1);
+    // centre + 4 corners for a half shore
+    expect(wrapper.find('polygon.shore-wedge').attributes('points')!.trim().split(' ')).toHaveLength(5);
+    expect(wrapper.findAll('path.creek')).toHaveLength(0);
   });
 
   it('zooms the hex grid with the mouse wheel', async () => {

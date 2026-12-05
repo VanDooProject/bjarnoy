@@ -11,7 +11,7 @@ public enum GuildRole
 /// <summary>
 /// What a board topic is about. <see cref="Report"/> is the forward-looking
 /// hook for game event reports (battle reports, etc.) — that feature does not
-/// exist yet (see docs/design/guild-alliance-system.md), so a report topic
+/// exist yet (see docs/design/guild-system.md), so a report topic
 /// today is just a normal topic flagged this way for the client to render
 /// distinctly and for a future reports feature to slot posts into.
 /// </summary>

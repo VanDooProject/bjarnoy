@@ -7,9 +7,9 @@
   "passwordLabel": "Password",
   "submit": "Log in",
   "checking": "Checking your account…",
-  "loadingRealm": "Loading your realm…",
+  "loadingRealm": "Loading your settlement…",
   "slow": "The server is slow right now. Still waiting.",
-  "restoring": "Welcome back, {name}. Loading your realm…",
+  "restoring": "Welcome back, {name}. Loading your settlement…",
   "registerLink": "Playing anonymously? Create an account",
   "back": "← Back",
   "errors": {
@@ -18,6 +18,6 @@
     "generic": "The server had a problem. Try again in a moment.",
     "timeout": "The server didn't answer. Try again in a moment.",
     "network": "No connection to the server. Check your internet and try again.",
-    "restoreFailedTitle": "You're logged in, but your realm didn't load"
+    "restoreFailedTitle": "You're logged in, but your settlement didn't load"
   }
 }

@@ -3,7 +3,7 @@
 // as it compiles, so constructing a real FogField needs a DOM.
 import { describe, expect, it, vi } from 'vitest';
 import { BufferImageSource, Texture, type Renderer, type UniformGroup } from 'pixi.js';
-import { FogField } from './FogField';
+import { FogField, nearestArmyVisionSources } from './FogField';
 import { MAX_ARMY_VISION_SOURCES } from './fogShader';
 import { FOG_FIELD_DRIFT_INTERVAL_MS } from './fogFieldPlan';
 
@@ -86,6 +86,71 @@ describe('FogField army vision sources', () => {
     layer.setArmyVisionSources(points, { x: 1, y: 1 });
 
     expect(fogUniformsOf(layer).uniforms.uArmyVisionCount).toBe(MAX_ARMY_VISION_SOURCES);
+  });
+
+  // Guild shared vision (§1a) can put more armies on the march than the shader holds: the ones near the camera must keep their reveal,
+  // whatever their place in the list (own armies come first, guildmates' after them).
+  it('keeps the sources nearest the focus when there are more than the shader holds', () => {
+    const layer = new FogField();
+    const far = Array.from({ length: MAX_ARMY_VISION_SOURCES }, (_, i) => ({ x: 1000 + i, y: 1000, radiusHexes: 2 }));
+    const near = { x: 1, y: 1, radiusHexes: 5 };
+
+    layer.setArmyVisionSources([...far, near], { x: 1, y: 1 }, { x: 0, y: 0 });
+
+    const radii = fogUniformsOf(layer).uniforms.uArmyVisionRadii as Float32Array;
+    expect(Array.from(radii.slice(0, MAX_ARMY_VISION_SOURCES))).toContain(5);
+    expect(fogUniformsOf(layer).uniforms.uArmyVisionCount).toBe(MAX_ARMY_VISION_SOURCES);
+  });
+});
+
+describe('nearestArmyVisionSources', () => {
+  it('returns every source, in order, when they fit', () => {
+    const sources = [{ x: 5, y: 0, radiusHexes: 1 }, { x: 1, y: 0, radiusHexes: 2 }];
+    expect(nearestArmyVisionSources(sources, { x: 0, y: 0 }, 2)).toEqual(sources);
+  });
+
+  it('drops the farthest past the limit and keeps the rest in their order', () => {
+    const a = { x: 9, y: 0, radiusHexes: 1 };
+    const b = { x: 1, y: 0, radiusHexes: 2 };
+    const c = { x: 2, y: 0, radiusHexes: 3 };
+    expect(nearestArmyVisionSources([a, b, c], { x: 0, y: 0 }, 2)).toEqual([b, c]);
+  });
+});
+
+describe('FogField overview and window texels', () => {
+  const PLACEMENT = { scale: [0.5, 0.25] as [number, number], offset: [0.1, 0.2] as [number, number], texels: [32, 48] as [number, number] };
+  const texture = () =>
+    new Texture({ source: new BufferImageSource({ resource: new Uint8Array([0, 0, 0, 255]), width: 1, height: 1 }) });
+
+  it('has no overview until one is set', () => {
+    expect(fogUniformsOf(new FogField()).uniforms.uHasOverview).toBe(0);
+  });
+
+  it('setOverviewTexture enables the overview and uploads its placement', () => {
+    const layer = new FogField();
+    const overview = texture();
+
+    layer.setOverviewTexture(overview, PLACEMENT);
+
+    const uniforms = fogUniformsOf(layer).uniforms;
+    expect(uniforms.uHasOverview).toBe(1);
+    expect(Array.from(uniforms.uWorldToOverviewScale as Float32Array)).toEqual([0.5, 0.25]);
+    expect(Array.from(uniforms.uWorldToOverviewOffset as Float32Array)).toEqual([0.10000000149011612, 0.20000000298023224]);
+    // The window's own placement is untouched.
+    expect(Array.from(uniforms.uWorldToMaskScale as Float32Array)).toEqual([0, 0]);
+  });
+
+  it('setPlacement uploads the window texel size, and setMaskTexture keeps the previous one for the cross-fade', () => {
+    const layer = new FogField();
+    layer.setMaskTexture(texture(), PLACEMENT);
+    const uniforms = fogUniformsOf(layer).uniforms;
+    expect(Array.from(uniforms.uMaskTexels as Float32Array)).toEqual([32, 48]);
+    expect(Array.from(uniforms.uMaskTexelsPrev as Float32Array)).toEqual([0, 0]);
+
+    layer.setMaskTexture(texture(), { ...PLACEMENT, texels: [64, 64] });
+
+    expect(Array.from(uniforms.uMaskTexels as Float32Array)).toEqual([64, 64]);
+    expect(Array.from(uniforms.uMaskTexelsPrev as Float32Array)).toEqual([32, 48]);
   });
 });
 

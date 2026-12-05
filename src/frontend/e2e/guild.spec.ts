@@ -3,14 +3,14 @@ import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { clickHudMenuEntry } from './helpers';
 import { SettlementPage } from './pages';
 
-test('the Alliance nav link opens the guild view as a modal over the map', { tag: '@g2' }, async ({ page }) => {
-  // landing-page-defects.md L1: Alliance is a multiplayer surface with
+test('the Guild nav link opens the guild view as a modal over the map', { tag: '@g2' }, async ({ page }) => {
+  // landing-page-defects.md L1: Guild is a multiplayer surface with
   // nothing in it for a visitor who hasn't founded anything, so it's no
   // longer offered on the pre-founding landing header — found first, the
   // same way the in-game nav actually becomes reachable for a real player.
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
   await SettlementPage.found(page);
-  await clickHudMenuEntry(page, 'Alliance');
+  await clickHudMenuEntry(page, 'Guild');
   await expect(page).toHaveURL(/\/guild$/);
 
   // Owner decision: guild opens as a modal over whatever page was showing

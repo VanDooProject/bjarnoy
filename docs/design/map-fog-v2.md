@@ -68,14 +68,19 @@ reading only one tier's code:
   the shipped renderer is the stack. Deliberate — noted here because the
   two are easy to mistake for each other.
 
-### 1a. Guild shared vision — new requirement, not in the original plan
+### 1a. Guild shared vision
 
-As long as a player is in a guild, they share vision with guildmates. This
-means the fog mask's visibility sources are **not** just the requesting
-player's own settlements — they're the union of every settlement owned by
-every member of the requesting player's guild (guilds already exist
-server-side: `GuildEntity`, `GuildService`, `GuildRules`,
-`Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+While you are in a guild, you share vision with every member of that guild in the same world:
+
+- **Live sight:** every member's settlements, connected towers and marching armies count as your own vision sources.
+- **Memory:** every member's stored explored ground counts as explored for you.
+- Everything that depends on vision uses this shared view: the fog mask, rival settlements and buildings (§1h) and
+  foreign troops (§1g).
+- What you see only through guildmates is not saved into your own explored history. When you leave the guild (or are
+  kicked, or it disbands), you are left with your own sight and your own memory.
+
+Guilds live server-side (`GuildEntity`, `GuildService`, `GuildRules`, `Bjarnoy.Api/Endpoints/GuildEndpoints.cs`).
+`ExploredAreaService` resolves the members and is the one place the union is built; every fog-gated read goes through it.
 
 Consequences for the plan:
 
@@ -87,7 +92,7 @@ Consequences for the plan:
 - Leaving/joining a guild must force a mask refetch (bump `fogVersion` in
   the store) even though the player's own settlements didn't change.
 
-**Option B — per-player cache, cheap merge.** A guild-wide BFS re-run on every single member's
+**Option B — per-player cache, cheap merge (not built yet: the per-chunk cache keyed by the sources and history in reach covers the guild union today).** A guild-wide BFS re-run on every single member's
 level-up is wasteful — the expensive step (the distance transform) doesn't
 need to redo for every member just because one of them changed. Instead:
 
@@ -404,7 +409,8 @@ hex is explored, otherwise on the nearest visible hex of the realm.
 Troops of other players (and camp beasts) marching inside your sight are shown on the map in their owner's colour, as
 a flag or ship. Sight is your settlements' and towers' visible rings and the vision of your own marching armies. You see
 only a short stretch of their route ahead of them, inside your sight (+1 hex): the marker moves along it, but the route
-itself is not drawn, and you see neither the stretch behind them nor their mission, target or units. Troops standing at
+itself is not drawn, and you see neither the stretch behind them nor their mission or target. You do see their units:
+hovering the marker (desktop) or tapping it (phone) shows the exact unit stacks, as for your own armies. Troops standing at
 home or as a guest garrison are not shown. An army without a home is drawn in its owner's realm colour.
 
 ## 2. Rendering mechanics — inlined (closes the "original plan" gap)
@@ -720,8 +726,10 @@ contour stayed a clean ellipse however ragged the inside was), and the only per-
 **Desaturate filter** (`FogDesaturateFilter.ts`, shader `FOG_DESATURATE_FRAGMENT`). The dark tier is no longer a
 near-black overlay but a Pixi filter on `underFogLayer`, a container holding `world` and the camp paws (everything under
 `markerLayer`). Where the field's `R` is set it pulls bright tones (sand, foam, snow) toward mid grey, desaturates, dims and
-gives a slight cool tint. Defaults: desaturate 0.88, bright pull 0.6, darken 0.40 (`fogDebugTuning`, live sliders in the fog
-debug panel). Where the canvas is transparent (a CSS backdrop shows through) the old dark tint (`0x0b1116` at alpha 0.6 times
+gives a slight cool tint. Defaults: desaturate 0.88, bright pull 0.6, darken 0.50, greying ramp 1.5 (`fogDebugTuning`, live
+sliders in the fog debug panel). The greying (bright pull and desaturation) follows `1 - (1 - R)^ramp` instead of `R`, so it
+reaches full strength sooner past the edge of sight: with the plain ramp the land just outside sight stayed a murky
+half-desaturated green, most visibly on the settlement map's dense forest art. Dimming and tint stay on `R`. The world view's sea is the in-canvas `SeaBackdrop` quad at the bottom of `underFogLayer` (`seaBackdrop.ts`), so the tier greys it like the rest. Where the canvas is transparent (the settlement view's CSS mist backdrop shows through) the old dark tint (`0x0b1116` at alpha 0.6 times
 `R`) is added so the tier stays visible there. The filter exists only while the dark tier is shown (otherwise no pass at
 all) and not during a debug view.
 
@@ -949,6 +957,16 @@ No extra request or response field: the fog-chunks read already carries it.
 per-player raw-distance-buffer tier of the cache (only the final PNG is cached),
 eager prefetch of a player's own history on session start, and the §2.8 debug
 panel rewrite.
+
+### Overview
+
+The chunk window is capped (`FogChunkService.MaxChunksPerRequest` = 256, a 16 x 16 window), so a zoomed-out viewport can be larger than it. Beyond the window the client samples a whole-world, coarse **overview** instead of showing a hard fog edge.
+
+- **Endpoint:** `GET /api/v1/worlds/{id}/fog-overview` (same realm scoping as `fog-chunks`; read-only, the current discs are laid over the stored history in memory and nothing is persisted) returns `{ factor, minU, minV, width, height, version, png }`. `minU`/`minV` are in detailed texels; `png` is a base64 RGBA8 PNG of `width` x `height`.
+- **Factor:** the smallest power of two `f` in 1..64 for which the grid (the world's texel bounds floored/ceiled to multiples of `f`, divided by `f`) is at most 1024 on both axes (64 if none fits). `f` divides the 64-texel chunk, so a chunk covers whole blocks. Radius 4000 gives 16.
+- **Pixels:** one texel per `f x f` block of detailed texels. R = 255 - 255 x (explored hex texels / hex texels in the block); G = 255 - 255 x (hexes within a source's `VisibleRadius`, same euclidean distance as the detailed out-of-sight ramp, counted once across sources / hex texels in the block); B = 0. A block with nothing is 255/255, the client's "unknown" default. Nothing is baked at full resolution: cost scales with the stored chunks, the source discs and the grid.
+- **Caching:** the version is a hash of `FogMaskGenerator.Version`, `FogOverviewGenerator.Version`, the factor, the overview bounds, the sorted explored-chunk tokens and the sorted sources. It is the ETag (an unchanged world is a 304) and keys a 10-minute sliding `IMemoryCache` entry, like a chunk.
+- **Client:** samples the overview wherever the chunk window has no data, blending it over the window's outer 16 texels so the hand-over has no seam.
 
 ### Sequencing — dynamic chunking, not a deferred 1×1 shortcut
 

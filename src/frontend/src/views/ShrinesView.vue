@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
 import DocsAdminNote from '../components/docs/DocsAdminNote.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
+import DocsNeeds from '../components/docs/DocsNeeds.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import { runeRarityName, runeTypeName, terrainName } from '../i18n/catalogueNames';
 import { maxLevelFor, type BuildingKind } from '../lib/map/buildingEconomy';
@@ -78,7 +80,7 @@ const slotRows = [
       <h2>{{ $t('docs.shrines.gods.heading') }}</h2>
       <p v-if="catalogue.loading" class="muted">{{ $t('docs.status.loading') }}</p>
       <p v-else-if="catalogue.error" class="muted">{{ catalogue.error }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table class="gods" data-testid="gods-table">
           <thead>
             <tr>
@@ -101,15 +103,13 @@ const slotRows = [
                 </template>
               </td>
               <td class="needs">
-                <template v-for="need in row.needs" :key="need.type">
-                  <BuildingLink :type="need.type" /> {{ need.level }}
-                </template>
+                <DocsNeeds :needs="row.needs" />
               </td>
               <td>{{ row.standsOn }}</td>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <i18n-t keypath="docs.shrines.gods.costs" tag="p" class="muted" scope="global">
         <template #link>
           <RouterLink to="/docs/tech-tree">{{ $t('docs.shrines.gods.costsLink') }}</RouterLink>
@@ -180,11 +180,6 @@ const slotRows = [
 .muted a {
   color: var(--gold);
 }
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px;
-  padding: 0 4px;
-}
 table {
   width: 100%;
   border-collapse: collapse;
@@ -209,7 +204,7 @@ thead th {
   font-weight: 600;
 }
 .favour {
-  min-width: 180px;
+  min-width: 160px;
   color: var(--muted);
 }
 .value {
@@ -218,9 +213,6 @@ thead th {
 }
 .line {
   display: block;
-}
-.needs {
-  white-space: nowrap;
 }
 .wip {
   display: inline-block;

@@ -155,6 +155,8 @@ function placeholderTexture(): Texture {
 export interface FogMaskPlacement {
   scale: [number, number];
   offset: [number, number];
+  /** The placed rectangle's size in mask texels (`MaskBounds.width/height`), for the shader's distance-to-edge. */
+  texels: [number, number];
 }
 
 
@@ -198,6 +200,11 @@ export class FogField {
       uWorldToMaskOffset: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uWorldToMaskScalePrev: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uWorldToMaskOffsetPrev: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uWorldToOverviewScale: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uWorldToOverviewOffset: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uHasOverview: { value: 0, type: 'f32' },
+      uMaskTexels: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
+      uMaskTexelsPrev: { value: new Float32Array([0, 0]), type: 'vec2<f32>' },
       uUnknownEdge: { value: new Float32Array(UNKNOWN_EDGE), type: 'vec2<f32>' },
       uOutOfSightEdge: { value: new Float32Array(OUT_OF_SIGHT_EDGE), type: 'vec2<f32>' },
       uNoiseReach: { value: new Float32Array(NOISE_REACH), type: 'vec2<f32>' },
@@ -259,6 +266,7 @@ export class FogField {
         fogUniforms: this.uniforms,
         uMask: placeholderTexture().source,
         uMaskPrev: placeholderTexture().source,
+        uMaskOverview: placeholderTexture().source,
         uNoiseLattice: noiseLatticeTexture().source,
       },
     });
@@ -289,6 +297,33 @@ export class FogField {
     const offset = this.uniforms.uniforms.uWorldToMaskOffset as Float32Array;
     offset[0] = placement.offset[0];
     offset[1] = placement.offset[1];
+    const texels = this.uniforms.uniforms.uMaskTexels as Float32Array;
+    texels[0] = placement.texels[0];
+    texels[1] = placement.texels[1];
+    this.dirty = true;
+  }
+
+  /**
+   * Sets the whole-world coarse mask (fog-overview endpoint) the field shader
+   * samples wherever the chunk window has no data. No cross-fade: the
+   * overview only changes slowly and the window blends over it anyway.
+   */
+  setOverviewTexture(texture: Texture, placement: FogMaskPlacement): void {
+    const scale = this.uniforms.uniforms.uWorldToOverviewScale as Float32Array;
+    scale[0] = placement.scale[0];
+    scale[1] = placement.scale[1];
+    const offset = this.uniforms.uniforms.uWorldToOverviewOffset as Float32Array;
+    offset[0] = placement.offset[0];
+    offset[1] = placement.offset[1];
+    this.uniforms.uniforms.uHasOverview = 1;
+    this.mesh.shader!.resources.uMaskOverview = texture.source;
+    this.dirty = true;
+  }
+
+  /** Drops the overview (the world it belonged to is gone): the shader reads "no overview" again, past the window too. */
+  clearOverviewTexture(): void {
+    this.uniforms.uniforms.uHasOverview = 0;
+    this.mesh.shader!.resources.uMaskOverview = placeholderTexture().source;
     this.dirty = true;
   }
 
@@ -303,12 +338,18 @@ export class FogField {
    * min()s them with the mask. Called every tick, never gated on a mask fetch:
    * this is the whole point of keeping §1c out of the cached texture. The field
    * is only marked for a re-render when the sources actually differ from the
-   * last call. Silently truncates past `MAX_ARMY_VISION_SOURCES`.
+   * last call. Past `MAX_ARMY_VISION_SOURCES` it keeps the sources nearest `focus` (the camera centre, world units), so the armies
+   * on screen keep their reveal however many march elsewhere (own and guildmates', §1a).
    */
-  setArmyVisionSources(sources: readonly ArmyVisionSource[], hexSize: { x: number; y: number }): void {
+  setArmyVisionSources(
+    allSources: readonly ArmyVisionSource[],
+    hexSize: { x: number; y: number },
+    focus: { x: number; y: number } = { x: 0, y: 0 },
+  ): void {
     const points = this.uniforms.uniforms.uArmyVisionSources as Float32Array;
     const radii = this.uniforms.uniforms.uArmyVisionRadii as Float32Array;
-    const count = Math.min(sources.length, MAX_ARMY_VISION_SOURCES);
+    const sources = nearestArmyVisionSources(allSources, focus, MAX_ARMY_VISION_SOURCES);
+    const count = sources.length;
     let key = `${count}|${hexSize.x}|${hexSize.y}`;
     for (let i = 0; i < count; i++) {
       points[i * 2] = sources[i].x;
@@ -346,6 +387,10 @@ export class FogField {
     scalePrev[1] = scale[1];
     offsetPrev[0] = offset[0];
     offsetPrev[1] = offset[1];
+    const texels = this.uniforms.uniforms.uMaskTexels as Float32Array;
+    const texelsPrev = this.uniforms.uniforms.uMaskTexelsPrev as Float32Array;
+    texelsPrev[0] = texels[0];
+    texelsPrev[1] = texels[1];
     if (placement) this.setPlacement(placement);
 
     shader.resources.uMaskPrev = shader.resources.uMask;
@@ -478,4 +523,21 @@ export class FogField {
     this.mesh.destroy();
     for (const texture of this.textures) texture.destroy(true);
   }
+}
+
+/**
+ * The `max` sources nearest `focus` (world units), in their original order; all of them when there are no more than `max`. The shader
+ * holds a fixed number of army sources, so which ones it keeps must not depend on list order.
+ */
+export function nearestArmyVisionSources(
+  sources: readonly ArmyVisionSource[],
+  focus: { x: number; y: number },
+  max: number,
+): readonly ArmyVisionSource[] {
+  if (sources.length <= max) return sources;
+  const distance = (s: ArmyVisionSource) => (s.x - focus.x) ** 2 + (s.y - focus.y) ** 2;
+  const kept = new Set(
+    sources.map((s, i) => ({ i, d: distance(s) })).sort((a, b) => a.d - b.d).slice(0, max).map((e) => e.i),
+  );
+  return sources.filter((_, i) => kept.has(i));
 }

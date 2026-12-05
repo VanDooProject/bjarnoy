@@ -59,14 +59,14 @@ function onSubmit() {
   });
 }
 
-// "Start a realm here" after the no-realm notice: ends the gate so the normal
+// "Start a settlement here" after the no-realm notice: ends the gate so the normal
 // founding hero shows (forgetting `lastAccount` is what ends it).
 function startHere() {
   flow.reset();
   player.forgetLastAccount();
 }
 
-// "Start a new realm instead": declines the gate — forgetting `lastAccount`
+// "Start a new settlement instead": declines the gate — forgetting `lastAccount`
 // makes this panel stop showing (LandingView's own gate condition), so the
 // normal founding hero reappears underneath.
 function startNewRealm() {

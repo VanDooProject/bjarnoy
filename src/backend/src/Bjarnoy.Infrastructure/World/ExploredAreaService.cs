@@ -12,41 +12,52 @@ namespace Bjarnoy.Infrastructure.World;
 public readonly record struct ExploredDisc(HexCoord Centre, int Radius);
 
 /// <param name="Settlements">
-/// The owner's own settlements in this world, buildings loaded — what the
-/// vision sources below are built from.
+/// The viewer's own settlements in this world, buildings loaded ("mine" for the callers) — never the guildmates'.
+/// </param>
+/// <param name="MemberOwnerIds">
+/// The owner ids whose vision the viewer shares (<c>docs/design/map-fog-v2.md</c> §1a): the viewer's own first, then those of every
+/// other member of the viewer's guild in this world. Just the viewer's own when they are in no guild. Every stored-chunk read of
+/// the viewer queries these owners' rows.
 /// </param>
 /// <param name="VisionSources">
 /// The settlement and tower <see cref="FogVisionSource"/>s the mask bakes its
 /// two ramps from (armies contribute explored ground only, never a source —
-/// §1c keeps their live vision out of the cached mask).
+/// §1c keeps their live vision out of the cached mask), of the viewer and of every guildmate.
 /// </param>
-/// <param name="Discs">
-/// Every disc of ground the owner currently explores: each settlement's and
-/// tower's explored ring and each in-transit army's walked-over radius. OR-ed
-/// into the persisted chunks (<see cref="ExploredAreaService"/>) and consulted
-/// directly by <see cref="ExploredAreaService.ExploredAmongAsync"/>, so nothing
-/// ever materialises "the explored set" of a world.
+/// <param name="OwnDiscs">
+/// Every disc of ground the viewer's own realm currently explores: each settlement's and tower's explored ring and each in-transit
+/// army's walked-over radius. The only discs ever OR-ed into the persisted chunks (<see cref="ExploredAreaService"/>), so ground the
+/// viewer sees only through a guildmate never becomes their own history.
 /// </param>
+/// <param name="GuildmateDiscs">The same kind of discs, of the guildmates' realms. Empty outside a guild; never persisted for the viewer.</param>
 /// <param name="LiveArmyDiscs">
-/// The ground each in-transit army of the owner sees right now: the disc around its current hex (not the trail it walked).
+/// The ground each in-transit army of the viewer and of their guildmates sees right now: the disc around its current hex (not the trail it walked).
 /// Together with the settlement and tower sources' visible rings this is <see cref="SightDiscs"/>.
 /// </param>
 /// <param name="MergedChunks">
 /// When the area was loaded with <c>persist: true</c>: the post-merge state of
-/// every chunk the <paramref name="Discs"/> touch — what the database holds
+/// every chunk the <paramref name="OwnDiscs"/> touch — what the viewer's own rows hold
 /// now (or would, had a concurrent first insert not won the race), so a
-/// caller reading the store next sees no older data. Empty otherwise.
+/// caller reading the store next sees no older data. Empty otherwise. Own rows only, not the guildmates'.
 /// </param>
 public sealed record ExploredArea(
     Guid WorldId,
     string OwnerId,
     int WorldRadius,
     IReadOnlyList<SettlementEntity> Settlements,
+    IReadOnlyList<string> MemberOwnerIds,
     IReadOnlyList<FogVisionSource> VisionSources,
-    IReadOnlyList<ExploredDisc> Discs,
+    IReadOnlyList<ExploredDisc> OwnDiscs,
+    IReadOnlyList<ExploredDisc> GuildmateDiscs,
     IReadOnlyList<ExploredDisc> LiveArmyDiscs,
     IReadOnlyDictionary<FogChunkCoord, ExploredChunkData> MergedChunks)
 {
+    /// <summary>
+    /// Every disc of ground the viewer currently explores, theirs and their guildmates': consulted directly by
+    /// <see cref="ExploredAreaService.ExploredAmongAsync"/>, so nothing ever materialises "the explored set" of a world.
+    /// </summary>
+    public IReadOnlyList<ExploredDisc> Discs { get; } = GuildmateDiscs.Count == 0 ? OwnDiscs : [.. OwnDiscs, .. GuildmateDiscs];
+
     /// <summary>
     /// What the owner sees right now (<c>docs/design/map-fog-v2.md</c> §1g): the visible rings of the settlement and tower sources plus
     /// the live disc of every marching army.
@@ -95,7 +106,7 @@ public sealed record ExploredArea(
 
     public MaskBounds Bounds => FogMaskLayout.WorldBounds(WorldRadius);
 
-    /// <summary>Whether <paramref name="hex"/> lies inside one of the owner's current discs (no persisted history consulted).</summary>
+    /// <summary>Whether <paramref name="hex"/> lies inside one of the current discs, the guildmates' included (no persisted history consulted).</summary>
     public bool InCurrentDiscs(HexCoord hex)
     {
         foreach (var disc in Discs)
@@ -166,34 +177,127 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
             return null;
         }
 
-        var settlements = await _dbContext.Settlements
+        var memberOwnerIds = await ResolveMemberOwnerIdsAsync(worldId, ownerId, cancellationToken).ConfigureAwait(false);
+
+        var allSettlements = await _dbContext.Settlements
             .AsNoTracking()
             .Include(s => s.Buildings)
-            .Where(s => s.WorldId == worldId && s.OwnerId == ownerId)
+            .Where(s => s.WorldId == worldId && memberOwnerIds.Contains(s.OwnerId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // In-transit armies only — an AtHome army stands in its own
         // settlement's already-explored ring, a Supporting one stands
         // wherever it's supporting, neither needs its own walked-ground
         // contribution.
-        var travellingArmies = await _dbContext.Armies
+        var allTravellingArmies = await _dbContext.Armies
             .AsNoTracking()
             .Include(a => a.Stacks)
-            .Where(a => !a.AtHome && !a.IsSupporting && a.WorldId == worldId && a.OwnerId == ownerId)
+            .Where(a => !a.AtHome && !a.IsSupporting && a.WorldId == worldId && memberOwnerIds.Contains(a.OwnerId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // Row timestamps below are bookkeeping and stay wall time; army movement times are game time.
         var now = _timeProvider.GetUtcNow();
         var gameNow = world.ToClock().ToGameTime(now);
-        var sources = new List<FogVisionSource>();
-        var discs = new List<ExploredDisc>();
-        var ravensBySettlement = new Dictionary<Guid, int>();
 
         // A tower that is cut off from every longhouse of the player's realm on its island (ConnectedRealm) sees nothing: only
-        // connected towers add vision and explored rings, the way only they claim ground.
-        var realms = PlayerRealms.Resolve(settlements.Select(s => new PlayerRealms.Row(
+        // connected towers add vision and explored rings, the way only they claim ground. Realms are per player, so resolving
+        // the guildmates' settlements in the same pass keeps each one's tower connectivity its own.
+        var realms = PlayerRealms.Resolve(allSettlements.Select(s => new PlayerRealms.Row(
             s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
             [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+
+        var sources = new List<FogVisionSource>();
+        var ownDiscs = new List<ExploredDisc>();
+        var guildmateDiscs = new List<ExploredDisc>();
+        var liveArmyDiscs = new List<ExploredDisc>();
+        foreach (var member in memberOwnerIds)
+        {
+            AddVision(
+                allSettlements.Where(s => s.OwnerId == member).ToList(),
+                allTravellingArmies.Where(a => a.OwnerId == member).ToList(),
+                realms,
+                gameNow,
+                sources,
+                member == ownerId ? ownDiscs : guildmateDiscs,
+                liveArmyDiscs);
+        }
+
+        // Only the viewer's own discs are ever written: what a guildmate shows them stays the guildmate's history.
+        var merged = persist
+            ? await MergeAndSaveAsync(worldId, ownerId, ownDiscs, now, cancellationToken).ConfigureAwait(false)
+            : new Dictionary<FogChunkCoord, ExploredChunkData>();
+
+        var settlements = allSettlements.Where(s => s.OwnerId == ownerId).ToList();
+        return new ExploredArea(
+            worldId, ownerId, world.Radius, settlements, memberOwnerIds, sources, ownDiscs, guildmateDiscs, liveArmyDiscs, merged);
+    }
+
+    /// <summary>
+    /// The viewer's own owner id first, then the owner ids of every other member of the viewer's (undisbanded) guild in
+    /// <paramref name="worldId"/> (<c>docs/design/map-fog-v2.md</c> §1a). A member's owner ids are those of the settlements and armies
+    /// their account holds in this world. Just the viewer's own when they are in no guild, or are anonymous (no account to be a member).
+    /// </summary>
+    private async Task<IReadOnlyList<string>> ResolveMemberOwnerIdsAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken)
+    {
+        var viewerUserId = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && s.OwnerId == ownerId && s.UserId != SystemUserIds.Abandoned)
+            .Select(s => (Guid?)s.UserId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        viewerUserId ??= await _dbContext.Armies
+            .AsNoTracking()
+            .Where(a => a.WorldId == worldId && a.OwnerId == ownerId && a.UserId != SystemUserIds.Abandoned)
+            .Select(a => (Guid?)a.UserId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (viewerUserId is null)
+        {
+            return [ownerId];
+        }
+
+        var guildId = await _dbContext.GuildMemberships
+            .AsNoTracking()
+            .Where(m => m.UserId == viewerUserId && m.Guild!.WorldId == worldId && m.Guild.DisbandedAt == null)
+            .Select(m => (Guid?)m.GuildId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (guildId is null)
+        {
+            return [ownerId];
+        }
+
+        var memberUserIds = _dbContext.GuildMemberships
+            .Where(m => m.GuildId == guildId)
+            .Select(m => m.UserId);
+        var fromSettlements = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && memberUserIds.Contains(s.UserId))
+            .Select(s => s.OwnerId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var fromArmies = await _dbContext.Armies
+            .AsNoTracking()
+            .Where(a => a.WorldId == worldId && memberUserIds.Contains(a.UserId))
+            .Select(a => a.OwnerId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        return [ownerId, .. fromSettlements.Concat(fromArmies).Where(o => o != ownerId).Distinct().Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>
+    /// Adds one owner's vision sources, explored discs and live army discs. The one place a realm's sight is derived, for the viewer
+    /// and for each guildmate alike.
+    /// </summary>
+    private static void AddVision(
+        IReadOnlyList<SettlementEntity> settlements,
+        IReadOnlyList<ArmyEntity> travellingArmies,
+        IReadOnlyDictionary<Guid, ConnectedRealm> realms,
+        DateTimeOffset gameNow,
+        List<FogVisionSource> sources,
+        List<ExploredDisc> discs,
+        List<ExploredDisc> liveArmyDiscs)
+    {
+        var ravensBySettlement = new Dictionary<Guid, int>();
         foreach (var settlement in settlements)
         {
             var domain = settlement.ToDomain();
@@ -226,7 +330,6 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         // late (server restart, closed browser) must not leave gaps in the trail. Hexes are deduped per radius, so
         // overlapping armies of one realm cost one disc per hex.
         var armyHexes = new HashSet<(HexCoord Hex, int Radius)>();
-        var liveArmyDiscs = new List<ExploredDisc>();
         foreach (var armyEntity in travellingArmies)
         {
             // The army's origin settlement's Ravens widen its walked-ground reveal too (an army without a home has none).
@@ -244,34 +347,28 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         }
 
         discs.AddRange(armyHexes.Select(h => new ExploredDisc(h.Hex, h.Radius)));
-
-        var merged = persist
-            ? await MergeAndSaveAsync(worldId, ownerId, discs, now, cancellationToken).ConfigureAwait(false)
-            : new Dictionary<FogChunkCoord, ExploredChunkData>();
-
-        return new ExploredArea(worldId, ownerId, world.Radius, settlements, sources, discs, liveArmyDiscs, merged);
     }
 
     /// <summary>
-    /// The stored chunks of <paramref name="ownerId"/> inside an inclusive
-    /// chunk rectangle — a range scan on the primary key. Untouched chunks
+    /// The stored chunks of <paramref name="ownerIds"/> (the viewer and their guildmates, <see cref="ExploredArea.MemberOwnerIds"/>)
+    /// inside an inclusive chunk rectangle — a range scan on the primary key — OR-ed per chunk. Untouched chunks
     /// have no entry.
     /// </summary>
     public async Task<Dictionary<FogChunkCoord, ExploredChunkData>> LoadRectAsync(
         Guid worldId,
-        string ownerId,
+        IReadOnlyList<string> ownerIds,
         FogChunkCoord min,
         FogChunkCoord max,
         CancellationToken cancellationToken = default)
     {
         var rows = await _dbContext.PlayerExploredChunks
             .AsNoTracking()
-            .Where(c => c.WorldId == worldId && c.OwnerId == ownerId
+            .Where(c => c.WorldId == worldId && ownerIds.Contains(c.OwnerId)
                 && c.ChunkU >= min.U && c.ChunkU <= max.U
                 && c.ChunkV >= min.V && c.ChunkV <= max.V)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return rows.ToDictionary(r => new FogChunkCoord(r.ChunkU, r.ChunkV), ToData);
+        return UnionByChunk(rows);
     }
 
     /// <summary>
@@ -373,9 +470,8 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         // Only a group with no hex visible by current sources reaches here, so none of these hexes is answered by them. One read of the
         // stored chunks any hex's neighbourhood touches; a group none of whose chunks the owner has a row for is skipped without walking its hexes.
         var chunksOf = pending.ToDictionary(i => i, i => orderedGroups[i].SelectMany(NeighbourhoodChunks).ToHashSet());
-        var rows = await LoadChunkRowsAsync(
-            area.WorldId, area.OwnerId, chunksOf.Values.SelectMany(c => c), tracked: false, cancellationToken).ConfigureAwait(false);
-        var data = rows.ToDictionary(r => r.Key, r => ToData(r.Value));
+        var data = await LoadChunkDataAsync(
+            area.WorldId, area.MemberOwnerIds, chunksOf.Values.SelectMany(c => c), cancellationToken).ConfigureAwait(false);
         foreach (var i in pending)
         {
             if (!chunksOf[i].Any(data.ContainsKey))
@@ -451,14 +547,13 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
             return visible;
         }
 
-        var rows = await LoadChunkRowsAsync(
-            area.WorldId, area.OwnerId, remaining.SelectMany(NeighbourhoodChunks), tracked: false, cancellationToken).ConfigureAwait(false);
-        if (rows.Count == 0)
+        var data = await LoadChunkDataAsync(
+            area.WorldId, area.MemberOwnerIds, remaining.SelectMany(NeighbourhoodChunks), cancellationToken).ConfigureAwait(false);
+        if (data.Count == 0)
         {
             return visible;
         }
 
-        var data = rows.ToDictionary(r => r.Key, r => ToData(r.Value));
         foreach (var hex in remaining)
         {
             if (IsNearStored(hex, data))
@@ -481,17 +576,16 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         }
 
         var wanted = PersistedExploredBitset.GroupByChunk(remaining);
-        var rows = await LoadChunkRowsAsync(area.WorldId, area.OwnerId, wanted.Keys, tracked: false, cancellationToken)
+        var rows = await LoadChunkDataAsync(area.WorldId, area.MemberOwnerIds, wanted.Keys, cancellationToken)
             .ConfigureAwait(false);
 
         foreach (var (chunk, hexes) in wanted)
         {
-            if (!rows.TryGetValue(chunk, out var row))
+            if (!rows.TryGetValue(chunk, out var data))
             {
                 continue;
             }
 
-            var data = ToData(row);
             foreach (var hex in hexes)
             {
                 if (PersistedExploredBitset.Contains(chunk, data, hex))
@@ -552,8 +646,8 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
             return seen;
         }
 
-        var rows = await LoadChunkRowsAsync(
-            area.WorldId, area.OwnerId, remaining.SelectMany(r => r.Chunks), tracked: false, cancellationToken)
+        var rows = await LoadChunkDataAsync(
+            area.WorldId, area.MemberOwnerIds, remaining.SelectMany(r => r.Chunks), cancellationToken)
             .ConfigureAwait(false);
         var exploredChunks = rows
             .Where(r => r.Value.IsFull || (r.Value.Bits is not null && r.Value.Bits.Any(b => b != 0)))
@@ -690,23 +784,21 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
             return (merged, false);
         }
 
-        var wanted = PersistedExploredBitset.GroupByChunk(
-            discs.SelectMany(d => d.Centre.WithinRadius(d.Radius)).Distinct());
+        var wanted = GroupDiscsByChunk(discs);
         var rows = await LoadChunkRowsAsync(worldId, ownerId, wanted.Keys, tracked: true, cancellationToken)
             .ConfigureAwait(false);
 
         var inserting = false;
-        foreach (var (chunk, hexes) in wanted)
+        foreach (var (chunk, next, grew) in MergeDiscs(
+            wanted, c => rows.TryGetValue(c, out var r) ? ToData(r) : ExploredChunkData.None))
         {
-            var hasRow = rows.TryGetValue(chunk, out var row);
-            var existing = hasRow ? ToData(row!) : ExploredChunkData.None;
-            var next = PersistedExploredBitset.Merge(chunk, existing, hexes, out var grew);
             merged[chunk] = next;
             if (!grew)
             {
                 continue;
             }
 
+            var hasRow = rows.TryGetValue(chunk, out var row);
             if (!hasRow)
             {
                 row = new PlayerExploredChunkEntity
@@ -728,9 +820,47 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         return (merged, inserting);
     }
 
+    /// <summary>The hexes of every disc, grouped by the fog chunk each lies in. The one disc-to-chunks step of every merge.</summary>
+    public static Dictionary<FogChunkCoord, List<HexCoord>> GroupDiscsByChunk(IEnumerable<ExploredDisc> discs)
+        => PersistedExploredBitset.GroupByChunk(discs.SelectMany(d => d.Centre.WithinRadius(d.Radius)).Distinct());
+
+    /// <summary>
+    /// ORs each chunk's grouped hexes into <paramref name="existing"/>'s data for it, in memory. The one merge both the
+    /// persisting path (<see cref="StageAsync"/>) and read-only views (the fog overview) use.
+    /// </summary>
+    public static IEnumerable<(FogChunkCoord Chunk, ExploredChunkData Next, bool Grew)> MergeDiscs(
+        IReadOnlyDictionary<FogChunkCoord, List<HexCoord>> wanted, Func<FogChunkCoord, ExploredChunkData> existing)
+    {
+        foreach (var (chunk, hexes) in wanted)
+        {
+            var next = PersistedExploredBitset.Merge(chunk, existing(chunk), hexes, out var grew);
+            yield return (chunk, next, grew);
+        }
+    }
+
+    /// <summary>The tracked or untracked rows of one owner for the given chunks — the write path's load (a single owner's own rows).</summary>
     private async Task<Dictionary<FogChunkCoord, PlayerExploredChunkEntity>> LoadChunkRowsAsync(
         Guid worldId,
         string ownerId,
+        IEnumerable<FogChunkCoord> chunks,
+        bool tracked,
+        CancellationToken cancellationToken)
+    {
+        var rows = await QueryChunkRowsAsync(worldId, [ownerId], chunks, tracked, cancellationToken).ConfigureAwait(false);
+        return rows.ToDictionary(r => new FogChunkCoord(r.ChunkU, r.ChunkV));
+    }
+
+    /// <summary>The stored data of the given chunks across <paramref name="ownerIds"/>, OR-ed per chunk. The read path's load.</summary>
+    private async Task<Dictionary<FogChunkCoord, ExploredChunkData>> LoadChunkDataAsync(
+        Guid worldId,
+        IReadOnlyList<string> ownerIds,
+        IEnumerable<FogChunkCoord> chunks,
+        CancellationToken cancellationToken)
+        => UnionByChunk(await QueryChunkRowsAsync(worldId, ownerIds, chunks, tracked: false, cancellationToken).ConfigureAwait(false));
+
+    private async Task<List<PlayerExploredChunkEntity>> QueryChunkRowsAsync(
+        Guid worldId,
+        IReadOnlyList<string> ownerIds,
         IEnumerable<FogChunkCoord> chunks,
         bool tracked,
         CancellationToken cancellationToken)
@@ -742,14 +872,14 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         }
 
         // Two IN lists (columns, rows) narrow the primary-key scan; the exact
-        // pairs are filtered in memory. Rows only exist where the owner has
+        // pairs are filtered in memory. Rows only exist where the owners have
         // explored, so the over-fetch of the cross product is bounded by
         // their own history.
         var us = wanted.Select(c => c.U).Distinct().ToList();
         var vs = wanted.Select(c => c.V).Distinct().ToList();
 
         var query = _dbContext.PlayerExploredChunks
-            .Where(c => c.WorldId == worldId && c.OwnerId == ownerId
+            .Where(c => c.WorldId == worldId && ownerIds.Contains(c.OwnerId)
                 && us.Contains(c.ChunkU) && vs.Contains(c.ChunkV));
         if (!tracked)
         {
@@ -757,9 +887,22 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         }
 
         var rows = await query.ToListAsync(cancellationToken).ConfigureAwait(false);
-        return rows
-            .Where(r => wanted.Contains(new FogChunkCoord(r.ChunkU, r.ChunkV)))
-            .ToDictionary(r => new FogChunkCoord(r.ChunkU, r.ChunkV));
+        return [.. rows.Where(r => wanted.Contains(new FogChunkCoord(r.ChunkU, r.ChunkV)))];
+    }
+
+    /// <summary>One entry per chunk: the rows of every owner for it OR-ed together (<see cref="PersistedExploredBitset.Union"/>).</summary>
+    private static Dictionary<FogChunkCoord, ExploredChunkData> UnionByChunk(IEnumerable<PlayerExploredChunkEntity> rows)
+    {
+        var result = new Dictionary<FogChunkCoord, ExploredChunkData>();
+        foreach (var row in rows)
+        {
+            var coord = new FogChunkCoord(row.ChunkU, row.ChunkV);
+            result[coord] = result.TryGetValue(coord, out var existing)
+                ? PersistedExploredBitset.Union(existing, ToData(row))
+                : ToData(row);
+        }
+
+        return result;
     }
 
     private static ExploredChunkData ToData(PlayerExploredChunkEntity row) => new(row.Bits, row.IsFull);

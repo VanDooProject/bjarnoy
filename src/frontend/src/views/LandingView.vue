@@ -8,6 +8,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
+import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { topPhoneLayerId, useHiddenUnderPhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
 import { useJoinBlockedLabel } from '../composables/useJoinBlockedLabel';
 import PlayIntroButton from '../intro/PlayIntroButton.vue';
@@ -438,7 +439,7 @@ const isTouch = useMediaQuery(TOUCH_QUERY);
 // screen competes with the tutorial. It comes back the moment onboarding
 // finishes (`guidance.complete`), when the completion banner hands off to
 // the full game. Desktop, and the pre-founding column/floating
-// "I already have a realm" menu, are unaffected — this only ever swaps the *founded*-branch
+// "I have a settlement" menu, are unaffected — this only ever swaps the *founded*-branch
 // TopBar below.
 const hideBarForTutorial = computed(
   () => isCompactHudLanding.value && player.hasFoundedSettlement && !guidance.value.complete,
@@ -678,7 +679,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   if (!player.hasFoundedSettlement) {
     // Player logout/login gate: a click on the preview must not found a
     // throwaway settlement while ReturningLoginPanel is offering to log
-    // back into a real one — the panel's own "Start a new realm instead"
+    // back into a real one — the panel's own "Start a new settlement instead"
     // button is the only way to fall through to founding here.
     if (showReturningLoginGate.value) return;
     if (tile.terrain === 'sea' || tile.terrain === 'lake' || tile.terrain === 'inlandlake' || founding.value || joinBlocked.value) return;
@@ -900,18 +901,8 @@ async function foundHere(coord: AxialCoord) {
   }
 }
 
-// Fog v2 (map-fog-v2.md §3): same watcher as SettlementView.vue's — without
-// it, founding here (world.startHudSync() in foundHere, above) leaves the
-// fog quads on their opaque "fully unknown" placeholder forever, since
-// nothing else pushes a freshly built/fetched mask into the renderer once
-// isFogActive() flips true. Watching both together covers the renderer not
-// existing yet on the tick a mask resolves.
-watch(
-  [() => canvasRef.value?.renderer, () => world.fogMaskBitmap, () => world.fogMaskBounds, () => world.fogCoverage],
-  ([renderer, bitmap, bounds, coverage]) => {
-    if (renderer && bitmap && bounds && coverage) renderer.setFogMask(bounds, bitmap, coverage);
-  },
-);
+// Fog v2 (map-fog-v2.md §3): the fetched fog mask and overview go into the renderer (see the composable).
+useFogMaskSync(() => canvasRef.value?.renderer);
 
 // Fog chunks are fetched for the ground the camera actually sees (§3): the
 // renderer reports which chunks that is as it pans/zooms, the store debounces
@@ -981,14 +972,14 @@ watch(
     <!-- landing-page-defects.md L1: a visitor with no settlement yet gets a
          village view (not a marketing page), but the header around it must
          not pretend they're already in-game. The full HudNav is
-         `WORLD MAP · LEADERBOARDS · REPORTS · ALLIANCE · DOCS · LANDING` —
+         `WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS · LANDING` —
          two of those are dead clicks pre-founding (`/world` bounces straight
          back to `/` per the router guard above; `LANDING` is a self-link),
-         and `REPORTS`/`ALLIANCE` are multiplayer surfaces with nothing in
+         and `REPORTS`/`GUILD` are multiplayer surfaces with nothing in
          them for someone who hasn't founded anything (the account-creation
          deferral rule in docs/design/zip-brainstorms.md:44). The mockup
          (docs/design/img/but_building_on_map.png) has exactly one thing on
-         the right pre-founding: "I already have a realm". Once founded, the
+         the right pre-founding: "I have a settlement". Once founded, the
          view flips into settlement mode in place (see foundHere below, no
          route change) and the in-game nav becomes correct again — hence the
          switch on the same flag that gates everything else in this view. -->
@@ -1100,8 +1091,8 @@ watch(
       :scale="ringScreen.scale"
       :actions="ringActions"
       :categories="ringCategories"
-      :terrain-label="ringTerrainLabel"
-      :coord-label="ringCoordLabel"
+      :hub-label="ringTerrainLabel"
+      :hub-sub="ringCoordLabel"
       :bounds="ringBounds"
       :stock="world.hud.available"
       :error="ringError"

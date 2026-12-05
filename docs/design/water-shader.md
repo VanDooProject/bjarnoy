@@ -44,14 +44,15 @@ player-facing graphics-settings UI.
 
 ## 1. What exists today
 
-### 1.1 World map — there is no water in the canvas at all
+### 1.1 World map — the sea is a plain backdrop, open sea hexes are not drawn
 
-This is the single most surprising fact about the current renderer and it
-drives most of §3.
-
-- The sea is a **CSS `radial-gradient` on the container `<div>`**, *behind* the
-  canvas — `components/map/WorldMapCanvas.vue`'s `.map-container` background
-  (`#2a92ae` → `#14657f` → `#0b3c50`).
+- The sea is the in-canvas **`SeaBackdrop`** (`lib/map/seaBackdrop.ts`): an opaque
+  screen-space quad at the bottom of `underFogLayer`, a radial gradient
+  (`WORLD_SEA_GRADIENT`: `#2a92ae` → `#14657f` → `#0b3c50`). It sits inside the
+  fog's filtered subtree, so the dark tier greys it; the water mesh only covers
+  the last baked mask rect and no longer leaves saturated sea uncovered. The
+  container keeps the same gradient as CSS (`WORLD_SEA_GRADIENT_CSS`) for the
+  moment before the first frame and a lost WebGL context.
 - Islands are flat coloured hex polygons drawn into one `Graphics`
   (`HexMapRenderer.rebuildTerrainFlat`, `WORLD_TERRAIN_FILL`). Open sea is
   skipped outright: `if (tile.terrain === 'sea') continue;`
@@ -299,11 +300,10 @@ world
  └─ ...
 ```
 
-The sea body replaces what the CSS gradient was doing, and the island
-polygons cover the shader wherever there is land. Keep the CSS gradient in
-`WorldMapCanvas.vue` unchanged as the fallback for a lost WebGL context or a
-switched-off `seaBody` flag; it should be tuned to match the shader's own deep
-colour so flipping the flag is a small change, not a jarring one.
+The sea body is drawn over the `SeaBackdrop`, and the island polygons cover the
+shader wherever there is land. The backdrop is the fallback for a switched-off
+`seaBody` flag; the shader's shallow/deep colours read from the same
+`WORLD_SEA_GRADIENT`, so flipping the flag is a small change, not a jarring one.
 
 ### 3.3 Settlement mode — above `terrainBase`, and the legacy-art caveat
 
@@ -313,12 +313,18 @@ the ground art, below the tall art in `terrainTop`:
 ```
 world
  ├─ terrainBase     ground art (incl. water tiles)
+ ├─ hoverLayer      hover outline — under the water, so foam and crests cover it
  ├─ waterLayer.mesh ← NEW
  ├─ borderLayer
- ├─ hoverLayer
  ├─ terrainTop      tall art — draws over the water effects
  └─ ...
 ```
+
+The hover outline lies on the ground art like anything else in the water: the
+shore foam covers it and the crest lines run across it. On a sea hex it is drawn
+on the sea's lowered top face, and land in front hides the part of it that lies
+on that land's top face (the same rule the realm border follows on coasts). The
+pinned-hex highlight and the reach wash stay above the water.
 
 No container split, no reordering. That this works at all is a property of the
 art pack, so it is worth writing down what was measured rather than assumed.
@@ -530,7 +536,7 @@ World mode only. Base colour ramped by the mask's R channel: shallow teal at
 the coast → deep blue offshore, over the existing palette
 (`#2a92ae`/`#14657f`/`#0b3c50`), plus a very low-frequency fbm mottle so a
 large expanse of open water isn't a flat fill. Off → the mesh outputs nothing
-here and the CSS gradient shows through.
+here and the `SeaBackdrop` gradient shows through.
 
 In settlement mode this term is always off: the painted tiles are the sea
 body.
@@ -1134,7 +1140,7 @@ The river overlay is drawn over that.
 `riverMaskCore.ts` decides per full-resolution pixel: opaque and `b > r + 40 && b >= g`. River and creek water is navy (about
 16,48..64,96..128), stream water cyan (about 64..80,144..160,160..192); grass, sand, rock and cliff skirts are red- or green-led and
 fail it. The 0/1 map is closed (grow 1, shrink 1) to fill the pinholes of the dithered render, then box-downsampled 2x2. Only
-`_base` frames of `^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|hammerschmiede|riverbridge|bearrapids)(_|$)`
+`_base` frames of `^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids)(_|$)`
 get a mask, and only with at least 50 water texels at full resolution. A texel is water at mask value 128.
 
 **Downstream: from the data.** A river tile flows towards its `outDirection` and takes its `inDirections` as inflows; a `mouth`
@@ -1340,7 +1346,7 @@ export interface WaterDebugFlags {
   causticShadows: boolean;
   /** Shader shoreline foam (§4.3). */
   shorelineFoam: boolean;       // default true
-  /** Shader sea body under the world map (§4.1); off → the CSS gradient shows through. */
+  /** Shader sea body under the world map (§4.1); off → the SeaBackdrop gradient shows through. */
   seaBody: boolean;             // default true
   /** The world map's wave squiggle sprites (waveLayer) — its surface pattern of record. */
   legacyWaveSquiggles: boolean; // default true

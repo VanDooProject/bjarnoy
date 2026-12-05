@@ -13,15 +13,17 @@ export type DocsPageId =
   | 'shrines'
   | 'walls'
   | 'training'
+  | 'units'
   | 'founding'
   | 'beachCamp'
   | 'realm'
   | 'landMovement'
   | 'ships'
   | 'wildlifeCamps'
-  | 'wastedLands';
+  | 'wastedLands'
+  | 'premium';
 
-export type DocsGroupId = 'story' | 'island' | 'building' | 'move' | 'beyond';
+export type DocsGroupId = 'story' | 'island' | 'building' | 'move' | 'beyond' | 'account';
 
 /**
  * How a page's art sits in its header: `icon` beside the title (a page about one tile or building family),
@@ -91,7 +93,7 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
   ]),
   group('building', [
     page('techTree', '/docs/tech-tree', 'druidhut_SE_level006', 'backdrop', ['production', 'shrines', 'walls']),
-    page('production', '/docs/production', 'anim:reindeerherder:4', 'icon', ['techTree', 'shrines', 'bogLands']),
+    page('production', '/docs/production', 'anim:reindeerherder:3', 'icon', ['techTree', 'shrines', 'bogLands']),
     // The Shrine of Thor's art family is `torshrine` (buildingArt.ts); its last level is 3.
     page('shrines', '/docs/shrines', 'torshrine_SE_level003', 'icon', ['techTree', 'production', 'landMovement']),
     page('walls', '/docs/walls', 'palisade_gate180_SE_level002', 'icon', ['landMovement', 'techTree', 'wastedLands']),
@@ -99,6 +101,7 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
   ]),
   group('move', [
     page('training', '/docs/training', 'barracks_SE_level004', 'backdrop', ['founding', 'ships', 'realm']),
+    page('units', '/docs/units', 'archeryrange_SE_level004', 'backdrop', ['training', 'ships', 'landMovement']),
     page('founding', '/docs/founding', 'cartworkshop_SE_level004', 'backdrop', ['landMovement', 'wildlifeCamps', 'realm']),
     page('beachCamp', '/docs/beach-camp', 'beachcamp_SE_level001', 'backdrop', ['founding', 'ships', 'realm']),
     page('landMovement', '/docs/land-movement', 'riverbridge_SE_level004', 'backdrop', ['walls', 'wildlifeCamps', 'founding']),
@@ -107,6 +110,9 @@ export const DOCS_GROUPS: DocsGroupEntry[] = [
   group('beyond', [
     page('wildlifeCamps', '/docs/wildlife-camps', 'camp:boarwallow', 'icon', ['landMovement', 'bogLands', 'wastedLands']),
     page('wastedLands', '/docs/wasted-lands', 'jotunwatchtower_SE_level002', 'backdrop', ['wildlifeCamps', 'walls', 'landMovement']),
+  ]),
+  group('account', [
+    page('premium', '/docs/premium', 'greathall_SE_level003', 'backdrop', ['training', 'landMovement', 'wildlifeCamps']),
   ]),
 ];
 

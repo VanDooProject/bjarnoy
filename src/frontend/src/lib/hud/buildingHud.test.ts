@@ -3,7 +3,6 @@ import type { BuildingDefinitionResponse, BuildOrderResponse, TrainingOrderRespo
 import {
   HUD_BOX_FONT_PX,
   HUD_TIER,
-  affordableInSeconds,
   ageViewModel,
   buildingHudViewModel,
   hudMarkerKeys,
@@ -85,6 +84,15 @@ describe('upgrade state', () => {
     expect(vm.dial.ring).toBe('blocked');
   });
 
+  it('shows the slowest missing resource\'s time, rounded up like the ring card', () => {
+    const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3, { cost: stock({ wood: 100, stone: 100 }) })], available: stock(), rates: stock({ wood: 3600, stone: 360 }) }));
+    expect(vm.upgrade.affordableInSeconds).toBe(1000);
+  });
+
+  it('shows no time when a missing resource has no income', () => {
+    expect(buildingHudViewModel(input({ available: stock({ wood: 40 }), rates: stock() })).upgrade.affordableInSeconds).toBeNull();
+  });
+
   it('is longhouse-locked when the settlement Longhouse is too low', () => {
     const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3, { requiredLonghouseLevel: 9 })] }));
     expect(vm.upgrade.state).toBe('longhouse');
@@ -153,15 +161,6 @@ describe('upgrade state', () => {
     expect(done.upgrade).toMatchObject({ state: 'max', crown: true });
     // A catalogue whose last level is below the type ceiling: standing there is max.
     expect(buildingHudViewModel(input({ level: 3, definitions: [def(1), def(2), def(3)] })).upgrade.state).toBe('max');
-  });
-});
-
-describe('affordableInSeconds', () => {
-  it('takes the slowest missing resource', () => {
-    expect(affordableInSeconds([{ resource: 'wood', amount: 100 }, { resource: 'stone', amount: 100 }], stock({ wood: 3600, stone: 360 }))).toBe(1000);
-  });
-  it('is null when a missing resource has no income', () => {
-    expect(affordableInSeconds([{ resource: 'iron', amount: 5 }], stock())).toBeNull();
   });
 });
 
@@ -347,18 +346,17 @@ describe('tierFor', () => {
 });
 
 describe('markerAt', () => {
-  const area = (hexKey: string, cx: number, z: number, box?: { x: number; y: number; w: number; h: number }) => ({ key: hexKey, hexKey, disc: { cx, cy: 100, r: 20 }, box, z });
-  it('gives the marker whose dial or box holds the point', () => {
-    const areas = [area('1,0', 100, 0, { x: 100, y: 85, w: 120, h: 30 }), area('2,0', 300, 1)];
+  const area = (hexKey: string, cx: number, z: number) => ({ key: hexKey, hexKey, disc: { cx, cy: 100, r: 20 }, z });
+  it('gives the marker whose dial disc holds the point', () => {
+    const areas = [area('1,0', 100, 0), area('2,0', 300, 1)];
     expect(markerAt({ x: 105, y: 110 }, areas)?.hexKey).toBe('1,0');
-    expect(markerAt({ x: 200, y: 100 }, areas)?.hexKey).toBe('1,0');
     expect(markerAt({ x: 290, y: 95 }, areas)?.hexKey).toBe('2,0');
-    expect(markerAt({ x: 100, y: 200 }, areas)).toBeNull();
+    expect(markerAt({ x: 200, y: 100 }, areas)).toBeNull();
   });
-  it('takes the top-most of overlapping markers', () => {
-    const areas = [area('1,0', 100, 2, { x: 100, y: 85, w: 120, h: 30 }), area('2,0', 180, 1)];
-    expect(markerAt({ x: 170, y: 100 }, areas)?.hexKey).toBe('1,0');
-    expect(markerAt({ x: 170, y: 100 }, [areas[0]!, { ...areas[1]!, z: 3 }])?.hexKey).toBe('2,0');
+  it('takes the top-most of overlapping dials', () => {
+    const areas = [area('1,0', 100, 2), area('2,0', 120, 1)];
+    expect(markerAt({ x: 110, y: 100 }, areas)?.hexKey).toBe('1,0');
+    expect(markerAt({ x: 110, y: 100 }, [areas[0]!, { ...areas[1]!, z: 3 }])?.hexKey).toBe('2,0');
   });
 });
 

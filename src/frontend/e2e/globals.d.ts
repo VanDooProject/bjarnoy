@@ -42,13 +42,14 @@ declare global {
     dialScreenPoint(coord: AxialCoord): { x: number; y: number };
     whenFrameRendered(): Promise<void>;
     forceRebuild(opts?: { transition?: { durationMs: number; delayMs?: (coord: AxialCoord) => number } }): void;
-    markerVisibility(): { badges: Record<string, number> };
     lastArmyOverlayFrame(): ArmyOverlayFrameSnapshot;
     readonly renderedFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };
     readonly cameraAnimating: boolean;
     readonly previewCenter: AxialCoord | undefined;
+    /** `coordKey` of the hex the mouse hovers (over a HUD marker: the marker's own hex), null for none. */
+    readonly hoveredHexKey: string | null;
     /** `private` in HexMapRenderer; read at runtime only, as a test probe (zoom-transition.spec.ts). */
     readonly options: { mode: string };
   }

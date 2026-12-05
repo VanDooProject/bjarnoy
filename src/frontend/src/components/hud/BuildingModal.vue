@@ -10,7 +10,7 @@ import { useI18n } from 'vue-i18n';
 import type { Tile } from '../../lib/map/types';
 import type { ResourceLine } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
-import { formatBuildingModifier } from '../../lib/map/buildingStatsText';
+import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
 import BuildingOutputText from './BuildingOutputText.vue';
 import ResourceCost from '../ResourceCost.vue';
 import { buildingName, terrainName, runeTypeName, runeRarityName } from '../../i18n/catalogueNames';
@@ -229,7 +229,7 @@ const sub = computed(() => {
 });
 const level = computed(() => props.tile.buildingLevel ?? 0);
 
-// Same terrain-adjacency helper hoverInfoFor/buildingStats uses in
+// Same stats helper hoverInfoFor/buildingStats uses in
 // HexMapRenderer.ts, so the modal's "current stats" match whatever the hover
 // tooltip just showed.
 const getTile = (q: number, r: number): Tile => world.model.getTile(q, r);
@@ -243,7 +243,7 @@ const currentStats = computed(() =>
   buildingStats.value
     ? {
         output: buildingStats.value.output ? scaleOutput(buildingStats.value.output, world.worldSpeedFactor) : undefined,
-        modifier: buildingStats.value.modifier ? formatBuildingModifier(buildingStats.value.modifier, t) : undefined,
+        modifier: formatStatsModifiers(buildingStats.value, t),
       }
     : undefined,
 );

@@ -773,7 +773,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
 
         var after = await GetAsync(client, settlement.Id);
         Assert.Equal(1, after!.Construction.WaitingOrders);
-        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MaxWaitingOrders
+        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MinWaitingOrders (2 slots at longhouse level 1)
         Assert.True(after.Resources.Reserved.Wood > 0);
         Assert.Equal(after.Resources.Stock.Wood - after.Resources.Reserved.Wood, after.Resources.Available.Wood, 0);
     }
@@ -897,12 +897,16 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal("defense", Of("tower").RingCategory);
         Assert.Equal(["bog"], Of("tower").AlsoOnBogKinds);
         Assert.Equal("military", Of("smithy").RingCategory);
+        Assert.Equal("resource", Of("fishinghut").RingCategory);
+        Assert.Equal("religion", Of("shrineofnjord").RingCategory);
+        Assert.Equal("ships", Of("harbour").RingCategory);
+        Assert.Equal("ships", Of("shipyard").RingCategory);
         Assert.Equal(["grass"], Of("smithy").AllowedTerrain);
         Assert.Equal(["creek"], Of("hammerschmiede").RequiresBogKinds);
-        Assert.Equal(["half"], Of("fishinghut").LakeShoreKinds);
+        Assert.Equal(["half", "inlet", "shore"], Of("fishinghut").LakeShoreKinds);
         Assert.Equal(["bend", "bend60", "straight"], Of("sawmill").RequiresRiverShapes);
         Assert.Equal(["loop"], Of("sawmill").ExcludedRiverVariants);
-        Assert.Equal(["straight"], Of("cropmill").RequiresRiverShapes);
+        Assert.Equal(["bend", "straight"], Of("cropmill").RequiresRiverShapes);
         Assert.True(Of("quarry").NewPlacementDisabled);
         Assert.False(Of("farm").NewPlacementDisabled);
         Assert.True(Of("palisade").AlsoOnCoastalWater);
@@ -935,6 +939,14 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal(
             [new BuildingPrerequisiteResponse("storagehouse", 25)],
             levelOne.Single(d => d.Type == "greatstorehouse").Prerequisites);
+
+        // A soil-tagged prerequisite applies only on islands of that soil, and a soil-bound building names its soil.
+        Assert.Equal(
+            [new BuildingPrerequisiteResponse("cropmill", 5, "wheat"), new BuildingPrerequisiteResponse("pumpkinfarm", 15, "pumpkin")],
+            levelOne.Single(d => d.Type == "shrineoffreyja").Prerequisites);
+        Assert.Equal("wheat", levelOne.Single(d => d.Type == "cropmill").RequiredSoil);
+        Assert.Equal("pumpkin", levelOne.Single(d => d.Type == "pumpkinfarm").RequiredSoil);
+        Assert.Null(levelOne.Single(d => d.Type == "meadery").RequiredSoil);
 
         // Prerequisites gate placement, so they sit on level 1 only — the
         // Great Storehouse no longer carries its own on every level.

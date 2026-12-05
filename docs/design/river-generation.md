@@ -543,7 +543,9 @@ determinism) and the `green_island_valley_stream` scenario of the shared golden 
 
 ### Mountain ranges and forest patches (terrain)
 
-Green islands: `terrainAt`/`TerrainAt` make a hex mountain when `chainMountainAt` says so (depth at most 0.8): a chain
+Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation
+version (see [world generation rules](./world-generation-rules.md#mountain-generation-version-and-mountain-style)).
+Version 1, the only one so far, makes a hex mountain when `mountainV1At`/`MountainV1At` says so (depth at most 0.8): a chain
 along the island's spine (`spineAt`: arc length `s`, signed distance `d`, half-width `w` in the coast-warped island
 space), with passes where a 1D width profile drops, a rough rim, a second parallel chain on islands wider than 26 and
 tapered spur arms off the massifs. Every other hex is forest when the grove field (`groveForestAt`: round groves on a
@@ -653,8 +655,12 @@ There is no reach-budget rejection any more: the clamp shrinks a too-big island 
 
 `IslandCellSize`, `IslandChance`, `IslandMaxReach`, `IslandMinGap`, `IslandMin/MaxWidth`, `IslandMin/MaxSegments`, `IslandMin/MaxElongation`,
 `IslandMin/MaxBend`, `IslandCoastWarp`/`Scale`, `IslandCoastNoise`/`Scale`, `IslandSmallShare`,
-`IslandLargeShare`, plus the beach/mountain thresholds and rockiness, are persisted per world (`WorldEntity`
+`IslandLargeShare`, plus the beach/mountain thresholds and rockiness and `MountainGenVersion`, are persisted per world (`WorldEntity`
 columns), sent to the client in `WorldGenerationResponse` and overridable in the admin reseed form and lab.
+`MountainGenVersion` (1 = the mountain rule above; the only version this build accepts) defaults to
+`MountainGenVersions.NewWorldDefault` / `MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT` for a new world; the migration set every
+existing world to 1. It changes only through a reseed. `MountainStyle` (`singleTile` | `peak`, art only) is a world
+setting, not a generation knob: the admin world settings change it without a reseed, and `WorldResponse` carries it.
 Everything else (taper, width scales, second warp octave, octave weights, islet parameters, class scales,
 jitter 0.55) is a code constant mirrored on both sides (`IslandShapeConstants` / `ISLAND_SHAPE`).
 `WorldGenerationOptions.Compact` (and `COMPACT_GENERATION` in TS) is the same shape at test/dev scale.

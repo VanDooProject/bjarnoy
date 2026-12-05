@@ -494,6 +494,7 @@ public sealed class SettlementService(
     /// founding's <c>SystemUserIds.Abandoned</c> fallback) — a founding
     /// convoy can only ever have been dispatched by an already-real account
     /// (see <c>ArmyService.DispatchAsync</c>'s Found-specific check).
+    /// <paramref name="convoyLoot"/> (what the army carried) is added to the founding stock, capped at the new storage limits.
     /// </summary>
     public async Task<SettlementEntity> FoundFromConvoyAsync(
         Guid worldId,
@@ -503,6 +504,7 @@ public sealed class SettlementService(
         string ownerId,
         string name,
         IReadOnlyList<UnitStack> startingGarrison,
+        ResourceAmounts convoyLoot,
         DateTimeOffset now,
         double speedFactor,
         CancellationToken cancellationToken = default)
@@ -531,7 +533,8 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.Longhouse, 1)],
             // The convoy's escort stands at the new longhouse, the only spot a new settlement has.
             SpotStacks = [.. startingGarrison.Select(g => new SpotStack(coord, g.Type, g.Count))],
-            Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock, production, capacity, now),
+            // What the convoy carried in its loot is added to the founding stock, as far as the new storage holds it.
+            Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock + convoyLoot, production, capacity, now),
         });
 
         _dbContext.Settlements.Add(settlement);
@@ -569,9 +572,9 @@ public sealed class SettlementService(
     /// <summary>
     /// Sets up a beach camp from a camp-builder army that has stood on its site for the whole build time
     /// (<c>ArmyService.ResolveCampAsync</c> has re-checked the site): a one-hex settlement with a <see cref="BuildingType.BeachCamp"/>
-    /// at its centre and no Longhouse. <paramref name="garrison"/> is what came along (the camp builders are used up) and
-    /// <paramref name="food"/> the army's leftover provisions, which become the camp's food pile (clamped to its capacity). The
-    /// camp's cost was in the army's loot and is consumed. Like a founded settlement it joins the player's linked realm.
+    /// at its centre and no Longhouse. <paramref name="garrison"/> is what came along (two camp builders are used up),
+    /// <paramref name="food"/> the army's leftover provisions and <paramref name="materials"/> its loot less the one camp cost used
+    /// up; both go into the camp's piles (clamped to their capacity). Like a founded settlement it joins the player's linked realm.
     /// </summary>
     public async Task<SettlementEntity> FoundCampFromConvoyAsync(
         Guid worldId,
@@ -582,6 +585,7 @@ public sealed class SettlementService(
         string name,
         IReadOnlyList<UnitStack> garrison,
         double food,
+        ResourceAmounts materials,
         DateTimeOffset completedAt,
         CancellationToken cancellationToken = default)
     {
@@ -608,7 +612,7 @@ public sealed class SettlementService(
             Centre = coord,
             Buildings = [new PlacedBuilding(coord, BuildingType.BeachCamp, 1)],
             SpotStacks = [.. garrison.Select(s => new SpotStack(coord, s.Type, s.Count))],
-            Resources = ResourcePool.Create(new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
+            Resources = ResourcePool.Create(materials + new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
         });
 
         _dbContext.Settlements.Add(settlement);
@@ -1088,6 +1092,18 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken);
 
     /// <summary>
+    /// Every settlement of the world as plain rows, without buildings or any other navigation: for callers that only read its scalar
+    /// fields (owner, user, id) to pick out some of them before loading the ones they need in full.
+    /// </summary>
+    public Task<List<SettlementEntity>> GetForWorldLightAsync(
+        Guid worldId, CancellationToken cancellationToken = default) =>
+        _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
     /// The settlements standing on one island — backs
     /// <c>GET .../plot-suggestion</c>'s <c>IslandSettlements</c>, so a
     /// landing-page visitor previewing a plot sees who their would-be
@@ -1144,7 +1160,7 @@ public sealed class SettlementService(
         // settlement's owning user (the anchor load includes Owner) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? Settlement.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile) = await RiverSiteAsync(booking.WorldId, coord, cancellationToken)
@@ -1167,11 +1183,9 @@ public sealed class SettlementService(
                 .ConfigureAwait(false)
             : null;
 
-        // Likewise, only PumpkinFarm cares which crop this island grows —
-        // Farm stays buildable everywhere.
-        var islandSoil = type == BuildingType.PumpkinFarm
-            ? await IslandSoilAsync(booking.IslandId, sampler, cancellationToken).ConfigureAwait(false)
-            : null;
+        // Which crop this island grows: Farm, PumpkinFarm and Crop Mill are soil-bound, and the Meadery and the Shrine of
+        // Freyja ask for a different feeder per soil, so every build order needs it.
+        var islandSoil = await IslandSoilAsync(booking.IslandId, sampler, cancellationToken).ConfigureAwait(false);
 
         var buildGiants = await session.GiantsAsync(cancellationToken).ConfigureAwait(false);
         var decision = booked.PlanBuild(
@@ -1244,7 +1258,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? Settlement.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);
@@ -1663,8 +1677,8 @@ public sealed class SettlementService(
     }
 
     /// <summary>
-    /// The terrain lookup <see cref="Settlement.SettleTo"/> and friends need
-    /// for a terrain-bound producer's neighbour-adjacency boost — built fresh
+    /// The terrain lookup <see cref="Settlement.SettleTo"/> and friends take
+    /// (no longer used for production totals) — built fresh
     /// per call since a <see cref="TerrainSampler"/> is cheap (no state, no
     /// I/O) and a world's generation options can differ per request.
     /// </summary>
@@ -1752,7 +1766,7 @@ public sealed class SettlementService(
     /// (<see cref="TerrainSampler.SoilAt"/>, from its stored centre) — or
     /// <see langword="null"/> if the island row is somehow missing, in which
     /// case <see cref="Settlement.PlanBuild"/> just skips the soil check
-    /// rather than refusing every Farm/PumpkinFarm build outright.
+    /// rather than refusing every soil-bound build outright.
     /// </summary>
     private async Task<SoilType?> IslandSoilAsync(Guid islandId, TerrainSampler sampler, CancellationToken cancellationToken)
     {

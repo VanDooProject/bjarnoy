@@ -36,8 +36,8 @@ Used for borders, markers and labels that say whose a realm is. Mirrored by hand
 | `--realm-own` | `#3f7fe8` | The player's own realm. |
 | `--realm-guild` | `#4fd17a` | A realm in the player's guild. |
 | `--realm-treaty` | `#9b5cf0` | A realm of a guild with a peace treaty. |
-| `--rival` | `#e2705f` | Every other realm; also hostile or blocked things (strong wildlife camps, a build the ring refuses). |
-| `--rank-up` | `#4caf6a` | Leaderboard: a rank that moved up. A rank that moved down uses `--rival`. |
+| `--rival` | `#e2705f` | Every other realm; also hostile or blocked things (strong wildlife camps, a build the ring refuses, the quick build ghost on a hex it cannot go on). |
+| `--rank-up` | `#4caf6a` | Leaderboard: a rank that moved up; also the outline of a hex where the quick build fits (see quick-build.md). A rank that moved down uses `--rival`. |
 
 ### Resources
 
@@ -64,8 +64,8 @@ tree. Lifted so a rim reads on the dark bubble; no two categories share a hue, n
 | `--cat-defense` | `#8fb8d8` | Defense buildings. |
 | `--cat-logistics` | `#e88fb4` | Logistics buildings. |
 | `--cat-religion` | `#c7aaf0` | Religion buildings. |
-| `--cat-water` | `var(--water)` | Water buildings (fishing hut, dockyard). |
-| `--water` | `#5aa8c9` | The water build category's blue; read only through `--cat-water`. |
+| `--cat-ships` | `var(--water)` | Ships buildings (Harbour, Shipyard). |
+| `--water` | `#5aa8c9` | The Ships build category's blue; read only through `--cat-ships`. |
 | `--shrine` | `#b391d4` | Meant as the shrine tint in the build ring; nothing reads it at the moment. |
 
 ## Colors outside `style.css`

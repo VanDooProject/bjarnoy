@@ -5,9 +5,9 @@ import { SettlementPage } from './pages';
 /**
  * Issue: coastal-water tiles had no ring-menu build path at all — even the
  * long-standing FishingHut had no way to be placed through the UI. This
- * exercises the new "Water" category (SettlementView.vue's WATER_CATEGORY,
- * offered only on an owned coastal-water sea tile — see `categoriesFor`)
- * end to end: open the ring menu on a coastal-water hex, pick Water, build a
+ * exercises the "Ships" category (offered only on an owned
+ * coastal-water sea tile — see `categoriesFor`)
+ * end to end: open the ring menu on a coastal-water hex, pick Ships, build a
  * Harbour, and confirm it lands with the right buildingType. Also proves
  * WorldModel.placeBuilding's widened `seaOk` (fishinghut OR harbour, still
  * gated to `isCoastalWater`) actually lets a Harbour through.
@@ -29,7 +29,7 @@ test('building a harbour from the ring menu on coastal water places it', async (
   // Find a real owned coastal-water hex within the settlement's claim radius
   // — same approach as shrine-build.spec.ts's grass-hex search, but for
   // terrain 'sea' with isCoastalWater set, which is what actually offers the
-  // Water category.
+  // Ships category.
   // The start position keeps two hexes from the sea, so the realm only reaches the shore once a tower pushes it there.
   const reach = await settlement.standTowerTowardCoast();
   const target = await settlement.findHex({ terrain: 'sea', coastalWater: true, reach });
@@ -39,7 +39,7 @@ test('building a harbour from the ring menu on coastal water places it', async (
   await settlement.clickHex(target);
 
   await settlement.ring.openBuildCategories();
-  await settlement.ring.openCategory('Water');
+  await settlement.ring.openCategory('Ships');
 
   const harbourBubble = settlement.ring.child('Harbour').first();
   await expect(harbourBubble).toBeVisible();

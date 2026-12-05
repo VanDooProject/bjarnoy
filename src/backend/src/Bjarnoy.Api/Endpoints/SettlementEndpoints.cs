@@ -937,7 +937,7 @@ public static class SettlementEndpoints
         BuildRejection.NotEnoughResources =>
             "Not enough resources (some may be reserved for queued construction).",
         BuildRejection.LonghouseTooLow => "The longhouse is not high enough level yet.",
-        BuildRejection.QueueFull => $"The waiting queue is full (max {Settlement.MaxWaitingOrders}).",
+        BuildRejection.QueueFull => "The waiting queue is full.",
         BuildRejection.AlreadyQueuedOnHex => "That hex is already at its construction-order limit.",
         BuildRejection.MaxLevelReached => "That building is already at its maximum level.",
         BuildRejection.LevelSkipped => "Levels must be built in order.",

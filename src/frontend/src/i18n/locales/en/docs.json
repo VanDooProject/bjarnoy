@@ -4,6 +4,10 @@
     "toggle": "Show admin notes",
     "label": "Admin note"
   },
+  "wideTables": {
+    "widen": "Widen tables",
+    "narrow": "Narrow tables"
+  },
   "nav": {
     "breadcrumb": "Breadcrumb",
     "docs": "Docs",
@@ -53,6 +57,11 @@
         "ships": "Ships are trained at the Harbour and the Shipyard.",
         "realm": "Buildings outside your realm stop training."
       },
+      "units": {
+        "training": "Where and at which level each unit is trained.",
+        "ships": "The ships have a page of their own, with the harbour and the shipyard.",
+        "landMovement": "How fast an army crosses each ground."
+      },
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
@@ -92,6 +101,11 @@
         "founding": "How your first landfall works in the game.",
         "realm": "What the realm you build for the jarl's son is made of.",
         "ships": "The longships that carried you here."
+      },
+      "premium": {
+        "training": "Premium adds the Fastest split.",
+        "landMovement": "Waypoints and follow-up orders for armies.",
+        "wildlifeCamps": "Premium marks every camp on the world map."
       }
     }
   },
@@ -120,6 +134,10 @@
       "beyond": {
         "title": "Beyond your shores",
         "description": "Other islands, their beasts, the end of the age."
+      },
+      "account": {
+        "title": "Your account",
+        "description": "What Premium adds to the game."
       }
     },
     "pages": {
@@ -155,6 +173,10 @@
         "title": "Training troops",
         "description": "Which building trains which units, queues, and spreading an order over several buildings."
       },
+      "units": {
+        "title": "Units",
+        "description": "Every unit and ship with its values, and how a fight is decided."
+      },
       "founding": {
         "title": "Founding settlements",
         "description": "Settler troops from the cart workshop, and where a new settlement can land."
@@ -182,6 +204,10 @@
       "wastedLands": {
         "title": "Wasted lands",
         "description": "The endgame: Utgard rises from the sea and the guilds go to war."
+      },
+      "premium": {
+        "title": "Premium",
+        "description": "What Premium adds, shown with the game's own screens."
       }
     },
     "footer": {
@@ -225,6 +251,13 @@
     "levels": "levels 1–{max}",
     "cta": "Costs and levels in the tech tree →"
   },
+  "needs": {
+    "variant": "({soil}: {needs})",
+    "soil": {
+      "wheat": "wheat soil",
+      "pumpkin": "pumpkin soil"
+    }
+  },
   "techTree": {
     "title": "Tech tree",
     "intro": "Every building, and what each of its levels costs, produces, and requires.",
@@ -242,6 +275,10 @@
       "bend": "River bend",
       "bend60": "Tight river bend"
     },
+    "cropmillVariants": {
+      "river": "River",
+      "bend": "River bend"
+    },
     "quarryVariants": {
       "corrie": "Corrie",
       "saddleback": "Saddleback"
@@ -253,7 +290,7 @@
       "defense": "Defence",
       "logistics": "Logistics",
       "religion": "Shrines",
-      "water": "Water"
+      "ships": "Ships"
     },
     "lore": {
       "longhouse": "The heart of the settlement. Its level sets the claim radius, the build slots and which buildings unlock, and it produces a little wood and food and adds storage of its own. Every settlement starts with one, standing on grass or, if it was founded from the sea, on the sand of the shore.",
@@ -265,13 +302,13 @@
       "bridge": "Opens a wide river to land armies. A causeway first, then a footbridge, the king's bridge, and a guarded bridge with forts that only you and your friends may cross. Attackers burn a guarded bridge down a level at a time.",
       "siegeworkshop": "Trains the siege engines on grass: catapults and battering rams. Unlocks at Longhouse 18 behind a level-3 Archery range. Rams are the only engine that breaches walls (they hit towers too); catapults burn towers and every other building.",
       "reindeerherder": "A herder's hut and a pen of reindeer on open grassland — the settlement's first food building, available from the start.",
-      "farm": "Grows food on open grassland, keeping the longhouse table full. Buildable on every island, regardless of soil, from Longhouse 4 behind a level-3 Reindeer Herder (it and Pumpkin Farm share one tech-tree card).",
+      "farm": "Grows food on open grassland, keeping the longhouse table full. Only buildable on a Wheat-soil island (a Pumpkin-soil island grows Pumpkin Farms instead), from Longhouse 4 behind a level-3 Reindeer Herder (it and Pumpkin Farm share one tech-tree card).",
       "storagehouse": "Extra room for the harvest, on grass. A resource stops being produced once it reaches the storage limit, so a full store wastes output.",
       "tower": "A watch built on grass, sand, forest or plain bog moss at the border, pushing the claimed ground further out. A tower only claims ground, and only sees, while it is chained to one of your longhouses: it has to stand on ground that a longhouse or another connected tower claims. If a tower in the chain falls, every tower beyond it is cut off and claims nothing until the link is rebuilt. Cut-off towers do not count against your tower limit. Buildings the realm no longer reaches stop working and lose levels over time until your realm reaches them again; at level 0 they are gone.",
-      "fishinghut": "A dock over shallow water, fishing the shallows a farm never could. It also stands on stilts on the half shore of a bog lake.",
-      "pumpkinfarm": "A second harvest for grass — pumpkins alongside the plain fields, yielding more than Farm. Only buildable on a Pumpkin-soil island (the game picks each island's soil, not the player) — the bonus crop a \"more fertile\" island unlocks.",
+      "fishinghut": "A dock over shallow water, fishing the shallows a farm never could. It also stands on stilts on a bog-lake shore, on a field with water on one, two or three sides.",
+      "pumpkinfarm": "Pumpkins instead of grain on grass, yielding more than Farm. Only buildable on a Pumpkin-soil island (the game picks each island's soil, not the player); there it replaces the Farm.",
       "shrineofthor": "Raised to Thor on grass, behind a level-5 Smithy — the war god's favour raises the attack of your land units (+10% at level 1, +22% at level 5). A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
-      "shrineoffreyja": "Raised to Freyja on grass — its favour boosts Food production. A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
+      "shrineoffreyja": "Raised to Freyja on grass — its favour boosts Food production. It needs a level-5 Crop Mill on a wheat-soil island, a level-15 Pumpkin Farm on a pumpkin-soil one. A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
       "shrineofullr": "Raised to Ullr in the forest — its favour boosts Wood production. A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
       "shrineofnjord": "Raised to Njörd on coastal water, behind a level-10 Harbour — the sea god's favour raises the attack of your ships (+10% at level 1, +22% at level 5). A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
       "archeryrange": "Trains the land army's bowmen on grass.",
@@ -279,16 +316,16 @@
       "shipyard": "Trains warships and fire craft on shallow (coastal) water.",
       "greatstorehouse": "A late-game storage tier on grass, needing the longhouse at level 15 and a storage house at level 25. Each further one asks for one more storage house at level 25.",
       "barracks": "Trains the land army's core line on grass at the border — thralls, spearmen, axemen and berserkers. Archery Range trains the bowmen and the Siege Workshop the siege engines; they never train the same unit.",
-      "sawmill": "Refines timber standing directly on a straight, gentle-bend, or tight-bend river tile — a waterwheel turning with the current, same as Crop Mill's. No Wood of its own: it boosts every Lumberjack within its level's range instead (a wider range and a bigger boost at higher levels).",
-      "meadery": "Keeps bees on grass behind a level-5 Farm — skeps, a honey press and a mead cellar. No effect of its own yet: the mead is meant for a future morale boost.",
+      "sawmill": "Refines timber standing directly on a straight, gentle-bend, or tight-bend river tile — a waterwheel turning with the current, same as Crop Mill's. No Wood of its own: it boosts every Lumberjack within its level's range instead (a wider range and a bigger boost at higher levels). Select it to see its reach on the map: the boosted buildings are outlined and marked with an arrow.",
+      "meadery": "Keeps bees on grass — skeps, a honey press and a mead cellar. Needs a level-5 Farm on a wheat-soil island, a level-5 Pumpkin Farm on a pumpkin-soil one. No effect of its own yet: the mead is meant for a future morale boost.",
       "townsquare": "The village's own market square on grass — no effect of its own yet, but a future prerequisite or boost.",
-      "cropmill": "Grinds a level-10 Farm's grain on a straight river tile — a millstone under the open sky, its waterwheel turning with the current. No Food of its own: it boosts every Farm within its level's range instead (a wider range and a bigger boost at higher levels) — not Pumpkin Farm, a different crop a mill doesn't grind.",
+      "cropmill": "Grinds a level-10 Farm's grain on a straight or gently bent river tile — a millstone under the open sky, its waterwheel turning with the current. Only buildable on a wheat-soil island: a pumpkin-soil island has no Crop Mill, because Pumpkin Farm is a different crop a mill doesn't grind. No Food of its own: it boosts every Farm within its level's range instead (a wider range and a bigger boost at higher levels). Select it to see its reach on the map: the boosted buildings are outlined and marked with an arrow.",
       "smithy": "The settlement's forge, with an anvil, on grass behind a level-10 Barracks — the military line's capstone and the feeder of the Shrine of Thor. It produces nothing: it is where troops will be upgraded, a mechanic still to come.",
       "druidhut": "A turf-roofed roundhouse in the forest behind a Town Square, with a ring of runestones — no effect of its own yet, but meant for a future favour or rune mechanic.",
       "cartworkshop": "Builds the settlement's carts on grass behind a Town Square — trains provisioners and settlers. No storage of its own.",
       "claybrickworks": "Digs and fires clay on bog moss — a pit, a drying rack and a kiln turning red earth into bricks where no mountain stands.",
-      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake hex next to it adds 10% to its output, up to +50%.",
-      "hammerschmiede": "A water-powered hammer mill on a bog creek, behind a level-10 bog-ore works. No iron of its own: it raises every bog-ore works within its level's range instead (a wider range and a bigger boost at higher levels)."
+      "bogoreworks": "The iron producer, on plain bog moss (not a shore, creek or lake), behind a level-3 Clay Brickworks: from a few diggings in the seeps to a bloomery smelting the ore.",
+      "hammerschmiede": "A water-powered hammer mill on a bog creek, behind a level-10 bog-ore works. No iron of its own: it raises every bog-ore works within its level's range instead (a wider range and a bigger boost at higher levels). Select it to see its reach on the map: the boosted buildings are outlined and marked with an arrow."
     },
     "table": {
       "level": "Level",
@@ -355,6 +392,14 @@
       "boat": "Upturned boat",
       "sandCastle": "Sand castle"
     },
+    "lookLabel": "Look:",
+    "looks": {
+      "coastalWater": { "plain": "Plain", "boat": "Boat", "rock": "Rock" },
+      "grass": { "plain": "Plain", "rocks": "Rocks", "shrubs": "Shrubs", "birch": "Birch" }
+    },
+    "forestWoodLabel": "Wood:",
+    "forestWoods": { "taiga": "Taiga", "birch": "Birch", "mixed": "Mixed" },
+    "forestLooks": { "clearing": "Clearing", "dense": "Dense wood", "fairyRing": "Fairy ring", "tarn": "Tarn" },
     "riverShapes": {
       "spring": "Spring",
       "straight": "Straight",
@@ -463,6 +508,7 @@
       "status": "Planned: these rules are being built step by step and are not all in the game yet.",
       "body": "When the endboss rises, the wasted islands appear. Guilds wear down the jötnar together, hold their towers with armies, break Utgard's walls with rams and storm the fortress. The army that clears Utgard ends the age.",
       "rules": {
+        "reveal": "When the wasted islands rise, fleets at sea make way. A fleet caught on the new land is moved to the nearest open water, and a fleet whose route crosses the new land takes a new route around it. If it finds none, it stops where it is and you get a report.",
         "fullBattles": "Every endgame fight is a full battle: the loser loses everything, the winner loses a share that grows the closer the fight was. There is no raid cap here.",
         "towers": "Each wasted island with Utgard has three to six jötun watchtowers spread over it, and Utgard itself, each with a jötunn garrison.",
         "assault": "Send an army to assault a watchtower or Utgard. The jötnar you kill stay dead; the garrison only regrows slowly, so a guild can wear it down over several attacks.",
@@ -568,7 +614,29 @@
       "bend60": "Sharp bend",
       "spring": "Spring"
     },
-    "history": "Naglfar is the ship built from the uncut nails of the dead, according to Snorri's Gylfaginning. A man who dies with untrimmed nails adds to it, so people trim theirs to delay its completion. At Ragnarök it breaks loose and carries the giants to the last battle, with the giant Hrym as its helmsman. In the Völuspá its loosening is one of the signs of the end."
+    "history": "Naglfar is the ship built from the uncut nails of the dead, according to Snorri's Gylfaginning. A man who dies with untrimmed nails adds to it, so people trim theirs to delay its completion. At Ragnarök it breaks loose and carries the giants to the last battle, with the giant Hrym as its helmsman. In the Völuspá its loosening is one of the signs of the end.",
+    "naglfar": {
+      "heading": "Naglfar",
+      "body": "When the endboss rises, Naglfar lies anchored off every wasted island that holds Utgard: the giants' ship, built from the nails of the dead, with the giant Hrym at its helm. It floats on open sea, {min} to {max} hexes off the coast, as close to Utgard as the water allows. It is a camp at sea: only fleets can fight it, land units cannot.",
+      "crew": {
+        "heading": "Crew",
+        "ship": "Ship",
+        "count": "Count",
+        "attack": "Attack",
+        "defense": "Defense",
+        "total": "Together that is {attack} attack and {defense} defense, about as much as {snekkjas} Snekkjas."
+      },
+      "rules": {
+        "guard": "A fleet that sails within {range} hexes of Naglfar is ambushed in a full battle. If your fleet loses, it is lost.",
+        "calm": "After a fight Naglfar is calm for {n} hour. It does not ambush again until then.",
+        "beaten": "Naglfar is beaten when its whole crew is gone. It then stays empty for {grace} hour before the crew starts to regrow, over {regrow} hours.",
+        "noGate": "You do not have to beat it: fleets can land on Utgard's island whether Naglfar is beaten or not.",
+        "loot": "The fleet that beats Naglfar takes {pool} resources: iron {iron}, wood {wood}, brick {brick}. It carries as much as its surviving ships can hold, and the rest is lost. Beating Naglfar gives nothing beyond this loot."
+      },
+      "placementNote": "Placement: seven hexes of open sea (the anchor and its six neighbours), none of them in enclosed water or on any island's land, each {min} to {max} hexes from this island's land. Of all such spots the one closest to Utgard's anchor is chosen, ties going to the lower q, then the lower r; an island with no such spot gets no Naglfar. It is generated with the world, after the watchtowers, and stays hidden with the island until the endboss rises. Fights and the guard range are measured from the anchor hex.",
+      "artNote": "Drawn as a seven-piece giant tile (art family naglfar): level001 while the crew stands, level000 once the garrison is empty.",
+      "history": "The Norse believed the dead's fingernails and toenails were used to build Naglfar, so it was the custom to pare the nails of the dying: every nail left uncut brought the giants' ship a little closer to finished. In Snorri's Gylfaginning it stays moored until Ragnarök, when the sea floods and it slips its moorings."
+    }
   },
   "wildlifeCamps": {
     "title": "Wildlife camps",
@@ -644,7 +712,8 @@
       },
       "bearrapids": {
         "name": "Bear rapids",
-        "guards": "A bear fishing from a boulder in the river, a bear and a cub on the north bank, another cub across the water."
+        "guards": "A bear fishing from a boulder in the river, a bear and a cub on the north bank, another cub across the water.",
+        "ford": "The river is shallow here: your armies can wade across, as slowly as through a stream, whether or not the bears are still there."
       },
       "sealhaulout": {
         "name": "Seal haul-out",
@@ -704,7 +773,7 @@
   "bogLands": {
     "title": "Bog lands",
     "intro": "Wet moss ground (Old Norse mýrr), cut by slow creeks and dark lakes. Rust-coloured seeps mark the bog iron that is dug here, and clay is cut from the lake shores. Bogs are part of the living lands and meet grass at a hex edge.",
-    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake's half shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
+    "status": "Bogs now appear in worlds: a lake with a river running through it on most big islands, and a lake with a bog ring where an island encloses a pocket of sea. The bog buildings are in: the bog-ore works and the Clay Brickworks on plain bog, the Fishing Hut on a lake shore, and the Hammer Forge on a creek (with the river mill's art until it has its own).",
     "looks": "Look",
     "camera": "Facing",
     "stage": "Stage",
@@ -750,11 +819,11 @@
         },
         "inlet": {
           "name": "Inlet shore",
-          "body": "A shore with one water edge; one look has a clay bank."
+          "body": "A shore with one water edge. You can build the Fishing Hut here too. One look has a clay bank."
         },
         "shore": {
           "name": "Shore",
-          "body": "A shore with two water edges; one look has a clay bank."
+          "body": "A shore with two water edges. You can build the Fishing Hut here too. One look has a clay bank."
         },
         "half": {
           "name": "Half shore",
@@ -771,11 +840,19 @@
       "body": "Four buildings belong to the bog. Step through the stages each one grows through as it is built up.",
       "bogoreworks": {
         "name": "Bog-ore works",
-        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore. Every bog, creek or lake tile next to it adds to its output."
+        "body": "The iron producer, on plain bog moss: from a few diggings in the seeps to a bloomery smelting the ore."
       },
       "fisherhut": {
-        "name": "Fishing Hut (lake)",
-        "body": "The Fishing Hut, on stilts over a bog-lake shore (a half shore). The same building as the coastal one, with its own art; it counts the lake tiles around it the way the coastal hut counts sea."
+        "name": "Fishing Hut (half shore)",
+        "body": "The Fishing Hut on stilts on a half shore, a field with water on three sides. The same building as the coastal one, with its own art; it counts the lake tiles around it the way the coastal hut counts sea."
+      },
+      "fisherhutshore": {
+        "name": "Fishing Hut (shore)",
+        "body": "The Fishing Hut on stilts on a shore, a field with water on two sides. Less water means a shorter pier; otherwise it is the same as the hut on a half shore."
+      },
+      "fisherhutinlet": {
+        "name": "Fishing Hut (inlet shore)",
+        "body": "The Fishing Hut on an inlet, a field with water on one side. It stands on the bank; a plank trackway on stakes leads over the wet moss to a landing in the bay."
       },
       "hammerschmiede": {
         "name": "Hammer Forge",
@@ -886,7 +963,7 @@
     },
     "where": {
       "heading": "Where walls can stand",
-      "body": "On grass, forest, sand and plain bog moss, inside your territory. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
+      "body": "On grass, forest, sand and plain bog moss, inside your realm. The wall keeps the ground it stands on: on forest the trees are cleared and the forest floor stays. Walls cannot be built on rivers, streams, mountains, bog water or lakes. The sea end is the exception that proves it: it stands on coastal water.",
       "grounds": {
         "grass": "Grass",
         "forest": "Forest floor",
@@ -957,7 +1034,6 @@
     "intro": "Where wood, brick, food and iron come from, and how mills raise them.",
     "toc": {
       "producers": "Producers",
-      "boost": "Neighbour boost",
       "mills": "Mills",
       "storage": "Storage",
       "upkeep": "Upkeep and shrines"
@@ -972,22 +1048,17 @@
         "standsOn": "Stands on",
         "unlock": "Unlocks at"
       },
-      "perHour": "All figures are per hour, before any boost from neighbours, mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
+      "perHour": "All figures are per hour, before any boost from mills or shrines. Only buildings inside your realm produce; one outside it stands idle and loses levels until your realm reaches it again.",
       "longhouseUnlock": "From the start",
       "notes": {
+        "farm": "Only on an island with wheat soil",
         "pumpkinfarm": "Only on an island with pumpkin soil",
-        "fishinghut": "or on the half shore of a bog lake",
+        "fishinghut": "or on a bog-lake shore with water on one, two or three sides",
         "claybrickworks": "Plain bog moss only",
         "bogoreworks": "Plain bog moss only, not shore, creek or lake"
       },
       "longhouse": "The Longhouse is the exception: it adds the same fixed amount every level ({amounts} an hour: wood / food) instead of adding 20% more each time.",
-      "soil": "Every island has either wheat or pumpkin soil, about half of them each. A {pumpkin} fits only pumpkin soil and makes {pumpkinRate} food at level 1 where a {farm} makes {farmRate}; a {farm} fits any island."
-    },
-    "boost": {
-      "heading": "Neighbour boost",
-      "body": "Each of the six hexes around a producer that matches adds {per}% to its output, up to {max}% (five matching hexes). What counts as matching depends on the building.",
-      "boostedBy": "Boosted by",
-      "none": "The {herder}, {farm}, {pumpkin} and {brickworks} get no neighbour boost."
+      "soil": "Every island has either wheat or pumpkin soil, about half of them each. A {pumpkin} fits only pumpkin soil and makes {pumpkinRate} food at level 1 where a {farm} makes {farmRate}; a {farm} fits only wheat soil."
     },
     "mills": {
       "heading": "Mills",
@@ -999,11 +1070,15 @@
       },
       "stands": {
         "river": "River (straight, bend or sharp bend)",
-        "straightRiver": "Straight river",
+        "straightOrBendRiver": "River (straight or bend)",
         "bogCreek": "Bog creek"
       },
+      "onlySoil": {
+        "wheat": "Only on an island with wheat soil",
+        "pumpkin": "Only on an island with pumpkin soil"
+      },
       "cell": "{percent}% · {n} ring | {percent}% · {n} rings",
-      "notPumpkin": "The {crop} raises Farms only; a {pumpkin} gets nothing from it."
+      "notPumpkin": "The {crop} raises Farms only and can only be built on wheat soil; a {pumpkin} gets nothing from it."
     },
     "storage": {
       "heading": "Storage",
@@ -1023,7 +1098,7 @@
       "shrinesLink": "Shrines"
     },
     "adminNote": {
-      "tooltips": "The production figures in tooltips and the build menu include the neighbour boost but not mills or shrines. The tables on this page show the base figures."
+      "tooltips": "The production figures in tooltips and the build menu include the mills' boost but not shrines. The tables on this page show the base figures."
     }
   },
   "training": {
@@ -1074,6 +1149,57 @@
     },
     "history": "Norse battles opened at range before the lines closed: arrows, thrown spears and stones first, then hand-to-hand fighting or boarding. The sagas name archers, such as Einar Thambarskelfir on Olaf Tryggvason's Ormen Lange at Svolder (1000). The sagas were written down about two centuries later, so such details are tradition, not record."
   },
+  "units": {
+    "title": "Units",
+    "intro": "Every unit and ship with its values, and how a fight is decided.",
+    "land": {
+      "heading": "Land units",
+      "cols": {
+        "unit": "Unit",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "slots": "Ship slots",
+        "ranged": "Ranged",
+        "cost": "Cost",
+        "time": "Training"
+      },
+      "ranged": "✓",
+      "melee": "–"
+    },
+    "ships": {
+      "heading": "Ships",
+      "cols": {
+        "unit": "Ship",
+        "attack": "Attack",
+        "defense": "Defence",
+        "speed": "Speed",
+        "vision": "Vision",
+        "slots": "Troop slots",
+        "loot": "Loot",
+        "food": "Provisions",
+        "upkeep": "Upkeep/h",
+        "cost": "Cost",
+        "time": "Training"
+      }
+    },
+    "fight": {
+      "heading": "How a fight works",
+      "where": "Where the fight happens decides how you fight. Inside your realm or your guild's realms your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
+      "winner": "The stronger side wins. When you attack a settlement and it is a tie, the defender wins. A tie on the road sends both sides home.",
+      "losses": "On the target of an Attack, the loser loses everything and the winner loses a share that grows the closer the fight was. On a Raid, and in every fight on the way, neither side loses more than half.",
+      "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once. See {training}.",
+      "trainingLink": "Training troops",
+      "ships": "Ships fight ships and land troops fight land troops, ships first. See {ships}.",
+      "shipsLink": "Ships",
+      "friends": "Armies of your guild, or of a guild you have a peace treaty with, never fight yours.",
+      "retreat": "An army that loses on the road goes home and is safe from further fights for up to 6 hours."
+    }
+  },
   "founding": {
     "title": "Founding settlements",
     "intro": "Settler troops from the cart workshop, and where a new settlement can land.",
@@ -1103,7 +1229,7 @@
         "minutes": "{n} min"
       },
       "order": "Costs are {resources}.",
-      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast.",
+      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there.",
       "escorts": "You can send escorts along with the settlers. They stay at the new settlement as its garrison.",
       "provisions": "Each settler carries {food} food, {total} for all five. Load enough for the way there and back.",
       "ambush": "On the way, overland settlers can be ambushed by strong wildlife camps (see {camps}). How fast they cross each ground is on the {movement} page.",
@@ -1116,7 +1242,7 @@
       "slots": "Each settler takes 1 slot aboard, so one Karve carries all five and still has room for escorts. If the troops need more slots than the ships have, the convoy cannot set out. The slots of every unit are on the {ships} page.",
       "speed": "At sea the convoy moves at the speed of its slowest ship. The settlers do not slow it down.",
       "camps": "Land camps never ambush a convoy at sea. The whale road does (see {camps}).",
-      "camp": "If you only want a foothold on a shore and not a new realm, set up a {camp} instead.",
+      "camp": "If you only want a foothold on a shore and not a new settlement, set up a {camp} instead.",
       "ships": "The ships stay at the new settlement too, with the escorts.",
       "shipsLink": "Ships and water",
       "campLink": "beach camp"
@@ -1148,7 +1274,8 @@
     "new": {
       "heading": "A new settlement",
       "body": "It starts with a level 1 {longhouse}. Its claim reaches {claim1} hexes, {claim2} from level 2, and its stores hold {stock} each of wood, brick and food, and no iron.",
-      "garrison": "Every unit that travelled with the settlers, other than the settlers themselves, stays as its garrison."
+      "garrison": "Every unit that travelled with the settlers stays as its garrison; only five settlers are used up. Extra settlers, for example from an army that was already out, stay too.",
+      "loot": "What the army carries in its loot goes into the new settlement's stock, as far as its storage holds it."
     },
     "adminNote": {
       "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a land hex with a sea neighbour (Shoreline.IsShoreline), reached by the route's last hop."
@@ -1170,12 +1297,15 @@
     },
     "setup": {
       "heading": "Setting up a camp",
-      "body": "You need exactly {count} {builders}, trained at the {workshop}, and {cost}, paid when the army sets out. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp.",
+      "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it; each builder carries {carry}, so a pair of builders alone is enough on land. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
       "rules": {
         "site": "It goes only on a sand hex on the shore with nothing built on it.",
+        "field": "An army already out in the field with camp builders and a camp cost in its loot can set up a camp too.",
+        "plundered": "If the camp cost is plundered on the way, the builders can't build the camp.",
         "inside": "It may stand inside another realm, an enemy's too.",
         "waiting": "While the camp goes up, the troops wait on its hex and the ships wait one hex out on the water.",
-        "garrison": "The camp builders are used up. Everything else you sent stays in the camp as its garrison.",
+        "garrison": "Two camp builders are used up. Extra camp builders and everything else you sent stay in the camp as its garrison.",
+        "sea": "By sea the ships carry the camp materials, and only their storage counts. One {karve} or {snekkja} on its own can't carry a camp cost; a second {karve} or a {knarr} can.",
         "home": "If you recall the army, or someone takes the site while the camp goes up, the camp builders and the resources come home."
       }
     },
@@ -1251,7 +1381,7 @@
       "body": "A giant fills seven hexes. You only take it into your realm when your claim covers all seven. A claim that reaches just some of them takes none."
     },
     "linked": {
-      "heading": "Linked realms",
+      "heading": "Linked settlements",
       "body": "When the realms of two of your settlements on an island touch, they link into one realm. A linked realm has one name, that of your oldest settlement in it, and one stock: everything you produce goes into it, and everything you build, train or trade there is paid from it. Its storage is that of all its settlements added up, and so are its construction slots, which all its builds share. You run it from your oldest settlement and can build on any of its hexes from there. Your other settlements in it no longer show up in lists, and rivals see the oldest one's name on every longhouse. A raid on any of its longhouses can loot the whole stock. If the link breaks, each settlement keeps its share of the stock, in proportion to its storage."
     },
     "switching": {
@@ -1297,7 +1427,7 @@
     "cost": {
       "heading": "What a hex costs",
       "body": "Every hex has a cost set by its ground. An army needs the cost divided by its speed, in hours, to cross the hex, so a hex of cost 2 takes twice as long as grass. A step to the next hex is paid half for the hex you leave and half for the hex you enter, so your army always moves at the speed of the ground it is on.",
-      "summary": "Grass is the quickest ground. Sand and forest slow an army down a little, bog a lot. A stream can be waded, but it costs far more than any ground. A wide river only opens over a bridge, and mountains, lakes and the sea cannot be entered at all.",
+      "summary": "Grass is the quickest ground. Sand and forest slow an army down a little, bog a lot. A stream can be waded, but it costs far more than any ground. A wide river usually only opens over a bridge, and mountains, lakes and the sea cannot be entered at all.",
       "columns": {
         "ground": "Ground",
         "cost": "Cost"
@@ -1311,7 +1441,8 @@
       "blocked": "Cannot be entered",
       "walls": "A wall hex stops every land army, and a gate lets friends through. See {walls} for the full rules.",
       "wallsLink": "Walls",
-      "wideRiverBridge": "Only over a bridge"
+      "wideRiverBridge": "Only over a bridge",
+      "ford": "At a bear rapids your armies can wade the river, as slowly as through a stream, whether or not the bears are still there."
     },
     "pace": {
       "heading": "How fast armies move",
@@ -1340,23 +1471,26 @@
       "heading": "On the road",
       "camps": "An army that comes within reach of a strong wildlife camp is ambushed, unless the camp is calm. A strong camp guards {min} to {max} hexes around it (2 plus its level). See {link}.",
       "campsLink": "Wildlife camps",
-      "enemies": "Hostile armies that meet on the road fight a field battle. Armies of the same owner or guild never fight each other.",
+      "enemies": "Hostile armies that meet on the road fight a field battle. Armies of the same owner, the same guild or guilds with a peace treaty never fight each other. Two of your armies that stand on the same hex join into one.",
       "fleeing": "Only an army fleeing from a lost field battle is safe from field battles and camp ambushes, for up to 6 hours. You can give it orders like any other army, but an order ends that protection.",
       "newWalls": "If a new wall blocks an army's way, out or home, it looks for another route. If there is none, it stops on the last hex before the wall and you get a report. An army stuck on its way out drops its target and stands there.",
-      "orders": "Every order has one destination for free. Waypoints along the way are a premium feature."
+      "orders": "Every order has one destination and up to {free} waypoints for free. Premium raises that to {premium} waypoints and also allows follow-up orders: extra stops when you move an army on from where it stands, and redirecting an army that is still marching. See {link}.",
+      "ordersLink": "Premium",
+      "fogStops": "If you set a waypoint or destination in unexplored land and it turns out to be water (or land, for ships), your army goes to the nearest shore hex instead."
     },
     "sendOut": {
       "heading": "Sending an army that is already out",
       "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. To send troops to another realm of yours, tap one of its hexes: they join its garrison as support at the spot you tapped, or at its longhouse.",
-      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. An army still on the march can be redirected with Premium. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
+      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
       "split": "You can send only part of a standing army. The rest keeps standing where it is. An army on the march always goes whole.",
       "reach": "An army only goes if it can get there and still has the food for the way home. The ones that cannot stay in the list, greyed out, with the reason.",
-      "support": "An army that is supporting another settlement has to be recalled first."
+      "support": "An army that is supporting another settlement has to be recalled first.",
+      "halt": "You can halt any army on the move: on its way out, on its way home, or fleeing from a lost field battle. It walks on to the middle of the next hex of its route and stands there, like an army that has reached its destination: you can recall it or send it on, and it turns home on its own when its food only just covers the way back from there. A halted attack, raid, hunt, support or founding march loses its target, and a fleeing army loses its protection. You can halt an attack any time before it arrives. An army in a gathering that has not left home yet leaves the gathering and stays home. Every order to an army on the move, halting, recalling or sending it on, takes effect at the middle of the next hex."
     },
     "sight": {
       "heading": "What an army sees",
       "body": "How far a travelling army sees depends on who is in it: it sees as far as its best-sighted unit, plus {bonus} more rings for each level of the {odin}. Thralls see 3 rings, most troops 2, siege engines only 1. A fleet sees furthest: 6 rings with a Karve, 4 with a Longship.",
-      "others": "You also see other players' troops that march inside your sight, in their owner's colour, as they move. You do not see where they are going or what they carry."
+      "others": "You also see other players' troops that march inside your sight, in their owner's colour, as they move. Point at or tap one to see which units it is made of. You do not see where they are going or what they are up to."
     },
     "bridges": {
       "heading": "Bridges over wide rivers",
@@ -1437,7 +1571,7 @@
     },
     "battles": {
       "heading": "Battles",
-      "same": "Fleets fight by the same rules as armies on land: attack against defence, and a tie goes to the defender.",
+      "same": "Fleets fight by the same rules as armies on land: inside your realm your ships defend with their defence, outside it they fight with their attack, and when you attack a settlement a tie goes to the defender.",
       "shipsOnly": "An attack is two fights: first ships against ships, then land troops against land troops. Ships and land troops never fight each other. Your ships at home defend the Harbour or Shipyard they lie at (or your Longhouse, if it stands on sand at the shore), and allied fleets fight alongside them. If the target has no ships, the ship fight is skipped and counts as won. If you lose the ship fight, there is no land fight.",
       "shore": "Ships do no damage to buildings on land. Only the Fire Hulk and the Fire Raft damage buildings, and only those in the water: a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd and a wall's sea end. They burn up doing so: 10 Fire Hulks or 50 Fire Rafts take one level off, and a building never loses more levels than a won siege allows.",
       "damage": "Loot needs a won land fight: an attack on a building in the water (a Harbour, a Shipyard, a Fishing Hut, the Shrine of Njörd, a wall's sea end) is a ship fight only and takes no loot, since the troops aboard can't reach it. Buildings on land are damaged only by the siege engines aboard (catapults, rams), in the land fight of an attack. On a raid the siege engines destroy nothing.",
@@ -1470,7 +1604,7 @@
       "heading": "The rules",
       "oneShrine": "A settlement can hold one shrine in total, of any god. Odin's statue counts as a shrine.",
       "oneGod": "Each god can have only one shrine on an island, whichever settlement raises it first.",
-      "needs": "Every shrine needs a {longhouse} of level {level} and the building listed for its god in the table below. A shrine can be raised to level {max}."
+      "needs": "Every shrine needs a {longhouse} of level {level} and the building listed for its god in the table below. Where that depends on the island's soil, the table lists both. A shrine can be raised to level {max}."
     },
     "gods": {
       "heading": "What each god gives",
@@ -1529,9 +1663,104 @@
       "The jarl stakes his whole line on his only son, still a child. You are sworn to guide him and build his realm.",
       "The ravens return. Bjarnøy is not empty: giants sleep beneath the sea.",
       "The longship rows through the fog, past the smoke and lights of other settlements.",
-      "“Land!” The fog lifts, and your realm begins."
+      "“Land!” The fog lifts, and your settlement begins."
     ],
     "watch": "Watch the intro"
+  },
+  "premium": {
+    "title": "Premium",
+    "intro": "Premium supports the game and only adds quality-of-life features: less waiting, handier orders and a few extra views. Each section below shows the feature on the game's own screens, free on the left and Premium on the right wherever both exist.",
+    "toc": {
+      "get": "Getting Premium",
+      "queue": "Waiting build queue",
+      "quick": "Quick upgrade",
+      "quickBuild": "Quick build",
+      "army": "Army orders",
+      "split": "Fastest training split",
+      "simulator": "Fight simulator",
+      "realms": "Realm details",
+      "leaderboard": "Leaderboard history",
+      "camps": "Camps on the world map"
+    },
+    "compare": {
+      "free": "Free",
+      "premium": "Premium"
+    },
+    "get": {
+      "heading": "Getting Premium",
+      "body": "Registering your account is a quest: {quest}. Instead of resources it pays {days} days of Premium. You can claim it on your first settlement in a world, and claiming it again later adds the days to the end of the Premium you still have.",
+      "reward": "Reward",
+      "techNote": "Admins can grant permanent Premium on the admin users page. An account counts as premium while that permanent flag is set or its Premium end date lies in the future; the server checks this on every request."
+    },
+    "queue": {
+      "heading": "Waiting build queue",
+      "body": "Every settlement has a few construction slots. Without Premium you cannot order another build while every slot is busy. With Premium orders wait behind the slots, as many as the settlement has construction slots but at least {min}: their costs are set aside right away, and they start in order as slots free up.",
+      "lapse": "When your Premium ends, the orders already waiting stay and still start. You cannot add a new one until all of them have started.",
+      "freeCaption": "Both slots are busy: the card says there is no free slot.",
+      "premiumCaption": "The order waits behind the running builds and starts by itself."
+    },
+    "quick": {
+      "heading": "Quick upgrade",
+      "body": "With Premium, Shift+click on a building on the map upgrades it by one level. Hold the Upgrade bubble of the ring menu and quick upgrade mode turns on: from then on, every tap on a building upgrades it.",
+      "free": "Without Premium you upgrade through the Upgrade bubble of the ring menu. If you hold Shift over a building, its box shows a locked Premium line instead.",
+      "time": "Premium also tells you how long until you can afford the next upgrade, in the building's box and on the ring menu's card. Without it you only see that resources are short.",
+      "boxFreeCaption": "Short of resources, and holding Shift.",
+      "boxPremiumCaption": "The time until you can afford it, and with Shift the quick upgrade.",
+      "cardFreeCaption": "The card names what is missing.",
+      "cardPremiumCaption": "The card adds the time, and how to turn on quick upgrade.",
+      "shortLabel": "Short of resources",
+      "shiftLabel": "Holding Shift"
+    },
+    "quickBuild": {
+      "heading": "Quick build",
+      "shift": "Hold Shift and click an empty field: the build menu opens straight on the building groups.",
+      "againLabel": "Build again",
+      "again": "Hold Ctrl (Cmd on a Mac): the building you built last shows faded on the field under your mouse, with a green outline where it fits and red where it doesn't. Click to build it there.",
+      "modeLabel": "Build mode",
+      "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
+      "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
+      "free": "Without Premium you build through the ring menu."
+    },
+    "army": {
+      "heading": "Army orders",
+      "send": "When you send an army from home, you can give it up to {free} waypoints for free. With Premium it is up to {premium}.",
+      "followUp": "Follow-up orders go to an army that is already out. Moving it on from where it stands is free for one destination; extra stops along the way need Premium. Redirecting an army that is still marching needs Premium too, with {append} on the army or by picking a marching army in the send list.",
+      "freeCaption": "An army on the march: its order button is locked.",
+      "premiumCaption": "The same army: it can be redirected.",
+      "techNote": "Redirecting a march and plotting extra stops from the field are Premium orders on the server too; the game shows the buttons locked beforehand."
+    },
+    "split": {
+      "heading": "Fastest training split",
+      "body": "When a settlement has several buildings of one kind, a training order can be spread over them. Free, you train in this building or spread the order evenly. Premium adds {fastest}: it splits the units so that every order finishes as early as possible and all of them close together. See {training}.",
+      "fastest": "Fastest",
+      "trainingLink": "Training"
+    },
+    "simulator": {
+      "heading": "Fight simulator",
+      "body": "With Premium you can simulate a battle between armies you choose without sending anyone. Nothing is saved and nothing in your game changes. You find it at {path}, once you are logged in.",
+      "caption": "A simulated fight reads like a real battle report."
+    },
+    "realms": {
+      "heading": "Realm details",
+      "body": "Premium gives you the extended realm picker automatically; there is no setting for it. Without Premium the picker is the plain list of your islands and realms, where you switch realm, centre the map and rename.",
+      "desktop": "With Premium, a detail pane beside the list shows the realm under your pointer: its island and name, every Longhouse with its level, what is being built and the time left, the armies out and the garrison, and a button to switch to it. A gold dot marks a realm whose build queue is empty, and the realm name in the top bar carries a badge that counts them. Beach camps never count.",
+      "phone": "On a phone the realms sit as cards under the island tabs, each with its Longhouses and a status line. An island with only one realm shows its full detail with a Switch button.",
+      "freeCaption": "The plain island list.",
+      "premiumCaption": "The island list, with the details of a realm beside it."
+    },
+    "leaderboard": {
+      "heading": "Leaderboard history",
+      "body": "Without Premium you see the current board only. With Premium you can step back through the last {weeks} closed weeks."
+    },
+    "camps": {
+      "heading": "Camps on the world map",
+      "body": "With Premium the world map marks every standing wildlife camp on the islands you have seen with a paw: red for a strong camp, light for a weak one. Without Premium the world map shows no camp marks, but camps still show on the island map when you look there. See {link}.",
+      "link": "Wildlife camps",
+      "freeCaption": "No camp marks on the world map.",
+      "premiumCaption": "A paw on every standing camp.",
+      "loading": "Loading the map…",
+      "techNote": "The paws are drawn by the world map renderer under the fog. The camp data only reaches the client for islands the player has seen."
+    }
   },
   "historyNotes": {
     "toggle": "Show history",
