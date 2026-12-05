@@ -118,7 +118,15 @@ export function ownBuildings(world: WorldStore): { q: number; r: number; type: s
   return id ? world.model.listBuildings(id) : [];
 }
 
-export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<AxialCoord | null | undefined>) {
+/**
+ * `extraWalls`: wall hexes that are not ordered yet but count as wall when the next one is judged, as queued wall orders do (the wall
+ * painting's line, docs/design/quick-build.md).
+ */
+export function useBuildRing(
+  tile: Ref<Tile | null | undefined>,
+  coord: Ref<AxialCoord | null | undefined>,
+  extraWalls?: Ref<readonly { q: number; r: number; gate: boolean }[]>,
+) {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const world = useWorldStore();
   const auth = useAuthStore();
@@ -223,9 +231,10 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
 
   // Wall orders still in the queue (live mode only; demo places instantly): the server counts them as wall hexes when it judges the next one.
   function queuedWalls(): { q: number; r: number; gate: boolean }[] {
-    return world.hud.queue
+    const queued = world.hud.queue
       .filter((order) => order.kind !== 'raze' && isWallBuilding(order.building))
       .map((order) => ({ q: order.q, r: order.r, gate: order.building === 'palisadegate' }));
+    return extraWalls?.value.length ? [...queued, ...extraWalls.value] : queued;
   }
 
   // A catalogue build time as the selected settlement runs it: Odin's Wisdom and the world's speed (`scaledBuildSeconds`).

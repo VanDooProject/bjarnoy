@@ -32,7 +32,7 @@
     "settlement": "Siedlung",
     "leaderboards": "Ranglisten",
     "messages": "Nachrichten",
-    "reports": "Meldungen",
+    "reports": "Berichte",
     "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
@@ -44,7 +44,7 @@
     "trigger": "Ich habe eine Siedlung",
     "triggerSub": "oder möchte einer anderen Welt beitreten",
     "logIn": "Anmelden",
-    "nameJarlTrigger": "Jarl benennen",
+    "nameJarlTrigger": "Konto erstellen",
     "nameJarlTriggerSub": "oder ich habe eine Siedlung"
   },
   "accountMenu": {
@@ -61,7 +61,7 @@
     "toggle": "Mehr anzeigen"
   },
   "realmPanel": {
-    "levelShort": "Lv {level}"
+    "levelShort": "St. {level}"
   },
   "mapLabel": {
     "you": "du",
@@ -73,8 +73,8 @@
     "clickToBuild": "KLICKEN ZUM BAUEN",
     "clickToBuildHere": "Hier klicken zum Bauen",
     "claimedGround": "Beanspruchter Boden",
-    "campStrong": "Starkes Lager",
-    "campWeak": "Schwaches Lager",
+    "campStrong": "Starkes Revier",
+    "campWeak": "Schwaches Revier",
     "unclaimed": "Unbeansprucht",
     "ownedByOther": "{name} von {owner}",
     "river": "Fluss",
@@ -82,7 +82,7 @@
     "premium": "Premium",
     "lockIcon": "🔒",
     "output": "Ertrag",
-    "modifier": "Modifikator",
+    "modifier": "Effekt",
     "outputResourceRate": "+{amount} {resource}/Std",
     "outputResourceRateIcon": "+{amount} {icon}/Std",
     "outputPopulationCapacity": "+{amount} Bevölkerungskapazität",
@@ -91,7 +91,7 @@
     "modifierBorderAnchor": "Grenzanker",
     "modifierTrainsLandTroops": "Bildet Landtruppen aus",
     "modifierTrainsShips": "Baut Schiffe",
-    "modifierTrainsCivilians": "Bildet Furiere und Siedler aus",
+    "modifierTrainsCivilians": "Bildet Versorger und Siedler aus",
     "modifierCoastal": "Küste",
     "modifierShrineFavour": "+{percent}% {domain}-Produktion",
     "modifierShrineFavourLandAttack": "+{percent}% Angriff für Landeinheiten",
@@ -130,7 +130,7 @@
     "greatStorehouseLock": "Benötigt {count} Lagerhaus auf Stufe {level} | Benötigt {count} Lagerhäuser auf Stufe {level}",
     "occupiedLock": {
       "giant": "Von einem Riesenwahrzeichen belegt",
-      "camp": "Hier hausen wilde Tiere – räum erst ihr Lager",
+      "camp": "Hier hausen wilde Tiere – räum erst ihr Revier",
       "fenrirBrood": "Fenrirs Brut wächst immer nach – hier kannst du nichts bauen",
       "endgameSite": "Hier steht eine Utgardmauer oder ein Jötunn-Wachturm"
     },
@@ -153,7 +153,7 @@
     "backButton": "‹ ZURÜCK",
     "buildHub": "BAUEN",
     "categories": {
-      "resource": "Ressource",
+      "resource": "Rohstoff",
       "military": "Militär",
       "logistics": "Logistik",
       "religion": "Schreine",
@@ -161,7 +161,7 @@
       "ships": "Schiffe"
     },
     "actions": {
-      "attackRaid": "Angriff / Überfall",
+      "attackRaid": "Angreifen / Plündern",
       "combatNotImplemented": "Kampf ist noch nicht implementiert",
       "landHere": "Hier landen",
       "settleHere": "Hier siedeln",
@@ -191,7 +191,7 @@
       "storageTooSmall": "Lager zu klein"
     },
     "hexCoord": "HEX {q}, {r}",
-    "levelHexCoord": "STF {level} · HEX {q}, {r}",
+    "levelHexCoord": "ST. {level} · HEX {q}, {r}",
     "buildableHere": "HIER BAUBAR",
     "cost": "Kosten",
     "buildTime": "Bauzeit",
@@ -203,13 +203,13 @@
       "givesTotal": "gesamt {amount}",
       "needResources": "Es fehlen {resources}",
       "needResourcesIn": "Es fehlen {resources} · reicht in {time}",
-      "needSlots": "Braucht {needed} Bauplatz · {free} von {total} frei | Braucht {needed} Bauplätze · {free} von {total} frei",
-      "needSlotsNext": "Braucht {needed} Bauplatz · {free} von {total} frei · nächster frei in {time} | Braucht {needed} Bauplätze · {free} von {total} frei · nächster frei in {time}",
+      "needSlots": "Braucht {needed} Baumeister · {free} von {total} frei | Braucht {needed} Baumeister · {free} von {total} frei",
+      "needSlotsNext": "Braucht {needed} Baumeister · {free} von {total} frei · nächster frei in {time} | Braucht {needed} Baumeister · {free} von {total} frei · nächster frei in {time}",
       "willQueue": "Wird hinter den laufenden Bauten eingereiht ({waiting} von {max} wartend)",
       "queueLocked": "Es warten noch Bauten. Ohne Premium kannst du erst Neues bauen, wenn alle gestartet sind.",
       "queueFull": "Die Warteschlange ist voll ({waiting} von {max})",
       "badgeNoResources": "Nicht genug Rohstoffe",
-      "badgeNoSlot": "Kein freier Bauplatz",
+      "badgeNoSlot": "Kein Baumeister frei",
       "badgeQueueLocked": "Warteschlange gesperrt",
       "requiresBuilding": "Benötigt {building} Stufe {level}",
       "razeTitle": "Abriss auf Stufe {level}",
@@ -238,9 +238,9 @@
   },
   "buildQueue": {
     "title": "Bau",
-    "slots": "{used} / {total} Plätze",
+    "slots": "{used} / {total} Baumeister",
     "orderName": "{name} → {level}",
-    "waitingForSlot": "Wartet auf einen Bauplatz",
+    "waitingForSlot": "Wartet auf einen Baumeister",
     "hexSubtext": "Hex {q}-{r}",
     "cancel": "✕",
     "cancelError": "Der Auftrag konnte nicht storniert werden.",
@@ -286,7 +286,7 @@
     "levelSub": "Stufe {level} · {sub}",
     "subEmptyClaimed": "Leerer, beanspruchter Boden",
     "subUnclaimed": "Unbeansprucht",
-    "subWildRuin": "Wilde Ruine",
+    "subWildRuin": "Verlassene Ruine",
     "descHeldByOther": "Von einem anderen Jarl besetzt. Du kannst hier nicht bauen oder ausbauen.",
     "descOutsideBorder": "Außerhalb der Reichsgrenze — beanspruche mehr Land, um hier zu bauen.",
     "descOpenWater": "Offenes Wasser. Hier kann kein Gebäude stehen.",
@@ -300,7 +300,7 @@
     "slotHere": "Hier einsetzen",
     "slotRuneError": "Die Rune konnte nicht eingesetzt werden — sie ist möglicherweise bereits eingesetzt, oder dieser Schrein hat keinen freien Platz.",
     "unslotRuneError": "Die Rune konnte nicht entfernt werden.",
-    "notEnoughResources": "Nicht genügend Ressourcen verfügbar (einige sind eventuell für laufende Bauaufträge reserviert).",
+    "notEnoughResources": "Nicht genügend Rohstoffe verfügbar (einige sind eventuell für laufende Bauaufträge reserviert).",
     "feastTitle": "Fest",
     "feastDesc": "Verwandle überschüssiges Holz, Ziegel und Essen in Ruhm. Die Kosten werden sofort bezahlt, der Ruhm kommt, wenn das Fest endet.",
     "feastCost": "Kosten",
@@ -339,7 +339,7 @@
     "full": "Dieses Gebäude bildet schon {used} von {max} Aufträgen aus. Warte, bis einer fertig ist.",
     "close": "✕",
     "demoNote": "Die Ausbildung erfordert das echte Backend und ist im Demo-Modus noch nicht eingerichtet.",
-    "reservedNote": "{amount} Ressourcen für laufende Bauaufträge reserviert.",
+    "reservedNote": "{amount} Rohstoffe für laufende Bauaufträge reserviert.",
     "attackDefense": "Ang {attack} · Vtd {defense}",
     "needBuildingLevel": "{building} {required} (jetzt {current})",
     "needLonghouse": "Langhaus {required} (jetzt {current})",
@@ -381,7 +381,7 @@
       "longhouse": "Langhaus",
       "lumberjack": "Holzfäller",
       "quarry": "Steinbruch",
-      "farm": "Ackerfarm",
+      "farm": "Bauernhof",
       "storagehouse": "Lagerhaus",
       "tower": "Wachturm",
       "fishinghut": "Fischerhütte",
@@ -394,7 +394,7 @@
       "shrineofnjord": "Schrein des Njörd"
     },
     "missionAttack": "Angriff",
-    "missionRaid": "Überfall",
+    "missionRaid": "Plünderung",
     "victory": "Sieg",
     "defeat": "Niederlage",
     "summaryLost": "{n} verloren",
@@ -489,8 +489,8 @@
     "halting": "Wird angehalten…",
     "haltFailed": "Anhalten fehlgeschlagen.",
     "halt": "Anhalten",
-    "fieldOrderInstructions": "Klicke auf Hexfelder, um festzulegen, wohin diese Armee als Nächstes ziehen soll — der letzte Klick ist das neue Ziel. {count} {hexWord} geplant.",
-    "hexWord": "Hexfeld | Hexfelder",
+    "fieldOrderInstructions": "Klicke auf Felder, um festzulegen, wohin diese Armee als Nächstes ziehen soll — der letzte Klick ist das neue Ziel. {count} {hexWord} geplant.",
+    "hexWord": "Feld | Felder",
     "freeAccountWaypoints": "Kostenlos im Konto enthalten: ein Ziel, keine Zwischenstopps.",
     "premiumWaypointsNeeded": "wird benötigt, um bis zu 10 Wegpunkte zu planen.",
     "premium": "Premium",
@@ -504,12 +504,12 @@
     "confirmOrder": "Auftrag bestätigen",
     "campInstructions": "Am letzten Feld der Route errichtest du das Strandlager. Zwei Lagerbauer ziehen los, Schiffe und Begleitschutz kannst du dazunehmen. Es kostet {cost} und ist {time} nach der Ankunft der Armee fertig.",
     "foundInstructions": "Am letzten Feld der Route gründest du die Siedlung. Fünf Siedler ziehen los, Schiffe und Begleitschutz kannst du dazunehmen. Mit Schiffen segelt der Zug und landet am letzten Feld.",
-    "dispatchInstructions": "Klicke auf Hexfelder, um eine Route zu planen — der letzte Klick ist das Ziel. {count} {hexWord} geplant.",
-    "targetInstructions": "Wähle eine Siedlung zum {mission}, dann optional Hexfelder auf der Karte klicken, um eine Route dorthin zu planen. {count} {waypointWord} geplant.",
+    "dispatchInstructions": "Klicke auf Felder, um eine Route zu planen — der letzte Klick ist das Ziel. {count} {hexWord} geplant.",
+    "targetInstructions": "Wähle eine Zielsiedlung ({mission}), dann optional Felder auf der Karte klicken, um eine Route dorthin zu planen. {count} {waypointWord} geplant.",
     "waypointWord": "Wegpunkt | Wegpunkte",
     "target": "Ziel:",
     "change": "Ändern",
-    "searchSettlements": "Siedlungen zum {mission} suchen…",
+    "searchSettlements": "Zielsiedlungen suchen ({mission})…",
     "noSettlementsFound": "Bisher keine weiteren Siedlungen gefunden.",
     "supportNote": "Der Gastgeber versorgt deine Truppen, sobald sie ankommen, aber sie brauchen weiterhin genug Proviant für die Rückreise, falls sie zurückgerufen werden.",
     "buildingPickerHint": "Bevorzugtes Belagerungsziel — kann sich ändern, falls es beim Eintreffen deiner Armee nicht mehr dort steht.",
@@ -521,14 +521,14 @@
     "layoutLoadError": "Das Layout dieser Siedlung konnte nicht geladen werden — das Ziel wird bei der Ankunft zufällig gewählt.",
     "engineReach": "Rammböcke brechen Mauern und Türme; Katapulte brennen Türme und alle anderen Gebäude nieder.",
     "cannotDamage": "Deine gewählten Belagerungswaffen können das nicht beschädigen.",
-    "buildingLevelCoord": "Stf {level} · ({q}, {r})",
+    "buildingLevelCoord": "St. {level} · ({q}, {r})",
     "noPreference": "Keine Präferenz — das Ziel wird bei der Ankunft zufällig gewählt.",
     "shipSlots": "Truppenplätze: {used} von {offered} belegt",
     "shipSlotsOver": "Die Truppen brauchen mehr Platz, als die Schiffe bieten. Schick mehr Schiffe oder weniger Truppen.",
     "campMaterials": "Die Lagerbauer nehmen {cost} als Beute mit.",
     "campMaterialsResources": "Das Reich hat dieses Baumaterial gerade nicht frei.",
     "campMaterialsCapacity": "Die Armee kann sie nicht tragen. Auf einer Flotte zählt nur der Stauraum der Schiffe. Schick mehr oder größere Schiffe.",
-    "huntLandOnlyNote": "Gegen ein Lager an Land ziehen nur Landeinheiten.",
+    "huntLandOnlyNote": "Gegen ein Revier an Land ziehen nur Landeinheiten.",
     "noUnitsAvailable": "Keine Einheiten zum Entsenden verfügbar.",
     "provisions": "Proviant",
     "dispatching": "Wird entsendet…",
@@ -573,8 +573,8 @@
   },
   "dispatchSheet": {
     "cancel": "Entsendung abbrechen",
-    "expand": "Entsendungsblatt ausklappen",
-    "collapse": "Entsendungsblatt einklappen",
+    "expand": "Entsendung ausklappen",
+    "collapse": "Entsendung einklappen",
     "stopsSummary": "{count} {stopWord}",
     "stopWord": "Stopp | Stopps",
     "toTarget": "→ {name}",
@@ -665,7 +665,7 @@
     "dismiss": "Schließen"
   },
   "huntTarget": {
-    "instructions": "Wähle Landeinheiten für die Jagd auf dieses Lager. Optionale Zwischenstopps: {count} {waypointWord}.",
+    "instructions": "Wähle Landeinheiten für die Jagd auf dieses Revier. Optionale Zwischenstopps: {count} {waypointWord}.",
     "status": {
       "empty": "Geräumt: nichts bewacht es, eine Armee sammelt nur die Restbeute ein",
       "calm": "Ruhig: es wächst nach, greift aber nicht an",
@@ -675,14 +675,14 @@
     "calmUntil": "Ruhig bis {time}",
     "loot": "Beute",
     "noLoot": "keine",
-    "power": "Dein Angriff {attack} gegen Lagerverteidigung {defense}",
+    "power": "Dein Angriff {attack} gegen die Verteidigung des Reviers {defense}",
     "outlook": {
       "noArmy": "Einheiten wählen",
       "empty": "kein Kampf",
       "win": "deine Armee sollte gewinnen",
       "lose": "deine Armee würde verlieren"
     },
-    "estimateNote": "Schätzung: das Lager wächst bis zu deiner Ankunft nach, und deine Armee trägt nur begrenzt Beute."
+    "estimateNote": "Schätzung: das Revier wächst bis zu deiner Ankunft nach, und deine Armee trägt nur begrenzt Beute."
   },
   "campReport": {
     "won": "Gewonnen",
@@ -697,9 +697,9 @@
       "ambush": "Überfallen von {camp}",
       "tower": "{camp} griff deinen Turm an"
     },
-    "campLevel": "Lager Stufe {level} bei {location}",
+    "campLevel": "Revier Stufe {level} bei {location}",
     "armyPower": "Armee",
-    "campPower": "Lager",
+    "campPower": "Revier",
     "yourUnits": "Deine Einheiten",
     "beasts": "Tiere",
     "beast": "Tier",
@@ -759,6 +759,13 @@
     "stop": "Baumodus beenden",
     "holdHint": "Halten für Baumodus"
   },
+  "wallPaint": {
+    "title": "{count} Palisadenfeld bauen | {count} Palisadenfelder bauen",
+    "cost": "Kosten",
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen",
+    "hint": "Esc zum Abbrechen"
+  },
   "armyCard": {
     "yourArmy": "Deine Armee",
     "yourFleet": "Deine Flotte",
@@ -800,7 +807,7 @@
     "toHex": "→ Feld ({q}, {r})",
     "returningTo": "Auf dem Rückweg nach {name}",
     "guestAt": "Gastgarnison in {name}",
-    "provisions": "Vorräte",
+    "provisions": "Proviant",
     "upkeep": "Unterhalt",
     "upkeepValue": "{perHour} Nahrung/h",
     "moreHere": "+{count} weitere Armee hier · Klick zum Auswählen | +{count} weitere Armeen hier · Klick zum Auswählen"

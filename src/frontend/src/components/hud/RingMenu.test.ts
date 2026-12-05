@@ -1490,4 +1490,53 @@ describe('RingMenu startPath', () => {
     expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
     expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
   });
+  describe('Ctrl+click on a pickable building bubble', () => {
+    const pickable: RingCategory[] = [
+      {
+        id: 'housing',
+        label: 'Housing',
+        color: 'var(--gold)',
+        buildings: [
+          { id: 'hut', label: 'Hut', cost: { wood: 100 }, pickable: true },
+          { id: 'longhouse', label: 'Hall', cost: { wood: 200 }, pickable: true, disabled: true, hint: 'Not now' },
+        ],
+      },
+      { id: 'defense', label: 'Defense', color: 'var(--iron)', buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 120 } }, { id: 'barracks', label: 'Barracks', cost: { wood: 90 } }] },
+    ];
+    async function openHousing() {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Housing').trigger('click');
+      return wrapper;
+    }
+
+    it('picks the building and orders nothing', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('select')).toBeUndefined();
+    });
+
+    it('picks a blocked bubble too', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hall').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['longhouse']]);
+    });
+
+    it('a click without Ctrl is the normal build click', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click');
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['hut']]);
+    });
+
+    it('a bubble that is not pickable takes Ctrl+click as a normal click', async () => {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Defense').trigger('click');
+      await bubble(wrapper, 'Barracks').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['barracks']]);
+    });
+  });
 });

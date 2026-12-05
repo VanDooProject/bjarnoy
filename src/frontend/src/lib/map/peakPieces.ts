@@ -12,6 +12,7 @@
 // Frames are indexed by `hex`, never by the name's `_part_q<dq>_r<dr>` token: that names the part in the piece's build
 // frame, not where it lands on the map.
 import { coordKey, type AxialCoord } from '../hex/coords';
+import type { AtlasGiantPlacement } from './atlas';
 import { TILE_ORIENTATIONS, type TileOrientation } from './types';
 
 /**
@@ -88,14 +89,6 @@ export function peakArtFamily(piece: string): string | undefined {
   return PEAK_ART_FAMILY[piece];
 }
 
-/** `bjarnoy.giant` on an any-footprint part frame (3D_assets README, "Giant parts of any footprint"). */
-export interface PeakPartMeta {
-  part: string;
-  axial: [number, number];
-  hex: [number, number];
-  offset: [number, number];
-}
-
 /** Key of a part by its map offset from the anchor. */
 export function peakHexKey(dq: number, dr: number): string {
   return `${dq},${dr}`;
@@ -111,7 +104,7 @@ const CAMERA_RE = /_(NE|NW|SW|SE|E|W)_level(\d{3})_part_q-?\d+_r-?\d+$/;
  * the camera in its name. Animation frames (`_fNN`, `_rest`) end differently and never match.
  */
 export function classifyPeakFrames<T>(
-  frames: { name: string; family: string; giant: PeakPartMeta; value: T }[],
+  frames: { name: string; family: string; giant: AtlasGiantPlacement; value: T }[],
 ): Partial<Record<string, PeakPartMap<T>>> {
   const out: Partial<Record<string, PeakPartMap<T>>> = {};
   for (const { name, family, giant, value } of frames) {

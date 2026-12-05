@@ -36,6 +36,7 @@ import {
   loadOptionalAtlasCategory,
   unloadAtlasCategory,
   type AtlasClip,
+  type AtlasGiantPlacement,
   swayFramesPerColumn,
   swayPeriodFrames,
   type AtlasPack,
@@ -54,7 +55,7 @@ import {
   type GiantPart,
   type GiantTextureMap,
 } from './giantTiles';
-import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap, type PeakPartMeta } from './peakPieces';
+import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap } from './peakPieces';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
@@ -1224,7 +1225,7 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
   }
 
   // Peak parts are indexed by the map offset their frame's `bjarnoy.giant.hex` names (peakPieces.ts), not by their name.
-  const peakFrames: { name: string; family: string; giant: PeakPartMeta; value: Texture }[] = [];
+  const peakFrames: { name: string; family: string; giant: AtlasGiantPlacement; value: Texture }[] = [];
   for (const [name, meta] of Object.entries(merged.frameMeta)) {
     const value = merged.textures[name];
     if (meta.giant && meta.layer === 'top' && value) peakFrames.push({ name, family: meta.family, giant: meta.giant, value });

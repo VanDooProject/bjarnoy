@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isoGridPosition } from '../hex/geometry';
+import type { AtlasGiantPlacement } from './atlas';
 import {
   classifyPeakFrames,
   PEAK_ART_FAMILY,
@@ -8,12 +9,11 @@ import {
   peakCoverage,
   peakHexKey,
   peakPartFor,
-  type PeakPartMeta,
   type PeakPlacement,
 } from './peakPieces';
 import { TILE_ORIENTATIONS, type TileOrientation } from './types';
 
-const meta = (hex: [number, number], part: [number, number] = hex): PeakPartMeta => ({
+const meta = (hex: [number, number], part: [number, number] = hex): AtlasGiantPlacement => ({
   part: `q${part[0]}_r${part[1]}`,
   axial: part,
   hex,

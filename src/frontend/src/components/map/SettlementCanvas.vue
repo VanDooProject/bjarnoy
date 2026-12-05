@@ -76,6 +76,8 @@ const emit = defineEmits<{
   // HexMapRendererOptions.onLongPress / onLongPressProgress.
   'long-press': [screen: { x: number; y: number }];
   'long-press-progress': [state: { screen: { x: number; y: number } } | null];
+  // A paint drag (only while the renderer's paint drag is on) — see HexMapRendererOptions.onPaintDrag.
+  'paint-drag': [phase: 'start' | 'enter' | 'end', coord: AxialCoord];
   // Docs/design/zoom-transition.md: a wheel/pinch zoom crossed the enter- or
   // exit-threshold — see HexMapRendererOptions.onZoomModeChange.
   'zoom-mode-change': [mode: RenderMode];
@@ -110,6 +112,7 @@ const { renderer, loadState, animLoad, mountError, retry: retryMount } = useHexM
   armyTapStopsAtMarker: (armyId) => props.armyTapStops?.(armyId) ?? false,
   onLongPress: (screen) => emit('long-press', screen),
   onLongPressProgress: (state) => emit('long-press-progress', state),
+  onPaintDrag: (phase, coord) => emit('paint-drag', phase, coord),
   onZoomModeChange: (mode) => emit('zoom-mode-change', mode),
   onCameraChange: () => emit('camera-change'),
 });
