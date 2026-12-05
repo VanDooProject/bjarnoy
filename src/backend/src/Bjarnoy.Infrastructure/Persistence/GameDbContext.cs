@@ -975,7 +975,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             failure.ToTable("two_factor_failures");
             failure.HasKey(f => f.Id);
             failure.Property(f => f.Id).ValueGeneratedNever();
-            failure.HasIndex(f => new { f.UserId, f.At });
+            failure.HasIndex(f => new { f.UserId, f.AtUnixSeconds });
             failure.HasOne<UserEntity>()
                 .WithMany()
                 .HasForeignKey(f => f.UserId)

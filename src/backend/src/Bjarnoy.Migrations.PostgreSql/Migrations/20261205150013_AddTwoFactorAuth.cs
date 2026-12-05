@@ -74,7 +74,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                 {
                     Id = table.Column<Guid>(type: "uuid", nullable: false),
                     UserId = table.Column<Guid>(type: "uuid", nullable: false),
-                    At = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                    AtUnixSeconds = table.Column<long>(type: "bigint", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -146,9 +146,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                 column: "UserId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_two_factor_failures_UserId_At",
+                name: "IX_two_factor_failures_UserId_AtUnixSeconds",
                 table: "two_factor_failures",
-                columns: new[] { "UserId", "At" });
+                columns: new[] { "UserId", "AtUnixSeconds" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_user_recovery_codes_UserId_CodeHash",

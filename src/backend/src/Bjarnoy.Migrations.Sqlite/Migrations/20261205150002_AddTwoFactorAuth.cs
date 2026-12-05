@@ -73,7 +73,7 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                 {
                     Id = table.Column<Guid>(type: "TEXT", nullable: false),
                     UserId = table.Column<Guid>(type: "TEXT", nullable: false),
-                    At = table.Column<DateTimeOffset>(type: "TEXT", nullable: false)
+                    AtUnixSeconds = table.Column<long>(type: "INTEGER", nullable: false)
                 },
                 constraints: table =>
                 {
@@ -145,9 +145,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                 column: "UserId");
 
             migrationBuilder.CreateIndex(
-                name: "IX_two_factor_failures_UserId_At",
+                name: "IX_two_factor_failures_UserId_AtUnixSeconds",
                 table: "two_factor_failures",
-                columns: new[] { "UserId", "At" });
+                columns: new[] { "UserId", "AtUnixSeconds" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_user_recovery_codes_UserId_CodeHash",

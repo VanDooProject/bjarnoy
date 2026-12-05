@@ -50,5 +50,9 @@ public class TwoFactorFailureEntity
 
     public Guid UserId { get; set; }
 
-    public DateTimeOffset At { get; set; }
+    /// <summary>
+    /// Unix seconds, not a <see cref="DateTimeOffset"/>: the window is compared in SQL, which SQLite cannot do on a
+    /// DateTimeOffset column.
+    /// </summary>
+    public long AtUnixSeconds { get; set; }
 }

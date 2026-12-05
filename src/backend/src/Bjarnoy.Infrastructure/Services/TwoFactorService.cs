@@ -68,6 +68,7 @@ public sealed class TwoFactorService(
 
     private const string RecoveryAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     private const int RecoveryCodeLength = 10;
+    private const int PruneBatchSize = 200;
 
     private readonly GameDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -212,11 +213,18 @@ public sealed class TwoFactorService(
         var now = _timeProvider.GetUtcNow();
 
         // Housekeeping: nothing else removes spent challenges and old failures.
-        await _dbContext.TwoFactorChallenges
-            .Where(c => c.ExpiresAt < now - FailureWindow)
-            .ExecuteDeleteAsync(cancellationToken);
+        var cutoff = now - FailureWindow;
+        var challenges = await _dbContext.TwoFactorChallenges
+            .OrderBy(c => c.Id).Take(PruneBatchSize).Select(c => new { c.Id, c.ExpiresAt }).ToListAsync(cancellationToken);
+        var spent = challenges.Where(c => c.ExpiresAt < cutoff).Select(c => c.Id).ToList();
+        if (spent.Count > 0)
+        {
+            await _dbContext.TwoFactorChallenges.Where(c => spent.Contains(c.Id)).ExecuteDeleteAsync(cancellationToken);
+        }
+
+        var cutoffSeconds = cutoff.ToUnixTimeSeconds();
         await _dbContext.TwoFactorFailures
-            .Where(f => f.At < now - FailureWindow)
+            .Where(f => f.AtUnixSeconds < cutoffSeconds)
             .ExecuteDeleteAsync(cancellationToken);
 
         var raw = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
@@ -315,8 +323,9 @@ public sealed class TwoFactorService(
     private async Task<TwoFactorOutcome> CheckCodeAsync(UserEntity user, string code, CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow();
+        var since = (now - FailureWindow).ToUnixTimeSeconds();
         var failures = await _dbContext.TwoFactorFailures
-            .CountAsync(f => f.UserId == user.Id && f.At > now - FailureWindow, cancellationToken);
+            .CountAsync(f => f.UserId == user.Id && f.AtUnixSeconds > since, cancellationToken);
         if (failures >= MaxFailuresPerWindow)
         {
             return TwoFactorOutcome.TooManyAttempts;
@@ -332,7 +341,7 @@ public sealed class TwoFactorService(
             return TwoFactorOutcome.Success;
         }
 
-        _dbContext.TwoFactorFailures.Add(new TwoFactorFailureEntity { UserId = user.Id, At = now });
+        _dbContext.TwoFactorFailures.Add(new TwoFactorFailureEntity { UserId = user.Id, AtUnixSeconds = now.ToUnixTimeSeconds() });
         await _dbContext.SaveChangesAsync(cancellationToken);
         return TwoFactorOutcome.InvalidCode;
     }
