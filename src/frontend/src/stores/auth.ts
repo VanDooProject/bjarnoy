@@ -154,6 +154,19 @@ export const useAuthStore = defineStore('auth', {
       if (origin) storeExternalOrigin(origin);
       window.location.assign(redirectUrl);
     },
+    /**
+     * Implicit-flow providers (itch.io) hand the access token to the browser, not the API: it is posted here and the
+     * answer is the same one-time code a callback would have carried. The state is spent either way, so a failure
+     * ends the flow.
+     */
+    async exchangeExternalToken(provider: string, accessToken: string, state: string): Promise<string> {
+      try {
+        return (await api.exchangeExternalToken(provider, { accessToken, state })).code;
+      } catch (err) {
+        clearExternalNonce();
+        throw err;
+      }
+    },
     /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */
     async completeExternal(code: string, userName?: string): Promise<ExternalCompleteResponse> {
       let response: ExternalCompleteResponse;

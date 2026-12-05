@@ -42,9 +42,12 @@ function testRouter() {
   });
 }
 
-async function mountDone(query: Record<string, string>): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
+async function mountDone(
+  query: Record<string, string>,
+  hash = '',
+): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
   const router = testRouter();
-  await router.push({ path: '/auth/external/done', query });
+  await router.push({ path: '/auth/external/done', query, hash });
   await router.isReady();
   const wrapper = mount(ExternalDoneView, {
     global: { plugins: [router, createTestI18n({ login: enLogin, register: enRegister, hud: enHud, externalLogin: enExternalLogin })] },
@@ -343,6 +346,62 @@ describe('ExternalDoneView', () => {
 
       expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('The sign-in was cancelled.');
       expect(readExternalNonce()).toBeNull();
+    });
+  });
+
+  describe('token in the URL fragment (itch.io)', () => {
+    it('strips the fragment, exchanges the token for a code and completes with it', async () => {
+      const { auth } = mockStores();
+      storeExternalNonce('nonce-1');
+      auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+
+      const { router } = await mountDone({}, '#access_token=tok-1&state=st-1&token_type=Bearer');
+
+      expect(auth.exchangeExternalToken).toHaveBeenCalledWith('itch', 'tok-1', 'st-1');
+      expect(auth.completeExternal).toHaveBeenCalledWith('c-itch', undefined);
+      expect(router.currentRoute.value.hash).toBe('');
+      expect(router.currentRoute.value.path).toBe('/profile');
+    });
+
+    it('asks for a username like a callback login when the identity is new', async () => {
+      const { auth } = mockStores();
+      auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+      auth.completeExternal = vi
+        .fn()
+        .mockResolvedValue({ status: 'nameRequired', provider: 'itch', suggestedUserName: 'Ada' } satisfies ExternalCompleteResponse);
+
+      const { wrapper } = await mountDone({}, '#access_token=tok-1&state=st-1');
+
+      expect(wrapper.find('#externalUserName').exists()).toBe(true);
+      expect((wrapper.find('#externalUserName').element as HTMLInputElement).value).toBe('Ada');
+    });
+
+    it.each([
+      ['invalidState', 'The sign-in expired or was opened twice. Start it again.'],
+      ['providerError', 'The provider reported a problem. Try again in a moment.'],
+    ])('shows %s as the existing error and never completes', async (code, text) => {
+      const { auth } = mockStores();
+      storeExternalNonce('nonce-1');
+      auth.exchangeExternalToken = vi.fn().mockRejectedValue(new ApiError(400, { error: code }));
+      auth.completeExternal = vi.fn();
+
+      const { wrapper, router } = await mountDone({}, '#access_token=tok-1&state=st-1');
+
+      expect(wrapper.find('[data-testid=external-done-error]').text()).toBe(text);
+      expect(wrapper.find('[data-testid=external-done-retry]').exists()).toBe(false);
+      expect(auth.completeExternal).not.toHaveBeenCalled();
+      expect(router.currentRoute.value.hash).toBe('');
+    });
+
+    it('treats a fragment without a state as no login at all', async () => {
+      const { auth } = mockStores();
+      auth.exchangeExternalToken = vi.fn();
+
+      const { wrapper } = await mountDone({}, '#access_token=tok-1');
+
+      expect(auth.exchangeExternalToken).not.toHaveBeenCalled();
+      expect(wrapper.find('[data-testid=external-done-error]').exists()).toBe(true);
     });
   });
 });
