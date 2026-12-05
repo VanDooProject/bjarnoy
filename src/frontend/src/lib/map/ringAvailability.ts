@@ -178,3 +178,17 @@ export function computeAvailability(input: RingAvailabilityInput): RingAvailabil
 export function isActionable(state: RingAvailabilityState | undefined): boolean {
   return state === undefined || state === 'ready' || state === 'queues';
 }
+
+/**
+ * What state a build-ring building is in: a lock wins, otherwise whatever its availability says. The one reading of a bubble's
+ * state, for the ring itself and for the quick build's "can it go here" verdict.
+ */
+export function ringBuildingState(b: {
+  lock?: string;
+  locks?: readonly string[];
+  state?: RingAvailabilityState;
+  availability?: { state: RingAvailabilityState };
+}): RingAvailabilityState {
+  if (b.lock || b.locks?.length) return 'locked';
+  return b.state ?? b.availability?.state ?? 'ready';
+}

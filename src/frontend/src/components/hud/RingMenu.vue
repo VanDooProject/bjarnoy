@@ -34,7 +34,7 @@ import HoldProgress from './HoldProgress.vue';
 import type { ArtRef } from '../../lib/map/buildingArt';
 import type { MessageSchema } from '../../i18n/schema';
 import { hyphenate, loadHyphenation, SOFT_HYPHEN } from '../../lib/hyphenation';
-import { isActionable, type RingAvailability, type RingAvailabilityState } from '../../lib/map/ringAvailability';
+import { isActionable, ringBuildingState, type RingAvailability, type RingAvailabilityState } from '../../lib/map/ringAvailability';
 import { tapArm, type RingDock } from '../../lib/map/ringDock';
 import { LongPressTracker } from '../../lib/map/longPress';
 import { ringFootprint } from '../../lib/map/markerOcclusion';
@@ -498,8 +498,7 @@ function categoryState(id: string): RingAvailabilityState | undefined {
 
 /** What state a building bubble is in: a lock wins, otherwise whatever the availability says. */
 function stateOf(b: RingBuilding): RingAvailabilityState {
-  if (b.lock || b.locks?.length) return 'locked';
-  return b.state ?? b.availability?.state ?? 'ready';
+  return ringBuildingState(b);
 }
 
 const activeCard = computed<RingCard | null>(() => {
