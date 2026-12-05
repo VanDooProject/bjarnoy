@@ -27,7 +27,8 @@
     "generic": "Something went wrong. Try again in a moment.",
     "invalidUserName": "The name must be 3 to 50 characters.",
     "invalidIntent": "This sign-in could not be started. Try again.",
-    "authenticationRequired": "Log in first to link an account."
+    "authenticationRequired": "Log in first to link an account.",
+    "forbidden": "This sign-in belongs to another account. Start it again from settings."
   },
   "linked": {
     "title": "Linked accounts",

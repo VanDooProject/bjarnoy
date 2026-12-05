@@ -7,6 +7,12 @@ vi.stubGlobal('localStorage', {
   setItem: (k: string, v: string) => void storage.set(k, v),
   removeItem: (k: string) => void storage.delete(k),
 });
+const session = new Map<string, string>();
+vi.stubGlobal('sessionStorage', {
+  getItem: (k: string) => session.get(k) ?? null,
+  setItem: (k: string, v: string) => void session.set(k, v),
+  removeItem: (k: string) => void session.delete(k),
+});
 const assign = vi.fn();
 vi.stubGlobal('window', { location: { assign } });
 
@@ -38,6 +44,7 @@ function lastCall(fetchMock: ReturnType<typeof vi.fn>) {
 describe('auth store external login', () => {
   beforeEach(() => {
     storage.clear();
+    session.clear();
     assign.mockReset();
   });
 
@@ -58,7 +65,7 @@ describe('auth store external login', () => {
   });
 
   it('starts a login with the guest id and return route, then leaves for the provider', async () => {
-    const fetchMock = vi.fn(async () => json(200, { redirectUrl: 'https://discord.example/authorize' }));
+    const fetchMock = vi.fn(async () => json(200, { redirectUrl: 'https://discord.example/authorize', browserNonce: 'nonce-1' }));
     vi.stubGlobal('fetch', fetchMock);
     const store = await loadStore();
 
@@ -70,6 +77,52 @@ describe('auth store external login', () => {
       body: { intent: 'login', returnUrl: '/register', existingOwnerId: 'player_1' },
     });
     expect(assign).toHaveBeenCalledWith('https://discord.example/authorize');
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+  });
+
+  it('sends the stored nonce on complete and clears it once the flow ends', async () => {
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+    const fetchMock = vi.fn(async () => json(200, { status: 'signedIn', auth, returnUrl: '/' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    await store.completeExternal('code-1');
+
+    expect(lastCall(fetchMock).body).toEqual({ code: 'code-1', browserNonce: 'nonce-1' });
+    expect(session.has('bjarnoy.externalNonce')).toBe(false);
+  });
+
+  it('keeps the nonce while the name step is open or a name is rejected, and clears it on a terminal error', async () => {
+    session.set('bjarnoy.externalNonce', 'nonce-1');
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(json(200, { status: 'nameRequired', provider: 'discord', suggestedUserName: 'ragnar' }))
+      .mockResolvedValueOnce(json(409, { error: 'userNameTaken' }))
+      .mockResolvedValueOnce(json(400, { error: 'invalidUserName' }))
+      .mockResolvedValueOnce(json(400, { error: 'invalidCode' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    await store.completeExternal('code-1');
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+    await expect(store.completeExternal('code-1', 'taken')).rejects.toMatchObject({ status: 409 });
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+    await expect(store.completeExternal('code-1', 'x')).rejects.toMatchObject({ status: 400 });
+    expect(session.get('bjarnoy.externalNonce')).toBe('nonce-1');
+    await expect(store.completeExternal('code-1', 'ok')).rejects.toMatchObject({ status: 400 });
+    expect(session.has('bjarnoy.externalNonce')).toBe(false);
+  });
+
+  it('sends the bearer on complete when logged in, so a link completion is accepted', async () => {
+    const fetchMock = vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settings' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+    store.accessToken = 'access-1';
+
+    await store.completeExternal('code-1');
+
+    const [, init] = fetchMock.mock.calls.at(-1) as unknown as [string, RequestInit];
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer access-1');
   });
 
   it('stores the tokens of a signedIn completion like a password login', async () => {
@@ -97,7 +150,7 @@ describe('auth store external login', () => {
     expect(store.isAuthenticated).toBe(false);
 
     await store.completeExternal('code-1', 'Ragnar the Red');
-    expect(lastCall(fetchMock).body).toEqual({ code: 'code-1', userName: 'Ragnar the Red' });
+    expect(lastCall(fetchMock).body).toEqual({ code: 'code-1', browserNonce: null, userName: 'Ragnar the Red' });
     expect(store.isAuthenticated).toBe(true);
   });
 

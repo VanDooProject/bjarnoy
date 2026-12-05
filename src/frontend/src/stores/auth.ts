@@ -11,6 +11,7 @@ import type {
 import { API_BASE_URL } from '../config';
 import { setLocale } from '../i18n';
 import { isSupportedLocale } from '../i18n/locale';
+import { clearExternalNonce, readExternalNonce, storeExternalNonce } from '../lib/externalNonce';
 import { leaveToReturningLogin } from '../lib/leaveSession';
 import { clearStoredRefreshToken, readStoredAccountName, readStoredRefreshToken, storeLogin } from '../lib/storedLogin';
 
@@ -153,12 +154,22 @@ export const useAuthStore = defineStore('auth', {
       intent: ExternalIntent,
       opts: { returnUrl?: string; existingOwnerId?: string | null } = {},
     ): Promise<void> {
-      const { redirectUrl } = await api.startExternalLogin(provider, { intent, ...opts });
+      const { redirectUrl, browserNonce } = await api.startExternalLogin(provider, { intent, ...opts });
+      storeExternalNonce(browserNonce);
       window.location.assign(redirectUrl);
     },
     /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */
     async completeExternal(code: string, userName?: string): Promise<ExternalCompleteResponse> {
-      const response = await post<ExternalCompleteResponse>('/auth/external/complete', { code, userName });
+      let response: ExternalCompleteResponse;
+      try {
+        response = await api.completeExternalLogin({ code, browserNonce: readExternalNonce(), userName });
+      } catch (err) {
+        // The code stays usable after a rejected name; every other failure ends the flow.
+        const problem = err instanceof ApiError ? err.problem?.error : undefined;
+        if (problem !== 'userNameTaken' && problem !== 'invalidUserName') clearExternalNonce();
+        throw err;
+      }
+      if (response.status !== 'nameRequired') clearExternalNonce();
       if (response.status === 'signedIn') this.applyAuthResponse(response.auth);
       return response;
     },

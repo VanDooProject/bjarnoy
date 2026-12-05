@@ -797,6 +797,18 @@ export interface ExternalProviderInfo {
   name: string;
 }
 
+export interface ExternalStartResponse {
+  redirectUrl: string;
+  /** Binds the callback to this browser: kept in sessionStorage and sent back on `/complete`. */
+  browserNonce: string;
+}
+
+export interface ExternalCompleteRequest {
+  code: string;
+  browserNonce: string | null;
+  userName?: string;
+}
+
 export interface ExternalStartRequest {
   intent: ExternalIntent;
   returnUrl?: string;

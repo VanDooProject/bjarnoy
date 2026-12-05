@@ -21,7 +21,7 @@ describe('externalErrorKey', () => {
   });
 
   it('maps every API error code to its own message', () => {
-    for (const code of ['invalidCode', 'userNameTaken', 'identityLinkedElsewhere', 'providerAlreadyLinked', 'accountDisabled', 'lastLoginMethod', 'invalidPassword', 'invalidUserName', 'invalidIntent']) {
+    for (const code of ['invalidCode', 'userNameTaken', 'identityLinkedElsewhere', 'providerAlreadyLinked', 'accountDisabled', 'lastLoginMethod', 'invalidPassword', 'invalidUserName', 'invalidIntent', 'forbidden']) {
       expect(externalErrorKey(new ApiError(code === 'invalidCode' ? 400 : 409, { error: code }))).toBe(`externalLogin.errors.${code}`);
     }
   });
@@ -39,7 +39,7 @@ describe('externalErrorKey', () => {
   it('has a message in both locales for every key it can return', () => {
     const keys = Object.keys(en.errors);
     expect(Object.keys(de.errors).sort()).toEqual(keys.sort());
-    for (const code of ['cancelled', 'invalidState', 'providerError', 'invalidCode', 'userNameTaken', 'identityLinkedElsewhere', 'providerAlreadyLinked', 'accountDisabled', 'lastLoginMethod', 'invalidPassword', 'invalidUserName', 'invalidIntent', 'authenticationRequired', 'network', 'generic']) {
+    for (const code of ['cancelled', 'invalidState', 'providerError', 'invalidCode', 'userNameTaken', 'identityLinkedElsewhere', 'providerAlreadyLinked', 'accountDisabled', 'lastLoginMethod', 'invalidPassword', 'invalidUserName', 'invalidIntent', 'forbidden', 'authenticationRequired', 'network', 'generic']) {
       expect(keys).toContain(code);
     }
   });

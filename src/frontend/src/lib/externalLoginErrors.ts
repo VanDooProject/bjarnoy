@@ -15,6 +15,7 @@ const KNOWN_CODES = [
   'invalidPassword',
   'invalidUserName',
   'invalidIntent',
+  'forbidden',
 ] as const;
 export type ExternalErrorCode = (typeof KNOWN_CODES)[number];
 

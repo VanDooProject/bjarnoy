@@ -88,6 +88,8 @@ async function finishSignIn(returnPath: string) {
 }
 
 onMounted(() => {
+  // The code is single-use: don't keep it in the address bar or the history.
+  void router.replace({ path: route.path });
   if (code) void complete();
 });
 </script>

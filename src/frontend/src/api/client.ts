@@ -3,8 +3,11 @@ import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
 import type {
+  ExternalCompleteRequest,
+  ExternalCompleteResponse,
   ExternalLinksResponse,
   ExternalStartRequest,
+  ExternalStartResponse,
   SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
@@ -289,10 +292,13 @@ async function requestFogResource<T>(
 export const api = {
   // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
   startExternalLogin: (provider: string, body: ExternalStartRequest) =>
-    request<{ redirectUrl: string }>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+    request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  // Sends the bearer when logged in: a link-intent completion needs it.
+  completeExternalLogin: (body: ExternalCompleteRequest) =>
+    request<ExternalCompleteResponse>('/auth/external/complete', { method: 'POST', body: JSON.stringify(body) }),
   getExternalLinks: () => request<ExternalLinksResponse>('/auth/external/links'),
   unlinkExternal: (provider: string) =>
     request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),

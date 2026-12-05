@@ -27,7 +27,8 @@
     "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal.",
     "invalidUserName": "Der Name braucht 3 bis 50 Zeichen.",
     "invalidIntent": "Diese Anmeldung ließ sich nicht starten. Versuch es noch einmal.",
-    "authenticationRequired": "Melde dich zuerst an, um ein Konto zu verknüpfen."
+    "authenticationRequired": "Melde dich zuerst an, um ein Konto zu verknüpfen.",
+    "forbidden": "Diese Anmeldung gehört zu einem anderen Konto. Starte sie in den Einstellungen neu."
   },
   "linked": {
     "title": "Verknüpfte Konten",
