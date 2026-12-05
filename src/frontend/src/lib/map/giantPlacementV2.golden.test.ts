@@ -32,6 +32,8 @@ function pieces(scenario: Scenario): PeakPiece[] {
     kind: 'core',
     cells: c.cells,
     exits: [],
+    base: null,
+    baseRot: 0,
   }));
 }
 

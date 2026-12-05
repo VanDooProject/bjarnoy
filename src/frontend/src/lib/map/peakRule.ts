@@ -142,6 +142,9 @@ function rotCell(q: number, r: number, k: number): [number, number] {
 interface CatPiece {
   name: string;
   size: number;
+  /** a 1-hex range piece's own base art (turned by `baseRot` on top of the piece's rotation), else null */
+  base: string | null;
+  baseRot: number;
   cells: Array<[number, number]>;
   exits: Array<{ c: [number, number]; k: number }>;
   straight: boolean;
@@ -164,7 +167,7 @@ interface CatLook {
 }
 
 interface RawCatalogue {
-  pieces: Array<{ name: string; size: number; cells: number[][]; exits: Array<[number[], number]> }>;
+  pieces: Array<{ name: string; size: number; cells: number[][]; exits: Array<[number[], number]>; base?: string; baseRot?: number }>;
   looks: Array<{
     name: string;
     cells: number[][];
@@ -205,6 +208,8 @@ function loadCatalogue() {
     const piece: CatPiece = {
       name: p.name,
       size: p.size,
+      base: p.base ?? null,
+      baseRot: p.baseRot ?? 0,
       cells,
       exits,
       straight: ks.some((k) => ks.includes((k + 3) % 6)),
@@ -253,6 +258,9 @@ export interface PeakPiece {
   kind: PeakPieceKind;
   cells: Array<[number, number]>;
   exits: PeakExit[];
+  /** the base art the piece's (single) hex draws instead of the grass tile's, turned by `baseRot` on top of `rotation`; null when none */
+  base: string | null;
+  baseRot: number;
 }
 
 /** The spring a piece offers: which look sits there, where its own origin lies, and the hex and edge the water leaves by. */
@@ -988,6 +996,8 @@ export function buildPeakPlan(seed: number, island: PeakIslandInput, hash2Int: H
     kind: p.kind,
     cells: p.cells.map(coordOf),
     exits: p.exits.map((e) => ({ q: qOf(e.c), r: rOf(e.c), dir: e.k })),
+    base: p.piece.base,
+    baseRot: p.piece.baseRot,
   }));
   return {
     cellCol: island.cellCol,

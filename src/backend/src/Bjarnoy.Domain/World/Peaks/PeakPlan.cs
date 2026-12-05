@@ -40,7 +40,10 @@ public enum PeakSpringTier
 /// <summary>A piece exit: the cell it leaves from and the direction (a <see cref="HexCoord.Directions"/> index).</summary>
 public readonly record struct PeakExit(HexCoord Cell, int Dir);
 
-/// <summary>One placed piece of a peak plan.</summary>
+/// <summary>
+/// One placed piece of a peak plan. <paramref name="Base"/>: the base art its (single) hex draws instead of the grass
+/// tile's, turned by <paramref name="BaseRot"/> on top of <paramref name="Rotation"/>; null when it has none.
+/// </summary>
 public sealed record PeakPiece(
     string Name,
     HexCoord Anchor,
@@ -48,7 +51,9 @@ public sealed record PeakPiece(
     int Range,
     PeakPieceKind Kind,
     IReadOnlyList<HexCoord> Cells,
-    IReadOnlyList<PeakExit> Exits);
+    IReadOnlyList<PeakExit> Exits,
+    string? Base = null,
+    int BaseRot = 0);
 
 /// <summary>A spring slot: the look the water rule offers, where it sits and the edge its water leaves by.</summary>
 public sealed record PeakSpring(

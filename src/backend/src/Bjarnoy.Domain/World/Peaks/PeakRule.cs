@@ -1024,7 +1024,9 @@ public static class PeakRule
                     p.Range,
                     p.Kind,
                     p.Cells,
-                    p.Exits.Select(e => new PeakExit(e.Cell, e.Dir)).ToArray()))
+                    p.Exits.Select(e => new PeakExit(e.Cell, e.Dir)).ToArray(),
+                    PiecesByName[p.Name].Base,
+                    PiecesByName[p.Name].BaseRot))
                 .ToArray();
             return new PeakPlan(pieces, roles, shoulders, _springs.ToArray(), _gorges.ToArray());
         }
