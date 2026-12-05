@@ -21,7 +21,7 @@ Premium only. Shortcuts for placing buildings faster than going through the ring
 ## Wall painting
 - Desktop only.
 - Works only while the Palisade is the building in hand: the last building ordered, or picked with Ctrl+click (Cmd on
-  Mac) on the Palisade bubble in the build ring (that pick orders nothing and closes the ring).
+  Mac) or Shift+click on the Palisade bubble in the build ring (that pick orders nothing and closes the ring).
 - Ctrl+drag (Cmd on Mac) from a hex lays a wall from that hex to the hex under the pointer: one straight line when
   both lie on a straight line of the hex grid, else two straight lines joined by one wide bend. The first straight runs
   in the direction the drag first moved; the second ends under the pointer.
