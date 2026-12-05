@@ -38,6 +38,8 @@ const props = defineProps<{
   dials?: readonly SceneDialView[];
   /** The hex the scene is framed on (default SCENE_CENTER). */
   center?: AxialCoord;
+  /** A taller frame on a phone: room for a card under the fields (wall painting's confirm card). */
+  tall?: boolean;
 }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -102,7 +104,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
 </script>
 
 <template>
-  <div class="premium-scene" :class="{ 'is-moving': motionPreferences.hudEnabled }">
+  <div class="premium-scene" :class="{ 'is-moving': motionPreferences.hudEnabled, 'is-tall': tall }">
     <div ref="container" class="map-host" data-testid="premium-scene">
       <canvas ref="canvas" class="docs-map-canvas" />
       <span v-for="d in dials ?? []" :key="d.key" :ref="(el) => setDialEl(d.key, el)" class="dial" data-testid="premium-scene-dial" :data-glyph="d.glyph ?? ''">
@@ -140,6 +142,9 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
 @media (max-width: 720px) {
   .map-host {
     aspect-ratio: 4 / 3;
+  }
+  .is-tall .map-host {
+    aspect-ratio: 4 / 5;
   }
 }
 .dial {
@@ -205,7 +210,7 @@ onBeforeUnmount(() => cancelAnimationFrame(frame));
 .keys {
   position: absolute;
   left: 10px;
-  bottom: 10px;
+  top: 10px;
   z-index: 41;
   display: flex;
   gap: 6px;

@@ -36,7 +36,7 @@ function request(renderer: MapAnchorRenderer | null | undefined): WallPaintReque
 </script>
 
 <template>
-  <PremiumScene :buildings="WALL_SCENE_BUILDINGS" :step="step" :keys="['ctrl']" :center="WALL_SCENE_CENTER" data-testid="premium-wall-scene">
+  <PremiumScene :buildings="WALL_SCENE_BUILDINGS" :step="step" :keys="['ctrl']" :center="WALL_SCENE_CENTER" tall data-testid="premium-wall-scene">
     <template #overlay="{ renderer }">
       <WallPaintConfirm :renderer="renderer" :request="request(renderer)" />
     </template>
