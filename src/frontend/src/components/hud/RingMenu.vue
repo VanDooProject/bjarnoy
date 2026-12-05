@@ -37,6 +37,7 @@ import { hyphenate, loadHyphenation, SOFT_HYPHEN } from '../../lib/hyphenation';
 import { isActionable, ringBuildingState, type RingAvailability, type RingAvailabilityState } from '../../lib/map/ringAvailability';
 import { tapArm, type RingDock } from '../../lib/map/ringDock';
 import { LongPressTracker } from '../../lib/map/longPress';
+import { ctrlOf } from '../../composables/useQuickUpgradeInput';
 import { ringFootprint } from '../../lib/map/markerOcclusion';
 import { motionEnabled, supportsWaapi } from '../../lib/motion';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
@@ -122,6 +123,8 @@ export interface RingBuilding extends RingAction, Omit<RingCard, 'title'> {
   level?: number;
   /** The first progression blocker, kept for callers that pass a single sentence; `locks` wins when both are given. */
   lock?: string;
+  /** Premium: Ctrl+click (Cmd on a Mac) on the bubble emits `pick` instead of ordering the building (docs/design/quick-build.md, wall painting). */
+  pickable?: boolean;
 }
 
 export interface RingCategory {
@@ -225,6 +228,8 @@ const emit = defineEmits<{
   select: [id: string];
   /** A holdable root bubble was held for the full LONG_PRESS_MS; no `select` follows from that press. */
   hold: [id: string];
+  /** A `pickable` building bubble was Ctrl+clicked (Cmd on a Mac): the building is picked, nothing is ordered. */
+  pick: [id: string];
   close: [];
   // A mousedown on the backdrop (not a bubble) hands the same PointerEvent
   // back so the caller can turn that one gesture straight into a map drag —
@@ -795,6 +800,10 @@ function onLaneClick(e: MouseEvent, item: RingAction) {
 function onBuildingClick(e: MouseEvent, building: RingBuilding) {
   if (swallowClick) {
     swallowClick = false;
+    return;
+  }
+  if (building.pickable && ctrlOf(e)) {
+    emit('pick', building.id);
     return;
   }
   const el = e.currentTarget as HTMLElement;

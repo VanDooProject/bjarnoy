@@ -1709,6 +1709,8 @@
       "again": "Halte Strg gedrückt (am Mac Cmd): Das Gebäude, das du zuletzt gebaut hast, erscheint blass auf dem Feld unter deiner Maus, mit grünem Rand, wo es passt, und rotem, wo nicht. Mit einem Klick baust du es dort.",
       "modeLabel": "Baumodus",
       "mode": "Halte die Schaltfläche eines Gebäudes im Ringmenü gedrückt, bis sich ihr Ring schließt. Danach baut jeder Tipp auf ein Feld dieses Gebäude. Mit ✕ beendest du den Modus.",
+      "wallsLabel": "Palisaden",
+      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude, halte Strg gedrückt (am Mac Cmd) und zieh über die Felder, um eine ganze Mauer zu planen. Lass los und bestätige, dann wird sie gebaut.",
       "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
       "free": "Ohne Premium baust du über das Ringmenü."
     },

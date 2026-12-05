@@ -759,6 +759,13 @@
     "stop": "Stop build mode",
     "holdHint": "Hold to turn on build mode"
   },
+  "wallPaint": {
+    "title": "Build {count} wall hex | Build {count} wall hexes",
+    "cost": "Cost",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "hint": "Esc to cancel"
+  },
   "armyCard": {
     "yourArmy": "Your army",
     "yourFleet": "Your fleet",

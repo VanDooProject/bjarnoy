@@ -1709,6 +1709,8 @@
       "again": "Hold Ctrl (Cmd on a Mac): the building you built last shows faded on the field under your mouse, with a green outline where it fits and red where it doesn't. Click to build it there.",
       "modeLabel": "Build mode",
       "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
+      "wallsLabel": "Walls",
+      "walls": "With the Palisade as your last building, hold Ctrl (Cmd on a Mac) and drag across the fields to plan a whole wall. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
       "free": "Without Premium you build through the ring menu."
     },
