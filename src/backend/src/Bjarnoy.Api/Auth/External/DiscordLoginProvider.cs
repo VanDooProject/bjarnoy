@@ -85,7 +85,9 @@ public sealed class DiscordLoginProvider(HttpClient http, IConfiguration configu
             var displayName = StringProperty(me.RootElement, "global_name") ?? StringProperty(me.RootElement, "username") ?? id;
             return new ExternalIdentity(id, displayName);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception ex) when (
+            ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException
+            || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
         {
             throw new ExternalLoginProviderException("Discord identity lookup failed.", ex);
         }

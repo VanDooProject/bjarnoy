@@ -616,16 +616,27 @@ token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to
   identity from `GET /users/@me` (`global_name`, else `username`).
 - **Flow**: `POST /api/v1/auth/external/{provider}/start` (`{intent: login|link, returnUrl?, existingOwnerId?}`;
   a bearer is required for `link`) stores a single-use `ExternalLoginStateEntity` (10 min, hashed state, PKCE
-  verifier) and returns `{redirectUrl}`. The provider redirects to
-  `GET /api/v1/auth/external/{provider}/callback`, which resolves the identity and redirects the browser to the SPA's
+  verifier, hash of a browser nonce) and returns `{redirectUrl, browserNonce}`. The browser keeps the nonce. The provider redirects
+  to `GET /api/v1/auth/external/{provider}/callback`, which resolves the identity and redirects the browser to the SPA's
   `/auth/external/done?code=<code>` (or `?error=cancelled|invalidState|providerError`). The code is an
-  `ExternalLoginCodeEntity` (10 min, hashed, single use). `POST /api/v1/auth/external/complete` exchanges it:
+  `ExternalLoginCodeEntity` (10 min, hashed, single use, carries the nonce hash). `POST /api/v1/auth/external/complete`
+  (`{code, browserNonce, userName?}`) exchanges it. The nonce must match the one from `start`, otherwise 400
+  `invalidCode` and the code stays usable: whoever merely holds a code (it travels in a URL) cannot complete it, so an
+  authorize URL approved in a victim's browser cannot log the attacker in or link the victim's identity to the
+  attacker's account. A `link` code can additionally only be completed with a bearer of the account it was started for
+  (401 `authentication_required` without one, 403 `forbidden` for another account; the code stays usable).
+  Consumption is atomic (`ConsumedAt` is a concurrency token and `/complete` runs under `WithConcurrencyRetry`), so of
+  parallel calls with one code exactly one succeeds and the rest get `invalidCode`; a lost unique-index race on the
+  identity is `invalidCode` too, on the username `userNameTaken`. Outcomes:
   - known identity → `{status: "signedIn", auth, returnUrl}`
   - new identity without `userName` → `{status: "nameRequired", provider, suggestedUserName}`, code not consumed
   - new identity with `userName` (3–50 chars) → account created, identity linked, guest island claimed → `signedIn`
   - intent `link` → `{status: "linked", provider, returnUrl}`
   - errors (`{error}`): 400 `invalidCode`, 400 `invalidUserName`, 409 `userNameTaken`, 409 `identityLinkedElsewhere`,
-    409 `providerAlreadyLinked`, 403 `accountDisabled` (banned)
+    409 `providerAlreadyLinked`, 403 `accountDisabled` (banned; a banned account's link code is consumed), 401
+    `authentication_required` and 403 `forbidden` (link only, see above)
+- **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
+  (ids are time-ordered, the lifetime is fixed; SQLite cannot compare the `DateTimeOffset` column in SQL).
 - **Callback origin**: the provider-facing callback is built from the request's scheme/host (forwarded headers apply),
   so register `https://<public host>/api/v1/auth/external/<provider>/callback` at the provider.
 - **No automatic linking** by email (accounts store none): linking happens only while logged in.

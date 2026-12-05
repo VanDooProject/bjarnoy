@@ -30,7 +30,8 @@ public static class ExternalAuthEndpoints
 
         external.MapPost("/complete", Complete)
             .WithName("ExternalLoginComplete")
-            .WithSummary("Exchanges the one-time code from the done page for a session, a name prompt or a link result.");
+            .WithSummary("Exchanges the one-time code from the done page for a session, a name prompt or a link result.")
+            .WithConcurrencyRetry();
 
         external.MapGet("/links", Links)
             .WithName("ExternalLinks")
@@ -73,16 +74,16 @@ public static class ExternalAuthEndpoints
         Guid? userId = null;
         if (intent == ExternalLoginIntent.Link)
         {
-            userId = CurrentUserId(http.User);
+            userId = http.User.GetUserId();
             if (userId is null)
             {
                 return Error("authentication_required", StatusCodes.Status401Unauthorized);
             }
         }
 
-        var url = await service.StartAsync(
+        var started = await service.StartAsync(
             found, intent, userId, request.ReturnUrl, request.ExistingOwnerId, RedirectUri(http.Request, found.Id), ct);
-        return Results.Ok(new ExternalStartResponse(url.ToString()));
+        return Results.Ok(new ExternalStartResponse(started.RedirectUrl.ToString(), started.BrowserNonce));
     }
 
     private static async Task<IResult> Callback(
@@ -100,6 +101,7 @@ public static class ExternalAuthEndpoints
 
     private static async Task<IResult> Complete(
         ExternalCompleteRequest request,
+        ClaimsPrincipal principal,
         ExternalLoginService service,
         JwtTokenService tokens,
         TimeProvider time,
@@ -107,13 +109,12 @@ public static class ExternalAuthEndpoints
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var result = await service.CompleteAsync(request.Code, request.UserName, ct);
+        var result = await service.CompleteAsync(request.Code, request.BrowserNonce, request.UserName, principal.GetUserId(), ct);
         return result.Outcome switch
         {
             ExternalCompleteOutcome.SignedIn => Results.Ok(new ExternalCompleteResponse(
                 "signedIn",
-                Auth: new AuthResponse(
-                    tokens.CreateAccessToken(result.Auth!.User!), result.Auth.RefreshToken!, UserResponse.From(result.Auth.User!, time)),
+                Auth: AuthEndpoints.ToAuthResponse(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time),
                 ReturnUrl: result.ReturnUrl)),
             ExternalCompleteOutcome.NameRequired => Results.Ok(new ExternalCompleteResponse(
                 "nameRequired", Provider: result.Provider, SuggestedUserName: result.SuggestedUserName)),
@@ -124,13 +125,15 @@ public static class ExternalAuthEndpoints
             ExternalCompleteOutcome.UserNameTaken => Error("userNameTaken", StatusCodes.Status409Conflict),
             ExternalCompleteOutcome.IdentityLinkedElsewhere => Error("identityLinkedElsewhere", StatusCodes.Status409Conflict),
             ExternalCompleteOutcome.ProviderAlreadyLinked => Error("providerAlreadyLinked", StatusCodes.Status409Conflict),
+            ExternalCompleteOutcome.AuthenticationRequired => Error("authentication_required", StatusCodes.Status401Unauthorized),
+            ExternalCompleteOutcome.Forbidden => Error("forbidden", StatusCodes.Status403Forbidden),
             _ => Error("accountDisabled", StatusCodes.Status403Forbidden),
         };
     }
 
     private static async Task<IResult> Links(ClaimsPrincipal principal, ExternalLoginService service, CancellationToken ct)
     {
-        if (CurrentUserId(principal) is not { } id)
+        if (principal.GetUserId() is not { } id)
         {
             return Error("authentication_required", StatusCodes.Status401Unauthorized);
         }
@@ -146,7 +149,7 @@ public static class ExternalAuthEndpoints
     private static async Task<IResult> Unlink(
         string provider, ClaimsPrincipal principal, ExternalLoginService service, CancellationToken ct)
     {
-        if (CurrentUserId(principal) is not { } id)
+        if (principal.GetUserId() is not { } id)
         {
             return Error("authentication_required", StatusCodes.Status401Unauthorized);
         }
@@ -158,9 +161,6 @@ public static class ExternalAuthEndpoints
             _ => Results.NotFound(),
         };
     }
-
-    internal static Guid? CurrentUserId(ClaimsPrincipal principal) =>
-        Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : null;
 
     /// <summary>The provider-facing callback, on the origin the browser reached the API by.</summary>
     private static Uri RedirectUri(HttpRequest request, string providerId) =>

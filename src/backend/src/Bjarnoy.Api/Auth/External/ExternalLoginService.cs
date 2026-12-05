@@ -4,7 +4,9 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Bjarnoy.Api.Auth.External;
 
@@ -19,6 +21,8 @@ public enum ExternalCompleteOutcome
     IdentityLinkedElsewhere,
     ProviderAlreadyLinked,
     AccountDisabled,
+    AuthenticationRequired,
+    Forbidden,
 }
 
 public sealed record ExternalCompleteResult(
@@ -69,20 +73,23 @@ public sealed class ExternalLoginService(
             ? returnUrl
             : "/";
 
-    public async Task<Uri> StartAsync(
+    /// <summary>How many of the oldest rows of each table one <see cref="StartAsync"/> looks at when pruning.</summary>
+    private const int PruneBatchSize = 200;
+
+    /// <param name="BrowserNonce">Given to the browser only; <c>/complete</c> must present it again.</param>
+    public sealed record StartResult(Uri RedirectUrl, string BrowserNonce);
+
+    public async Task<StartResult> StartAsync(
         IExternalLoginProvider provider, string intent, Guid? userId, string? returnUrl, string? existingOwnerId,
         Uri redirectUri, CancellationToken ct)
     {
         var now = time.GetUtcNow();
 
-        // Opportunistic cleanup, so abandoned round trips don't pile up.
-        // Filtered in memory: SQLite cannot compare DateTimeOffset in SQL, and the tables only ever hold the last
-        // ten minutes of round trips because of this very cleanup.
-        db.ExternalLoginStates.RemoveRange((await db.ExternalLoginStates.ToListAsync(ct)).Where(s => s.ExpiresAt <= now));
-        db.ExternalLoginCodes.RemoveRange((await db.ExternalLoginCodes.ToListAsync(ct)).Where(c => c.ExpiresAt <= now));
+        await PruneExpiredAsync(now, ct);
 
         var state = RandomToken();
         var verifier = RandomToken();
+        var nonce = RandomToken();
         var challenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
         db.ExternalLoginStates.Add(new ExternalLoginStateEntity
@@ -94,11 +101,37 @@ public sealed class ExternalLoginService(
             ExistingOwnerId = string.IsNullOrWhiteSpace(existingOwnerId) ? null : existingOwnerId,
             ReturnUrl = SanitizeReturnUrl(returnUrl),
             CodeVerifier = verifier,
+            BrowserNonceHash = AuthService.HashToken(nonce),
             ExpiresAt = now + StateLifetime,
         });
         await db.SaveChangesAsync(ct);
 
-        return provider.BuildAuthorizeUrl(state, challenge, redirectUri);
+        return new StartResult(provider.BuildAuthorizeUrl(state, challenge, redirectUri), nonce);
+    }
+
+    /// <summary>
+    /// Opportunistic cleanup so abandoned round trips don't pile up. Bounded: looks at the oldest
+    /// <see cref="PruneBatchSize"/> rows per table only (ids are time-ordered UUIDv7 and the lifetime is fixed, so the
+    /// oldest rows are the first to expire). The expiry is compared in memory because SQLite cannot compare a
+    /// <see cref="DateTimeOffset"/> column in SQL; the delete itself is one set-based statement keyed on ids.
+    /// </summary>
+    private async Task PruneExpiredAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var states = await db.ExternalLoginStates.AsNoTracking()
+            .OrderBy(s => s.Id).Take(PruneBatchSize).Select(s => new { s.Id, s.ExpiresAt }).ToListAsync(ct);
+        var expiredStates = states.Where(s => s.ExpiresAt <= now).Select(s => s.Id).ToList();
+        if (expiredStates.Count > 0)
+        {
+            await db.ExternalLoginStates.Where(s => expiredStates.Contains(s.Id)).ExecuteDeleteAsync(ct);
+        }
+
+        var codes = await db.ExternalLoginCodes.AsNoTracking()
+            .OrderBy(c => c.Id).Take(PruneBatchSize).Select(c => new { c.Id, c.ExpiresAt }).ToListAsync(ct);
+        var expiredCodes = codes.Where(c => c.ExpiresAt <= now).Select(c => c.Id).ToList();
+        if (expiredCodes.Count > 0)
+        {
+            await db.ExternalLoginCodes.Where(c => expiredCodes.Contains(c.Id)).ExecuteDeleteAsync(ct);
+        }
     }
 
     /// <summary>
@@ -123,9 +156,12 @@ public sealed class ExternalLoginService(
             return Done("error", "invalidState");
         }
 
-        // Single use, whatever happens next.
-        db.ExternalLoginStates.Remove(state);
-        await db.SaveChangesAsync(ct);
+        // Single use, whatever happens next. One conditional DELETE: of two parallel callbacks with the same state
+        // only one removes the row, the other sees 0 rows and reports an invalid state.
+        if (await db.ExternalLoginStates.Where(s => s.Id == state.Id).ExecuteDeleteAsync(ct) != 1)
+        {
+            return Done("error", "invalidState");
+        }
 
         if (state.ExpiresAt <= now)
         {
@@ -158,6 +194,7 @@ public sealed class ExternalLoginService(
             UserId = state.UserId,
             ExistingOwnerId = state.ExistingOwnerId,
             ReturnUrl = state.ReturnUrl,
+            BrowserNonceHash = state.BrowserNonceHash,
             ExpiresAt = now + CodeLifetime,
         });
         await db.SaveChangesAsync(ct);
@@ -165,7 +202,9 @@ public sealed class ExternalLoginService(
         return Done("code", code);
     }
 
-    public async Task<ExternalCompleteResult> CompleteAsync(string rawCode, string? userName, CancellationToken ct)
+    /// <param name="callerUserId">The authenticated caller, if any; a link can only be completed by the account it was started for.</param>
+    public async Task<ExternalCompleteResult> CompleteAsync(
+        string rawCode, string? browserNonce, string? userName, Guid? callerUserId, CancellationToken ct)
     {
         var now = time.GetUtcNow();
         var hash = AuthService.HashToken(rawCode);
@@ -175,25 +214,76 @@ public sealed class ExternalLoginService(
             return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);
         }
 
+        // The browser that finishes the flow must be the one that started it; a mismatch leaves the code usable.
+        if (string.IsNullOrEmpty(browserNonce) || !FixedTimeEquals(AuthService.HashToken(browserNonce), code.BrowserNonceHash))
+        {
+            return new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);
+        }
+
+        if (code.Intent == ExternalLoginIntent.Link)
+        {
+            if (callerUserId is null)
+            {
+                return new ExternalCompleteResult(ExternalCompleteOutcome.AuthenticationRequired);
+            }
+
+            if (callerUserId != code.UserId)
+            {
+                return new ExternalCompleteResult(ExternalCompleteOutcome.Forbidden);
+            }
+        }
+
         var existing = await db.UserExternalLogins
             .Include(l => l.User)
             .FirstOrDefaultAsync(l => l.Provider == code.Provider && l.ProviderUserId == code.ProviderUserId, ct);
 
-        return code.Intent == ExternalLoginIntent.Link
-            ? await CompleteLinkAsync(code, existing, now, ct)
-            : await CompleteLoginAsync(code, existing, userName, now, ct);
+        try
+        {
+            return code.Intent == ExternalLoginIntent.Link
+                ? await CompleteLinkAsync(code, existing, now, ct)
+                : await CompleteLoginAsync(code, existing, userName, now, ct);
+        }
+        catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+        {
+            // A unique index lost a race: the same identity was claimed by a parallel completion, or the chosen name
+            // was taken a moment after our check. Nothing of this attempt was written. No query here: on PostgreSQL
+            // the failed statement has aborted the unit of work's transaction.
+            db.ChangeTracker.Clear();
+            return IsUserNameViolation(ex)
+                ? new ExternalCompleteResult(ExternalCompleteOutcome.UserNameTaken)
+                : new ExternalCompleteResult(ExternalCompleteOutcome.InvalidCode);
+        }
     }
+
+    private static bool IsUserNameViolation(Exception exception)
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+        {
+            switch (ex)
+            {
+                case PostgresException { ConstraintName: { } constraint } when constraint.Contains("NormalizedUserName", StringComparison.Ordinal):
+                case SqliteException when ex.Message.Contains("users.NormalizedUserName", StringComparison.Ordinal):
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool FixedTimeEquals(string a, string b) =>
+        CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
     private async Task<ExternalCompleteResult> CompleteLinkAsync(
         ExternalLoginCodeEntity code, UserExternalLoginEntity? existing, DateTimeOffset now, CancellationToken ct)
     {
         var user = code.UserId is { } id ? await db.Users.FirstOrDefaultAsync(u => u.Id == id, ct) : null;
+        code.ConsumedAt = now;
+
         if (user is null || user.Status == UserStatus.Banned)
         {
+            await db.SaveChangesAsync(ct);
             return new ExternalCompleteResult(ExternalCompleteOutcome.AccountDisabled);
         }
-
-        code.ConsumedAt = now;
 
         if (existing is not null && existing.UserId != user.Id)
         {

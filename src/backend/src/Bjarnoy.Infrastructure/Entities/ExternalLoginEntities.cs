@@ -49,6 +49,12 @@ public class ExternalLoginStateEntity
 
     public required string CodeVerifier { get; set; }
 
+    /// <summary>
+    /// Hash of the random nonce handed to the browser that started the flow (and kept by it). Whoever completes the
+    /// flow must present the same nonce, so a callback approved in another browser cannot be completed by the attacker.
+    /// </summary>
+    public required string BrowserNonceHash { get; set; }
+
     public DateTimeOffset ExpiresAt { get; set; }
 }
 
@@ -76,7 +82,11 @@ public class ExternalLoginCodeEntity
 
     public required string ReturnUrl { get; set; }
 
+    /// <summary>Carried over from <see cref="ExternalLoginStateEntity.BrowserNonceHash"/>.</summary>
+    public required string BrowserNonceHash { get; set; }
+
     public DateTimeOffset ExpiresAt { get; set; }
 
+    /// <summary>A concurrency token: of two parallel completions only one can set it, the other fails its UPDATE.</summary>
     public DateTimeOffset? ConsumedAt { get; set; }
 }

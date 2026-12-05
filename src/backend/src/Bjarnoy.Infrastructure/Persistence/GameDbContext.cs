@@ -907,6 +907,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             state.Property(s => s.ExistingOwnerId).HasMaxLength(200);
             state.Property(s => s.ReturnUrl).HasMaxLength(2000).IsRequired();
             state.Property(s => s.CodeVerifier).HasMaxLength(128).IsRequired();
+            state.Property(s => s.BrowserNonceHash).HasMaxLength(64).IsRequired();
             state.HasIndex(s => s.StateHash).IsUnique();
             state.HasIndex(s => s.ExpiresAt);
         });
@@ -923,6 +924,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             code.Property(c => c.Intent).HasMaxLength(16).IsRequired();
             code.Property(c => c.ExistingOwnerId).HasMaxLength(200);
             code.Property(c => c.ReturnUrl).HasMaxLength(2000).IsRequired();
+            code.Property(c => c.BrowserNonceHash).HasMaxLength(64).IsRequired();
+            code.Property(c => c.ConsumedAt).IsConcurrencyToken();
             code.HasIndex(c => c.CodeHash).IsUnique();
             code.HasIndex(c => c.ExpiresAt);
         });

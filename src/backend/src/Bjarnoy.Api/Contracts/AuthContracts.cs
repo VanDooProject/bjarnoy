@@ -75,10 +75,12 @@ public sealed record ExternalStartRequest(
     [property: MaxLength(2000)] string? ReturnUrl = null,
     [property: MaxLength(200)] string? ExistingOwnerId = null);
 
-public sealed record ExternalStartResponse(string RedirectUrl);
+/// <param name="BrowserNonce">Kept by the browser that started the flow and sent back to <c>/complete</c>.</param>
+public sealed record ExternalStartResponse(string RedirectUrl, string BrowserNonce);
 
 public sealed record ExternalCompleteRequest(
     [property: Required] string Code,
+    [property: Required] string BrowserNonce,
     string? UserName = null);
 
 /// <param name="Status"><c>signedIn</c>, <c>nameRequired</c> or <c>linked</c>; the other fields are set per status.</param>

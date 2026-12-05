@@ -7,6 +7,7 @@ using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -18,16 +19,20 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>
 /// External login through the real HTTP stack and database; only Discord's own endpoints (token + @me) are stubbed.
 /// </summary>
-public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
+public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _baseFactory = BjarnoyApiFactory.Sqlite();
     private readonly DiscordStub _discord = new();
+    private BjarnoyApiFactory _baseFactory = null!;
     private WebApplicationFactory<Program> _factory = null!;
+
+    /// <summary>The database the application runs on in this variant of the suite.</summary>
+    protected abstract BjarnoyApiFactory CreateBaseFactory();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
+        _baseFactory = CreateBaseFactory();
         await _baseFactory.MigrateAsync(Ct);
         _factory = _baseFactory.WithWebHostBuilder(builder =>
         {
@@ -59,36 +64,50 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
         return client;
     }
 
-    /// <summary>Runs start → provider → callback and returns the raw Location the callback redirected to.</summary>
-    private async Task<string> CallbackAsync(
+    /// <summary>What the browser holds after the provider round trip: the code from the done URL and its own nonce.</summary>
+    private sealed record Pending(string Code, string Nonce);
+
+    /// <summary>Runs start → provider → callback and returns the nonce and the raw Location the callback redirected to.</summary>
+    private async Task<(string Nonce, string Location)> CallbackAsync(
         HttpClient client, string discordCode, string intent = "login", string? returnUrl = null,
         string? existingOwnerId = null, string? stateOverride = null, string? extraQuery = null)
+    {
+        var (state, nonce) = await StartAsync(client, discordCode, intent, returnUrl, existingOwnerId);
+        var callback = await client.GetAsync(
+            $"/api/v1/auth/external/discord/callback?code={discordCode}&state={Uri.EscapeDataString(stateOverride ?? state)}{extraQuery}", Ct);
+        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
+        return (nonce, callback.Headers.Location!.ToString());
+    }
+
+    private async Task<(string State, string Nonce)> StartAsync(
+        HttpClient client, string discordCode, string intent = "login", string? returnUrl = null, string? existingOwnerId = null)
     {
         var start = await client.PostJsonAsync(
             "/api/v1/auth/external/discord/start", new ExternalStartRequest(intent, returnUrl, existingOwnerId), Ct);
         Assert.Equal(HttpStatusCode.OK, start.StatusCode);
-        var redirect = new Uri((await start.ReadStrictAsync<ExternalStartResponse>(Ct)).RedirectUrl);
+        var body = await start.ReadStrictAsync<ExternalStartResponse>(Ct);
+        Assert.False(string.IsNullOrEmpty(body.BrowserNonce));
+        var redirect = new Uri(body.RedirectUrl);
         var query = System.Web.HttpUtility.ParseQueryString(redirect.Query);
         Assert.Equal("discord.com", redirect.Host);
         Assert.Equal("S256", query["code_challenge_method"]);
         Assert.Equal("identify", query["scope"]);
 
-        var callback = await client.GetAsync(
-            $"/api/v1/auth/external/discord/callback?code={discordCode}&state={Uri.EscapeDataString(stateOverride ?? query["state"]!)}{extraQuery}", Ct);
-        Assert.Equal(HttpStatusCode.Redirect, callback.StatusCode);
-        return callback.Headers.Location!.ToString();
+        // The stub checks the verifier the server later presents against this challenge.
+        _discord.Challenges[discordCode] = query["code_challenge"]!;
+        return (query["state"]!, body.BrowserNonce);
     }
 
-    private async Task<string> CodeAsync(
+    private async Task<Pending> CodeAsync(
         HttpClient client, string discordCode, string intent = "login", string? returnUrl = null, string? existingOwnerId = null)
     {
-        var location = await CallbackAsync(client, discordCode, intent, returnUrl, existingOwnerId);
+        var (nonce, location) = await CallbackAsync(client, discordCode, intent, returnUrl, existingOwnerId);
         Assert.StartsWith("/auth/external/done?code=", location);
-        return Uri.UnescapeDataString(location["/auth/external/done?code=".Length..]);
+        return new Pending(Uri.UnescapeDataString(location["/auth/external/done?code=".Length..]), nonce);
     }
 
-    private async Task<HttpResponseMessage> CompleteAsync(HttpClient client, string code, string? userName = null) =>
-        await client.PostJsonAsync("/api/v1/auth/external/complete", new ExternalCompleteRequest(code, userName), Ct);
+    private async Task<HttpResponseMessage> CompleteAsync(HttpClient client, Pending pending, string? userName = null) =>
+        await client.PostJsonAsync("/api/v1/auth/external/complete", new ExternalCompleteRequest(pending.Code, pending.Nonce, userName), Ct);
 
     private async Task<AuthResponse> SignUpAsync(string discordCode, string userName, string? existingOwnerId = null)
     {
@@ -177,7 +196,9 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
     {
         _discord.Users["dave"] = new("1004", "Dave", "dave");
         using var client = Client();
-        await AssertErrorAsync(await CompleteAsync(client, "nope"), HttpStatusCode.BadRequest, "invalidCode");
+        await AssertErrorAsync(
+            await client.PostJsonAsync("/api/v1/auth/external/complete", new ExternalCompleteRequest("nope", "nonce"), Ct),
+            HttpStatusCode.BadRequest, "invalidCode");
 
         var code = await CodeAsync(client, "dave");
         _baseFactory.Time.Advance(ExternalLoginService.CodeLifetime + TimeSpan.FromSeconds(1));
@@ -234,7 +255,7 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
 
         using var authed = Client(registered.AccessToken);
         var code = await CodeAsync(authed, "gwen", intent: "link", returnUrl: "/settings");
-        var linked = await (await CompleteAsync(plain, code)).ReadStrictAsync<ExternalCompleteResponse>(Ct);
+        var linked = await (await CompleteAsync(authed, code)).ReadStrictAsync<ExternalCompleteResponse>(Ct);
         Assert.Equal("linked", linked.Status);
         Assert.Equal("discord", linked.Provider);
         Assert.Equal("/settings", linked.ReturnUrl);
@@ -268,7 +289,7 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
         using var authed = Client(other.AccessToken);
         var code = await CodeAsync(authed, "hans", intent: "link");
 
-        await AssertErrorAsync(await CompleteAsync(plain, code), HttpStatusCode.Conflict, "identityLinkedElsewhere");
+        await AssertErrorAsync(await CompleteAsync(authed, code), HttpStatusCode.Conflict, "identityLinkedElsewhere");
     }
 
     [Fact]
@@ -357,13 +378,10 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
         _discord.Users["lena"] = new("1013", "Lena", "lena");
         using var client = Client();
 
-        var tampered = await CallbackAsync(client, "lena", stateOverride: "not-the-state");
+        var (_, tampered) = await CallbackAsync(client, "lena", stateOverride: "not-the-state");
         Assert.Equal("/auth/external/done?error=invalidState", tampered);
 
-        var startResponse = await client.PostJsonAsync(
-            "/api/v1/auth/external/discord/start", new ExternalStartRequest("login"), Ct);
-        var state = System.Web.HttpUtility.ParseQueryString(
-            new Uri((await startResponse.ReadStrictAsync<ExternalStartResponse>(Ct)).RedirectUrl).Query)["state"]!;
+        var (state, _) = await StartAsync(client, "lena");
         _baseFactory.Time.Advance(ExternalLoginService.StateLifetime + TimeSpan.FromSeconds(1));
         var expired = await client.GetAsync($"/api/v1/auth/external/discord/callback?code=lena&state={Uri.EscapeDataString(state)}", Ct);
         Assert.Equal("/auth/external/done?error=invalidState", expired.Headers.Location!.ToString());
@@ -373,12 +391,18 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
     public async Task A_denied_authorisation_and_a_failing_provider_are_reported_distinctly()
     {
         using var client = Client();
-        var denied = await CallbackAsync(client, "x", extraQuery: "&error=access_denied");
+        var (_, denied) = await CallbackAsync(client, "x", extraQuery: "&error=access_denied");
         Assert.Equal("/auth/external/done?error=cancelled", denied);
 
         // No stub user for this code: Discord's token endpoint answers 400.
-        var failing = await CallbackAsync(client, "unknown-code");
-        Assert.Equal("/auth/external/done?error=providerError", failing);
+        var (_, unknown) = await CallbackAsync(client, "unknown-code");
+        Assert.Equal("/auth/external/done?error=providerError", unknown);
+
+        // Discord answering 500, or timing out, is a provider error too, never a 500 of ours.
+        var (_, serverError) = await CallbackAsync(client, DiscordStub.ServerErrorCode);
+        Assert.Equal("/auth/external/done?error=providerError", serverError);
+        var (_, timedOut) = await CallbackAsync(client, DiscordStub.TimeoutCode);
+        Assert.Equal("/auth/external/done?error=providerError", timedOut);
     }
 
     [Fact]
@@ -386,9 +410,7 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
     {
         _discord.Users["mia"] = new("1014", "Mia", "mia");
         using var client = Client();
-        var start = await client.PostJsonAsync("/api/v1/auth/external/discord/start", new ExternalStartRequest("login"), Ct);
-        var state = System.Web.HttpUtility.ParseQueryString(
-            new Uri((await start.ReadStrictAsync<ExternalStartResponse>(Ct)).RedirectUrl).Query)["state"]!;
+        var (state, _) = await StartAsync(client, "mia");
 
         var first = await client.GetAsync($"/api/v1/auth/external/discord/callback?code=mia&state={Uri.EscapeDataString(state)}", Ct);
         Assert.StartsWith("/auth/external/done?code=", first.Headers.Location!.ToString());
@@ -441,41 +463,212 @@ public sealed class ExternalLoginEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, start.StatusCode);
     }
 
-    /// <summary>Stands in for discord.com: <c>/oauth2/token</c> hands the code back as the token, <c>/users/@me</c> maps it to a user.</summary>
-    private sealed class DiscordStub : HttpMessageHandler
+    [Fact]
+    public async Task A_wrong_or_missing_browser_nonce_is_refused_and_the_code_stays_usable()
     {
-        public Dictionary<string, DiscordUser> Users { get; } = [];
+        _discord.Users["nils"] = new("1016", "Nils", "nils");
+        using var client = Client();
+        var pending = await CodeAsync(client, "nils");
 
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (request.RequestUri!.AbsolutePath == "/api/oauth2/token")
-            {
-                var form = await request.Content!.ReadAsStringAsync(cancellationToken);
-                var fields = System.Web.HttpUtility.ParseQueryString(form);
-                Assert.Equal("authorization_code", fields["grant_type"]);
-                Assert.Equal("test-client", fields["client_id"]);
-                Assert.Equal("test-secret", fields["client_secret"]);
-                Assert.False(string.IsNullOrEmpty(fields["code_verifier"]));
-                Assert.EndsWith("/api/v1/auth/external/discord/callback", fields["redirect_uri"]);
+        var wrong = await client.PostJsonAsync(
+            "/api/v1/auth/external/complete", new ExternalCompleteRequest(pending.Code, "someone-elses-nonce", Unique("nils-")), Ct);
+        await AssertErrorAsync(wrong, HttpStatusCode.BadRequest, "invalidCode");
 
-                var code = fields["code"]!;
-                return Users.ContainsKey(code)
-                    ? Json(new { access_token = code, token_type = "Bearer" })
-                    : new HttpResponseMessage(HttpStatusCode.BadRequest);
-            }
+        // A body without the nonce at all never reaches the exchange.
+        var missing = await client.PostAsJsonAsync("/api/v1/auth/external/complete", new { code = pending.Code }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
 
-            if (request.RequestUri.AbsolutePath == "/api/users/@me")
-            {
-                var user = Users[request.Headers.Authorization!.Parameter!];
-                return Json(new { id = user.Id, username = user.Username, global_name = user.GlobalName });
-            }
-
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        }
-
-        private static HttpResponseMessage Json(object body) =>
-            new(HttpStatusCode.OK) { Content = JsonContent.Create(body) };
+        var ok = await CompleteAsync(client, pending, Unique("nils-"));
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
     }
 
-    private sealed record DiscordUser(string Id, string GlobalName, string Username);
+    [Fact]
+    public async Task A_nonce_from_another_flow_does_not_complete_this_code()
+    {
+        _discord.Users["olga"] = new("1017", "Olga", "olga");
+        _discord.Users["olga-attacker"] = new("1018", "Attacker", "attacker");
+        using var victim = Client();
+        using var attacker = Client();
+        var victimFlow = await CodeAsync(victim, "olga");
+        var attackerFlow = await CodeAsync(attacker, "olga-attacker");
+
+        // The attacker holds the victim's code (it came through a URL) but only their own nonce.
+        var forged = await attacker.PostJsonAsync(
+            "/api/v1/auth/external/complete", new ExternalCompleteRequest(victimFlow.Code, attackerFlow.Nonce, Unique("evil-")), Ct);
+        await AssertErrorAsync(forged, HttpStatusCode.BadRequest, "invalidCode");
+    }
+
+    [Fact]
+    public async Task A_link_can_only_be_completed_by_the_account_it_was_started_for()
+    {
+        _discord.Users["pia"] = new("1019", "Pia", "pia");
+        using var plain = Client();
+        var owner = await (await plain.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("owner-"), "correct-horse"), Ct)).ReadStrictAsync<AuthResponse>(Ct);
+        var other = await (await plain.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("other-"), "correct-horse"), Ct)).ReadStrictAsync<AuthResponse>(Ct);
+        using var ownerClient = Client(owner.AccessToken);
+        using var otherClient = Client(other.AccessToken);
+        var pending = await CodeAsync(ownerClient, "pia", intent: "link");
+
+        // Without a login, and as somebody else: refused, and the code is not used up.
+        await AssertErrorAsync(await CompleteAsync(plain, pending), HttpStatusCode.Unauthorized, "authentication_required");
+        await AssertErrorAsync(await CompleteAsync(otherClient, pending), HttpStatusCode.Forbidden, "forbidden");
+
+        var linked = await (await CompleteAsync(ownerClient, pending)).ReadStrictAsync<ExternalCompleteResponse>(Ct);
+        Assert.Equal("linked", linked.Status);
+
+        var otherLinks = await (await otherClient.GetAsync("/api/v1/auth/external/links", Ct)).ReadStrictAsync<ExternalLinksResponse>(Ct);
+        Assert.Empty(otherLinks.Links);
+    }
+
+    [Fact]
+    public async Task A_banned_account_linking_consumes_the_code()
+    {
+        _discord.Users["quin"] = new("1020", "Quin", "quin");
+        using var plain = Client();
+        var registered = await (await plain.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("quin-"), "correct-horse"), Ct)).ReadStrictAsync<AuthResponse>(Ct);
+        using var authed = Client(registered.AccessToken);
+        var pending = await CodeAsync(authed, "quin", intent: "link");
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            (await db.Users.SingleAsync(u => u.Id == registered.User.Id, Ct)).Status = UserStatus.Banned;
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await AssertErrorAsync(await CompleteAsync(authed, pending), HttpStatusCode.Forbidden, "accountDisabled");
+        await AssertErrorAsync(await CompleteAsync(authed, pending), HttpStatusCode.BadRequest, "invalidCode");
+    }
+
+    [Fact]
+    public async Task Parallel_completions_of_one_code_sign_in_exactly_once()
+    {
+        _discord.Users["rune"] = new("1021", "Rune", "rune");
+        await SignUpAsync("rune", Unique("rune-"));
+        using var client = Client();
+        var pending = await CodeAsync(client, "rune");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => CompleteAsync(client, pending)));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        foreach (var loser in responses.Where(r => r.StatusCode != HttpStatusCode.OK))
+        {
+            await AssertErrorAsync(loser, HttpStatusCode.BadRequest, "invalidCode");
+        }
+    }
+
+    [Fact]
+    public async Task Parallel_signups_with_one_code_create_exactly_one_account()
+    {
+        _discord.Users["sven"] = new("1022", "Sven", "sven");
+        using var client = Client();
+        var pending = await CodeAsync(client, "sven");
+        var names = Enumerable.Range(0, 6).Select(i => $"sven-{i}-{Guid.CreateVersion7():N}"[..24]).ToList();
+
+        var responses = await Task.WhenAll(names.Select(name => CompleteAsync(client, pending, name)));
+
+        Assert.Single(responses, r => r.StatusCode == HttpStatusCode.OK);
+        foreach (var loser in responses.Where(r => r.StatusCode != HttpStatusCode.OK))
+        {
+            await AssertErrorAsync(loser, HttpStatusCode.BadRequest, "invalidCode");
+        }
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        Assert.Equal(1, await db.Users.CountAsync(u => names.Contains(u.UserName), Ct));
+        Assert.Equal(1, await db.UserExternalLogins.CountAsync(l => l.ProviderUserId == "1022", Ct));
+    }
+
+    [Fact]
+    public async Task Two_codes_for_one_new_identity_completed_in_parallel_make_exactly_one_account()
+    {
+        _discord.Users["tora"] = new("1023", "Tora", "tora");
+        using var client = Client();
+        var first = await CodeAsync(client, "tora");
+        var second = await CodeAsync(client, "tora");
+        var nameA = Unique("tora-a-");
+        var nameB = Unique("tora-b-");
+
+        var responses = await Task.WhenAll(CompleteAsync(client, first, nameA), CompleteAsync(client, second, nameB));
+
+        // Whichever commits first creates the account. The other either lost the unique-index race (a clean
+        // invalidCode) or arrived after the commit and signed in as that same account; never a 500.
+        Assert.Contains(responses, r => r.StatusCode == HttpStatusCode.OK);
+        var signedIn = new List<Guid>();
+        foreach (var response in responses)
+        {
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                signedIn.Add((await response.ReadStrictAsync<ExternalCompleteResponse>(Ct)).Auth!.User.Id);
+            }
+            else
+            {
+                await AssertErrorAsync(response, HttpStatusCode.BadRequest, "invalidCode");
+            }
+        }
+
+        Assert.Single(signedIn.Distinct());
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        Assert.Equal(1, await db.UserExternalLogins.CountAsync(l => l.ProviderUserId == "1023", Ct));
+        Assert.Equal(1, await db.Users.CountAsync(u => u.UserName == nameA || u.UserName == nameB, Ct));
+    }
+
+    [Fact]
+    public async Task Parallel_callbacks_with_one_state_yield_one_code_and_invalid_state_for_the_rest()
+    {
+        _discord.Users["uma"] = new("1024", "Uma", "uma");
+        using var client = Client();
+        var (state, _) = await StartAsync(client, "uma");
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            client.GetAsync($"/api/v1/auth/external/discord/callback?code=uma&state={Uri.EscapeDataString(state)}", Ct)));
+
+        var locations = responses.Select(r => r.Headers.Location!.ToString()).ToList();
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.Redirect, r.StatusCode));
+        Assert.Single(locations, l => l.StartsWith("/auth/external/done?code=", StringComparison.Ordinal));
+        Assert.All(
+            locations.Where(l => !l.StartsWith("/auth/external/done?code=", StringComparison.Ordinal)),
+            l => Assert.Equal("/auth/external/done?error=invalidState", l));
+    }
+
+    [Fact]
+    public async Task Starting_a_flow_prunes_expired_states_and_codes()
+    {
+        _discord.Users["vera"] = new("1025", "Vera", "vera");
+        using var client = Client();
+        var oldCode = await CodeAsync(client, "vera");
+        var (oldState, _) = await StartAsync(client, "vera");
+        _baseFactory.Time.Advance(ExternalLoginService.StateLifetime + ExternalLoginService.CodeLifetime + TimeSpan.FromSeconds(1));
+
+        var (newState, _) = await StartAsync(client, "vera");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var oldCodeHash = AuthService.HashToken(oldCode.Code);
+        var oldStateHash = AuthService.HashToken(oldState);
+        var newStateHash = AuthService.HashToken(newState);
+        Assert.False(await db.ExternalLoginCodes.AnyAsync(c => c.CodeHash == oldCodeHash, Ct));
+        Assert.False(await db.ExternalLoginStates.AnyAsync(s => s.StateHash == oldStateHash, Ct));
+        Assert.True(await db.ExternalLoginStates.AnyAsync(s => s.StateHash == newStateHash, Ct));
+    }
+}
+
+public sealed class ExternalLoginEndpointsSqliteTests : ExternalLoginEndpointsTests
+{
+    protected override BjarnoyApiFactory CreateBaseFactory() => BjarnoyApiFactory.Sqlite();
+}
+
+/// <summary>The same suite on the production provider; skipped, not failed, when Docker is unavailable.</summary>
+public sealed class ExternalLoginEndpointsPostgreSqlTests(PostgreSqlFixture postgres)
+    : ExternalLoginEndpointsTests, IClassFixture<PostgreSqlFixture>
+{
+    protected override BjarnoyApiFactory CreateBaseFactory()
+    {
+        Assert.SkipWhen(postgres.SkipReason is not null, postgres.SkipReason ?? string.Empty);
+        return BjarnoyApiFactory.PostgreSql(postgres.ConnectionString);
+    }
 }

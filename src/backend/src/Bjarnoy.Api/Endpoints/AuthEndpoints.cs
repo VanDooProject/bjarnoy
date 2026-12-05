@@ -65,7 +65,7 @@ public static class AuthEndpoints
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        if (ExternalAuthEndpoints.CurrentUserId(principal) is not { } id)
+        if (principal.GetUserId() is not { } id)
         {
             return Unauthenticated();
         }
@@ -160,8 +160,7 @@ public static class AuthEndpoints
         TimeProvider time,
         CancellationToken cancellationToken)
     {
-        var idClaim = principal.FindFirstValue(ClaimTypes.NameIdentifier);
-        if (!Guid.TryParse(idClaim, out var id))
+        if (principal.GetUserId() is not { } id)
         {
             return Unauthenticated();
         }
@@ -185,7 +184,7 @@ public static class AuthEndpoints
     private static IResult Unauthenticated() =>
         Results.Json(new AuthErrorResponse("authentication_required"), statusCode: StatusCodes.Status401Unauthorized);
 
-    private static AuthResponse ToAuthResponse(
+    internal static AuthResponse ToAuthResponse(
         Bjarnoy.Infrastructure.Entities.UserEntity user, string refreshToken, JwtTokenService tokens, TimeProvider time) =>
         new(tokens.CreateAccessToken(user), refreshToken, UserResponse.From(user, time));
 }

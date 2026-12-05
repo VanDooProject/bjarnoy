@@ -352,8 +352,12 @@ app.UseStatusCodePages();
 // KnownNetworks/KnownProxies are cleared because this deployment's proxy
 // topology isn't fixed; that means both headers are trusted from wherever they
 // arrive. Fine for a generous, non-authoritative cap and for link generation —
-// nothing here grants access, redirects, or sets a Secure-only cookie on the
-// strength of the scheme — but it would not be for anything security-sensitive.
+// the external login's OAuth redirect_uri is built from this scheme and host
+// (ExternalAuthEndpoints.RedirectUri), but it is only ever compared by the
+// provider against the URI registered there, so a forged header can at worst
+// make a login fail — nothing here grants access or sets a Secure-only cookie
+// on the strength of the scheme. It would not be fine for anything
+// security-sensitive.
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
