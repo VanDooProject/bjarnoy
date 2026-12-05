@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ATLAS_PACKS,
   categorySearchOrder,
+  isPrefetchedCategory,
   findClipIn,
   findFrameIn,
   findFramesByPrefixIn,
@@ -68,6 +69,14 @@ describe('ATLAS_PACKS / categorySearchOrder', () => {
       'frozen-buildings-static',
       'peak-buildings-level1',
       'peak-buildings-static',
+    ]);
+  });
+
+  it('keeps the peak pack out of the background prefetch, which only peak-style worlds load', () => {
+    expect(['terrain', 'wasted-terrain', 'peak-terrain', 'peak-buildings-anim', 'showcase'].filter(isPrefetchedCategory)).toEqual([
+      'terrain',
+      'wasted-terrain',
+      'showcase',
     ]);
   });
 

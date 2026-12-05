@@ -86,7 +86,7 @@ public static class ExternalAuthEndpoints
         }
 
         var started = await service.StartAsync(
-            found, intent, userId, request.ReturnUrl, request.ExistingOwnerId, RedirectUri(http.Request, found.Id), ct);
+            found, intent, userId, request.ReturnUrl, request.ExistingOwnerId, ct);
         return Results.Ok(new ExternalStartResponse(started.RedirectUrl.ToString(), started.BrowserNonce));
     }
 
@@ -99,7 +99,7 @@ public static class ExternalAuthEndpoints
             return Results.NotFound();
         }
 
-        var next = await service.HandleCallbackAsync(found, http.Request.Query, RedirectUri(http.Request, found.Id), ct);
+        var next = await service.HandleCallbackAsync(found, http.Request.Query, ct);
         return Results.Redirect(next);
     }
 
@@ -181,10 +181,6 @@ public static class ExternalAuthEndpoints
             _ => Results.NotFound(),
         };
     }
-
-    /// <summary>The provider-facing callback, on the origin the browser reached the API by.</summary>
-    private static Uri RedirectUri(HttpRequest request, string providerId) =>
-        new($"{request.Scheme}://{request.Host}{request.PathBase}/api/v1/auth/external/{providerId}/callback");
 
     private static IResult Error(string code, int status) =>
         Results.Json(new AuthErrorResponse(code), statusCode: status);

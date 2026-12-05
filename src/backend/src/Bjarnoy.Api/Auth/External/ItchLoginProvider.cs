@@ -9,8 +9,8 @@ namespace Bjarnoy.Api.Auth.External;
 /// token comes back in the URL fragment of the frontend's done page (never to the API); the page posts it to
 /// <c>/auth/external/itch/token</c> and the identity is read from <c>/api/1/key/me</c>.
 /// </summary>
-/// <remarks>Config: <c>Auth:External:Itch:ClientId</c>. The API callback route is not used for itch.</remarks>
-public sealed class ItchLoginProvider(HttpClient http, IConfiguration configuration) : ITokenLoginProvider
+/// <remarks>Config: <c>Auth:External:Itch:ClientId</c> plus the shared <c>Auth:External:PublicBaseUrl</c>. The API callback route is not used for itch.</remarks>
+public sealed class ItchLoginProvider(HttpClient http, IConfiguration configuration, ExternalLoginUrls urls) : ITokenLoginProvider
 {
     public const string ProviderId = "itch";
 
@@ -23,16 +23,16 @@ public sealed class ItchLoginProvider(HttpClient http, IConfiguration configurat
 
     public string Name => "itch.io";
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId);
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && urls.IsConfigured;
 
-    /// <summary>The redirect is the frontend's done route on the origin of <paramref name="redirectUri"/>, where the token fragment lands.</summary>
+    /// <summary>The redirect is the frontend's done route on the configured public base URL (not the API callback in <paramref name="redirectUri"/>), where the token fragment lands.</summary>
     public Uri BuildAuthorizeUrl(string state, string codeChallenge, Uri redirectUri) =>
         new(QueryHelpers.AddQueryString(AuthorizeEndpoint.ToString(), new Dictionary<string, string?>
         {
             ["client_id"] = ClientId,
             ["scope"] = "profile:me",
             ["response_type"] = "token",
-            ["redirect_uri"] = new Uri(redirectUri, "/auth/external/done").ToString(),
+            ["redirect_uri"] = urls.DoneUri.ToString(),
             ["state"] = state,
         }));
 
@@ -67,8 +67,8 @@ public sealed class ItchLoginProvider(HttpClient http, IConfiguration configurat
             return new ExternalIdentity(id, displayName);
         }
         catch (Exception ex) when (
-            ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException
-            || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException
+            || ExternalLoginHttp.IsProviderFailure(ex, cancellationToken))
         {
             throw new ExternalLoginProviderException("itch.io identity lookup failed.", ex);
         }

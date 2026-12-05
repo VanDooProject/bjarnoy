@@ -7,6 +7,7 @@ import quests from './locales/en/quests.json';
 import demoModeBadge from './locales/en/demoModeBadge.json';
 import login from './locales/en/login.json';
 import register from './locales/en/register.json';
+import externalLogin from './locales/en/externalLogin.json';
 import accountRestrictedBanner from './locales/en/accountRestrictedBanner.json';
 import hud from './locales/en/hud.json';
 import apiErrors from './locales/en/apiErrors.json';
@@ -50,6 +51,7 @@ export interface MessageSchema {
   demoModeBadge: typeof demoModeBadge;
   login: typeof login;
   register: typeof register;
+  externalLogin: typeof externalLogin;
   accountRestrictedBanner: typeof accountRestrictedBanner;
   hud: typeof hud;
   apiErrors: typeof apiErrors;

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Bjarnoy.Api.Auth.External;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
@@ -22,6 +23,8 @@ public abstract class ItchLoginEndpointsTests : IAsyncLifetime
 
     protected abstract BjarnoyApiFactory CreateBaseFactory();
 
+    private const string PublicBaseUrl = "https://bjarnoy.test";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
@@ -31,6 +34,7 @@ public abstract class ItchLoginEndpointsTests : IAsyncLifetime
         _factory = _baseFactory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting("Auth:External:Itch:ClientId", "itch-client");
+            builder.UseSetting("Auth:External:PublicBaseUrl", PublicBaseUrl);
             builder.UseSetting("Auth:External:Discord:ClientId", "test-client");
             builder.UseSetting("Auth:External:Discord:ClientSecret", "test-secret");
             builder.ConfigureTestServices(services =>
@@ -104,8 +108,37 @@ public abstract class ItchLoginEndpointsTests : IAsyncLifetime
         Assert.Equal("token", query["response_type"]);
         Assert.Equal("profile:me", query["scope"]);
         Assert.Equal(state, query["state"]);
-        Assert.Equal("http://localhost/auth/external/done", query["redirect_uri"]);
+        Assert.Equal($"{PublicBaseUrl}/auth/external/done", query["redirect_uri"]);
         Assert.Null(query["code_challenge"]);
+    }
+
+    [Fact]
+    public async Task The_redirect_uri_comes_from_config_even_with_a_foreign_host_header()
+    {
+        using var client = Client();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/external/itch/start")
+        {
+            Content = JsonContent.Create(new ExternalStartRequest("login")),
+        };
+        request.Headers.Host = "evil.example";
+        request.Headers.Add("X-Forwarded-Proto", "http");
+        var response = await client.SendAsync(request, Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var redirect = new Uri((await response.ReadStrictAsync<ExternalStartResponse>(Ct)).RedirectUrl);
+        Assert.Equal(
+            $"{PublicBaseUrl}/auth/external/done",
+            System.Web.HttpUtility.ParseQueryString(redirect.Query)["redirect_uri"]);
+    }
+
+    [Fact]
+    public async Task Itch_needs_the_public_base_url_to_count_as_configured()
+    {
+        await using var noBase = _baseFactory.WithWebHostBuilder(builder =>
+            builder.UseSetting("Auth:External:Itch:ClientId", "itch-client"));
+        using var client = noBase.CreateClient();
+        var providers = await (await client.GetAsync("/api/v1/auth/external/providers", Ct))
+            .ReadStrictAsync<ExternalProvidersResponse>(Ct);
+        Assert.DoesNotContain(providers.Providers, p => p.Id == "itch");
     }
 
     [Fact]

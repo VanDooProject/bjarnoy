@@ -788,6 +788,54 @@ export interface UserResponse {
   preferredLocale: string | null;
 }
 
+// External (OAuth) login — `/auth/external/*`, see docs/design for the contract.
+export type ExternalProviderId = 'discord' | 'steam' | 'itch';
+export type ExternalIntent = 'login' | 'link';
+
+export interface ExternalProviderInfo {
+  id: ExternalProviderId;
+  name: string;
+}
+
+export interface ExternalStartResponse {
+  redirectUrl: string;
+  /** Binds the callback to this browser: kept in sessionStorage and sent back on `/complete`. */
+  browserNonce: string;
+}
+
+export interface ExternalCompleteRequest {
+  code: string;
+  browserNonce: string | null;
+  userName?: string;
+}
+
+export interface ExternalStartRequest {
+  intent: ExternalIntent;
+  returnUrl?: string;
+  existingOwnerId?: string | null;
+}
+
+export type ExternalCompleteResponse =
+  | { status: 'signedIn'; auth: AuthResponse; returnUrl: string }
+  | { status: 'nameRequired'; provider: ExternalProviderId; suggestedUserName: string }
+  | { status: 'linked'; provider: ExternalProviderId; returnUrl: string };
+
+export interface ExternalLink {
+  provider: ExternalProviderId;
+  displayName: string;
+  linkedAt: string;
+}
+
+export interface ExternalLinksResponse {
+  hasPassword: boolean;
+  links: ExternalLink[];
+}
+
+export interface SetPasswordRequest {
+  newPassword: string;
+  currentPassword?: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   refreshToken: string;

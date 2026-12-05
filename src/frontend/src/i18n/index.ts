@@ -16,7 +16,9 @@ import deDemoModeBadge from './locales/de/demoModeBadge.json';
 import enLogin from './locales/en/login.json';
 import deLogin from './locales/de/login.json';
 import enRegister from './locales/en/register.json';
+import enExternalLogin from './locales/en/externalLogin.json';
 import deRegister from './locales/de/register.json';
+import deExternalLogin from './locales/de/externalLogin.json';
 import enAccountRestrictedBanner from './locales/en/accountRestrictedBanner.json';
 import deAccountRestrictedBanner from './locales/de/accountRestrictedBanner.json';
 import enHud from './locales/en/hud.json';
@@ -95,6 +97,7 @@ export const i18n = createI18n({
       demoModeBadge: enDemoModeBadge,
       login: enLogin,
       register: enRegister,
+      externalLogin: enExternalLogin,
       accountRestrictedBanner: enAccountRestrictedBanner,
       hud: enHud,
       apiErrors: enApiErrors,
@@ -139,6 +142,7 @@ export const i18n = createI18n({
       demoModeBadge: deDemoModeBadge,
       login: deLogin,
       register: deRegister,
+      externalLogin: deExternalLogin,
       accountRestrictedBanner: deAccountRestrictedBanner,
       hud: deHud,
       apiErrors: deApiErrors,

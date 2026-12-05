@@ -773,6 +773,17 @@ function manifestPriority(category: string): number {
 }
 
 /** Page-byte order: buildings-anim, then the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
+/**
+ * Packs only some worlds ever draw, so the background warm-up leaves them alone: the `peak` pack belongs to worlds whose
+ * `mountainStyle` is `peak` and is fetched by `HexMapRenderer.maybeLoadPeakPack` there, never on another world.
+ */
+const WORLD_STYLE_PACKS: readonly AtlasPack[] = ['peak'];
+
+// Exported (only) so atlas.test.ts can check it.
+export function isPrefetchedCategory(category: string): boolean {
+  return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
+}
+
 function prefetchPriority(category: string): number {
   if (category === 'buildings-anim') return 0;
   return isShowcaseCategory(category) ? 2 : 1;
@@ -873,7 +884,7 @@ export function startBackgroundAtlasLoad(): Promise<void> {
     } catch (err) {
       console.warn('atlas.ts: background manifest preload failed', err);
     }
-    await prefetchAtlasPages(byPriority(discoveredCategories(), prefetchPriority));
+    await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
   })();
   return backgroundLoad;
 }

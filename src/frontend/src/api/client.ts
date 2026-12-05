@@ -3,6 +3,13 @@ import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
 import type { InboxKind } from '../lib/units/inbox';
 import type {
+  ExternalCompleteRequest,
+  ExternalCompleteResponse,
+  ExternalProviderInfo,
+  ExternalLinksResponse,
+  ExternalStartRequest,
+  ExternalStartResponse,
+  SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
   AdjustGarrisonRequest,
@@ -158,6 +165,15 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
 }
 
 /**
+ * The connection failed or the server had an error, so the request may be repeated as it was: a one-time code sent with
+ * it is still good. Any other `ApiError` is the server's verdict on the request itself.
+ */
+export function isTransientFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status >= 500;
+}
+
+/**
  * True for a 404 whose body says the *world itself* doesn't exist — see
  * `WorldEndpoints.WorldNotFoundProblem` — as opposed to a bare 404 for some
  * other reason. A caller can safely drop a stored world id on this signal
@@ -284,6 +300,21 @@ async function requestFogResource<T>(
 }
 
 export const api = {
+  // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
+  getExternalProviders: () => request<{ providers: ExternalProviderInfo[] }>('/auth/external/providers'),
+  startExternalLogin: (provider: string, body: ExternalStartRequest) =>
+    request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  // Sends the bearer when logged in: a link-intent completion needs it.
+  completeExternalLogin: (body: ExternalCompleteRequest) =>
+    request<ExternalCompleteResponse>('/auth/external/complete', { method: 'POST', body: JSON.stringify(body) }),
+  getExternalLinks: () => request<ExternalLinksResponse>('/auth/external/links'),
+  unlinkExternal: (provider: string) =>
+    request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+  setPassword: (body: SetPasswordRequest) =>
+    request<void>('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see
   // adminCreateWorld below); this listing is the minimal public info a
   // player picks a world from, not the game-client config getWorld returns.

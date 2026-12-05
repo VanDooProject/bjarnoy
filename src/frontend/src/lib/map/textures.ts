@@ -36,6 +36,7 @@ import {
   loadOptionalAtlasCategory,
   unloadAtlasCategory,
   type AtlasClip,
+  type AtlasGiantPlacement,
   swayFramesPerColumn,
   swayPeriodFrames,
   type AtlasPack,
@@ -54,6 +55,7 @@ import {
   type GiantPart,
   type GiantTextureMap,
 } from './giantTiles';
+import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap } from './peakPieces';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
@@ -1086,6 +1088,10 @@ export interface TileTextures {
    * reads its static frames straight off the atlas via `classifyGiantFrames`.
    */
   giantAnims: Partial<Record<string, GiantTextureMap<TileAnimClip>>>;
+  /** Peak-style piece parts (`peakPieces.ts`), keyed by art family, camera and map offset from the anchor. Only from the `peak` pack. */
+  peakParts?: Partial<Record<string, PeakPartMap<Texture>>>;
+  /** Bases a peak piece draws under single covered hexes (a water look's outflow, a gorge), keyed by art family. Only from the `peak` pack. */
+  peakBases?: Partial<Record<string, OrientationMap<Texture>>>;
 }
 
 /**
@@ -1218,6 +1224,23 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
     for (const level of giantFrameLevels(frames)) giants[giantStageKey(family, level)] = classifyGiantFrames(frames, level);
   }
 
+  // Peak parts are indexed by the map offset their frame's `bjarnoy.giant.hex` names (peakPieces.ts), not by their name.
+  const peakFrames: { name: string; family: string; giant: AtlasGiantPlacement; value: Texture }[] = [];
+  for (const [name, meta] of Object.entries(merged.frameMeta)) {
+    const value = merged.textures[name];
+    if (meta.giant && meta.layer === 'top' && value) peakFrames.push({ name, family: meta.family, giant: meta.giant, value });
+  }
+  const peakParts = classifyPeakFrames(peakFrames);
+  const peakBases: NonNullable<TileTextures['peakBases']> = {};
+  for (const family of new Set(Object.values(PEAK_ART_FAMILY))) {
+    // Only the base pass: a piece's part frames are top frames named by part, which the level/variant classification can't read.
+    const frames = framesOf(family).filter((f) => f.layer === 'base');
+    if (frames.length === 0) continue;
+    const classified = classifyFamilyFrames(frames, { sparse: true });
+    const base = classified.base ?? (classified.baseIndexed && mapOrientations(classified.baseIndexed, (_o, arr) => arr[0] ?? Texture.EMPTY));
+    if (base) peakBases[family] = base;
+  }
+
   return {
     base,
     coastalBase,
@@ -1233,6 +1256,8 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
     lavaRiverTop,
     giants,
     giantAnims: {},
+    peakParts,
+    peakBases,
   };
 }
 
@@ -1412,6 +1437,8 @@ export function mergeTileTextures(a: TileTextures, b: TileTextures): TileTexture
     lavaRiverTop: { ...b.lavaRiverTop, ...a.lavaRiverTop },
     giants: { ...a.giants, ...b.giants },
     giantAnims: { ...a.giantAnims, ...b.giantAnims },
+    peakParts: { ...a.peakParts, ...b.peakParts },
+    peakBases: { ...a.peakBases, ...b.peakBases },
   };
 }
 
@@ -2458,6 +2485,24 @@ export function riverTexturesFor(
   }
 
   return { base: textures.riverBase[shape][orientation], top: textures.riverTop[shape][orientation] };
+}
+
+/**
+ * The top frame a peak-covered hex draws (`peakPieces.ts`): its piece's part at the hex's offset from the anchor, in the
+ * piece's camera. `undefined` when the loaded `peak` pack has no such frame — the hex then draws single-tile.
+ */
+export function peakTopTextureFor(textures: TileTextures, coverage: PeakCoverage): Texture | undefined {
+  return textures.peakParts ? peakPartFor(textures.peakParts, coverage) : undefined;
+}
+
+/**
+ * The base override a peak-covered hex draws (a water look's outflow, a gorge), or `undefined` when the hex has none or the
+ * pack has no such frame. A hex without an override draws the grass base.
+ */
+export function peakBaseTextureFor(textures: TileTextures, coverage: PeakCoverage): Texture | undefined {
+  if (!coverage.base) return undefined;
+  const family = peakArtFamily(coverage.base.family);
+  return family ? textures.peakBases?.[family]?.[coverage.base.orientation] : undefined;
 }
 
 /**

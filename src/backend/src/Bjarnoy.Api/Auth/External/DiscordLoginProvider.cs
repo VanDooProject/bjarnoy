@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Bjarnoy.Api.Auth.External;
 
 /// <summary>Discord OAuth2: authorization code + PKCE (S256), scope <c>identify</c>, identity from <c>/users/@me</c>.</summary>
-/// <remarks>Config: <c>Auth:External:Discord:ClientId</c> and <c>:ClientSecret</c>.</remarks>
-public sealed class DiscordLoginProvider(HttpClient http, IConfiguration configuration) : IExternalLoginProvider
+/// <remarks>Config: <c>Auth:External:Discord:ClientId</c> and <c>:ClientSecret</c>, plus the shared <c>Auth:External:PublicBaseUrl</c>.</remarks>
+public sealed class DiscordLoginProvider(HttpClient http, IConfiguration configuration, ExternalLoginUrls urls) : IExternalLoginProvider
 {
     public const string ProviderId = "discord";
 
@@ -22,7 +22,7 @@ public sealed class DiscordLoginProvider(HttpClient http, IConfiguration configu
 
     public string Name => "Discord";
 
-    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret) && urls.IsConfigured;
 
     public Uri BuildAuthorizeUrl(string state, string codeChallenge, Uri redirectUri) =>
         new(QueryHelpers.AddQueryString(AuthorizeEndpoint.ToString(), new Dictionary<string, string?>
@@ -86,8 +86,8 @@ public sealed class DiscordLoginProvider(HttpClient http, IConfiguration configu
             return new ExternalIdentity(id, displayName);
         }
         catch (Exception ex) when (
-            ex is HttpRequestException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException
-            || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+            ExternalLoginHttp.IsProviderFailure(ex, cancellationToken)
+            || ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
         {
             throw new ExternalLoginProviderException("Discord identity lookup failed.", ex);
         }
