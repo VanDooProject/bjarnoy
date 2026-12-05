@@ -1197,6 +1197,10 @@ export interface AdminSettlementHexResponse {
   building: string | null;
   level: number | null;
   isCentre: boolean;
+  /** The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any. */
+  bog?: BogTileResponse | null;
+  /** The island's persisted river tile on this hex (shape, flow, width), if any. */
+  river?: RiverTileResponse | null;
 }
 
 export interface AdminSettlementLayoutResponse {
