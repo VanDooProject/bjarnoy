@@ -220,10 +220,15 @@ public class ValleyStreamTests
         var tiles = queue.OrderBy(c => c.Q).ThenBy(c => c.R).ToList();
         var land = tiles.ToDictionary(t => t, t => sampler.TerrainAt(t));
         var stats = new RiverGenerator.RiverStats();
-        RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, 27, stats: stats);
+        var result = RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, 27, stats: stats);
 
         Assert.Equal(1, stats.ValleyCandidates);
         Assert.Equal(1, stats.ValleyStreams);
+
+        // The stream leaves through the second target, (-24, 209); the first, (-26, 209), stays dry. If the first ever fits, this
+        // test no longer covers the retry and needs another case.
+        Assert.Contains(result.Rivers, t => t.Coord == new HexCoord(-24, 209));
+        Assert.DoesNotContain(result.Rivers, t => t.Coord == new HexCoord(-26, 209));
         Assert.Equal(
             0,
             stats.ValleySkippedNoPath + stats.ValleySkippedTrace + stats.ValleySkippedLayout + stats.ValleySkippedWidths

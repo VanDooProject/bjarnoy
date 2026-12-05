@@ -177,7 +177,7 @@ describe('valley streams', () => {
     }
     tiles.sort((a, b) => a.q - b.q || a.r - b.r);
     const stats = emptyRiverStats();
-    generateRiversWithBogs(
+    const { rivers } = generateRiversWithBogs(
       tiles,
       (c) => terrainAt(c.q, c.r, world),
       (c) => islandDepthAt(c.q, c.r, world),
@@ -190,6 +190,11 @@ describe('valley streams', () => {
     );
     expect(stats.valleyCandidates).toBe(1);
     expect(stats.valleyStreams).toBe(1);
+    // The stream leaves through the second target, (-24, 209); the first, (-26, 209), stays dry. If the first ever fits, this
+    // test no longer covers the retry and needs another case.
+    const riverKeys = new Set(rivers.map((t) => coordKey(t)));
+    expect(riverKeys.has(coordKey({ q: -24, r: 209 }))).toBe(true);
+    expect(riverKeys.has(coordKey({ q: -26, r: 209 }))).toBe(false);
     expect(stats.valleySkippedNoPath + stats.valleySkippedTrace + stats.valleySkippedLayout + stats.valleySkippedWidths).toBe(0);
     expect(stats.valleySkippedRules + stats.valleySkippedCutsOff + stats.valleySkippedChanged).toBe(0);
   }, 60_000);
