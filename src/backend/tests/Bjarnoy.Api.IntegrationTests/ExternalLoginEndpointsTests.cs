@@ -19,9 +19,10 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>
 /// External login through the real HTTP stack and database; only Discord's own endpoints (token + @me) are stubbed.
 /// </summary>
-public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
+public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
 {
     private readonly DiscordStub _discord = new();
+    private readonly SteamStub _steam = new();
     private BjarnoyApiFactory _baseFactory = null!;
     private WebApplicationFactory<Program> _factory = null!;
 
@@ -38,8 +39,12 @@ public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
         {
             builder.UseSetting("Auth:External:Discord:ClientId", "test-client");
             builder.UseSetting("Auth:External:Discord:ClientSecret", "test-secret");
+            builder.UseSetting("Auth:External:Steam:ApiKey", SteamStub.ApiKey);
             builder.ConfigureTestServices(services =>
-                services.AddHttpClient<DiscordLoginProvider>().ConfigurePrimaryHttpMessageHandler(() => _discord));
+            {
+                services.AddHttpClient<DiscordLoginProvider>().ConfigurePrimaryHttpMessageHandler(() => _discord);
+                services.AddHttpClient<SteamLoginProvider>().ConfigurePrimaryHttpMessageHandler(() => _steam);
+            });
         });
     }
 
@@ -48,6 +53,7 @@ public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
         await _factory.DisposeAsync();
         await _baseFactory.DisposeAsync();
         _discord.Dispose();
+        _steam.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -437,15 +443,16 @@ public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
     {
         using var client = Client();
         var providers = await (await client.GetAsync("/api/v1/auth/external/providers", Ct)).ReadStrictAsync<ExternalProvidersResponse>(Ct);
-        var discord = Assert.Single(providers.Providers);
-        Assert.Equal(new ExternalProviderInfo("discord", "Discord"), discord);
+        Assert.Equal(
+            [new ExternalProviderInfo("discord", "Discord"), new ExternalProviderInfo("steam", "Steam")],
+            providers.Providers.OrderBy(p => p.Id));
     }
 
     [Fact]
     public async Task Unknown_providers_are_404()
     {
         using var client = Client();
-        var response = await client.PostJsonAsync("/api/v1/auth/external/steam/start", new ExternalStartRequest("login"), Ct);
+        var response = await client.PostJsonAsync("/api/v1/auth/external/itch/start", new ExternalStartRequest("login"), Ct);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
@@ -459,8 +466,11 @@ public abstract class ExternalLoginEndpointsTests : IAsyncLifetime
         var providers = await (await client.GetAsync("/api/v1/auth/external/providers", Ct)).ReadStrictAsync<ExternalProvidersResponse>(Ct);
         Assert.Empty(providers.Providers);
 
-        var start = await client.PostJsonAsync("/api/v1/auth/external/discord/start", new ExternalStartRequest("login"), Ct);
-        Assert.Equal(HttpStatusCode.NotFound, start.StatusCode);
+        foreach (var provider in new[] { "discord", "steam" })
+        {
+            var start = await client.PostJsonAsync($"/api/v1/auth/external/{provider}/start", new ExternalStartRequest("login"), Ct);
+            Assert.Equal(HttpStatusCode.NotFound, start.StatusCode);
+        }
     }
 
     [Fact]
