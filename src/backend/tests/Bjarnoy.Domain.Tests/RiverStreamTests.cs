@@ -311,13 +311,12 @@ public class RiverStreamTests
         Assert.True(mouths > 20, $"only {mouths} sea mouths across the seeds");
     }
 
-    [Fact]
-    public void Truncated_branches_and_dropped_rivers_are_rare()
+    private static RiverGenerator.RiverStats DropStats(int mountainGenVersion)
     {
         var stats = new RiverGenerator.RiverStats();
         foreach (var seed in Seeds)
         {
-            var world = TestWorlds.Default(seed);
+            var world = TestWorlds.Generate(TestWorlds.Options(seed) with { MountainGenVersion = mountainGenVersion });
             var sampler = new TerrainSampler(world.Options);
             foreach (var island in world.Islands.Where(i => !i.IsWasted))
             {
@@ -325,9 +324,30 @@ public class RiverStreamTests
             }
         }
 
+        return stats;
+    }
+
+    [Fact]
+    public void Truncated_branches_and_dropped_rivers_are_rare()
+    {
+        // Pinned to mountain generation v1: on v2 a spring slot fixes where a river starts and which edge it leaves by, so a slot
+        // whose first hex lies beside an earlier river cannot be drawn (see the v2 variant).
+        var stats = DropStats(MountainGenVersions.V1);
         Assert.True(stats.Rivers > 20, $"only {stats.Rivers} rivers");
         Assert.True(
             stats.TruncatedBranches + stats.DroppedRivers < 0.05 * stats.Rivers,
+            $"{stats.TruncatedBranches} truncated + {stats.DroppedRivers} dropped of {stats.Rivers} rivers");
+    }
+
+    [Fact]
+    public void Truncated_branches_and_dropped_rivers_stay_a_minority_on_version_2()
+    {
+        // Measured on seeds 1-8: a spring slot fixes the first hex and the edge the water leaves by, so a slot beside an earlier
+        // river (or closed in by mountains next to one) is dropped. The bound is the measured rate with room, not a goal.
+        var stats = DropStats(MountainGenVersions.V2);
+        Assert.True(stats.Rivers > 20, $"only {stats.Rivers} rivers");
+        Assert.True(
+            stats.TruncatedBranches + stats.DroppedRivers < 0.25 * stats.Rivers,
             $"{stats.TruncatedBranches} truncated + {stats.DroppedRivers} dropped of {stats.Rivers} rivers");
     }
 
@@ -399,6 +419,40 @@ public class RiverStreamTests
                 }
             }
         }
+
+        Assert.True(walks.Count > 50, $"only {walks.Count} spring walks");
+        Assert.True(reentered < 0.15 * walks.Count, $"{reentered} of {walks.Count} spring walks re-enter mountains after leaving them");
+    }
+
+    [Fact]
+    public void Rivers_never_climb_back_into_a_mountain_range_they_left_on_version_2()
+    {
+        // Version 2 closes the mountains to water: a river starts on a spring slot, crosses a range only through a gorge,
+        // and never re-enters one after leaving it.
+        var walks = SpringWalks(MountainGenVersions.V2).ToList();
+        var reentered = walks.Count(walk =>
+        {
+            var seenMountain = false;
+            var left = false;
+            foreach (var (_, terrain) in walk)
+            {
+                if (terrain == Terrain.Mountain)
+                {
+                    if (left)
+                    {
+                        return true;
+                    }
+
+                    seenMountain = true;
+                }
+                else if (seenMountain)
+                {
+                    left = true;
+                }
+            }
+
+            return false;
+        });
 
         Assert.True(walks.Count > 50, $"only {walks.Count} spring walks");
         Assert.True(reentered < 0.15 * walks.Count, $"{reentered} of {walks.Count} spring walks re-enter mountains after leaving them");
@@ -620,6 +674,50 @@ public class RiverStreamTests
 
         // Pinned to mountain generation v1: on v2 terrain a few mouths still touch another river (river mouths on v2 terrain: reported, not fixed here).
         foreach (var (seed, island, _) in GreenIslands(MountainGenVersions.V1))
+        {
+            var byCoord = island.RiverTiles.ToDictionary(t => t.Coord);
+
+            // The sea end of each tile's course, following the flow downstream (a tributary ends at its trunk's mouth).
+            HexCoord EndOf(HexCoord start)
+            {
+                var c = start;
+                for (var guard = 0; guard < byCoord.Count; guard++)
+                {
+                    if (byCoord[c].OutDirection is not { } o || !byCoord.ContainsKey(Step(c, o)))
+                    {
+                        break;
+                    }
+
+                    c = Step(c, o);
+                }
+
+                return c;
+            }
+
+            foreach (var mouth in island.RiverTiles.Where(t => t.Shape == RiverTileShape.Mouth))
+            {
+                mouths++;
+                foreach (var n in mouth.Coord.Neighbours())
+                {
+                    if (byCoord.ContainsKey(n) && EndOf(n) != mouth.Coord)
+                    {
+                        offenders.Add($"seed {seed} mouth {mouth.Coord} touches {n} of the river ending at {EndOf(n)}");
+                    }
+                }
+            }
+        }
+
+        Assert.True(mouths > 200, $"only {mouths} mouths");
+        Assert.True(offenders.Count == 0, $"{offenders.Count} mouth tiles touching another river, e.g. {string.Join("; ", offenders.Take(5))}");
+    }
+
+    [Fact]
+    public void A_new_river_mouth_never_touches_another_river_on_version_2()
+    {
+        var offenders = new List<string>();
+        var mouths = 0;
+
+        foreach (var (seed, island, _) in GreenIslands(MountainGenVersions.V2))
         {
             var byCoord = island.RiverTiles.ToDictionary(t => t.Coord);
 

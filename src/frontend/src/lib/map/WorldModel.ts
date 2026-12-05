@@ -35,6 +35,7 @@ import {
   generateTile,
   hash2,
   islandDepthAt,
+  peakPlanAt,
   riverVariantAt,
   soilAt,
   springMountainShapeAt,
@@ -47,6 +48,7 @@ import {
   type WorldGenerationConstants,
   type WorldSeed,
 } from './worldGenerator';
+import type { PeakSpring } from './peakRule';
 import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
 import { BOG_REACH } from './bogGenerator';
 import { enclosedWaterTiles } from './enclosedWater';
@@ -335,6 +337,8 @@ export class WorldModel {
   private previewIslandFloodCache = new Map<string, AxialCoord[] | null>();
   /** River tiles known from the backend (live mode only), keyed by coordinate — see `setRiverTiles`. */
   private riverTiles = new Map<string, RiverTile>();
+  /** Mountain generation version 2 (demo mode): every spring tile that starts a river, keyed by coordinate, with the peak plan's spring slot (its look) — what the peak renderer reads. */
+  private peakSprings = new Map<string, PeakSpring>();
   /**
    * Bumped whenever the river set changes (`setRiverTiles`, `addRiverTiles`).
    * The renderer records it when it bakes the water mask — whose no-foam field
@@ -510,6 +514,11 @@ export class WorldModel {
       this.riverTiles.set(coordKey(tile), tile);
     }
     this.riverRevision++;
+  }
+
+  /** The peak plan's spring slot of the river spring on `(q, r)` (mountain generation version 2, demo mode); `undefined` for any other hex. */
+  getPeakSpring(q: number, r: number): PeakSpring | undefined {
+    return this.peakSprings.get(coordKey({ q, r }));
   }
 
   getRiverTile(q: number, r: number): RiverTile | undefined {
@@ -2531,7 +2540,12 @@ export class WorldModel {
     // choice (never `this.isLand`, which folds in a revealed wasted layer
     // `terrainAt` alone knows nothing about).
     const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
-    const { rivers: riverTiles, bogs: bogTiles, inlandLakes: greenInlandLakes } = generateRiversWithBogs(
+    const {
+      rivers: riverTiles,
+      bogs: bogTiles,
+      inlandLakes: greenInlandLakes,
+      springLooks,
+    } = generateRiversWithBogs(
       islandTiles,
       (c) => this.terrainOf(c.q, c.r),
       depthAt,
@@ -2540,8 +2554,12 @@ export class WorldModel {
       islandIndex,
       wasted,
       !wasted,
+      undefined,
+      // On a version-2 world the rivers start on the peak plan's spring slots and run through its gorges.
+      wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
     );
     this.addRiverTiles(riverTiles);
+    for (const [key, slot] of springLooks) this.peakSprings.set(key, slot);
     // Bogland (placed inside the river pipeline: a river runs through every lake) is terrain from here on, so
     // giants and camps below see it: no giant stands on a bog or a lake, and only plain moss holds a bog camp.
     this.addBogTiles(bogTiles);
@@ -2558,7 +2576,16 @@ export class WorldModel {
     const riverKeys = new Set(riverTiles.map((t) => coordKey(t)));
     const isRiver = (c: AxialCoord) => riverKeys.has(coordKey(c));
 
-    const placements = placeGiants(islandTiles, (c) => this.terrainOf(c.q, c.r), worldSeed, islandIndex, isRiver, wasted);
+    const placements = placeGiants(
+      islandTiles,
+      (c) => this.terrainOf(c.q, c.r),
+      worldSeed,
+      islandIndex,
+      isRiver,
+      wasted,
+      // On a version-2 world the mountain giant sits on a range core of the island's peak plan.
+      wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
+    );
     // `placeGiants` already enforced the real placement rules, so these go
     // through `setGiants` (like the server's giants in live mode), not
     // `placeGiant`: the latter's `canPlaceGiant` spike rule only accepts

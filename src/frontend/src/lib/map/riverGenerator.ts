@@ -18,6 +18,7 @@ import { confluenceKind, TILE_ORIENTATIONS } from './types';
 import type { BogTile, RiverTile, RiverTileShape, RiverWidth, Terrain } from './types';
 import { BogGenerator, BogPaths, emptyBogStats, HexSet, type BogStats } from './bogGenerator';
 import { checkBogRules, totalViolations } from './bogRules';
+import { peakKey, type PeakPlan, type PeakSpring } from './peakRule';
 
 /**
  * A traced river shorter than this (in tiles, spring to mouth inclusive) is
@@ -84,6 +85,37 @@ export const MERGE_REACH = 20.0;
 export const MIN_MOUTH_SPACING = 4;
 /** Cost a junction search takes off a wide-Y junction into a river-width trunk — mirrors `WorldGenerationOptions.RiverStreamBonus`. */
 export const RIVER_STREAM_BONUS = 3.0;
+
+/** Extra drainage cost of a gorge hex (the study's GORGE) — mirrors `RiverGenerator.GorgeCost`. */
+export const GORGE_COST = 2.5;
+
+/**
+ * What a peak plan (mountain generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets its
+ * water out by its slot edge only, and a gorge cell is crossed straight from one gorge edge to the other — mirrors `RiverGenerator.PeakRules`.
+ */
+class PeakRules {
+  /** Every mountain hex of the island except the gorge cells. */
+  readonly blocked = new Set<string>();
+  /** Spring cell to its slot (the first slot of the plan on a cell). */
+  readonly springs = new Map<string, PeakSpring>();
+  readonly gorges = new Map<string, { edgeA: number; edgeB: number }>();
+
+  constructor(plan: PeakPlan, islandTiles: AxialCoord[], terrainOf: (c: AxialCoord) => Terrain) {
+    for (const g of plan.gorges) {
+      const k = coordKey({ q: g.q, r: g.r });
+      if (!this.gorges.has(k)) this.gorges.set(k, { edgeA: g.edgeA, edgeB: g.edgeB });
+    }
+    for (const t of islandTiles) {
+      const k = coordKey(t);
+      if ((terrainOf(t) === 'mountain' || plan.mountains.has(peakKey(t.q, t.r))) && !this.gorges.has(k)) this.blocked.add(k);
+    }
+    const inIsland = new Set(islandTiles.map((c) => coordKey(c)));
+    for (const sp of plan.springs) {
+      const k = coordKey({ q: sp.cellQ, r: sp.cellR });
+      if (inIsland.has(k) && !this.springs.has(k) && !this.gorges.has(k)) this.springs.set(k, sp);
+    }
+  }
+}
 
 /** Counters a caller can pass to `generateRivers` to see what the tracer did (the preview tool, tests). */
 export interface RiverStats extends BogStats {
@@ -744,6 +776,10 @@ class Drainage {
   readonly dist: number[];
   /** Per (tile, direction): `MOUNTAIN_ENTRY_COST` when stepping from a non-mountain tile onto a mountain neighbour, else 0; leaving a range stays cheap. */
   readonly edge: number[];
+  /** Version 2 gorge cells: water arriving across one gorge edge leaves by the other. */
+  readonly gorge: boolean[];
+  /** Per (gorge tile, arrival direction): the one direction the water may leave by, or -1 (not a gorge edge). */
+  readonly gorgeOut: Int32Array;
   readonly seed: number;
   outletCount = 0;
 
@@ -754,6 +790,7 @@ class Drainage {
     seed: number,
     blocked: HexSet | null = null,
     outletPerBasin = false,
+    peak: PeakRules | null = null,
   ) {
     this.seed = seed;
     this.tiles = sortedByQR(islandTiles);
@@ -767,15 +804,34 @@ class Drainage {
     this.step = new Array<number>(n).fill(0);
     this.dist = new Array<number>(n * 6).fill(Infinity);
     this.edge = new Array<number>(n * 6).fill(0);
+    this.gorge = new Array<boolean>(n).fill(false);
+    this.gorgeOut = new Int32Array(n * 6).fill(-1);
     const coastal = new Array<boolean>(n).fill(false);
     const isBlocked = new Array<boolean>(n).fill(false);
     if (blocked) for (let i = 0; i < n; i++) isBlocked[i] = blocked.has(this.tiles[i]!);
+
+    // Version 2: mountains are closed to water (gorges excepted); a spring tile lets its water out by its slot edge only.
+    const springEdge = new Array<number>(n).fill(-1);
+    if (peak) {
+      for (let i = 0; i < n; i++) {
+        const k = coordKey(this.tiles[i]!);
+        if (peak.blocked.has(k)) isBlocked[i] = true;
+        const slot = peak.springs.get(k);
+        if (slot) springEdge[i] = slot.edge;
+        const gorge = peak.gorges.get(k);
+        if (gorge) {
+          this.gorge[i] = true;
+          this.gorgeOut[i * 6 + gorge.edgeA] = gorge.edgeB;
+          this.gorgeOut[i * 6 + gorge.edgeB] = gorge.edgeA;
+        }
+      }
+    }
     for (let i = 0; i < n; i++) {
       const ns = neighbors(this.tiles[i]!);
       for (let d = 0; d < 6; d++) {
         // Water never flows into a blocked tile (a bog): it is as good as not being there.
         const idx = this.index.get(coordKey(ns[d]!));
-        this.neighbour[i * 6 + d] = idx !== undefined && !isBlocked[idx]! ? idx : -1;
+        this.neighbour[i * 6 + d] = idx !== undefined && !isBlocked[idx]! && (springEdge[i]! < 0 || springEdge[i] === d) ? idx : -1;
       }
       // Neighbours that are island tiles are land without asking the (costly) sampler.
       coastal[i] = false;
@@ -813,7 +869,8 @@ class Drainage {
         1.0 +
         DRAINAGE_NOISE * hash2(tile.q, tile.r, seed + 53) +
         VALLEY_NOISE * valueNoise(tile.q, tile.r, seed + 61, VALLEY_SCALE) +
-        (terrainOf(tile) === 'mountain' ? MOUNTAIN_COST : 0.0) +
+        (peak === null && terrainOf(tile) === 'mountain' ? MOUNTAIN_COST : 0.0) +
+        (this.gorge[i]! ? GORGE_COST : 0.0) +
         shoreCost;
     }
 
@@ -821,18 +878,18 @@ class Drainage {
       const fromMountain = terrainOf(this.tiles[i]!) === 'mountain';
       for (let d = 0; d < 6; d++) {
         const nb = this.neighbour[i * 6 + d]!;
-        this.edge[i * 6 + d] = nb >= 0 && !fromMountain && terrainOf(this.tiles[nb]!) === 'mountain' ? MOUNTAIN_ENTRY_COST : 0.0;
+        this.edge[i * 6 + d] = peak === null && nb >= 0 && !fromMountain && terrainOf(this.tiles[nb]!) === 'mountain' ? MOUNTAIN_ENTRY_COST : 0.0;
       }
     }
 
-    const outlets = this.pickOutlets(coastal, seed, outletPerBasin);
+    const outlets = this.pickOutlets(coastal, seed, outletPerBasin, peak === null ? 0 : MIN_MOUTH_SPACING);
     this.outletCount = outlets.length;
     const heap = new Heap();
     for (const o of outlets) {
       this.outlet[o] = true;
       for (let j = 0; j < 6; j++) {
         // Head-on only: the river arrives from direction j, so the sea must lie straight ahead.
-        if (!this.seaAt[o * 6 + ((j + 3) % 6)]) continue;
+        if (!this.seaAt[o * 6 + ((j + 3) % 6)] || !this.allowedOut(o, j, (j + 3) % 6)) continue;
         this.dist[o * 6 + j] = 0.0;
         heap.push(0.0, o * 6 + j);
       }
@@ -847,7 +904,7 @@ class Drainage {
       if (t < 0 || !this.interior[t]) continue;
       const outDir = (j + 3) % 6;
       for (let i = 0; i < 6; i++) {
-        if (i === outDir) continue;
+        if (i === outDir || !this.allowedOut(t, i, outDir)) continue;
         const nd = d + this.step[node]! + this.turnCost(i, outDir) + this.edge[t * 6 + outDir]!;
         const ts = t * 6 + i;
         if (nd < this.dist[ts]!) {
@@ -856,6 +913,11 @@ class Drainage {
         }
       }
     }
+  }
+
+  /** Whether water that entered `tile` from `inDir` (-1 for a start) may leave by `outDir`: always, except on a gorge, which is crossed from one gorge edge to the other — mirrors `Drainage.AllowedOut`. */
+  allowedOut(tile: number, inDir: number, outDir: number): boolean {
+    return !this.gorge[tile]! || (inDir >= 0 && this.gorgeOut[tile * 6 + inDir] === outDir);
   }
 
   /** The cost of turning from arrival direction `inDir` to leave by `outDir`; negative for a 180 degree hairpin. */
@@ -873,7 +935,7 @@ class Drainage {
     let bestCost = Infinity;
     for (let o = 0; o < 6; o++) {
       const n = this.neighbour[tile * 6 + o]!;
-      if (n < 0 || (inDir >= 0 && o === inDir)) continue;
+      if (n < 0 || (inDir >= 0 && o === inDir) || !this.allowedOut(tile, inDir, o)) continue;
       const d = this.dist[n * 6 + ((o + 3) % 6)]!;
       if (d === Infinity || (excluded !== null && excluded(n))) continue;
       const cost = d + this.step[n]! + this.turnCost(inDir, o) + this.edge[tile * 6 + o]!;
@@ -905,7 +967,7 @@ class Drainage {
     let bestCost = Infinity;
     for (let o = 0; o < 6; o++) {
       const n = this.neighbour[tile * 6 + o]!;
-      if (n < 0 || (inDir >= 0 && o === inDir)) continue;
+      if (n < 0 || (inDir >= 0 && o === inDir) || !this.allowedOut(tile, inDir, o)) continue;
       const d = this.dist[n * 6 + ((o + 3) % 6)]!;
       if (d === Infinity || beside[n]!) continue;
       const cost = d + this.step[n]! + this.turnCost(inDir, o) + this.edge[tile * 6 + o]! + WALK_CROWDING_COST * this.claimedAround(n, claims);
@@ -926,7 +988,7 @@ class Drainage {
     let bestCost = Infinity;
     for (let o = 0; o < 6; o++) {
       const n = this.neighbour[tile * 6 + o]!;
-      if (n < 0 || (inDir >= 0 && o === inDir)) continue;
+      if (n < 0 || (inDir >= 0 && o === inDir) || !this.allowedOut(tile, inDir, o)) continue;
       const d = this.dist[n * 6 + ((o + 3) % 6)]!;
       if (d === Infinity || onPath[n]! || beside[n]!) continue;
       const off = Math.min((o - target + 6) % 6, (target - o + 6) % 6);
@@ -941,7 +1003,7 @@ class Drainage {
     return best;
   }
 
-  private pickOutlets(coastal: boolean[], seed: number, outletPerBasin: boolean): number[] {
+  private pickOutlets(coastal: boolean[], seed: number, outletPerBasin: boolean, basinSpacing: number): number[] {
     const candidates: number[] = [];
     const score: number[] = [];
     for (let i = 0; i < this.tiles.length; i++) {
@@ -990,7 +1052,7 @@ class Drainage {
         minDistance[i] = Math.min(minDistance[i]!, hexDistance(this.tiles[candidates[i]!]!, this.tiles[candidates[best]!]!));
       }
     }
-    if (outletPerBasin) this.addBasinOutlets(outlets, candidates, score);
+    if (outletPerBasin) this.addBasinOutlets(outlets, candidates, score, basinSpacing);
     return outlets;
   }
 
@@ -999,7 +1061,7 @@ class Drainage {
    * receives from it. The outlets above are spread by count, so a basin cut off by a neck of coastal tiles (a peninsula, two
    * landmasses joined by a strip of beach) can be left without one, and nothing in it can reach the sea — mirrors `AddBasinOutlets`.
    */
-  private addBasinOutlets(outlets: number[], candidates: number[], score: number[]): void {
+  private addBasinOutlets(outlets: number[], candidates: number[], score: number[], minSpacing: number): void {
     const n = this.tiles.length;
     const basin = new Int32Array(n).fill(-1);
     let basins = 0;
@@ -1029,23 +1091,28 @@ class Drainage {
     };
     for (const o of outlets) markDrained(o);
 
-    // The best candidate per basin it receives from (first in tile order on a tie).
-    const best = new Int32Array(basins).fill(-1);
+    // The best candidate per basin it receives from (first in tile order on a tie). With a minimum spacing (version 2) a
+    // candidate within it of an existing outlet is passed over, and a basin with no candidate left stays undrained.
+    const receiving: number[][] = Array.from({ length: basins }, () => []);
     for (let c = 0; c < candidates.length; c++) {
       const o = candidates[c]!;
       for (let d = 0; d < 6; d++) {
         const m = this.neighbour[o * 6 + d]!;
-        if (m < 0 || !this.interior[m] || !this.seaAt[o * 6 + ((d + 3) % 6)]) continue;
-        const b = basin[m]!;
-        if (best[b] === -1 || score[c]! > score[best[b]!]!) best[b] = c;
+        if (m >= 0 && this.interior[m] && this.seaAt[o * 6 + ((d + 3) % 6)] && !receiving[basin[m]!]!.includes(c)) receiving[basin[m]!]!.push(c);
       }
     }
 
     for (let b = 0; b < basins; b++) {
-      if (drained[b] || best[b] === -1) continue;
-      const o = candidates[best[b]!]!;
-      outlets.push(o);
-      markDrained(o);
+      if (drained[b]) continue;
+      let best = -1;
+      for (const c of receiving[b]!) {
+        if (minSpacing > 0 && outlets.some((x) => hexDistance(this.tiles[x]!, this.tiles[candidates[c]!]!) < minSpacing)) continue;
+        if (best === -1 || score[c]! > score[best]!) best = c;
+      }
+      if (best === -1) continue;
+      const pick = candidates[best]!;
+      outlets.push(pick);
+      markDrained(pick);
     }
   }
 }
@@ -1161,6 +1228,7 @@ function traceDrainageWalk(
       if (
         claim &&
         joinable(claim) &&
+        !drainage.gorge[next] &&
         confluenceKind(claim.in1, (outDir + 3) % 6, claim.out) !== null &&
         touchesOnlyJoin(drainage, claims, current, next, claim) &&
         touchesOnlyJoin(drainage, claims, drainage.index.get(coordKey(path[0]!))!, next, claim)
@@ -1283,7 +1351,9 @@ function searchJunction(
     for (let dir = 0; dir < 6; dir++) {
       const turn = drainage.turnCost(inDir, dir);
       const n = drainage.neighbour[tile * 6 + dir]!;
-      if (turn < 0 || n < 0) continue;
+      if (turn < 0 || n < 0 || !drainage.allowedOut(tile, inDir, dir)) continue;
+      // A gorge is entered across a gorge edge only (and left by the other one).
+      if (drainage.gorge[n] && drainage.gorgeOut[n * 6 + ((dir + 3) % 6)] < 0) continue;
 
       const claim = claims[n];
       if (toMouth) {
@@ -1303,7 +1373,7 @@ function searchJunction(
           continue;
         }
       } else if (claim) {
-        if (!joinable(claim) || confluenceKind(claim.in1, (dir + 3) % 6, claim.out) === null) continue;
+        if (!joinable(claim) || drainage.gorge[n] || confluenceKind(claim.in1, (dir + 3) % 6, claim.out) === null) continue;
 
         // The approach tile (and the spring) may touch the trunk only at the join: its tile and the tiles right before and after it.
         if (!touchesOnlyJoin(drainage, claims, tile, n, claim) || !touchesOnlyJoin(drainage, claims, first, n, claim)) continue;
@@ -1482,8 +1552,9 @@ export function generateRivers(
   wasted = false,
   allowConfluence = true,
   stats?: RiverStats,
+  peak: PeakPlan | null = null,
 ): RiverTile[] {
-  return generateRiversWithBogs(islandTiles, terrainOf, depthAt, globalIsLand, worldSeed, islandIndex, wasted, allowConfluence, stats).rivers;
+  return generateRiversWithBogs(islandTiles, terrainOf, depthAt, globalIsLand, worldSeed, islandIndex, wasted, allowConfluence, stats, peak).rivers;
 }
 
 /** A green island's rivers together with the bogland placed among them — mirrors `RiverGenerator.Result`. */
@@ -1492,6 +1563,8 @@ export interface RiversAndBogs {
   bogs: BogTile[];
   /** Enclosed water the bog did not fill, sorted by (q, r). */
   inlandLakes: AxialCoord[];
+  /** Mountain generation version 2: every spring tile that starts a river in `rivers`, by `coordKey`, with the plan's spring slot (its look) it sits on. Empty on version 1. */
+  springLooks: Map<string, PeakSpring>;
 }
 
 /**
@@ -1508,6 +1581,7 @@ export function generateRiversWithBogs(
   wasted = false,
   allowConfluence = true,
   stats?: RiverStats,
+  peakPlan: PeakPlan | null = null,
 ): RiversAndBogs {
   const islandLand = new Set(islandTiles.map((c) => coordKey(c)));
 
@@ -1531,7 +1605,7 @@ export function generateRiversWithBogs(
     }
 
     const survivors = resolveCollisions(paths, allowConfluence);
-    return { rivers: buildNodes(survivors).map((n) => nodeToTile(n, 'river', wasted)), bogs: [], inlandLakes: [] };
+    return { rivers: buildNodes(survivors).map((n) => nodeToTile(n, 'river', wasted)), bogs: [], inlandLakes: [], springLooks: new Map() };
   }
 
   // Enclosed sea pockets become bog lakes with a bog ring before any river is traced: the drainage
@@ -1541,16 +1615,20 @@ export function generateRiversWithBogs(
   const pocketWater = bogs.pocketWater;
   const riverLand = pocketWater.size === 0 ? isLand : (c: AxialCoord) => isLand(c) || pocketWater.has(c);
 
-  const candidates = springCandidates(islandTiles, terrainOf, islandLand);
+  const peak = peakPlan ? new PeakRules(peakPlan, islandTiles, terrainOf) : null;
+  const candidates = peak
+    ? sortedByQR([...peak.springs.values()].map((sp) => ({ q: sp.cellQ, r: sp.cellR })).filter((c) => islandLand.has(coordKey(c))))
+    : springCandidates(islandTiles, terrainOf, islandLand);
 
   // An island without mountains has no river to run through a bog, but the bog guarantee may still spawn one.
   const guaranteeOnly = candidates.length === 0;
   if (guaranteeOnly && !bogs.guaranteeApplies) {
     bogs.fillHoles(null);
-    return { rivers: [], bogs: bogs.classify(), inlandLakes: bogs.inlandLakeTiles() };
+    return { rivers: [], bogs: bogs.classify(), inlandLakes: bogs.inlandLakeTiles(), springLooks: new Map() };
   }
 
-  const drainage = new Drainage(islandTiles, terrainOf, riverLand, seed, bogs.pocketRing);
+  // Closed mountains cut a version-2 island into basins; every basin gets an outlet, or its springs could not drain.
+  const drainage = new Drainage(islandTiles, terrainOf, riverLand, seed, bogs.pocketRing, peak !== null, peak);
   if (stats && !guaranteeOnly) stats.outlets += drainage.outletCount;
 
   const springs = guaranteeOnly ? [] : pickSprings(candidates, islandTiles.length, depthAt, drainage, seed);
@@ -1589,7 +1667,7 @@ export function generateRiversWithBogs(
     assignWidths(buildNodes(trial.paths, trial.forcedOut, trial.bogIn), seed, undefined, trial.requireRiver);
   const traceRiver = (exit: AxialCoord, startIn: number, current: BogPaths, blocked: HexSet): AxialCoord[] | null => {
     // A spawned river must reach the sea from wherever the bog is: every basin gets an outlet.
-    const d2 = new Drainage(islandTiles, terrainOf, riverLand, seed, blocked, true);
+    const d2 = new Drainage(islandTiles, terrainOf, riverLand, seed, blocked, true, peak);
     const claims2: (Claim | null)[] = new Array<Claim | null>(d2.tiles.length).fill(null);
     for (let k = 0; k < current.paths.length; k++) commit(d2, current.paths[k]!, current.merged[k]!, claims2);
 
@@ -1603,19 +1681,32 @@ export function generateRiversWithBogs(
   // A stream out of every mountain-enclosed valley that the rivers and bogs left cut off.
   const bogTiles = bogs.classify();
   const settled = assignWidths(buildNodes(bp.paths, bp.forcedOut, bp.bogIn), seed, undefined, bp.requireRiver);
-  carveValleyStreams(
-    islandTiles,
-    islandLand,
-    terrainOf,
-    seed,
-    bogTiles,
-    bp,
-    settled,
-    (blocked) => new Drainage(islandTiles, terrainOf, riverLand, seed, blocked),
-    stats,
-  );
+  if (!peak) {
+    carveValleyStreams(
+      islandTiles,
+      islandLand,
+      terrainOf,
+      seed,
+      bogTiles,
+      bp,
+      settled,
+      (blocked) => new Drainage(islandTiles, terrainOf, riverLand, seed, blocked),
+      stats,
+    );
+  } else if (stats) {
+    // Version 2: the peak rule leaves no cut-off valley; they are only counted.
+    stats.valleyCandidates += valleyCandidates(islandTiles, terrainOf, settled, bogTiles).length;
+  }
   const nodes = buildNodes(bp.paths, bp.forcedOut, bp.bogIn);
-  return { rivers: assignWidths(nodes, seed, stats, bp.requireRiver), bogs: bogTiles, inlandLakes: bogs.inlandLakeTiles() };
+  const rivers = assignWidths(nodes, seed, stats, bp.requireRiver);
+  const springLooks = new Map<string, PeakSpring>();
+  if (peak) {
+    for (const t of rivers) {
+      const slot = t.shape === 'spring' ? peak.springs.get(coordKey({ q: t.q, r: t.r })) : undefined;
+      if (slot) springLooks.set(coordKey({ q: t.q, r: t.r }), slot);
+    }
+  }
+  return { rivers, bogs: bogTiles, inlandLakes: bogs.inlandLakeTiles(), springLooks };
 }
 
 /**

@@ -107,6 +107,7 @@ public sealed class WorldGenerator
                 IReadOnlyList<RiverTile> riverTiles;
                 IReadOnlyList<BogTile> bogTiles = [];
                 IReadOnlyList<HexCoord> inlandLakes;
+                IReadOnlyDictionary<HexCoord, Peaks.PeakSpring> peakSprings = new Dictionary<HexCoord, Peaks.PeakSpring>();
                 IReadOnlyList<Giant> giants;
                 IReadOnlyList<Camp> camps;
                 IReadOnlyList<UtgardWall> utgardWalls = [];
@@ -137,12 +138,15 @@ public sealed class WorldGenerator
                     riverTiles = generated.Rivers;
                     bogTiles = generated.Bogs;
                     inlandLakes = generated.InlandLakes;
+                    peakSprings = generated.SpringLooks;
 
                     // Giants, camps and start positions see the bogland as terrain: they never stand on a bog or a
                     // lake, and only plain bog moss can hold a (bog) camp.
                     var terrainLand = BogTerrain.Overlay(land, bogTiles);
+                    // On a version-2 world the mountain giant sits on a range core of the island's peak plan.
                     giants = GiantGenerator.Generate(
-                        tiles, terrainLand, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet());
+                        tiles, terrainLand, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet(),
+                        peakPlan: _sampler.PeakPlanAt(tiles[0]));
                     // Camps are placed before start positions; start positions keep away
                     // from the strong ones (weak camps are fine next to a spot).
                     camps = CampGenerator.Generate(
@@ -166,6 +170,7 @@ public sealed class WorldGenerator
                     RiverTiles = riverTiles,
                     BogTiles = bogTiles,
                     InlandLakeTiles = inlandLakes,
+                    PeakSprings = peakSprings,
                     Giants = giants,
                     Camps = camps,
                     UtgardWalls = utgardWalls,

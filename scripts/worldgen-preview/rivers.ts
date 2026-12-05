@@ -8,7 +8,7 @@ import { generateRiversWithBogs, emptyRiverStats, type RiverStats } from '../../
 import { addViolations, checkBogRules, noViolations, type BogRuleViolations } from '../../src/frontend/src/lib/map/bogRules';
 import { enclosedWaterPockets } from '../../src/frontend/src/lib/map/enclosedWater';
 import { bogWaterExits, lakeSizes } from './bogs';
-import { islandDepthAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
+import { islandDepthAt, peakPlanAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
 import { TILE_ORIENTATIONS, type BogTile, type RiverTile } from '../../src/frontend/src/lib/map/types';
 import { findLandmasses } from './landmasses';
 
@@ -107,6 +107,7 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
       false,
       true,
       islandStats,
+      peakPlanAt(list[0]!.q, list[0]!.r, world),
     );
     const inlandSet = new Set(inlandLakes.map(coordKey));
     for (const k of Object.keys(stats) as (keyof RiverStats)[]) stats[k] += islandStats[k];

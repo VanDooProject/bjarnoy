@@ -541,6 +541,31 @@ hand-built island (a ring of mountains round a 127 hex valley gets exactly one s
 meeting a river on the far side joins it; a 99 hex valley is left alone; a wide river on the border makes it no candidate;
 determinism) and the `green_island_valley_stream` scenario of the shared golden fixture.
 
+### Rivers on mountain generation version 2 (green islands)
+
+On a version-2 green island (`MountainGenVersion >= 2`) the peak plan (`PeakPlan`: spring slots, gorges, every mountain hex)
+shapes the drainage; version 1 is untouched (`RiverGenerator.PeakRules`, `riverGenerator.ts` `PeakRules`):
+
+- **Springs** come from the plan's spring slots (the slots whose cell is a tile of the island, ordered by (q, r)) instead of
+  the range-edge candidates. `PickSprings` (K, spacing, farthest-point sampling, the +41 hash) runs on them unchanged.
+- **Mountains are closed to water**: every mountain hex except the gorge cells is blocked in every drainage built for the island
+  (the main one and the bog through-river and spawn ones), as the bog ring is: water never flows into it. `MountainCost` and
+  `MountainEntryCost` therefore never apply. Closed ranges cut an island into basins, so the main drainage gives every basin an
+  outlet (`outletPerBasin`), as the spawn drainage does.
+- **A spring cell** is a blocked tile the river starts on: its only way out is its slot edge (its own neighbour entries
+  are cut down to that edge), and the tile is a `Spring` with that out direction.
+- **A gorge cell** is not blocked, but water arriving across one gorge edge leaves by the other, and enters only across a
+  gorge edge (`Drainage.AllowedOut`, consulted in the field, `BestOut`/`CrowdedOut`/`SteeredOut` and the junction search); a
+  tributary never joins on a gorge tile. A gorge hex costs `GorgeCost` (2.5) more.
+- **Valley streams**: the candidates are counted (`ValleyCandidates`) but nothing is carved; the peak rule's pass guarantee
+  leaves none.
+- **Spring looks**: `Result.SpringLooks` / `RiversAndBogs.springLooks` map every spring tile that starts a river in the output
+  to its slot (its look); `GeneratedIsland.PeakSprings` / `WorldModel.getPeakSpring` carry it to the peak renderer.
+
+Cross-language parity: `src/shared/river-generation-v2-golden.json` (`RiverGenerationV2GoldenTests`,
+`riverGenerator.v2.golden.test.ts`), default preset (the compact preset switches the bog guarantee's `BogReach` off, which the
+frontend has no switch for).
+
 ### Mountain ranges and forest patches (terrain)
 
 Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation
