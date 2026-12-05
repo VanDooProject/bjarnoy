@@ -41,7 +41,7 @@ const setPaintDragEnabled = vi.hoisted(() => vi.fn());
 /** The renderer the view reaches into: every call does nothing, but the ghost's are recorded. */
 const stubRenderer = new Proxy(
   {},
-  { get: (_t, key) => (key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'setPaintDragEnabled' ? setPaintDragEnabled : key === 'hexCenterScreen' ? () => ({ x: 0, y: 0 }) : () => undefined) },
+  { get: (_t, key) => (key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'setPaintDragEnabled' ? setPaintDragEnabled : key === 'hexCenterScreen' ? (c: { q: number; r: number }) => ({ x: 0, y: c.q === 5 ? 100 : 0 }) : () => undefined) },
 );
 
 const CanvasStub = defineComponent({
@@ -514,7 +514,8 @@ describe('MapView quick build', () => {
       const dialog = wrapper.getComponent(WallPaintConfirm);
       const request = dialog.props('request') as { count: number; coord: unknown; cost: Record<string, number> };
       expect(request.count).toBe(3);
-      expect(request.coord).toEqual({ q: 6, r: 5 });
+      // The card hangs under the line's lowest hex on screen (the stub puts q 5 lowest), not under the last one, so it covers no line hex.
+      expect(request.coord).toEqual({ q: 5, r: 5 });
       const palisade = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost;
       expect(request.cost.wood).toBe((palisade?.wood ?? 0) * 3);
       expect(queueBuild).not.toHaveBeenCalled();

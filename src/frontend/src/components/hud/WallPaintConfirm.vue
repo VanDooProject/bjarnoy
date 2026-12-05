@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Wall painting's confirm dialog (docs/design/quick-build.md): after a Ctrl+drag it says how many wall hexes the line has and what they
-// cost together, and asks for the order. Pinned under the line's last hex with useMapAnchor, the way BuildRefusalChip is; the ghosts
+// cost together, and asks for the order. Pinned under the line's lowest hex with useMapAnchor, the way BuildRefusalChip is; the ghosts
 // stay on the map while it is open. MapView owns Esc and what an answer does; this card only asks. It is always mounted and shows
 // while `request` is set, so its leave plays too (docs/design/ui-guidelines.md rule 5): it keeps the last request while it fades out.
 // Enter and leave are the HUD chip fade (lib/hud/chipMotion.ts, through the HUD motion gate).
@@ -14,7 +14,7 @@ import type { RingCost } from '../../lib/map/ringAvailability';
 import { fadeChip } from '../../lib/hud/chipMotion';
 
 export interface WallPaintRequest {
-  /** The hex the card hangs under: the line's last hex. */
+  /** The hex the card hangs under: the line's lowest hex on screen. */
   coord: AxialCoord;
   /** The number of wall hexes that would be ordered. */
   count: number;

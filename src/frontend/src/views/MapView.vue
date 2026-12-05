@@ -2005,11 +2005,18 @@ onMounted(() => window.addEventListener('keydown', onWallPaintKey));
 onUnmounted(() => window.removeEventListener('keydown', onWallPaintKey));
 watch([mode, () => world.selectedSettlementId], cancelWallPaint);
 
-/** What the dialog asks while the line waits for its answer: under the line's last hex, the green hexes and their cost. */
+/**
+ * What the dialog asks while the line waits for its answer: the green hexes and their cost, hung under the line's lowest hex on
+ * screen so the card never covers the line it asks about (the camera only pans and zooms, so the lowest hex stays the lowest).
+ */
 const wallPaintRequest = computed(() => {
   const paint = wallPaint.value;
-  const last = paint?.line.hexes.at(-1);
-  return paint?.phase === 'confirm' && last ? { coord: last.coord, count: paint.line.count, cost: paint.line.cost } : null;
+  if (paint?.phase !== 'confirm' || !paint.line.hexes.length) return null;
+  const renderer = canvasRef.value?.renderer;
+  const lowest = paint.line.hexes.reduce((low, h) =>
+    renderer && renderer.hexCenterScreen(h.coord).y > renderer.hexCenterScreen(low.coord).y ? h : low,
+  );
+  return { coord: lowest.coord, count: paint.line.count, cost: paint.line.cost };
 });
 
 const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));
