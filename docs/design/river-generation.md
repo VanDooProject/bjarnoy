@@ -557,6 +557,20 @@ shapes the drainage; version 1 is untouched (`RiverGenerator.PeakRules`, `riverG
 - **A gorge cell** is not blocked, but water arriving across one gorge edge leaves by the other, and enters only across a
   gorge edge (`Drainage.AllowedOut`, consulted in the field, `BestOut`/`CrowdedOut`/`SteeredOut` and the junction search); a
   tributary never joins on a gorge tile. A gorge hex costs `GorgeCost` (2.5) more.
+- **What a course touches** is measured over the island as it lies (`Drainage.Adjacent`), not over the flow graph: a spring
+  tile touches all six neighbours (not just its slot edge) and a closed mountain still counts as a neighbour. So the walk's
+  own-course rule ("a river never runs back beside its own course"), the junction search's, `ClaimedAround`, `Crowding` and
+  `TouchesOnlyJoin` all see the spring tile and an earlier river's spring.
+- **Keeping off the ranges**: an interior tile beside a closed mountain costs `RangeSideCost` (10) more, and a widening goes
+  below the stream run's last tile beside a range when the run's second half has a Straight tile there (else the usual
+  second half). River-width water beside a range closes the land between them to walkers (mountains and wide rivers are
+  impassable): on seeds 1-8 at radius 1000 every walkable hex cut off on version 2 was closed in by a river-width tile beside a
+  mountain.
+- **No coast runs**: a course never runs `ShoreRunLimit` (6) tiles in a row within two hexes of the sea (over the island,
+  any terrain), followed on down the trunk it joins. `PickSprings` passes over a slot whose plain cheapest way to its outlet
+  (`Drainage.ShoreRun`) has such a run, so another slot gets the river; a traced course that still has one is not taken
+  (the steered walk falls back to the plain one, and a plain one with a run is dropped). Closed ranges a hex or two in from
+  the coast otherwise leave strips where the only way on runs along the sea.
 - **Valley streams**: the candidates are counted (`ValleyCandidates`) but nothing is carved; the peak rule's pass guarantee
   leaves none.
 - **Spring looks**: `Result.SpringLooks` / `RiversAndBogs.springLooks` map every spring tile that starts a river in the output

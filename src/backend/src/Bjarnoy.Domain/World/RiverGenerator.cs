@@ -120,6 +120,15 @@ internal static partial class RiverGenerator
     internal const double GorgeCost = 2.5;
 
     /// <summary>
+    /// Version 2: extra drainage cost of a tile beside a closed mountain. River-width water beside a range closes the land between
+    /// them to walkers, so the water keeps off the ranges where it can.
+    /// </summary>
+    internal const double RangeSideCost = 10.0;
+
+    /// <summary>Version 2: a course never runs this many tiles in a row within two hexes of the sea.</summary>
+    internal const int ShoreRunLimit = 6;
+
+    /// <summary>
     /// What a peak plan (mountain generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets
     /// its water out by its slot edge only, and a gorge cell is crossed straight from one gorge edge to the other.
     /// </summary>
@@ -358,8 +367,9 @@ internal static partial class RiverGenerator
 
         // Bog sites: through-river lakes (the river is re-routed through them), sinks and spawns.
         var bp = new BogPaths(paths, mergedFlags);
+        Func<HexCoord, bool>? touchesRange = peak is null ? null : c => c.Neighbours().Any(peak.Blocked.Contains);
         Func<BogPaths, List<RiverTile>> widthTrial = trial =>
-            AssignWidths(BuildRiverTiles(trial), seed, null, trial.RequireRiver);
+            AssignWidths(BuildRiverTiles(trial), seed, null, trial.RequireRiver, touchesRange);
         Func<HexCoord, int, BogPaths, HashSet<HexCoord>, List<HexCoord>?> traceRiver = (exit, startIn, current, blocked) =>
         {
             // A spawned river must reach the sea from wherever the bog is: every basin gets an outlet.
@@ -384,7 +394,7 @@ internal static partial class RiverGenerator
 
         // A stream out of every mountain-enclosed valley that the rivers and bogs left cut off.
         var bogTiles = bogs.Classify();
-        var settled = AssignWidths(BuildRiverTiles(bp), seed, null, bp.RequireRiver);
+        var settled = AssignWidths(BuildRiverTiles(bp), seed, null, bp.RequireRiver, touchesRange);
         if (peak is null)
         {
             CarveValleyStreams(
@@ -406,7 +416,7 @@ internal static partial class RiverGenerator
         }
 
         var nodes = BuildRiverTiles(bp);
-        var rivers = AssignWidths(nodes, seed, stats, bp.RequireRiver);
+        var rivers = AssignWidths(nodes, seed, stats, bp.RequireRiver, touchesRange);
         var looks = new Dictionary<HexCoord, PeakSpring>();
         if (peak is not null)
         {
@@ -480,6 +490,15 @@ internal static partial class RiverGenerator
         public readonly HexCoord[] Tiles;
         public readonly Dictionary<HexCoord, int> Index = [];
         public readonly int[] Neighbour;
+
+        /// <summary>
+        /// Per (tile, direction): the island neighbour index, or -1 (off the island, or a blocked bog tile). Unlike <see cref="Neighbour"/>
+        /// it keeps the closed mountains and every side of a spring tile (version 2): what a course touches, not where water flows.
+        /// </summary>
+        public readonly int[] Adjacent;
+
+        /// <summary>Version 2: per tile, whether the sea is at most two hexes away over the island (null on version 1).</summary>
+        public readonly bool[]? NearSea;
         public readonly bool[] Interior;
         public readonly bool[] Outlet;
 
@@ -530,6 +549,7 @@ internal static partial class RiverGenerator
             }
 
             Neighbour = new int[n * 6];
+            Adjacent = new int[n * 6];
             Interior = new bool[n];
             Outlet = new bool[n];
             SeaAt = new bool[n * 6];
@@ -551,6 +571,7 @@ internal static partial class RiverGenerator
             }
 
             // Version 2: mountains are closed to water (gorges excepted); a spring tile lets its water out by its slot edge only.
+            var bogBlocked = (bool[])isBlocked.Clone();
             var springEdge = new int[n];
             Array.Fill(springEdge, -1);
             if (peak is not null)
@@ -582,7 +603,9 @@ internal static partial class RiverGenerator
                 for (var d = 0; d < 6; d++)
                 {
                     // Water never flows into a blocked tile (a bog): it is as good as not being there.
-                    Neighbour[(i * 6) + d] = Index.TryGetValue(ns[d], out var idx) && !isBlocked[idx] && (springEdge[i] < 0 || springEdge[i] == d) ? idx : -1;
+                    var onIsland = Index.TryGetValue(ns[d], out var idx);
+                    Neighbour[(i * 6) + d] = onIsland && !isBlocked[idx] && (springEdge[i] < 0 || springEdge[i] == d) ? idx : -1;
+                    Adjacent[(i * 6) + d] = onIsland && !bogBlocked[idx] ? idx : -1;
                 }
 
                 // Neighbours that are island tiles are land without asking the (costly) sampler.
@@ -599,6 +622,34 @@ internal static partial class RiverGenerator
                 }
 
                 Interior[i] = !coastal[i] && !isBlocked[i];
+            }
+
+            if (peak is not null)
+            {
+                // Within two hexes of the sea: the band a river may not run along for ShoreRunLimit tiles.
+                var touch = new bool[n];
+                for (var i = 0; i < n; i++)
+                {
+                    for (var d = 0; d < 6; d++)
+                    {
+                        if (SeaAt[(i * 6) + d])
+                        {
+                            touch[i] = true;
+                        }
+                    }
+                }
+
+                NearSea = (bool[])touch.Clone();
+                for (var i = 0; i < n; i++)
+                {
+                    foreach (var nb in Tiles[i].Neighbours())
+                    {
+                        if (Index.TryGetValue(nb, out var a) && touch[a])
+                        {
+                            NearSea[i] = true;
+                        }
+                    }
+                }
             }
 
             // Sea distance 2: an interior tile with a coastal neighbour; sea distance 3: an interior tile next to one of those.
@@ -618,6 +669,21 @@ internal static partial class RiverGenerator
                         shore[i] = true;
                     }
                 }
+            }
+
+            // Version 2: a tile beside a closed mountain (not a bog) costs RangeSideCost more, so the water keeps off the ranges.
+            bool BesideRange(int i)
+            {
+                for (var d = 0; d < 6; d++)
+                {
+                    var a = Adjacent[(i * 6) + d];
+                    if (a >= 0 && isBlocked[a])
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
             }
 
             for (var i = 0; i < n; i++)
@@ -647,6 +713,7 @@ internal static partial class RiverGenerator
                     + (options.ValleyNoise * ValueNoise.Sample(Tiles[i].Q, Tiles[i].R, seed + 61, options.ValleyScale))
                     + (peak is null && land[Tiles[i]] == Terrain.Mountain ? options.MountainCost : 0.0)
                     + (Gorge[i] ? GorgeCost : 0.0)
+                    + (peak is not null && Interior[i] && BesideRange(i) ? RangeSideCost : 0.0)
                     + shoreCost;
             }
 
@@ -741,6 +808,38 @@ internal static partial class RiverGenerator
         }
 
         /// <summary>
+        /// Version 2: the longest run of tiles within two hexes of the sea on the plain cheapest way from <paramref name="spring"/> to
+        /// its outlet (the field's own pointers, no earlier river).
+        /// </summary>
+        public int ShoreRun(int spring)
+        {
+            var tile = spring;
+            var inDir = -1;
+            var run = 0;
+            var best = 0;
+            for (var guard = Tiles.Length * 2; guard > 0; guard--)
+            {
+                run = NearSea![tile] ? run + 1 : 0;
+                best = Math.Max(best, run);
+                if (Outlet[tile])
+                {
+                    break;
+                }
+
+                var o = BestOut(tile, inDir, null).Out;
+                if (o < 0)
+                {
+                    break;
+                }
+
+                tile = Neighbour[(tile * 6) + o];
+                inDir = (o + 3) % 6;
+            }
+
+            return best;
+        }
+
+        /// <summary>
         /// The cheapest way on from a tile entered from <paramref name="inDir"/> (-1 for a spring):
         /// the outflow direction and the cost of the rest of the way, or (-1, infinity) when
         /// nothing leads on. <paramref name="excluded"/> tiles are not offered.
@@ -785,7 +884,7 @@ internal static partial class RiverGenerator
             var count = 0;
             for (var d = 0; d < 6; d++)
             {
-                var n = Neighbour[(tile * 6) + d];
+                var n = Adjacent[(tile * 6) + d];
                 if (n >= 0 && claims[n] is not null)
                 {
                     count++;
@@ -1159,17 +1258,54 @@ internal static partial class RiverGenerator
         out bool merged,
         int startIn = -1)
     {
+        // Version 2: a course (down its trunk, when it joins one) never runs ShoreRunLimit tiles within two hexes of the sea; such a walk is not taken.
+        bool Ok(List<HexCoord>? t, bool m) => t is null || drainage.NearSea is null || CourseShoreRun(drainage, t, m, claims) < ShoreRunLimit;
+
         // The meandering walk can box itself in; then the plain cheapest way is better than no river.
         if (drainage.MeanderSteer > 0.0)
         {
             var steered = TraceDrainage(drainage, spring, claims, onPath, options, out merged, startIn, steer: true);
-            if (steered is not null && steered.Count >= options.MinRiverLength)
+            if (steered is not null && steered.Count >= options.MinRiverLength && Ok(steered, merged))
             {
                 return steered;
             }
         }
 
-        return TraceDrainage(drainage, spring, claims, onPath, options, out merged, startIn, steer: false);
+        var plain = TraceDrainage(drainage, spring, claims, onPath, options, out merged, startIn, steer: false);
+        return Ok(plain, merged) ? plain : null;
+    }
+
+    /// <summary>
+    /// Version 2: the longest run of tiles within two hexes of the sea along a traced <paramref name="path"/>, followed on down the
+    /// trunk it joins (the earlier rivers' claims) to the sea.
+    /// </summary>
+    private static int CourseShoreRun(Drainage drainage, List<HexCoord> path, bool merged, Claim?[] claims)
+    {
+        var run = 0;
+        var best = 0;
+        void Visit(int i)
+        {
+            run = drainage.NearSea![i] ? run + 1 : 0;
+            best = Math.Max(best, run);
+        }
+
+        for (var k = 0; k < path.Count - (merged ? 1 : 0); k++)
+        {
+            Visit(drainage.Index[path[k]]);
+        }
+
+        if (merged)
+        {
+            var cur = drainage.Index[path[^1]];
+            for (var guard = drainage.Tiles.Length; cur >= 0 && guard > 0; guard--)
+            {
+                Visit(cur);
+                var o = claims[cur]!.Out;
+                cur = o >= 0 ? drainage.Neighbour[(cur * 6) + o] : -1;
+            }
+        }
+
+        return best;
     }
 
     private static List<HexCoord>? TraceDrainage(
@@ -1333,7 +1469,7 @@ internal static partial class RiverGenerator
                     var older = drainage.Index[path[^3]];
                     for (var d = 0; d < 6; d++)
                     {
-                        var nb = drainage.Neighbour[(older * 6) + d];
+                        var nb = drainage.Adjacent[(older * 6) + d];
                         if (nb >= 0)
                         {
                             besideWalk[nb] = true;
@@ -1400,7 +1536,7 @@ internal static partial class RiverGenerator
             var mark = i == path.Count - 1 ? besideLast : i == path.Count - 2 ? besideLast2 : besideOwn;
             for (var d = 0; d < 6; d++)
             {
-                var nb = drainage.Neighbour[(pi * 6) + d];
+                var nb = drainage.Adjacent[(pi * 6) + d];
                 if (nb >= 0)
                 {
                     mark[nb] = true;
@@ -1580,11 +1716,11 @@ internal static partial class RiverGenerator
     /// <summary>Whether every earlier-river neighbour of the approach <paramref name="tile"/> is the joined trunk tile or the one before or after it.</summary>
     private static bool TouchesOnlyJoin(Drainage drainage, Claim?[] claims, int tile, int joined, Claim claim)
     {
-        var before = drainage.Neighbour[(joined * 6) + claim.In1];
-        var after = drainage.Neighbour[(joined * 6) + claim.Out];
+        var before = drainage.Adjacent[(joined * 6) + claim.In1];
+        var after = drainage.Adjacent[(joined * 6) + claim.Out];
         for (var d = 0; d < 6; d++)
         {
-            var c = drainage.Neighbour[(tile * 6) + d];
+            var c = drainage.Adjacent[(tile * 6) + d];
             if (c >= 0 && claims[c] is not null && c != joined && c != before && c != after)
             {
                 return false;
@@ -1613,7 +1749,7 @@ internal static partial class RiverGenerator
         var crowding = 0.0;
         for (var d = 0; d < 6; d++)
         {
-            var n = drainage.Neighbour[(tile * 6) + d];
+            var n = drainage.Adjacent[(tile * 6) + d];
             if (n >= 0 && claims[n] is not null)
             {
                 crowding += CrowdingCost;
@@ -1696,8 +1832,9 @@ internal static partial class RiverGenerator
         WorldGenerationOptions options,
         int seed)
     {
+        // Version 2: a slot whose plain way to the sea runs along the coast is passed over, so another slot gets the river.
         var candidates = allCandidates
-            .Where(c => drainage.BestOut(drainage.Index[c], -1, null).Out >= 0)
+            .Where(c => drainage.BestOut(drainage.Index[c], -1, null).Out >= 0 && (drainage.NearSea is null || drainage.ShoreRun(drainage.Index[c]) < ShoreRunLimit))
             .OrderBy(c => c.Q)
             .ThenBy(c => c.R)
             .ToList();
@@ -2217,8 +2354,10 @@ internal static partial class RiverGenerator
     /// mouth, a confluence with a river) widens on a Straight tile chosen by hash from the
     /// second half of its stream run, and is truncated when that half has none.
     /// </summary>
+    /// <param name="touchesRange">Version 2: whether a tile has a closed mountain beside it. River-width water there would close the
+    /// land between the river and the range, so a widening goes below the chain's last such tile where it can.</param>
     private static List<RiverTile> AssignWidths(
-        List<Node> nodes, int seed, RiverStats? stats, HashSet<HexCoord>? requireRiver = null)
+        List<Node> nodes, int seed, RiverStats? stats, HashSet<HexCoord>? requireRiver = null, Func<HexCoord, bool>? touchesRange = null)
     {
         var byCoord = nodes.ToDictionary(n => n.Coord);
 
@@ -2248,16 +2387,42 @@ internal static partial class RiverGenerator
             return chain;
         }
 
-        // Widens somewhere in the second half of the chain; false when no Straight tile lives there.
-        bool TryWiden(List<Node> chain, HexCoord requirement)
+        // The Straight tiles of the chain from index `from` on.
+        static List<int> StraightsFrom(List<Node> chain, int from)
         {
             var candidates = new List<int>();
-            for (var i = Math.Max(1, (chain.Count + 1) / 2); i < chain.Count; i++)
+            for (var i = from; i < chain.Count; i++)
             {
                 if (chain[i].Shape == RiverTileShape.Straight)
                 {
                     candidates.Add(i);
                 }
+            }
+
+            return candidates;
+        }
+
+        // Widens somewhere in the second half of the chain; false when no Straight tile lives there. Version 2: below the chain's
+        // last tile beside a range when the second half has a Straight tile there.
+        bool TryWiden(List<Node> chain, HexCoord requirement)
+        {
+            var half = Math.Max(1, (chain.Count + 1) / 2);
+            var lastBesideRange = 0;
+            if (touchesRange is not null)
+            {
+                for (var i = 0; i < chain.Count; i++)
+                {
+                    if (touchesRange(chain[i].Coord))
+                    {
+                        lastBesideRange = i;
+                    }
+                }
+            }
+
+            var candidates = StraightsFrom(chain, Math.Max(half, lastBesideRange));
+            if (candidates.Count == 0)
+            {
+                candidates = StraightsFrom(chain, half);
             }
 
             if (candidates.Count == 0)
