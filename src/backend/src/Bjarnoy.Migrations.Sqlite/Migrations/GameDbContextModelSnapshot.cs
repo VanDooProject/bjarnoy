@@ -2335,8 +2335,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("REAL");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("INTEGER");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("REAL");
