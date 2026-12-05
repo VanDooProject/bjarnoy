@@ -487,8 +487,8 @@ describe('MapView quick build', () => {
 
     it('stops growing at the first hex the stock cannot pay for; its ghost stays red', async () => {
       const { world, canvas } = await paintingWorld();
-      const cost = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost ?? {};
-      const wood = cost.wood ?? 0;
+      const cost = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost;
+      const wood = cost?.wood ?? 0;
       expect(wood).toBeGreaterThan(0);
       world.hud.available = { wood: wood * 2 + 1, stone: 1e6, food: 1e6, iron: 1e6 };
       drag(canvas, 'start', { q: 4, r: 5 });
@@ -515,8 +515,8 @@ describe('MapView quick build', () => {
       const request = dialog.props('request') as { count: number; coord: unknown; cost: Record<string, number> };
       expect(request.count).toBe(3);
       expect(request.coord).toEqual({ q: 6, r: 5 });
-      const palisade = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost ?? {};
-      expect(request.cost.wood).toBe((palisade.wood ?? 0) * 3);
+      const palisade = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost;
+      expect(request.cost.wood).toBe((palisade?.wood ?? 0) * 3);
       expect(queueBuild).not.toHaveBeenCalled();
       expect(lastGhosts()).toHaveLength(3);
 
