@@ -9,6 +9,7 @@ import { useLoginFlowStore } from '../stores/loginFlow';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
+import ExternalLoginButtons from '../components/auth/ExternalLoginButtons.vue';
 import LoginFields from '../components/auth/LoginFields.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 
@@ -92,6 +93,7 @@ onMounted(() => {
               : t('login.continueInWorldGeneric')
           }}
         </p>
+        <ExternalLoginButtons />
         <LoginFields
           v-model:user-name="userName"
           v-model:password="password"

@@ -43,6 +43,12 @@ export const router = createRouter({
       component: () => import('../views/WorldPickerView.vue'),
     },
     {
+      // Where the provider's callback lands (external login): see ExternalDoneView.vue.
+      path: '/auth/external/done',
+      name: 'external-done',
+      component: () => import('../views/ExternalDoneView.vue'),
+    },
+    {
       // Issue #108: converts an anonymous player (local player.id, an
       // unclaimed settlement) into a permanent account — see
       // RegisterView.vue and AuthService.RegisterAsync's settlement-claim.

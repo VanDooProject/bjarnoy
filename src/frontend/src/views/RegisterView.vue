@@ -8,6 +8,8 @@ import { usePlayerStore } from '../stores/player';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
+import ExternalLoginButtons from '../components/auth/ExternalLoginButtons.vue';
+import UserNameField from '../components/auth/UserNameField.vue';
 
 const auth = useAuthStore();
 const player = usePlayerStore();
@@ -65,17 +67,9 @@ async function onSubmit() {
       <p class="hint">
         {{ t('register.hint') }}
       </p>
+      <ExternalLoginButtons />
       <form class="form" @submit.prevent="onSubmit">
-        <label for="userName">{{ t('register.usernameLabel') }}</label>
-        <input
-          id="userName"
-          v-model="userName"
-          type="text"
-          autocomplete="username"
-          minlength="3"
-          maxlength="50"
-          required
-        />
+        <UserNameField id="userName" v-model="userName" />
 
         <label for="password">{{ t('register.passwordLabel') }}</label>
         <input

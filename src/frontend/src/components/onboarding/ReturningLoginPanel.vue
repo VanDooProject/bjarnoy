@@ -15,6 +15,7 @@ import { usePlayerStore } from '../../stores/player';
 import { useLoginForm } from '../../composables/useLoginForm';
 import { useLoginFlowStore } from '../../stores/loginFlow';
 import { useWorldStore } from '../../stores/world';
+import ExternalLoginButtons from '../auth/ExternalLoginButtons.vue';
 import LoginFields from '../auth/LoginFields.vue';
 import AuthPrimaryButton from '../auth/AuthPrimaryButton.vue';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
@@ -99,6 +100,7 @@ function startNewRealm() {
       <div class="eyebrow">{{ t('onboarding.returningLogin.eyebrow') }}</div>
       <h1>{{ t('onboarding.returningLogin.title', { name: player.lastAccount }) }}</h1>
       <p class="lede">{{ t('onboarding.returningLogin.body') }}</p>
+      <ExternalLoginButtons />
       <LoginFields
         v-model:user-name="userName"
         v-model:password="password"
