@@ -43,6 +43,7 @@ import {
   terrainTitleFor,
   waypointGrabRadiusPx,
   worldLayerOrder,
+  realmWashAlpha,
   type MapLoadState,
   type TextureLoadDeps,
   clientToCanvasPoint,
@@ -265,7 +266,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 15, settlement: 14 } as const;
+    const expectedLength = { world: 16, settlement: 15 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -281,6 +282,13 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'bogLake')).toBe(indexIn('settlement', 'terrainBase') + 1);
     for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
       expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
+    }
+  });
+
+  it('draws the realm wash right before the borders in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'realmWash')).toBeGreaterThanOrEqual(0);
+      expect(indexIn(mode, 'realmWash')).toBe(indexIn(mode, 'borders') - 1);
     }
   });
 
@@ -1689,5 +1697,19 @@ describe('island name labels', () => {
 
   it('never hide without fog', () => {
     expect(islandLabelHidden({ x: 0, y: 0 }, false, () => false)).toBe(false);
+  });
+});
+
+describe('realmWashAlpha', () => {
+  it('is the same strong value at every zoom on the world map', () => {
+    for (const zoom of [0.05, 0.3, 0.85, 1.7, 4]) expect(realmWashAlpha('world', zoom)).toBeCloseTo(0.32);
+  });
+
+  it('holds 22% in the settlement view up to the default zoom, then fades to 12% at twice that zoom', () => {
+    expect(realmWashAlpha('settlement', 0.3)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 0.85)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 1.275)).toBeCloseTo(0.17);
+    expect(realmWashAlpha('settlement', 1.7)).toBeCloseTo(0.12);
+    expect(realmWashAlpha('settlement', 3)).toBeCloseTo(0.12);
   });
 });
