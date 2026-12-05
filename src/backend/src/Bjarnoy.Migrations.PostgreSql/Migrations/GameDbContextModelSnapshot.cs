@@ -2340,8 +2340,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("MinimumIslandTiles")
                         .HasColumnType("integer");
 
+                    b.Property<int>("MountainGenVersion")
+                        .HasColumnType("integer");
+
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("double precision");
+
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("integer");
 
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("double precision");

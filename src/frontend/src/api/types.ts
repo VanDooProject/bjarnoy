@@ -17,10 +17,14 @@ export interface WorldResponse {
   startsAt: string | null;
   endbossTriggered: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   speedFactor: number;
   generation: WorldGenerationResponse;
   movement: WorldMovementResponse;
 }
+
+/** How a world's mountains are drawn: art only, switchable on a running world. Mirrors the backend `MountainStyle` wire names. */
+export type MountainStyle = 'singleTile' | 'peak';
 
 /**
  * Mirrors `WorldSummaryResponse` — one row of `GET /worlds`, the minimal
@@ -67,6 +71,7 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  mountainGenVersion: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */
@@ -804,6 +809,7 @@ export interface AdminWorldResponse {
   startsAt: string | null;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   /** Whether the renown buildings earn follows the world speed factor. */
   renownFollowsSpeed: boolean;
   /** Left out of every public world list for non-admins. */
@@ -847,6 +853,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  mountainGenVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -878,6 +885,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
+  mountainGenVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;
@@ -895,6 +903,8 @@ export interface UpdateWorldSettingsRequest {
   startsAt?: string | null;
   joinsClosed?: boolean;
   frozenIslesEnabled?: boolean;
+  /** Art only: no reseed. */
+  mountainStyle?: MountainStyle;
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;

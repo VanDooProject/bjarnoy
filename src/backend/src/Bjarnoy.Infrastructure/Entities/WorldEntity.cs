@@ -162,6 +162,18 @@ public class WorldEntity
     public bool FrozenIslesEnabled { get; set; }
 
     /// <summary>
+    /// Which green-island mountain rule generated this world (<see cref="MountainGenVersions"/>). Set when the world
+    /// is created or reseeded, never changed in place, so the terrain of a running world stays as it was.
+    /// </summary>
+    public int MountainGenVersion { get; set; } = MountainGenVersions.NewWorldDefault;
+
+    /// <summary>
+    /// How this world's mountains are drawn. Art only: an admin can switch it on a running world without a reseed.
+    /// Wasted and frozen islands always render single tiles.
+    /// </summary>
+    public MountainStyle MountainStyle { get; set; } = MountainStyles.NewWorldDefault;
+
+    /// <summary>
     /// Whether the renown that buildings earn follows <see cref="SpeedFactor"/>
     /// (economy.md, world speed). Off: renown runs per real hour on every
     /// world. One of the per-world flags for what the speed factor covers.
@@ -247,6 +259,7 @@ public class WorldEntity
         IslandMaxWidth = IslandMaxWidth,
         BeachThreshold = BeachThreshold,
         MountainThreshold = MountainThreshold,
+        MountainGenVersion = MountainGenVersion,
         MountainRockiness = MountainRockiness,
         ForestRockiness = ForestRockiness,
         MinimumIslandTiles = MinimumIslandTiles,
@@ -278,6 +291,7 @@ public class WorldEntity
         IslandMaxWidth = options.IslandMaxWidth;
         BeachThreshold = options.BeachThreshold;
         MountainThreshold = options.MountainThreshold;
+        MountainGenVersion = options.MountainGenVersion;
         MountainRockiness = options.MountainRockiness;
         ForestRockiness = options.ForestRockiness;
         MinimumIslandTiles = options.MinimumIslandTiles;
