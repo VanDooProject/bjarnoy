@@ -44,7 +44,7 @@ const registerQuest = demoRegisterQuest();
 const report = demoBattleReport();
 
 const tocLinks = computed(() =>
-  ['get', 'queue', 'quick', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'].map((id) => ({ href: `#${id}`, label: t(`docs.premium.toc.${id}`) })),
+  ['get', 'queue', 'quick', 'quickBuild', 'army', 'split', 'simulator', 'realms', 'leaderboard', 'camps'].map((id) => ({ href: `#${id}`, label: t(`docs.premium.toc.${id}`) })),
 );
 </script>
 
@@ -106,6 +106,15 @@ const tocLinks = computed(() =>
           <template #free><PremiumRingCard :premium="false" scenario="short" :cost="upgrade.cost" :build-seconds="upgrade.buildSeconds" /></template>
           <template #premium><PremiumRingCard :premium="true" scenario="short" :cost="upgrade.cost" :build-seconds="upgrade.buildSeconds" /></template>
         </PremiumCompare>
+      </section>
+
+      <section id="quickBuild" class="block">
+        <h2>{{ $t('docs.premium.quickBuild.heading') }}</h2>
+        <p class="text">{{ $t('docs.premium.quickBuild.shift') }}</p>
+        <p class="text"><strong>{{ $t('docs.premium.quickBuild.againLabel') }}</strong> {{ $t('docs.premium.quickBuild.again') }}</p>
+        <p class="text"><strong>{{ $t('docs.premium.quickBuild.modeLabel') }}</strong> {{ $t('docs.premium.quickBuild.mode') }}</p>
+        <p class="text">{{ $t('docs.premium.quickBuild.refused') }}</p>
+        <p class="text">{{ $t('docs.premium.quickBuild.free') }}</p>
       </section>
 
       <section id="army" class="block">
