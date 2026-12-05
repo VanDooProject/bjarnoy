@@ -61,6 +61,7 @@ public sealed class EndpointAccessPolicyTests
     {
         // --- Auth: credential exchange has to be reachable before any session exists ---
         ["POST /api/v1/auth/login"] = "Credential exchange — must be callable before a session exists.",
+        ["POST /api/v1/auth/login/2fa"] = "Second step of a password login — exchanged for a session by challenge and code, before a session exists.",
         ["POST /api/v1/auth/register"] = "Account creation — must be callable before a session exists.",
         ["POST /api/v1/auth/refresh"] = "Exchanges a refresh token for a new access token — must be callable without a (possibly expired) access token.",
         ["POST /api/v1/auth/logout"] = "Revokes a caller-supplied refresh token; there is no session left to authorize against once it's revoked.",

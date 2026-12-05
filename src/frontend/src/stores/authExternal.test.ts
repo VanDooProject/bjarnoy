@@ -254,3 +254,36 @@ describe('auth store external login', () => {
     }
   });
 });
+
+describe('auth store two-factor management', () => {
+  beforeEach(() => {
+    storage.clear();
+    session.clear();
+  });
+
+  it('calls the management endpoints with the code or password', async () => {
+    const fetchMock = vi.fn(async () => json(200, { enabled: true, recoveryCodesLeft: 10 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const store = await loadStore();
+
+    expect(await store.fetchTwoFactorStatus()).toEqual({ enabled: true, recoveryCodesLeft: 10 });
+    expect(lastCall(fetchMock)).toMatchObject({ url: '/api/v1/auth/2fa', method: 'GET' });
+
+    await store.setupTwoFactor('pw');
+    expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/setup', method: 'POST', body: { password: 'pw' } });
+
+    storage.set('bjarnoy.refreshToken', 'rt-own');
+    await store.enableTwoFactor('123456');
+    expect(lastCall(fetchMock)).toEqual({
+      url: '/api/v1/auth/2fa/enable',
+      method: 'POST',
+      body: { code: '123456', refreshToken: 'rt-own' },
+    });
+
+    await store.regenerateRecoveryCodes('654321');
+    expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/recovery-codes', method: 'POST', body: { code: '654321' } });
+
+    await store.disableTwoFactor('ABCDE-FGHIJ');
+    expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/disable', method: 'POST', body: { code: 'ABCDE-FGHIJ' } });
+  });
+});

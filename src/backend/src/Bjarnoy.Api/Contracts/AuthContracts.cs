@@ -103,3 +103,32 @@ public sealed record ExternalLinksResponse(bool HasPassword, IReadOnlyList<Exter
 public sealed record SetPasswordRequest(
     [property: Required, MinLength(8), MaxLength(200)] string NewPassword,
     [property: MaxLength(200)] string? CurrentPassword = null);
+
+public sealed record TwoFactorStatusResponse(bool Enabled, int RecoveryCodesLeft);
+
+/// <param name="Password">The current password; required when the account has one.</param>
+public sealed record TwoFactorSetupRequest([property: MaxLength(200)] string? Password = null);
+
+/// <param name="Secret">The base32 secret, for typing into an authenticator app by hand.</param>
+/// <param name="OtpauthUri">What the QR code encodes.</param>
+public sealed record TwoFactorSetupResponse(string Secret, string OtpauthUri);
+
+/// <param name="Code">An authenticator code, or (where allowed) a recovery code.</param>
+public sealed record TwoFactorCodeRequest([property: Required, MaxLength(64)] string Code);
+
+/// <param name="RefreshToken">
+/// The caller's own refresh token: switching on revokes every other session of the account and keeps this one.
+/// Without it all sessions are revoked.
+/// </param>
+public sealed record TwoFactorEnableRequest(
+    [property: Required, MaxLength(64)] string Code,
+    [property: MaxLength(200)] string? RefreshToken = null);
+
+public sealed record TwoFactorRecoveryCodesResponse(IReadOnlyList<string> RecoveryCodes);
+
+/// <summary>The answer of <c>POST /auth/login</c> when the account needs a code: <c>Status</c> is <c>twoFactorRequired</c>.</summary>
+public sealed record TwoFactorRequiredResponse(string Status, string Challenge);
+
+public sealed record TwoFactorLoginRequest(
+    [property: Required, MaxLength(200)] string Challenge,
+    [property: Required, MaxLength(64)] string Code);

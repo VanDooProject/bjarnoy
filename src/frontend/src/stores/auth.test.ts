@@ -294,3 +294,54 @@ describe('auth store: a rejected refresh token ends the session', () => {
     expect(storage.get('bjarnoy.refreshToken')).toBe(live);
   });
 });
+
+
+describe('auth store two-factor login', () => {
+  beforeEach(() => {
+    storage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('hands back the challenge instead of a session when the account wants a code', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, { status: 'twoFactorRequired', challenge: 'ch-1' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const auth = await loadStore();
+
+    const result = await auth.login('ragnar', 'pw');
+
+    expect(result).toEqual({ challenge: 'ch-1' });
+    expect(auth.isAuthenticated).toBe(false);
+    expect(storage.has('bjarnoy.refreshToken')).toBe(false);
+  });
+
+  it('still signs in at once for an account without two-factor', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(200, authResponse('rt-1'))));
+    const auth = await loadStore();
+
+    expect(await auth.login('ragnar', 'pw')).toBeNull();
+
+    expect(auth.isAuthenticated).toBe(true);
+    expect(storage.get('bjarnoy.refreshToken')).toBe('rt-1');
+  });
+
+  it('posts challenge and code to /auth/login/2fa and stores the session', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => jsonResponse(200, authResponse('rt-2')));
+    vi.stubGlobal('fetch', fetchMock);
+    const auth = await loadStore();
+
+    await auth.loginTwoFactor('ch-1', '123456');
+
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/login/2fa');
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ challenge: 'ch-1', code: '123456' });
+    expect(auth.accessToken).toBe('access-rt-2');
+    expect(storage.get('bjarnoy.refreshToken')).toBe('rt-2');
+  });
+
+  it('keeps the server error code on a wrong code', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'invalidCode' })));
+    const auth = await loadStore();
+
+    await expect(auth.loginTwoFactor('ch-1', '000000')).rejects.toMatchObject({ status: 401, problem: { error: 'invalidCode' } });
+    expect(auth.isAuthenticated).toBe(false);
+  });
+});
