@@ -67,6 +67,7 @@ import { buildingName, terrainName } from '../i18n/catalogueNames';
 import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
 import { useMediaQuery } from '../composables/useMediaQuery';
+import { usePreviewPoll } from '../composables/usePreviewPoll';
 import { hudBarHeightPx, hudRailWidthPx } from '../composables/hudBarHeight';
 import { isHudBarAtBottom, isHudRail } from '../composables/hudSettlementBubbleState';
 import { HUD_COMPACT_QUERY, TOUCH_QUERY } from '../lib/breakpoints';
@@ -123,7 +124,6 @@ let invalidClickTimer: ReturnType<typeof setTimeout> | undefined;
 // reservation's 3-minute sliding TTL. Paused while the tab is hidden (see
 // `onVisibilityChange`) rather than wasting requests on a backgrounded tab.
 const PREVIEW_POLL_MS = 20000;
-let previewPollHandle: ReturnType<typeof setInterval> | undefined;
 
 // The pre-founding preview camera biases right so the island clears the left
 // column (`.founding-col`, see this file's <style> block: `left: 64px; width:
@@ -165,12 +165,12 @@ async function refreshPreview() {
     // Terminal for this poll — nothing left to preview, and repeating this
     // request would just 409 forever (this is what used to happen: the
     // unhandled rejection fired again every PREVIEW_POLL_MS).
-    stopPreviewPoll();
+    previewPoll.stop();
     await recoverAlreadyFounded(result.settlementId);
     return;
   }
   if (result.kind === 'noPlotAvailable') {
-    stopPreviewPoll();
+    previewPoll.stop();
     noPlotAvailable.value = true;
     return;
   }
@@ -187,20 +187,7 @@ async function refreshPreview() {
   }
 }
 
-function startPreviewPoll() {
-  stopPreviewPoll();
-  previewPollHandle = setInterval(() => {
-    if (document.visibilityState === 'hidden') return;
-    void refreshPreview();
-  }, PREVIEW_POLL_MS);
-}
-
-function stopPreviewPoll() {
-  if (previewPollHandle !== undefined) {
-    clearInterval(previewPollHandle);
-    previewPollHandle = undefined;
-  }
-}
+const previewPoll = usePreviewPoll(refreshPreview, PREVIEW_POLL_MS);
 
 // What the landing page is waiting on, shown by MapStatusOverlay — without it
 // a slow load is an empty backdrop and a failed one an unhandled rejection
@@ -214,7 +201,7 @@ const {
   settled: loadSettled,
   run: loadLanding,
 } = useLoadFlow(async (setStep) => {
-  stopPreviewPoll();
+  previewPoll.stop();
   setStep(t('hud.mapStatus.joiningWorld'));
   await world.bootstrapLiveWorld();
   if (player.hasFoundedSettlement && player.settlementId) {
@@ -257,7 +244,7 @@ const {
     const suggestion = world.plotSuggestion;
     previewCoord.value = suggestion?.plot ?? world.model.findLandfall({ q: 0, r: 0 }) ?? { q: 0, r: 0 };
     nearbyStartCoords.value = suggestion ? [suggestion.plot, ...suggestion.alternatives] : [];
-    startPreviewPoll();
+    previewPoll.start();
   }
   // Same test/debug-hook idea as SettlementView's own __settlementRenderer:
   // lets an e2e test convert a real hex coordinate to an exact click point
@@ -327,7 +314,7 @@ onUnmounted(() => {
   // The no-realm notice belongs to this screen only (a failed restore is reset by useLoginRestoreOverlay).
   loginFlow.noRealm = null;
   world.stopHudSync();
-  stopPreviewPoll();
+  previewPoll.stop();
   clearTimeout(invalidClickTimer);
   delete (window as unknown as { __settlementRenderer?: () => unknown }).__settlementRenderer;
 });
@@ -816,8 +803,15 @@ async function foundHere(coord: AxialCoord) {
   // assertions read, and a request whose only possible answers are "the plot
   // you already have" or "you already founded" is not worth sending at all.
   // A failed founding restarts it below.
-  stopPreviewPoll();
+  //
+  // A poll tick already on its way is waited for, not left to land after the
+  // founding: founding clears the plot suggestion, so its late answer reads as
+  // a new plot and puts the preview (and its camera framing) back over the
+  // settlement that was just founded. If that answer says this owner has
+  // already founded, it has already recovered into that settlement.
   try {
+    await previewPoll.stopAndSettle();
+    if (player.hasFoundedSettlement) return;
     const realmName = player.nickname
       ? t('landing.foundHere.namedRealm', { nickname: player.nickname })
       : t('landing.foundHere.unnamedRealm');
@@ -829,7 +823,7 @@ async function foundHere(coord: AxialCoord) {
     // (The preview poll is already stopped — see the top of this function.
     // It matters that it stays stopped: this view stays mounted after
     // founding, flipped into settlement mode in place rather than
-    // unmounting, so onUnmounted's own stopPreviewPoll() won't run for a
+    // unmounting, so onUnmounted's own previewPoll.stop() won't run for a
     // long while yet.)
     // The canvas was mounted in preview mode (no settlementId yet) — flip it
     // into a real settlement view in place, same camera, no remount. Also
@@ -885,7 +879,7 @@ async function foundHere(coord: AxialCoord) {
     // player just click again.
     console.error('Failed to found settlement against the backend', err);
     showInvalidClickMessage(t('landing.invalidClick.plotTaken'));
-    await refreshPreview();
+    await previewPoll.refresh();
     // Founding did not happen, so this visitor is still a pre-founding
     // visitor: restart the poll stopped at the top of this function, or the
     // preview would silently stop tracking other visitors claiming plots
@@ -893,7 +887,7 @@ async function foundHere(coord: AxialCoord) {
     // paths above did not return. Live mode only, matching the one place
     // that starts it in the first place (onMounted's live branch) — demo
     // mode has no backend to poll.
-    if (!DEMO_MODE) startPreviewPoll();
+    if (!DEMO_MODE) previewPoll.start();
   } finally {
     founding.value = false;
   }
