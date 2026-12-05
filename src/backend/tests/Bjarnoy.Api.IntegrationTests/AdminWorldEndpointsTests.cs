@@ -676,7 +676,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var before = await client.GetFromJsonAsync<WorldResponse>(
             $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
         Assert.Equal("singleTile", before!.MountainStyle);
-        Assert.Equal(MountainGenVersions.V1, before.Generation.MountainGenVersion);
+        Assert.Equal(MountainGenVersions.NewWorldDefault, before.Generation.MountainGenVersion);
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var response = await client.PatchJsonAsync(
@@ -686,7 +686,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
         Assert.Equal("peak", updated.MountainStyle);
-        Assert.Equal(MountainGenVersions.V1, updated.Generation.MountainGenVersion);
+        Assert.Equal(MountainGenVersions.NewWorldDefault, updated.Generation.MountainGenVersion);
 
         // Omitted from the next PATCH: left as it was.
         var second = await client.PatchJsonAsync(
@@ -730,6 +730,24 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
             Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mountain_generation_versions_1_and_2_are_accepted()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        foreach (var version in new[] { MountainGenVersions.V1, MountainGenVersions.V2 })
+        {
+            var response = await client.PostJsonAsync(
+                $"/api/v1/admin/worlds/{world.Id}/preview-seed",
+                new PreviewWorldSeedRequest(Seed: 1, Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: version)),
+                Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
     }
 
     // ---- Seed preview and reseed (issue #133) ----
