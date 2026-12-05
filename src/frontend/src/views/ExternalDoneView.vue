@@ -196,6 +196,7 @@ onMounted(async () => {
   margin-top: 16px;
 }
 .back {
+  display: block;
   margin-top: 12px;
   background: none;
   border: none;
@@ -207,6 +208,8 @@ onMounted(async () => {
 @media (max-width: 768px), (max-height: 500px) {
   .back {
     min-height: 44px;
+    display: flex;
+    align-items: center;
   }
 }
 </style>
