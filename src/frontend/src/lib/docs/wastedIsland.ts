@@ -789,7 +789,7 @@ export function tileSpriteBox(origin: { x: number; y: number }, rect: AtlasFrame
 
 /**
  * A giant top part's box: 1x terrain/buildings-static art (native width
- * 200, height varies per part) rendered at 2x into `origin`'s 400x600
+ * 200, height varies per part) rendered at `scale` (2 for the showcase canvas, 1 for a 1x world such as the peak pieces) into `origin`'s 400x600
  * source canvas, its bottom edge anchored to that canvas's own bottom.
  * The vertical placement is computed through `giantCrop` (giantTiles.ts) —
  * the renderer's own "how much does this part's extra height push it up"
@@ -803,13 +803,13 @@ export function tileSpriteBox(origin: { x: number; y: number }, rect: AtlasFrame
  * frame's and from its sibling frames'), so each needs its own box — see
  * `giantClipBoxes`.
  */
-export function giantTopPartBox(origin: { x: number; y: number }, rect: AtlasFrameRect): SpriteGeom {
-  const top = origin.y + 2 * giantCrop(rect.sourceSize.h).nativeY + 2 * rect.spriteSourceSize.y;
+export function giantTopPartBox(origin: { x: number; y: number }, rect: AtlasFrameRect, scale = 2): SpriteGeom {
+  const top = origin.y + scale * giantCrop(rect.sourceSize.h).nativeY + scale * rect.spriteSourceSize.y;
   return {
-    left: origin.x + 2 * rect.spriteSourceSize.x,
+    left: origin.x + scale * rect.spriteSourceSize.x,
     top,
-    width: 2 * rect.frame.w,
-    height: 2 * rect.frame.h,
+    width: scale * rect.frame.w,
+    height: scale * rect.frame.h,
   };
 }
 

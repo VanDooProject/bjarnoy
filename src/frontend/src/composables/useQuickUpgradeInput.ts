@@ -19,7 +19,8 @@ export interface QuickUpgradeInputHost {
 /** The modifier that means "build again": Cmd on a Mac (Ctrl+click is a right click there), Ctrl elsewhere. Worked out once. */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
 const CTRL_KEY = IS_MAC ? 'Meta' : 'Control';
-const ctrlOf = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e.metaKey : e.ctrlKey);
+/** Whether the modifier that means "build again" is down on this event (Cmd on a Mac, Ctrl elsewhere). */
+export const ctrlOf = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e.metaKey : e.ctrlKey);
 
 /**
  * Everything that feeds or ends the quick modes (quick upgrade and build mode) apart from the map's own long press (which MapView

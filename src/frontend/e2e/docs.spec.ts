@@ -644,7 +644,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
   });
 
   test.describe("docs hub", () => {
-    test("shows the six groups and seventeen art cards, and the cards and footer link through", async ({
+    test("shows the six groups and eighteen art cards, and the cards and footer link through", async ({
       page,
     }) => {
       await page.goto("/docs");
@@ -668,10 +668,10 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
         ).toBeVisible();
       }
       await expect(page.locator(".groups .group")).toHaveCount(6);
-      await expect(page.locator(".groups .group a.card")).toHaveCount(17);
+      await expect(page.locator(".groups .group a.card")).toHaveCount(18);
       for (const [group, count] of [
         ["story", 1],
-        ["island", 2],
+        ["island", 3],
         ["building", 5],
         ["move", 6],
         ["beyond", 2],
@@ -683,10 +683,11 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       }
 
       const cards = page.locator(".groups a.card");
-      await expect(cards).toHaveCount(17);
+      await expect(cards).toHaveCount(18);
       for (const title of [
         "The saga",
         "Tiles",
+        "Peak mountains",
         "Bog lands",
         "Tech tree",
         "Resource production",
@@ -712,8 +713,8 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
       // Every card's art is drawn from the atlas: a sprite with a background
       // image, or the animated camp's layers.
       const arts = page.getByTestId("docs-card-art");
-      await expect(arts).toHaveCount(17);
-      for (let i = 0; i < 17; i++) {
+      await expect(arts).toHaveCount(18);
+      for (let i = 0; i < 18; i++) {
         const layer = arts
           .nth(i)
           .locator(
@@ -754,7 +755,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
     test("does not overflow horizontally on a phone", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/docs");
-      await expect(page.locator(".groups a.card")).toHaveCount(17);
+      await expect(page.locator(".groups a.card")).toHaveCount(18);
       const overflow = await page
         .locator(".docs-page")
         .evaluate((el) => el.scrollWidth - el.clientWidth);

@@ -42,6 +42,11 @@
         "production": "What the buildings on each ground produce.",
         "landMovement": "What each ground costs an army to cross."
       },
+      "peakMountains": {
+        "tiles": "The plain mountain tile that older worlds use.",
+        "landMovement": "What a mountain costs an army to cross.",
+        "bogLands": "The other grounds your island is made of."
+      },
       "bogLands": {
         "tiles": "All the other grounds.",
         "production": "How clay and bog iron are produced.",
@@ -97,6 +102,11 @@
         "walls": "Your own walls, built in wood.",
         "landMovement": "How armies cross the land to get there."
       },
+      "frozenLands": {
+        "wastedLands": "The other end-of-world land, built from ash instead of ice.",
+        "tiles": "The living tiles on the home islands.",
+        "landMovement": "How armies cross the land."
+      },
       "saga": {
         "founding": "How your first landfall works in the game.",
         "realm": "What the realm you build for the jarl's son is made of.",
@@ -112,7 +122,7 @@
   "hub": {
     "title": "Docs",
     "heading": "The Bjarnøy handbook",
-    "intro": "How the islands, buildings, beasts and the endgame work. Everything here is the game's own rules and art.",
+    "intro": "How the islands, buildings, wildlife and the endgame work.",
     "artAlt": "Utgard, the giant fortress of the wasted lands",
     "groups": {
       "story": {
@@ -148,6 +158,10 @@
       "tiles": {
         "title": "Tiles",
         "description": "The ground your island is made of and what you can build on it."
+      },
+      "peakMountains": {
+        "title": "Peak mountains",
+        "description": "Ranges of peaks, with their springs, waterfalls and mountain lakes."
       },
       "bogLands": {
         "title": "Bog lands",
@@ -199,11 +213,15 @@
       },
       "wildlifeCamps": {
         "title": "Wildlife camps",
-        "description": "Wolves, boars and worse hold the unclaimed islands. Hunt them for loot."
+        "description": "The wildlife of the free islands: where it lives, how you hunt it and what loot it brings."
       },
       "wastedLands": {
         "title": "Wasted lands",
         "description": "The endgame: Utgard rises from the sea and the guilds go to war."
+      },
+      "frozenLands": {
+        "title": "Frozen lands",
+        "description": "Admin only: the frozen-land art, tile by tile."
       },
       "premium": {
         "title": "Premium",
@@ -293,7 +311,7 @@
       "ships": "Ships"
     },
     "lore": {
-      "longhouse": "The heart of the settlement. Its level sets the claim radius, the build slots and which buildings unlock, and it produces a little wood and food and adds storage of its own. Every settlement starts with one, standing on grass or, if it was founded from the sea, on the sand of the shore.",
+      "longhouse": "The main building of the settlement. Its level sets how far your realm reaches, the build slots and which buildings unlock, and it produces a little wood and food and adds storage of its own. Every settlement starts with one, standing on grass or, if it was founded from the sea, on the sand of the shore.",
       "lumberjack": "Fells timber on forested ground — the wood behind every wall and roof.",
       "quarry": "Cuts brick from a mountain ridge — the bones of every keep.",
       "odinstatue": "Odin's statue on grass, at Longhouse 25 behind a level-10 Druid Hut. Wisdom: every build in this settlement takes 2% less time per level (10% at level 5). Ravens: its claim, its towers and its armies see 2 more rings per level (10 at level 5). Counts as the settlement's one shrine.",
@@ -394,12 +412,30 @@
     },
     "lookLabel": "Look:",
     "looks": {
-      "coastalWater": { "plain": "Plain", "boat": "Boat", "rock": "Rock" },
-      "grass": { "plain": "Plain", "rocks": "Rocks", "shrubs": "Shrubs", "birch": "Birch" }
+      "coastalWater": {
+        "plain": "Plain",
+        "boat": "Boat",
+        "rock": "Rock"
+      },
+      "grass": {
+        "plain": "Plain",
+        "rocks": "Rocks",
+        "shrubs": "Shrubs",
+        "birch": "Birch"
+      }
     },
     "forestWoodLabel": "Wood:",
-    "forestWoods": { "taiga": "Taiga", "birch": "Birch", "mixed": "Mixed" },
-    "forestLooks": { "clearing": "Clearing", "dense": "Dense wood", "fairyRing": "Fairy ring", "tarn": "Tarn" },
+    "forestWoods": {
+      "taiga": "Taiga",
+      "birch": "Birch",
+      "mixed": "Mixed"
+    },
+    "forestLooks": {
+      "clearing": "Clearing",
+      "dense": "Dense wood",
+      "fairyRing": "Fairy ring",
+      "tarn": "Tarn"
+    },
     "riverShapes": {
       "spring": "Spring",
       "straight": "Straight",
@@ -447,6 +483,356 @@
         "title": "River",
         "lore": "Water cut through the land itself, from a mountain spring down to the sea — a river tile's art fully replaces whatever land terrain it flows over.",
         "generation": "Traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast, meandering as it goes; two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
+      }
+    }
+  },
+  "peakMountains": {
+    "title": "Peak mountains",
+    "intro": "Newer worlds draw their mountains as ranges of peaks: big pieces of one to nineteen fields that join across rocky saddles into long ranges, with free-standing peaks at their foot. Springs, waterfalls and mountain lakes feed the streams. Every piece can be turned six ways; pick a turn to see it from each side.",
+    "artPending": "Art not in the game yet",
+    "hexCount": "1 field | {n} fields",
+    "rotationLabel": "Turn",
+    "sizeHeading": "1 field | {n} fields",
+    "sections": {
+      "base": {
+        "title": "Free-standing peaks",
+        "intro": "Peaks at the foot of a range. They have no saddles and stand on their own."
+      },
+      "connected": {
+        "title": "Range pieces",
+        "intro": "Pieces that join the next one across a rocky saddle on one or more sides. Together they make the long ranges."
+      },
+      "springs": {
+        "title": "Springs",
+        "intro": "Where a stream begins at the foot of a range."
+      },
+      "waterfalls": {
+        "title": "Waterfalls",
+        "intro": "Streams that fall off a range in one drop or in steps."
+      },
+      "tarns": {
+        "title": "Mountain lakes and gorge",
+        "intro": "Lakes high in the range, and the narrow gorge where a stream cuts through a bend."
+      }
+    },
+    "admin": {
+      "snapshot": "Study snapshot from the Python rule (compose_peakstyle chain + compose_peak_water) at {refs}, seeds {from}–{to}; to be replaced by live numbers once the rule port lands.",
+      "sep": " · ",
+      "name": "Catalogue name",
+      "footprint": "Footprint: {hexes} hexes, {exits} exits",
+      "straight": "Straight way through, left out by the rule",
+      "placements": "Placements: {count} ({share} of all placements)",
+      "mapShare": "Share of map hexes: {map}, of mountain hexes: {mountain}",
+      "rangeFoothill": "Range placements: {range}, foothill placements: {foothill}",
+      "orientations": "Placements per orientation: {list}",
+      "slot": "Slot: {slot} (chain pieces: {pieces})",
+      "competing": "Competing looks in the slot",
+      "noCompeting": "none",
+      "placedAs": "Placed {count} times ({reads} where it reads, {partial} partly, {plain} as the plain-spring fallback); the slot kept its plain piece {kept} times ({share})",
+      "notInRule": "Not placed by the rule yet",
+      "readability": "Readability by orientation",
+      "notRated": "not rated",
+      "readabilitySource": "Rated in {source}",
+      "ratings": {
+        "full": "full",
+        "good": "good",
+        "partial": "partial",
+        "none": "none"
+      },
+      "chip": "{cam}: {rating}",
+      "waterBase": "Water base: {family}, on part {part}",
+      "fallbackCell": "{count} ({share})",
+      "tiersCell": "{reads} / {partial} / {plain} / {none}",
+      "tableAll": "All pieces and looks",
+      "tableSlots": "Water slots",
+      "coverage": {
+        "heading": "Rock coverage study",
+        "rule": "Reference rule (the study's recommendation, kept by the owner): the piece mean is at least {mean} over all hexes and cameras; every hex is at least {floor} in every camera, cameras where an exit faces the viewer left out; pieces of {exempt} field are exempt. Rock means rock plus snow share of a hex's top face as drawn; trees count as not rock. The grass foot and grass valleys between pieces stay, so this relaxed rule is the reference, not {mean} on every hex.",
+        "note": "Measurement note: {note}",
+        "source": "Source: {tool}, see {doc}",
+        "tableFamilies": "World coverage per family",
+        "tableSeeds": "World coverage per seed",
+        "block": "Rock coverage",
+        "verdict": {
+          "pass": "rule met",
+          "fail": "rule failed",
+          "exempt": "exempt (1 field)",
+          "none": "–"
+        },
+        "failMean": "piece mean under {value}",
+        "failFloor": "a hex under {value}",
+        "pieceMean": "Piece mean",
+        "pieceTrees": "Trees",
+        "exitMark": "*",
+        "exitNote": "* exit faces the viewer in this camera (open saddle end; left out of the worst value)",
+        "centreNote": "centre not rock (trees count here)",
+        "none": "–",
+        "cols": {
+          "family": "Family",
+          "hexes": "Hexes",
+          "rockMean": "Mean rock",
+          "under60": "Hexes under 60 %",
+          "seed": "Seed",
+          "mountainHexes": "Mountain hexes",
+          "rockMedian": "Median rock",
+          "faceGrass": "Grass",
+          "faceRock": "Rock",
+          "faceSnow": "Snow",
+          "faceTrees": "Trees",
+          "rule": "Coverage rule",
+          "part": "Hex",
+          "mean": "Mean over cameras",
+          "worst": "Worst camera",
+          "exits": "Exit-facing cameras",
+          "trees": "Trees",
+          "centre": "Centre not rock (trees count here)"
+        }
+      },
+      "cols": {
+        "name": "Name",
+        "group": "Group",
+        "hexes": "Hexes",
+        "placements": "Placements",
+        "placementShare": "% of placements",
+        "mapShare": "% of map hexes",
+        "slot": "Slot",
+        "tiers": "Rotations: reads / partial / plain / none",
+        "fallback": "Plain-spring fallback",
+        "kept": "Plain piece kept"
+      },
+      "groups": {
+        "base": "Free-standing",
+        "connected": "Range",
+        "spring": "Spring",
+        "waterfall": "Waterfall",
+        "tarn": "Tarn",
+        "gorge": "Gorge"
+      }
+    },
+    "pieces": {
+      "peaks_grove": {
+        "title": "Conifer grove",
+        "line": "No mountain at all: clusters of conifers and boulders."
+      },
+      "peaks_knoll": {
+        "title": "Knoll",
+        "line": "A low, rocky knoll with a smaller one beside it. No snow, but extra trees."
+      },
+      "peaks_massif3": {
+        "title": "Triangle massif",
+        "line": "A high summit over the middle of three fields, with three shoulders."
+      },
+      "peaks_massif7": {
+        "title": "Great massif",
+        "line": "A great summit with eight lower peaks around it."
+      },
+      "peaks_pair": {
+        "title": "Peak pair",
+        "line": "A big and a medium peak, with two small ones at their feet."
+      },
+      "peaks_pair_b": {
+        "title": "Peak pair with neighbour",
+        "line": "Two similar peaks and a third beside them."
+      },
+      "peaks_range3": {
+        "title": "Three-field range",
+        "line": "Six peaks that rise to a summit off to one side."
+      },
+      "peaks_single_l": {
+        "title": "Great peak",
+        "line": "A big peak with a shoulder on each side."
+      },
+      "peaks_single_m": {
+        "title": "Peak with shoulder",
+        "line": "A peak with a shoulder peak beside it."
+      },
+      "peaks_single_s": {
+        "title": "Small peak",
+        "line": "One small peak with a snow tip."
+      },
+      "peaks_twin": {
+        "title": "Twin peaks",
+        "line": "Two peaks of about the same height."
+      },
+      "peaksc_bar": {
+        "title": "Bar",
+        "line": "Four fields in a straight line."
+      },
+      "peaksc_bend": {
+        "title": "Bend",
+        "line": "The range turns by 60 degrees. The two saddles lie 120 degrees apart."
+      },
+      "peaksc_bend60": {
+        "title": "Hook",
+        "line": "A tight hook: the two saddles lie on neighbouring sides."
+      },
+      "peaksc_ell": {
+        "title": "L piece",
+        "line": "Four fields in an L."
+      },
+      "peaksc_ell_m": {
+        "title": "L piece, mirrored",
+        "line": "Four fields in a mirrored L."
+      },
+      "peaksc_end_a": {
+        "title": "Range end, peak",
+        "line": "Closes a range or an arm with a peak. One saddle leads in."
+      },
+      "peaksc_end_b": {
+        "title": "Range end, low",
+        "line": "A low end to a range. One saddle leads in."
+      },
+      "peaksc_flower_fork": {
+        "title": "Summit flower, three ways",
+        "line": "A flower of seven fields round a summit, with three ways out."
+      },
+      "peaksc_flower_link": {
+        "title": "Summit flower, straight through",
+        "line": "A flower of seven fields round a summit, the range runs straight through."
+      },
+      "peaksc_flower_turn": {
+        "title": "Summit flower, turn",
+        "line": "A flower of seven fields round a summit, the range turns."
+      },
+      "peaksc_fork1": {
+        "title": "Fork",
+        "line": "Three ways meet on one field."
+      },
+      "peaksc_line": {
+        "title": "Line with branch",
+        "line": "Three fields in a line, straight on with a branch off the middle."
+      },
+      "peaksc_line_fork": {
+        "title": "Line fork",
+        "line": "Three fields in a line that splits at the far end."
+      },
+      "peaksc_line_turn": {
+        "title": "Line, turning",
+        "line": "Three fields in a line that turns at the far end."
+      },
+      "peaksc_link": {
+        "title": "Link",
+        "line": "One field, the range runs straight through."
+      },
+      "peaksc_massif10": {
+        "title": "Massif with arc",
+        "line": "A flower of seven fields plus an arc of three."
+      },
+      "peaksc_massif12": {
+        "title": "Twin massif",
+        "line": "Two flowers and two summits, with three ways out."
+      },
+      "peaksc_massif12_turn": {
+        "title": "Twin massif, turn",
+        "line": "Two flowers and two summits, the range turns."
+      },
+      "peaksc_massif19": {
+        "title": "Great ring massif",
+        "line": "Two full rings round a great summit, with three ways out."
+      },
+      "peaksc_massif19_turn": {
+        "title": "Great ring massif, turn",
+        "line": "Two full rings round a great summit, the range turns."
+      },
+      "peaksc_pair": {
+        "title": "Pair",
+        "line": "Two fields in a straight line."
+      },
+      "peaksc_pair_fork": {
+        "title": "Pair fork",
+        "line": "Two fields that split into a short Y."
+      },
+      "peaksc_pair_side": {
+        "title": "Pair with side way",
+        "line": "A turn, plus a side way off the near field."
+      },
+      "peaksc_pair_side_m": {
+        "title": "Pair with side way, mirrored",
+        "line": "The mirror image of the pair with a side way."
+      },
+      "peaksc_pair_spur": {
+        "title": "Pair with spur",
+        "line": "The range turns on one field. The other field is a shoulder to the side."
+      },
+      "peaksc_pair_spur_m": {
+        "title": "Pair with spur, mirrored",
+        "line": "The mirror image of the pair with a spur."
+      },
+      "peaksc_pair_turn": {
+        "title": "Pair, turning left",
+        "line": "Two fields, the range turns left."
+      },
+      "peaksc_pair_turn_m": {
+        "title": "Pair, turning right",
+        "line": "Two fields, the range turns right."
+      },
+      "peaksc_rhomb": {
+        "title": "Rhombus",
+        "line": "Four fields in a square, two summits, and a turn."
+      },
+      "peaksc_tri": {
+        "title": "Knot",
+        "line": "Three fields in a triangle with three ways out."
+      },
+      "peaksc_tri_turn": {
+        "title": "Triangle bend",
+        "line": "Three fields in a triangle, the range turns."
+      },
+      "peakt_cirque7": {
+        "title": "Cirque lake",
+        "line": "A lake in a bowl cut into the flank of the summit, spilling down in two steps."
+      },
+      "peakt_gorge1": {
+        "title": "Gorge",
+        "line": "A bend that the stream cuts through in a narrow rocky slot, where it has no other way out."
+      },
+      "peakt_meltwater7": {
+        "title": "Glacier lake",
+        "line": "A lake at the snout of a glacier, with ice floes."
+      },
+      "peakt_paternoster3": {
+        "title": "Stepped pools",
+        "line": "Three small pools stepping down from the summit."
+      },
+      "peakt_saddle4": {
+        "title": "Saddle lake",
+        "line": "A lake on the pass between two summits. The water leaves down the side."
+      },
+      "peakspring_bend_crook": {
+        "title": "Spring at the valley head",
+        "line": "Water falls from the back wall of the valley head, between the two spurs."
+      },
+      "peakspring_end_mouth": {
+        "title": "Spring at a range end",
+        "line": "Water comes out between boulders at the foot of the peak into a pool. The stream leaves on the far side."
+      },
+      "peakspring_flower_snowmelt": {
+        "title": "Snowmelt spring",
+        "line": "Meltwater runs from the snow of the summit down a draw into a pool."
+      },
+      "peakspring_pair_hollow": {
+        "title": "Spring in the hollow",
+        "line": "A short fall from under the pass into a pool in the hollow."
+      },
+      "peakspring_seep": {
+        "title": "Seep",
+        "line": "A wide, ragged pool among boulders and conifers, at a low end without snow."
+      },
+      "peakfall_melt1": {
+        "title": "Meltwater fall",
+        "line": "Meltwater from under the snow tip runs down a short cliff into a pool."
+      },
+      "peakfall_ribbon7": {
+        "title": "Ribbon fall",
+        "line": "One long ribbon falls from just under the snow cap down a gorge into a pool."
+      },
+      "peakfall_saddle3": {
+        "title": "Saddle fall",
+        "line": "A hanging valley below the pass. Its lake spills over a cliff into the pool."
+      },
+      "peakfall_steps3": {
+        "title": "Stepped fall",
+        "line": "A staircase of two ledges with lakes, each spilling into the next."
       }
     }
   },
@@ -638,10 +1024,57 @@
       "history": "The Norse believed the dead's fingernails and toenails were used to build Naglfar, so it was the custom to pare the nails of the dying: every nail left uncut brought the giants' ship a little closer to finished. In Snorri's Gylfaginning it stays moored until Ragnarök, when the sea floods and it slips its moorings."
     }
   },
+  "frozenLands": {
+    "title": "The Frozen Lands",
+    "intro": "Snow, pack ice and glaciers: the frozen tiles, one family at a time. Admins only for now.",
+    "techNote": "Nothing generates frozen land yet. This page shows the finished art of the frozen pack, which a world loads when its \"Frozen isles enabled\" flag is on (Admin → Worlds).",
+    "tiles": {
+      "heading": "The tiles",
+      "body": "Every tile family of the frozen pack. Pick a look to see the others.",
+      "looks": "Look",
+      "families": {
+        "snowfield": {
+          "name": "Snowfield",
+          "body": "Open ground under snow."
+        },
+        "snowforest": {
+          "name": "Snow forest",
+          "body": "Pines heavy with snow."
+        },
+        "frostshingle": {
+          "name": "Frost shingle",
+          "body": "A frozen pebble shore."
+        },
+        "icecoast": {
+          "name": "Ice coast",
+          "body": "Ice where the land meets the sea."
+        },
+        "packice": {
+          "name": "Pack ice",
+          "body": "Floes jammed together on the water."
+        },
+        "glacier": {
+          "name": "Glacier",
+          "body": "A mountain of ice, and the ice-bound spring a river rises from."
+        },
+        "river": {
+          "name": "Frozen river",
+          "body": "A river locked in ice."
+        }
+      },
+      "looksNames": {
+        "glacier": "Glacier",
+        "glacierSpring": "Glacier spring",
+        "straight": "Straight",
+        "bend": "Bend",
+        "bend60": "Tight bend"
+      }
+    }
+  },
   "wildlifeCamps": {
     "title": "Wildlife camps",
-    "intro": "Unclaimed islands are not empty. Wolves, bears, seals and worse hold them, each pack in a camp of its own. You may land and settle, but a strong camp burns down any tower near it that no army guards, so on a big island you clear the camps in your way and build where the land is free.",
-    "status": "Camps are alive: you can hunt them, they regrow, and strong camps fight back. The rules below are the ones the game plays by; the bog camps (moose mire, beaver lodge, crane dance) stand on plain bog moss.",
+    "intro": "Unclaimed islands are not empty. Wolves, bears, seals and other wildlife live on them, each pack in a camp of its own. You may land and settle, but a strong camp burns down any tower near it that no army guards, so on a big island you clear the camps in your way and build where the land is free.",
+    "status": "You can hunt camps, they regrow, and strong camps fight back. The bog camps (moose mire, beaver lodge, crane dance) stand on plain bog moss.",
     "rules": {
       "heading": "How a camp works",
       "towers": "A guarded camp holds the land around it. Strong camps attack: a tower inside the range of an aggressive strong camp is burned down unless one of your armies stands guard on it. The game warns you when you place one. Beyond the range the island is open to build on.",
@@ -779,7 +1212,7 @@
     "stage": "Stage",
     "example": {
       "heading": "Example map",
-      "body": "A small island the game itself generated, with its bog, creek and lake drawn exactly as a world draws them. Hover a hex to see what it is.",
+      "body": "A small island the game generated. Hover a hex to see what it is.",
       "hoverHint": "Point at a hex to see what it is.",
       "river": "River"
     },
@@ -1400,7 +1833,7 @@
     },
     "example": {
       "heading": "A march across the island",
-      "intro": "An army marches from its settlement to the far side of the wall. The game worked out the route itself: it goes around the bog and the mountain ridge, wades through the stream, crosses the wide river on the bridge and passes through the gate.",
+      "intro": "An army marches from its settlement to the far side of the wall. Its route goes around the bog and the mountain ridge, wades through the stream, crosses the wide river on the bridge and passes through the gate.",
       "alt": "An example island with the route of an army from its settlement to the far side of a wall.",
       "hoverHint": "Point at a hex to see what it is.",
       "total": "A {unit} army needs {time} for the whole route.",
@@ -1590,7 +2023,7 @@
   },
   "shrines": {
     "title": "Shrines",
-    "intro": "A shrine wins you a god's favour: a lasting bonus for the whole settlement. You get one shrine per settlement, so the choice matters.",
+    "intro": "A shrine wins you a god's favour: a lasting bonus for the whole settlement. You get one shrine per settlement.",
     "rules": {
       "heading": "The rules",
       "oneShrine": "A settlement can hold one shrine in total, of any god. Odin's statue counts as a shrine.",
@@ -1709,6 +2142,8 @@
       "again": "Hold Ctrl (Cmd on a Mac): the building you built last shows faded on the field under your mouse, with a green outline where it fits and red where it doesn't. Click to build it there.",
       "modeLabel": "Build mode",
       "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
+      "wallsLabel": "Walls",
+      "walls": "With the Palisade as your last building, hold Ctrl (Cmd on a Mac) and drag across the fields to plan a whole wall. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
       "free": "Without Premium you build through the ring menu."
     },

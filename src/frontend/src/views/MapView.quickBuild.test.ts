@@ -15,6 +15,7 @@ import RingMenu from '../components/hud/RingMenu.vue';
 import BuildRefusalChip from '../components/hud/BuildRefusalChip.vue';
 import HexTooltip from '../components/hud/HexTooltip.vue';
 import QuickModeChip from '../components/hud/QuickModeChip.vue';
+import WallPaintConfirm from '../components/hud/WallPaintConfirm.vue';
 import { useWorldStore } from '../stores/world';
 import { useAuthStore } from '../stores/auth';
 import { useQuickUpgradeStore } from '../stores/quickUpgrade';
@@ -34,17 +35,18 @@ vi.mock('../api/client', async (importOriginal) => {
   return { ...real, api: new Proxy(real.api, { get: (target, key) => (key === 'queueBuild' ? queueBuild : Reflect.get(target, key)) }) };
 });
 
-const setBuildGhost = vi.hoisted(() => vi.fn());
+const setBuildGhosts = vi.hoisted(() => vi.fn());
 const shakeBuildGhost = vi.hoisted(() => vi.fn());
+const setPaintDragEnabled = vi.hoisted(() => vi.fn());
 /** The renderer the view reaches into: every call does nothing, but the ghost's are recorded. */
 const stubRenderer = new Proxy(
   {},
-  { get: (_t, key) => (key === 'setBuildGhost' ? setBuildGhost : key === 'shakeBuildGhost' ? shakeBuildGhost : () => undefined) },
+  { get: (_t, key) => (key === 'setBuildGhosts' ? setBuildGhosts : key === 'shakeBuildGhost' ? shakeBuildGhost : key === 'setPaintDragEnabled' ? setPaintDragEnabled : key === 'hexCenterScreen' ? (c: { q: number; r: number }) => ({ x: 0, y: c.q === 5 ? 100 : 0 }) : () => undefined) },
 );
 
 const CanvasStub = defineComponent({
   name: 'SettlementCanvas',
-  emits: ['hex-click', 'hover'],
+  emits: ['hex-click', 'hover', 'paint-drag'],
   setup(_props, { expose }) {
     expose({ renderer: stubRenderer });
     return () => h('div', { class: 'canvas-stub' });
@@ -131,7 +133,8 @@ describe('MapView quick build', () => {
     setActivePinia(createPinia());
     vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     queueBuild.mockReset();
-    setBuildGhost.mockReset();
+    setBuildGhosts.mockReset();
+    setPaintDragEnabled.mockReset();
     shakeBuildGhost.mockReset();
     queueBuild.mockReturnValue(new Promise<void>(() => {}));
   });
@@ -302,22 +305,22 @@ describe('MapView quick build', () => {
 
       hover(canvas, EMPTY);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith(null);
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([]);
 
       quick.setCtrl(true);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith({ coord: EMPTY, type, fits: true });
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([{ coord: EMPTY, type, fits: true }]);
       const tooltip = wrapper.findComponent(HexTooltip);
       expect(tooltip.props('buildGhost')).toMatchObject({ fits: true, name: expect.any(String), time: expect.any(String) });
 
       hover(canvas, ENEMY);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith({ coord: ENEMY, type, fits: false });
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([{ coord: ENEMY, type, fits: false }]);
       expect(wrapper.findComponent(HexTooltip).props('buildGhost')).toMatchObject({ fits: false, reason: "Can't be built here" });
 
       quick.setCtrl(false);
       await flushPromises();
-      expect(setBuildGhost).toHaveBeenLastCalledWith(null);
+      expect(setBuildGhosts).toHaveBeenLastCalledWith([]);
     });
 
     it('a free account has no ghost', async () => {
@@ -328,7 +331,7 @@ describe('MapView quick build', () => {
       quick.setCtrl(true);
       hover(canvas, EMPTY);
       await flushPromises();
-      expect(setBuildGhost).not.toHaveBeenCalledWith(expect.objectContaining({ coord: EMPTY }));
+      expect(setBuildGhosts).not.toHaveBeenCalledWith([expect.objectContaining({ coord: EMPTY })]);
     });
   });
 
@@ -395,6 +398,212 @@ describe('MapView quick build', () => {
       await flushPromises();
       expect(quick.buildMode).toBeNull();
       expect(wrapper.getComponent(QuickModeChip).props('mode')).toBe('upgrade');
+    });
+  });
+  describe('wall painting', () => {
+    type Canvas = Awaited<ReturnType<typeof mountView>>;
+    const drag = (canvas: Canvas, phase: 'start' | 'enter' | 'end', at: { q: number; r: number }) => canvas.vm.$emit('paint-drag', phase, at);
+    /** Drags along row r=5 from `from` to `to` (the renderer reports each hex it enters; a jump is filled in by the view). */
+    async function paint(canvas: Canvas, from: number, to: number, { release = true } = {}) {
+      drag(canvas, 'start', { q: from, r: 5 });
+      for (let q = from + 1; q <= to; q++) drag(canvas, 'enter', { q, r: 5 });
+      if (release) drag(canvas, 'end', { q: to, r: 5 });
+      await flushPromises();
+    }
+    const lastGhosts = () => setBuildGhosts.mock.lastCall?.[0] as { coord: { q: number; r: number }; type: string; fits: boolean }[];
+    const ordered = () => queueBuild.mock.calls.map((c) => ({ q: (c[1] as { q: number }).q, r: (c[1] as { r: number }).r, building: (c[1] as { building: string }).building }));
+    const armed = () => setPaintDragEnabled.mock.lastCall?.[0];
+
+    async function paintingWorld({ premium = true } = {}) {
+      const world = await seedWorld({ premium });
+      // Open ground everywhere: the wall rules only judge the line itself here.
+      vi.spyOn(world.model, 'terrainOf').mockReturnValue('grass' as never);
+      queueBuild.mockResolvedValue(undefined);
+      // The Palisade asks for a Watchtower of level 5.
+      world.hud.buildings = [...world.hud.buildings, { q: 0, r: 0, type: 'tower', level: 5 }];
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt('palisade');
+      quick.setCtrl(true);
+      const canvas = await mountView();
+      await flushPromises();
+      return { world, quick, canvas };
+    }
+
+    it('is armed only for a premium account with Ctrl held and the Palisade in hand', async () => {
+      const { quick } = await paintingWorld();
+      expect(armed()).toBe(true);
+      quick.rememberBuilt('farm');
+      await flushPromises();
+      expect(armed()).toBe(false);
+      quick.rememberBuilt('palisade');
+      await flushPromises();
+      expect(armed()).toBe(true);
+      quick.setCtrl(false);
+      await flushPromises();
+      expect(armed()).toBe(false);
+    });
+
+    it('a free account is never armed: Ctrl+drag pans like a plain drag', async () => {
+      await paintingWorld({ premium: false });
+      expect(armed()).toBe(false);
+    });
+
+    it('shows a green ghost per hex while dragging, filling in hexes the pointer skipped', async () => {
+      const { canvas } = await paintingWorld();
+      drag(canvas, 'start', { q: 5, r: 5 });
+      drag(canvas, 'enter', { q: 8, r: 5 });
+      await flushPromises();
+      // (8,5) is not the player's ground in this world (q 8 belongs to someone else), the hexes between are filled in.
+      expect(lastGhosts().map((g) => g.coord)).toEqual([{ q: 5, r: 5 }, { q: 6, r: 5 }, { q: 7, r: 5 }, { q: 8, r: 5 }]);
+      expect(lastGhosts().map((g) => g.fits)).toEqual([true, true, true, false]);
+      expect(lastGhosts().every((g) => g.type === 'palisade')).toBe(true);
+    });
+
+    it('a red hex is left out of the order and the line goes on after it', async () => {
+      const { canvas } = await paintingWorld();
+      // Hex (7,5) is somebody else's ground: red, but the line goes on to (9,5)... which is red as well; end on the green side instead.
+      vi.spyOn(useWorldStore().model, 'getTile').mockImplementation(((q: number, r: number) =>
+        q === 6 ? ({ ...tileAt(q, r), ownerId: 'someone-else' } as Tile) : tileAt(q, r)) as never);
+      await paint(canvas, 5, 7);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toMatchObject({ count: 2 });
+      await wrapper.get('[data-testid="wall-paint-confirm-button"]').trigger('click');
+      await flushPromises();
+      expect(ordered()).toEqual([
+        { q: 5, r: 5, building: 'palisade' },
+        { q: 7, r: 5, building: 'palisade' },
+      ]);
+    });
+
+    it('counts the line\'s own hexes as wall: a hex that would make a branch is red', async () => {
+      const { canvas } = await paintingWorld();
+      drag(canvas, 'start', { q: 5, r: 5 });
+      drag(canvas, 'enter', { q: 7, r: 5 });
+      // (6,6) touches (6,5) and (7,5), which then have three wall neighbours: a branch.
+      drag(canvas, 'enter', { q: 6, r: 6 });
+      await flushPromises();
+      const ghosts = lastGhosts();
+      expect(ghosts.map((g) => g.fits)).toEqual([true, true, true, false]);
+    });
+
+    it('stops growing at the first hex the stock cannot pay for; its ghost stays red', async () => {
+      const { world, canvas } = await paintingWorld();
+      const cost = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost;
+      const wood = cost?.wood ?? 0;
+      expect(wood).toBeGreaterThan(0);
+      world.hud.available = { wood: wood * 2 + 1, stone: 1e6, food: 1e6, iron: 1e6 };
+      drag(canvas, 'start', { q: 4, r: 5 });
+      drag(canvas, 'enter', { q: 7, r: 5 });
+      await flushPromises();
+      // Three hexes cost more than the stock: two are green, the third red, and the fourth is never added.
+      expect(lastGhosts().map((g) => g.fits)).toEqual([true, true, false]);
+      drag(canvas, 'enter', { q: 7, r: 6 });
+      await flushPromises();
+      expect(lastGhosts()).toHaveLength(3);
+    });
+
+    it('stops growing at the first hex the queue has no room for', async () => {
+      const { world, canvas } = await paintingWorld();
+      world.hud.construction = { ...world.hud.construction, slots: 1, slotsUsed: 0, maxWaitingOrders: 1, waitingOrders: 0 };
+      await paint(canvas, 4, 7, { release: false });
+      expect(lastGhosts().map((g) => g.fits)).toEqual([true, true, false]);
+    });
+
+    it('releasing asks to confirm: the number of hexes and the whole cost, ghosts stay; Confirm orders every green hex in line order', async () => {
+      const { canvas } = await paintingWorld();
+      await paint(canvas, 4, 6);
+      const dialog = wrapper.getComponent(WallPaintConfirm);
+      const request = dialog.props('request') as { count: number; coord: unknown; cost: Record<string, number> };
+      expect(request.count).toBe(3);
+      // The card hangs under the line's lowest hex on screen (the stub puts q 5 lowest), not under the last one, so it covers no line hex.
+      expect(request.coord).toEqual({ q: 5, r: 5 });
+      const palisade = useBuildingCatalogueStore().byType['palisade']?.find((d) => d.level === 1)?.cost;
+      expect(request.cost.wood).toBe((palisade?.wood ?? 0) * 3);
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(lastGhosts()).toHaveLength(3);
+
+      await wrapper.get('[data-testid="wall-paint-confirm-button"]').trigger('click');
+      await flushPromises();
+      expect(ordered()).toEqual([
+        { q: 4, r: 5, building: 'palisade' },
+        { q: 5, r: 5, building: 'palisade' },
+        { q: 6, r: 5, building: 'palisade' },
+      ]);
+      expect(lastGhosts()).toEqual([]);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toBeNull();
+    });
+
+    it('a refusal part-way shows the chip on that hex and sends no more', async () => {
+      const { canvas } = await paintingWorld();
+      queueBuild.mockReset();
+      queueBuild.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('No free construction slot.'));
+      await paint(canvas, 4, 6);
+      await wrapper.get('[data-testid="wall-paint-confirm-button"]').trigger('click');
+      await flushPromises();
+      expect(queueBuild).toHaveBeenCalledTimes(2);
+      expect(wrapper.getComponent(BuildRefusalChip).props('coord')).toEqual({ q: 5, r: 5 });
+    });
+
+    it('Cancel orders nothing and clears the ghosts', async () => {
+      const { canvas } = await paintingWorld();
+      await paint(canvas, 4, 6);
+      await wrapper.get('[data-testid="wall-paint-cancel-button"]').trigger('click');
+      await flushPromises();
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(lastGhosts()).toEqual([]);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toBeNull();
+    });
+
+    it('Esc orders nothing, in the dialog and while still dragging', async () => {
+      const { canvas } = await paintingWorld();
+      await paint(canvas, 4, 6);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await flushPromises();
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(lastGhosts()).toEqual([]);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toBeNull();
+
+      await paint(canvas, 4, 6, { release: false });
+      expect(lastGhosts()).toHaveLength(3);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await flushPromises();
+      drag(canvas, 'enter', { q: 7, r: 5 });
+      drag(canvas, 'end', { q: 7, r: 5 });
+      await flushPromises();
+      expect(lastGhosts()).toEqual([]);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toBeNull();
+      expect(queueBuild).not.toHaveBeenCalled();
+    });
+
+    it('a line with no green hex shows no dialog and orders nothing', async () => {
+      const { world, canvas } = await paintingWorld();
+      vi.spyOn(world.model, 'getTile').mockImplementation(((q: number, r: number) => ({ ...tileAt(q, r), ownerId: 'someone-else' })) as never);
+      await paint(canvas, 8, 9);
+      expect(wrapper.getComponent(WallPaintConfirm).props('request')).toBeNull();
+      expect(queueBuild).not.toHaveBeenCalled();
+    });
+
+    it('Ctrl+click on the Palisade bubble in the ring puts it in hand and orders nothing', async () => {
+      const { quick, canvas } = await paintingWorld();
+      quick.rememberBuilt('farm');
+      quick.setCtrl(false);
+      click(canvas, EMPTY);
+      await flushPromises();
+      const ring = wrapper.getComponent(RingMenu);
+      const buildings = (ring.props('categories') as { buildings: { id: string; pickable?: boolean }[] }[]).flatMap((c) => c.buildings);
+      expect(buildings.filter((b) => b.pickable).map((b) => b.id)).toEqual(['palisade']);
+      ring.vm.$emit('pick', 'palisade');
+      await flushPromises();
+      expect(quick.lastBuilt).toBe('palisade');
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(wrapper.findComponent(RingMenu).exists()).toBe(false);
+    });
+
+    it('a free account\'s ring has no pickable bubble', async () => {
+      await paintingWorld({ premium: false });
+      click(wrapper.getComponent(CanvasStub), EMPTY);
+      await flushPromises();
+      const buildings = (wrapper.getComponent(RingMenu).props('categories') as { buildings: { pickable?: boolean }[] }[]).flatMap((c) => c.buildings);
+      expect(buildings.some((b) => b.pickable)).toBe(false);
     });
   });
 });

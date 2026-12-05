@@ -35,6 +35,7 @@ import QuickModeChip from '../components/hud/QuickModeChip.vue';
 import BuildingModal from '../components/hud/BuildingModal.vue';
 import TrainingModal from '../components/hud/TrainingModal.vue';
 import BuildRefusalChip from '../components/hud/BuildRefusalChip.vue';
+import WallPaintConfirm from '../components/hud/WallPaintConfirm.vue';
 import { announceConfirmedBuild, holdBuildRow, releaseBuildRow } from '../composables/buildFeedback';
 import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
@@ -60,6 +61,7 @@ import { useQuickUpgradeInput } from '../composables/useQuickUpgradeInput';
 import { useArmyFoundingOffers } from '../composables/useArmyFoundingOffers';
 import { realmToSwitchTo } from '../lib/realmTap';
 import { quickBuildFit, type QuickBuildFit } from '../lib/map/quickBuild';
+import { appendPaintHex, computeWallLine, type WallLine } from '../lib/map/wallPaintLine';
 import { motionPreferences } from '../lib/perf/motionPreferences';
 import { apiErrorMessage } from '../i18n/apiErrors';
 import { usePlayerStore } from '../stores/player';
@@ -998,7 +1000,11 @@ useMillReachOverlay(
 const ringCategories = computed<RingCategory[]>(() =>
   mode.value === 'world'
     ? []
-    : buildCategories.value.map((c) => ({ ...c, buildings: c.buildings.map((b) => ({ ...b, holdable: quickUpgrade.available })) })),
+    : buildCategories.value.map((c) => ({
+        ...c,
+        // Ctrl+click on the Palisade's bubble puts it in hand for wall painting without ordering it (onRingPick).
+        buildings: c.buildings.map((b) => ({ ...b, holdable: quickUpgrade.available, pickable: quickUpgrade.available && b.id === 'palisade' })),
+      })),
 );
 
 const sendSources = useSendSources();
@@ -1420,6 +1426,11 @@ async function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y:
     world.addWaypoint(coord);
     return;
   }
+  // A click on the map while the wall painting's dialog is open is an answer of its own: Cancel.
+  if (wallPaint.value) {
+    cancelWallPaint();
+    return;
+  }
   // The send picker is open: the armies are picked by their markers (onArmyTap), a tap on the ground moves the target there.
   if (world.sendPicker) {
     armyHint.value = null;
@@ -1642,20 +1653,20 @@ async function buildFromRing(type: BuildableType) {
  * so they cannot differ. `entry` is the ring's card for the building (its cost, name and time). The building becomes the one built
  * again (`rememberBuilt`). `refuseDemo` shows why a demo placement failed.
  */
-async function orderBuild(type: BuildableType, coord: AxialCoord, entry: RingBuilding | undefined, refuseDemo: (message: string) => void) {
+async function orderBuild(type: BuildableType, coord: AxialCoord, entry: RingBuilding | undefined, refuseDemo: (message: string) => void): Promise<boolean> {
   const cost = entry?.cost;
   if (DEMO_MODE) {
     if (!placeBuildingDemo(type, coord)) {
       refuseDemo(t('hud.ringMenu.errors.couldNotQueueBuild'));
-      return;
+      return false;
     }
     quickUpgrade.rememberBuilt(type);
     canvasRef.value?.renderer?.forceRebuild();
     closeRing();
-    return;
+    return true;
   }
   quickUpgrade.rememberBuilt(type);
-  await sendOptimisticOrder(coord, () => world.queueBuildOptimistic(type, coord, cost), {
+  return await sendOptimisticOrder(coord, () => world.queueBuildOptimistic(type, coord, cost), {
     fallback: t('hud.ringMenu.errors.couldNotQueueBuild'),
     confirmed: { name: entry?.label ?? buildingName(type), level: 1, time: entry?.time ?? null },
   });
@@ -1669,7 +1680,7 @@ async function sendOptimisticOrder(
   coord: AxialCoord,
   send: () => Promise<void>,
   opts: { fallback: string; confirmed?: { name: string; level: number; time: string | null } },
-) {
+): Promise<boolean> {
   const renderer = canvasRef.value?.renderer;
   closeModal();
   if (opts.confirmed) holdBuildRow(coord);
@@ -1681,9 +1692,10 @@ async function sendOptimisticOrder(
     // Surface the rejection's detail (NoFreeSlot's premium hint included, issue #158).
     renderer?.rejectConstructionDial(coord);
     showBuildRefusal(coord, describeActionError(err, opts.fallback));
-    return;
+    return false;
   }
   if (opts.confirmed) announceConfirmedBuild({ coord, ...opts.confirmed, from: renderer?.dialScreenPoint(coord) ?? null });
+  return true;
 }
 
 const BUILD_REFUSAL_MS = 2500;
@@ -1796,6 +1808,12 @@ function onRingHold(id: string) {
   closeRing();
 }
 
+// Ctrl+click (Cmd on a Mac) on the Palisade's bubble: the Palisade is in hand for wall painting, nothing is ordered, the ring closes.
+function onRingPick(id: string) {
+  quickUpgrade.pick(id as BuildableType);
+  closeRing();
+}
+
 // The mode's ways out that live on the map: a long press anywhere on the canvas (the renderer reports it only while the mode is
 // on) ends it, with a white ring filling under the finger or cursor while the press is held. Everything else that ends the mode
 // (the chip's ✕, Esc, outside presses, navigation) is composables/useQuickUpgradeInput.ts. The progress ring has no leave
@@ -1810,23 +1828,36 @@ function onMapLongPressProgress(state: { screen: { x: number; y: number } } | nu
   mapHold.value = state?.screen ?? null;
 }
 
+// Wall painting's line (further down): the ghosts below follow it.
+const WALL_PAINT_TYPE: BuildableType = 'palisade';
+
+/** The line being painted (`dragging`) or waiting for the answer (`confirm`), with the ring's card of the Palisade for the order. */
+interface WallPaint {
+  phase: 'dragging' | 'confirm';
+  path: readonly AxialCoord[];
+  line: WallLine;
+  entry: RingBuilding | undefined;
+}
+const wallPaint = shallowRef<WallPaint | null>(null);
+
 // Quick build (premium, docs/design/quick-build.md). Whether a building fits a hex is the build ring's own verdict, read through a
 // second useBuildRing on the hex under the mouse (the "probe"); a click evaluates the clicked hex through the same probe.
 const probe = shallowRef<{ coord: AxialCoord; tile: Tile } | null>(null);
 const probeTile = computed(() => probe.value?.tile ?? null);
 const probeCoord = computed(() => probe.value?.coord ?? null);
-const probeRing = useBuildRing(probeTile, probeCoord);
+// Wall hexes that count as wall for the probed hex although they are not ordered yet: the earlier hexes of a wall painting line.
+const probeExtraWalls = shallowRef<readonly { q: number; r: number; gate: boolean }[]>([]);
+const probeRing = useBuildRing(probeTile, probeCoord, probeExtraWalls);
 
 /** Bare ground of the realm that is run now: the only ground whose ring offers Build. */
 function isOwnBareGround(tile: Tile): boolean {
   return !tile.buildingType && world.isRealmSettlement(tile.ownerId) && !realmToSwitchTo(mode.value, tile.ownerId, world.selectedSettlementId, world.ownRealmOf);
 }
 
-/** The ring's verdict on the quick build's building for the probed hex; null when no quick build applies. */
-const quickFit = computed<QuickBuildFit | null>(() => {
-  const type = quickUpgrade.quickBuildType;
+/** The ring's verdict on `type` for the probed hex; null while nothing is probed. */
+function fitOf(type: BuildableType): QuickBuildFit | null {
   const at = probe.value;
-  if (!type || !at) return null;
+  if (!at) return null;
   return quickBuildFit({
     type,
     ownGround: isOwnBareGround(at.tile),
@@ -1835,6 +1866,12 @@ const quickFit = computed<QuickBuildFit | null>(() => {
     stock: world.hud.available,
     t,
   });
+}
+
+/** The ring's verdict on the quick build's building for the probed hex; null when no quick build applies. */
+const quickFit = computed<QuickBuildFit | null>(() => {
+  const type = quickUpgrade.quickBuildType;
+  return type ? fitOf(type as BuildableType) : null;
 });
 
 /** The hex the mouse is over, while a quick build could apply there; the ghost, the tooltip and the outline follow it. */
@@ -1845,11 +1882,16 @@ function hoveredProbe(): { coord: AxialCoord; tile: Tile } | null {
 }
 watch([hoverInfo, () => quickUpgrade.quickBuildType, mode], () => (probe.value = hoveredProbe()), { immediate: true, flush: 'sync' });
 
+// The ghosts: the line of a wall painting while there is one, else the hovered hex's quick build.
 watch(
-  [() => canvasRef.value?.renderer, probe, quickFit, () => quickUpgrade.quickBuildType],
-  ([renderer, at, fit, type]) => {
+  [() => canvasRef.value?.renderer, probe, quickFit, () => quickUpgrade.quickBuildType, wallPaint],
+  ([renderer, at, fit, type, paint]) => {
     if (!renderer) return;
-    renderer.setBuildGhost(at && fit && type ? { coord: at.coord, type, fits: fit.fits } : null);
+    if (paint) {
+      renderer.setBuildGhosts(paint.line.hexes.map((h) => ({ coord: h.coord, type: WALL_PAINT_TYPE, fits: h.fits })));
+      return;
+    }
+    renderer.setBuildGhosts(at && fit && type ? [{ coord: at.coord, type, fits: fit.fits }] : []);
   },
   { immediate: true },
 );
@@ -1887,6 +1929,103 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
   void orderBuild(type, coord, fit.building, (message) => showBuildRefusal(coord, message));
   return true;
 }
+
+// Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held, a drag on the map lays a line of wall
+// ghosts instead of panning (the renderer reports the hexes the pointer passes, `onPaintDrag`); letting go asks for confirmation, and
+// a confirm orders every green hex through `orderBuild`, one after the other.
+
+
+/** The drag paints: premium, Ctrl held, the Palisade in hand, the settlement view, and nothing else claiming the map's clicks. */
+const wallPaintArmed = computed(
+  () =>
+    mode.value === 'settlement' &&
+    quickUpgrade.wallPaintReady &&
+    !quickUpgrade.modeActive &&
+    !world.dispatchDraft &&
+    !world.sendPicker &&
+    !world.fieldOrderDraft &&
+    !ringOpen.value &&
+    !wallPaint.value,
+);
+watch(
+  [() => canvasRef.value?.renderer, wallPaintArmed],
+  ([renderer, armed]) => renderer?.setPaintDragEnabled(armed),
+  { immediate: true },
+);
+
+/** The line's hexes judged by the ring's own verdict on each, the earlier green ones counted as wall, against the stock and the queue's room. */
+function judgeWallLine(path: readonly AxialCoord[]): { line: WallLine; entry: RingBuilding | undefined } {
+  const { slots, slotsUsed, maxWaitingOrders, waitingOrders } = world.hud.construction;
+  let entry: RingBuilding | undefined;
+  const line = computeWallLine({
+    path,
+    stock: world.hud.available,
+    queueRoom: Math.max(0, slots - slotsUsed) + Math.max(0, maxWaitingOrders - waitingOrders),
+    fit: (hex, earlier) => {
+      probeExtraWalls.value = earlier.map((c) => ({ q: c.q, r: c.r, gate: false }));
+      probe.value = { coord: hex, tile: world.model.getTile(hex.q, hex.r) };
+      const fit = fitOf(WALL_PAINT_TYPE);
+      if (fit?.fits) entry ??= fit.building;
+      return { fits: !!fit?.fits, cost: fit?.building?.cost };
+    },
+  });
+  probeExtraWalls.value = [];
+  probe.value = hoveredProbe();
+  return { line, entry };
+}
+
+function onPaintDrag(phase: 'start' | 'enter' | 'end', coord: AxialCoord) {
+  if (phase === 'start') wallPaint.value = { phase: 'dragging', path: [], line: { hexes: [], stoppedAt: null, cost: {}, count: 0 }, entry: undefined };
+  const current = wallPaint.value;
+  if (!current || current.phase !== 'dragging') return;
+  if (phase === 'end') {
+    // Letting go: a line with no green hex shows nothing and orders nothing, otherwise the dialog asks.
+    const { line, entry } = judgeWallLine(current.path);
+    wallPaint.value = line.count > 0 ? { phase: 'confirm', path: current.path, line, entry } : null;
+    return;
+  }
+  // The line stops growing at its stopping hex.
+  if (current.line.stoppedAt !== null) return;
+  const path = appendPaintHex(current.path, coord);
+  if (path !== current.path) wallPaint.value = { phase: 'dragging', path, ...judgeWallLine(path) };
+}
+
+function cancelWallPaint() {
+  wallPaint.value = null;
+}
+
+/** Confirm: every green hex is ordered in line order, each awaited so the server sees the walls before it; a refusal ends the rest. */
+async function confirmWallPaint() {
+  const paint = wallPaint.value;
+  if (!paint || paint.phase !== 'confirm') return;
+  wallPaint.value = null;
+  for (const hex of paint.line.hexes) {
+    if (!hex.fits) continue;
+    const ordered = await orderBuild(WALL_PAINT_TYPE, hex.coord, paint.entry, (message) => showBuildRefusal(hex.coord, message));
+    if (!ordered) return;
+  }
+}
+
+function onWallPaintKey(e: KeyboardEvent) {
+  if (e.key === 'Escape' && wallPaint.value) cancelWallPaint();
+}
+onMounted(() => window.addEventListener('keydown', onWallPaintKey));
+onUnmounted(() => window.removeEventListener('keydown', onWallPaintKey));
+watch([mode, () => world.selectedSettlementId], cancelWallPaint);
+
+/**
+ * What the dialog asks while the line waits for its answer: the green hexes and their cost, hung under the line's lowest hex on
+ * screen so the card never covers the line it asks about (the camera only pans and zooms, so the lowest hex stays the lowest).
+ */
+const wallPaintRequest = computed(() => {
+  const paint = wallPaint.value;
+  if (paint?.phase !== 'confirm' || !paint.line.hexes.length) return null;
+  const renderer = canvasRef.value?.renderer;
+  const lowest = paint.line.hexes.reduce((low, h) =>
+    renderer && renderer.hexCenterScreen(h.coord).y > renderer.hexCenterScreen(low.coord).y ? h : low,
+  );
+  return { coord: lowest.coord, count: paint.line.count, cost: paint.line.cost };
+});
 
 const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));
 const quickChipBuilding = computed(() => (quickUpgrade.buildMode ? buildingName(quickUpgrade.buildMode) : undefined));
@@ -1928,6 +2067,7 @@ useQuickUpgradeInput({
       @army-hover="onArmyHover"
       @long-press="quickUpgrade.stop()"
       @long-press-progress="onMapLongPressProgress"
+      @paint-drag="onPaintDrag"
       @zoom-mode-change="onZoomModeChange"
       @camera-change="onCameraChange"
     />
@@ -2010,6 +2150,7 @@ useQuickUpgradeInput({
           :start-path="ringStartPath"
           @select="onRingSelect"
           @hold="onRingHold"
+          @pick="onRingPick"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
           @footprint="onRingFootprint"
@@ -2107,6 +2248,12 @@ useQuickUpgradeInput({
       :army-ids="armySheetIds"
       @open-own="queueDrawerRef?.openArmy($event)"
       @send-here="sendArmyToForeign"
+    />
+    <WallPaintConfirm
+      :renderer="canvasRef?.renderer"
+      :request="wallPaintRequest"
+      @confirm="confirmWallPaint"
+      @cancel="cancelWallPaint"
     />
     <BuildRefusalChip
       v-if="buildRefusal"

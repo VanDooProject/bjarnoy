@@ -184,9 +184,26 @@ export const router = createRouter({
       beforeEnter: () => startAtlasManifestLoad(),
     },
     {
+      path: '/docs/peak-mountains',
+      name: 'peak-mountains-docs',
+      component: () => import('../views/PeakMountainsDocsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => startAtlasManifestLoad(),
+    },
+    {
       path: '/docs/wasted-lands',
       name: 'wasted-lands-docs',
       component: () => import('../views/WastedLandsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => startAtlasManifestLoad(),
+    },
+    {
+      // Admin-only for now: nothing generates frozen land yet. Left out of the hub, menus and previous/next for everyone else
+      // (`adminOnly` in docsPages.ts).
+      path: '/docs/frozen-lands',
+      name: 'frozen-lands-docs',
+      component: () => import('../views/FrozenLandsView.vue'),
+      meta: { requiresAdmin: true },
       // Computes its art synchronously at setup — see atlasGuard.ts.
       beforeEnter: () => startAtlasManifestLoad(),
     },

@@ -4,6 +4,7 @@ import {
   categorySearchOrder,
   findClipIn,
   findFrameIn,
+  findFramesByPrefixIn,
   loadAtlasCategory,
   loadAtlasPackCategory,
   loadOptionalAtlasCategory,
@@ -49,12 +50,12 @@ function indexOf(pages: Record<string, AtlasManifest>): AtlasPageIndex {
 }
 
 describe('ATLAS_PACKS / categorySearchOrder', () => {
-  it('lists wasted and frozen', () => {
-    expect(ATLAS_PACKS).toEqual(['wasted', 'frozen']);
+  it('lists wasted, frozen and peak', () => {
+    expect(ATLAS_PACKS).toEqual(['wasted', 'frozen', 'peak']);
   });
 
   it('searches the core category first, then each pack variant', () => {
-    expect(categorySearchOrder('terrain')).toEqual(['terrain', 'wasted-terrain', 'frozen-terrain']);
+    expect(categorySearchOrder('terrain')).toEqual(['terrain', 'wasted-terrain', 'frozen-terrain', 'peak-terrain']);
   });
 
   it('searches buildings-level1 immediately before buildings-static, for the core category and every pack', () => {
@@ -65,11 +66,13 @@ describe('ATLAS_PACKS / categorySearchOrder', () => {
       'wasted-buildings-static',
       'frozen-buildings-level1',
       'frozen-buildings-static',
+      'peak-buildings-level1',
+      'peak-buildings-static',
     ]);
   });
 
   it('leaves a non-buildings-static category (e.g. buildings-anim) unaffected by the level1 split', () => {
-    expect(categorySearchOrder('buildings-anim')).toEqual(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim']);
+    expect(categorySearchOrder('buildings-anim')).toEqual(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'peak-buildings-anim']);
   });
 });
 
@@ -106,6 +109,35 @@ describe('pagesForIndex', () => {
     const index: AtlasPageIndex = { json: { '/atlas/terrain-0.json': manifest() }, webp: {} };
 
     expect(() => pagesForIndex(index, 'terrain')).toThrow(/no matching \.webp page/);
+  });
+});
+
+describe('findFramesByPrefixIn', () => {
+  const giant = { part: 'q1_r-1', axial: [1, -1] as [number, number], hex: [1, 0] as [number, number], offset: [150, 46] as [number, number] };
+
+  it('lists the frames of a name prefix across the core and the peak pack, with their meta, each name once', () => {
+    const index = indexOf({
+      '/atlas/terrain-0.json': manifest({ grasstile_SE_base: {}, peaks_pair_SE_level000_part_q0_r0: {} }),
+      '/atlas/peak-terrain-0.json': manifest({
+        peaks_pair_SE_level000_part_q0_r0: { frame: { x: 99, y: 99, w: 1, h: 1 } },
+        'peaks_pair_SE_level000_part_q1_r-1': { bjarnoy: { family: 'peaks_pair', layer: 'top', giant } },
+        peaks_pair_NW_level000_part_q0_r0: {},
+      }),
+    });
+
+    const found = findFramesByPrefixIn(index, 'terrain', 'peaks_pair_SE_level000_part_q');
+
+    expect(found.map((f) => f.name)).toEqual(['peaks_pair_SE_level000_part_q0_r0', 'peaks_pair_SE_level000_part_q1_r-1']);
+    expect(found[0]!.rect.frame).toEqual({ x: 0, y: 0, w: 10, h: 10 });
+    expect(found[0]!.meta).toBeUndefined();
+    expect(found[1]!.meta?.giant).toEqual(giant);
+    expect(found[1]!.rect.webpUrl).toBe('url:/atlas/peak-terrain-0.json');
+  });
+
+  it('returns nothing when no frame has the prefix', () => {
+    const index = indexOf({ '/atlas/terrain-0.json': manifest({ grasstile_SE_base: {} }) });
+
+    expect(findFramesByPrefixIn(index, 'terrain', 'peaks_pair_')).toEqual([]);
   });
 });
 

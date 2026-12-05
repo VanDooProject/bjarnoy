@@ -42,6 +42,7 @@ import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, T
 import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
+import { routeDisplayPointsOnMap } from './routeLine';
 import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
 import {
   borderFractionNear,
@@ -536,6 +537,13 @@ export interface HexMapRendererOptions {
    * (fired, released, moved off, a second finger). The host draws the progress ring at that point.
    */
   onLongPressProgress?: (state: { screen: { x: number; y: number } } | null) => void;
+  /**
+   * A paint drag (`setPaintDragEnabled`): a primary press on the map that, instead of panning, reports the hexes the pointer
+   * passes. `start` (the hex the press began on) comes when the pointer first enters another hex, followed at once by `enter` for it;
+   * `enter` follows for every hex the pointer enters (the host fills gaps between two reports); `end` when the press is released.
+   * A press that never leaves its hex is an ordinary tap and reports none of this.
+   */
+  onPaintDrag?: (phase: 'start' | 'enter' | 'end', coord: AxialCoord) => void;
   /**
    * A tap landed on an army's marker (while the send picker is open, only on its `pick` markers; otherwise on any own marker): the
    * army's id and the marker's canvas position, so the host can show a hint beside it. While the send picker is open the tap does not reach the tile below (`armyTapSwallowed`); otherwise it does.
@@ -1049,6 +1057,12 @@ export function fadeAlphaAt(elapsedMs: number, delayMs: number, durationMs: numb
 // One tile-art size for both views — see the module comment above.
 export const TILE_W = 168;
 export const TILE_H = TILE_W * TILE_ART_TOPFACE_H_FRAC;
+
+/**
+ * Tolerance for "on the edge" when drawing an army route: the line may run along the edge of (or touch a vertex of) a hex
+ * that is not on the route, but not enter its interior by more than this, in world px.
+ */
+const ROUTE_LINE_EPS = 1e-6 * TILE_H;
 const TILE_CANVAS_H = TILE_W * (TILE_ART_NATIVE_H / TILE_ART_NATIVE_W);
 const TILE_TOPFACE_Y_OFFSET = TILE_W * TILE_ART_TOPFACE_Y_FRAC;
 // How far past the viewport edge (world-space) coordsInRect/isEntirelyDeepFog
@@ -2434,15 +2448,17 @@ export class HexMapRenderer {
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
-  // The quick build's ghost (`setBuildGhost`): the hovered hex's would-be building, faded, in one sprite above the ground art.
-  // The ghost hex gets its own green or red outline here too (`applyBuildGhost`), above the trees; the hover outline skips it.
+  // The quick build's ghosts (`setBuildGhosts`): the would-be building of the hovered hex (or of every hex of a painted wall line),
+  // faded, above the ground art. Each ghost hex gets its own green or red outline here too (`applyBuildGhosts`), above the trees;
+  // the hover outline skips it.
   private buildGhostLayer = new Container();
-  private buildGhostSprite = new Sprite();
-  // The ghost's hex outline, in the ghost layer above the trees (the settlement view's hover outline lies under them).
+  // One sprite per ghost, pooled (wall painting shows a whole line of them); unused ones are hidden.
+  private buildGhostSprites: Sprite[] = [];
+  // The ghosts' hex outlines, in the ghost layer above the trees (the settlement view's hover outline lies under them).
   private buildGhostOutline = new Graphics();
-  private buildGhostState: BuildGhost | null = null;
-  /** Where the ghost sprite rests (world units); the shake offsets it from here. */
-  private buildGhostRest = { x: 0, y: 0 };
+  private buildGhostStates: BuildGhost[] = [];
+  /** Where each ghost sprite rests (world units), by sprite index; the shake offsets them from here. */
+  private buildGhostRests: { x: number; y: number }[] = [];
   private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
   // on `options.highlightCoord`, redrawn every tick since the pulse itself
@@ -2709,6 +2725,10 @@ export class HexMapRenderer {
   // stays within the tap slop for LONG_PRESS_MS fires `onLongPress`, and touch taps no longer wait out the double-tap window
   // (`handleTap`): the mode that turns this on is one where repeated taps on one spot must each count.
   private longPressEnabled = false;
+  // Paint drag (`setPaintDragEnabled`): off, a press pans as it always did. On, a primary press starts a paint drag instead (checked
+  // at the press only: a drag that has begun runs on whatever the switch does meanwhile).
+  private paintDragEnabled = false;
+  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean } | null = null;
   private longPressScreen: { x: number; y: number } | null = null;
   private longPress = new LongPressTracker(
     {
@@ -3593,6 +3613,14 @@ export class HexMapRenderer {
         this.setCursor('grabbing');
         return;
       }
+      if (this.paintDragEnabled && screen && e.pointerType === 'mouse' && e.button === 0) {
+        this.dropPendingTap();
+        this.idleDrift = false;
+        const origin = this.hexAtPointer(screen).coord;
+        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false };
+        this.setHoveredCoord(null);
+        return;
+      }
       this.startDrag(e);
       if (this.longPressEnabled && screen && (e.pointerType !== 'mouse' || e.button === 0)) {
         this.longPressScreen = screen;
@@ -3727,6 +3755,21 @@ export class HexMapRenderer {
       this.options.onWaypointMove?.(this.waypointDrag.index, coord);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const screen = this.pointerScreen(e);
+      if (!screen) return;
+      const coord = this.hexAtPointer(screen).coord;
+      const drag = this.paintDrag;
+      if (coordKey(coord) === coordKey(drag.last)) return;
+      if (!drag.started) {
+        drag.started = true;
+        this.options.onPaintDrag?.('start', drag.origin);
+      }
+      drag.last = coord;
+      this.options.onPaintDrag?.('enter', coord);
+      return;
+    }
     if (!this.dragging) {
       if (this.interactionLocked) return;
       // "This pin is draggable" affordance, off the same hit-test the drag
@@ -3794,6 +3837,15 @@ export class HexMapRenderer {
       if (wasTap) this.options.onWaypointTap?.(index);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      // A press that never left its hex is a plain tap (a Ctrl+click with the building in hand still builds it).
+      if (started) this.options.onPaintDrag?.('end', last);
+      else this.handleTap(e);
+      return;
+    }
     // Not a pointer this gesture is tracking (e.g. its down never reached
     // this canvas, or it already ended) — nothing to release.
     if (!this.dragging) return;
@@ -3814,6 +3866,13 @@ export class HexMapRenderer {
       if (e.pointerId !== this.waypointDrag.pointerId) return;
       this.waypointDrag = null;
       this.setCursor('');
+      return;
+    }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      if (started) this.options.onPaintDrag?.('end', last);
       return;
     }
     if (!this.dragging) return;
@@ -3980,32 +4039,31 @@ export class HexMapRenderer {
     }
   }
 
-  /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhost`). */
+  /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhosts`). */
   private drawHoverOutline(coord: AxialCoord) {
-    const ghost = this.buildGhostState;
-    // The ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhost`), above the trees.
-    if (ghost && coordKey(ghost.coord) === coordKey(coord)) return;
+    // A ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhosts`), above the trees.
+    if (this.buildGhostStates.some((g) => coordKey(g.coord) === coordKey(coord))) return;
     drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
   }
 
   /**
-   * The quick build's ghost (premium, docs/design/quick-build.md): the level-1 art of `type` drawn faded on `coord`, and the hover
-   * outline of that hex green where `fits` and red (with the ghost tinted red) where not; null removes both. One sprite and one outline,
-   * redrawn only when the hex, the type or the verdict changes. Settlement view only.
+   * The quick build's ghosts (premium, docs/design/quick-build.md): the level-1 art of each ghost's `type` drawn faded on its `coord`,
+   * and that hex's outline green where `fits` and red (with the ghost tinted red) where not; an empty list removes them all. A
+   * single hovered hex passes one ghost, wall painting passes a whole line. One sprite per ghost and one outline, redrawn only when a
+   * hex, a type or a verdict changes. Settlement view only.
    */
-  setBuildGhost(ghost: BuildGhost | null) {
-    const prev = this.buildGhostState;
-    const same =
-      (!prev && !ghost) ||
-      (!!prev && !!ghost && coordKey(prev.coord) === coordKey(ghost.coord) && prev.type === ghost.type && prev.fits === ghost.fits);
+  setBuildGhosts(ghosts: readonly BuildGhost[]) {
+    const prev = this.buildGhostStates;
+    const same = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type && g.fits === ghosts[i].fits);
     if (same) return;
-    this.buildGhostState = ghost;
-    if (!ghost || prev?.type !== ghost.type || (prev && coordKey(prev.coord) !== coordKey(ghost.coord))) this.buildGhostShake = null;
-    this.applyBuildGhost();
-    // The outline follows: the previous hex goes back to white, the ghost's hex gets its colour.
+    this.buildGhostStates = ghosts.map((g) => ({ ...g }));
+    const sameHexes = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type);
+    if (!sameHexes) this.buildGhostShake = null;
+    this.applyBuildGhosts();
+    // The outline follows: a hex that lost its ghost goes back to white, the hovered ghost hex gets its colour.
     const hovered = this.hoveredKey;
     if (hovered) {
-      const at = ghost && coordKey(ghost.coord) === hovered ? ghost.coord : prev && coordKey(prev.coord) === hovered ? prev.coord : null;
+      const at = [...ghosts, ...prev].find((g) => coordKey(g.coord) === hovered)?.coord;
       if (at && !this.options.worldModel.getTile(at.q, at.r).giant) {
         this.hoverLayer.clear();
         this.drawHoverOutline(at);
@@ -4013,9 +4071,9 @@ export class HexMapRenderer {
     }
   }
 
-  /** The ghost shakes sideways like a refused construction dial (same keyframes and time); with `reducedMotion` it does not move. */
+  /** The ghosts shake sideways like a refused construction dial (same keyframes and time); with `reducedMotion` they do not move. */
   shakeBuildGhost(reducedMotion: boolean) {
-    if (!this.buildGhostState || reducedMotion) return;
+    if (!this.buildGhostStates.length || reducedMotion) return;
     this.buildGhostShake = { startedAt: performance.now(), reducedMotion };
   }
 
@@ -4035,44 +4093,53 @@ export class HexMapRenderer {
     return base.top ?? base;
   }
 
-  private applyBuildGhost() {
-    const ghost = this.buildGhostState;
-    const sprite = this.buildGhostSprite;
+  private applyBuildGhosts() {
+    const ghosts = this.buildGhostStates;
     const outline = this.buildGhostOutline;
     outline.clear();
     if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
-    if (ghost && this.options.mode === 'settlement') {
-      const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
-      const hex = this.hexOutline(ghost.coord, 4);
-      drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
-      drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
-    }
-    const art = ghost ? this.buildGhostArt(ghost.coord, ghost.type) : null;
-    if (!ghost || !art) {
-      sprite.visible = false;
-      return;
-    }
-    if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
-    const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
-    const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
-    sprite.texture = art.texture;
-    sprite.width = TILE_W;
-    sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
-    this.buildGhostRest = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
-    sprite.position.set(this.buildGhostRest.x, this.buildGhostRest.y);
-    sprite.alpha = BUILD_GHOST_ALPHA;
-    sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
-    sprite.visible = true;
+    const settlement = this.options.mode === 'settlement';
+    this.buildGhostRests = [];
+    ghosts.forEach((ghost, i) => {
+      if (settlement) {
+        const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
+        const hex = this.hexOutline(ghost.coord, 4);
+        drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
+        drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
+      }
+      const sprite = (this.buildGhostSprites[i] ??= new Sprite());
+      const art = this.buildGhostArt(ghost.coord, ghost.type);
+      if (!art) {
+        sprite.visible = false;
+        this.buildGhostRests[i] = { x: 0, y: 0 };
+        return;
+      }
+      if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
+      const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
+      const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
+      sprite.texture = art.texture;
+      sprite.width = TILE_W;
+      sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
+      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+      sprite.position.set(this.buildGhostRests[i].x, this.buildGhostRests[i].y);
+      sprite.alpha = BUILD_GHOST_ALPHA;
+      sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
+      sprite.visible = true;
+    });
+    for (let i = ghosts.length; i < this.buildGhostSprites.length; i++) this.buildGhostSprites[i].visible = false;
   }
 
-  /** Per tick: the refused ghost's shake, in screen px converted to world units. */
+  /** Per tick: the refused ghosts' shake, in screen px converted to world units. */
   private tickBuildGhostShake() {
     const shake = this.buildGhostShake;
     if (!shake) return;
     const elapsed = performance.now() - shake.startedAt;
     const done = elapsed >= REJECT_SHAKE_MS;
     const offset = done ? 0 : rejectShakeOffset(elapsed, shake.reducedMotion);
-    this.buildGhostSprite.position.x = this.buildGhostRest.x + offset / this.camera.zoom;
+    this.buildGhostRests.forEach((rest, i) => {
+      const sprite = this.buildGhostSprites[i];
+      if (sprite) sprite.position.x = rest.x + offset / this.camera.zoom;
+    });
     if (done) this.buildGhostShake = null;
   }
 
@@ -6980,6 +7047,23 @@ export class HexMapRenderer {
     this.fogViewportListener(range);
   }
 
+  /**
+   * World-space display points of a route, one per hex (see `routeDisplayPoints`): the line and the army marker follow
+   * these instead of the hex centres. Memoized per route, since the marker reads it every frame.
+   */
+  private routeDisplayWorld(route: readonly AxialCoord[]): { x: number; y: number }[] {
+    const key = route.map(coordKey).join(';');
+    let points = this.routeDisplayCache.get(key);
+    if (!points) {
+      points = routeDisplayPointsOnMap(route, TILE_W, TILE_H, ROUTE_LINE_EPS);
+      if (this.routeDisplayCache.size >= 8) this.routeDisplayCache.clear();
+      this.routeDisplayCache.set(key, points);
+    }
+    return points;
+  }
+
+  private readonly routeDisplayCache = new Map<string, { x: number; y: number }[]>();
+
   /** World-space centre of a hex's top face — `hexCenterScreen` before the camera transform. */
   private hexCenterWorld(coord: AxialCoord): { x: number; y: number } {
     return hexCenterWorldOf(coord);
@@ -7025,8 +7109,9 @@ export class HexMapRenderer {
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
     if (progress && !progress.arrived) {
-      const from = this.hexCenterWorld(progress.from);
-      const to = this.hexCenterWorld(progress.to);
+      const display = this.routeDisplayWorld(movement!.path);
+      const from = display[progress.legIndex];
+      const to = display[progress.legIndex + 1];
       target = lerpPoint(from, to, progress.t);
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
@@ -7159,7 +7244,7 @@ export class HexMapRenderer {
     const sink: ArmyDrawSink = { g, icons: this.staticIcons };
 
     if (overlay.route.length > 1) {
-      const points = overlay.route.map(at);
+      const points = this.routeDisplayWorld(overlay.route).map((w) => ({ x: w.x * zoom, y: w.y * zoom }));
       if (splitLeg >= 0) {
         this.drawRoute(sink, points.slice(0, splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(sink, points.slice(splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -7283,8 +7368,9 @@ export class HexMapRenderer {
         progress && !progress.arrived && selected!.movement!.path.length === overlay.route.length ? progress : null;
       if (split) {
         // Only the leg being walked changes from frame to frame; the legs before and after it are in the static part.
-        const legStart = this.hexCenterScreen(overlay.route[split.legIndex]);
-        const legEnd = this.hexCenterScreen(overlay.route[split.legIndex + 1]);
+        const display = this.routeDisplayWorld(overlay.route);
+        const legStart = this.toScreen(display[split.legIndex]);
+        const legEnd = this.toScreen(display[split.legIndex + 1]);
         const marker = lerpPoint(legStart, legEnd, split.t);
         this.drawRoute(movingSink, [legStart, marker], { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(movingSink, [marker, legEnd], { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -7513,6 +7599,14 @@ export class HexMapRenderer {
   setLongPressEnabled(enabled: boolean) {
     this.longPressEnabled = enabled;
     if (!enabled) this.longPress.cancel();
+  }
+
+  /**
+   * Turns the paint drag on or off (`onPaintDrag`). Off is the renderer as it always was; on, a primary mouse press starts a paint
+   * drag instead of a camera pan. Read at the press: a drag that has started is not cut short by the switch going off.
+   */
+  setPaintDragEnabled(enabled: boolean) {
+    this.paintDragEnabled = enabled;
   }
 
   /**
