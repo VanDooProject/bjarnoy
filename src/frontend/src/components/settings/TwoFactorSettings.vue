@@ -33,7 +33,7 @@ const recoveryText = computed(() => recoveryCodes.value.join('\n'));
 
 function errorKey(err: unknown): `twoFactor.settings.errors.${string}` {
   if (err instanceof ApiError && err.status === 0) return 'twoFactor.settings.errors.network';
-  const known = ['invalidCode', 'invalidPassword', 'tooManyAttempts', 'alreadyEnabled', 'setupRequired', 'notEnabled'];
+  const known = ['invalidCode', 'invalidPassword', 'tooManyAttempts', 'alreadyEnabled', 'setupRequired', 'notEnabled', 'lastSecondFactor'];
   const problem = err instanceof ApiError ? err.problem?.error : undefined;
   return `twoFactor.settings.errors.${problem && known.includes(problem) ? problem : 'generic'}`;
 }

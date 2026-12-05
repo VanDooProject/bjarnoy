@@ -15,7 +15,7 @@
   },
   "settings": {
     "title": "Two-factor authentication",
-    "hint": "When you log in with your password, you also enter a code from an authenticator app. Logging in with Discord or Steam does not ask for it.",
+    "hint": "When you log in with your password, you also enter a code from an authenticator app. Logging in with Discord or Steam does not ask for it. itch.io asks for your password or a code.",
     "statusOff": "Two-factor authentication is off.",
     "statusOn": "Two-factor authentication is on.",
     "recoveryLeft": "Recovery codes left: {count}",
@@ -50,7 +50,8 @@
       "setupRequired": "Start the setup again.",
       "notEnabled": "Two-factor authentication is off.",
       "network": "No connection to the server. Check your internet and try again.",
-      "generic": "Something went wrong. Try again in a moment."
+      "generic": "Something went wrong. Try again in a moment.",
+      "lastSecondFactor": "itch.io is linked to your account and you have no password. Set a password first, then turn this off."
     }
   }
 }

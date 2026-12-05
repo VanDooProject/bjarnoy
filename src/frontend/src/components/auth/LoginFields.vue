@@ -10,6 +10,7 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useI18n } from 'vue-i18n';
 import AuthPrimaryButton from './AuthPrimaryButton.vue';
+import TwoFactorCodeField from './TwoFactorCodeField.vue';
 import { useLoginFlowStore } from '../../stores/loginFlow';
 import type { MessageSchema } from '../../i18n/schema';
 
@@ -37,7 +38,7 @@ const { phase, slow, error, credentialsRejected, challenge } = storeToRefs(flow)
 const errorId = computed(() => `${props.passwordId}-error`);
 const codeId = computed(() => `${props.passwordId}-code`);
 const passwordInput = ref<HTMLInputElement | null>(null);
-const codeInput = ref<HTMLInputElement | null>(null);
+const codeInput = ref<InstanceType<typeof TwoFactorCodeField> | null>(null);
 const code = ref('');
 const recovery = ref(false);
 
@@ -98,37 +99,14 @@ watch(
 <template>
   <form class="login-fields" @submit.prevent="onSubmit">
     <fieldset v-if="challenge !== null" class="fields" :disabled="phase !== 'idle'">
-      <p class="hint">{{ recovery ? t('twoFactor.login.recoveryHint') : t('twoFactor.login.hint') }}</p>
-      <label :for="codeId">{{ recovery ? t('twoFactor.login.recoveryLabel') : t('twoFactor.login.codeLabel') }}</label>
-      <input
-        v-if="!recovery"
+      <TwoFactorCodeField
         :id="codeId"
         ref="codeInput"
         v-model="code"
-        type="text"
-        autocomplete="one-time-code"
-        inputmode="numeric"
-        pattern="[0-9 ]*"
-        maxlength="8"
-        required
-        :aria-invalid="!!error || undefined"
-        :aria-describedby="error ? errorId : undefined"
-        :data-testid="codeTestid"
-      />
-      <input
-        v-else
-        :id="codeId"
-        ref="codeInput"
-        v-model="code"
-        type="text"
-        autocomplete="off"
-        autocapitalize="characters"
-        spellcheck="false"
-        maxlength="16"
-        required
-        :aria-invalid="!!error || undefined"
-        :aria-describedby="error ? errorId : undefined"
-        :data-testid="codeTestid"
+        :recovery="recovery"
+        :invalid="!!error"
+        :describedby="error ? errorId : undefined"
+        :testid="codeTestid"
       />
     </fieldset>
     <fieldset v-else class="fields" :disabled="phase !== 'idle'">
@@ -213,12 +191,6 @@ input {
 }
 input[aria-invalid='true'] {
   border-color: var(--rival);
-}
-.hint {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--muted);
 }
 .code-actions {
   display: flex;

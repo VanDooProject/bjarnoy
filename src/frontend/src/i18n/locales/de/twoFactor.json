@@ -15,7 +15,7 @@
   },
   "settings": {
     "title": "Zwei-Faktor-Authentifizierung",
-    "hint": "Meldest du dich mit Passwort an, gibst du zusätzlich einen Code aus einer Authenticator-App ein. Bei der Anmeldung über Discord oder Steam entfällt der Code.",
+    "hint": "Meldest du dich mit Passwort an, gibst du zusätzlich einen Code aus einer Authenticator-App ein. Bei der Anmeldung über Discord oder Steam entfällt der Code. Bei itch.io gibst du dein Passwort oder einen Code ein.",
     "statusOff": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
     "statusOn": "Die Zwei-Faktor-Authentifizierung ist eingeschaltet.",
     "recoveryLeft": "Übrige Wiederherstellungscodes: {count}",
@@ -50,7 +50,8 @@
       "setupRequired": "Starte die Einrichtung noch einmal.",
       "notEnabled": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
       "network": "Keine Verbindung zum Server. Prüfe dein Internet und versuch es erneut.",
-      "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal."
+      "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal.",
+      "lastSecondFactor": "itch.io ist mit deinem Konto verknüpft und du hast kein Passwort. Lege zuerst ein Passwort fest und schalte dann aus."
     }
   }
 }

@@ -11,7 +11,16 @@
     "back": "← Back to log in",
     "backToSettings": "← Back to settings",
     "retry": "Try again",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "passwordHint": "Choose a password. It confirms every later sign-in with {provider}.",
+    "secondFactor": {
+      "title": "Confirm your sign-in",
+      "hintPassword": "Enter your password to finish signing in with {provider}.",
+      "hintCode": "Enter a code from your authenticator app to finish signing in with {provider}.",
+      "hintBoth": "Enter your password or a code from your authenticator app to finish signing in with {provider}.",
+      "useCode": "Use a code instead",
+      "usePassword": "Use my password instead"
+    }
   },
   "errors": {
     "cancelled": "The sign-in was cancelled.",
@@ -29,7 +38,10 @@
     "invalidUserName": "The name must be 3 to 50 characters.",
     "invalidIntent": "This sign-in could not be started. Try again.",
     "authenticationRequired": "Log in first to link an account.",
-    "forbidden": "This sign-in belongs to another account. Start it again from settings."
+    "forbidden": "This sign-in belongs to another account. Start it again from settings.",
+    "invalidSecondFactor": "The password or code is wrong.",
+    "secondFactorMissing": "Set a password or turn on two-factor authentication first.",
+    "tooManyAttempts": "Too many wrong attempts. Try again in 15 minutes."
   },
   "linked": {
     "title": "Linked accounts",

@@ -260,6 +260,7 @@ public abstract class ItchLoginEndpointsTests : IAsyncLifetime
 
         var asked = await (await CompleteAsync(client, pending)).ReadStrictAsync<ExternalCompleteResponse>(Ct);
         Assert.Equal("secondFactorRequired", asked.Status);
+        Assert.Equal("itch", asked.Provider);
         Assert.Equal(["password"], asked.Methods);
         Assert.Null(asked.Auth);
 

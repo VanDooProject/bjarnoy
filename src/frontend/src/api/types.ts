@@ -807,6 +807,16 @@ export interface ExternalCompleteRequest {
   code: string;
   browserNonce: string | null;
   userName?: string;
+  /** itch.io: the account's password (the second factor of a known identity) or the password a new account is created with. */
+  password?: string;
+  /** itch.io: an authenticator or recovery code, the other second factor of a known identity. */
+  totpCode?: string;
+}
+
+/** What the player enters in the done page's second-factor step (or the signup password); sent along with `/complete`. */
+export interface ExternalSecondFactorInput {
+  password?: string;
+  totpCode?: string;
 }
 
 /** The implicit-flow provider's fragment values, posted to `/auth/external/{provider}/token`. */
@@ -826,9 +836,13 @@ export interface ExternalStartRequest {
   existingOwnerId?: string | null;
 }
 
+/** What an account can confirm an itch.io login with: its password and/or a TOTP code. */
+export type ExternalSecondFactorMethod = 'password' | 'totp';
+
 export type ExternalCompleteResponse =
   | { status: 'signedIn'; auth: AuthResponse; returnUrl: string }
-  | { status: 'nameRequired'; provider: ExternalProviderId; suggestedUserName: string }
+  | { status: 'nameRequired'; provider: ExternalProviderId; suggestedUserName: string; passwordRequired?: boolean }
+  | { status: 'secondFactorRequired'; provider: ExternalProviderId; methods: ExternalSecondFactorMethod[] }
   | { status: 'linked'; provider: ExternalProviderId; returnUrl: string };
 
 export interface ExternalLink {

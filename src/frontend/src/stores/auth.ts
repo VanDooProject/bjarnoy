@@ -3,6 +3,7 @@ import { ApiError, api, authHooks, isTransientFailure } from '../api/client';
 import type {
   AuthResponse,
   ExternalCompleteResponse,
+  ExternalSecondFactorInput,
   ExternalIntent,
   ExternalLinksResponse,
   ExternalProviderInfo,
@@ -26,6 +27,9 @@ import { clearStoredRefreshToken, readStoredAccountName, readStoredRefreshToken,
 // A caller may pass `timeoutMs`: login does, so a dead server doesn't leave
 // "Checking your account…" hanging forever.
 const LOGIN_TIMEOUT_MS = 30_000;
+
+/** `/complete` failures after which the completion code stays usable: a rejected name, password or second factor. */
+const KEEPS_CODE = ['userNameTaken', 'invalidUserName', 'invalidPassword', 'invalidSecondFactor', 'tooManyAttempts'];
 
 /** The request never reached the server (offline, DNS, refused): fetch itself rejected with a TypeError. */
 export class AuthNetworkError extends Error {
@@ -203,18 +207,18 @@ export const useAuthStore = defineStore('auth', {
       }
     },
     /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */
-    async completeExternal(code: string, userName?: string): Promise<ExternalCompleteResponse> {
+    async completeExternal(code: string, userName?: string, input?: ExternalSecondFactorInput): Promise<ExternalCompleteResponse> {
       let response: ExternalCompleteResponse;
       try {
-        response = await api.completeExternalLogin({ code, browserNonce: readExternalNonce(), userName });
+        response = await api.completeExternalLogin({ code, browserNonce: readExternalNonce(), userName, ...input });
       } catch (err) {
-        // The code stays usable after a rejected name and after a failure of the connection or the server (a retry
-        // sends the same code and nonce); every other failure ends the flow.
+        // The code stays usable after a rejected name, password or second factor and after a failure of the connection
+        // or the server (a retry sends the same code and nonce); every other failure ends the flow.
         const problem = err instanceof ApiError ? err.problem?.error : undefined;
-        if (problem !== 'userNameTaken' && problem !== 'invalidUserName' && !isTransientFailure(err)) clearExternalNonce();
+        if (!(problem && KEEPS_CODE.includes(problem)) && !isTransientFailure(err)) clearExternalNonce();
         throw err;
       }
-      if (response.status !== 'nameRequired') clearExternalNonce();
+      if (response.status !== 'nameRequired' && response.status !== 'secondFactorRequired') clearExternalNonce();
       if (response.status === 'signedIn') this.applyAuthResponse(response.auth);
       return response;
     },

@@ -16,6 +16,7 @@ import enLogin from '../i18n/locales/en/login.json';
 import enHud from '../i18n/locales/en/hud.json';
 import enRegister from '../i18n/locales/en/register.json';
 import enExternalLogin from '../i18n/locales/en/externalLogin.json';
+import enTwoFactor from '../i18n/locales/en/twoFactor.json';
 import type { ExternalCompleteResponse } from '../api/types';
 
 vi.mock('../config', async (importOriginal) => {
@@ -47,10 +48,12 @@ async function mountDone(
   hash = '',
 ): Promise<{ wrapper: ReturnType<typeof mount>; router: Router }> {
   const router = testRouter();
-  await router.push({ path: '/auth/external/done', query, hash });
+  // The view reads the fragment from the address bar.
+  window.location.hash = hash;
+  await router.push({ path: '/auth/external/done', query });
   await router.isReady();
   const wrapper = mount(ExternalDoneView, {
-    global: { plugins: [router, createTestI18n({ login: enLogin, register: enRegister, hud: enHud, externalLogin: enExternalLogin })] },
+    global: { plugins: [router, createTestI18n({ login: enLogin, register: enRegister, hud: enHud, externalLogin: enExternalLogin, twoFactor: enTwoFactor })] },
   });
   await flushPromises();
   return { wrapper, router };
@@ -58,7 +61,7 @@ async function mountDone(
 
 function mockStores() {
   const auth = useAuthStore();
-  auth.externalProviders = vi.fn().mockResolvedValue([{ id: 'discord', name: 'Discord' }]);
+  auth.externalProviders = vi.fn().mockResolvedValue([{ id: 'discord', name: 'Discord' }, { id: 'itch', name: 'itch.io' }]);
   const world = useWorldStore();
   world.joinWorld = vi.fn().mockResolvedValue(undefined);
   return { auth, world };
@@ -68,6 +71,7 @@ describe('ExternalDoneView', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     sessionStorage.clear();
+    window.location.hash = '';
   });
 
   it('strips the code from the address bar, completes with it and lands on the return route', async () => {
@@ -364,6 +368,28 @@ describe('ExternalDoneView', () => {
       expect(router.currentRoute.value.path).toBe('/profile');
     });
 
+    it('decodes the fragment values', async () => {
+      const { auth } = mockStores();
+      auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+
+      await mountDone({}, '#access_token=a%2Bb%3D&state=s%2F1');
+
+      expect(auth.exchangeExternalToken).toHaveBeenCalledWith('itch', 'a+b=', 's/1');
+    });
+
+    it('treats an access_denied in the fragment as the player cancelling', async () => {
+      const { auth } = mockStores();
+      storeExternalNonce('nonce-1');
+      auth.exchangeExternalToken = vi.fn();
+
+      const { wrapper } = await mountDone({}, '#error=access_denied&state=st-1');
+
+      expect(auth.exchangeExternalToken).not.toHaveBeenCalled();
+      expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('The sign-in was cancelled.');
+      expect(readExternalNonce()).toBeNull();
+    });
+
     it('asks for a username like a callback login when the identity is new', async () => {
       const { auth } = mockStores();
       auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
@@ -392,6 +418,164 @@ describe('ExternalDoneView', () => {
       expect(wrapper.find('[data-testid=external-done-retry]').exists()).toBe(false);
       expect(auth.completeExternal).not.toHaveBeenCalled();
       expect(router.currentRoute.value.hash).toBe('');
+    });
+
+    describe('second factor', () => {
+      const asked = (methods: ('password' | 'totp')[]): ExternalCompleteResponse => ({ status: 'secondFactorRequired', provider: 'itch', methods });
+
+      it('asks a password-only account for its password and signs in with it', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi.fn().mockResolvedValueOnce(asked(['password'])).mockResolvedValueOnce(signedIn('/profile'));
+
+        const { wrapper, router } = await mountDone({}, '#access_token=tok-1&state=st-1');
+
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid=external-done-method-switch]').exists()).toBe(false);
+        expect(wrapper.text()).toContain('Enter your password to finish signing in with itch.io.');
+
+        await wrapper.find('[data-testid=external-done-password]').setValue('correct-horse');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(auth.completeExternal).toHaveBeenLastCalledWith('c-itch', undefined, { password: 'correct-horse' });
+        expect(router.currentRoute.value.path).toBe('/profile');
+      });
+
+      it('offers the code instead when the account has two-factor, with the recovery switch', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi.fn().mockResolvedValueOnce(asked(['password', 'totp'])).mockResolvedValueOnce(signedIn('/profile'));
+
+        const { wrapper } = await mountDone({}, '#access_token=tok-1&state=st-1');
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(true);
+
+        await wrapper.find('[data-testid=external-done-method-switch]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(false);
+        expect(wrapper.find('label[for=externalSecondCode]').text()).toBe('Code');
+
+        await wrapper.find('[data-testid=external-done-recovery-switch]').trigger('click');
+        await flushPromises();
+        expect(wrapper.find('label[for=externalSecondCode]').text()).toBe('Recovery code');
+
+        await wrapper.find('[data-testid=external-done-code]').setValue('ABCDE-FGHIJ');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(auth.completeExternal).toHaveBeenLastCalledWith('c-itch', undefined, { totpCode: 'ABCDE-FGHIJ' });
+      });
+
+      it('shows only the code for an account without a password', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi.fn().mockResolvedValue(asked(['totp']));
+
+        const { wrapper } = await mountDone({}, '#access_token=tok-1&state=st-1');
+
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid=external-done-code]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid=external-done-method-switch]').exists()).toBe(false);
+      });
+
+      it('stays on the step after a wrong input, empties the field and sends the next try with the same code', async () => {
+        const { auth } = mockStores();
+        storeExternalNonce('nonce-1');
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi
+          .fn()
+          .mockResolvedValueOnce(asked(['password']))
+          .mockRejectedValueOnce(new ApiError(400, { error: 'invalidSecondFactor' }))
+          .mockResolvedValueOnce(signedIn('/profile'));
+
+        const { wrapper, router } = await mountDone({}, '#access_token=tok-1&state=st-1');
+        await wrapper.find('[data-testid=external-done-password]').setValue('wrong');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('The password or code is wrong.');
+        expect((wrapper.find('[data-testid=external-done-password]').element as HTMLInputElement).value).toBe('');
+        expect(readExternalNonce()).toBe('nonce-1');
+
+        await wrapper.find('[data-testid=external-done-password]').setValue('correct-horse');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(auth.completeExternal).toHaveBeenLastCalledWith('c-itch', undefined, { password: 'correct-horse' });
+        expect(router.currentRoute.value.path).toBe('/profile');
+      });
+
+      it('ends the flow when the code is burned by too many wrong inputs', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi
+          .fn()
+          .mockResolvedValueOnce(asked(['password']))
+          .mockRejectedValueOnce(new ApiError(400, { error: 'invalidCode' }));
+
+        const { wrapper } = await mountDone({}, '#access_token=tok-1&state=st-1');
+        await wrapper.find('[data-testid=external-done-password]').setValue('wrong');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('This sign-in has expired. Start it again.');
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(false);
+        expect(wrapper.find('[data-testid=external-done-back]').exists()).toBe(true);
+      });
+
+      it('keeps the step and says so when the account is out of attempts', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi
+          .fn()
+          .mockResolvedValueOnce(asked(['password']))
+          .mockRejectedValueOnce(new ApiError(429, { error: 'tooManyAttempts' }));
+
+        const { wrapper } = await mountDone({}, '#access_token=tok-1&state=st-1');
+        await wrapper.find('[data-testid=external-done-password]').setValue('x-long-enough');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(wrapper.find('[data-testid=external-done-error]').text()).toBe('Too many wrong attempts. Try again in 15 minutes.');
+        expect(wrapper.find('[data-testid=external-done-password]').exists()).toBe(true);
+      });
+
+      it('asks a new itch identity for a password with the name and sends both', async () => {
+        const { auth } = mockStores();
+        auth.exchangeExternalToken = vi.fn().mockResolvedValue('c-itch');
+        auth.completeExternal = vi
+          .fn()
+          .mockResolvedValueOnce({ status: 'nameRequired', provider: 'itch', suggestedUserName: 'Ada', passwordRequired: true } satisfies ExternalCompleteResponse)
+          .mockResolvedValueOnce(signedIn('/profile'));
+
+        const { wrapper, router } = await mountDone({}, '#access_token=tok-1&state=st-1');
+        expect(wrapper.text()).toContain('Choose a password. It confirms every later sign-in with itch.io.');
+
+        // Too short: not sent.
+        await wrapper.find('[data-testid=external-done-new-password]').setValue('short');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+        expect(auth.completeExternal).toHaveBeenCalledTimes(1);
+        expect(wrapper.find('[data-testid=external-done-error]').exists()).toBe(true);
+
+        await wrapper.find('[data-testid=external-done-new-password]').setValue('correct-horse');
+        await wrapper.find('form').trigger('submit');
+        await flushPromises();
+
+        expect(auth.completeExternal).toHaveBeenLastCalledWith('c-itch', 'Ada', { password: 'correct-horse' });
+        expect(router.currentRoute.value.path).toBe('/profile');
+      });
+
+      it('asks for no password when the provider does not need one', async () => {
+        const { auth } = mockStores();
+        auth.completeExternal = vi
+          .fn()
+          .mockResolvedValue({ status: 'nameRequired', provider: 'discord', suggestedUserName: 'Ada' } satisfies ExternalCompleteResponse);
+
+        const { wrapper } = await mountDone({ code: 'c1' });
+
+        expect(wrapper.find('[data-testid=external-done-new-password]').exists()).toBe(false);
+      });
     });
 
     it('treats a fragment without a state as no login at all', async () => {

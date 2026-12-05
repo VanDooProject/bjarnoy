@@ -519,7 +519,7 @@ public sealed class ExternalLoginService(
 
         if (string.IsNullOrEmpty(password) && string.IsNullOrEmpty(totpCode))
         {
-            return new ExternalCompleteResult(ExternalCompleteOutcome.SecondFactorRequired, Methods: methods);
+            return new ExternalCompleteResult(ExternalCompleteOutcome.SecondFactorRequired, Provider: code.Provider, Methods: methods);
         }
 
         var reserved = await db.ExternalLoginCodes
