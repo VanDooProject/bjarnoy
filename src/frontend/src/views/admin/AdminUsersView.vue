@@ -152,6 +152,24 @@ async function togglePremium(user: AdminUserResponse) {
   }
 }
 
+// An admin's way out for an account that lost its authenticator and its recovery codes.
+async function resetTwoFactor(user: AdminUserResponse) {
+  const draft = drafts[user.id];
+  if (!draft || draft.saving) return;
+  if (!window.confirm(t('adminUsers.confirmResetTwoFactor', { userName: user.userName }))) return;
+
+  draft.saving = true;
+  draft.error = null;
+  try {
+    await api.adminResetUserTwoFactor(user.id);
+    user.twoFactorEnabled = false;
+  } catch (err) {
+    draft.error = err instanceof ApiError ? err.message : t('adminUsers.twoFactorResetError');
+  } finally {
+    draft.saving = false;
+  }
+}
+
 async function saveRenown(user: AdminUserResponse) {
   const draft = drafts[user.id];
   if (!draft || draft.saving) return;
@@ -271,6 +289,14 @@ async function saveRenown(user: AdminUserResponse) {
                 @click="setStatus(user, 'locked')"
               >
                 {{ $t('adminUsers.actions.lock') }}
+              </button>
+              <button
+                v-if="user.twoFactorEnabled"
+                :disabled="drafts[user.id]?.saving"
+                data-testid="admin-reset-two-factor"
+                @click="resetTwoFactor(user)"
+              >
+                {{ $t('adminUsers.actions.resetTwoFactor') }}
               </button>
               <button
                 v-if="user.status !== 'banned'"

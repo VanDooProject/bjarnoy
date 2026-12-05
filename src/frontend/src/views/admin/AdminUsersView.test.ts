@@ -11,19 +11,20 @@ import adminUsers from '../../i18n/locales/en/adminUsers.json';
 
 const global = { plugins: [createTestI18n({ adminUsers })] };
 
-const { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown } = vi.hoisted(() => ({
+const { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminResetUserTwoFactor } = vi.hoisted(() => ({
   adminListUsers: vi.fn(),
   adminUpdateUser: vi.fn(),
   adminSetUserStatus: vi.fn(),
   adminSetUserPremium: vi.fn(),
   adminSetUserRenown: vi.fn(),
+  adminResetUserTwoFactor: vi.fn(),
 }));
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown },
+    api: { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminResetUserTwoFactor },
   };
 });
 
@@ -41,6 +42,7 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
     lastLoginAt: null,
     isPremium: false,
     renown: 0,
+    twoFactorEnabled: false,
     ...overrides,
   };
 }
@@ -164,5 +166,51 @@ describe('AdminUsersView renown', () => {
 
     expect(adminSetUserRenown).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('Renown must be a number of zero or more.');
+  });
+});
+
+describe('AdminUsersView two-factor reset', () => {
+  it('offers the reset only for accounts with two-factor on, asks first, then resets and hides the button', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'a', userName: 'with-2fa', role: 'player', twoFactorEnabled: true }), user({ id: 'b', userName: 'without', role: 'player' })],
+      totalCount: 2,
+      page: 1,
+      pageSize: 25,
+    });
+    adminResetUserTwoFactor.mockResolvedValue(undefined);
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    const buttons = wrapper.findAll('[data-testid=admin-reset-two-factor]');
+    expect(buttons).toHaveLength(1);
+
+    window.confirm = vi.fn(() => false);
+    await buttons[0].trigger('click');
+    expect(adminResetUserTwoFactor).not.toHaveBeenCalled();
+
+    window.confirm = vi.fn(() => true);
+    await buttons[0].trigger('click');
+    await flushPromises();
+
+    expect(adminResetUserTwoFactor).toHaveBeenCalledWith('a');
+    expect(wrapper.find('[data-testid=admin-reset-two-factor]').exists()).toBe(false);
+  });
+
+  it('shows the failure when the reset is refused', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'a', userName: 'with-2fa', role: 'player', twoFactorEnabled: true })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+    adminResetUserTwoFactor.mockRejectedValue(new ApiError(404, { title: 'Not Found' }));
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    await wrapper.find('[data-testid=admin-reset-two-factor]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid=admin-reset-two-factor]').exists()).toBe(true);
+    expect(wrapper.find('.error').exists()).toBe(true);
   });
 });

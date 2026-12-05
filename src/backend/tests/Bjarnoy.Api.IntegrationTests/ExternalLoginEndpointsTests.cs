@@ -360,6 +360,36 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_provider_login_never_asks_for_the_two_factor_code_but_a_password_login_does()
+    {
+        _discord.Users["tess"] = new("1031", "Tess Tester", "tess");
+        var userName = Unique("tess-");
+        var auth = await SignUpAsync("tess", userName);
+        using var authed = Client(auth.AccessToken);
+
+        // Provider-only account: setup needs no password.
+        var setup = await authed.PostJsonAsync("/api/v1/auth/2fa/setup", new TwoFactorSetupRequest(), Ct);
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        var secret = (await setup.ReadStrictAsync<TwoFactorSetupResponse>(Ct)).Secret;
+        var code = Totp.Compute(Totp.FromBase32(secret), Totp.StepAt(_baseFactory.Time.GetUtcNow()));
+        Assert.Equal(
+            HttpStatusCode.OK, (await authed.PostJsonAsync("/api/v1/auth/2fa/enable", new TwoFactorCodeRequest(code), Ct)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await authed.PostJsonAsync("/api/v1/auth/password", new SetPasswordRequest("brand-new-password"), Ct)).StatusCode);
+
+        using var client = Client();
+        var viaDiscord = await CompleteAsync(client, await CodeAsync(client, "tess"));
+        Assert.Equal(HttpStatusCode.OK, viaDiscord.StatusCode);
+        var body = await viaDiscord.ReadStrictAsync<ExternalCompleteResponse>(Ct);
+        Assert.Equal("signedIn", body.Status);
+        Assert.Equal(auth.User.Id, body.Auth!.User.Id);
+
+        var viaPassword = await client.PostJsonAsync("/api/v1/auth/login", new LoginRequest(userName, "brand-new-password"), Ct);
+        Assert.Equal("twoFactorRequired", (await viaPassword.ReadStrictAsync<TwoFactorRequiredResponse>(Ct)).Status);
+    }
+
+    [Fact]
     public async Task Changing_an_existing_password_needs_the_current_one()
     {
         using var plain = Client();

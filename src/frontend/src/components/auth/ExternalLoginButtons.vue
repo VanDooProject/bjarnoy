@@ -8,6 +8,7 @@ import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { usePlayerStore } from '../../stores/player';
+import { useLoginFlowStore } from '../../stores/loginFlow';
 import { externalErrorKey } from '../../lib/externalLoginErrors';
 import { externalReturnUrl } from '../../lib/externalReturnUrl';
 import type { ExternalProviderInfo } from '../../api/types';
@@ -18,6 +19,8 @@ const props = withDefaults(defineProps<{ gate?: boolean }>(), { gate: false });
 
 const auth = useAuthStore();
 const player = usePlayerStore();
+// Hidden while the login asks for its two-factor code: the provider buttons are no way on from there.
+const flow = useLoginFlowStore();
 const route = useRoute();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -47,7 +50,7 @@ async function start(provider: ExternalProviderInfo) {
 </script>
 
 <template>
-  <div v-if="providers.length > 0" class="external-login" data-testid="external-login">
+  <div v-if="providers.length > 0 && flow.challenge === null" class="external-login" data-testid="external-login">
     <button
       v-for="provider in providers"
       :key="provider.id"

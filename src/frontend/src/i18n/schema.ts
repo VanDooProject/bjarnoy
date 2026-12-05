@@ -8,6 +8,7 @@ import demoModeBadge from './locales/en/demoModeBadge.json';
 import login from './locales/en/login.json';
 import register from './locales/en/register.json';
 import externalLogin from './locales/en/externalLogin.json';
+import twoFactor from './locales/en/twoFactor.json';
 import accountRestrictedBanner from './locales/en/accountRestrictedBanner.json';
 import hud from './locales/en/hud.json';
 import apiErrors from './locales/en/apiErrors.json';
@@ -52,6 +53,7 @@ export interface MessageSchema {
   login: typeof login;
   register: typeof register;
   externalLogin: typeof externalLogin;
+  twoFactor: typeof twoFactor;
   accountRestrictedBanner: typeof accountRestrictedBanner;
   hud: typeof hud;
   apiErrors: typeof apiErrors;

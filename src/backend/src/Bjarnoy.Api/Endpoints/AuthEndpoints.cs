@@ -52,7 +52,12 @@ public static class AuthEndpoints
             .WithSummary("Sets a password (current one required only if one is set).")
             .RequireAuthorization();
 
+        auth.MapPost("/login/2fa", LoginTwoFactor)
+            .WithName("LoginTwoFactor")
+            .WithSummary("Second step of a password login for an account with two-factor on: challenge plus code.");
+
         auth.MapExternalAuthEndpoints();
+        auth.MapTwoFactorEndpoints();
 
         return app;
     }
@@ -108,6 +113,7 @@ public static class AuthEndpoints
     private static async Task<IResult> Login(
         LoginRequest request,
         AuthService authService,
+        TwoFactorService twoFactor,
         JwtTokenService tokens,
         TimeProvider time,
         CancellationToken cancellationToken)
@@ -116,11 +122,41 @@ public static class AuthEndpoints
 
         var result = await authService.LoginAsync(request.UserName, request.Password, cancellationToken);
 
+        if (result.Outcome == AuthOutcome.TwoFactorRequired)
+        {
+            var challenge = await twoFactor.CreateChallengeAsync(result.User!, cancellationToken);
+            return Results.Ok(new TwoFactorRequiredResponse("twoFactorRequired", challenge));
+        }
+
         return result.Outcome switch
         {
             AuthOutcome.InvalidCredentials => InvalidCredentials(),
             AuthOutcome.Banned => Banned(),
             _ => Results.Ok(ToAuthResponse(result.User!, result.RefreshToken!, tokens, time)),
+        };
+    }
+
+    private static async Task<IResult> LoginTwoFactor(
+        TwoFactorLoginRequest request,
+        TwoFactorService twoFactor,
+        JwtTokenService tokens,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var result = await twoFactor.CompleteLoginAsync(request.Challenge, request.Code, cancellationToken);
+
+        return result.Outcome switch
+        {
+            TwoFactorLoginOutcome.InvalidChallenge =>
+                Results.Json(new AuthErrorResponse("invalidChallenge"), statusCode: StatusCodes.Status401Unauthorized),
+            TwoFactorLoginOutcome.InvalidCode =>
+                Results.Json(new AuthErrorResponse("invalidCode"), statusCode: StatusCodes.Status401Unauthorized),
+            TwoFactorLoginOutcome.TooManyAttempts =>
+                Results.Json(new AuthErrorResponse("tooManyAttempts"), statusCode: StatusCodes.Status429TooManyRequests),
+            TwoFactorLoginOutcome.Banned => Banned(),
+            _ => Results.Ok(ToAuthResponse(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time)),
         };
     }
 
