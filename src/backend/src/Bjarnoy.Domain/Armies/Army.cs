@@ -617,42 +617,18 @@ public sealed partial record Army
             return target;
         }
 
-        if (mission == ArmyMission.Found)
+        var rule = mission switch
         {
-            var settlerCount = units
-                .Where(s => s.Type == UnitType.Settler)
-                .Sum(s => s.Count);
-            if (settlerCount != Founding.RequiredSettlers)
-            {
-                return (DispatchRejection.WrongSettlerCount, destination);
-            }
-
-            if (!renownAndSlotAllowed)
-            {
-                return (DispatchRejection.RenownOrSettlementSlotRequirementNotMet, destination);
-            }
-
-            if (isHexFoundable is not null && !isHexFoundable(destination))
-            {
-                return (DispatchRejection.TargetHexNotFoundable, destination);
-            }
-        }
-
-        if (mission == ArmyMission.SetUpCamp)
+            ArmyMission.Found => CheckFoundingRules(
+                units.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: true, renownAndSlotAllowed,
+                destination, isHexFoundable),
+            ArmyMission.SetUpCamp => CheckCampRules(
+                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied),
+            _ => DispatchRejection.None,
+        };
+        if (rule != DispatchRejection.None)
         {
-            var builderCount = units
-                .Where(s => s.Type == UnitType.CampBuilder)
-                .Sum(s => s.Count);
-            if (builderCount != BeachCamp.RequiredBuilders)
-            {
-                return (DispatchRejection.WrongCampBuilderCount, destination);
-            }
-
-            var siteRejection = BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
-            if (siteRejection != DispatchRejection.None)
-            {
-                return (siteRejection, destination);
-            }
+            return (rule, destination);
         }
 
         return target;
@@ -2751,24 +2727,15 @@ public sealed partial record Army
             return FieldOrderRejection.FoundingRequiresHome;
         }
 
-        if (leavingStacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count) < Founding.RequiredSettlers)
-        {
-            return FieldOrderRejection.WrongSettlerCount;
-        }
-
-        if (!renownAndSlotAllowed)
-        {
-            return FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet;
-        }
-
-        return isHexFoundable is not null && !isHexFoundable(destination)
-            ? FieldOrderRejection.TargetHexNotFoundable
-            : FieldOrderRejection.None;
+        var rule = CheckFoundingRules(
+            leavingStacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: false, renownAndSlotAllowed,
+            destination, isHexFoundable);
+        return rule == DispatchRejection.None ? FieldOrderRejection.None : ToFieldOrderRejection(rule);
     }
 
     /// <summary>
     /// The rules a <see cref="ArmyMission.SetUpCamp"/> field order is held to: a home, at least <see cref="BeachCamp.RequiredBuilders"/>
-    /// builders leaving, one camp cost in the leaving part's loot, and the site rule a dispatch from home meets.
+    /// builders leaving, the site rule a dispatch from home meets, and one camp cost in the leaving part's loot.
     /// </summary>
     private static FieldOrderRejection ValidateFieldCamp(
         Army army, IReadOnlyList<UnitStack> leavingStacks, ResourceAmounts leavingLoot, HexCoord destination,
@@ -2779,18 +2746,52 @@ public sealed partial record Army
             return FieldOrderRejection.CampRequiresHome;
         }
 
-        if (BeachCamp.BuildersIn(leavingStacks) < BeachCamp.RequiredBuilders)
+        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied);
+        if (rule != DispatchRejection.None)
         {
-            return FieldOrderRejection.WrongCampBuilderCount;
+            return ToFieldOrderRejection(rule);
         }
 
-        if (!leavingLoot.Covers(BeachCamp.Cost))
+        return leavingLoot.Covers(BeachCamp.Cost) ? FieldOrderRejection.None : FieldOrderRejection.CampCostNotCarried;
+    }
+
+    /// <summary>
+    /// The founding rules a dispatch from home and a field order share: the settler count (exactly
+    /// <see cref="Founding.RequiredSettlers"/> from home, at least that many from an army in the field), renown and settlement slot,
+    /// and the target hex.
+    /// </summary>
+    private static DispatchRejection CheckFoundingRules(
+        int settlers, bool exactCount, bool renownAndSlotAllowed, HexCoord destination, Func<HexCoord, bool>? isHexFoundable)
+    {
+        if (exactCount ? settlers != Founding.RequiredSettlers : settlers < Founding.RequiredSettlers)
         {
-            return FieldOrderRejection.CampCostNotCarried;
+            return DispatchRejection.WrongSettlerCount;
         }
 
-        var siteRejection = BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
-        return siteRejection == DispatchRejection.None ? FieldOrderRejection.None : ToFieldOrderRejection(siteRejection);
+        if (!renownAndSlotAllowed)
+        {
+            return DispatchRejection.RenownOrSettlementSlotRequirementNotMet;
+        }
+
+        return isHexFoundable is not null && !isHexFoundable(destination)
+            ? DispatchRejection.TargetHexNotFoundable
+            : DispatchRejection.None;
+    }
+
+    /// <summary>
+    /// The camp rules a dispatch from home and a field order share: the builder count (exactly <see cref="BeachCamp.RequiredBuilders"/>
+    /// from home, at least that many from an army in the field) and the site (<see cref="BeachCamp.CheckSite"/>).
+    /// </summary>
+    private static DispatchRejection CheckCampRules(
+        int builders, bool exactCount, HexCoord destination, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants,
+        Func<HexCoord, bool>? isCampSiteOccupied)
+    {
+        if (exactCount ? builders != BeachCamp.RequiredBuilders : builders < BeachCamp.RequiredBuilders)
+        {
+            return DispatchRejection.WrongCampBuilderCount;
+        }
+
+        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
     }
 
     /// <summary>
@@ -2918,7 +2919,11 @@ public sealed partial record Army
         DispatchRejection.WaypointNotSea => FieldOrderRejection.WaypointNotSea,
         DispatchRejection.CampSiteNotSandShore => FieldOrderRejection.CampSiteNotSandShore,
         DispatchRejection.CampSiteNotFree => FieldOrderRejection.CampSiteNotFree,
-        _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule ValidateMissionTarget can break."),
+        DispatchRejection.WrongSettlerCount => FieldOrderRejection.WrongSettlerCount,
+        DispatchRejection.WrongCampBuilderCount => FieldOrderRejection.WrongCampBuilderCount,
+        DispatchRejection.RenownOrSettlementSlotRequirementNotMet => FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet,
+        DispatchRejection.TargetHexNotFoundable => FieldOrderRejection.TargetHexNotFoundable,
+        _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule the mission target or founding and camp checks can break."),
     };
 
     /// <summary>
