@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Bjarnoy.Infrastructure.Entities;
 
 namespace Bjarnoy.Api.Contracts;
@@ -64,3 +65,34 @@ public sealed record AuthResponse(string AccessToken, string RefreshToken, UserR
 
 /// <param name="Error">Machine-readable — <c>"user_banned"</c> or <c>"user_locked"</c>.</param>
 public sealed record AuthErrorResponse(string Error);
+
+public sealed record ExternalProviderInfo(string Id, string Name);
+
+public sealed record ExternalProvidersResponse(IReadOnlyList<ExternalProviderInfo> Providers);
+
+public sealed record ExternalStartRequest(
+    [property: Required] string Intent,
+    [property: MaxLength(2000)] string? ReturnUrl = null,
+    [property: MaxLength(200)] string? ExistingOwnerId = null);
+
+public sealed record ExternalStartResponse(string RedirectUrl);
+
+public sealed record ExternalCompleteRequest(
+    [property: Required] string Code,
+    string? UserName = null);
+
+/// <param name="Status"><c>signedIn</c>, <c>nameRequired</c> or <c>linked</c>; the other fields are set per status.</param>
+public sealed record ExternalCompleteResponse(
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthResponse? Auth = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReturnUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Provider = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedUserName = null);
+
+public sealed record ExternalLinkResponse(string Provider, string DisplayName, DateTimeOffset LinkedAt);
+
+public sealed record ExternalLinksResponse(bool HasPassword, IReadOnlyList<ExternalLinkResponse> Links);
+
+public sealed record SetPasswordRequest(
+    [property: Required, MinLength(8), MaxLength(200)] string NewPassword,
+    [property: MaxLength(200)] string? CurrentPassword = null);
