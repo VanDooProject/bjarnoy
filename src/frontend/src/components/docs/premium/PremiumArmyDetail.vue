@@ -30,6 +30,7 @@ const row = computed<ArmyRow>(() => {
     etaMs: Date.parse(arrives),
     progress: 0.33,
     canRecall: true,
+    canHalt: true,
     canFieldOrder: true,
     fieldOrderLocked: !props.premium,
     fieldOrderLabel: t('hud.armyPanel.appendGoal'),
@@ -41,7 +42,7 @@ const row = computed<ArmyRow>(() => {
 </script>
 
 <template>
-  <div class="army"><ArmyDetail :row="row" layout="inline" :recalling="false" :refusal="null" /></div>
+  <div class="army"><ArmyDetail :row="row" layout="inline" :recalling="false" :halting="false" :busy="false" :refusal="null" /></div>
 </template>
 
 <style scoped>
