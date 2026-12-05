@@ -110,7 +110,7 @@ describe('LandingIntro timeline', () => {
       await press(w, 'Home');
       await press(w, 'PageDown', 5);
       expect(beat(w)).toBe('hold');
-      await vi.advanceTimersByTimeAsync(60_000);
+      await advanceAndRender(60_000);
       expect(beat(w)).toBe('hold');
     });
 
