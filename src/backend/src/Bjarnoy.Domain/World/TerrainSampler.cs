@@ -768,7 +768,7 @@ public sealed class TerrainSampler
         }
 
         var spine = depth > MountainMaxDepth ? null : SpineAt(island, qx, qy);
-        if (ChainMountainAt(coord.Q, coord.R, depth, spine))
+        if (MountainAt(coord.Q, coord.R, depth, spine))
         {
             return Terrain.Mountain;
         }
@@ -1004,12 +1004,18 @@ public sealed class TerrainSampler
         return (off, half * endFade * scale);
     }
 
+    private bool MountainAt(int q, int r, double t, Spine? spine) => _options.MountainGenVersion switch
+    {
+        MountainGenVersions.V1 => MountainV1At(q, r, t, spine),
+        var v => throw new NotSupportedException($"Mountain generation version {v} is not implemented."),
+    };
+
     /// <summary>
     /// Whether green-island hex (<paramref name="q"/>, <paramref name="r"/>) at depth <paramref name="t"/> is
     /// mountain: chains along the island's spine (a second parallel chain on wide islands) with passes, a rough
-    /// rim, and tapered spur arms off the massifs. Mirrors <c>chainMountainAt</c> in <c>worldGenerator.ts</c>.
+    /// rim, and tapered spur arms off the massifs. Mirrors <c>mountainV1At</c> in <c>worldGenerator.ts</c>.
     /// </summary>
-    public bool ChainMountainAt(int q, int r, double t, Spine? spine)
+    public bool MountainV1At(int q, int r, double t, Spine? spine)
     {
         if (spine is not { } sp || t > MountainMaxDepth)
         {
@@ -1133,6 +1139,7 @@ public sealed class TerrainSampler
     /// <see cref="WithWastedRevealed"/> then answers this layer from
     /// <see cref="TerrainAt"/> itself.
     /// </summary>
+    // Wasted islands never dispatch on MountainGenVersion: they always use their own noise rule.
     public Terrain WastedTerrainAt(HexCoord coord)
     {
         // Never on a green island: this guarantees wasted land can never fuse

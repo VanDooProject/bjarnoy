@@ -213,7 +213,6 @@ const baseMarkers = computed<Marker[]>(() => {
         construction: hud.construction,
         worldSpeedFactor: world.worldSpeedFactor,
         wisdomFactor: world.model.wisdomFactor(world.selectedSettlementId!),
-        matchingNeighbours: boost.matchingNeighbours,
         onLake: boost.onLake,
         radiusBoostPercent: boost.radiusBoostPercent,
         feast,

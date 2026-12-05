@@ -11,6 +11,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Api.Endpoints;
 
@@ -174,6 +175,7 @@ public static class AdminSettlementEndpoints
     private static async Task<Results<Ok<AdminSettlementLayoutResponse>, NotFound>> GetLayout(
         Guid settlementId,
         SettlementService settlements,
+        GameDbContext db,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -184,6 +186,16 @@ public static class AdminSettlementEndpoints
 
         var (entity, _) = found.Value;
         var domain = entity.ToDomain();
+
+        // Rivers and bog shores are not part of the terrain sampler (a river hex is plain grass/forest there), so the editor
+        // gets the islands' persisted river/bog tiles by hex to draw them, as the map does.
+        var waterRows = await db.Islands
+            .AsNoTracking()
+            .Where(i => i.WorldId == entity.WorldId)
+            .Select(i => new { i.RiverTiles, i.BogTiles })
+            .ToListAsync(cancellationToken);
+        var riverAt = waterRows.SelectMany(r => r.RiverTiles).ToDictionary(t => (t.Q, t.R), RiverTileResponse.From);
+        var bogAt = waterRows.SelectMany(r => r.BogTiles).ToDictionary(t => (t.Q, t.R), BogTileResponse.From);
         var sampler = await settlements.GetSamplerAsync(entity.World!, cancellationToken);
         var giants = await settlements.LoadGiantIndexAsync(entity.WorldId, cancellationToken);
 
@@ -217,7 +229,9 @@ public static class AdminSettlementEndpoints
                         sampler.IsCoastalWater(coord),
                         occupied ? standing.Type.ToWireName() : null,
                         occupied ? standing.Level : null,
-                        coord == domain.Centre);
+                        coord == domain.Centre,
+                        bogAt.GetValueOrDefault((coord.Q, coord.R)),
+                        riverAt.GetValueOrDefault((coord.Q, coord.R)));
                 }),
         ];
 

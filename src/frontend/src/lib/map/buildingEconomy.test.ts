@@ -1,13 +1,11 @@
-// Mirrors the backend's BuildingCatalogueTests (BoostMultiplier_* cases) so
-// the frontend's display formula can't silently drift from the
-// server-authoritative one in BuildingCatalogue.cs.
+// Mirrors the backend's producer output and radius-boost tests so the frontend's display formula
+// can't silently drift from the server-authoritative one in BuildingCatalogue.cs.
 import { describe, expect, it } from 'vitest';
 import {
   greatStorehouseStorageHousesNeeded,
   ravensRings,
   wisdomBuildTimeFactor,
   BOG_ORE_WORKS_IRON_AT_LEVEL_ONE,
-  BOOST_TERRAIN,
   buildingStatsAt,
   buildingStatsFor,
   incomingRadiusBoostPercent,
@@ -17,7 +15,6 @@ import {
   buildingUpgradeCost,
   niceRound,
   isNearAnyOf,
-  matchingNeighbourCount,
   maxLevelFor,
   maxTowers,
   RADIUS_BOOST_TARGETS,
@@ -41,18 +38,6 @@ function terrainMap(matching: Terrain, count: number): (q: number, r: number) =>
   return (q, r) => tile(q, r, boosted.has(`${q},${r}`) ? matching : 'grass');
 }
 
-describe('matchingNeighbourCount', () => {
-  it('counts only the six direct neighbours, never the tile itself', () => {
-    const getTile = terrainMap('forest', 3);
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, 'forest', getTile)).toBe(3);
-  });
-
-  it('is zero when no neighbour matches', () => {
-    const getTile = terrainMap('forest', 0);
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, 'forest', getTile)).toBe(0);
-  });
-});
-
 describe('isNearAnyOf', () => {
   it('is true when a neighbour matches any of the given terrains', () => {
     const getTile = terrainMap('sea', 1);
@@ -65,44 +50,28 @@ describe('isNearAnyOf', () => {
   });
 });
 
-describe('buildingStatsFor terrain-adjacency boost (mirrors BuildingCatalogue.cs)', () => {
-  it('lumberjack scales 10%/matching neighbour with no boost at zero', () => {
-    expect(buildingStatsFor('lumberjack', 1, 0)).toEqual({
-      output: { kind: 'resourceRate', resource: 'wood', amount: 8 },
-      modifier: undefined,
-    });
-  });
-
-  it('lumberjack caps at +50% (5 neighbours), same as 6', () => {
-    const five = buildingStatsFor('lumberjack', 1, 5);
-    const six = buildingStatsFor('lumberjack', 1, 6);
-    expect(five).toEqual({
-      output: { kind: 'resourceRate', resource: 'wood', amount: 12 },
-      modifier: { kind: 'terrainBoost', terrain: 'forest', percent: 50 },
-    });
-    expect(six).toEqual(five);
-  });
-
-  it('quarry scales the same curve off stone', () => {
-    expect(buildingStatsFor('quarry', 1, 0)).toEqual({
-      output: { kind: 'resourceRate', resource: 'stone', amount: 8 },
-      modifier: undefined,
-    });
-    expect(buildingStatsFor('quarry', 1, 3)).toEqual({
-      output: { kind: 'resourceRate', resource: 'stone', amount: 10 },
-      modifier: { kind: 'terrainBoost', terrain: 'mountain', percent: 30 },
-    });
-  });
-
-  it('fishinghut is boosted by open sea, not the coastal flag alone', () => {
-    expect(buildingStatsFor('fishinghut', 1, 0)).toEqual({
+describe('buildingStatsFor producers (mirrors BuildingCatalogue.cs)', () => {
+  it('no producer is boosted by the terrain around it: lumberjack, quarry, fishing hut and bog-ore works make their base output', () => {
+    expect(buildingStatsFor('lumberjack', 1)).toEqual({ output: { kind: 'resourceRate', resource: 'wood', amount: 8 } });
+    expect(buildingStatsFor('quarry', 1)).toEqual({ output: { kind: 'resourceRate', resource: 'stone', amount: 8 } });
+    expect(buildingStatsFor('fishinghut', 1)).toEqual({
       output: { kind: 'resourceRate', resource: 'food', amount: 16 },
       modifier: { kind: 'coastal' },
     });
-    expect(buildingStatsFor('fishinghut', 1, 2)).toEqual({
-      output: { kind: 'resourceRate', resource: 'food', amount: 19 },
-      modifier: { kind: 'coastal', percent: 20 },
+    expect(buildingStatsFor('bogoreworks', 1)).toEqual({ output: { kind: 'resourceRate', resource: 'iron', amount: 4 } });
+  });
+
+  it('a stats tile ringed by the terrain a producer used to like still gives the base output', () => {
+    const sea = terrainMap('sea', 6);
+    const coastHut: Tile = { q: 0, r: 0, terrain: 'sea', buildingType: 'fishinghut' };
+    expect(buildingStatsAt('fishinghut', 1, coastHut, sea)).toEqual({
+      output: { kind: 'resourceRate', resource: 'food', amount: 16 },
+      modifier: { kind: 'coastal' },
     });
+    const quarry: Tile = { q: 0, r: 0, terrain: 'mountain', buildingType: 'quarry' };
+    expect(buildingStatsAt('quarry', 1, quarry, terrainMap('mountain', 6)).output).toEqual({ kind: 'resourceRate', resource: 'stone', amount: 8 });
+    const works: Tile = { q: 0, r: 0, terrain: 'bog', buildingType: 'bogoreworks' };
+    expect(buildingStatsAt('bogoreworks', 1, works, terrainMap('bog', 6)).output).toEqual({ kind: 'resourceRate', resource: 'iron', amount: 4 });
   });
 
   it('radius-boost targets mirror BuildingCatalogue.RadiusBoostTargets: the crop mill boosts Farm only, never Pumpkin Farm', () => {
@@ -111,13 +80,13 @@ describe('buildingStatsFor terrain-adjacency boost (mirrors BuildingCatalogue.cs
     expect(RADIUS_BOOST_TARGETS.hammerschmiede).toEqual(['bogoreworks']);
   });
 
-  it('farm and pumpkinfarm ignore terrain adjacency entirely, matching Boosts excluding them', () => {
+  it('farm and pumpkinfarm ignore terrain adjacency entirely', () => {
     // BuildingCatalogue.cs: Farm 12/h at level 1, PumpkinFarm 13/h (the bonus,
-    // Pumpkin-soil-only crop yields more), each level adding x1.20 more than the last, neither in Boosts.
-    expect(buildingStatsFor('farm', 1, 6)).toEqual({
+    // Pumpkin-soil-only crop yields more), each level adding x1.20 more than the last.
+    expect(buildingStatsFor('farm', 1)).toEqual({
       output: { kind: 'resourceRate', resource: 'food', amount: 12 },
     });
-    expect(buildingStatsFor('pumpkinfarm', 2, 6)).toEqual({
+    expect(buildingStatsFor('pumpkinfarm', 2)).toEqual({
       output: { kind: 'resourceRate', resource: 'food', amount: 29 },
     });
   });
@@ -129,45 +98,40 @@ describe('buildingStatsFor terrain-adjacency boost (mirrors BuildingCatalogue.cs
   });
 
   it('sawmill has no production of its own — it boosts Lumberjack within range instead', () => {
-    expect(buildingStatsFor('sawmill', 1, 0)).toEqual({
+    expect(buildingStatsFor('sawmill', 1)).toEqual({
       modifier: { kind: 'radiusBoost', percent: 5, range: 1, resource: 'wood' },
     });
-    expect(buildingStatsFor('sawmill', 20, 0)).toEqual({
+    expect(buildingStatsFor('sawmill', 20)).toEqual({
       modifier: { kind: 'radiusBoost', percent: 100, range: 5, resource: 'wood' },
-    });
-    // Sawmill's own neighbours no longer matter — it has nothing left for a
-    // terrain-adjacency boost to multiply.
-    expect(buildingStatsFor('sawmill', 1, 6)).toEqual({
-      modifier: { kind: 'radiusBoost', percent: 5, range: 1, resource: 'wood' },
     });
   });
 
   it('cropmill has no production of its own — it boosts Farm (not PumpkinFarm) within range instead', () => {
-    expect(buildingStatsFor('cropmill', 1, 0)).toEqual({
+    expect(buildingStatsFor('cropmill', 1)).toEqual({
       modifier: { kind: 'radiusBoost', percent: 5, range: 1, resource: 'food' },
     });
-    expect(buildingStatsFor('cropmill', 20, 0)).toEqual({
+    expect(buildingStatsFor('cropmill', 20)).toEqual({
       modifier: { kind: 'radiusBoost', percent: 100, range: 5, resource: 'food' },
     });
   });
 
   it('barracks trains the land army, same as Archery Range', () => {
-    expect(buildingStatsFor('barracks', 1, 0)).toEqual({ modifier: { kind: 'trainsLandTroops' } });
+    expect(buildingStatsFor('barracks', 1)).toEqual({ modifier: { kind: 'trainsLandTroops' } });
   });
 
   it('meadery has no production/storage of its own yet', () => {
-    expect(buildingStatsFor('meadery', 1, 0)).toEqual({});
+    expect(buildingStatsFor('meadery', 1)).toEqual({});
   });
 
   it('smithy (the Weaponsmith) has no production/storage of its own', () => {
-    expect(buildingStatsFor('smithy', 1, 0)).toEqual({});
+    expect(buildingStatsFor('smithy', 1)).toEqual({});
   });
 });
 
 describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)', () => {
   it('production is increment-geometric: each level adds x1.20 more than the last, level 10 of a Lumberjack is 208/h', () => {
     const at = (level: number) =>
-      (buildingStatsFor('lumberjack', level, 0).output as { amount: number }).amount;
+      (buildingStatsFor('lumberjack', level).output as { amount: number }).amount;
     expect(at(1)).toBe(8);
     expect(at(5)).toBe(60);
     expect(at(10)).toBe(208);
@@ -212,7 +176,7 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
 
   it('storage houses grow geometrically: 300 * (1.22^L - 1) / 0.22', () => {
     const at = (level: number) =>
-      (buildingStatsFor('storagehouse', level, 0).output as { amount: number }).amount;
+      (buildingStatsFor('storagehouse', level).output as { amount: number }).amount;
     expect(at(1)).toBe(300);
     expect(at(2)).toBe(Math.round((300 * (1.22 ** 2 - 1)) / 0.22));
   });
@@ -287,7 +251,7 @@ describe('Odin Statue favour (mirrors ShrineCatalogue.Favour(Odin))', () => {
 
 // The bog buildings (docs/design/bog.md): the same numbers as BuildingCatalogue.cs, see BogBuildingTests.cs.
 describe('bog buildings', () => {
-  it('the bog-ore works makes iron: 4/h at level 1, each level adding 20% more than the last, boosted 10% per bog, creek or lake neighbour up to +50%', () => {
+  it('the bog-ore works makes iron: 4/h at level 1, each level adding 20% more than the last', () => {
     expect(BOG_ORE_WORKS_IRON_AT_LEVEL_ONE).toBe(4);
     expect(buildingStatsFor('bogoreworks', 1).output).toEqual({ kind: 'resourceRate', resource: 'iron', amount: 4 });
     expect(buildingStatsFor('bogoreworks', 3).output).toEqual({
@@ -295,36 +259,13 @@ describe('bog buildings', () => {
       resource: 'iron',
       amount: Math.round(4 * (1 + 1.2 + 1.2 * 1.2)),
     });
-    expect(buildingStatsFor('bogoreworks', 1, 3).output).toEqual({ kind: 'resourceRate', resource: 'iron', amount: 5 });
-    expect(buildingStatsFor('bogoreworks', 1, 3).modifier).toEqual({ kind: 'terrainBoost', terrain: 'bog', percent: 30 });
-    // Capped at +50%, like the other producers.
-    expect(buildingStatsFor('bogoreworks', 1, 6).output).toEqual({ kind: 'resourceRate', resource: 'iron', amount: 6 });
-    expect(buildingStatsFor('bogoreworks', 1, 0).modifier).toBeUndefined();
+    expect(buildingStatsFor('bogoreworks', 1).modifier).toBeUndefined();
   });
 
-  it('counts bog and lake neighbours for the bog-ore works, sea and lake for the fishing hut', () => {
-    expect(BOOST_TERRAIN.bogoreworks).toEqual(['bog', 'lake']);
-    expect(BOOST_TERRAIN.fishinghut).toEqual(['sea', 'lake', 'inlandlake']);
-    const mixed = (q: number, r: number): Tile => {
-      const kinds: Terrain[] = ['bog', 'lake', 'bog', 'grass', 'grass', 'forest'];
-      const index = neighbors({ q: 0, r: 0 }).findIndex((c) => c.q === q && c.r === r);
-      return tile(q, r, index >= 0 ? kinds[index]! : 'grass');
-    };
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, ['bog', 'lake'], mixed)).toBe(3);
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, 'bog', mixed)).toBe(2);
-  });
-
-  it('counts inland-lake neighbours for the fishing hut like open sea', () => {
-    const neighbourhood = terrainMap('inlandlake', 3);
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, BOOST_TERRAIN.fishinghut!, neighbourhood)).toBe(3);
-    expect(matchingNeighbourCount({ q: 0, r: 0 }, ['sea', 'lake'], neighbourhood)).toBe(0);
-  });
-
-  it('stats on a tile: a lake fishing hut boosts by lake water, a coastal one by sea', () => {
+  it('stats on a tile: a lake fishing hut has no coastal label, a coastal one has', () => {
     const lakeHut: Tile = { q: 0, r: 0, terrain: 'bog', buildingType: 'fishinghut', bog: { q: 0, r: 0, kind: 'half', inDirections: [], outDirection: null, waterEdges: ['E', 'NE', 'NW'] } };
     const lakeNeighbours = terrainMap('lake', 3);
-    expect(buildingStatsAt('fishinghut', 1, lakeHut, lakeNeighbours).modifier).toEqual({ kind: 'terrainBoost', terrain: 'lake', percent: 30 });
-    expect(buildingStatsAt('fishinghut', 1, lakeHut, lakeNeighbours).output).toEqual({ kind: 'resourceRate', resource: 'food', amount: 21 });
+    expect(buildingStatsAt('fishinghut', 1, lakeHut, lakeNeighbours)).toEqual({ output: { kind: 'resourceRate', resource: 'food', amount: 16 } });
 
     const shoreHut: Tile = { ...lakeHut, bog: { ...lakeHut.bog!, kind: 'shore', waterEdges: ['E', 'NE'] } };
     expect(buildingStatsAt('fishinghut', 1, shoreHut, lakeNeighbours)).toEqual(buildingStatsAt('fishinghut', 1, lakeHut, lakeNeighbours));
@@ -332,12 +273,12 @@ describe('bog buildings', () => {
     expect(buildingStatsAt('fishinghut', 1, inletHut, lakeNeighbours)).toEqual(buildingStatsAt('fishinghut', 1, lakeHut, lakeNeighbours));
 
     const coastHut: Tile = { q: 0, r: 0, terrain: 'sea', buildingType: 'fishinghut' };
-    expect(buildingStatsAt('fishinghut', 1, coastHut, terrainMap('sea', 2)).modifier).toEqual({ kind: 'coastal', percent: 20 });
+    expect(buildingStatsAt('fishinghut', 1, coastHut, terrainMap('sea', 2)).modifier).toEqual({ kind: 'coastal' });
     expect(buildingStatsAt('fishinghut', 1, coastHut, terrainMap('grass', 0)).modifier).toEqual({ kind: 'coastal' });
     expect(buildingStatsAt('lumberjack', 1, tile(0, 0, 'forest'), terrainMap('forest', 4)).output).toEqual({
       kind: 'resourceRate',
       resource: 'wood',
-      amount: 11,
+      amount: 8,
     });
   });
 
@@ -501,11 +442,11 @@ describe('received mill boost (mirrors BuildingCatalogue.Totals radius boosters)
     expect(incomingRadiusBoostPercent('pumpkinfarm', target, getTile)).toBe(0);
   });
 
-  it('a hammerschmiede boosts a bog-ore works and keeps its terrain boost line', () => {
+  it('a hammerschmiede boosts a bog-ore works', () => {
     const getTile = world([{ ...next, type: 'hammerschmiede' }]);
     expect(incomingRadiusBoostPercent('bogoreworks', target, getTile)).toBe(5);
-    const stats = buildingStatsFor('bogoreworks', 1, 2, false, 5);
-    expect(stats.modifier).toEqual({ kind: 'terrainBoost', terrain: 'bog', percent: 20 });
+    const stats = buildingStatsFor('bogoreworks', 1, false, 5);
+    expect(stats.modifier).toBeUndefined();
     expect(stats.receivedBoost).toEqual({ kind: 'millBoost', percent: 5, source: 'hammerschmiede' });
   });
 });

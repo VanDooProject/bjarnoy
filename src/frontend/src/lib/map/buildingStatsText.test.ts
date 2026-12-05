@@ -24,11 +24,7 @@ const MODIFIERS: { [K in BuildingModifier['kind']]: [Extract<BuildingModifier, {
   trainsLandTroops: [[{ kind: 'trainsLandTroops' }, 'Trains land troops']],
   trainsShips: [[{ kind: 'trainsShips' }, 'Trains ships']],
   trainsCivilians: [[{ kind: 'trainsCivilians' }, 'Trains provisioners and settlers']],
-  terrainBoost: [[{ kind: 'terrainBoost', terrain: 'forest', percent: 20 }, 'Forest (+20%)']],
-  coastal: [
-    [{ kind: 'coastal' }, 'Coastal'],
-    [{ kind: 'coastal', percent: 15 }, 'Coastal (+15%)'],
-  ],
+  coastal: [[{ kind: 'coastal' }, 'Coastal']],
   shrineFavour: [
     [{ kind: 'shrineFavour', domain: 'wood', percent: 10 }, '+10% Wood production'],
     [{ kind: 'shrineFavour', domain: 'food', percent: 10 }, '+10% Food production'],

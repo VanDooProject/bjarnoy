@@ -57,7 +57,7 @@ export interface RingAvailability {
   nextSlotFreeInSeconds: number | null;
   /**
    * Seconds until every short resource is covered at the current production rates; null when nothing is short, or when
-   * some shortfall never closes (rate ≤ 0, or the cost exceeds the storage cap).
+   * some shortfall never closes (rate ≤ 0, or the cost exceeds the storage cap), or the account is not premium.
    */
   resourcesReadyInSeconds: number | null;
 }
@@ -141,6 +141,8 @@ export interface RingAvailabilityInput {
   locked: boolean;
   /** An earlier order on the same hex is unfinished, so this one cannot start now whatever the slots say. */
   hexBusy?: boolean;
+  /** The account is premium: only then is the "enough in ..." time (`resourcesReadyInSeconds`) given. Defaults to free. */
+  premium?: boolean;
 }
 
 export function computeAvailability(input: RingAvailabilityInput): RingAvailability {
@@ -168,11 +170,25 @@ export function computeAvailability(input: RingAvailabilityInput): RingAvailabil
       locked: construction.maxWaitingOrders === 0 && construction.waitingOrders > 0,
     },
     nextSlotFreeInSeconds: slotsShort ? nextSlotFreeInSeconds(input.queue) : null,
-    resourcesReadyInSeconds: resourcesShort ? resourcesReadyInSeconds(shortfall, input.rates, input.cost, input.storageCap) : null,
+    resourcesReadyInSeconds: resourcesShort && input.premium ? resourcesReadyInSeconds(shortfall, input.rates, input.cost, input.storageCap) : null,
   };
 }
 
 /** Whether a click on a bubble in this state may go through. */
 export function isActionable(state: RingAvailabilityState | undefined): boolean {
   return state === undefined || state === 'ready' || state === 'queues';
+}
+
+/**
+ * What state a build-ring building is in: a lock wins, otherwise whatever its availability says. The one reading of a bubble's
+ * state, for the ring itself and for the quick build's "can it go here" verdict.
+ */
+export function ringBuildingState(b: {
+  lock?: string;
+  locks?: readonly string[];
+  state?: RingAvailabilityState;
+  availability?: { state: RingAvailabilityState };
+}): RingAvailabilityState {
+  if (b.lock || b.locks?.length) return 'locked';
+  return b.state ?? b.availability?.state ?? 'ready';
 }

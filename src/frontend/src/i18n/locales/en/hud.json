@@ -44,7 +44,7 @@
     "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
-    "nameJarlTrigger": "Name your jarl",
+    "nameJarlTrigger": "Create account",
     "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
@@ -70,6 +70,7 @@
   "hoverTooltip": {
     "level": "LEVEL {level}",
     "clickToOpen": "CLICK TO OPEN",
+    "clickToBuild": "CLICK TO BUILD",
     "clickToBuildHere": "Click to build here",
     "claimedGround": "Claimed ground",
     "campStrong": "Strong camp",
@@ -91,9 +92,7 @@
     "modifierTrainsLandTroops": "Trains land troops",
     "modifierTrainsShips": "Trains ships",
     "modifierTrainsCivilians": "Trains provisioners and settlers",
-    "modifierTerrainBoost": "{terrain} (+{percent}%)",
     "modifierCoastal": "Coastal",
-    "modifierCoastalBoost": "Coastal (+{percent}%)",
     "modifierShrineFavour": "+{percent}% {domain} production",
     "modifierShrineFavourLandAttack": "+{percent}% land unit attack",
     "modifierShrineFavourShipAttack": "+{percent}% ship attack",
@@ -159,12 +158,13 @@
       "logistics": "Logistics",
       "religion": "Shrines",
       "defense": "Defence",
-      "water": "Water"
+      "ships": "Ships"
     },
     "actions": {
       "attackRaid": "Attack / Raid",
       "combatNotImplemented": "Combat is not implemented yet",
       "landHere": "Land here",
+      "settleHere": "Settle here",
       "sendSettlers": "Send settlers",
       "foundNeedsSettlers": "{have} / {need} settlers at home",
       "foundNeedsRenown": "Renown {total} / {required}",
@@ -505,11 +505,11 @@
     "campInstructions": "The last hex of the route is where the beach camp is set up. Two camp builders go, and you can add ships and escorts. It costs {cost} and takes {time} to build once the army is there.",
     "foundInstructions": "The last hex of the route is where the settlement is founded. Five settlers go, and you can add ships and escorts. With ships the convoy sails and lands on the last hex.",
     "dispatchInstructions": "Click hexes on the map to plot a route — the last click is the destination. {count} {hexWord} plotted.",
-    "targetInstructions": "Choose a settlement to {mission}, then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
+    "targetInstructions": "Choose a target settlement ({mission}), then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
     "waypointWord": "waypoint | waypoints",
     "target": "Target:",
     "change": "Change",
-    "searchSettlements": "Search settlements to {mission}…",
+    "searchSettlements": "Search target settlements ({mission})…",
     "noSettlementsFound": "No other settlements found yet.",
     "supportNote": "The host feeds your troops once they arrive, but they still need enough food loaded for the round trip home if recalled.",
     "buildingPickerHint": "Preferred siege target — may change if it's no longer there by the time your army arrives.",
@@ -525,6 +525,9 @@
     "noPreference": "No preference — target will be chosen at random on arrival.",
     "shipSlots": "Troop slots: {used} of {offered} used",
     "shipSlotsOver": "The troops need more room than the ships have. Send more ships or fewer troops.",
+    "campMaterials": "The camp builders take {cost} along in the loot.",
+    "campMaterialsResources": "The realm does not have these materials free right now.",
+    "campMaterialsCapacity": "The army can't carry them. On a fleet only the ships' storage counts. Send more or bigger ships.",
     "huntLandOnlyNote": "Ships can't hunt a camp on land.",
     "noUnitsAvailable": "No units available to send.",
     "provisions": "Provisions",
@@ -592,6 +595,12 @@
     "units": "{count} unit | {count} units",
     "homeUnits": "Home · {count} unit | Home · {count} units",
     "homeEmpty": "Home · no units",
+    "homeSettlers": "Home · {count} settler | Home · {count} settlers",
+    "homeBuilders": "Home · {count} camp builder | Home · {count} camp builders",
+    "armySettlersAt": "Army · {count} settler at ({q}, {r}) | Army · {count} settlers at ({q}, {r})",
+    "armySettlersMarching": "Army · {count} settler marching to ({q}, {r}) | Army · {count} settlers marching to ({q}, {r})",
+    "armyBuildersAt": "Army · {count} camp builder at ({q}, {r}) | Army · {count} camp builders at ({q}, {r})",
+    "armyBuildersMarching": "Army · {count} camp builder marching to ({q}, {r}) | Army · {count} camp builders marching to ({q}, {r})",
     "armyStandingAt": "Army · {count} unit at ({q}, {r}) | Army · {count} units at ({q}, {r})",
     "armyMarchingTo": "Army · {count} unit marching to ({q}, {r}) | Army · {count} units marching to ({q}, {r})",
     "etaMinutes": "{minutes} min",
@@ -601,6 +610,13 @@
     "pickOne": "Pick at least one unit.",
     "reasons": {
       "noUnitsAtHome": "No units at home",
+      "needsSettlers": "Needs {count} settlers",
+      "needsBuilders": "Needs {count} camp builders",
+      "needsHome": "Has no home to found for",
+      "needsHomeCamp": "Has no home to set up a camp for",
+      "needsCampCarry": "The camp builders can't carry the camp materials",
+      "needsCampCostHome": "Needs {wood} wood and {stone} brick for the camp",
+      "needsCampCostLoot": "No wood and brick for the camp in its loot",
       "noLandUnits": "No land units",
       "noShips": "No ships",
       "supportingNamed": "Supporting {name}, recall it first",
@@ -735,6 +751,21 @@
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
   },
+  "quickBuild": {
+    "cannotBuildHere": "Can't be built here",
+    "chipTitle": "Build mode: {building}",
+    "chipHintTouch": "Tap a field to build · hold the map to stop",
+    "chipHintMouse": "Click a field to build · Esc to stop",
+    "stop": "Stop build mode",
+    "holdHint": "Hold to turn on build mode"
+  },
+  "wallPaint": {
+    "title": "Build {count} wall hex | Build {count} wall hexes",
+    "cost": "Cost",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "hint": "Esc to cancel"
+  },
   "armyCard": {
     "yourArmy": "Your army",
     "yourFleet": "Your fleet",
@@ -792,5 +823,8 @@
       "treaty": "Treaty"
     },
     "pick": "{who} · {size}"
+  },
+  "millReach": {
+    "boost": "+{percent}%"
   }
 }

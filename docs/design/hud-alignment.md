@@ -618,3 +618,8 @@ order it produces.
 - `lib/map/types.ts` — `Settlement.islandId` (§6)
 - `stores/world.ts` — `hud.population` (§1), `islandId` plumbing (§6)
 - `components/map/SettlementCanvas.vue`, `WorldMapCanvas.vue` — updated `hex-click` emit signature (§2)
+
+## Build ring categories
+- Resource, Military, Ships, Logistics, Defense, Shrines.
+- Ships: Harbour and Shipyard. The Fishing Hut is a Resource building, the Shrine of Njörd a Shrine.
+- A category with only one building on a hex shows that building in its place on the first ring.

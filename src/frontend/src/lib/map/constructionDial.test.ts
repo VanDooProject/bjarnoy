@@ -14,6 +14,8 @@ import {
   DIAL_REJECT_MS,
   dialFinishFrame,
   dialRejectFrame,
+  rejectShakeOffset,
+  REJECT_SHAKE_MS,
   flashBlockedAt,
   dialProgress,
   dialRemainingSeconds,
@@ -559,5 +561,16 @@ describe('dialPhase', () => {
     const rejected: ConstructionDial = { ...base, startMs: null, endMs: null, state: 'pending', rejectedAtMs: 1_000 };
     expect(dialPhase(rejected, 1_200, true)).toEqual({ kind: 'reject', frame: dialRejectFrame(200, true) });
     expect(dialPhase(rejected, 1_000 + DIAL_REJECT_MS, false)).toBeNull();
+  });
+});
+
+describe('rejectShakeOffset', () => {
+  it('is the dial\'s own shake: the same keyframes, none once it is over, none with reduced motion', () => {
+    for (const [i, x] of [0, -6, 6, -5, 5, -3].entries()) expect(rejectShakeOffset(i * 70, false)).toBeCloseTo(x);
+    expect(rejectShakeOffset(35, false)).toBeCloseTo(-3);
+    expect(rejectShakeOffset(REJECT_SHAKE_MS, false)).toBe(0);
+    expect(rejectShakeOffset(-1, false)).toBe(0);
+    expect(rejectShakeOffset(70, true)).toBe(0);
+    for (const s of [0, 35, 140, 300, 419]) expect(rejectShakeOffset(s, false)).toBe(dialRejectFrame(s, false)!.offsetX);
   });
 });

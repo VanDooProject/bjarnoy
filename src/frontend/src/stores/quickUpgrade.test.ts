@@ -45,4 +45,93 @@ describe('quickUpgrade store', () => {
     expect(quick.active).toBe(false);
     expect(quick.applies).toBe(false);
   });
+
+  describe('quick build', () => {
+    it('the build mode and the quick upgrade mode exclude each other', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.start();
+      quick.startBuild('barracks');
+      expect(quick.on).toBe(false);
+      expect(quick.buildActive).toBe(true);
+      expect(quick.active).toBe(false);
+      expect(quick.modeActive).toBe(true);
+      quick.start();
+      expect(quick.buildMode).toBeNull();
+      expect(quick.active).toBe(true);
+      quick.stop();
+      expect(quick.modeActive).toBe(false);
+      quick.startBuild('tower');
+      quick.stop();
+      expect(quick.buildMode).toBeNull();
+      expect(quick.modeActive).toBe(false);
+    });
+
+    it('starting the build mode makes its building the last one', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt('farm');
+      quick.startBuild('barracks');
+      expect(quick.lastBuilt).toBe('barracks');
+      quick.stop();
+      expect(quick.lastBuilt).toBe('barracks');
+    });
+
+    it('quickBuildType: the mode wins, else the last building while Ctrl is held, else none', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      expect(quick.quickBuildType).toBeNull();
+      quick.setCtrl(true);
+      expect(quick.quickBuildType).toBeNull();
+      quick.rememberBuilt('farm');
+      expect(quick.quickBuildType).toBe('farm');
+      quick.setCtrl(false);
+      expect(quick.quickBuildType).toBeNull();
+      quick.startBuild('barracks');
+      expect(quick.quickBuildType).toBe('barracks');
+    });
+
+    it('a free account gets nothing: no last building, no mode, no quick build', () => {
+      account(false);
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt('farm');
+      quick.startBuild('barracks');
+      quick.setCtrl(true);
+      expect(quick.lastBuilt).toBeNull();
+      expect(quick.buildMode).toBeNull();
+      expect(quick.buildActive).toBe(false);
+      expect(quick.quickBuildType).toBeNull();
+    });
+  });
+
+  describe('wall painting', () => {
+    it('is ready with the Palisade in hand and Ctrl held, not for any other building or without Ctrl', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt('palisade');
+      expect(quick.wallPaintReady).toBe(false);
+      quick.setCtrl(true);
+      expect(quick.wallPaintReady).toBe(true);
+      quick.rememberBuilt('tower');
+      expect(quick.wallPaintReady).toBe(false);
+    });
+
+    it('picking the Palisade puts it in hand', () => {
+      account(true);
+      const quick = useQuickUpgradeStore();
+      quick.pick('palisade');
+      quick.setCtrl(true);
+      expect(quick.lastBuilt).toBe('palisade');
+      expect(quick.wallPaintReady).toBe(true);
+    });
+
+    it('a free account never has it: nothing is picked and it is never ready', () => {
+      account(false);
+      const quick = useQuickUpgradeStore();
+      quick.pick('palisade');
+      quick.setCtrl(true);
+      expect(quick.lastBuilt).toBeNull();
+      expect(quick.wallPaintReady).toBe(false);
+    });
+  });
 });

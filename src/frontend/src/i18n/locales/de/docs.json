@@ -50,7 +50,7 @@
       "bogLands": {
         "tiles": "Alle übrigen Bodenarten.",
         "production": "Wie Lehm und Raseneisenerz gewonnen werden.",
-        "wildlifeCamps": "Die Moorlager stehen auf schlichtem Moorboden."
+        "wildlifeCamps": "Die Moorreviere stehen auf schlichtem Moorboden."
       },
       "walls": {
         "landMovement": "Wie Armeen eine Mauer überwinden – oder nicht.",
@@ -69,7 +69,7 @@
       },
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
-        "wildlifeCamps": "Starke Lager können Siedler unterwegs überfallen.",
+        "wildlifeCamps": "Starke Reviere können Siedler unterwegs überfallen.",
         "realm": "Eine neue Siedlung hält Abstand zu deinem Reich, Wachtürme eingerechnet."
       },
       "beachCamp": {
@@ -80,39 +80,49 @@
       "realm": {
         "founding": "Wo eine neue Siedlung landen darf, wird von jeder Reichsgrenze aus gemessen, Wachtürme eingerechnet.",
         "walls": "Auch Mauern stehen innerhalb deines Reichs und brauchen einen Wachturm der Stufe 5.",
-        "wildlifeCamps": "Starke Lager greifen Wachtürme an."
+        "wildlifeCamps": "Starke Reviere greifen Wachtürme an."
       },
       "landMovement": {
         "walls": "Ein Mauerfeld hält jede Landarmee auf.",
-        "wildlifeCamps": "Starke Lager überfallen Armeen, die ihnen zu nahe kommen.",
+        "wildlifeCamps": "Starke Reviere überfallen Armeen, die ihnen zu nahe kommen.",
         "founding": "Siedler ziehen über dieselben Böden."
       },
       "ships": {
         "shrines": "Njörds Schrein lässt deine Schiffe härter zuschlagen.",
         "walls": "Mauern halten keine Flotten auf.",
-        "wildlifeCamps": "Der Walweg, das einzige Lager auf See, überfällt Flotten."
+        "wildlifeCamps": "Der Walweg, das einzige Revier auf See, überfällt Flotten."
       },
       "wildlifeCamps": {
-        "landMovement": "Lager überfallen Armeen unterwegs.",
-        "bogLands": "Die Moorlager stehen auf schlichtem Moorboden.",
+        "landMovement": "Reviere überfallen Armeen unterwegs.",
+        "bogLands": "Die Moorreviere stehen auf schlichtem Moorboden.",
         "wastedLands": "Fenrirs Brut und die Jötnar beherrschen die Ödlande."
       },
       "wastedLands": {
-        "wildlifeCamps": "Auch das Ödland hat eigene Lager.",
+        "wildlifeCamps": "Auch das Ödland hat eigene Reviere.",
         "walls": "Deine eigenen Mauern, aus Holz gebaut.",
         "landMovement": "Wie Armeen das Land bis dorthin durchqueren."
+      },
+      "frozenLands": {
+        "wastedLands": "Das andere Land am Ende der Welt, aus Asche statt aus Eis.",
+        "tiles": "Die lebendigen Felder der Heimatinseln.",
+        "landMovement": "Wie Armeen das Land durchqueren."
       },
       "saga": {
         "founding": "Wie deine erste Landung im Spiel abläuft.",
         "realm": "Was das Reich ausmacht, das du für den Sohn des Jarls aufbaust.",
         "ships": "Die Langschiffe, die dich hergebracht haben."
+      },
+      "premium": {
+        "training": "Premium bringt die Aufteilung „Am schnellsten“.",
+        "landMovement": "Wegpunkte und Folgebefehle für Armeen.",
+        "wildlifeCamps": "Premium markiert jedes Revier auf der Weltkarte."
       }
     }
   },
   "hub": {
     "title": "Docs",
     "heading": "Das Bjarnøy-Handbuch",
-    "intro": "Wie Inseln, Gebäude, Bestien und das Endspiel funktionieren. Alles hier sind die Regeln und die Grafiken des Spiels selbst.",
+    "intro": "Wie Inseln, Gebäude, Wildtiere und das Endspiel funktionieren.",
     "artAlt": "Utgard, die Riesenfestung der Ödlande",
     "groups": {
       "story": {
@@ -134,6 +144,10 @@
       "beyond": {
         "title": "Jenseits deiner Küste",
         "description": "Andere Inseln, ihre Bestien und das Ende des Zeitalters."
+      },
+      "account": {
+        "title": "Dein Konto",
+        "description": "Was Premium dem Spiel hinzufügt."
       }
     },
     "pages": {
@@ -198,12 +212,20 @@
         "description": "Schiffe aus Hafen und Werft, Flotten auf See und was Mauern nicht aufhalten."
       },
       "wildlifeCamps": {
-        "title": "Wildtierlager",
-        "description": "Wölfe, Eber und Schlimmeres beherrschen die freien Inseln. Jage sie und nimm dir die Beute."
+        "title": "Wildtiere",
+        "description": "Die Wildtiere der freien Inseln: wo sie leben, wie du sie jagst und welche Beute sie bringen."
       },
       "wastedLands": {
         "title": "Ödlande",
         "description": "Das Endspiel: Utgard steigt aus dem Meer, und die Gilden ziehen in den Krieg."
+      },
+      "frozenLands": {
+        "title": "Eislande",
+        "description": "Nur für Admins: die Eisland-Grafiken, Feld für Feld."
+      },
+      "premium": {
+        "title": "Premium",
+        "description": "Was Premium bringt, gezeigt an den Ansichten des Spiels selbst."
       }
     },
     "footer": {
@@ -238,7 +260,7 @@
     "hammerschmiede": "Hammerschmiede",
     "odinstatue": "Odin-Statue",
     "palisade": "Palisade",
-    "palisadegate": "Palisaden-Tor",
+    "palisadegate": "Palisadentor",
     "bridge": "Brücke",
     "siegeworkshop": "Belagerungswerkstatt",
     "reindeerherder": "Rentierhirte"
@@ -286,10 +308,10 @@
       "defense": "Verteidigung",
       "logistics": "Logistik",
       "religion": "Schreine",
-      "water": "Wasser"
+      "ships": "Schiffe"
     },
     "lore": {
-      "longhouse": "Das Herz der Siedlung. Seine Stufe bestimmt Claim-Radius, Bauplätze und welche Gebäude freigeschaltet sind. Außerdem liefert es ein wenig Holz und Nahrung und erweitert das Lager. Jede Siedlung beginnt mit einem Langhaus auf Gras oder, wenn sie vom Meer aus gegründet wurde, auf dem Sandstrand.",
+      "longhouse": "Das Hauptgebäude der Siedlung. Seine Stufe bestimmt, wie weit sich dein Reich erstreckt, wie viele Baumeister du hast und welche Gebäude freigeschaltet sind. Außerdem liefert es ein wenig Holz und Nahrung und erweitert das Lager. Jede Siedlung beginnt mit einem Langhaus auf Gras oder, wenn du sie vom Meer aus gegründet hast, auf dem Sandstrand.",
       "lumberjack": "Schlägt Holz auf bewaldetem Boden – das Holz hinter jeder Wand und jedem Dach.",
       "quarry": "Bricht Ziegel aus einem Bergkamm – die Knochen jeder Festung.",
       "odinstatue": "Odins Statue steht auf Gras und wird ab Langhaus 25 hinter einer Druidenhütte der Stufe 10 freigeschaltet. Weisheit: Jeder Bau in dieser Siedlung dauert pro Stufe 2 % kürzer (auf Stufe 5 sind es 10 %). Raben: Der Anspruch der Siedlung, ihre Türme und ihre Armeen sehen pro Stufe 2 Ringe weiter (auf Stufe 5 sind es 10). Sie zählt als der eine Schrein der Siedlung.",
@@ -309,17 +331,17 @@
       "harbour": "Bildet auf flachem (Küsten-)Wasser Späher, Frachtschiffe und die Karve aus.",
       "shipyard": "Bildet auf flachem (Küsten-)Wasser Kriegsschiffe und Brandschiffe aus.",
       "greatstorehouse": "Eine Lagerstufe für das Endspiel auf Gras. Du brauchst dafür ein Langhaus auf Stufe 15 und ein Lagerhaus auf Stufe 25. Jedes weitere verlangt ein zusätzliches Lagerhaus auf Stufe 25.",
-      "barracks": "Bildet auf Gras an der Grenze die Kernlinie der Landarmee aus – Thralls, Speerkämpfer, Axtkämpfer und Berserker. Die Bogenschützen bildet der Schießplatz aus, die Belagerungswaffen die Belagerungswerkstatt. Keine Einheit lässt sich an zwei Gebäuden ausbilden.",
-      "sawmill": "Verarbeitet Holz direkt auf einem geraden, sanft gebogenen oder eng gebogenen Flussfeld – ein Wasserrad, das sich mit der Strömung dreht, wie bei der Getreidemühle. Sie liefert kein eigenes Holz, sondern steigert jeden Holzfäller im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus.",
+      "barracks": "Bildet auf Gras an der Grenze die Kernlinie der Landarmee aus – Knechte, Speerkämpfer, Axtkämpfer und Berserker. Die Bogenschützen bildet der Schießplatz aus, die Belagerungswaffen die Belagerungswerkstatt. Keine Einheit lässt sich an zwei Gebäuden ausbilden.",
+      "sawmill": "Verarbeitet Holz direkt auf einem geraden, sanft gebogenen oder eng gebogenen Flussfeld – ein Wasserrad, das sich mit der Strömung dreht, wie bei der Getreidemühle. Sie liefert kein eigenes Holz, sondern steigert jeden Holzfäller im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus. Wählst du das Sägewerk aus, siehst du seine Reichweite auf der Karte: Jedes Gebäude, das es steigert, ist umrandet und trägt einen Pfeil.",
       "meadery": "Züchtet Bienen auf Gras – Bienenkörbe, eine Honigpresse und ein Metkeller. Auf einer Insel mit Weizenboden brauchst du dafür einen Bauernhof der Stufe 5, auf Kürbisboden eine Kürbisfarm der Stufe 5. Sie hat noch keine eigene Wirkung, der Met ist für einen künftigen Moralbonus gedacht.",
       "townsquare": "Der eigene Marktplatz des Dorfes auf Gras. Er hat noch keine eigene Wirkung, ist aber als künftige Voraussetzung oder künftiger Bonus vorgesehen.",
-      "cropmill": "Mahlt auf einem geraden oder sanft gebogenen Flussfeld das Getreide eines Bauernhofs, der bis Stufe 10 ausgebaut ist – ein Mühlstein unter freiem Himmel, dessen Wasserrad sich mit der Strömung dreht. Sie erzeugt keine eigene Nahrung, sondern steigert jeden Bauernhof im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus. Du baust sie nur auf einer Insel mit Weizenboden. Kürbisse mahlt eine Mühle nicht – darum gibt es auf Kürbisboden keine Getreidemühle, und die Kürbisfarm profitiert nicht von ihr.",
+      "cropmill": "Mahlt auf einem geraden oder sanft gebogenen Flussfeld das Getreide eines Bauernhofs, der bis Stufe 10 ausgebaut ist – ein Mühlstein unter freiem Himmel, dessen Wasserrad sich mit der Strömung dreht. Sie erzeugt keine eigene Nahrung, sondern steigert jeden Bauernhof im Umkreis ihrer Stufe. Mit steigender Stufe wachsen Reichweite und Bonus. Du baust sie nur auf einer Insel mit Weizenboden. Kürbisse mahlt eine Mühle nicht – darum gibt es auf Kürbisboden keine Getreidemühle, und die Kürbisfarm profitiert nicht von ihr. Wählst du die Getreidemühle aus, siehst du ihre Reichweite auf der Karte: Jedes Gebäude, das sie steigert, ist umrandet und trägt einen Pfeil.",
       "smithy": "Die Schmiede der Siedlung mit Amboss, auf Gras hinter einer Kaserne der Stufe 10. Sie ist der Gipfelpunkt der Militärlinie und Voraussetzung für den Schrein des Thor. Sie erzeugt nichts: Hier sollen später einmal Truppen aufgewertet werden, die Mechanik dafür kommt noch.",
       "druidhut": "Ein Rundhaus mit Rasendach im Wald hinter einem Dorfplatz, umgeben von einem Ring aus Runensteinen. Es hat noch keine eigene Wirkung, ist aber für eine künftige Gunst- oder Runenmechanik gedacht.",
-      "cartworkshop": "Baut auf Gras hinter einem Dorfplatz die Karren der Siedlung. Sie bildet Furiere und Siedler aus. Eigene Lagerkapazität hat sie nicht.",
+      "cartworkshop": "Baut auf Gras hinter einem Dorfplatz die Karren der Siedlung. Sie bildet Versorger und Siedler aus. Eigene Lagerkapazität hat sie nicht.",
       "claybrickworks": "Gräbt und brennt Lehm auf Moorboden. Eine Grube, ein Trockengestell und ein Brennofen verwandeln rote Erde in Ziegel, wo kein Berg steht.",
-      "bogoreworks": "Der Eisenproduzent auf einfachem Moorboden (nicht auf Ufer, Bach oder See), hinter einer Ziegelei der Stufe 3: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet. Jedes angrenzende Moor-, Bach- oder Seefeld steigert die Ausbeute um 10 %, bis zu +50 %.",
-      "hammerschmiede": "Ein wassergetriebenes Hammerwerk an einem Moorbach, hinter einer Raseneisenerz-Grube der Stufe 10. Es liefert kein eigenes Eisen, sondern steigert jede Raseneisenerz-Grube in der Reichweite seiner Stufe (höhere Stufen: größere Reichweite und stärkerer Bonus).",
+      "bogoreworks": "Der Eisenproduzent auf einfachem Moorboden (nicht auf Ufer, Bach oder See), hinter einer Ziegelei der Stufe 3: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet.",
+      "hammerschmiede": "Ein wassergetriebenes Hammerwerk an einem Moorbach, hinter einer Raseneisenerz-Grube der Stufe 10. Es liefert kein eigenes Eisen, sondern steigert jede Raseneisenerz-Grube in der Reichweite seiner Stufe (höhere Stufen: größere Reichweite und stärkerer Bonus). Wählst du die Hammerschmiede aus, siehst du ihre Reichweite auf der Karte: Jedes Gebäude, das sie steigert, ist umrandet und trägt einen Pfeil.",
       "bridge": "Öffnet einen breiten Fluss für Landarmeen. Es beginnt mit einem Damm, dann folgen ein Steg, die Königsbrücke und schließlich eine Wehrbrücke mit Wehranlagen, die nur du und deine Freunde überqueren dürft. Angreifer brennen eine Wehrbrücke Stufe um Stufe nieder.",
       "siegeworkshop": "Bildet auf Gras die Belagerungswaffen aus: Katapulte und Rammböcke. Du schaltest sie ab Langhaus 18 frei, wenn ein Schießplatz der Stufe 3 steht. Nur Rammböcke brechen Mauern (Türme treffen sie auch); Katapulte brennen Türme und alle anderen Gebäude nieder."
     },
@@ -343,7 +365,7 @@
       "title": "Abriss",
       "intro": "Du kannst deine eigenen Gebäude abreißen – immer eine Stufe nach der anderen.",
       "oneLevel": "Jeder Abrissauftrag nimmt genau eine Stufe weg. Willst du ein ganzes Gebäude loswerden, reißt du es Stufe für Stufe ab.",
-      "time": "Eine Stufe abzureißen dauert drei Viertel so lang wie ihr Bau und belegt genauso viele Bauplätze. Ist kein Platz frei, wartet der Auftrag wie ein Bau in der Warteschlange.",
+      "time": "Eine Stufe abzureißen dauert drei Viertel so lang wie ihr Bau und belegt genauso viele Baumeister. Ist keiner frei, wartet der Auftrag wie ein Bau in der Warteschlange.",
       "refund": "Ist der Abriss fertig, bekommst du ein Drittel der Kosten dieser Stufe zurück – so viel, wie dein Lager fasst.",
       "works": "Bis dahin arbeitet das Gebäude ganz normal weiter.",
       "cancel": "Einen Abriss abzubrechen kostet nichts, das Gebäude bleibt, wie es ist.",
@@ -390,12 +412,30 @@
     },
     "lookLabel": "Aussehen:",
     "looks": {
-      "coastalWater": { "plain": "Schlicht", "boat": "Boot", "rock": "Felsen" },
-      "grass": { "plain": "Schlicht", "rocks": "Steine", "shrubs": "Büsche", "birch": "Birke" }
+      "coastalWater": {
+        "plain": "Schlicht",
+        "boat": "Boot",
+        "rock": "Felsen"
+      },
+      "grass": {
+        "plain": "Schlicht",
+        "rocks": "Steine",
+        "shrubs": "Büsche",
+        "birch": "Birke"
+      }
     },
     "forestWoodLabel": "Wald:",
-    "forestWoods": { "taiga": "Taiga", "birch": "Birke", "mixed": "Mischwald" },
-    "forestLooks": { "clearing": "Lichtung", "dense": "Dichter Wald", "fairyRing": "Feenring", "tarn": "Waldtümpel" },
+    "forestWoods": {
+      "taiga": "Taiga",
+      "birch": "Birke",
+      "mixed": "Mischwald"
+    },
+    "forestLooks": {
+      "clearing": "Lichtung",
+      "dense": "Dichter Wald",
+      "fairyRing": "Feenring",
+      "tarn": "Waldtümpel"
+    },
     "riverShapes": {
       "spring": "Quelle",
       "straight": "Gerade",
@@ -807,32 +847,32 @@
       "heading": "Am Rand des langen Winters",
       "p1": "Die Skalden erzählen, das Meer um Bjarnøy sei nie leer gewesen. Hinter den letzten Schären, wo die Seekarten enden, liegt Útgarðr, der Außenhof, die Heimat der Jötnar. Die Riesen waren schon vor Göttern und Menschen da. Solange die Inseln jung sind, schlafen sie, und die Jarle kämpfen untereinander um Holz, Ziegel und Ruhm.",
       "p2": "Doch jedes Zeitalter wird alt. Sind die Hallen voll und stehen auf jeder Insel Runensteine, erwachen die Riesen. Weit hinter den kartierten Inseln beginnt das Meer zu kochen, und neues Land steigt daraus auf: Inseln, die nie grün waren. Auf jeder raucht ein Feuerberg, und auf der größten ragt Utgard auf, eine schwarze Zitadelle, deren Fenster in kaltem Runenfeuer brennen.",
-      "p3": "Dort ist nie etwas Lebendiges gewachsen. Der Boden besteht aus Asche und Schlacke, die Wälder sind gebleichte Stümpfe mit abgebrochenen Kronen, und die Flüsse führen Feuer. Die Strände sind schwarzer Sand, und das Meer ringsum schimmert kränklich grünschwarz, voller Wracks der Langschiffe, die zu nah heransegelten, um zu sehen, was da aufgestiegen war. Auf den Graten bewachen Jötun-Wachtürme die Zugänge, und Utgards Mauern ziehen sich vom Fels bis ans Ufer.",
+      "p3": "Dort ist nie etwas Lebendiges gewachsen. Der Boden besteht aus Asche und Schlacke, die Wälder sind gebleichte Stümpfe mit abgebrochenen Kronen, und die Flüsse führen Feuer. Die Strände sind schwarzer Sand, und das Meer ringsum schimmert kränklich grünschwarz, voller Wracks der Langschiffe, die zu nah heransegelten, um zu sehen, was da aufgestiegen war. Auf den Graten bewachen Jötunn-Wachtürme die Zugänge, und Utgards Mauern ziehen sich vom Fels bis ans Ufer.",
       "p4": "Kein einzelner Jarl bezwingt Utgard. Seine Mauern sind für eine Belagerung gebaut, die eine Generation dauert, und die Riesen werden stärker, während die Jarle streiten. Nur Gilden, die als ein Heer segeln, können den Außenhof stürmen. Wer sein Tor niederwirft, beendet das Zeitalter. Sein Name wird als letzter eingeritzt, bevor die Welt von vorn beginnt.",
       "caption": "So soll sich das Endspiel anfühlen. Ein Regelwerk ist das nicht: Die Mechanik wird noch entworfen und kann sich ändern."
     },
     "utgard": {
       "heading": "Utgard, der Außenhof",
-      "body": "Ein Riesenfeld: eine Festung, die sich über sieben Hexfelder erstreckt. Ein Basaltfels mit Ringmauer, Rundtürmen und einem Bergfried in der Mitte, von innen in Runenfeuer getaucht und in Nebel gehüllt.",
+      "body": "Ein Riesenfeld: eine Festung, die sich über sieben Felder erstreckt. Ein Basaltfels mit Ringmauer, Rundtürmen und einem Bergfried in der Mitte, von innen in Runenfeuer getaucht und in Nebel gehüllt.",
       "techNote": "Der Fels ist in sieben Stücke geschnitten, damit jedes Stück auf der Karte zusammen mit seinem Feld sortiert wird wie jedes andere Feld auch.",
       "camera": "Kamera"
     },
     "volcano": {
       "heading": "Der Feuerberg",
-      "body": "Der zweite Riese der Ödlande: ein Berg, der nie erkaltet ist. Lava rinnt über seine Flanken, der Krater brodelt, und unaufhörlich steigt Rauch auf. Wie Utgard bedeckt er sieben Hexfelder."
+      "body": "Der zweite Riese der Ödlande: ein Berg, der nie erkaltet ist. Lava rinnt über seine Flanken, der Krater brodelt, und unaufhörlich steigt Rauch auf. Wie Utgard bedeckt er sieben Felder."
     },
     "defences": {
       "heading": "Utgards Wehranlagen",
-      "body": "Die Riesen lassen ihre Inseln nicht schutzlos. Jötun-Wachtürme bewachen die Zugänge, und Mauern aus Utgards eigenem Mauerwerk schließen das Land rund um den Riesen bis hinunter zum Wasser.",
+      "body": "Die Riesen lassen ihre Inseln nicht schutzlos. Jötunn-Wachtürme bewachen die Zugänge, und Mauern aus Utgards eigenem Mauerwerk schließen das Land rund um den Riesen bis hinunter zum Wasser.",
       "example": {
-        "alt": "Ein Beispiel-Utgard: der Riese in der Mitte, zwei Mauerlinien mit Toren darum und Jötun-Wachtürme außerhalb der inneren Linie.",
+        "alt": "Ein Beispiel-Utgard: der Riese in der Mitte, zwei Mauerlinien mit Toren darum und Jötunn-Wachtürme außerhalb der inneren Linie.",
         "hoverHint": "Fahr mit der Maus über ein Feld, um zu sehen, was es ist.",
         "caption": "Utgard steht hinter zwei Mauerlinien. Die innere hat Stufe 2, die äußere Stufe 1, und Wachtürme sichern das Land außerhalb der inneren Linie, einer davon zwischen den beiden Linien, wenn dort Platz ist. Die Linien folgen dem Gelände und schließen sich an Bergen und an der Küste von selbst, es sind also keine glatten Kreise."
       },
       "wallsTechNote": "Jede Mauerlinie ist die günstigste geschlossene Schleife durch ein Entfernungsband um Utgards Anker (innen 3 bis 6 Felder, außen 7 bis 11), gezogen zu einer schwankenden Zielentfernung. Berge, Flüsse und Riesenfelder kosten weit weniger als ein Feld, das eine Mauer braucht, die Linie läuft also durch sie hindurch. Meer kostet weit mehr, die Linie bleibt daher an Land. Die äußere Linie hält ein Feld Abstand zur inneren. Wachtürme stehen mehr als 7 Felder von Utgard entfernt, nie auf und nie neben einem Mauerfeld.",
       "level": "Stufe",
       "watchtower": {
-        "heading": "Jötun-Wachturm",
+        "heading": "Jötunn-Wachturm",
         "body": "Utgards Antwort auf die Türme der Jarle: ein Rundturm aus dunklem, lagenweise gemauertem Stein mit runenhell leuchtenden Schießscharten. Er wächst in drei Stufen, vom Gerüst bis zur gekrönten Spitze, auf der das Runenfeuer offen brennt."
       },
       "walls": {
@@ -855,8 +895,8 @@
       "body": "Wenn der Endboss erwacht, tauchen die verwüsteten Inseln auf. Gilden zermürben gemeinsam die Jötnar, besetzen deren Türme mit Armeen, brechen Utgards Mauern mit Rammböcken und stürmen die Festung. Die Armee, die Utgard leert, beendet das Zeitalter.",
       "rules": {
         "reveal": "Tauchen die verwüsteten Inseln auf, weichen deine Flotten aus. Liegt eine Flotte dort, wo neues Land entsteht, kommt sie aufs nächste offene Wasser. Führt ihre Route über das neue Land, sucht sie sich einen Weg darum herum. Findet sie keinen, bleibt sie, wo sie ist, und du bekommst einen Bericht.",
-        "fullBattles": "Jeder Kampf im Endspiel ist eine volle Schlacht: Der Verlierer verliert alles, der Sieger einen Anteil – je knapper der Kampf, desto größer. Eine Raubzug-Grenze gibt es hier nicht.",
-        "towers": "Jede verwüstete Insel mit Utgard trägt drei bis sechs Jötun-Wachtürme, die über die Insel verteilt stehen, und dazu Utgard selbst. Jeder dieser Orte hat eine Jötunn-Besatzung.",
+        "fullBattles": "Jeder Kampf im Endspiel ist eine volle Schlacht: Der Verlierer verliert alles, der Sieger einen Anteil – je knapper der Kampf, desto größer. Eine Plünderungsgrenze gibt es hier nicht.",
+        "towers": "Jede verwüstete Insel mit Utgard trägt drei bis sechs Jötunn-Wachtürme, die über die Insel verteilt stehen, und dazu Utgard selbst. Jeder dieser Orte hat eine Jötunn-Besatzung.",
         "assault": "Schick eine Armee, um einen Wachturm oder Utgard zu stürmen. Getötete Jötnar bleiben tot, die Besatzung wächst nur langsam nach. So kann eine Gilde sie über mehrere Angriffe zermürben.",
         "grace": "Ein Wachturm ohne Jötnar gilt als eingenommen. Er wird still und bleibt 1 Stunde leer, dann wächst die Besatzung wieder nach.",
         "holding": "Eine Armee, die auf einem Ort steht, besetzt ihn. Jede Stunde kommen die nachgewachsenen Jötnar heraus und kämpfen in einer vollen Schlacht gegen sie. Solange die Armee gewinnt, bleibt der Ort unten.",
@@ -963,7 +1003,7 @@
     "history": "Nach Snorris Gylfaginning ist Naglfar das Schiff aus den ungeschnittenen Nägeln der Toten. Wer mit langen Nägeln stirbt, baut daran mit, darum schneidet man sie, um die Fertigstellung hinauszuzögern. Zu Ragnarök reißt es sich los und trägt die Riesen in die letzte Schlacht, mit dem Riesen Hrym am Steuer. In der Völuspá gehört sein Losreißen zu den Zeichen des Weltendes.",
     "naglfar": {
       "heading": "Naglfar",
-      "body": "Wenn der Endboss erwacht, liegt vor jeder verwüsteten Insel mit Utgard Naglfar vor Anker: das Schiff der Riesen, gebaut aus den Nägeln der Toten, mit dem Riesen Hrym am Steuer. Es treibt auf offener See, {min} bis {max} Felder vor der Küste, so nah an Utgard, wie das Wasser es zulässt. Es ist ein Lager auf See: Nur Flotten können es bekämpfen, Landeinheiten nicht.",
+      "body": "Wenn der Endboss erwacht, liegt vor jeder verwüsteten Insel mit Utgard Naglfar vor Anker: das Schiff der Riesen, gebaut aus den Nägeln der Toten, mit dem Riesen Hrym am Steuer. Es treibt auf offener See, {min} bis {max} Felder vor der Küste, so nah an Utgard, wie das Wasser es zulässt. Es ist ein Revier auf See: Nur Flotten können es bekämpfen, Landeinheiten nicht.",
       "crew": {
         "heading": "Besatzung",
         "ship": "Schiff",
@@ -984,34 +1024,81 @@
       "history": "Nach nordischem Glauben wurde Naglfar aus den Finger- und Zehennägeln der Toten gebaut. Deshalb schnitt man Sterbenden die Nägel: Jeder ungeschnittene Nagel brachte das Schiff der Riesen seiner Fertigstellung ein Stück näher. In Snorris Gylfaginning liegt es vertäut, bis zum Ragnarök die See steigt und es sich losreißt."
     }
   },
+  "frozenLands": {
+    "title": "Die Eislande",
+    "intro": "Schnee, Packeis und Gletscher: die gefrorenen Felder, Familie für Familie. Vorerst nur für Admins.",
+    "techNote": "Bisher erzeugt nichts Eisland. Diese Seite zeigt die fertigen Grafiken des Eis-Pakets, das eine Welt lädt, wenn ihr Schalter „Eisinseln aktiv“ an ist (Admin → Welten).",
+    "tiles": {
+      "heading": "Die Felder",
+      "body": "Alle Feldfamilien des Eis-Pakets. Wähl eine Variante, um die anderen zu sehen.",
+      "looks": "Variante",
+      "families": {
+        "snowfield": {
+          "name": "Schneefeld",
+          "body": "Offenes Land unter Schnee."
+        },
+        "snowforest": {
+          "name": "Schneewald",
+          "body": "Kiefern unter schwerem Schnee."
+        },
+        "frostshingle": {
+          "name": "Frostkies",
+          "body": "Ein gefrorener Kiesstrand."
+        },
+        "icecoast": {
+          "name": "Eisküste",
+          "body": "Eis, wo das Land aufs Meer trifft."
+        },
+        "packice": {
+          "name": "Packeis",
+          "body": "Eisschollen, die sich auf dem Wasser ineinanderschieben."
+        },
+        "glacier": {
+          "name": "Gletscher",
+          "body": "Ein Berg aus Eis und die vereiste Quelle, aus der ein Fluss entspringt."
+        },
+        "river": {
+          "name": "Gefrorener Fluss",
+          "body": "Ein Fluss, den das Eis festhält."
+        }
+      },
+      "looksNames": {
+        "glacier": "Gletscher",
+        "glacierSpring": "Gletscherquelle",
+        "straight": "Gerade",
+        "bend": "Biegung",
+        "bend60": "Enge Biegung"
+      }
+    }
+  },
   "wildlifeCamps": {
-    "title": "Wildtierlager",
-    "intro": "Unbesiedelte Inseln sind nicht leer. Wölfe, Bären, Robben und Schlimmeres beherrschen sie, jedes Rudel in einem eigenen Lager. Du darfst landen und siedeln, aber ein starkes Lager brennt jeden Turm in seiner Nähe nieder, den keine Armee bewacht. Auf einer großen Insel räumst du deshalb die Lager, die dir im Weg sind, und baust dort, wo das Land frei ist.",
-    "status": "Die Lager leben: Du kannst sie jagen, sie wachsen nach, und starke Lager wehren sich. Die Regeln unten sind genau die, nach denen das Spiel läuft. Die Moorlager (Elchmoor, Biberburg, Kranichtanz) stehen auf einfachem Moorboden.",
+    "title": "Wildtiere",
+    "intro": "Unbesiedelte Inseln sind nicht leer. Auf ihnen leben Wölfe, Bären, Robben und andere Wildtiere, jedes Rudel in seinem eigenen Revier. Du darfst landen und siedeln, aber ein starkes Revier brennt jeden Turm in seiner Nähe nieder, den keine Armee bewacht. Auf einer großen Insel räumst du deshalb die Reviere, die dir im Weg sind, und baust dort, wo das Land frei ist.",
+    "status": "Du kannst Reviere jagen, sie wachsen nach, und starke Reviere wehren sich. Die Moorreviere (Elchmoor, Biberburg, Kranichtanz) liegen auf einfachem Moorboden.",
     "rules": {
-      "heading": "Wie ein Lager funktioniert",
-      "towers": "Ein bewachtes Lager beansprucht das Land um sich herum. Starke Lager sind angriffslustig: Steht einer deiner Türme in ihrer Reichweite und keine deiner Armeen bewacht ihn, brennen sie ihn nieder. Willst du dort trotzdem einen Turm bauen, warnt dich das Spiel vorher. Außerhalb ihrer Reichweite kannst du auf der Insel frei bauen.",
-      "range": "Wie weit ein Lager reicht, hängt von seiner Stufe ab, die beim Erscheinen des Lagers zufällig ausgewürfelt wird. Ein starkes Lager kann einen weiten Landstrich beanspruchen, ein schwaches nur die nächsten Felder.",
-      "bigIslands": "Eine kleine Insel kann ein einzelnes Lager komplett beherrschen. Auf einer großen Insel räumst du nur die Lager, die dir im Weg sind, und baust Türme dort, wo das Land dann frei ist.",
-      "states": "Ein Lager hat zwei Zustände: bewacht (mit seinen Tieren) und geräumt (leer). Ein angeschlagenes Lager wächst nach und gilt weiterhin als bewacht.",
-      "building": "Sobald ein Lager geräumt ist, kannst du auf seinem Feld bauen (nur bei Fenrirs Brut nicht). Solange das Gebäude steht, bleibt das Lager entfernt.",
-      "respawn": "Ein geräumtes Lager füllt sich nur wieder auf, solange sein Feld außerhalb jedes Reichs liegt. Ein leeres Lager innerhalb eines Reichs bleibt leer. Steht das Gebäude darauf nicht mehr und liegt das Feld außerhalb jedes Reichs, kehrt das Lager zurück.",
+      "heading": "Wie ein Revier funktioniert",
+      "towers": "Ein bewachtes Revier beansprucht das Land um sich herum. Starke Reviere sind angriffslustig: Steht einer deiner Türme in ihrer Reichweite und keine deiner Armeen bewacht ihn, brennen sie ihn nieder. Willst du dort trotzdem einen Turm bauen, warnt dich das Spiel vorher. Außerhalb ihrer Reichweite kannst du auf der Insel frei bauen.",
+      "range": "Wie weit ein Revier reicht, hängt von seiner Stufe ab, die beim Erscheinen des Reviers zufällig ausgewürfelt wird. Ein starkes Revier kann einen weiten Landstrich beanspruchen, ein schwaches nur die nächsten Felder.",
+      "bigIslands": "Eine kleine Insel kann ein einzelnes Revier komplett beherrschen. Auf einer großen Insel räumst du nur die Reviere, die dir im Weg sind, und baust Türme dort, wo das Land dann frei ist.",
+      "states": "Ein Revier hat zwei Zustände: bewacht (mit seinen Tieren) und geräumt (leer). Ein angeschlagenes Revier wächst nach und gilt weiterhin als bewacht.",
+      "building": "Sobald ein Revier geräumt ist, kannst du auf seinem Feld bauen (nur bei Fenrirs Brut nicht). Solange das Gebäude steht, bleibt das Revier entfernt.",
+      "respawn": "Ein geräumtes Revier füllt sich nur wieder auf, solange sein Feld außerhalb jedes Reichs liegt. Ein leeres Revier innerhalb eines Reichs bleibt leer. Steht das Gebäude darauf nicht mehr und liegt das Feld außerhalb jedes Reichs, kehrt das Revier zurück.",
       "neverBuilt": "Auf dem Adlerhorst auf seiner Brandungssäule und auf Fenrirs Brut in den Ödlanden wird nie gebaut. Das leere Nest bleibt auf der Karte, und Fenrirs Brut kehrt immer wieder zurück.",
       "atSea": "Der Walweg liegt auf offener See, weit vor der Küste. Er beansprucht kein Land und brennt keine Türme nieder. Segelt eine Flotte auf sein Feld, solange er nicht ruhig ist, gerät sie dort in einen Hinterhalt. Jagen kannst du ihn nur mit Schiffen. Er liefert nur Nahrung, so viel deine überlebenden Schiffe tragen können, und kehrt nach jeder Räumung zurück.",
-      "hunting": "Jagd: Schick Landeinheiten (zum Walweg Schiffe) mit dem Jagdbefehl auf das Feld eines Lagers. Eine Robbenbank oder einen Walross-Liegeplatz am Strand jagt eine Flotte nur mit Landtruppen an Bord, denn die kämpfen dort. Der Angriff deiner Armee wird gegen die Verteidigung der Tiere ausgekämpft, bei Gleichstand gewinnt das Lager. Der Verlierer verliert alles, der Gewinner einen Teil seiner Streitmacht. Ein Sieg räumt das Lager und zahlt seine Beute aus.",
-      "regrowth": "Nachwuchs: Ein angeschlagenes Lager bekommt seine Tiere gleichmäßig über 4 Stunden (schwache Lager) oder 8 Stunden (starke Lager) zurück.",
-      "calm": "Ruhe: Nach jedem Kampf ist ein Lager 24 Stunden lang ruhig. Es wächst weiter nach, greift aber nicht an.",
-      "leveling": "Aufstieg: Jede 10. Räumung eines Lagers, egal durch welchen Spieler, hebt seine Stufe um 1, höchstens bis 100. Die Stufe sinkt nie wieder. Die Reichweite bleibt, wie sie ausgewürfelt wurde: Ein abgefarmtes Lager wird also stärker, beansprucht aber nicht mehr Land.",
-      "ambush": "Hinterhalt: Ein starkes Lager, das nicht ruhig ist und noch Alttiere oder Alphas hat, überfällt Armeen, die in seine Reichweite kommen. Geschlagene Armeen ziehen sich nach Hause zurück. In jedem Fall ist das Lager danach 24 Stunden ruhig.",
-      "leftover": "Restbeute: Was deine Armee nicht tragen kann, bleibt im Lager für den nächsten Jäger liegen. Eine Jagd auf ein kaum nachgewachsenes Lager bringt wenig, und bei einem leeren Lager sammelst du nur die Restbeute ein."
+      "hunting": "Jagd: Schick Landeinheiten (zum Walweg Schiffe) mit dem Jagdbefehl auf das Feld eines Reviers. Eine Robbenbank oder einen Walross-Liegeplatz am Strand jagt eine Flotte nur mit Landtruppen an Bord, denn die kämpfen dort. Der Angriff deiner Armee wird gegen die Verteidigung der Tiere ausgekämpft, bei Gleichstand gewinnt das Revier. Der Verlierer verliert alles, der Gewinner einen Teil seiner Streitmacht. Ein Sieg räumt das Revier und zahlt seine Beute aus.",
+      "regrowth": "Nachwuchs: Ein angeschlagenes Revier bekommt seine Tiere gleichmäßig über 4 Stunden (schwache Reviere) oder 8 Stunden (starke Reviere) zurück.",
+      "calm": "Ruhe: Nach jedem Kampf ist ein Revier 24 Stunden lang ruhig. Es wächst weiter nach, greift aber nicht an.",
+      "leveling": "Aufstieg: Jede 10. Räumung eines Reviers, egal durch welchen Spieler, hebt seine Stufe um 1, höchstens bis 100. Die Stufe sinkt nie wieder. Die Reichweite bleibt, wie sie ausgewürfelt wurde: Ein abgefarmtes Revier wird also stärker, beansprucht aber nicht mehr Land.",
+      "ambush": "Hinterhalt: Ein starkes Revier, das nicht ruhig ist und noch Alttiere oder Alphas hat, überfällt Armeen, die in seine Reichweite kommen. Geschlagene Armeen ziehen sich nach Hause zurück. In jedem Fall ist das Revier danach 24 Stunden ruhig.",
+      "leftover": "Restbeute: Was deine Armee nicht tragen kann, bleibt im Revier für den nächsten Jäger liegen. Eine Jagd auf ein kaum nachgewachsenes Revier bringt wenig, und bei einem leeren Revier sammelst du nur die Restbeute ein."
     },
     "camps": {
-      "heading": "Die Lager",
-      "body": "Jede Bodenart hat ihre eigenen Lager: ein starkes und manchmal ein schwaches. Du kannst sie nach Stärke oder Boden filtern, ein Lager zwischen bewacht und geräumt umschalten und es in die sechs Richtungen drehen, in die ein Feld blicken kann.",
-      "rotations": "Ein bewachtes Lager hat nur für die Richtungen eine Grafik, aus denen man seine Tiere am besten sieht. Die anderen Richtungen sind ausgegraut, und auf der Karte wird das Lager in eine der verfügbaren gedreht. Ein geräumtes Lager kann in jede Richtung blicken."
+      "heading": "Die Reviere",
+      "body": "Jede Bodenart hat ihre eigenen Reviere: ein starkes und manchmal ein schwaches. Du kannst sie nach Stärke oder Boden filtern, ein Revier zwischen bewacht und geräumt umschalten und es in die sechs Richtungen drehen, in die ein Feld blicken kann.",
+      "rotations": "Ein bewachtes Revier hat nur für die Richtungen eine Grafik, aus denen man seine Tiere am besten sieht. Die anderen Richtungen sind ausgegraut, und auf der Karte wird das Revier in eine der verfügbaren gedreht. Ein geräumtes Revier kann in jede Richtung blicken."
     },
     "state": {
-      "all": "Alle Lager",
+      "all": "Alle Reviere",
       "label": "Zustand",
       "guarded": "Bewacht",
       "cleared": "Geräumt"
@@ -1020,12 +1107,12 @@
       "label": "Stärke",
       "strong": "Stark",
       "weak": "Schwach",
-      "help": "Starke Lager würfeln hohe Stufen aus und beanspruchen einen weiten Landstrich. In ihrer Nähe landet kein neuer Spieler. Schwache Lager würfeln niedrige Stufen und beanspruchen nur ihre nächsten Felder: die ersten, sicheren Kämpfe eines neuen Spielers."
+      "help": "Starke Reviere würfeln hohe Stufen aus und beanspruchen einen weiten Landstrich. In ihrer Nähe landet kein neuer Spieler. Schwache Reviere würfeln niedrige Stufen und beanspruchen nur ihre nächsten Felder: die ersten, sicheren Kämpfe eines neuen Spielers."
     },
     "filters": {
       "all": "Alle",
       "ground": "Boden",
-      "none": "Kein Lager passt zu diesen Filtern."
+      "none": "Kein Revier passt zu diesen Filtern."
     },
     "range": "Bewacht {min} bis {max} Felder um sich herum, je nach Stufe (1 bis {levels}).",
     "loot": {
@@ -1035,12 +1122,12 @@
       "wood": "Holz",
       "iron": "Eisen",
       "more": "{kind} ++",
-      "moreHint": "Davon gibt es hier mehr als bei anderen Lagern",
-      "note": "Ein geräumtes Lager bringt Beute. Jedes Lager gibt Nahrung aus der Jagd, ein starkes zusätzlich Eisen aus der Ausrüstung früherer Siedler, die sein Rudel gefressen hat. Manche Lager geben außerdem, was ihr Boden hergibt, und ++ markiert den größten Anteil eines Lagers (doppeltes Gewicht). Der Vorrat wächst mit der Stufe des Lagers, aber langsamer als seine Besatzung. Eine frühe Räumung lohnt sich deshalb weit mehr, als sie kostet.",
+      "moreHint": "Davon gibt es hier mehr als bei anderen Revieren",
+      "note": "Ein geräumtes Revier bringt Beute. Jedes Revier gibt Nahrung aus der Jagd, ein starkes zusätzlich Eisen aus der Ausrüstung früherer Siedler, die sein Rudel gefressen hat. Manche Reviere geben außerdem, was ihr Boden hergibt, und ++ markiert den größten Anteil eines Reviers (doppeltes Gewicht). Der Vorrat wächst mit der Stufe des Reviers, aber langsamer als seine Besatzung. Eine frühe Räumung lohnt sich deshalb weit mehr, als sie kostet.",
       "atLevel": "Auf Stufe {level}"
     },
     "camera": "Richtung",
-    "notKept": "Für bewachte Lager gibt es nur Grafiken für die Richtungen, aus denen man die Tiere am besten sieht",
+    "notKept": "Für bewachte Reviere gibt es nur Grafiken für die Richtungen, aus denen man die Tiere am besten sieht",
     "grounds": {
       "grass": "Gras",
       "sand": "Sand",
@@ -1125,7 +1212,7 @@
     "stage": "Stufe",
     "example": {
       "heading": "Beispielkarte",
-      "body": "Eine kleine Insel, die das Spiel selbst erzeugt hat. Moor, Bach und See sind genau so gezeichnet wie in einer echten Welt. Fahr mit der Maus über ein Feld, um zu sehen, was es ist.",
+      "body": "Eine kleine Insel, die das Spiel erzeugt hat. Fahr mit der Maus über ein Feld, um zu sehen, was es ist.",
       "hoverHint": "Fahr mit der Maus über ein Feld, um zu sehen, was es ist.",
       "river": "Fluss"
     },
@@ -1186,7 +1273,7 @@
       "body": "Vier Gebäude gehören zum Moor. Blättere durch die Stufen, die jedes beim Ausbau durchläuft.",
       "bogoreworks": {
         "name": "Raseneisenerz-Grube",
-        "body": "Der Eisenproduzent auf einfachem Moorboden: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet. Jedes angrenzende Moor-, Bach- oder Seefeld steigert die Ausbeute."
+        "body": "Der Eisenproduzent auf einfachem Moorboden: von ein paar Gruben an den Quellen bis zum Rennofen, der das Erz verhüttet."
       },
       "fisherhut": {
         "name": "Fischerhütte (Halbufer)",
@@ -1366,7 +1453,7 @@
       "heading": "Belagerung",
       "body": "Eine Mauer lässt sich durchbrechen, und zwar Stufe um Stufe. Das schaffen Rammböcke und am Seeende Brander und Brandflöße, aber nur bei einem Angriff auf die Siedlung, zu der die Mauer gehört. Katapulte können keine Mauer beschädigen; sie brennen Türme und alle anderen Gebäude nieder.",
       "rules": {
-        "who": "Schick einen Angriff mit Rammböcken gegen die Siedlung und wähl beim Losschicken das Mauerfeld als Ziel. Bei der Mauer eines Rivalen erledigt das die Aktion „Belagern“ im Ringmenü für dich (sie braucht einen Rammbock zu Hause). Gewinnt deine Armee die Schlacht, schlagen die überlebenden Rammböcke auf dieses Feld. Ein einziger überlebender Rammbock genügt. Verliert deine Armee die Schlacht, schlägt nichts zu. Rammböcke werden in der Belagerungswerkstatt ausgebildet. Auf einem Raubzug zerstören deine Rammböcke und Katapulte nichts.",
+        "who": "Schick einen Angriff mit Rammböcken gegen die Siedlung und wähl beim Losschicken das Mauerfeld als Ziel. Bei der Mauer eines Rivalen erledigt das die Aktion „Belagern“ im Ringmenü für dich (sie braucht einen Rammbock zu Hause). Gewinnt deine Armee die Schlacht, schlagen die überlebenden Rammböcke auf dieses Feld. Ein einziger überlebender Rammbock genügt. Verliert deine Armee die Schlacht, schlägt nichts zu. Rammböcke werden in der Belagerungswerkstatt ausgebildet. Bei einer Plünderung zerstören deine Rammböcke und Katapulte nichts.",
         "ships": "Schiffe beschädigen keine Gebäude an Land. Schickst du Brander (10 pro Stufe) oder Brandflöße (50 pro Stufe) gegen das Seeende einer Mauer und gewinnen deine Schiffe dort den Kampf, verbrennen sie und nehmen der Mauer eine Stufe.",
         "target": "Wählst du kein Ziel oder steht das gewählte Gebäude bei der Ankunft nicht mehr, trifft die Belagerung ein zufälliges Gebäude der Siedlung, das deine überlebenden Belagerungswaffen beschädigen können. Eine Mauer, die nur Katapulten genannt wird, nimmt keinen Schaden.",
         "level": "Eine gewonnene Belagerung nimmt einem Mauerfeld genau eine Stufe, egal wie viele Rammböcke überleben. Das gilt auch für das Tor. Die meisten Gebäude verlieren gegen eine starke Armee mehrere Stufen auf einmal, eine Mauer bricht dagegen Stufe für Stufe. Palisade und Tor haben {levels} Stufen, ein fertig ausgebautes Mauerfeld braucht also {levels} gewonnene Belagerungen. Eine beschädigte Mauer hält Armeen weiter auf, bis ihre letzte Stufe fällt.",
@@ -1380,7 +1467,6 @@
     "intro": "Woher Holz, Ziegel, Nahrung und Eisen kommen und wie Mühlen sie steigern.",
     "toc": {
       "producers": "Produzenten",
-      "boost": "Nachbarbonus",
       "mills": "Mühlen",
       "storage": "Lager",
       "upkeep": "Unterhalt und Schreine"
@@ -1395,7 +1481,7 @@
         "standsOn": "Steht auf",
         "unlock": "Freigeschaltet ab"
       },
-      "perHour": "Alle Angaben gelten pro Stunde und ohne Bonus von Nachbarfeldern, Mühlen oder Schreinen. Nur Gebäude in deinem Reich liefern etwas: Eines außerhalb steht still und verliert Stufen, bis dein Reich es wieder erreicht.",
+      "perHour": "Alle Angaben gelten pro Stunde und ohne Bonus von Mühlen oder Schreinen. Nur Gebäude in deinem Reich liefern etwas: Eines außerhalb steht still und verliert Stufen, bis dein Reich es wieder erreicht.",
       "longhouseUnlock": "Von Anfang an",
       "notes": {
         "farm": "Nur auf einer Insel mit Weizenboden",
@@ -1406,12 +1492,6 @@
       },
       "longhouse": "Das Langhaus ist die Ausnahme: Es liefert mit jeder Stufe dieselbe feste Menge dazu ({amounts} pro Stunde: Holz / Nahrung), statt jedes Mal 20 % mehr zu bringen.",
       "soil": "Jede Insel hat Weizen- oder Kürbisboden, etwa die Hälfte von jedem. Eine {pumpkin} passt nur auf Kürbisboden und bringt auf Stufe 1 {pumpkinRate} Nahrung, wo ein {farm} {farmRate} bringt. Ein {farm} passt nur auf Weizenboden."
-    },
-    "boost": {
-      "heading": "Nachbarbonus",
-      "body": "Jedes der sechs Felder um einen Produzenten, das passt, bringt ihm {per} % mehr, höchstens aber {max} % (bei fünf passenden Feldern). Was passt, hängt vom Gebäude ab.",
-      "boostedBy": "Gesteigert durch",
-      "none": "{herder}, {farm}, {pumpkin} und {brickworks} bekommen keinen Nachbarbonus."
     },
     "mills": {
       "heading": "Mühlen",
@@ -1451,7 +1531,7 @@
       "shrinesLink": "Schreine"
     },
     "adminNote": {
-      "tooltips": "Die Produktionswerte in Tooltips und im Baumenü enthalten den Nachbarbonus, aber keine Mühlen und Schreine. Die Tabellen auf dieser Seite zeigen die Grundwerte."
+      "tooltips": "Die Produktionswerte in Tooltips und im Baumenü enthalten den Bonus der Mühlen, aber nicht den der Schreine. Die Tabellen auf dieser Seite zeigen die Grundwerte."
     }
   },
   "training": {
@@ -1540,7 +1620,7 @@
       "heading": "So läuft ein Kampf",
       "where": "Wo gekämpft wird, entscheidet, wie du kämpfst. In deinem Reich oder im Reich deiner Gilde verteidigen deine Einheiten: Sie kämpfen mit ihrer Verteidigung, dazu kommt der Bonus deiner Türme. Außerhalb kämpfen sie mit ihrem Angriff. Beansprucht keine oder jede Seite das Feld, kämpfen beide mit ihrem Angriff.",
       "winner": "Die stärkere Seite gewinnt. Steht es bei deinem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger. Endet ein Kampf unterwegs unentschieden, ziehen beide Seiten heim.",
-      "losses": "Am Ziel eines Angriffs verliert der Verlierer alles, der Sieger einen Teil seiner Truppen – je knapper der Kampf, desto mehr. Bei einem Überfall und bei jedem Kampf unterwegs verliert keine Seite mehr als die Hälfte.",
+      "losses": "Am Ziel eines Angriffs verliert der Verlierer alles, der Sieger einen Teil seiner Truppen – je knapper der Kampf, desto mehr. Bei einer Plünderung und bei jedem Kampf unterwegs verliert keine Seite mehr als die Hälfte.",
       "volley": "Vor einem Landkampf schlagen die Bogenschützen und Speerwerfer beider Seiten einmal zu. Mehr dazu unter {training}.",
       "trainingLink": "Truppen ausbilden",
       "ships": "Schiffe kämpfen gegen Schiffe, Landtruppen gegen Landtruppen, die Schiffe zuerst. Mehr dazu unter {ships}.",
@@ -1562,7 +1642,7 @@
     },
     "first": {
       "heading": "Deine erste Siedlung",
-      "body": "Deine erste Siedlung suchst du dir aus ein paar Startplätzen aus, die das Spiel dir anbietet. Jeder liegt auf Grasland nahe am Wald, abseits des Meeres, mit Moor in Reichweite für Ton und Eisen und weit weg von starken Wildtierlagern und Riesen."
+      "body": "Deine erste Siedlung suchst du dir aus ein paar Startplätzen aus, die das Spiel dir anbietet. Jeder liegt auf Grasland nahe am Wald, abseits des Meeres, mit Moor in Reichweite für Ton und Eisen und weit weg von starken Revieren und Riesen."
     },
     "more": {
       "heading": "Weitere Siedlungen",
@@ -1578,11 +1658,11 @@
         "minutes": "{n} Min."
       },
       "order": "Die Kosten sind {resources}.",
-      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“.",
+      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen.",
       "escorts": "Du kannst den Siedlern Begleitschutz mitgeben. Er bleibt als Besatzung in der neuen Siedlung.",
       "provisions": "Jeder Siedler trägt {food} Nahrung, alle fünf zusammen {total}. Nimm genug für Hin- und Rückweg mit.",
-      "ambush": "Unterwegs können starke Wildtierlager deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
-      "campsLink": "Wildtierlager",
+      "ambush": "Unterwegs können starke Reviere deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
+      "campsLink": "Wildtiere",
       "movementLink": "Bewegung an Land"
     },
     "sea": {
@@ -1590,7 +1670,7 @@
       "body": "Gib den fünf Siedlern Schiffe aus deiner Heimatbesatzung mit, dann segelt der Zug los. Er startet an deinem {harbour} und landet auf dem Feld, das du gewählt hast: einem Sandfeld direkt am Meer. Tipp dazu auf der Karte ein freies Feld an der Küste an und wähle „Hier landen“.",
       "slots": "Jeder Siedler belegt an Bord einen Platz. Eine Karve nimmt also alle fünf auf und hat noch Platz für Begleitschutz. Brauchen die Truppen mehr Plätze, als die Schiffe haben, kann der Zug nicht aufbrechen. Wie viele Plätze jede Einheit braucht, steht auf der Seite {ships}.",
       "speed": "Auf See ist der Zug so schnell wie sein langsamstes Schiff. Die Siedler bremsen ihn nicht.",
-      "camps": "Lager an Land überfallen einen Zug auf See nie. Der Walweg schon (siehe {camps}).",
+      "camps": "Reviere an Land überfallen einen Zug auf See nie. Der Walweg schon (siehe {camps}).",
       "camp": "Willst du nur einen Brückenkopf am Ufer und keine neue Siedlung, errichte stattdessen ein {camp}.",
       "ships": "Auch die Schiffe bleiben mit dem Begleitschutz in der neuen Siedlung.",
       "shipsLink": "Schiffe und Wasser",
@@ -1623,7 +1703,8 @@
     "new": {
       "heading": "Eine neue Siedlung",
       "body": "Sie startet mit einem {longhouse} auf Stufe 1. Es beansprucht {claim1} Felder, ab Stufe 2 sind es {claim2}. Das Lager enthält je {stock} Holz, Ziegel und Nahrung, aber kein Eisen.",
-      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, nur die Siedler selbst nicht."
+      "garrison": "Alle Einheiten, die mit den Siedlern gezogen sind, bleiben als Besatzung dort, verbraucht werden nur fünf Siedler. Zusätzliche Siedler, etwa aus einer Armee, die schon draußen war, bleiben ebenfalls.",
+      "loot": "Was die Armee als Beute bei sich trägt, wandert in den Vorrat der neuen Siedlung, soweit ihr Lager es fasst."
     },
     "adminNote": {
       "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Landfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline), das die Route mit dem letzten Schritt erreicht."
@@ -1645,12 +1726,15 @@
     },
     "setup": {
       "heading": "Ein Lager errichten",
-      "body": "Du brauchst genau {count} {builders} aus der {workshop} und {cost}. Die Kosten zahlst du, sobald die Armee aufbricht. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an und wähle „Strandlager errichten“.",
+      "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt {carry}, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
         "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
+        "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",
+        "plundered": "Wurden die Lagerkosten unterwegs geplündert, können die Lagerbauer das Lager nicht bauen.",
         "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",
         "waiting": "Solange das Lager entsteht, warten die Truppen auf seinem Feld und die Schiffe ein Feld weit draußen auf dem Wasser.",
-        "garrison": "Die Lagerbauer werden dabei verbraucht. Alles andere, was du mitgeschickt hast, bleibt als Besatzung im Lager.",
+        "garrison": "Zwei Lagerbauer werden dabei verbraucht. Weitere Lagerbauer und alles andere, was du mitgeschickt hast, bleiben als Besatzung im Lager.",
+        "sea": "Zur See tragen die Schiffe das Baumaterial, und nur ihr Stauraum zählt. Eine {karve} oder eine {snekkja} allein schafft die Lagerkosten nicht, eine zweite {karve} oder ein {knarr} schon.",
         "home": "Rufst du die Armee zurück oder besetzt jemand die Stelle, während das Lager entsteht, kommen Lagerbauer und Rohstoffe wieder heim."
       }
     },
@@ -1668,7 +1752,7 @@
     "risks": {
       "heading": "Gefahren",
       "attacked": "Ein Lager kann von Land und vom Meer aus angegriffen werden. Verteidigen keine Truppen es, kannst du es plündern.",
-      "falls": "Ein Lager fällt nur, wenn ein Angriff niemanden darin übrig lässt und der Angreifer selbst noch Truppen hat. Belagerungsgerät braucht er dafür nicht. Ein Überfall plündert das Lager nur.",
+      "falls": "Ein Lager fällt nur, wenn ein Angriff niemanden darin übrig lässt und der Angreifer selbst noch Truppen hat. Belagerungsgerät braucht er dafür nicht. Eine Plünderung raubt das Lager nur aus.",
       "guarded": "Solange Truppen das Lager bewachen – deine eigenen oder die einer Armee, die es unterstützt, Schiffe eingeschlossen –, lässt es sich nicht zerstören, weder mit Katapulten noch mit Rammböcken oder Brandschiffen.",
       "destroyed": "Wird das Lager zerstört, ist es weg – so wie ein Reich endet, wenn sein Langhaus fällt. Alles, was es an Vorräten hatte, ist verloren, bis auf die Beute des Angreifers.",
       "troopsOut": "Sind beim Fall des Lagers Truppen von dort unterwegs, ziehen sie zu deinem nächsten Garnisonsort, den sie erreichen können. Der wird ihr neues Zuhause. Erreichen sie keinen, bleiben sie, wo sie sind, bis ihr Proviant aufgebraucht ist – dann verhungern sie.",
@@ -1727,7 +1811,7 @@
     },
     "linked": {
       "heading": "Verbundene Siedlungen",
-      "body": "Berühren sich die Reiche zweier deiner Siedlungen auf einer Insel, verbinden sie sich zu einem Reich. Es trägt den Namen deiner ältesten Siedlung darin und hat einen gemeinsamen Vorrat: Alles, was du produzierst, fließt hinein, und alles, was du dort baust, ausbildest oder handelst, bezahlst du daraus. Seine Lagerkapazität ist die aller Siedlungen zusammen, ebenso seine Bauplätze, die sich alle Bauaufträge teilen. Du verwaltest das Reich von deiner ältesten Siedlung aus und kannst von dort auf jedem seiner Felder bauen. Deine übrigen Siedlungen darin tauchen in keiner Liste mehr auf, und Rivalen sehen auf jedem Langhaus den Namen der ältesten. Ein Überfall auf eines seiner Langhäuser kann den ganzen Vorrat plündern. Reißt die Verbindung ab, behält jede Siedlung ihren Anteil am Vorrat – im Verhältnis zu ihrer Lagerkapazität."
+      "body": "Berühren sich die Reiche zweier deiner Siedlungen auf einer Insel, verbinden sie sich zu einem Reich. Es trägt den Namen deiner ältesten Siedlung darin und hat einen gemeinsamen Vorrat: Alles, was du produzierst, fließt hinein, und alles, was du dort baust, ausbildest oder handelst, bezahlst du daraus. Seine Lagerkapazität ist die aller Siedlungen zusammen, ebenso seine Baumeister, die sich alle Bauaufträge teilen. Du verwaltest das Reich von deiner ältesten Siedlung aus und kannst von dort auf jedem seiner Felder bauen. Deine übrigen Siedlungen darin tauchen in keiner Liste mehr auf, und Rivalen sehen auf jedem Langhaus den Namen der ältesten. Wer eines seiner Langhäuser plündert, kann den ganzen Vorrat erbeuten. Reißt die Verbindung ab, behält jede Siedlung ihren Anteil am Vorrat – im Verhältnis zu ihrer Lagerkapazität."
     },
     "switching": {
       "heading": "Zwischen deinen Reichen wechseln",
@@ -1749,7 +1833,7 @@
     },
     "example": {
       "heading": "Ein Marsch über die Insel",
-      "intro": "Eine Armee marschiert von ihrer Siedlung auf die andere Seite der Mauer. Die Route hat das Spiel selbst berechnet: Sie führt um das Moor und den Bergrücken herum, durch den Bach, über die Brücke ans andere Ufer des breiten Flusses und durch das Tor.",
+      "intro": "Eine Armee marschiert von ihrer Siedlung auf die andere Seite der Mauer. Ihre Route führt um das Moor und den Bergrücken herum, durch den Bach, über die Brücke ans andere Ufer des breiten Flusses und durch das Tor.",
       "alt": "Eine Beispielinsel mit dem Weg einer Armee von ihrer Siedlung auf die andere Seite einer Mauer.",
       "hoverHint": "Fahr mit der Maus über ein Feld, um zu sehen, was es ist.",
       "total": "Eine {unit}-Armee braucht für die ganze Route {time}.",
@@ -1764,7 +1848,7 @@
         "wideRiver": "Breiter Fluss",
         "stream": "Bach",
         "wall": "Palisade",
-        "gate": "Palisaden-Tor",
+        "gate": "Palisadentor",
         "coast": "Küstenwasser",
         "sea": "Offenes Wasser"
       }
@@ -1814,26 +1898,27 @@
     },
     "road": {
       "heading": "Unterwegs",
-      "camps": "Kommt eine Armee in die Reichweite eines starken Wildtierlagers, wird sie überfallen, außer das Lager ist ruhig. Ein starkes Lager bewacht {min} bis {max} Felder um sich (2 plus seine Stufe). Mehr dazu unter {link}.",
-      "campsLink": "Wildtierlager",
+      "camps": "Kommt eine Armee in die Reichweite eines starken Reviers, wird sie überfallen, außer das Revier ist ruhig. Ein starkes Revier bewacht {min} bis {max} Felder um sich (2 plus seine Stufe). Mehr dazu unter {link}.",
+      "campsLink": "Wildtiere",
       "enemies": "Treffen feindliche Armeen unterwegs aufeinander, kämpfen sie eine Feldschlacht. Armeen desselben Besitzers, derselben Gilde oder von Gilden, die Frieden geschlossen haben, kämpfen nie gegeneinander. Stehen zwei deiner Armeen auf demselben Feld, vereinen sie sich zu einer.",
-      "fleeing": "Nur eine Armee, die nach einer verlorenen Feldschlacht flieht, ist vor Feldschlachten und Überfällen aus Wildtierlagern sicher, höchstens 6 Stunden lang. Du kannst ihr Befehle geben wie jeder anderen Armee, doch mit dem ersten Befehl endet dieser Schutz.",
+      "fleeing": "Nur eine Armee, die nach einer verlorenen Feldschlacht flieht, ist vor Feldschlachten und Überfällen von Wildtieren sicher, höchstens 6 Stunden lang. Du kannst ihr Befehle geben wie jeder anderen Armee, doch mit dem ersten Befehl endet dieser Schutz.",
       "newWalls": "Versperrt eine neue Palisade einer Armee den Weg, sucht sie sich einen anderen – auf dem Hinweg wie auf dem Heimweg. Findet sie keinen, bleibt sie auf dem letzten Feld vor der Palisade stehen, und du bekommst einen Bericht. Steckt sie auf dem Hinweg fest, gibt sie ihr Ziel auf und wartet dort.",
-      "orders": "Jeder Befehl hat ein Ziel gratis. Wegpunkte unterwegs sind eine Premium-Funktion.",
+      "orders": "Jeder Befehl hat ein Ziel und bis zu {free} Wegpunkte gratis. Mit Premium sind es bis zu {premium} Wegpunkte, und du kannst Folgebefehle geben: weitere Stationen, wenn du eine Armee von ihrem Standort aus weiterschickst, und eine Armee umleiten, die noch marschiert. Mehr dazu auf der Seite {link}.",
+      "ordersLink": "Premium",
       "fogStops": "Setzt du einen Wegpunkt oder ein Ziel ins Unerforschte und liegt dort Wasser (bei Schiffen: Land), zieht deine Armee stattdessen zum nächsten Küstenfeld."
     },
     "sendOut": {
       "heading": "Eine Armee losschicken, die schon unterwegs ist",
       "spots": "Deine Truppen stehen in deinem Langhaus, in deinen Wachtürmen, in deinen Häfen und in deinen Werften. Schiffe liegen in Häfen und Werften, im Langhaus nur dann, wenn es am Meer auf Sand steht. Neue Einheiten ziehen an den nächstgelegenen Ort, der sie aufnehmen kann, und eine Armee kehrt dorthin zurück, wo sie losgezogen ist. Hast du sie aus mehreren Orten zusammengestellt, kehrt sie an den Ort zurück, der dem Treffpunkt ihrer Gruppen am nächsten liegt. Willst du Truppen in ein anderes deiner Reiche schicken, tippst du auf eines seiner Felder: Sie verstärken dort als Unterstützung die Besatzung, auf dem Feld, das du angetippt hast, oder im Langhaus.",
-      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
+      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Hat sie Siedler oder Lagerbauer dabei, kann sie außerdem eine Siedlung gründen oder ein Strandlager errichten: Bei „Weiterziehen“ gibt es dann für jedes einen Reiter. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
       "split": "Von einer stehenden Armee kannst du nur einen Teil losschicken. Der Rest bleibt, wo er steht. Eine marschierende Armee zieht immer komplett los.",
       "reach": "Eine Armee zieht nur los, wenn sie das Ziel erreicht und danach noch genug Proviant für den Rückweg hat. Alle anderen siehst du ausgegraut in der Liste, zusammen mit dem Grund.",
       "support": "Eine Armee, die eine andere Siedlung unterstützt, musst du erst zurückrufen.",
-      "halt": "Jede Armee, die unterwegs ist, kannst du anhalten: auf dem Hinweg, auf dem Heimweg oder auf der Flucht nach einem verlorenen Feldkampf. Sie marschiert bis zur Mitte des nächsten Feldes ihrer Route weiter und bleibt dort stehen. Dann verhält sie sich wie eine Armee, die ihr Ziel erreicht hat: Du kannst sie zurückrufen oder weiterschicken, und sie macht sich von allein auf den Heimweg, sobald ihr Proviant von dort aus gerade noch für den Rückweg reicht. Ein angehaltener Angriff, Raubzug, Jagdzug, Unterstützungszug oder Gründungszug verliert sein Ziel, und eine fliehende Armee verliert ihren Schutz. Einen Angriff kannst du jederzeit anhalten, bis er sein Ziel erreicht. Eine Armee im Sammelmarsch, die noch nicht losgezogen ist, verlässt ihn und bleibt zu Hause. Jeder Befehl an eine Armee unterwegs, ob Anhalten, Zurückrufen oder Weiterschicken, wirkt in der Mitte des nächsten Feldes."
+      "halt": "Jede Armee, die unterwegs ist, kannst du anhalten: auf dem Hinweg, auf dem Heimweg oder auf der Flucht nach einem verlorenen Feldkampf. Sie marschiert bis zur Mitte des nächsten Feldes ihrer Route weiter und bleibt dort stehen. Dann verhält sie sich wie eine Armee, die ihr Ziel erreicht hat: Du kannst sie zurückrufen oder weiterschicken, und sie macht sich von allein auf den Heimweg, sobald ihr Proviant von dort aus gerade noch für den Rückweg reicht. Ein angehaltener Angriff, Plünderungszug, Jagdzug, Unterstützungszug oder Gründungszug verliert sein Ziel, und eine fliehende Armee verliert ihren Schutz. Einen Angriff kannst du jederzeit anhalten, bis er sein Ziel erreicht. Eine Armee im Sammelmarsch, die noch nicht losgezogen ist, verlässt ihn und bleibt zu Hause. Jeder Befehl an eine Armee unterwegs, ob Anhalten, Zurückrufen oder Weiterschicken, wirkt in der Mitte des nächsten Feldes."
     },
     "sight": {
       "heading": "Was eine Armee sieht",
-      "body": "Wie weit eine marschierende Armee sieht, hängt davon ab, wer mitzieht: Sie sieht so weit wie ihre aufmerksamste Einheit, dazu {bonus} weitere Ringe für jede Stufe der {odin}. Thralls sehen 3 Ringe weit, die meisten Truppen 2, Belagerungswaffen nur 1. Eine Flotte sieht am weitesten: 6 Ringe mit einem Karve, 4 mit einem Langschiff.",
+      "body": "Wie weit eine marschierende Armee sieht, hängt davon ab, wer mitzieht: Sie sieht so weit wie ihre aufmerksamste Einheit, dazu {bonus} weitere Ringe für jede Stufe der {odin}. Knechte sehen 3 Ringe weit, die meisten Truppen 2, Belagerungswaffen nur 1. Eine Flotte sieht am weitesten: 6 Ringe mit einem Karve, 4 mit einem Langschiff.",
       "others": "Marschieren Truppen anderer Spieler durch dein Sichtfeld, siehst du sie in der Farbe ihres Besitzers über die Karte ziehen. Fährst du mit der Maus darüber oder tippst du sie an, siehst du, aus welchen Einheiten sie bestehen. Wohin sie wollen und was sie vorhaben, bleibt dir verborgen."
     },
     "bridges": {
@@ -1898,8 +1983,8 @@
       "camp": "Eine Flotte kann auch Lagerbauer an einen Sandstrand bringen, die dort ein {camp} errichten: einen Stützpunkt für Landungen vom Meer.",
       "walls": "{walls} halten Flotten nicht auf.",
       "wallsLink": "Mauern",
-      "camps": "Lager an Land überfallen nie eine Flotte. Der Walweg liegt auf offener See und überfällt jede Flotte, die auf sein Feld segelt (siehe {camps}).",
-      "campsLink": "Wildtierlager",
+      "camps": "Reviere an Land überfallen nie eine Flotte. Der Walweg liegt auf offener See und überfällt jede Flotte, die auf sein Feld segelt (siehe {camps}).",
+      "campsLink": "Wildtiere",
       "campLink": "Strandlager"
     },
     "troops": {
@@ -1917,7 +2002,7 @@
       "same": "Flotten kämpfen nach denselben Regeln wie Armeen an Land: In deinem Reich verteidigen deine Schiffe mit ihrer Verteidigung, außerhalb kämpfen sie mit ihrem Angriff. Steht es bei einem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger.",
       "shipsOnly": "Ein Angriff besteht aus zwei Kämpfen: zuerst Schiffe gegen Schiffe, dann Landtruppen gegen Landtruppen. Schiffe und Landtruppen kämpfen nie gegeneinander. Deine Schiffe im Hafen verteidigen den Hafen oder die Werft, in der sie liegen (oder dein Langhaus, wenn es am Ufer auf Sand steht), verbündete Flotten kämpfen mit ihnen. Hat das Ziel keine Schiffe, entfällt der Schiffskampf und gilt als gewonnen. Verlierst du ihn, gibt es keinen Landkampf.",
       "shore": "Schiffe beschädigen keine Gebäude an Land. Nur Brander und Brandfloß beschädigen Gebäude, und nur solche im Wasser: einen Hafen, eine Werft, eine Fischerhütte, den Schrein des Njörd und das Seeende einer Mauer. Dabei verbrennen sie: 10 Brander oder 50 Brandflöße nehmen eine Stufe, und mehr Stufen, als ein gewonnener Angriff erlaubt, verliert ein Gebäude nie.",
-      "damage": "Beute gibt es nur nach einem gewonnenen Landkampf: Ein Angriff auf ein Gebäude im Wasser (Hafen, Werft, Fischerhütte, Schrein des Njörd, das Seeende einer Mauer) ist nur ein Schiffskampf und bringt keine Beute, denn deine Truppen an Bord kommen nicht heran. Gebäude an Land beschädigen nur die Belagerungswaffen an Bord (Katapulte, Rammböcke), und zwar im Landkampf eines Angriffs. Bei einem Raubzug zerstören die Belagerungswaffen nichts.",
+      "damage": "Beute gibt es nur nach einem gewonnenen Landkampf: Ein Angriff auf ein Gebäude im Wasser (Hafen, Werft, Fischerhütte, Schrein des Njörd, das Seeende einer Mauer) ist nur ein Schiffskampf und bringt keine Beute, denn deine Truppen an Bord kommen nicht heran. Gebäude an Land beschädigen nur die Belagerungswaffen an Bord (Katapulte, Rammböcke), und zwar im Landkampf eines Angriffs. Bei einer Plünderung zerstören die Belagerungswaffen nichts.",
       "tower": "Ein {tower} der verteidigenden Siedlung gibt pro Stufe {percent} % Verteidigung dazu.",
       "njord": "Der {shrine} steigert den Angriff deiner Schiffe auf Stufe 1 um {low} %, bis Stufe 5 um {high} %. Mehr unter {shrines}.",
       "shrinesLink": "Schreine"
@@ -1938,7 +2023,7 @@
   },
   "shrines": {
     "title": "Schreine",
-    "intro": "Ein Schrein sichert dir die Gunst eines Gottes: einen dauerhaften Bonus für die ganze Siedlung. Pro Siedlung bekommst du nur einen Schrein, die Wahl zählt also.",
+    "intro": "Ein Schrein sichert dir die Gunst eines Gottes: einen dauerhaften Bonus für die ganze Siedlung. Pro Siedlung bekommst du nur einen Schrein.",
     "rules": {
       "heading": "Die Regeln",
       "oneShrine": "Eine Siedlung kann insgesamt nur einen Schrein haben, gleich für welchen Gott. Auch die Odin-Statue zählt als Schrein.",
@@ -2005,6 +2090,103 @@
       "„Land!“ Der Nebel hebt sich, und deine Siedlung beginnt."
     ],
     "watch": "Intro ansehen"
+  },
+  "premium": {
+    "title": "Premium",
+    "intro": "Premium unterstützt das Spiel und bringt nur Komfort: weniger Warten, bequemere Befehle und ein paar zusätzliche Ansichten. Jeder Abschnitt zeigt die Funktion an den Ansichten des Spiels selbst, links ohne Premium und rechts mit Premium, wo es beides gibt.",
+    "toc": {
+      "get": "Premium bekommen",
+      "queue": "Warteschlange beim Bauen",
+      "quick": "Schnellausbau",
+      "quickBuild": "Schnellbau",
+      "army": "Armeebefehle",
+      "split": "Aufteilung „Am schnellsten“",
+      "simulator": "Kampfsimulator",
+      "realms": "Reichsdetails",
+      "leaderboard": "Bestenliste im Rückblick",
+      "camps": "Reviere auf der Weltkarte"
+    },
+    "compare": {
+      "free": "Ohne Premium",
+      "premium": "Mit Premium"
+    },
+    "get": {
+      "heading": "Premium bekommen",
+      "body": "Dein Konto zu registrieren ist eine Aufgabe: {quest}. Sie bringt dir statt Rohstoffen {days} Tage Premium. Du kannst sie in deiner ersten Siedlung einer Welt einlösen. Löst du sie später noch einmal ein, kommen die Tage ans Ende des Premiums, das du dann noch hast.",
+      "reward": "Belohnung",
+      "techNote": "Admins können auf der Admin-Seite für Nutzer dauerhaft Premium vergeben. Ein Konto gilt als Premium, solange diese dauerhafte Markierung gesetzt ist oder sein Premium-Ende in der Zukunft liegt. Der Server prüft das bei jeder Anfrage."
+    },
+    "queue": {
+      "heading": "Warteschlange beim Bauen",
+      "body": "Jede Siedlung hat nur wenige Baumeister. Ohne Premium kannst du keinen weiteren Bau in Auftrag geben, solange alle Baumeister beschäftigt sind. Mit Premium warten Aufträge in der Warteschlange hinter den Baumeistern, so viele, wie die Siedlung Baumeister hat, mindestens aber {min}. Ihre Kosten legt das Spiel sofort zurück, und sie starten der Reihe nach, sobald ein Baumeister frei wird.",
+      "lapse": "Endet dein Premium, bleiben die wartenden Aufträge bestehen und starten trotzdem. Einen neuen kannst du erst hinzufügen, wenn alle gestartet sind.",
+      "freeCaption": "Beide Baumeister sind beschäftigt: Die Karte sagt, dass kein Baumeister frei ist.",
+      "premiumCaption": "Der Auftrag wartet hinter den laufenden Bauten und startet von selbst."
+    },
+    "quick": {
+      "heading": "Schnellausbau",
+      "body": "Mit Premium baust du ein Gebäude auf der Karte per Umschalt+Klick um eine Stufe aus. Hältst du die Ausbau-Blase des Ringmenüs gedrückt, schaltet sich der Schnellausbau ein: Danach baut jeder Tipp auf ein Gebäude es aus.",
+      "free": "Ohne Premium baust du über die Ausbau-Blase des Ringmenüs aus. Hältst du Umschalt über einem Gebäude gedrückt, zeigt sein Kasten stattdessen eine gesperrte Premium-Zeile.",
+      "time": "Premium sagt dir außerdem, wie lange es dauert, bis du den nächsten Ausbau bezahlen kannst: im Kasten des Gebäudes und auf der Karte des Ringmenüs. Ohne Premium siehst du nur, dass Rohstoffe fehlen.",
+      "boxFreeCaption": "Rohstoffe fehlen, und Umschalt ist gedrückt.",
+      "boxPremiumCaption": "Die Zeit, bis du es bezahlen kannst, und mit Umschalt der Schnellausbau.",
+      "cardFreeCaption": "Die Karte nennt, was fehlt.",
+      "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
+      "shortLabel": "Rohstoffe fehlen",
+      "shiftLabel": "Umschalt gedrückt"
+    },
+    "quickBuild": {
+      "heading": "Schnellbau",
+      "shift": "Halte Umschalt gedrückt und klicke auf ein leeres Feld: Das Ringmenü öffnet sich gleich bei den Gebäudegruppen.",
+      "againLabel": "Nochmal bauen",
+      "again": "Halte Strg gedrückt (am Mac Cmd): Das Gebäude, das du zuletzt gebaut hast, erscheint blass auf dem Feld unter deiner Maus, mit grünem Rand, wo es passt, und rotem, wo nicht. Mit einem Klick baust du es dort.",
+      "modeLabel": "Baumodus",
+      "mode": "Halte die Schaltfläche eines Gebäudes im Ringmenü gedrückt, bis sich ihr Ring schließt. Danach baut jeder Tipp auf ein Feld dieses Gebäude. Mit ✕ beendest du den Modus.",
+      "wallsLabel": "Palisaden",
+      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude, halte Strg gedrückt (am Mac Cmd) und zieh über die Felder, um eine ganze Mauer zu planen. Lass los und bestätige, dann wird sie gebaut.",
+      "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
+      "free": "Ohne Premium baust du über das Ringmenü."
+    },
+    "army": {
+      "heading": "Armeebefehle",
+      "send": "Schickst du eine Armee von zu Hause los, kannst du ihr gratis bis zu {free} Wegpunkte mitgeben. Mit Premium sind es bis zu {premium}.",
+      "followUp": "Folgebefehle gehen an eine Armee, die schon draußen ist. Sie von ihrem Standort aus weiterzuschicken ist mit einem Ziel gratis; weitere Stationen unterwegs brauchen Premium. Auch eine Armee umzuleiten, die noch marschiert, braucht Premium: mit {append} an der Armee oder indem du in der Auswahl eine marschierende Armee wählst.",
+      "freeCaption": "Eine marschierende Armee: Ihr Befehlsknopf ist gesperrt.",
+      "premiumCaption": "Dieselbe Armee: Du kannst sie umleiten.",
+      "techNote": "Auch der Server verlangt Premium, um einen Marsch umzuleiten oder von unterwegs zusätzliche Stationen zu planen. Das Spiel zeigt die Knöpfe vorher gesperrt an."
+    },
+    "split": {
+      "heading": "Aufteilung „Am schnellsten“",
+      "body": "Hat eine Siedlung mehrere Gebäude derselben Art, kannst du einen Ausbildungsauftrag auf sie verteilen. Ohne Premium bildest du in diesem Gebäude aus oder verteilst gleichmäßig. Premium bringt {fastest}: Es teilt die Einheiten so auf, dass jeder Auftrag so früh wie möglich fertig wird und alle dicht beieinander. Mehr dazu auf der Seite {training}.",
+      "fastest": "Am schnellsten",
+      "trainingLink": "Truppen ausbilden"
+    },
+    "simulator": {
+      "heading": "Kampfsimulator",
+      "body": "Mit Premium kannst du eine Schlacht zwischen Armeen, die du selbst zusammenstellst, durchspielen, ohne jemanden loszuschicken. Nichts wird gespeichert, und in deinem Spiel ändert sich nichts. Du findest ihn unter {path}, sobald du angemeldet bist.",
+      "caption": "Ein simulierter Kampf liest sich wie ein echter Kampfbericht."
+    },
+    "realms": {
+      "heading": "Reichsdetails",
+      "body": "Mit Premium bekommst du die erweiterte Reichsauswahl automatisch, du musst nichts einstellen. Ohne Premium ist die Auswahl die schlichte Liste deiner Inseln und Reiche, in der du das Reich wechselst, die Karte zentrierst und umbenennst.",
+      "desktop": "Mit Premium zeigt ein Detailbereich neben der Liste das Reich unter deinem Mauszeiger. Du siehst seine Insel und seinen Namen, jedes Langhaus mit seiner Stufe, was gerade gebaut wird und wie lange noch, die Armeen unterwegs und die Besatzung. Mit einem Knopf wechselst du dorthin. Ein goldener Punkt markiert ein Reich ohne Bauauftrag, und neben dem Reichsnamen in der oberen Leiste steht, wie viele Reiche das sind. Strandlager zählen nie mit.",
+      "phone": "Auf dem Handy erscheinen die Reiche als Karten unter den Insel-Tabs, jede mit ihren Langhäusern und einer Statuszeile. Hat eine Insel nur ein Reich, zeigt ihre Karte alle Details samt Wechseln-Knopf.",
+      "freeCaption": "Die schlichte Inselliste.",
+      "premiumCaption": "Die Inselliste, daneben die Details eines Reichs."
+    },
+    "leaderboard": {
+      "heading": "Bestenliste im Rückblick",
+      "body": "Ohne Premium siehst du nur die aktuelle Bestenliste. Mit Premium blätterst du durch die letzten {weeks} abgeschlossenen Wochen zurück."
+    },
+    "camps": {
+      "heading": "Reviere auf der Weltkarte",
+      "body": "Mit Premium markiert die Weltkarte jedes bestehende Revier auf den Inseln, die du gesehen hast, mit einer Pfote: rot bei einem starken Revier, hell bei einem schwachen. Ohne Premium zeigt die Weltkarte keine Reviermarken, auf der Inselkarte siehst du die Reviere aber weiterhin, wenn du dort hinschaust. Mehr dazu auf der Seite {link}.",
+      "link": "Wildtiere",
+      "freeCaption": "Keine Lagermarken auf der Weltkarte.",
+      "premiumCaption": "Eine Pfote auf jedem bestehenden Revier.",
+      "loading": "Karte wird geladen…",
+      "techNote": "Die Pfoten zeichnet der Weltkarten-Renderer unter dem Nebel. Die Lagerdaten erreichen den Client nur für Inseln, die der Spieler gesehen hat."
+    }
   },
   "historyNotes": {
     "toggle": "Geschichte zeigen",

@@ -186,7 +186,6 @@ export interface BuildingHudInput {
   /** Odin's Wisdom: the settlement's build time factor (`WorldModel.wisdomFactor`); 1 when omitted. */
   wisdomFactor?: number;
   /** For `buildingStatsFor`. */
-  matchingNeighbours?: number;
   onLake?: boolean;
   radiusBoostPercent?: number;
   feast?: { secondsLeft: number | null; totalSeconds: number; renownGain: number } | null;
@@ -289,7 +288,7 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
   const maxLevel = maxLevelFor(type as BuildingKind);
   const isLonghouse = type === 'longhouse';
   const crown = false;
-  const stats = buildingStatsFor(type as BuildingKind, level, input.matchingNeighbours ?? 0, input.onLake ?? false, input.radiusBoostPercent ?? 0);
+  const stats = buildingStatsFor(type as BuildingKind, level, input.onLake ?? false, input.radiusBoostPercent ?? 0);
 
   const vm: BuildingHudViewModel = {
     coord,
@@ -388,6 +387,8 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
     hexBusy,
     rates: input.rates,
     storageCap: input.storageCap,
+    // The view model keeps the time for every account; `rowsFor` shows it to premium accounts only.
+    premium: true,
   });
   const base = {
     targetLevel: verdict.nextLevel,

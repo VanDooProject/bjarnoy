@@ -19,12 +19,10 @@ import {
   MILL_LEVELS,
   PRODUCER_LEVELS,
   buildableProducerTypes,
-  boostTerrainsOf,
   millBoostAt,
-  neighbourBoost,
 } from '../lib/docs/productionDocs';
 
-// The production page: what each producer makes, the neighbour boost, the mills that raise producers, the storage
+// The production page: what each producer makes, the mills that raise producers, the storage
 // that caps everything and the upkeep that eats food. Every number comes from the building catalogue, the economy
 // formulas (buildingEconomy.ts) or the few backend mirrors in productionDocs.ts.
 
@@ -93,18 +91,6 @@ const longhouseRow = computed(() => ({
 const pumpkinPerHour = computed(() => Math.round(definitionAt('pumpkinfarm', 1)?.productionPerHour.food ?? 0));
 const farmPerHour = computed(() => Math.round(definitionAt('farm', 1)?.productionPerHour.food ?? 0));
 
-// --- neighbour boost ---------------------------------------------------------------------------------------------
-
-const boost = neighbourBoost();
-const boostRows = computed(() =>
-  (['lumberjack', 'quarry', 'fishinghut', 'bogoreworks'] as const)
-    .filter((type) => catalogue.byType[type]?.[0]?.newPlacementDisabled !== true)
-    .map((type) => ({
-      type,
-      terrains: boostTerrainsOf(type as BuildingKind).map(terrainName).join(', '),
-    })),
-);
-
 // --- mills -------------------------------------------------------------------------------------------------------
 
 const millRows = computed(() =>
@@ -136,7 +122,7 @@ const storageRows = computed(() =>
 );
 
 const tocLinks = computed(() =>
-  ['producers', 'boost', 'mills', 'storage', 'upkeep'].map((id) => ({ href: `#${id}`, label: t(`docs.production.toc.${id}`) })),
+  ['producers', 'mills', 'storage', 'upkeep'].map((id) => ({ href: `#${id}`, label: t(`docs.production.toc.${id}`) })),
 );
 </script>
 
@@ -193,33 +179,6 @@ const tocLinks = computed(() =>
         <template #farm><BuildingLink type="farm" /></template>
         <template #pumpkinRate>{{ pumpkinPerHour }}</template>
         <template #farmRate>{{ farmPerHour }}</template>
-      </i18n-t>
-    </section>
-
-    <section id="boost" class="block">
-      <h2>{{ $t('docs.production.boost.heading') }}</h2>
-      <p class="text">{{ $t('docs.production.boost.body', { per: boost.perNeighbour, max: boost.max }) }}</p>
-      <DocsTableScroll>
-        <table class="small" data-testid="boost-table">
-          <thead>
-            <tr>
-              <th>{{ $t('docs.production.producers.columns.building') }}</th>
-              <th>{{ $t('docs.production.boost.boostedBy') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row in boostRows" :key="row.type" :data-boost="row.type">
-              <th scope="row" class="name"><BuildingLink :type="row.type" always /></th>
-              <td>{{ row.terrains }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </DocsTableScroll>
-      <i18n-t keypath="docs.production.boost.none" tag="p" class="text" scope="global">
-        <template #herder><BuildingLink type="reindeerherder" /></template>
-        <template #farm><BuildingLink type="farm" /></template>
-        <template #pumpkin><BuildingLink type="pumpkinfarm" /></template>
-        <template #brickworks><BuildingLink type="claybrickworks" /></template>
       </i18n-t>
     </section>
 

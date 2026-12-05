@@ -38,12 +38,23 @@ import {
   badgeOccluded,
   type OcclusionCircle,
 } from './markerOcclusion';
-import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Texture, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, parseKey } from '../hex/coords';
-import { isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
+import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
+import { routeDisplayPointsOnMap } from './routeLine';
+import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
+import {
+  borderFractionNear,
+  borderLoopFrom,
+  dashPolyline,
+  halfPolyline,
+  labelPlacement,
+  polylineUpTo,
+  type LabelPlacement,
+} from './millReachGeometry';
 import type { Camera } from './camera';
-import { DIAL_FINISH_MS, DIAL_REJECT_MS, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
+import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
@@ -146,6 +157,29 @@ const CART_MARKER_SIZE = 36;
 // owner colour or CART.
 const RANGE_TINT_COLOR = 0xffffff;
 const RANGE_TINT_ALPHA = 0.16;
+// The selected mill's reach (`setMillReach`), in world units like the hex outlines (they scale with the zoom).
+const MILL_REACH_NAVY = 0x101923;
+const MILL_REACH_TINT_ALPHA = 0.2;
+const MILL_REACH_BOOSTED_ALPHA = 0.34;
+const MILL_REACH_OUTLINE_WIDTH = 2;
+const MILL_REACH_BORDER_WIDTH = 3;
+const MILL_REACH_DASH_ON = 10;
+const MILL_REACH_DASH_OFF = 7;
+/** The arrow ring's diameter as a share of the hex width, and how much the ground perspective squashes it vertically. */
+const MILL_REACH_ARROW_DIAMETER = 0.5;
+const MILL_REACH_GROUND_SQUASH = 0.58;
+/** About 34 screen px at the default settlement zoom (`SETTLEMENT_DEFAULT_ZOOM`), still readable (about 22 px) zoomed out. */
+const MILL_REACH_FONT_SIZE = 40;
+/** The block arrow in a 24 x 24 box centred on 0 (the ring's disc has radius 12 there). */
+const MILL_REACH_ARROW: readonly (readonly [number, number])[] = [
+  [0, -7.5],
+  [6.5, 0],
+  [2.5, 0],
+  [2.5, 7],
+  [-2.5, 7],
+  [-2.5, 0],
+  [-6.5, 0],
+];
 const HOVER_FILL = 0xffffff;
 const HOVER_STROKE = 0xffe9c2;
 
@@ -504,6 +538,13 @@ export interface HexMapRendererOptions {
    */
   onLongPressProgress?: (state: { screen: { x: number; y: number } } | null) => void;
   /**
+   * A paint drag (`setPaintDragEnabled`): a primary press on the map that, instead of panning, reports the hexes the pointer
+   * passes. `start` (the hex the press began on) comes when the pointer first enters another hex, followed at once by `enter` for it;
+   * `enter` follows for every hex the pointer enters (the host fills gaps between two reports); `end` when the press is released.
+   * A press that never leaves its hex is an ordinary tap and reports none of this.
+   */
+  onPaintDrag?: (phase: 'start' | 'enter' | 'end', coord: AxialCoord) => void;
+  /**
    * A tap landed on an army's marker (while the send picker is open, only on its `pick` markers; otherwise on any own marker): the
    * army's id and the marker's canvas position, so the host can show a hint beside it. While the send picker is open the tap does not reach the tile below (`armyTapSwallowed`); otherwise it does.
    */
@@ -556,6 +597,33 @@ export interface HexMapRendererOptions {
  * between polls and a `refreshArmies()` that returns the same leg produces
  * the exact same interpolation — no jump on re-sync (see `resolveArmyPoint`).
  */
+/** What `setMillReach` shows: the mill's hex, every hex of its reach, the boosted buildings among them and the boost text. */
+export interface MillReachData {
+  origin: AxialCoord;
+  reach: AxialCoord[];
+  boosted: AxialCoord[];
+  label: string;
+}
+
+interface MillReachState {
+  key: string;
+  data: MillReachData;
+  loop: ReturnType<typeof borderLoopFrom>;
+  /** The border's two halves from its bottom vertex, drawn up both sides at once. */
+  halves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>];
+  arrows: { coord: AxialCoord; at: number }[];
+  label: LabelPlacement | null;
+  phase: MillReachPhase;
+  startedAt: number;
+  /** The phase has run out and what is drawn is final, so `drawMillReach` skips frames until something changes. */
+  settled: boolean;
+}
+
+function millReachKey(data: MillReachData): string {
+  const keys = (cs: AxialCoord[]) => cs.map((c) => `${c.q},${c.r}`).join(';');
+  return `${data.origin.q},${data.origin.r}|${keys(data.reach)}|${keys(data.boosted)}|${data.label}`;
+}
+
 export interface ArmyOverlayMovement {
   /** The active leg's route, start hex included (`MovementResponse.path`, or `returnPath` while returning). */
   path: AxialCoord[];
@@ -989,6 +1057,12 @@ export function fadeAlphaAt(elapsedMs: number, delayMs: number, durationMs: numb
 // One tile-art size for both views — see the module comment above.
 export const TILE_W = 168;
 export const TILE_H = TILE_W * TILE_ART_TOPFACE_H_FRAC;
+
+/**
+ * Tolerance for "on the edge" when drawing an army route: the line may run along the edge of (or touch a vertex of) a hex
+ * that is not on the route, but not enter its interior by more than this, in world px.
+ */
+const ROUTE_LINE_EPS = 1e-6 * TILE_H;
 const TILE_CANVAS_H = TILE_W * (TILE_ART_NATIVE_H / TILE_ART_NATIVE_W);
 const TILE_TOPFACE_Y_OFFSET = TILE_W * TILE_ART_TOPFACE_Y_FRAC;
 // How far past the viewport edge (world-space) coordsInRect/isEntirelyDeepFog
@@ -1032,6 +1106,19 @@ function hexInBounds(c: AxialCoord, b: ReturnType<typeof hexBoundsOfRect>): bool
   const row = c.r + (c.q - (c.q & 1)) / 2;
   return c.q >= b.colMin && c.q <= b.colMax && row >= b.rowMin && row <= b.rowMax;
 }
+
+/** The quick build's ghost: `type` as it would look on `coord`, and whether the build ring lets it be placed there. */
+export interface BuildGhost {
+  coord: AxialCoord;
+  type: string;
+  fits: boolean;
+}
+/** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
+const BUILD_GHOST_FITS_COLOR = 0x4caf6a;
+const BUILD_GHOST_BLOCKED_COLOR = 0xe2705f;
+const BUILD_GHOST_ALPHA = 0.65;
+/** The dark line under the ghost's outline, so green still reads on grass and forest. */
+const BUILD_GHOST_UNDERLINE = 0x0a141b;
 
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
@@ -1939,7 +2026,9 @@ export type WorldLayerName =
   | 'hover'
   | 'terrainTop'
   | 'range'
-  | 'highlight';
+  | 'millReach'
+  | 'highlight'
+  | 'buildGhost';
 
 /**
  * The order `world`'s children are added in — docs/design/water-shader.md §3.2
@@ -1977,7 +2066,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'highlight'];
+  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2359,6 +2448,18 @@ export class HexMapRenderer {
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
+  // The quick build's ghosts (`setBuildGhosts`): the would-be building of the hovered hex (or of every hex of a painted wall line),
+  // faded, above the ground art. Each ghost hex gets its own green or red outline here too (`applyBuildGhosts`), above the trees;
+  // the hover outline skips it.
+  private buildGhostLayer = new Container();
+  // One sprite per ghost, pooled (wall painting shows a whole line of them); unused ones are hidden.
+  private buildGhostSprites: Sprite[] = [];
+  // The ghosts' hex outlines, in the ghost layer above the trees (the settlement view's hover outline lies under them).
+  private buildGhostOutline = new Graphics();
+  private buildGhostStates: BuildGhost[] = [];
+  /** Where each ghost sprite rests (world units), by sprite index; the shake offsets them from here. */
+  private buildGhostRests: { x: number; y: number }[] = [];
+  private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
   // on `options.highlightCoord`, redrawn every tick since the pulse itself
   // is time-based, unlike everything else here which only redraws on a
@@ -2387,6 +2488,23 @@ export class HexMapRenderer {
   // hidden under fog with no extra check needed here.
   private rangeLayer = new Graphics();
   private rangeOverlay: AxialCoord[] | null = null;
+  // The selected radius-boost mill's reach (`setMillReach`): the tint, the dashed border, the arrows on the boosted buildings and the
+  // boost label. Animated from `onTick` (`drawMillReach`) while its IN/OUT phase runs, drawn once when settled.
+  private millReachLayer = new Container();
+  private millReachGraphics = new Graphics();
+  private millReachLabel = new Text({
+    text: '',
+    style: {
+      fontFamily: 'Outfit',
+      fontWeight: '800',
+      fontSize: MILL_REACH_FONT_SIZE,
+      fill: GOLD,
+      stroke: { color: MILL_REACH_NAVY, width: MILL_REACH_FONT_SIZE * 0.18, join: 'round' },
+    },
+    resolution: 3,
+  });
+  private millReach: MillReachState | null = null;
+  private hudMotion = true;
   // Construction progress dials — just stores data, drawn every tick into
   // `highlightLayer` (above the buildings) in settlement mode only.
   private constructionDials: ConstructionDial[] | null = null;
@@ -2607,6 +2725,10 @@ export class HexMapRenderer {
   // stays within the tap slop for LONG_PRESS_MS fires `onLongPress`, and touch taps no longer wait out the double-tap window
   // (`handleTap`): the mode that turns this on is one where repeated taps on one spot must each count.
   private longPressEnabled = false;
+  // Paint drag (`setPaintDragEnabled`): off, a press pans as it always did. On, a primary press starts a paint drag instead (checked
+  // at the press only: a drag that has begun runs on whatever the switch does meanwhile).
+  private paintDragEnabled = false;
+  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean } | null = null;
   private longPressScreen: { x: number; y: number } | null = null;
   private longPress = new LongPressTracker(
     {
@@ -2674,6 +2796,8 @@ export class HexMapRenderer {
   private options: HexMapRendererOptions;
 
   constructor(options: HexMapRendererOptions) {
+    this.millReachLabel.visible = false;
+    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
@@ -2874,7 +2998,9 @@ export class HexMapRenderer {
       hover: this.hoverLayer,
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
+      millReach: this.millReachLayer,
       highlight: this.highlightLayer,
+      buildGhost: this.buildGhostLayer,
     };
   }
 
@@ -3103,6 +3229,7 @@ export class HexMapRenderer {
     this.mapAnimMs += this.app!.ticker.deltaMS * waterDebugTuning.mapAnimationSpeed;
     this.advanceTopAnimations(clampAnimationDeltaMs(this.app!.ticker.deltaMS) * waterDebugTuning.mapAnimationSpeed);
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
+    this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
     // modes, not just settlement: the governor is measuring this device's
     // general Pixi frame rate (worldModel.tick, fog, markers, the camera
@@ -3183,6 +3310,7 @@ export class HexMapRenderer {
     this.fogField.tick(now, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
     this.drawHighlight();
+    this.drawMillReach();
   };
 
   /**
@@ -3217,6 +3345,108 @@ export class HexMapRenderer {
    */
   private animateCameraTo(target: Camera, durationMs: number) {
     this.cameraAnim = { from: { ...this.camera }, to: target, startedAt: performance.now(), durationMs };
+  }
+
+  /**
+   * Shows the reach of the selected radius-boost mill (see `millReachFor`): the tinted hexes, a dashed border, an arrow on every
+   * boosted building and `label` (the boost) on the border. New data plays the IN animation (replacing what was shown); null plays
+   * OUT and then clears. Setting what is already shown changes nothing.
+   */
+  setMillReach(data: MillReachData | null) {
+    const shown = this.millReach;
+    if (!data) {
+      if (shown && shown.phase === 'in') this.millReach = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      return;
+    }
+    const key = millReachKey(data);
+    if (shown && shown.key === key && shown.phase === 'in') return;
+    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.reach], TILE_W, TILE_H));
+    const arrows = data.boosted.map((coord) => {
+      const grid = isoGridPosition(coord, TILE_W, TILE_H);
+      const centre = { x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET };
+      return { coord, at: borderFractionNear(loop, centre) };
+    });
+    this.millReach = {
+      key,
+      data,
+      loop,
+      halves: [halfPolyline(loop, 1), halfPolyline(loop, -1)],
+      arrows,
+      label: labelPlacement(loop, MILL_REACH_FONT_SIZE * 0.75),
+      phase: 'in',
+      startedAt: performance.now(),
+      settled: false,
+    };
+    this.millReachLabel.text = data.label;
+  }
+
+  /** Redraws the mill reach while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
+  private drawMillReach(force = false) {
+    const state = this.millReach;
+    if (!state) return;
+    if (state.settled && !force) return;
+    const frame = millReachFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
+    const g = this.millReachGraphics;
+    g.clear();
+    if (state.phase === 'out' && frame.done) {
+      this.millReach = null;
+      this.millReachLabel.visible = false;
+      return;
+    }
+    const data = state.data;
+    const boosted = new Set(data.boosted.map((c) => `${c.q},${c.r}`));
+    for (const c of data.reach) {
+      if (boosted.has(`${c.q},${c.r}`)) continue;
+      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: MILL_REACH_TINT_ALPHA * frame.tintAlpha });
+    }
+    const boostedFill = MILL_REACH_TINT_ALPHA * frame.tintAlpha + (MILL_REACH_BOOSTED_ALPHA - MILL_REACH_TINT_ALPHA) * frame.outlineAlpha;
+    for (const c of data.boosted) {
+      drawHexOutline(g, this.hexOutline(c, MILL_REACH_OUTLINE_WIDTH), GOLD, boostedFill, MILL_REACH_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    }
+    this.drawMillReachBorder(state, frame);
+    state.arrows.forEach((arrow, i) => this.drawMillReachArrow(arrow.coord, frame.arrows[i]!));
+    this.positionMillReachLabel(state.label, frame);
+    if (frame.done) state.settled = true;
+  }
+
+  private drawMillReachBorder(state: MillReachState, frame: MillReachFrame) {
+    if (frame.border <= 0) return;
+    for (const half of state.halves) {
+      for (const dash of dashPolyline(polylineUpTo(half, frame.border), MILL_REACH_DASH_ON, MILL_REACH_DASH_OFF)) {
+        this.millReachGraphics.moveTo(dash[0]!.x, dash[0]!.y);
+        for (const p of dash.slice(1)) this.millReachGraphics.lineTo(p.x, p.y);
+      }
+    }
+    this.millReachGraphics.stroke({ width: MILL_REACH_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
+  }
+
+  /** A flat arrow in a ring lying on the hex: the disc and ring squashed by the ground perspective, the arrow pointing up the map. */
+  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    if (pop.alpha <= 0 || pop.scale <= 0) return;
+    const grid = isoGridPosition(coord, TILE_W, TILE_H);
+    const cx = grid.x + TILE_W / 2;
+    const cy = grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET;
+    const unit = ((TILE_W * MILL_REACH_ARROW_DIAMETER) / 2 / 12) * pop.scale;
+    const rx = 12 * unit;
+    const ry = rx * MILL_REACH_GROUND_SQUASH;
+    const g = this.millReachGraphics;
+    g.ellipse(cx, cy, rx, ry).fill({ color: MILL_REACH_NAVY, alpha: 0.55 * pop.alpha });
+    g.ellipse(cx, cy, rx, ry).stroke({ width: rx * 0.09, color: GOLD, alpha: pop.alpha });
+    g.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+  }
+
+  private positionMillReachLabel(placement: LabelPlacement | null, frame: MillReachFrame) {
+    const text = this.millReachLabel;
+    if (!placement || frame.label.alpha <= 0 || frame.label.scale <= 0) {
+      text.visible = false;
+      return;
+    }
+    text.visible = true;
+    text.anchor.set(0.5);
+    text.position.set(placement.x, placement.y);
+    text.rotation = placement.rotation;
+    text.scale.set(frame.label.scale);
+    text.alpha = frame.label.alpha;
   }
 
   /** Issue #159 part B: a flat white wash over every hex in range — fill only, no outline. Static: redrawn only when `setRangeOverlay` changes the hexes. */
@@ -3383,6 +3613,14 @@ export class HexMapRenderer {
         this.setCursor('grabbing');
         return;
       }
+      if (this.paintDragEnabled && screen && e.pointerType === 'mouse' && e.button === 0) {
+        this.dropPendingTap();
+        this.idleDrift = false;
+        const origin = this.hexAtPointer(screen).coord;
+        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false };
+        this.setHoveredCoord(null);
+        return;
+      }
       this.startDrag(e);
       if (this.longPressEnabled && screen && (e.pointerType !== 'mouse' || e.button === 0)) {
         this.longPressScreen = screen;
@@ -3517,6 +3755,21 @@ export class HexMapRenderer {
       this.options.onWaypointMove?.(this.waypointDrag.index, coord);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const screen = this.pointerScreen(e);
+      if (!screen) return;
+      const coord = this.hexAtPointer(screen).coord;
+      const drag = this.paintDrag;
+      if (coordKey(coord) === coordKey(drag.last)) return;
+      if (!drag.started) {
+        drag.started = true;
+        this.options.onPaintDrag?.('start', drag.origin);
+      }
+      drag.last = coord;
+      this.options.onPaintDrag?.('enter', coord);
+      return;
+    }
     if (!this.dragging) {
       if (this.interactionLocked) return;
       // "This pin is draggable" affordance, off the same hit-test the drag
@@ -3584,6 +3837,15 @@ export class HexMapRenderer {
       if (wasTap) this.options.onWaypointTap?.(index);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      // A press that never left its hex is a plain tap (a Ctrl+click with the building in hand still builds it).
+      if (started) this.options.onPaintDrag?.('end', last);
+      else this.handleTap(e);
+      return;
+    }
     // Not a pointer this gesture is tracking (e.g. its down never reached
     // this canvas, or it already ended) — nothing to release.
     if (!this.dragging) return;
@@ -3604,6 +3866,13 @@ export class HexMapRenderer {
       if (e.pointerId !== this.waypointDrag.pointerId) return;
       this.waypointDrag = null;
       this.setCursor('');
+      return;
+    }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      if (started) this.options.onPaintDrag?.('end', last);
       return;
     }
     if (!this.dragging) return;
@@ -3760,7 +4029,7 @@ export class HexMapRenderer {
         .fill({ color: HOVER_FILL, alpha: 0.28 })
         .stroke({ width: 4, color: HOVER_STROKE, alpha: 1 });
     } else {
-      drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+      this.drawHoverOutline(coord);
     }
 
     if (mode === 'settlement') {
@@ -3768,6 +4037,110 @@ export class HexMapRenderer {
       const info = this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river);
       this.options.onHoverChange?.(onMarker ? { ...info, onMarker: true } : info);
     }
+  }
+
+  /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhosts`). */
+  private drawHoverOutline(coord: AxialCoord) {
+    // A ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhosts`), above the trees.
+    if (this.buildGhostStates.some((g) => coordKey(g.coord) === coordKey(coord))) return;
+    drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+  }
+
+  /**
+   * The quick build's ghosts (premium, docs/design/quick-build.md): the level-1 art of each ghost's `type` drawn faded on its `coord`,
+   * and that hex's outline green where `fits` and red (with the ghost tinted red) where not; an empty list removes them all. A
+   * single hovered hex passes one ghost, wall painting passes a whole line. One sprite per ghost and one outline, redrawn only when a
+   * hex, a type or a verdict changes. Settlement view only.
+   */
+  setBuildGhosts(ghosts: readonly BuildGhost[]) {
+    const prev = this.buildGhostStates;
+    const same = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type && g.fits === ghosts[i].fits);
+    if (same) return;
+    this.buildGhostStates = ghosts.map((g) => ({ ...g }));
+    const sameHexes = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type);
+    if (!sameHexes) this.buildGhostShake = null;
+    this.applyBuildGhosts();
+    // The outline follows: a hex that lost its ghost goes back to white, the hovered ghost hex gets its colour.
+    const hovered = this.hoveredKey;
+    if (hovered) {
+      const at = [...ghosts, ...prev].find((g) => coordKey(g.coord) === hovered)?.coord;
+      if (at && !this.options.worldModel.getTile(at.q, at.r).giant) {
+        this.hoverLayer.clear();
+        this.drawHoverOutline(at);
+      }
+    }
+  }
+
+  /** The ghosts shake sideways like a refused construction dial (same keyframes and time); with `reducedMotion` they do not move. */
+  shakeBuildGhost(reducedMotion: boolean) {
+    if (!this.buildGhostStates.length || reducedMotion) return;
+    this.buildGhostShake = { startedAt: performance.now(), reducedMotion };
+  }
+
+  /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
+  private buildGhostArt(coord: AxialCoord, type: string): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+    const textures = this.textures;
+    if (!textures || this.options.mode !== 'settlement') return null;
+    const { worldModel } = this.options;
+    const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
+    if (tile.giant) return null;
+    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r));
+    const base = this.baseArtOf(coord, plan);
+    if (plan.kind === 'art') {
+      const top = topTextureFor(textures, plan.tile, plan.art);
+      if (top) return { texture: top };
+    }
+    return base.top ?? base;
+  }
+
+  private applyBuildGhosts() {
+    const ghosts = this.buildGhostStates;
+    const outline = this.buildGhostOutline;
+    outline.clear();
+    if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
+    const settlement = this.options.mode === 'settlement';
+    this.buildGhostRests = [];
+    ghosts.forEach((ghost, i) => {
+      if (settlement) {
+        const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
+        const hex = this.hexOutline(ghost.coord, 4);
+        drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
+        drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
+      }
+      const sprite = (this.buildGhostSprites[i] ??= new Sprite());
+      const art = this.buildGhostArt(ghost.coord, ghost.type);
+      if (!art) {
+        sprite.visible = false;
+        this.buildGhostRests[i] = { x: 0, y: 0 };
+        return;
+      }
+      if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
+      const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
+      const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
+      sprite.texture = art.texture;
+      sprite.width = TILE_W;
+      sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
+      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+      sprite.position.set(this.buildGhostRests[i].x, this.buildGhostRests[i].y);
+      sprite.alpha = BUILD_GHOST_ALPHA;
+      sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
+      sprite.visible = true;
+    });
+    for (let i = ghosts.length; i < this.buildGhostSprites.length; i++) this.buildGhostSprites[i].visible = false;
+  }
+
+  /** Per tick: the refused ghosts' shake, in screen px converted to world units. */
+  private tickBuildGhostShake() {
+    const shake = this.buildGhostShake;
+    if (!shake) return;
+    const elapsed = performance.now() - shake.startedAt;
+    const done = elapsed >= REJECT_SHAKE_MS;
+    const offset = done ? 0 : rejectShakeOffset(elapsed, shake.reducedMotion);
+    this.buildGhostRests.forEach((rest, i) => {
+      const sprite = this.buildGhostSprites[i];
+      if (sprite) sprite.position.x = rest.x + offset / this.camera.zoom;
+    });
+    if (done) this.buildGhostShake = null;
   }
 
   /**
@@ -4394,6 +4767,11 @@ export class HexMapRenderer {
   /** Freezes (false) or resumes (true) the drift of the fog and mist layers. */
   setFogMotion(enabled: boolean) {
     this.fogMotion = enabled;
+  }
+
+  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the mill reach only fades instead of drawing and popping. */
+  setHudMotion(enabled: boolean) {
+    this.hudMotion = enabled;
   }
 
   /**
@@ -6669,6 +7047,23 @@ export class HexMapRenderer {
     this.fogViewportListener(range);
   }
 
+  /**
+   * World-space display points of a route, one per hex (see `routeDisplayPoints`): the line and the army marker follow
+   * these instead of the hex centres. Memoized per route, since the marker reads it every frame.
+   */
+  private routeDisplayWorld(route: readonly AxialCoord[]): { x: number; y: number }[] {
+    const key = route.map(coordKey).join(';');
+    let points = this.routeDisplayCache.get(key);
+    if (!points) {
+      points = routeDisplayPointsOnMap(route, TILE_W, TILE_H, ROUTE_LINE_EPS);
+      if (this.routeDisplayCache.size >= 8) this.routeDisplayCache.clear();
+      this.routeDisplayCache.set(key, points);
+    }
+    return points;
+  }
+
+  private readonly routeDisplayCache = new Map<string, { x: number; y: number }[]>();
+
   /** World-space centre of a hex's top face — `hexCenterScreen` before the camera transform. */
   private hexCenterWorld(coord: AxialCoord): { x: number; y: number } {
     return hexCenterWorldOf(coord);
@@ -6714,8 +7109,9 @@ export class HexMapRenderer {
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
     if (progress && !progress.arrived) {
-      const from = this.hexCenterWorld(progress.from);
-      const to = this.hexCenterWorld(progress.to);
+      const display = this.routeDisplayWorld(movement!.path);
+      const from = display[progress.legIndex];
+      const to = display[progress.legIndex + 1];
       target = lerpPoint(from, to, progress.t);
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
@@ -6848,7 +7244,7 @@ export class HexMapRenderer {
     const sink: ArmyDrawSink = { g, icons: this.staticIcons };
 
     if (overlay.route.length > 1) {
-      const points = overlay.route.map(at);
+      const points = this.routeDisplayWorld(overlay.route).map((w) => ({ x: w.x * zoom, y: w.y * zoom }));
       if (splitLeg >= 0) {
         this.drawRoute(sink, points.slice(0, splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(sink, points.slice(splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -6972,8 +7368,9 @@ export class HexMapRenderer {
         progress && !progress.arrived && selected!.movement!.path.length === overlay.route.length ? progress : null;
       if (split) {
         // Only the leg being walked changes from frame to frame; the legs before and after it are in the static part.
-        const legStart = this.hexCenterScreen(overlay.route[split.legIndex]);
-        const legEnd = this.hexCenterScreen(overlay.route[split.legIndex + 1]);
+        const display = this.routeDisplayWorld(overlay.route);
+        const legStart = this.toScreen(display[split.legIndex]);
+        const legEnd = this.toScreen(display[split.legIndex + 1]);
         const marker = lerpPoint(legStart, legEnd, split.t);
         this.drawRoute(movingSink, [legStart, marker], { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(movingSink, [marker, legEnd], { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -7205,6 +7602,14 @@ export class HexMapRenderer {
   }
 
   /**
+   * Turns the paint drag on or off (`onPaintDrag`). Off is the renderer as it always was; on, a primary mouse press starts a paint
+   * drag instead of a camera pan. Read at the press: a drag that has started is not cut short by the switch going off.
+   */
+  setPaintDragEnabled(enabled: boolean) {
+    this.paintDragEnabled = enabled;
+  }
+
+  /**
    * The zoom-driven world<->settlement transition (docs/design/
    * zoom-transition.md §4/§8) — a level-of-detail switch only: `mode`
    * changes, nothing about `settlementId`/the camera does, which is what
@@ -7253,6 +7658,7 @@ export class HexMapRenderer {
     this.options.mode = mode;
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
+    this.drawMillReach(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.syncSeaBackdrop();

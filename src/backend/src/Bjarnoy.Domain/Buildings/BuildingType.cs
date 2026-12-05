@@ -104,9 +104,7 @@ public enum BuildingType
     FisherHut = 15,
 
     /// <summary>
-    /// Wood, on grass — refines what a <see cref="Lumberjack"/> cuts, so it
-    /// shares that building's Forest-neighbour boost (see
-    /// <see cref="BuildingCatalogue.Boosts"/>). Its hex must be adjacent to a
+    /// Wood, on grass — refines what a <see cref="Lumberjack"/> cuts. Its hex must be adjacent to a
     /// river of any shape (see
     /// <see cref="BuildingDefinition.RequiresAdjacentRiver"/>). Ships with
     /// art keyed off which river shape the adjacency comes from

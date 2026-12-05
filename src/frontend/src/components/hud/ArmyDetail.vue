@@ -9,6 +9,7 @@ import type { TimelineEvent } from '../../lib/units/armyTimeline';
 import { formatDurationShort } from '../../lib/units/armyDispatch';
 import { unitName } from '../../i18n/catalogueNames';
 import type { MessageSchema } from '../../i18n/schema';
+import { useArmyFoundingOffers, type ArmyFoundingOffer } from '../../composables/useArmyFoundingOffers';
 import ArmyTimelineBar from './ArmyTimelineBar.vue';
 import UnitIcon from '../UnitIcon.vue';
 
@@ -21,9 +22,17 @@ const props = defineProps<{
   busy: boolean;
   refusal: string | null;
 }>();
-const emit = defineEmits<{ back: []; 'show-on-map': []; recall: []; halt: []; 'field-order': [] }>();
+const emit = defineEmits<{ back: []; 'show-on-map': []; recall: []; halt: []; 'field-order': []; found: [] }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
+
+// Settle / Land here and Set up camp, offered while the army stands on a hex where it can do them (the army ring offers the same).
+const { offersFor, startOffer } = useArmyFoundingOffers();
+const foundOffers = computed(() => offersFor(props.row.id));
+function onFound(offer: ArmyFoundingOffer) {
+  startOffer(offer);
+  emit('found');
+}
 
 const timeline = computed(() => props.row.timeline);
 const clock = (iso: string) => d(new Date(iso), 'time');
@@ -142,7 +151,7 @@ const nowKey = computed(() => {
     </div>
 
     <p v-if="refusal" class="army-refusal" data-testid="army-recall-refusal">{{ refusal }}</p>
-    <div v-if="row.canFieldOrder || row.canHalt || row.canRecall" class="army-detail-actions">
+    <div v-if="row.canFieldOrder || row.canHalt || row.canRecall || foundOffers.length" class="army-detail-actions">
       <button
         v-if="row.canFieldOrder"
         type="button"
@@ -153,6 +162,18 @@ const nowKey = computed(() => {
         @click="emit('field-order')"
       >
         <span v-if="row.fieldOrderLocked" aria-hidden="true">🔒</span> {{ row.fieldOrderLabel }}
+      </button>
+      <button
+        v-for="offer in foundOffers"
+        :key="offer.id"
+        type="button"
+        class="army-action"
+        :data-testid="`army-${offer.id === 'found' ? 'found' : 'setup-camp'}`"
+        :disabled="offer.disabled"
+        :title="offer.hint"
+        @click="onFound(offer)"
+      >
+        {{ offer.label }}
       </button>
       <button v-if="row.canHalt" type="button" class="army-action" data-testid="army-halt" :disabled="busy" @click="emit('halt')">
         {{ halting ? t('hud.armyPanel.halting') : t('hud.armyPanel.halt') }}

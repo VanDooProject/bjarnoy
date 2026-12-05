@@ -231,6 +231,7 @@ const tocLinks = computed(() =>
         <template #stock>{{ start.stock }}</template>
       </i18n-t>
       <p class="text">{{ $t('docs.founding.new.garrison') }}</p>
+      <p class="text">{{ $t('docs.founding.new.loot') }}</p>
     </section>
     </template>
 

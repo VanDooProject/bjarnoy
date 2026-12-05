@@ -7,6 +7,7 @@ import type { MessageSchema } from '../i18n/schema';
 import type { IslandSoil } from '../api/types';
 import { buildingName } from '../i18n/catalogueNames';
 import { useWorldStore } from '../stores/world';
+import { useAuthStore } from '../stores/auth';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import { DEMO_MODE } from '../config';
 import type { AxialCoord } from '../lib/hex/coords';
@@ -58,8 +59,8 @@ export interface BuildCategory {
   buildings: { type: BuildableType }[];
 }
 
-/** The ring's category order: the water buildings first (a coastal-water hex offers them before its wall end), then the land groups. */
-const CATEGORY_ORDER = ['water', 'resource', 'military', 'logistics', 'defense', 'religion'];
+/** The ring's category order: resources and military first, then the ships, logistics, defence and shrines. */
+const CATEGORY_ORDER = ['resource', 'military', 'ships', 'logistics', 'defense', 'religion'];
 
 /**
  * The ring's categories for a hex, before locks or river and soil refinement: every building the catalogue lists in a ring category
@@ -88,7 +89,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   defense: 'var(--cat-defense)',
   religion: 'var(--cat-religion)',
   logistics: 'var(--cat-logistics)',
-  water: 'var(--cat-water)',
+  ships: 'var(--cat-ships)',
 };
 
 const RESOURCE_KINDS: (keyof Resources)[] = ['wood', 'stone', 'food', 'iron'];
@@ -117,9 +118,18 @@ export function ownBuildings(world: WorldStore): { q: number; r: number; type: s
   return id ? world.model.listBuildings(id) : [];
 }
 
-export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<AxialCoord | null | undefined>) {
+/**
+ * `extraWalls`: wall hexes that are not ordered yet but count as wall when the next one is judged, as queued wall orders do (the wall
+ * painting's line, docs/design/quick-build.md).
+ */
+export function useBuildRing(
+  tile: Ref<Tile | null | undefined>,
+  coord: Ref<AxialCoord | null | undefined>,
+  extraWalls?: Ref<readonly { q: number; r: number; gate: boolean }[]>,
+) {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const world = useWorldStore();
+  const auth = useAuthStore();
   const buildingCatalogue = useBuildingCatalogueStore();
   function tileAt(q: number, r: number): Tile {
     return world.model.getTile(q, r);
@@ -221,9 +231,10 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
 
   // Wall orders still in the queue (live mode only; demo places instantly): the server counts them as wall hexes when it judges the next one.
   function queuedWalls(): { q: number; r: number; gate: boolean }[] {
-    return world.hud.queue
+    const queued = world.hud.queue
       .filter((order) => order.kind !== 'raze' && isWallBuilding(order.building))
       .map((order) => ({ q: order.q, r: order.r, gate: order.building === 'palisadegate' }));
+    return extraWalls?.value.length ? [...queued, ...extraWalls.value] : queued;
   }
 
   // A catalogue build time as the selected settlement runs it: Odin's Wisdom and the world's speed (`scaledBuildSeconds`).
@@ -278,6 +289,8 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       queue: world.hud.queue,
       locked,
       hexBusy,
+      // The "enough in ..." time on the card is a premium line (docs/design/premium-gating-ux.md).
+      premium: auth.isPremium,
     });
   }
 

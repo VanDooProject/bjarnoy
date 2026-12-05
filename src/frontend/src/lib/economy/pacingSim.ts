@@ -4,7 +4,7 @@ import { SETTLERS_PER_FOUNDING } from '../founding';
 
 // Deterministic minute-step pacing model of ONE settlement, generic over
 // whatever building catalogue it is handed (live or bundled snapshot). It is
-// a design tool, not a mirror of the server: no terrain boosts, no raids, and a
+// a design tool, not a mirror of the server: no mill boosts, no raids, and a
 // simple greedy player.
 
 export type Resource = 'wood' | 'stone' | 'food' | 'iron';

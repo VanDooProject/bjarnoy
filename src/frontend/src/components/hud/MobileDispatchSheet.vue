@@ -18,10 +18,12 @@ import { useAuthStore } from '../../stores/auth';
 import { DEMO_MODE } from '../../config';
 import type { MessageSchema } from '../../i18n/schema';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchSlots from './DispatchSlots.vue';
 import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import {
   dispatchHasDestination,
@@ -176,7 +178,11 @@ const summaryText = computed(() => {
   return t('hud.dispatchSheet.stopsSummary', { count: n, stopWord: t('hud.dispatchSheet.stopWord', n) });
 });
 const missionLabel = computed(() =>
-  isFieldOrder.value ? t('hud.dispatchSheet.fieldOrderTitle') : missionName(draft.value?.mission ?? 'move'),
+  isFieldOrder.value
+    ? fieldDraft.value?.mission === 'found' || fieldDraft.value?.mission === 'setupcamp'
+      ? missionName(fieldDraft.value.mission)
+      : t('hud.dispatchSheet.fieldOrderTitle')
+    : missionName(draft.value?.mission ?? 'move'),
 );
 const undoDisabled = computed(() =>
   isFieldOrder.value ? fieldOrderRouteLength.value === 0 : routeLength.value === 0,
@@ -260,7 +266,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
               v-model="targetSearch"
               type="text"
               class="target-search"
-              :placeholder="t('hud.armyPanel.searchSettlements', { mission: draft.mission })"
+              :placeholder="t('hud.armyPanel.searchSettlements', { mission: missionName(draft.mission) })"
             />
             <div v-if="attackTargets.length" class="target-list">
               <button v-for="target in attackTargets" :key="target.id" type="button" class="target-row" @click="pickTarget(target.id)">
@@ -302,11 +308,13 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
         <DispatchProvisionsField touch />
       </template>
 
       <template v-else-if="isFieldOrder && fieldDraft">
+        <FieldOrderMissionTabs />
         <p v-if="!auth.isPremium" class="status-subtext waypoint-hint">
           {{ t('hud.armyPanel.freeAccountWaypoints') }}
           <strong>{{ t('hud.armyPanel.premium') }}</strong> {{ t('hud.armyPanel.premiumWaypointsNeeded') }}
