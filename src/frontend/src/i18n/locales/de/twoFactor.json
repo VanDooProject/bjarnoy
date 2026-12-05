@@ -10,14 +10,14 @@
     "errors": {
       "invalidCode": "Der Code stimmt nicht.",
       "invalidChallenge": "Diese Anmeldung ist abgelaufen. Gib dein Passwort noch einmal ein.",
-      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten wieder."
+      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten noch einmal."
     }
   },
   "settings": {
     "title": "Zwei-Faktor-Authentifizierung",
     "hint": "Meldest du dich mit Passwort an, gibst du zusätzlich einen Code aus einer Authenticator-App ein. Bei der Anmeldung über Discord oder Steam entfällt der Code.",
-    "statusOff": "Die Zwei-Faktor-Authentifizierung ist aus.",
-    "statusOn": "Die Zwei-Faktor-Authentifizierung ist an.",
+    "statusOff": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
+    "statusOn": "Die Zwei-Faktor-Authentifizierung ist eingeschaltet.",
     "recoveryLeft": "Übrige Wiederherstellungscodes: {count}",
     "enable": "Einrichten",
     "password": "Aktuelles Passwort",
@@ -45,10 +45,10 @@
     "errors": {
       "invalidCode": "Der Code stimmt nicht.",
       "invalidPassword": "Das Passwort ist falsch.",
-      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten wieder.",
-      "alreadyEnabled": "Die Zwei-Faktor-Authentifizierung ist schon an.",
+      "tooManyAttempts": "Zu viele falsche Codes. Versuch es in 15 Minuten noch einmal.",
+      "alreadyEnabled": "Die Zwei-Faktor-Authentifizierung ist schon eingeschaltet.",
       "setupRequired": "Starte die Einrichtung noch einmal.",
-      "notEnabled": "Die Zwei-Faktor-Authentifizierung ist aus.",
+      "notEnabled": "Die Zwei-Faktor-Authentifizierung ist ausgeschaltet.",
       "network": "Keine Verbindung zum Server. Prüfe dein Internet und versuch es erneut.",
       "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal."
     }

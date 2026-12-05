@@ -157,7 +157,8 @@ export const useAuthStore = defineStore('auth', {
       return api.setupTwoFactor(password);
     },
     enableTwoFactor(code: string): Promise<TwoFactorRecoveryCodesResponse> {
-      return api.enableTwoFactor(code);
+      // Turning two-factor on ends the account's other sessions; this one stays.
+      return api.enableTwoFactor(code, readStoredRefreshToken());
     },
     disableTwoFactor(code: string): Promise<void> {
       return api.disableTwoFactor(code);

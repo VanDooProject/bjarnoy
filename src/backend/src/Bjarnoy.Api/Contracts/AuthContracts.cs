@@ -111,6 +111,14 @@ public sealed record TwoFactorSetupResponse(string Secret, string OtpauthUri);
 /// <param name="Code">An authenticator code, or (where allowed) a recovery code.</param>
 public sealed record TwoFactorCodeRequest([property: Required, MaxLength(64)] string Code);
 
+/// <param name="RefreshToken">
+/// The caller's own refresh token: switching on revokes every other session of the account and keeps this one.
+/// Without it all sessions are revoked.
+/// </param>
+public sealed record TwoFactorEnableRequest(
+    [property: Required, MaxLength(64)] string Code,
+    [property: MaxLength(200)] string? RefreshToken = null);
+
 public sealed record TwoFactorRecoveryCodesResponse(IReadOnlyList<string> RecoveryCodes);
 
 /// <summary>The answer of <c>POST /auth/login</c> when the account needs a code: <c>Status</c> is <c>twoFactorRequired</c>.</summary>

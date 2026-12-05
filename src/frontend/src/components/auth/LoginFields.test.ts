@@ -52,6 +52,8 @@ describe('LoginFields two-factor step', () => {
     const code = wrapper.find('[data-testid=code]');
     expect(code.attributes('autocomplete')).toBe('one-time-code');
     expect(code.attributes('inputmode')).toBe('numeric');
+    // Room for a pasted "123 456".
+    expect(code.attributes('maxlength')).toBe('8');
     expect(wrapper.find('[data-testid=two-factor-switch]').text()).toBe('Use a recovery code');
     expect(wrapper.find('[data-testid=two-factor-back]').exists()).toBe(true);
   });

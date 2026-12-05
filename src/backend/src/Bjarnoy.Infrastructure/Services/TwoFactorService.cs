@@ -116,16 +116,29 @@ public sealed class TwoFactorService(
         }
 
         var secret = Totp.ToBase32(Totp.GenerateSecret());
-        user.TotpSecretEncrypted = _protector.Protect(secret);
-        user.TotpLastUsedStep = null;
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var cipher = _protector.Protect(secret);
+
+        // Conditional write: a setup racing an enable must not replace the secret of an account that just switched on.
+        var stored = await _dbContext.Users
+            .Where(u => u.Id == userId && u.TotpEnabledAt == null)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(u => u.TotpSecretEncrypted, cipher).SetProperty(u => u.TotpLastUsedStep, (long?)null),
+                cancellationToken);
+        if (stored == 0)
+        {
+            return (TwoFactorOutcome.AlreadyEnabled, null);
+        }
 
         return (TwoFactorOutcome.Success, new TwoFactorSetup(secret, Totp.OtpauthUri(Issuer, user.UserName, secret)));
     }
 
     /// <summary>Confirms the pending secret with a code from the app, switches two-factor on and returns the recovery codes.</summary>
+    /// <param name="keepRefreshToken">
+    /// The raw refresh token of the caller's own session. Every other session of the account is revoked, so a session
+    /// an attacker opened earlier does not outlive the switch-on. Without it all sessions are revoked.
+    /// </param>
     public async Task<(TwoFactorOutcome Outcome, IReadOnlyList<string>? RecoveryCodes)> EnableAsync(
-        Guid userId, string code, CancellationToken cancellationToken = default)
+        Guid userId, string code, string? keepRefreshToken = null, CancellationToken cancellationToken = default)
     {
         var user = await FindUserAsync(userId, cancellationToken);
         if (user is null)
@@ -149,9 +162,26 @@ public sealed class TwoFactorService(
             return (outcome, null);
         }
 
-        user.TotpEnabledAt = _timeProvider.GetUtcNow();
-        var codes = await ReplaceRecoveryCodesAsync(user.Id, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        var now = _timeProvider.GetUtcNow();
+        var cipher = user.TotpSecretEncrypted;
+        var keepHash = string.IsNullOrEmpty(keepRefreshToken) ? null : AuthService.HashToken(keepRefreshToken);
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        // Conditional on the secret that was just proven: a setup that replaced it in between makes this a no-op.
+        var enabled = await _dbContext.Users
+            .Where(u => u.Id == userId && u.TotpEnabledAt == null && u.TotpSecretEncrypted == cipher)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.TotpEnabledAt, now), cancellationToken);
+        if (enabled == 0)
+        {
+            return (TwoFactorOutcome.SetupRequired, null);
+        }
+
+        await _dbContext.RefreshTokens
+            .Where(t => t.UserId == userId && t.RevokedAt == null && t.TokenHash != keepHash)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+        var codes = await ReplaceRecoveryCodesAsync(userId, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return (TwoFactorOutcome.Success, codes);
     }
 
@@ -165,7 +195,7 @@ public sealed class TwoFactorService(
             return outcome;
         }
 
-        await ClearAsync(user!, cancellationToken);
+        await ClearAsync(userId, revokeSessions: false, cancellationToken);
         return TwoFactorOutcome.Success;
     }
 
@@ -180,8 +210,9 @@ public sealed class TwoFactorService(
             return (outcome, null);
         }
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         var codes = await ReplaceRecoveryCodesAsync(userId, cancellationToken);
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return (TwoFactorOutcome.Success, codes);
     }
 
@@ -259,17 +290,28 @@ public sealed class TwoFactorService(
             return new TwoFactorLoginResult(TwoFactorLoginOutcome.InvalidChallenge, null);
         }
 
+        // Reserve one of the challenge's attempts before looking at the code. The reservation is one conditional
+        // UPDATE, so parallel guesses cannot all pass a check-then-increment: at most MaxChallengeFailures get through.
+        var reserved = await _dbContext.TwoFactorChallenges
+            .Where(c => c.Id == stored.Id && c.ConsumedAt == null && c.FailedAttempts < MaxChallengeFailures)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.FailedAttempts, c => c.FailedAttempts + 1), cancellationToken);
+        if (reserved == 0)
+        {
+            return new TwoFactorLoginResult(TwoFactorLoginOutcome.InvalidChallenge, null);
+        }
+
         var outcome = await CheckCodeAsync(stored.User, code, cancellationToken);
         if (outcome == TwoFactorOutcome.TooManyAttempts)
         {
+            // Refused without looking at the code: not a wrong guess, so the challenge keeps its attempt.
+            await _dbContext.TwoFactorChallenges
+                .Where(c => c.Id == stored.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.FailedAttempts, c => c.FailedAttempts - 1), cancellationToken);
             return new TwoFactorLoginResult(TwoFactorLoginOutcome.TooManyAttempts, null);
         }
 
         if (outcome != TwoFactorOutcome.Success)
         {
-            await _dbContext.TwoFactorChallenges
-                .Where(c => c.Id == stored.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(c => c.FailedAttempts, c => c.FailedAttempts + 1), cancellationToken);
             return new TwoFactorLoginResult(TwoFactorLoginOutcome.InvalidCode, null);
         }
 
@@ -296,7 +338,7 @@ public sealed class TwoFactorService(
             return false;
         }
 
-        await ClearAsync(user, cancellationToken);
+        await ClearAsync(userId, revokeSessions: true, cancellationToken);
         _logger.LogInformation("Admin {AdminId} reset two-factor authentication of user {UserId}.", adminId, userId);
         return true;
     }
@@ -304,16 +346,30 @@ public sealed class TwoFactorService(
     private Task<UserEntity?> FindUserAsync(Guid userId, CancellationToken cancellationToken) =>
         _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId && !u.IsSystem, cancellationToken);
 
-    private async Task ClearAsync(UserEntity user, CancellationToken cancellationToken)
+    /// <summary>Drops secret, step, recovery codes, challenges and failures in one transaction; optionally every session too.</summary>
+    private async Task ClearAsync(Guid userId, bool revokeSessions, CancellationToken cancellationToken)
     {
-        user.TotpSecretEncrypted = null;
-        user.TotpEnabledAt = null;
-        user.TotpLastUsedStep = null;
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        await _dbContext.UserRecoveryCodes.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(cancellationToken);
-        await _dbContext.TwoFactorChallenges.Where(c => c.UserId == user.Id).ExecuteDeleteAsync(cancellationToken);
-        await _dbContext.TwoFactorFailures.Where(f => f.UserId == user.Id).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.Users
+            .Where(u => u.Id == userId)
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(u => u.TotpSecretEncrypted, (string?)null)
+                    .SetProperty(u => u.TotpEnabledAt, (DateTimeOffset?)null)
+                    .SetProperty(u => u.TotpLastUsedStep, (long?)null),
+                cancellationToken);
+        await _dbContext.UserRecoveryCodes.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.TwoFactorChallenges.Where(c => c.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.TwoFactorFailures.Where(f => f.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        if (revokeSessions)
+        {
+            var now = _timeProvider.GetUtcNow();
+            await _dbContext.RefreshTokens
+                .Where(t => t.UserId == userId && t.RevokedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>
@@ -323,11 +379,21 @@ public sealed class TwoFactorService(
     private async Task<TwoFactorOutcome> CheckCodeAsync(UserEntity user, string code, CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow();
+        var nowSeconds = now.ToUnixTimeSeconds();
         var since = (now - FailureWindow).ToUnixTimeSeconds();
-        var failures = await _dbContext.TwoFactorFailures
+
+        // Reserve the attempt first, then count: the insert commits before the count runs, so of any number of parallel
+        // requests only the first MaxFailuresPerWindow can see a count within the limit. A right code (or a refused
+        // request) gives its reservation back, so only wrong codes stay on the account.
+        var reservation = new TwoFactorFailureEntity { UserId = user.Id, AtUnixSeconds = nowSeconds };
+        _dbContext.TwoFactorFailures.Add(reservation);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        var attempts = await _dbContext.TwoFactorFailures
             .CountAsync(f => f.UserId == user.Id && f.AtUnixSeconds > since, cancellationToken);
-        if (failures >= MaxFailuresPerWindow)
+        if (attempts > MaxFailuresPerWindow)
         {
+            await ReleaseAsync(reservation, cancellationToken);
             return TwoFactorOutcome.TooManyAttempts;
         }
 
@@ -338,12 +404,17 @@ public sealed class TwoFactorService(
 
         if (accepted)
         {
+            await ReleaseAsync(reservation, cancellationToken);
             return TwoFactorOutcome.Success;
         }
 
-        _dbContext.TwoFactorFailures.Add(new TwoFactorFailureEntity { UserId = user.Id, AtUnixSeconds = now.ToUnixTimeSeconds() });
-        await _dbContext.SaveChangesAsync(cancellationToken);
         return TwoFactorOutcome.InvalidCode;
+    }
+
+    private async Task ReleaseAsync(TwoFactorFailureEntity reservation, CancellationToken cancellationToken)
+    {
+        await _dbContext.TwoFactorFailures.Where(f => f.Id == reservation.Id).ExecuteDeleteAsync(cancellationToken);
+        _dbContext.Entry(reservation).State = EntityState.Detached;
     }
 
     private async Task<bool> TryAcceptAuthenticatorCodeAsync(
@@ -379,7 +450,12 @@ public sealed class TwoFactorService(
             return false;
         }
 
-        user.TotpLastUsedStep = step;
+        // The row is already written. Tell the tracker so a later SaveChanges of this entity does not write its older
+        // snapshot over a newer step that a parallel request stored in the meantime.
+        var entry = _dbContext.Entry(user).Property(u => u.TotpLastUsedStep);
+        entry.CurrentValue = step;
+        entry.OriginalValue = step;
+        entry.IsModified = false;
         return true;
     }
 
@@ -398,7 +474,7 @@ public sealed class TwoFactorService(
         return used == 1;
     }
 
-    /// <summary>Drops the old codes, adds <see cref="RecoveryCodeCount"/> new ones (saved by the caller) and returns them for display.</summary>
+    /// <summary>Drops the old codes, adds <see cref="RecoveryCodeCount"/> new ones (saved here, inside the caller's transaction) and returns them for display.</summary>
     private async Task<List<string>> ReplaceRecoveryCodesAsync(Guid userId, CancellationToken cancellationToken)
     {
         var now = _timeProvider.GetUtcNow();
@@ -417,6 +493,7 @@ public sealed class TwoFactorService(
             shown.Add($"{raw[..5]}-{raw[5..]}");
         }
 
+        await _dbContext.SaveChangesAsync(cancellationToken);
         return shown;
     }
 

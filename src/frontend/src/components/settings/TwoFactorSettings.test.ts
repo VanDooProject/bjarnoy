@@ -49,6 +49,10 @@ describe('TwoFactorSettings', () => {
     const codeInput = wrapper.find(tid('two-factor-code'));
     expect(codeInput.attributes('autocomplete')).toBe('one-time-code');
     expect(codeInput.attributes('inputmode')).toBe('numeric');
+    // Room for a pasted "123 456".
+    expect(codeInput.attributes('maxlength')).toBe('8');
+    expect(wrapper.find(tid('two-factor-secret')).attributes('aria-labelledby')).toBe('two-factor-secret-label');
+    expect(wrapper.find('#two-factor-secret-label').exists()).toBe(true);
 
     await codeInput.setValue('123456');
     await wrapper.find('form').trigger('submit');

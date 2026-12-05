@@ -3,7 +3,6 @@
 // recovery codes, shown once), turning it off and replacing the recovery codes. Only for a logged-in account.
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import QRCode from 'qrcode';
 import { ApiError } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import type { TwoFactorSetupResponse, TwoFactorStatusResponse } from '../../api/types';
@@ -82,6 +81,8 @@ function startSetup() {
 function requestSetup() {
   return run(async () => {
     setup.value = await auth.setupTwoFactor(hasPassword.value ? password.value : undefined);
+    // Loaded when setup starts: most visits to settings never need the QR library.
+    const QRCode = (await import('qrcode')).default;
     qrDataUrl.value = await QRCode.toDataURL(setup.value.otpauthUri, { margin: 1, width: 192 });
     password.value = '';
     step.value = 'scan';
@@ -144,7 +145,8 @@ function downloadCodes() {
   link.href = url;
   link.download = t('twoFactor.settings.downloadName');
   link.click();
-  URL.revokeObjectURL(url);
+  // Not at once: some browsers start the download after the click handler returns.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 </script>
 
@@ -178,8 +180,8 @@ function downloadCodes() {
       <form v-else-if="step === 'scan' && setup" class="block" @submit.prevent="confirmSetup">
         <h4>{{ t('twoFactor.settings.scanTitle') }}</h4>
         <img v-if="qrDataUrl" class="qr" :src="qrDataUrl" :alt="t('twoFactor.settings.qrAlt')" width="192" height="192" />
-        <label for="two-factor-secret">{{ t('twoFactor.settings.secretLabel') }}</label>
-        <code id="two-factor-secret" class="secret" data-testid="two-factor-secret">{{ setup.secret }}</code>
+        <span id="two-factor-secret-label" class="label">{{ t('twoFactor.settings.secretLabel') }}</span>
+        <code aria-labelledby="two-factor-secret-label" class="secret" data-testid="two-factor-secret">{{ setup.secret }}</code>
         <label for="two-factor-code">{{ t('twoFactor.settings.codeLabel') }}</label>
         <input
           id="two-factor-code"
@@ -187,8 +189,8 @@ function downloadCodes() {
           type="text"
           autocomplete="one-time-code"
           inputmode="numeric"
-          pattern="[0-9]*"
-          maxlength="6"
+          pattern="[0-9 ]*"
+          maxlength="8"
           required
           data-testid="two-factor-code"
         />
@@ -340,7 +342,8 @@ button:disabled {
   opacity: 0.6;
   cursor: default;
 }
-label {
+label,
+.label {
   font-size: 13px;
   color: var(--muted);
 }

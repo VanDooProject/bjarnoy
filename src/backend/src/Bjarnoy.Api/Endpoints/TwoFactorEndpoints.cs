@@ -67,7 +67,7 @@ public static class TwoFactorEndpoints
     }
 
     private static async Task<IResult> Enable(
-        TwoFactorCodeRequest request, ClaimsPrincipal principal, TwoFactorService service, CancellationToken cancellationToken)
+        TwoFactorEnableRequest request, ClaimsPrincipal principal, TwoFactorService service, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -76,7 +76,7 @@ public static class TwoFactorEndpoints
             return Unauthenticated();
         }
 
-        var (outcome, codes) = await service.EnableAsync(id, request.Code, cancellationToken);
+        var (outcome, codes) = await service.EnableAsync(id, request.Code, request.RefreshToken, cancellationToken);
         return outcome == TwoFactorOutcome.Success
             ? Results.Ok(new TwoFactorRecoveryCodesResponse(codes!))
             : Failure(outcome);

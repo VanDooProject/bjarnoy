@@ -55,7 +55,9 @@ public static class AdminUserEndpoints
 
         users.MapPost("/{userId:guid}/two-factor/reset", ResetTwoFactor)
             .WithName("AdminResetUserTwoFactor")
-            .WithSummary("Turns a user's two-factor off (lost authenticator and recovery codes) and clears its secret and recovery codes.");
+            .WithSummary("Turns a user's two-factor off (lost authenticator and recovery codes), clears its secret and recovery codes and revokes the user's sessions.")
+            // Not for API keys: a key must not be able to lower an account's protection.
+            .ApiKeyForbidden();
 
         users.MapPost("/{userId:guid}/renown", SetRenown)
             .WithName("AdminSetUserRenown")

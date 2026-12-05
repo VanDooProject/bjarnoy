@@ -322,8 +322,12 @@ export const api = {
   getTwoFactorStatus: () => request<TwoFactorStatusResponse>('/auth/2fa'),
   setupTwoFactor: (password?: string) =>
     request<TwoFactorSetupResponse>('/auth/2fa/setup', { method: 'POST', body: JSON.stringify({ password }) }),
-  enableTwoFactor: (code: string) =>
-    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+  // `refreshToken` is this session's own: the server keeps it and revokes the account's other sessions.
+  enableTwoFactor: (code: string, refreshToken?: string | null) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code, refreshToken: refreshToken ?? undefined }),
+    }),
   disableTwoFactor: (code: string) =>
     request<void>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ code }) }),
   regenerateRecoveryCodes: (code: string) =>

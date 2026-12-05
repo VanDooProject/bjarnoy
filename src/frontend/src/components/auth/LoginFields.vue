@@ -108,8 +108,8 @@ watch(
         type="text"
         autocomplete="one-time-code"
         inputmode="numeric"
-        pattern="[0-9]*"
-        maxlength="6"
+        pattern="[0-9 ]*"
+        maxlength="8"
         required
         :aria-invalid="!!error || undefined"
         :aria-describedby="error ? errorId : undefined"

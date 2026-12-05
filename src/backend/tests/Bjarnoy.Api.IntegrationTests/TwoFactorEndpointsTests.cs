@@ -87,7 +87,8 @@ public abstract class TwoFactorEndpointsTests : IAsyncLifetime
         var (userName, auth) = await RegisterAsync();
         using var authed = Client(auth.AccessToken);
         var secret = await SetupAsync(authed);
-        var enable = await authed.PostJsonAsync("/api/v1/auth/2fa/enable", new TwoFactorCodeRequest(CodeFor(secret)), Ct);
+        var enable = await authed.PostJsonAsync(
+            "/api/v1/auth/2fa/enable", new TwoFactorEnableRequest(CodeFor(secret), auth.RefreshToken), Ct);
         Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         var codes = (await enable.ReadStrictAsync<TwoFactorRecoveryCodesResponse>(Ct)).RecoveryCodes;
         return (userName, auth, secret, codes);
@@ -425,6 +426,222 @@ public abstract class TwoFactorEndpointsTests : IAsyncLifetime
         using var plain = Client();
         var login = await plain.PostJsonAsync("/api/v1/auth/login", new LoginRequest(userName, Password), Ct);
         Assert.False(string.IsNullOrEmpty((await login.ReadStrictAsync<AuthResponse>(Ct)).AccessToken));
+    }
+
+    private async Task<HttpStatusCode> RefreshAsync(string refreshToken)
+    {
+        using var client = Client();
+        return (await client.PostJsonAsync("/api/v1/auth/refresh", new RefreshRequest(refreshToken), Ct)).StatusCode;
+    }
+
+    private static async Task<string?> ErrorOfAsync(HttpResponseMessage response) =>
+        response.IsSuccessStatusCode ? null : (await response.ReadStrictAsync<AuthErrorResponse>(Ct)).Error;
+
+    [Fact]
+    public async Task Parallel_wrong_codes_on_one_challenge_are_checked_at_most_five_times()
+    {
+        var (userName, _, secret, _) = await EnabledAccountAsync();
+        var challenge = await ChallengeAsync(userName);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => CompleteAsync(challenge, "000000")));
+        var errors = await Task.WhenAll(responses.Select(ErrorOfAsync));
+
+        Assert.Equal(TwoFactorService.MaxChallengeFailures, errors.Count(e => e == "invalidCode"));
+        Assert.Equal(20 - TwoFactorService.MaxChallengeFailures, errors.Count(e => e == "invalidChallenge"));
+        // And the burned challenge refuses even the right code.
+        await AssertErrorAsync(await CompleteAsync(challenge, NextCode(secret)), HttpStatusCode.Unauthorized, "invalidChallenge");
+    }
+
+    [Fact]
+    public async Task Parallel_wrong_codes_on_one_account_are_checked_at_most_ten_times_in_total()
+    {
+        var (userName, _, secret, _) = await EnabledAccountAsync();
+        var challenges = new List<string>();
+        for (var i = 0; i < 6; i++)
+        {
+            challenges.Add(await ChallengeAsync(userName));
+        }
+
+        // 6 challenges x 5 attempts each would be 30 checks if only the challenges limited them.
+        var responses = await Task.WhenAll(
+            challenges.SelectMany(c => Enumerable.Range(0, 5).Select(_ => CompleteAsync(c, "000000"))));
+        var errors = await Task.WhenAll(responses.Select(ErrorOfAsync));
+
+        Assert.Equal(30, errors.Length);
+        Assert.All(errors, e => Assert.Contains(e, new[] { "invalidCode", "tooManyAttempts" }));
+        var checkedInParallel = errors.Count(e => e == "invalidCode");
+        Assert.InRange(checkedInParallel, 0, TwoFactorService.MaxFailuresPerWindow);
+
+        // Whatever the parallel burst let through, the account's total of checked wrong codes in the window is ten:
+        // one by one, the rest are checked until the limit holds.
+        var checkedInTotal = checkedInParallel;
+        while (true)
+        {
+            var response = await CompleteAsync(await ChallengeAsync(userName), "000000");
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                break;
+            }
+
+            Assert.Equal("invalidCode", await ErrorOfAsync(response));
+            checkedInTotal++;
+            Assert.True(checkedInTotal <= TwoFactorService.MaxFailuresPerWindow);
+        }
+
+        Assert.Equal(TwoFactorService.MaxFailuresPerWindow, checkedInTotal);
+        // Locked out, even for the right code.
+        await AssertErrorAsync(
+            await CompleteAsync(await ChallengeAsync(userName), NextCode(secret)), HttpStatusCode.TooManyRequests, "tooManyAttempts");
+    }
+
+    [Fact]
+    public async Task A_refused_attempt_does_not_use_up_the_challenges_attempts()
+    {
+        var (userName, account, _, _) = await EnabledAccountAsync();
+        for (var i = 0; i < 2; i++)
+        {
+            var burn = await ChallengeAsync(userName);
+            for (var j = 0; j < TwoFactorService.MaxChallengeFailures; j++)
+            {
+                await AssertErrorAsync(await CompleteAsync(burn, "000000"), HttpStatusCode.Unauthorized, "invalidCode");
+            }
+        }
+
+        var fresh = await ChallengeAsync(userName);
+        await AssertErrorAsync(await CompleteAsync(fresh, "000000"), HttpStatusCode.TooManyRequests, "tooManyAttempts");
+
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var hash = AuthService.HashToken(fresh);
+        Assert.Equal(0, await db.TwoFactorChallenges.Where(c => c.ChallengeHash == hash).Select(c => c.FailedAttempts).SingleAsync(Ct));
+        // The refused request left no failure behind either: only the ten wrong codes count.
+        Assert.Equal(10, await db.TwoFactorFailures.CountAsync(f => f.UserId == account.User.Id, Ct));
+    }
+
+    [Fact]
+    public async Task A_later_save_of_a_stale_account_row_does_not_lower_the_stored_step()
+    {
+        var (_, auth, secret, _) = await EnabledAccountAsync();
+        var older = CodeFor(secret, -1);
+        var newer = CodeFor(secret);
+
+        // Forget the step the enable stored, so the older code can still be accepted.
+        await using var scopeA = _factory.Services.CreateAsyncScope();
+        var dbA = scopeA.ServiceProvider.GetRequiredService<GameDbContext>();
+        await dbA.Users.Where(u => u.Id == auth.User.Id)
+            .ExecuteUpdateAsync(s => s.SetProperty(u => u.TotpLastUsedStep, (long?)null), Ct);
+
+        // Request A accepts the older step and keeps its copy of the account row.
+        var userA = await dbA.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
+        Assert.Equal(
+            TwoFactorOutcome.Success,
+            await scopeA.ServiceProvider.GetRequiredService<TwoFactorService>().VerifyCodeAsync(userA, older, Ct));
+
+        // Request B accepts the newer step in between.
+        await using (var scopeB = _factory.Services.CreateAsyncScope())
+        {
+            var dbB = scopeB.ServiceProvider.GetRequiredService<GameDbContext>();
+            var userB = await dbB.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
+            Assert.Equal(
+                TwoFactorOutcome.Success,
+                await scopeB.ServiceProvider.GetRequiredService<TwoFactorService>().VerifyCodeAsync(userB, newer, Ct));
+        }
+
+        // A goes on to save its row, as sign-in does.
+        userA.LastLoginAt = _factory.Time.GetUtcNow();
+        await dbA.SaveChangesAsync(Ct);
+
+        await using var check = _factory.Services.CreateAsyncScope();
+        var stored = await check.ServiceProvider.GetRequiredService<GameDbContext>().Users
+            .Where(u => u.Id == auth.User.Id).Select(u => u.TotpLastUsedStep).SingleAsync(Ct);
+        Assert.Equal(Totp.StepAt(_factory.Time.GetUtcNow()), stored);
+    }
+
+    [Fact]
+    public async Task A_setup_racing_an_enable_never_replaces_the_secret_that_was_confirmed()
+    {
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            var (userName, auth) = await RegisterAsync();
+            using var authed = Client(auth.AccessToken);
+            var first = await SetupAsync(authed);
+            var code = CodeFor(first);
+
+            var enable = authed.PostJsonAsync("/api/v1/auth/2fa/enable", new TwoFactorEnableRequest(code, auth.RefreshToken), Ct);
+            var setup = authed.PostJsonAsync("/api/v1/auth/2fa/setup", new TwoFactorSetupRequest(Password), Ct);
+            var responses = await Task.WhenAll(enable, setup);
+
+            if (responses[0].StatusCode == HttpStatusCode.OK)
+            {
+                // Enabled with the first secret: that secret must still be the one the account holds.
+                var login = await CompleteAsync(await ChallengeAsync(userName), NextCode(first));
+                Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Enabling_revokes_the_other_sessions_and_keeps_the_callers()
+    {
+        var (userName, auth) = await RegisterAsync();
+        using var other = Client();
+        var otherSession = await (await other.PostJsonAsync("/api/v1/auth/login", new LoginRequest(userName, Password), Ct))
+            .ReadStrictAsync<AuthResponse>(Ct);
+        using var authed = Client(auth.AccessToken);
+        var secret = await SetupAsync(authed);
+
+        var enable = await authed.PostJsonAsync(
+            "/api/v1/auth/2fa/enable", new TwoFactorEnableRequest(CodeFor(secret), auth.RefreshToken), Ct);
+        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await RefreshAsync(otherSession.RefreshToken));
+        Assert.Equal(HttpStatusCode.OK, await RefreshAsync(auth.RefreshToken));
+    }
+
+    [Fact]
+    public async Task Enabling_without_naming_a_session_revokes_all_of_them()
+    {
+        var (_, auth) = await RegisterAsync();
+        using var authed = Client(auth.AccessToken);
+        var secret = await SetupAsync(authed);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await authed.PostJsonAsync("/api/v1/auth/2fa/enable", new TwoFactorEnableRequest(CodeFor(secret)), Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await RefreshAsync(auth.RefreshToken));
+    }
+
+    [Fact]
+    public async Task Disabling_leaves_sessions_alone_and_an_admin_reset_revokes_them()
+    {
+        var (_, auth, secret, _) = await EnabledAccountAsync();
+        using var authed = Client(auth.AccessToken);
+
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await authed.PostJsonAsync("/api/v1/auth/2fa/disable", new TwoFactorCodeRequest(NextCode(secret)), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await RefreshAsync(auth.RefreshToken));
+
+        var (_, second, _, _) = await EnabledAccountAsync();
+        using var admin = Client(await AdminTokenAsync());
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.PostAsync($"/api/v1/admin/users/{second.User.Id}/two-factor/reset", null, Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, await RefreshAsync(second.RefreshToken));
+    }
+
+    [Fact]
+    public void The_eager_data_protection_key_ring_read_stays_removed_from_host_start()
+    {
+        // The hosted service is removed by its type name in Program.cs; if the framework renames it, that removal would
+        // silently stop working and the key ring would be read before the migrations ran again.
+        var eager = typeof(Microsoft.Extensions.DependencyInjection.DataProtectionServiceCollectionExtensions).Assembly
+            .GetType("Microsoft.AspNetCore.DataProtection.Internal.DataProtectionHostedService");
+        Assert.NotNull(eager);
+
+        var hosted = _factory.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>();
+
+        Assert.DoesNotContain(hosted, h => h.GetType() == eager);
     }
 
     private async Task<string> AdminTokenAsync()

@@ -247,8 +247,13 @@ describe('auth store two-factor management', () => {
     await store.setupTwoFactor('pw');
     expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/setup', method: 'POST', body: { password: 'pw' } });
 
+    storage.set('bjarnoy.refreshToken', 'rt-own');
     await store.enableTwoFactor('123456');
-    expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/enable', method: 'POST', body: { code: '123456' } });
+    expect(lastCall(fetchMock)).toEqual({
+      url: '/api/v1/auth/2fa/enable',
+      method: 'POST',
+      body: { code: '123456', refreshToken: 'rt-own' },
+    });
 
     await store.regenerateRecoveryCodes('654321');
     expect(lastCall(fetchMock)).toEqual({ url: '/api/v1/auth/2fa/recovery-codes', method: 'POST', body: { code: '654321' } });
