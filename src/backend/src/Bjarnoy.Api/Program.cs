@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using Asp.Versioning;
 using Bjarnoy.Api.Auth;
@@ -54,6 +55,11 @@ builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<TwoFactorService>();
+// Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Bjarnoy")
+    .PersistKeysToDbContext<GameDbContext>();
 builder.Services.AddSingleton<ExternalLoginUrls>();
 builder.Services.AddHttpClient<DiscordLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());

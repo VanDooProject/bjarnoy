@@ -15,7 +15,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <see cref="DatabaseServiceCollectionExtensions"/>. Nothing here may use a
 /// provider-only construct, or the other provider's migrations stop building.
 /// </remarks>
-public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(options)
+public class GameDbContext(DbContextOptions<GameDbContext> options)
+    : DbContext(options), Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
     public DbSet<WorldEntity> Worlds => Set<WorldEntity>();
 
@@ -72,6 +73,16 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
     public DbSet<ExternalLoginStateEntity> ExternalLoginStates => Set<ExternalLoginStateEntity>();
 
     public DbSet<ExternalLoginCodeEntity> ExternalLoginCodes => Set<ExternalLoginCodeEntity>();
+
+    public DbSet<UserRecoveryCodeEntity> UserRecoveryCodes => Set<UserRecoveryCodeEntity>();
+
+    public DbSet<TwoFactorChallengeEntity> TwoFactorChallenges => Set<TwoFactorChallengeEntity>();
+
+    public DbSet<TwoFactorFailureEntity> TwoFactorFailures => Set<TwoFactorFailureEntity>();
+
+    /// <summary>ASP.NET Data Protection's key ring (encrypts the TOTP secrets).</summary>
+    public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys =>
+        Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
 
     public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
 
@@ -804,6 +815,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             user.Property(u => u.Role).HasConversion<int>();
             user.Property(u => u.Status).HasConversion<int>();
             user.Property(u => u.DisplayName).HasMaxLength(100);
+            user.Property(u => u.TotpSecretEncrypted).HasMaxLength(500);
             user.Property(u => u.Bio).HasMaxLength(2000);
             user.Property(u => u.PreferredLocale).HasMaxLength(10);
             user.Property(u => u.StatusReason).HasMaxLength(500);
@@ -928,6 +940,46 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             code.Property(c => c.ConsumedAt).IsConcurrencyToken();
             code.HasIndex(c => c.CodeHash).IsUnique();
             code.HasIndex(c => c.ExpiresAt);
+        });
+
+        modelBuilder.Entity<UserRecoveryCodeEntity>(code =>
+        {
+            code.ToTable("user_recovery_codes");
+            code.HasKey(c => c.Id);
+            code.Property(c => c.Id).ValueGeneratedNever();
+            code.Property(c => c.CodeHash).HasMaxLength(64).IsRequired();
+            code.HasIndex(c => new { c.UserId, c.CodeHash }).IsUnique();
+            code.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TwoFactorChallengeEntity>(challenge =>
+        {
+            challenge.ToTable("two_factor_challenges");
+            challenge.HasKey(c => c.Id);
+            challenge.Property(c => c.Id).ValueGeneratedNever();
+            challenge.Property(c => c.ChallengeHash).HasMaxLength(64).IsRequired();
+            challenge.HasIndex(c => c.ChallengeHash).IsUnique();
+            challenge.HasIndex(c => c.UserId);
+            challenge.HasIndex(c => c.ExpiresAt);
+            challenge.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TwoFactorFailureEntity>(failure =>
+        {
+            failure.ToTable("two_factor_failures");
+            failure.HasKey(f => f.Id);
+            failure.Property(f => f.Id).ValueGeneratedNever();
+            failure.HasIndex(f => new { f.UserId, f.At });
+            failure.HasOne<UserEntity>()
+                .WithMany()
+                .HasForeignKey(f => f.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ApiKeyEntity>(key =>
