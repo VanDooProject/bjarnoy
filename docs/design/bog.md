@@ -268,7 +268,7 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
   (`BogTileKind.Bog`: not a shore, mouth, creek, spring or lake). Unlocks at LH 3 behind a level-3 Clay
   Brickworks, max level 25, storage-capped like the other producers. 7 art levels (level000-006);
   game level `L` shows art level `min(L, 6)`, the same clamp every producer uses. Iron P₁ is
-  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. No terrain boost: the bog around it adds nothing.
+  **4/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. No terrain boost: the bog around it adds nothing.
 - **Clay Brickworks**: allowed terrain is plain bog now (it was grass); art was already on the bog base.
 - **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Like the coastal hut it has no terrain boost.
 - **Hammer Forge** (`hammerschmiede`): a radius-boost building like the Sawmill and Crop Mill,
