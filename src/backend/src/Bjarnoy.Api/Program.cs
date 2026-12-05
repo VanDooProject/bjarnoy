@@ -56,6 +56,8 @@ builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddHttpClient<DiscordLoginProvider>();
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());
+builder.Services.AddHttpClient<ItchLoginProvider>();
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<ItchLoginProvider>());
 builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
