@@ -759,6 +759,13 @@
     "stop": "Baumodus beenden",
     "holdHint": "Halten für Baumodus"
   },
+  "wallPaint": {
+    "title": "{count} Palisadenfeld bauen | {count} Palisadenfelder bauen",
+    "cost": "Kosten",
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen",
+    "hint": "Esc zum Abbrechen"
+  },
   "armyCard": {
     "yourArmy": "Deine Armee",
     "yourFleet": "Deine Flotte",
