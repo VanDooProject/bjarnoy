@@ -190,6 +190,25 @@ describe('morphBox', () => {
     expect(fake.animations.find((a) => a.target === box)!.timing).toMatchObject({ duration: 300 });
   });
 
+  it.each([
+    ['grow', false],
+    ['shrink', false],
+    ['content', false],
+    ['grow', true],
+  ] as const)('the old rows are gone once faded out, while the rest of the %s still runs (reduced: %s)', (change, reduced) => {
+    fake = installFakeAnimate();
+    const motion = createBuildingHudMotion(() => reduced);
+    const box = sizedBox(100, 30);
+    motion.morphBox(box, motion.snapshotBox(box), change);
+    const ghost = box.querySelector('.hud-marker__ghost')!;
+    const out = fake.animations.find((a) => a.target === ghost)!;
+    out.finish();
+    // Not back at full opacity over the new rows: the ghost is out of the box, the resize / fade-in keeps going.
+    expect(box.querySelector('.hud-marker__ghost')).toBeNull();
+    expect(out.playState).toBe('finished');
+    expect(fake.running().length).toBeGreaterThan(0);
+  });
+
   it('takes 240 ms for other content at the same tier', () => {
     fake = installFakeAnimate();
     const motion = createBuildingHudMotion(() => false);
@@ -209,13 +228,14 @@ describe('morphBox', () => {
     expect(box.querySelectorAll('.hud-marker__ghost')).toHaveLength(1);
   });
 
-  it('only cross-fades under reduced motion: the box does not resize', () => {
+  it('resizes the same way under reduced motion: a change in size in place is a small motion', () => {
     fake = installFakeAnimate();
     const motion = createBuildingHudMotion(() => true);
     const box = sizedBox(100, 30);
     motion.morphBox(box, motion.snapshotBox(box), 'grow');
-    expect(fake.animations.some((a) => a.target === box)).toBe(false);
-    expect(fake.animations.every((a) => a.timing.duration === 150)).toBe(true);
+    expect(fake.animations.find((a) => a.target === box)!.timing).toMatchObject({ duration: 300 });
+    const ghost = box.querySelector('.hud-marker__ghost')!;
+    expect(fake.animations.find((a) => a.target === ghost)!.timing).toMatchObject({ duration: 80, delay: 180 });
   });
 });
 

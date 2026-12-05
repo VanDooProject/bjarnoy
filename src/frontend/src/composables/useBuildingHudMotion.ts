@@ -250,7 +250,6 @@ export function createBuildingHudMotion(isReduced: () => boolean = prefersReduce
     if (!from || !canAnimate(box)) return;
     const rows = box.querySelector(':scope > .hud-rows');
     const to = { width: box.offsetWidth, height: box.offsetHeight, paddingLeft: getComputedStyle(box).paddingLeft };
-    const reduced = isReduced();
     const anims: Animation[] = [];
     const add = (a: Animation | null) => a && anims.push(a);
 
@@ -273,27 +272,32 @@ export function createBuildingHudMotion(isReduced: () => boolean = prefersReduce
       box.appendChild(ghost);
     }
 
-    if (reduced) {
-      const timing = { duration: HUD_MOTION.fade, easing: 'linear' };
-      if (ghost) add(play(ghost, FADE_OUT, timing));
-      if (rows) add(play(rows, FADE_IN, timing));
-    } else {
-      const duration = change === 'content' ? HUD_MOTION.resizeContent : HUD_MOTION.resizeTier;
-      add(
-        play(
-          box,
-          [
-            { width: `${from.width}px`, height: `${from.height}px`, paddingLeft: from.paddingLeft },
-            { width: `${to.width}px`, height: `${to.height}px`, paddingLeft: to.paddingLeft },
-          ],
-          { duration },
-        ),
-      );
-      // Growing keeps the old text until most of the box is there; shrinking and content changes swap it at once.
-      const outAt = change === 'grow' ? Math.round(duration * HUD_MOTION.growSwapAt) : 0;
-      if (ghost) add(play(ghost, FADE_OUT, { duration: HUD_MOTION.textOut, delay: outAt, easing: 'linear' }));
-      if (rows) add(play(rows, FADE_IN, { duration: HUD_MOTION.textIn, delay: outAt + HUD_MOTION.textOut, easing: 'linear' }));
+    // The same under reduced motion: the box only changes its size in place, a small motion (a cross-fade alone covers the
+    // same area and only drew the old and the new rows over each other).
+    const duration = change === 'content' ? HUD_MOTION.resizeContent : HUD_MOTION.resizeTier;
+    add(
+      play(
+        box,
+        [
+          { width: `${from.width}px`, height: `${from.height}px`, paddingLeft: from.paddingLeft },
+          { width: `${to.width}px`, height: `${to.height}px`, paddingLeft: to.paddingLeft },
+        ],
+        { duration },
+      ),
+    );
+    // Growing keeps the old text until most of the box is there; shrinking and content changes swap it at once.
+    const outAt = change === 'grow' ? Math.round(duration * HUD_MOTION.growSwapAt) : 0;
+    if (ghost) {
+      // Held, and taken out of the box once faded: an effect that is not held is dropped when it ends, which put the old rows
+      // back at full opacity over the new ones until the resize and the new rows' fade-in were done too.
+      const out = play(ghost, FADE_OUT, { duration: HUD_MOTION.textOut, delay: outAt, easing: 'linear' }, true);
+      if (out) {
+        const gone = ghost;
+        out.addEventListener('finish', () => gone.remove());
+        add(out);
+      }
     }
+    if (rows) add(play(rows, FADE_IN, { duration: HUD_MOTION.textIn, delay: outAt + HUD_MOTION.textOut, easing: 'linear' }));
 
     const stop = () => {
       anims.forEach((a) => a.cancel());
