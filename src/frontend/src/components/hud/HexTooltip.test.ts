@@ -140,3 +140,28 @@ describe('HexTooltip has no workers line', () => {
     expect(text).not.toContain('Workers');
   });
 });
+
+describe('HexTooltip with the quick build ghost', () => {
+  const mountWith = (buildGhost: NonNullable<InstanceType<typeof HexTooltip>['$props']['buildGhost']>) =>
+    mount(HexTooltip, { props: { info: grass(0, 0), buildGhost }, global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] } });
+
+  it('shows the building, its cost and build time when it fits', () => {
+    const wrapper = mountWith({ name: 'Farm', fits: true, cost: { wood: 40, stone: 10 }, time: '2:00' });
+    const box = wrapper.get('[data-testid="tooltip-build-ghost"]');
+    expect(box.text()).toContain('Farm');
+    expect(box.text()).toContain('40');
+    expect(box.get('[data-testid="tooltip-build-time"]').text()).toBe('2:00');
+    expect(wrapper.find('[data-testid="tooltip-build-reason"]').exists()).toBe(false);
+  });
+
+  it('shows why it cannot go there', () => {
+    const wrapper = mountWith({ name: 'Farm', fits: false, reason: "Can't be built here" });
+    expect(wrapper.get('[data-testid="tooltip-build-reason"]').text()).toBe("Can't be built here");
+    expect(wrapper.find('[data-testid="tooltip-build-time"]').exists()).toBe(false);
+  });
+
+  it('shows nothing extra without a ghost', () => {
+    const wrapper = mount(HexTooltip, { props: { info: grass(0, 0) }, global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] } });
+    expect(wrapper.find('[data-testid="tooltip-build-ghost"]').exists()).toBe(false);
+  });
+});
