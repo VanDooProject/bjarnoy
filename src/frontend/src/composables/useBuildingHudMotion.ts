@@ -2,16 +2,17 @@
 //  - show / hide of all markers: the dial spins around its own centre, the box folds / unfolds, each marker delayed by its
 //    distance to the Longhouse marker (the wave);
 //  - a marker's box changing: one element resizing in place (mid <-> near, or other content at the same tier), the old rows
-//    cross-fading into the new ones; folding into / unfolding from the dial (no box <-> box); the number fading (far <-> dial).
+//    fading out before the new ones fade in; folding into / unfolding from the dial (no box <-> box); the number fading (far <-> dial).
 // Web Animations only: the animations write no inline style, so the layer's per-frame placement transform never clashes with
 // them. Where `Element.animate` does not exist, every call falls back to the end state at once (a capability check).
 // The player's own HUD motion setting (Settings > Graphics > HUD menus, `motionPreferences.hud`; 'auto' follows the device's
-// reduce-motion flag) turns each of them into a 150 ms opacity fade when it resolves to off: `prefersReducedMotion` (lib/motion.ts).
+// reduce-motion flag) turns the big motions (spin, fold, wave) into a 150 ms opacity fade when it resolves to off:
+// `prefersReducedMotion` (lib/motion.ts). A box resizing in place is a small motion and stays the same.
 import { prefersReducedMotion } from '../lib/motion';
 
 /** Timings (ms) and curves. */
 export const HUD_MOTION = {
-  /** Reduced motion: every animation is this opacity fade. */
+  /** Reduced motion: the show / hide and the fold / unfold are this opacity fade. */
   fade: 150,
   /** Showing / hiding all markers. */
   hideBoxFold: 150,

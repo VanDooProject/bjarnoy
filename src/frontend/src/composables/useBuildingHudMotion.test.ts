@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
 // The building HUD's motion: the wave delay, which tier change is which resize, the show / hide with its reversal, the box
-// resize with the old rows fading out above the new ones, and the reduced-motion fade. Web Animations are a recording stand-in.
+// resize with the old rows fading out above the new ones (the same under reduced motion), and the reduced-motion fade of the
+// show / hide. Web Animations are a recording stand-in.
 import { flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeAnimation, installFakeAnimate, type FakeAnimate } from '../test/fakeAnimate';
@@ -177,6 +178,8 @@ describe('morphBox', () => {
 
     fake.finishAll();
     expect(box.querySelector('.hud-marker__ghost')).toBeNull();
+    // The held fade-out is cancelled once the whole change is over: no effect stays on the box.
+    expect(out.playState).toBe('idle');
   });
 
   it('swaps the text first when it shrinks and resizes at the same time', () => {
