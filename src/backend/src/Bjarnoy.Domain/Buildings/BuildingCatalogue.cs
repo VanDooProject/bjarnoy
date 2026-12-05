@@ -501,6 +501,7 @@ public static class BuildingCatalogue
             [BuildingType.ClayBrickworks] = (BuildingRingCategory.Resource, 8),
             [BuildingType.BogOreWorks] = (BuildingRingCategory.Resource, 9),
             [BuildingType.Hammerschmiede] = (BuildingRingCategory.Resource, 10),
+            [BuildingType.FishingHut] = (BuildingRingCategory.Resource, 11),
             [BuildingType.ArcheryRange] = (BuildingRingCategory.Military, 0),
             [BuildingType.SiegeWorkshop] = (BuildingRingCategory.Military, 1),
             [BuildingType.Barracks] = (BuildingRingCategory.Military, 2),
@@ -518,10 +519,9 @@ public static class BuildingCatalogue
             [BuildingType.ShrineOfFreyja] = (BuildingRingCategory.Religion, 1),
             [BuildingType.ShrineOfUllr] = (BuildingRingCategory.Religion, 2),
             [BuildingType.OdinStatue] = (BuildingRingCategory.Religion, 3),
-            [BuildingType.FishingHut] = (BuildingRingCategory.Water, 0),
-            [BuildingType.Harbour] = (BuildingRingCategory.Water, 1),
-            [BuildingType.Shipyard] = (BuildingRingCategory.Water, 2),
-            [BuildingType.ShrineOfNjord] = (BuildingRingCategory.Water, 3),
+            [BuildingType.ShrineOfNjord] = (BuildingRingCategory.Religion, 4),
+            [BuildingType.Harbour] = (BuildingRingCategory.Ships, 0),
+            [BuildingType.Shipyard] = (BuildingRingCategory.Ships, 1),
         };
 
     public static BuildingDefinition Get(BuildingType type, int level) =>

@@ -897,6 +897,10 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal("defense", Of("tower").RingCategory);
         Assert.Equal(["bog"], Of("tower").AlsoOnBogKinds);
         Assert.Equal("military", Of("smithy").RingCategory);
+        Assert.Equal("resource", Of("fishinghut").RingCategory);
+        Assert.Equal("religion", Of("shrineofnjord").RingCategory);
+        Assert.Equal("ships", Of("harbour").RingCategory);
+        Assert.Equal("ships", Of("shipyard").RingCategory);
         Assert.Equal(["grass"], Of("smithy").AllowedTerrain);
         Assert.Equal(["creek"], Of("hammerschmiede").RequiresBogKinds);
         Assert.Equal(["half", "inlet", "shore"], Of("fishinghut").LakeShoreKinds);
