@@ -70,6 +70,7 @@
   "hoverTooltip": {
     "level": "STUFE {level}",
     "clickToOpen": "KLICKEN ZUM ÖFFNEN",
+    "clickToBuild": "KLICKEN ZUM BAUEN",
     "clickToBuildHere": "Hier klicken zum Bauen",
     "claimedGround": "Beanspruchter Boden",
     "campStrong": "Starkes Lager",
@@ -749,6 +750,14 @@
     "holdHint": "Halten für Schnellausbau",
     "shiftHint": "Umschalt+Klick: auf Stufe {level} ausbauen",
     "premiumShift": "Premium: Mit Umschalt+Klick ausbauen"
+  },
+  "quickBuild": {
+    "cannotBuildHere": "Hier nicht baubar",
+    "chipTitle": "Baumodus: {building}",
+    "chipHintTouch": "Feld antippen zum Bauen · Karte gedrückt halten zum Beenden",
+    "chipHintMouse": "Feld anklicken zum Bauen · Esc zum Beenden",
+    "stop": "Baumodus beenden",
+    "holdHint": "Halten für Baumodus"
   },
   "armyCard": {
     "yourArmy": "Deine Armee",

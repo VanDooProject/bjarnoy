@@ -12,6 +12,7 @@ import type { HoverInfo } from '../../lib/map/HexMapRenderer';
 import type { MessageSchema } from '../../i18n/schema';
 import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
 import BuildingOutputText from './BuildingOutputText.vue';
+import ResourceCost from '../ResourceCost.vue';
 import { scaleOutput } from '../../lib/map/buildingEconomy';
 import { useWorldStore } from '../../stores/world';
 import { buildingName, terrainName, wastedTerrainName, giantName, campName, beastName, endgameName } from '../../i18n/catalogueNames';
@@ -33,6 +34,11 @@ const props = defineProps<{
   info: HoverInfo;
   /** The other accounts a guarded bridge also lets through (the viewer's guild and the guilds at peace with it; `guild.friendlyUserIds`). */
   friendOwners?: ReadonlySet<string>;
+  /**
+   * The quick build's ghost on this hex (docs/design/quick-build.md): the building a click would order, its cost and build time as the
+   * build ring's card gives them, and why not when it cannot go here.
+   */
+  buildGhost?: { name: string; fits: boolean; cost?: { wood?: number; stone?: number; food?: number; iron?: number }; time?: string; reason?: string };
 }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -88,7 +94,9 @@ const stat = computed(() => {
   if (subject.kind === 'jotuntower') return t(`hud.hoverTooltip.towerLevel${Math.min(Math.max(subject.level, 0), 2)}`);
   const owner = props.info.owner;
   if (!owner) return t('hud.hoverTooltip.unclaimed');
-  return owner.mine ? t('hud.hoverTooltip.clickToBuildHere') : t('hud.hoverTooltip.claimedGround');
+  // With a quick-build ghost on the hex a click orders the ghost's building, which the ghost section says itself.
+  if (owner.mine) return props.buildGhost ? undefined : t('hud.hoverTooltip.clickToBuildHere');
+  return t('hud.hoverTooltip.claimedGround');
 });
 
 // A wildlife camp's live state: garrison per tier with the beasts' names, then whether it is empty,
@@ -157,13 +165,28 @@ const modifierText = computed(() => formatStatsModifiers(props.info.stats, t));
         <dd data-testid="bridge-access">{{ bridgeAccessText }}</dd>
       </template>
     </dl>
+    <div v-if="buildGhost" class="ghost" :class="buildGhost.fits ? 'ghost--fits' : 'ghost--blocked'" data-testid="tooltip-build-ghost">
+      <div class="ghost-name">{{ buildGhost.name }}</div>
+      <dl v-if="buildGhost.cost || buildGhost.time" class="stats">
+        <template v-if="buildGhost.cost">
+          <dt>{{ t('hud.ringMenu.cost') }}</dt>
+          <dd><ResourceCost :cost="buildGhost.cost" round="ceil" /></dd>
+        </template>
+        <template v-if="buildGhost.time">
+          <dt>{{ t('hud.ringMenu.buildTime') }}</dt>
+          <dd data-testid="tooltip-build-time">{{ buildGhost.time }}</dd>
+        </template>
+      </dl>
+      <div v-if="buildGhost.reason" class="ghost-reason" data-testid="tooltip-build-reason">{{ buildGhost.reason }}</div>
+    </div>
+    <div v-if="buildGhost?.fits" class="cta" data-testid="tooltip-build-cta">{{ t('hud.hoverTooltip.clickToBuild') }}</div>
     <div v-if="info.premiumLocked" class="premium-gate">
       <span class="lock">{{ t('hud.hoverTooltip.lockIcon') }}</span>
       <i18n-t keypath="hud.hoverTooltip.premiumGate" tag="span">
         <template #premium><strong>{{ t('hud.hoverTooltip.premium') }}</strong></template>
       </i18n-t>
     </div>
-    <div v-if="info.openable" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
+    <div v-if="info.openable && !buildGhost" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
   </div>
 </template>
 
@@ -239,6 +262,24 @@ const modifierText = computed(() => formatStatsModifiers(props.info.stats, t));
   color: var(--text);
   font-weight: 500;
   text-align: right;
+}
+.ghost {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--panel-border);
+}
+.ghost-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rank-up);
+}
+.ghost--blocked .ghost-name,
+.ghost-reason {
+  color: var(--rival);
+}
+.ghost-reason {
+  margin-top: 4px;
+  font-size: 12px;
 }
 .cta {
   margin-top: 8px;

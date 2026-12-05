@@ -387,6 +387,8 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
     hexBusy,
     rates: input.rates,
     storageCap: input.storageCap,
+    // The view model keeps the time for every account; `rowsFor` shows it to premium accounts only.
+    premium: true,
   });
   const base = {
     targetLevel: verdict.nextLevel,

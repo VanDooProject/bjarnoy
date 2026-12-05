@@ -121,7 +121,7 @@ test.describe('quick upgrade mode on a phone', { tag: '@g3' }, () => {
   test('holding the Upgrade bubble turns the mode on, a tap upgrades another building, a long press on the map turns it off', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
-    const chip = page.getByTestId('quick-upgrade-chip');
+    const chip = page.getByTestId('quick-mode-chip');
     const centre = await settlement.centreHex();
     const longhouseBefore = await settlement.longhouseBuildingLevel();
     const others = (await settlement.hud.ownedBuildings()).filter((b) => b.type !== 'longhouse');
@@ -162,7 +162,7 @@ test.describe('quick upgrade mode on a phone', { tag: '@g3' }, () => {
   test('the chip\'s cross ends the mode, and a tap on an empty hex opens the ring while it is on', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
-    const chip = page.getByTestId('quick-upgrade-chip');
+    const chip = page.getByTestId('quick-mode-chip');
     const centre = await settlement.centreHex();
 
     await settlement.clickHex(centre);
@@ -183,7 +183,7 @@ test.describe('quick upgrade mode on a phone', { tag: '@g3' }, () => {
     await expect(settlement.ring.backdrop).toHaveCount(0);
     await expect(chip).toBeVisible();
     // The chip's ✕ ends the mode.
-    await page.getByTestId('quick-upgrade-stop').tap();
+    await page.getByTestId('quick-mode-stop').tap();
     await expect(chip).toBeHidden();
   });
 });

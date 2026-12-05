@@ -70,6 +70,7 @@
   "hoverTooltip": {
     "level": "LEVEL {level}",
     "clickToOpen": "CLICK TO OPEN",
+    "clickToBuild": "CLICK TO BUILD",
     "clickToBuildHere": "Click to build here",
     "claimedGround": "Claimed ground",
     "campStrong": "Strong camp",
@@ -749,6 +750,14 @@
     "holdHint": "Hold to enable quick upgrade",
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
+  },
+  "quickBuild": {
+    "cannotBuildHere": "Can't be built here",
+    "chipTitle": "Build mode: {building}",
+    "chipHintTouch": "Tap a field to build · hold the map to stop",
+    "chipHintMouse": "Click a field to build · Esc to stop",
+    "stop": "Stop build mode",
+    "holdHint": "Hold to turn on build mode"
   },
   "armyCard": {
     "yourArmy": "Your army",

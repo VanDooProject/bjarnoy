@@ -7,6 +7,7 @@ import type { MessageSchema } from '../i18n/schema';
 import type { IslandSoil } from '../api/types';
 import { buildingName } from '../i18n/catalogueNames';
 import { useWorldStore } from '../stores/world';
+import { useAuthStore } from '../stores/auth';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import { DEMO_MODE } from '../config';
 import type { AxialCoord } from '../lib/hex/coords';
@@ -120,6 +121,7 @@ export function ownBuildings(world: WorldStore): { q: number; r: number; type: s
 export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<AxialCoord | null | undefined>) {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const world = useWorldStore();
+  const auth = useAuthStore();
   const buildingCatalogue = useBuildingCatalogueStore();
   function tileAt(q: number, r: number): Tile {
     return world.model.getTile(q, r);
@@ -278,6 +280,8 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       queue: world.hud.queue,
       locked,
       hexBusy,
+      // The "enough in ..." time on the card is a premium line (docs/design/premium-gating-ux.md).
+      premium: auth.isPremium,
     });
   }
 
