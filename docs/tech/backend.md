@@ -696,7 +696,7 @@ requests racing with one code get one success.
   stored encrypted with ASP.NET Data Protection (`UserEntity.TotpSecretEncrypted`). The key ring is kept in the
   database (`PersistKeysToDbContext<GameDbContext>`, table `DataProtectionKeys`), so it survives redeploys and is shared by
   instances. The keys are not encrypted themselves (no XML encryptor, ASP.NET logs a warning): this protects against partial
-  leaks, not against a dump of the whole database. Do not wipe that table: every stored secret becomes unreadable.
+  leaks, not against a dump of the whole database. Do not wipe that table: every stored secret becomes unreadable. The setup is app-wide, so anything else using Data Protection gets the persistent keys too (nothing else in the app did). ASP.NET's eager key-ring read at host start is removed in `Program.cs` (it would query the database before the migrations ran); the ring is read when a secret is first protected.
 - **Recovery codes**: 10 per account, 10 characters of base32 shown as `XXXXX-XXXXX`, stored as `AuthService.HashToken` of
   the normalized code (spaces, dashes and case ignored), single use (`UserRecoveryCodeEntity.UsedAt`). A six-digit input
   is an authenticator code, anything else a recovery code.
