@@ -522,7 +522,9 @@ bogs are final (including the width pass) and before giants, camps and start pos
 3. **The path.** Over mountain hexes only, from a valley hex to the nearest reachable hex (the main region, which by then
    includes every valley connected before): shortest first, then the lowest target (q, r), then the lowest start (q, r);
    the path itself follows the lowest direction index at every step, so no hash-set order is involved (a forward layer
-   search finds the length and the target, a backward one from the target the way in). The target is plain land (off the
+   search, run until it is exhausted, lists every target with its length, a backward one from the target the way in).
+   The targets are tried in that order (fewest mountain hexes, then target (q, r)); when a stream from one does not fit
+   (points 4 and 5), the next target is tried, and the first that fits is carved. The target is plain land (off the
    bogland, not on the coast) or a plain one-inflow river tile (never a spring, mouth, confluence, wide tile or a tile a
    bog creek feeds or takes) at which `RiverConfluence` can draw the Y. A mountain hex on the path has no river beside it,
    except the last, which has exactly one - its target - and a start hex has none.
@@ -537,7 +539,8 @@ bogs are final (including the width pass) and before giants, camps and start pos
    branch); it breaks a map rule (`ValleySkippedRules`: `BogRules` R1-R12 may not get worse); or it cuts land off
    (`ValleySkippedCutsOff`: the valley must be reachable and no still-walkable hex that was reachable may stop being so, which
    a stream widening to river at a new confluence can do to the land beside it). With no path at all
-   there is `ValleySkippedNoPath`. A skipped valley is left as it was; nothing is retried.
+   there is `ValleySkippedNoPath`. These checks decide per target: the valley is skipped, and left as it was, only when no
+   target fits, and it is then counted once, under the reason its best (first) target failed.
 
 Measured on seeds 1-8 at radius 1000 (`pathing-cutoff.ts`): 14 mountain-only valleys of 100+ hexes (and none other
 qualifies, wide-river valleys are excluded by the decision), 12 carved, 2 skipped (one trace without a drawable

@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { coordKey, hexDistance, neighbors, type AxialCoord } from '../hex/coords';
 import { emptyRiverStats, generateRiversWithBogs, isWideRiverTile, valleyCandidates, VALLEY_MIN_HEXES } from './riverGenerator';
+import { DEFAULT_GENERATION, islandDepthAt, terrainAt } from './worldGenerator';
 import { TILE_ORIENTATIONS, type RiverTile, type Terrain } from './types';
 
 const ORIGIN: AxialCoord = { q: 0, r: 0 };
@@ -158,4 +159,38 @@ describe('valley streams', () => {
     expect(b.stats).toEqual(a.stats);
     expect(a.stats.valleyStreams).toBe(1);
   });
+
+  // World seed 6 (radius 1000), the island holding (-26, 209): the valley's nearest exit is a hex whose drainage walk runs down a
+  // corridor between bogland and a river and gets boxed in; the next target in the same layer carves fine.
+  it('carves a valley whose nearest exit is boxed in through the next target', () => {
+    const world = { seed: 6, generation: { ...DEFAULT_GENERATION, worldRadius: 1000 } };
+    const isLand = (c: AxialCoord): boolean => terrainAt(c.q, c.r, world) !== 'sea';
+    const seen = new Set<string>([coordKey({ q: -26, r: 209 })]);
+    const tiles: AxialCoord[] = [{ q: -26, r: 209 }];
+    for (let i = 0; i < tiles.length; i++) {
+      for (const n of neighbors(tiles[i]!)) {
+        if (!seen.has(coordKey(n)) && isLand(n)) {
+          seen.add(coordKey(n));
+          tiles.push(n);
+        }
+      }
+    }
+    tiles.sort((a, b) => a.q - b.q || a.r - b.r);
+    const stats = emptyRiverStats();
+    generateRiversWithBogs(
+      tiles,
+      (c) => terrainAt(c.q, c.r, world),
+      (c) => islandDepthAt(c.q, c.r, world),
+      isLand,
+      6,
+      27,
+      false,
+      true,
+      stats,
+    );
+    expect(stats.valleyCandidates).toBe(1);
+    expect(stats.valleyStreams).toBe(1);
+    expect(stats.valleySkippedNoPath + stats.valleySkippedTrace + stats.valleySkippedLayout + stats.valleySkippedWidths).toBe(0);
+    expect(stats.valleySkippedRules + stats.valleySkippedCutsOff + stats.valleySkippedChanged).toBe(0);
+  }, 60_000);
 });

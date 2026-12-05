@@ -193,4 +193,40 @@ public class ValleyStreamTests
         Assert.Equal(statsA.ValleyStreams, statsB.ValleyStreams);
         Assert.Equal(1, statsA.ValleyStreams);
     }
+
+    /// <summary>
+    /// World seed 6 (radius 1000), the island holding (-26, 209): the valley's nearest exit is a hex whose drainage walk runs down a
+    /// corridor between bogland and a river and gets boxed in; the next target in the same layer carves fine.
+    /// </summary>
+    [Fact]
+    public void A_valley_whose_nearest_exit_is_boxed_in_carves_through_the_next_one()
+    {
+        var options = new WorldGenerationOptions { Seed = 6, Radius = 1000 };
+        var sampler = new TerrainSampler(options);
+        var start = new HexCoord(-26, 209);
+        var seen = new HashSet<HexCoord> { start };
+        var queue = new List<HexCoord> { start };
+        for (var i = 0; i < queue.Count; i++)
+        {
+            foreach (var n in queue[i].Neighbours())
+            {
+                if (sampler.TerrainAt(n) != Terrain.Sea && seen.Add(n))
+                {
+                    queue.Add(n);
+                }
+            }
+        }
+
+        var tiles = queue.OrderBy(c => c.Q).ThenBy(c => c.R).ToList();
+        var land = tiles.ToDictionary(t => t, t => sampler.TerrainAt(t));
+        var stats = new RiverGenerator.RiverStats();
+        RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, 27, stats: stats);
+
+        Assert.Equal(1, stats.ValleyCandidates);
+        Assert.Equal(1, stats.ValleyStreams);
+        Assert.Equal(
+            0,
+            stats.ValleySkippedNoPath + stats.ValleySkippedTrace + stats.ValleySkippedLayout + stats.ValleySkippedWidths
+                + stats.ValleySkippedRules + stats.ValleySkippedCutsOff + stats.ValleySkippedChanged);
+    }
 }
