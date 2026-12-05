@@ -229,10 +229,11 @@ describe('useBuildRing', () => {
     expect(categoriesFor({ terrain: 'inlandlake', isCoastalWater: false } as Tile)).toEqual([]);
   });
 
-  it('offers sand only the tower and the walls, and a lake\'s half shore only the Fishing Hut', () => {
+  it('offers sand only the tower, the walls and the bridge, and a lake\'s half shore only the Fishing Hut', () => {
     const sand = categoriesFor({ terrain: 'sand' } as Tile);
-    expect(sand.map((c) => c.id)).toEqual(['defense']);
-    expect(sand[0].buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate', 'bridge']);
+    expect(sand.map((c) => c.id)).toEqual(['logistics', 'defense']);
+    expect(sand[0].buildings.map((b) => b.type)).toEqual(['bridge']);
+    expect(sand[1].buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate']);
     const half = categoriesFor({ terrain: 'bog', bog: { kind: 'half' } } as Tile);
     expect(half.map((c) => c.id)).toEqual(['resource']);
     expect(half[0].buildings.map((b) => b.type)).toEqual(['fishinghut']);
@@ -260,6 +261,9 @@ describe('useBuildRing', () => {
     const types = ringOn('straight', 'river').categories.value.flatMap((c) => c.buildings.map((b) => b.id));
     expect(types.every((id) => ['sawmill', 'cropmill', 'bridge'].includes(id))).toBe(true);
     expect(types).toContain('sawmill');
+    // The bridge is a Logistics building, the only one on a river hex.
+    const logistics = ringOn('straight', 'river').categories.value.find((c) => c.id === 'logistics');
+    expect(logistics?.buildings.map((b) => b.id)).toEqual(['bridge']);
 
     // A bend takes both mills; on a tight bend the Crop Mill stays as a disabled bubble that says (without degrees) it needs a
     // straighter piece.
