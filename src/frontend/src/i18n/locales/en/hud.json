@@ -244,7 +244,7 @@
     "hexSubtext": "hex {q}-{r}",
     "cancel": "✕",
     "cancelError": "Could not cancel the order.",
-    "reservedFooter": "Reserved for queued construction: {wood}w {stone}b {food}f {iron}i",
+    "reservedFooter": "Reserved for queued construction:",
     "razeOrderName": "Razing {name} → {level}",
     "razeRemoveOrderName": "Tearing down {name}"
   },

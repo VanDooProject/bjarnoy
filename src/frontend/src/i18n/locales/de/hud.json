@@ -244,7 +244,7 @@
     "hexSubtext": "Hex {q}-{r}",
     "cancel": "✕",
     "cancelError": "Der Auftrag konnte nicht storniert werden.",
-    "reservedFooter": "Reserviert für laufende Bauaufträge: {wood}H {stone}Z {food}N {iron}E",
+    "reservedFooter": "Für wartende Bauaufträge reserviert:",
     "razeOrderName": "Abriss {name} → {level}",
     "razeRemoveOrderName": "Abriss {name}"
   },

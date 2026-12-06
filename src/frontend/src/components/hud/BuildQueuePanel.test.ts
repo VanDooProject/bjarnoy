@@ -184,8 +184,10 @@ describe('BuildQueuePanel', () => {
     await withReserve.vm.$nextTick();
     const footer = withReserve.find('.reserved-footer');
     expect(footer.exists()).toBe(true);
-    expect(footer.text()).toContain('100w');
-    expect(footer.text()).toContain('80b');
+    expect(footer.text()).toContain('100');
+    expect(footer.text()).toContain('80');
+    expect(footer.text()).not.toMatch(/\d+[wbfi]\b/);
+    expect(footer.findAll('.cost-item')).toHaveLength(2);
     withReserve.unmount();
   });
 });
