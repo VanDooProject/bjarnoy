@@ -28,8 +28,9 @@ const DRIFT_SPEED_MAX = 5;
 const DRIFT_SPEED_STEP = 0.1;
 
 // The dark tier's desaturation filter (FogDesaturateFilter): three strengths, shown as percentages.
-const DESATURATE_SLIDERS: ReadonlyArray<{ key: 'desaturate' | 'brightPull' | 'darken'; label: string; max: number }> = [
-  { key: 'desaturate', label: 'Dark tier: desaturate', max: 1 },
+const DESATURATE_SLIDERS: ReadonlyArray<{ key: 'desaturate' | 'worldDesaturate' | 'brightPull' | 'darken'; label: string; max: number }> = [
+  { key: 'desaturate', label: 'Dark tier: desaturate (settlement)', max: 1 },
+  { key: 'worldDesaturate', label: 'Dark tier: desaturate (world)', max: 1 },
   { key: 'brightPull', label: 'Dark tier: pull bright tones', max: 1 },
   { key: 'darken', label: 'Dark tier: darken', max: 0.8 },
 ];
