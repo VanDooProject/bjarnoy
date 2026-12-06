@@ -2133,7 +2133,8 @@
       "cardFreeCaption": "The card names what is missing.",
       "cardPremiumCaption": "The card adds the time, and how to turn on quick upgrade.",
       "shortLabel": "Short of resources",
-      "shiftLabel": "Holding Shift"
+      "shiftLabel": "Holding Shift",
+      "sceneCaption": "Hold Shift: a building you can upgrade now shows a gold arrow, one you can’t afford yet a clock. Click it to upgrade it."
     },
     "quickBuild": {
       "heading": "Quick build",
@@ -2145,7 +2146,10 @@
       "wallsLabel": "Walls",
       "walls": "With the Palisade as your last building, hold Ctrl (Cmd on a Mac) and drag across the fields to plan a whole wall. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
-      "free": "Without Premium you build through the ring menu."
+      "free": "Without Premium you build through the ring menu.",
+      "againCaption": "Hold Ctrl: the Farm you built last follows your mouse, green where it fits, red on the mountain. A click orders it.",
+      "modeCaption": "Build mode for the Farm: every tap orders one.",
+      "wallsCaption": "Hold Ctrl and drag: each field of the wall shows a Palisade, green where it can go, red where it can’t. Red fields are left out. Let go and confirm the order."
     },
     "army": {
       "heading": "Army orders",
@@ -2186,6 +2190,12 @@
       "premiumCaption": "A paw on every standing camp.",
       "loading": "Loading the map…",
       "techNote": "The paws are drawn by the world map renderer under the fog. The camp data only reaches the client for islands the player has seen."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Ctrl",
+        "shift": "Shift"
+      }
     }
   },
   "historyNotes": {

@@ -40,3 +40,11 @@ export function useMapAnchor(
 
   onUnmounted(() => cancelAnimationFrame(frame));
 }
+
+/**
+ * The hex of `hexes` lowest on screen (the largest `hexCenterScreen` y): the one a card hangs under so it never covers the others,
+ * like wall painting's confirm card. Without a renderer, the first one.
+ */
+export function lowestOnScreen<T extends AxialCoord>(hexes: readonly T[], renderer: MapAnchorRenderer | null | undefined): T | undefined {
+  return hexes.reduce<T | undefined>((low, h) => (!low || (renderer && renderer.hexCenterScreen(h).y > renderer.hexCenterScreen(low).y) ? h : low), undefined);
+}
