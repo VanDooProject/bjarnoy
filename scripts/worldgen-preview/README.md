@@ -43,6 +43,13 @@ acceptance statistics over several seeds: rivers, outlets and merges per island 
 lengths, river/widen/stream tile shares, river-width Straight tiles per island, truncated and dropped branches, inland
 mouths and parallel runs. `--islands` also dumps the per-island numbers as JSON.
 
+`npx tsx ../../scripts/worldgen-preview/mountain-stats.ts --seeds 1-8 --radius 1000` (from `src/frontend`) runs the
+same worlds with mountain generation version 1 and version 2 and prints a Markdown table (v1 | v2): mountain share,
+springs and rivers per island, river tiles standing on mountains (v2: gorge tiles only), land cut off by mountains and
+wide rivers (the `pathing-stats` definition, regions of 10+ hexes counted apart), valley candidates, dropped and
+truncated rivers and wall time per seed, plus the v2 pieces per size and kind and the look and tier of the springs
+that start a river. It takes several minutes (about 4 minutes per version for seeds 1-8).
+
 ## Adding a layer
 
 A layer is an entry in `LAYERS` in `layers.ts`: an id, a description, its legend entries and a
