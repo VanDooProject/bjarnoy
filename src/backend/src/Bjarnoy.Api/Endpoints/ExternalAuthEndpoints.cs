@@ -28,6 +28,10 @@ public static class ExternalAuthEndpoints
             .WithName("ExternalLoginCallback")
             .WithSummary("Provider-facing redirect target; sends the browser on to the SPA's done page.");
 
+        external.MapPost("/{provider}/token", Token)
+            .WithName("ExternalLoginToken")
+            .WithSummary("Implicit-flow providers only: verifies the access token the browser got and returns the completion code.");
+
         external.MapPost("/complete", Complete)
             .WithName("ExternalLoginComplete")
             .WithSummary("Exchanges the one-time code from the done page for a session, a name prompt or a link result.")
@@ -81,6 +85,11 @@ public static class ExternalAuthEndpoints
             }
         }
 
+        if (userId is { } linkingUser && await service.SecondFactorMissingAsync(found.Id, linkingUser, ct))
+        {
+            return Error("secondFactorMissing", StatusCodes.Status409Conflict);
+        }
+
         var started = await service.StartAsync(
             found, intent, userId, request.ReturnUrl, request.ExistingOwnerId, ct);
         return Results.Ok(new ExternalStartResponse(started.RedirectUrl.ToString(), started.BrowserNonce));
@@ -90,13 +99,29 @@ public static class ExternalAuthEndpoints
         string provider, HttpContext http, ExternalLoginService service, CancellationToken ct)
     {
         var found = service.FindConfigured(provider);
-        if (found is null)
+        if (found is null or ITokenLoginProvider)
         {
             return Results.NotFound();
         }
 
         var next = await service.HandleCallbackAsync(found, http.Request.Query, ct);
         return Results.Redirect(next);
+    }
+
+    private static async Task<IResult> Token(
+        string provider, ExternalTokenRequest request, ExternalLoginService service, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (service.FindConfigured(provider) is not ITokenLoginProvider found)
+        {
+            return Results.NotFound();
+        }
+
+        var result = await service.ExchangeTokenAsync(found, request.AccessToken, request.State, ct);
+        return result.Code is { } code
+            ? Results.Ok(new ExternalTokenResponse(code))
+            : Error(result.Error!, StatusCodes.Status400BadRequest);
     }
 
     private static async Task<IResult> Complete(
@@ -109,7 +134,7 @@ public static class ExternalAuthEndpoints
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var result = await service.CompleteAsync(request.Code, request.BrowserNonce, request.UserName, principal.GetUserId(), ct);
+        var result = await service.CompleteAsync(request.Code, request.BrowserNonce, request.UserName, request.Password, request.TotpCode, principal.GetUserId(), ct);
         return result.Outcome switch
         {
             ExternalCompleteOutcome.SignedIn => Results.Ok(new ExternalCompleteResponse(
@@ -117,7 +142,16 @@ public static class ExternalAuthEndpoints
                 Auth: AuthEndpoints.ToAuthResponse(result.Auth!.User!, result.Auth.RefreshToken!, tokens, time),
                 ReturnUrl: result.ReturnUrl)),
             ExternalCompleteOutcome.NameRequired => Results.Ok(new ExternalCompleteResponse(
-                "nameRequired", Provider: result.Provider, SuggestedUserName: result.SuggestedUserName)),
+                "nameRequired",
+                Provider: result.Provider,
+                SuggestedUserName: result.SuggestedUserName,
+                PasswordRequired: result.PasswordRequired ? true : null)),
+            ExternalCompleteOutcome.SecondFactorRequired => Results.Ok(new ExternalCompleteResponse(
+                "secondFactorRequired", Provider: result.Provider, Methods: result.Methods)),
+            ExternalCompleteOutcome.InvalidSecondFactor => Error("invalidSecondFactor", StatusCodes.Status400BadRequest),
+            ExternalCompleteOutcome.InvalidPassword => Error("invalidPassword", StatusCodes.Status400BadRequest),
+            ExternalCompleteOutcome.TooManyAttempts => Error("tooManyAttempts", StatusCodes.Status429TooManyRequests),
+            ExternalCompleteOutcome.SecondFactorMissing => Error("secondFactorMissing", StatusCodes.Status409Conflict),
             ExternalCompleteOutcome.Linked => Results.Ok(new ExternalCompleteResponse(
                 "linked", Provider: result.Provider, ReturnUrl: result.ReturnUrl)),
             ExternalCompleteOutcome.InvalidCode => Error("invalidCode", StatusCodes.Status400BadRequest),

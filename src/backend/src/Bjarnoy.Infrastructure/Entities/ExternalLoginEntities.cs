@@ -1,5 +1,22 @@
 namespace Bjarnoy.Infrastructure.Entities;
 
+/// <summary>
+/// Provider facts the account rules depend on. itch.io's access token cannot be bound to our app (its API returns no
+/// client id), so anyone's itch token proves only "this is some itch account", never "this was issued to us": an itch
+/// login of a known identity therefore needs a second factor (the account's password or a TOTP code), and an account
+/// with itch linked must always keep one.
+/// </summary>
+public static class ExternalLoginRules
+{
+    public const string ItchProviderId = "itch";
+
+    /// <summary>The providers above; a list so a database query can use it.</summary>
+    public static readonly IReadOnlyList<string> SecondFactorProviders = [ItchProviderId];
+
+    public static bool RequiresSecondFactor(string provider) =>
+        SecondFactorProviders.Contains(provider, StringComparer.OrdinalIgnoreCase);
+}
+
 public static class ExternalLoginIntent
 {
     public const string Login = "login";
@@ -89,4 +106,7 @@ public class ExternalLoginCodeEntity
 
     /// <summary>A concurrency token: of two parallel completions only one can set it, the other fails its UPDATE.</summary>
     public DateTimeOffset? ConsumedAt { get; set; }
+
+    /// <summary>Wrong second-factor inputs spent on this code; at <c>MaxSecondFactorFailures</c> the code is burned.</summary>
+    public int FailedAttempts { get; set; }
 }

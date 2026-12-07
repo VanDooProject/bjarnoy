@@ -235,6 +235,35 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     }
 
     /// <summary>
+    /// Saves and commits right away, even inside a unit of work: for a write that other requests must see before this
+    /// one goes on (a rate-limit reservation that is counted next). Inside a unit of work the first save would instead
+    /// open the request-long transaction and keep the row invisible to everyone else until the request ends.
+    /// </summary>
+    /// <remarks>
+    /// Saves everything the tracker holds, so call it while nothing else is pending. Throws when a transaction is
+    /// already open (a unit of work that saved earlier, or the caller's own): the write could not commit on its own.
+    /// </remarks>
+    public async Task<int> SaveChangesCommittedAsync(CancellationToken cancellationToken = default)
+    {
+        if (_unitOfWorkTransaction is not null || Database.CurrentTransaction is not null)
+        {
+            throw new InvalidOperationException(
+                "The write must commit on its own, but a transaction is already open (an earlier save of this unit of work, or the caller's own).");
+        }
+
+        var wasActive = UnitOfWorkActive;
+        UnitOfWorkActive = false;
+        try
+        {
+            return await SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            UnitOfWorkActive = wasActive;
+        }
+    }
+
+    /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
     /// is a child row (building, queue order, garrison stack, training order,

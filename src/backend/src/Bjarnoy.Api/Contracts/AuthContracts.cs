@@ -81,15 +81,26 @@ public sealed record ExternalStartResponse(string RedirectUrl, string BrowserNon
 public sealed record ExternalCompleteRequest(
     [property: Required] string Code,
     [property: Required] string BrowserNonce,
-    string? UserName = null);
+    string? UserName = null,
+    [property: MaxLength(200)] string? Password = null,
+    [property: MaxLength(64)] string? TotpCode = null);
 
-/// <param name="Status"><c>signedIn</c>, <c>nameRequired</c> or <c>linked</c>; the other fields are set per status.</param>
+/// <summary>Not <c>[Required]</c> on purpose: a missing token or state is reported as <c>providerError</c> / <c>invalidState</c>.</summary>
+public sealed record ExternalTokenRequest(string? AccessToken, string? State);
+
+public sealed record ExternalTokenResponse(string Code);
+
+/// <param name="Status"><c>signedIn</c>, <c>nameRequired</c>, <c>secondFactorRequired</c> or <c>linked</c>; the other fields are set per status.</param>
+/// <param name="Methods">With <c>secondFactorRequired</c>: what the account has to confirm an itch.io login, <c>password</c> and/or <c>totp</c>.</param>
+/// <param name="PasswordRequired">With <c>nameRequired</c>: the signup must also set a password (itch.io).</param>
 public sealed record ExternalCompleteResponse(
     string Status,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthResponse? Auth = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReturnUrl = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Provider = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedUserName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedUserName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Methods = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? PasswordRequired = null);
 
 public sealed record ExternalLinkResponse(string Provider, string DisplayName, DateTimeOffset LinkedAt);
 
