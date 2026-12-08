@@ -513,7 +513,7 @@ test.describe('ring menu availability', () => {
     const herder = settlement.ring.child('Reindeer Herder').first();
     await expect(herder).toHaveClass(/holdable/);
 
-    // A loaded CI runner: once the press has come back, nothing runs on the test side for longer than a hold takes.
+    // A loaded CI runner: should a press ever come back before its release is sent, nothing runs on the test side for longer than a hold takes.
     const down = page.mouse.down.bind(page.mouse);
     page.mouse.down = async (options) => {
       await down(options);

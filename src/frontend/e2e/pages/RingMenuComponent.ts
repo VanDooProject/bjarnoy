@@ -41,6 +41,8 @@ export class RingMenuComponent {
   readonly backdrop: Locator;
 
   private readonly page: Page;
+  /** Where `hover` or `click` last put the pointer: what `press` clicks. */
+  private pointer: { x: number; y: number } | null = null;
 
   constructor(page: Page) {
     this.page = page;
@@ -149,23 +151,27 @@ export class RingMenuComponent {
   async hover(bubble: Locator): Promise<void> {
     const { x, y } = await this.settledCentre(bubble, false);
     await this.page.mouse.move(x, y, { steps: 3 });
+    this.pointer = { x, y };
   }
 
   /**
-   * Presses and releases the real pointer where it is - after `hover(bubble)`, that is a click on the bubble.
+   * Presses and releases the real pointer where `hover(bubble)` left it - that is a click on the bubble.
    *
-   * Both events are sent together, not one after the other's round trip: for a premium account the build ring's bubbles
-   * are holdable (LONG_PRESS_MS, quick upgrade), and a loaded runner can take longer than that between the press coming
-   * back and the release going out, so the ring saw a hold and swallowed the click.
+   * One `mouse.click`, not `mouse.down()` then `mouse.up()`: for a premium account the build ring's bubbles are holdable
+   * (LONG_PRESS_MS, quick upgrade), and between two separate calls a loaded runner (its own stalls, the trace's DOM
+   * snapshot before each input call) can leave the button down past that, so the ring saw a hold and swallowed the click.
+   * `mouse.click` sends press and release back to back.
    */
   async press(): Promise<void> {
-    await Promise.all([this.page.mouse.down(), this.page.mouse.up()]);
+    if (!this.pointer) throw new Error('ring.press() needs ring.hover(bubble) first');
+    await this.page.mouse.click(this.pointer.x, this.pointer.y);
   }
 
   /** Moves the real pointer onto a bubble and clicks it — how the ring navigates (hover only previews). */
   async click(bubble: Locator): Promise<void> {
     const { x, y } = await this.settledCentre(bubble, true);
     await this.page.mouse.move(x, y, { steps: 3 });
+    this.pointer = { x, y };
     await this.press();
   }
 
