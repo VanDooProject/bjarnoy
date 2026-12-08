@@ -151,10 +151,15 @@ export class RingMenuComponent {
     await this.page.mouse.move(x, y, { steps: 3 });
   }
 
-  /** Presses and releases the real pointer where it is - after `hover(bubble)`, that is a click on the bubble. */
+  /**
+   * Presses and releases the real pointer where it is - after `hover(bubble)`, that is a click on the bubble.
+   *
+   * Both events are sent together, not one after the other's round trip: for a premium account the build ring's bubbles
+   * are holdable (LONG_PRESS_MS, quick upgrade), and a loaded runner can take longer than that between the press coming
+   * back and the release going out, so the ring saw a hold and swallowed the click.
+   */
   async press(): Promise<void> {
-    await this.page.mouse.down();
-    await this.page.mouse.up();
+    await Promise.all([this.page.mouse.down(), this.page.mouse.up()]);
   }
 
   /** Moves the real pointer onto a bubble and clicks it — how the ring navigates (hover only previews). */
