@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { standsOnLabel } from '../lib/docs/standsOn';
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -230,11 +231,6 @@ function prerequisiteLabel(type: string): string | null {
   return [spell(main, ' and '), ...variantTexts].filter((part) => part !== '').join(' ');
 }
 
-function terrainLabel(requiresCoastalWater: boolean, terrain: string[]): string {
-  if (requiresCoastalWater) return t('docs.techTree.terrainCoastal');
-  return terrain.length === 0 ? t('docs.techTree.terrainAny') : terrain.join(', ');
-}
-
 function humanizeSeconds(seconds: number): string {
   const totalMinutes = Math.round(seconds / 60);
   const hours = Math.floor(totalMinutes / 60);
@@ -322,12 +318,7 @@ function formatAmount(value: number): string {
             <p class="lore">{{ lore(type) }}</p>
             <p class="terrain">
               {{ $t('docs.techTree.terrain') }}
-              {{
-                terrainLabel(
-                  catalogue.byType[type]![0]!.requiresCoastalWater,
-                  catalogue.byType[type]![0]!.allowedTerrain,
-                )
-              }}
+              {{ standsOnLabel(catalogue.byType[type]![0]!) }}
             </p>
             <p v-if="prerequisiteLabel(type)" class="terrain">
               {{ $t('docs.techTree.needsFirst', { prerequisites: prerequisiteLabel(type) }) }}

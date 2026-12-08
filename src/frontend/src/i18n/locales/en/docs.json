@@ -282,6 +282,7 @@
     "terrain": "Terrain:",
     "terrainCoastal": "Shallow (coastal) water",
     "terrainAny": "Any buildable land",
+    "terrainRiver": "River",
     "needsFirst": "Needs first: {prerequisites}",
     "graphEyebrow": "Docs · Tech tree",
     "imageSize": {

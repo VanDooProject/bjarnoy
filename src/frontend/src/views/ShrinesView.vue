@@ -1,14 +1,13 @@
 <script setup lang="ts">
+import { standsOnLabel } from '../lib/docs/standsOn';
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
-import { useI18n } from 'vue-i18n';
-import type { MessageSchema } from '../i18n/schema';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
 import DocsAdminNote from '../components/docs/DocsAdminNote.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import DocsNeeds from '../components/docs/DocsNeeds.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
-import { runeRarityName, runeTypeName, terrainName } from '../i18n/catalogueNames';
+import { runeRarityName, runeTypeName } from '../i18n/catalogueNames';
 import { maxLevelFor, type BuildingKind } from '../lib/map/buildingEconomy';
 import { prerequisitesOf } from '../lib/techtree/nodes';
 import {
@@ -25,7 +24,6 @@ import {
 // unfinished) the runes. Every number comes from the building catalogue or the
 // mirrors of the backend formulas (shrineDocs.ts), not from the text.
 
-const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const catalogue = useBuildingCatalogueStore();
 onMounted(() => catalogue.load());
 
@@ -41,13 +39,7 @@ const rows = computed(() =>
       ...god,
       cells: FAVOUR_LEVELS.map((level) => ({ level, favour: favourAt(god.type, level) })),
       needs: prerequisitesOf(catalogue.byType, god.type),
-      standsOn: first
-        ? first.requiresCoastalWater
-          ? t('docs.techTree.terrainCoastal')
-          : first.allowedTerrain.length === 0
-            ? t('docs.techTree.terrainAny')
-            : first.allowedTerrain.map(terrainName).join(', ')
-        : '',
+      standsOn: first ? standsOnLabel(first) : '',
     };
   }),
 );

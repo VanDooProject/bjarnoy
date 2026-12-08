@@ -282,6 +282,7 @@
     "terrain": "Gelände:",
     "terrainCoastal": "Flaches (Küsten-)Wasser",
     "terrainAny": "Jedes bebaubare Land",
+    "terrainRiver": "Fluss",
     "needsFirst": "Vorher nötig: {prerequisites}",
     "graphEyebrow": "Docs · Techbaum",
     "imageSize": {

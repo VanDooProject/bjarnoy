@@ -236,7 +236,8 @@ const buildingsByTile = computed(() => {
         if (!def || def.newPlacementDisabled) return false;
         if (tile.coastal) return def.requiresCoastalWater;
         if (tile.inlandLake) return buildingAllowedOnHex(type, { terrain: 'inlandlake', isCoastalWater: true });
-        if (def.requiresCoastalWater || tile.terrain === null) return false;
+        // A river building stands on the river, never on the ground under it (the river replaces that ground).
+        if (def.requiresCoastalWater || def.requiresRiverShapes.length > 0 || tile.terrain === null) return false;
         return def.allowedTerrain.length === 0 || def.allowedTerrain.includes(tile.terrain);
       })
       .map(typeLabel);
