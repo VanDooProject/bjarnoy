@@ -23,7 +23,7 @@ export const RIVER_MASK_MIN_TEXELS = 50;
  * and the buildings drawn on a river hex. Frozen rivers, lava streams and plain bog lakes are not in it.
  */
 export const RIVER_FRAME_RE =
-  /^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids)(_|$)/;
+  /^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids|otterslide)(_|$)/;
 
 /** True for an opaque pixel whose colour is river or stream water. */
 export function isRiverWater(r: number, g: number, b: number, a: number): boolean {
