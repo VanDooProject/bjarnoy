@@ -842,6 +842,28 @@ export interface AuthResponse {
   user: UserResponse;
 }
 
+/** `POST /auth/login` for an account with two-factor on: no session yet, a code goes to `POST /auth/login/2fa`. */
+export interface TwoFactorRequiredResponse {
+  status: 'twoFactorRequired';
+  challenge: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetupResponse {
+  /** Base32, for typing into an authenticator app by hand. */
+  secret: string;
+  /** What the QR code encodes. */
+  otpauthUri: string;
+}
+
+export interface TwoFactorRecoveryCodesResponse {
+  recoveryCodes: string[];
+}
+
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminWorldContracts.cs.
 
 export interface AdminWorldResponse {
@@ -1130,6 +1152,7 @@ export interface AdminUserResponse {
   lastLoginAt: string | null;
   isPremium: boolean;
   renown: number;
+  twoFactorEnabled: boolean;
 }
 
 export interface AdminUserSettlementSummary {

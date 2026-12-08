@@ -33,14 +33,22 @@ import DispatchTargetBuildingPicker from './DispatchTargetBuildingPicker.vue';
 import SendArmyPicker from './SendArmyPicker.vue';
 import { useDispatchTargetBuilding } from '../../composables/useDispatchTargetBuilding';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
-import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
+import { useHasActiveDraft } from '../../composables/useHudPanelContent';
+import PhoneSheet from './PhoneSheet.vue';
 
 const world = useWorldStore();
 const auth = useAuthStore();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-// A layer on the phone stack while mounted (MapView mounts it only while an order is being composed).
-const layer = usePhoneLayer();
+// Open while an order is being composed (a dispatch or field-order draft, or the source picker). PhoneSheet owns the phone layer,
+// the slide in and out and the grip / flick / Escape close; closing it that way goes through `close()` like the cancel button.
+const active = useHasActiveDraft();
+const open = computed({
+  get: () => active.value,
+  set: (value) => {
+    if (!value) close();
+  },
+});
 
 const draft = computed(() => world.dispatchDraft);
 const fieldDraft = computed(() => world.fieldOrderDraft);
@@ -62,6 +70,12 @@ watch(
     if (d) expanded.value = true;
   },
 );
+// A fresh order opens the way a freshly mounted sheet would: dispatch expanded, field order collapsed, no stale target search.
+watch(active, (on) => {
+  if (!on) return;
+  expanded.value = !!world.dispatchDraft;
+  targetSearch.value = '';
+});
 function toggleExpanded() {
   expanded.value = !expanded.value;
 }
@@ -156,6 +170,11 @@ function cancel() {
   if (isFieldOrder.value) world.cancelFieldOrder();
   else world.cancelDispatch();
 }
+// The one way out of the sheet: the cancel button, the grip, a flick down and Escape all end up here.
+function close() {
+  if (world.sendPicker) world.closeSendPicker();
+  else cancel();
+}
 function undo() {
   if (isFieldOrder.value) world.removeLastFieldOrderWaypoint();
   else world.removeLastWaypoint();
@@ -205,9 +224,9 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
 </script>
 
 <template>
-  <div v-phone-hidden="layer.hidden.value" class="dispatch-sheet" :class="{ 'is-expanded': expanded }">
-    <SendArmyPicker v-if="world.sendPicker" />
-    <div v-else class="dispatch-sheet-collapsed">
+  <PhoneSheet v-model:open="open" :label="missionLabel" layer-id="dispatch-sheet" class="dispatch-sheet">
+    <template #header>
+    <div v-if="!world.sendPicker" class="dispatch-sheet-collapsed">
       <div class="dispatch-sheet-row1">
         <span class="mission-chip">{{ missionLabel }}</span>
         <span class="summary-text">{{ summaryText }}</span>
@@ -227,8 +246,10 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </button>
       </div>
     </div>
+    </template>
 
-    <div v-if="expanded && !world.sendPicker" class="dispatch-sheet-expanded">
+    <SendArmyPicker v-if="world.sendPicker" class="dispatch-sheet-picker" />
+    <div v-else-if="expanded" class="dispatch-sheet-expanded">
       <template v-if="!isFieldOrder && draft">
         <div class="mission-tabs">
           <button type="button" class="mission-tab" :class="{ active: draft.mission === 'move' }" @click="setMission('move')">
@@ -329,7 +350,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </div>
       </template>
     </div>
-  </div>
+  </PhoneSheet>
 </template>
 
 <style scoped>
@@ -339,20 +360,11 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
   font-weight: 400;
   color: var(--muted);
 }
-.dispatch-sheet {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--hud-inset-bottom, 0px) + env(safe-area-inset-bottom, 0px));
-  z-index: 36;
-  background: var(--panel-bg);
-  border-top: 1px solid var(--panel-border);
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-}
 .dispatch-sheet-collapsed {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 0 14px 10px;
 }
 .dispatch-sheet-row1 {
   display: flex;
@@ -400,11 +412,11 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 10px;
-  padding-top: 10px;
+  padding: 10px 14px;
   border-top: 1px solid var(--panel-border);
-  max-height: 55dvh;
-  overflow-y: auto;
+}
+.dispatch-sheet-picker {
+  padding: 0 14px 10px;
 }
 .error-note {
   color: #e08a8a;

@@ -2144,7 +2144,7 @@
       "modeLabel": "Baumodus",
       "mode": "Halte die Schaltfläche eines Gebäudes im Ringmenü gedrückt, bis sich ihr Ring schließt. Danach baut jeder Tipp auf ein Feld dieses Gebäude. Mit ✕ beendest du den Modus.",
       "wallsLabel": "Palisaden",
-      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude, halte Strg gedrückt (am Mac Cmd) und zieh über die Felder, um eine ganze Mauer zu planen. Lass los und bestätige, dann wird sie gebaut.",
+      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude, halte Strg gedrückt (am Mac Cmd) und zieh vom Anfang der Mauer bis zu ihrem Ende. Sie verläuft gerade oder mit einem Knick. Lass los und bestätige, dann wird sie gebaut.",
       "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
       "free": "Ohne Premium baust du über das Ringmenü.",
       "againCaption": "Halte Strg gedrückt: Der Bauernhof, den du zuletzt gebaut hast, folgt deiner Maus – grün, wo er passt, rot auf dem Berg. Ein Klick gibt ihn in Auftrag.",

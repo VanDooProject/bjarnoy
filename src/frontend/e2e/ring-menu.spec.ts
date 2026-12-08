@@ -4,6 +4,7 @@ import { distanceFrom, rectsOf } from './support/geometry';
 import { longestTask, observeLongTasks } from './support/render';
 import { loginTestUser } from './support/session';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
+import { LONG_PRESS_MS } from '../src/lib/map/longPress';
 import { SettlementPage, type ScreenPoint } from './pages';
 
 // DOM and game state only: water pixels cannot change these results (see `mapLayers` in fixtures.ts).
@@ -496,6 +497,30 @@ test.describe('ring menu availability', () => {
     await expect(card).not.toContainText(/click to build/i);
 
     await settlement.ring.press();
+    await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
+  });
+
+  test('for a premium account (holdable bubbles) a click builds even when the runner stalls between press and release', { tag: '@g2' }, async ({ page, adminAuth }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await adminAuth.loginAsPlayer('ring-premium', { isPremium: true });
+    const settlement = await SettlementPage.found(page);
+    const target = await settlement.findHex({ terrain: 'grass' });
+    const before = await settlement.countBuildings();
+
+    await settlement.setResources({ wood: 99_999, stone: 99_999, food: 99_999, iron: 99_999 });
+    await settlement.clickHex(target);
+    await openCategoryOf(settlement, 'Resource');
+    const herder = settlement.ring.child('Reindeer Herder').first();
+    await expect(herder).toHaveClass(/holdable/);
+
+    // A loaded CI runner: should a press ever come back before its release is sent, nothing runs on the test side for longer than a hold takes.
+    const down = page.mouse.down.bind(page.mouse);
+    page.mouse.down = async (options) => {
+      await down(options);
+      const until = Date.now() + LONG_PRESS_MS + 200;
+      while (Date.now() < until);
+    };
+    await settlement.ring.click(herder);
     await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
   });
 

@@ -14,6 +14,9 @@ public enum AuthOutcome
     UserNameTaken,
     InvalidCredentials,
     Banned,
+
+    /// <summary>The password was right but the account has two-factor on: no session yet, a code is still needed.</summary>
+    TwoFactorRequired,
 }
 
 public enum PasswordChangeOutcome
@@ -243,6 +246,16 @@ public sealed class AuthService(
         return PasswordChangeOutcome.Success;
     }
 
+    /// <summary>Whether <paramref name="password"/> is the account's password. False for an account without one.</summary>
+    public bool VerifyPassword(UserEntity user, string password)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return HasPassword(user)
+            && !string.IsNullOrEmpty(password)
+            && _hasher.VerifyHashedPassword(user, user.PasswordHash!, password) != PasswordVerificationResult.Failed;
+    }
+
     public static bool HasPassword(UserEntity user) => !string.IsNullOrEmpty(user.PasswordHash);
 
     public async Task<AuthResult> LoginAsync(
@@ -279,6 +292,17 @@ public sealed class AuthService(
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
         {
             user.PasswordHash = _hasher.HashPassword(user, password);
+        }
+
+        if (user.TotpEnabledAt is not null)
+        {
+            // Password logins with two-factor on get a session only through TwoFactorService.CompleteLoginAsync.
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            return new AuthResult(AuthOutcome.TwoFactorRequired, user, null);
         }
 
         user.LastLoginAt = _timeProvider.GetUtcNow();

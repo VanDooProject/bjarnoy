@@ -75,6 +75,21 @@ public class UserEntity
     public string? DisplayName { get; set; }
 
     /// <summary>
+    /// The TOTP secret, encrypted with ASP.NET Data Protection. Set by 2FA setup; the account is only protected once
+    /// <see cref="TotpEnabledAt"/> is set too (until then the secret is pending and a new setup replaces it).
+    /// </summary>
+    public string? TotpSecretEncrypted { get; set; }
+
+    /// <summary>When the owner confirmed a code and switched two-factor on; null while off or still pending.</summary>
+    public DateTimeOffset? TotpEnabledAt { get; set; }
+
+    /// <summary>
+    /// The newest TOTP time step already accepted. A code is only taken for a later step, so a code cannot be replayed.
+    /// Stored with a conditional update, so of two parallel uses of one code only one wins.
+    /// </summary>
+    public long? TotpLastUsedStep { get; set; }
+
+    /// <summary>
     /// Renown ("culture points" — issue #55 §3): accrues per building level
     /// per hour, summed across every settlement this account owns, never
     /// decays, and is only ever spent implicitly by gating how many

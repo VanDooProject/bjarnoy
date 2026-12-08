@@ -18,6 +18,8 @@ export const FOG_SCOUTED = 0x0b1116;
 export interface FogDesaturateTuning {
   /** How much of the colour is removed where the dark tier is full. */
   desaturate: number;
+  /** The same for the world map (the settlement view uses `desaturate`); the renderer picks which one `setTuning` gets. */
+  worldDesaturate: number;
   /** How far bright tones (sand, foam, snow) are pulled toward mid grey first. */
   brightPull: number;
   /** How much the dark tier dims the picture. */
@@ -29,7 +31,7 @@ export interface FogDesaturateTuning {
   desaturateRamp: number;
 }
 
-export const FOG_DESATURATE_DEFAULTS: FogDesaturateTuning = { desaturate: 0.88, brightPull: 0.6, darken: 0.5, desaturateRamp: 1.5 };
+export const FOG_DESATURATE_DEFAULTS: FogDesaturateTuning = { desaturate: 0.88, worldDesaturate: 0.6, brightPull: 0.6, darken: 0.5, desaturateRamp: 1.5 };
 
 let sharedGlProgram: GlProgram | null = null;
 function desaturateGlProgram(): GlProgram {
@@ -63,10 +65,10 @@ export class FogDesaturateFilter extends Filter {
     this.tuning = tuning;
   }
 
-  /** Writes the slider values; cheap (four uniforms), called every frame. */
-  setTuning(values: FogDesaturateTuning): void {
+  /** Writes the slider values; cheap (four uniforms), called every frame. `desaturate` overrides the colour removal (the world map passes `worldDesaturate`). */
+  setTuning(values: FogDesaturateTuning, desaturate: number = values.desaturate): void {
     const u = this.tuning.uniforms;
-    u.uDesat = values.desaturate;
+    u.uDesat = desaturate;
     u.uPull = values.brightPull;
     u.uDarken = values.darken;
     u.uSatRamp = values.desaturateRamp;
