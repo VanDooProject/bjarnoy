@@ -15,7 +15,8 @@ public sealed record AdminUserResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastLoginAt,
     bool IsPremium,
-    double Renown)
+    double Renown,
+    bool TwoFactorEnabled)
 {
     public static AdminUserResponse From(UserEntity user, int settlementCount)
     {
@@ -33,7 +34,8 @@ public sealed record AdminUserResponse(
             user.CreatedAt,
             user.LastLoginAt,
             user.IsPremium,
-            user.RenownTotal);
+            user.RenownTotal,
+            user.TotpEnabledAt is not null);
     }
 }
 

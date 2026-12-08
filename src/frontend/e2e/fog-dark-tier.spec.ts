@@ -81,5 +81,8 @@ test.describe('fog dark tier', { tag: '@g1' }, () => {
   });
 });
 
-/** Measured median chroma: 16 with the sea in the canvas (greyed by the dark tier), 54 with the old CSS backdrop. */
-const CHROMA_LIMIT = 30;
+/**
+ * Measured median chroma: 30 with the sea in the canvas, greyed by the world map's dark tier (desaturate 0.6; it was 16 at the
+ * shared 0.88), 54 with the old CSS backdrop. The limit sits between the two.
+ */
+const CHROMA_LIMIT = 42;

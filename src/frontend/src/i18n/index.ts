@@ -19,6 +19,8 @@ import enRegister from './locales/en/register.json';
 import enExternalLogin from './locales/en/externalLogin.json';
 import deRegister from './locales/de/register.json';
 import deExternalLogin from './locales/de/externalLogin.json';
+import enTwoFactor from './locales/en/twoFactor.json';
+import deTwoFactor from './locales/de/twoFactor.json';
 import enAccountRestrictedBanner from './locales/en/accountRestrictedBanner.json';
 import deAccountRestrictedBanner from './locales/de/accountRestrictedBanner.json';
 import enHud from './locales/en/hud.json';
@@ -98,6 +100,7 @@ export const i18n = createI18n({
       login: enLogin,
       register: enRegister,
       externalLogin: enExternalLogin,
+      twoFactor: enTwoFactor,
       accountRestrictedBanner: enAccountRestrictedBanner,
       hud: enHud,
       apiErrors: enApiErrors,
@@ -143,6 +146,7 @@ export const i18n = createI18n({
       login: deLogin,
       register: deRegister,
       externalLogin: deExternalLogin,
+      twoFactor: deTwoFactor,
       accountRestrictedBanner: deAccountRestrictedBanner,
       hud: deHud,
       apiErrors: deApiErrors,
