@@ -121,6 +121,8 @@ may walk outward indefinitely as long as it can still afford the way home.
   shoreline, catapult-building and camp validation). Its premium gate is the one in the
   table: a standing army's order is free and waypoints are premium; an order for an army
   still marching is premium.
+- A settlement is never founded on a river hex, of any width or shape: the river replaces the ground under it. The ring offers
+  no Send settlers or Land here on a river hex, and a founding order for one is refused, at dispatch and again on arrival.
 - A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
   sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
   on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's

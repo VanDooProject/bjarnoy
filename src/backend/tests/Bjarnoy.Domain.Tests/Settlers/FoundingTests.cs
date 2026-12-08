@@ -38,6 +38,16 @@ public class FoundingTests
     }
 
     [Fact]
+    public void IsHexFoundable_is_false_on_a_river_hex_regardless_of_spacing_and_ground()
+    {
+        var target = new HexCoord(50, 50);
+
+        // The river replaces the ground under it: any river tile refuses, a neighbouring hex does not.
+        Assert.False(Founding.IsHexFoundable(target, [], minimumSpacing: 3, isRiver: hex => hex == target));
+        Assert.True(Founding.IsHexFoundable(target, [], minimumSpacing: 3, isRiver: hex => hex == new HexCoord(51, 50)));
+    }
+
+    [Fact]
     public void IsHexFoundable_is_true_for_a_non_giant_hex_when_a_giant_index_is_supplied()
     {
         var target = new HexCoord(50, 50);

@@ -37,13 +37,23 @@ public static class Founding
     /// <see langword="null"/> for none on hand. A giant hex is never
     /// foundable, full stop — checked first, independently of spacing.
     /// </param>
+    /// <param name="isRiver">
+    /// The world's river lookup (<see cref="RiverIndex.IsRiver"/>), or <see langword="null"/> for none on hand. A river hex of
+    /// any shape and width is never foundable: the river replaces the ground under it.
+    /// </param>
     public static bool IsHexFoundable(
         HexCoord target,
         IEnumerable<(HexCoord Centre, int ClaimRadius)> claimedSettlements,
         int minimumSpacing,
-        IGiantIndex? giants = null)
+        IGiantIndex? giants = null,
+        Func<HexCoord, bool>? isRiver = null)
     {
         ArgumentNullException.ThrowIfNull(claimedSettlements);
+
+        if (isRiver?.Invoke(target) == true)
+        {
+            return false;
+        }
 
         if ((giants ?? GiantIndex.Empty).TryGetGiant(target, out _))
         {

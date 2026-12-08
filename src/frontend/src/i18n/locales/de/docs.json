@@ -1658,7 +1658,7 @@
         "minutes": "{n} Min."
       },
       "order": "Die Kosten sind {resources}.",
-      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen.",
+      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen. Ein Flussfeld kannst du nie besiedeln: Der Fluss ersetzt den Boden darunter.",
       "escorts": "Du kannst den Siedlern Begleitschutz mitgeben. Er bleibt als Besatzung in der neuen Siedlung.",
       "provisions": "Jeder Siedler trägt {food} Nahrung, alle fünf zusammen {total}. Nimm genug für Hin- und Rückweg mit.",
       "ambush": "Unterwegs können starke Reviere deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
@@ -1728,7 +1728,7 @@
       "heading": "Ein Lager errichten",
       "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt {carry}, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
-        "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
+        "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht – nie auf einem Flussfeld.",
         "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",
         "plundered": "Wurden die Lagerkosten unterwegs geplündert, können die Lagerbauer das Lager nicht bauen.",
         "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",

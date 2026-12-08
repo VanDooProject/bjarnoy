@@ -82,15 +82,26 @@ export function isShorelineHex(coord: { q: number; r: number }, terrainOf: (q: n
 }
 
 /**
- * Whether a hex can take a beach camp: sand on the shoreline, nothing standing on it (a building of any player, a settlement
- * centre, a wildlife camp) and not part of a giant — mirrors `BeachCamp.CheckSite`. There is no spacing rule: an enemy realm is fine.
+ * Whether a hex can be founded on at all, as far as the ground goes: not a river hex (any shape and width) — the river replaces the
+ * ground under it. Mirrors the river rule of `Founding.IsHexFoundable`; spacing and giants are left to the server.
+ * `riverAt` returns the river tile on a hex, if any (`WorldModel.getRiverTile`).
+ */
+export function canFoundAt(coord: { q: number; r: number }, riverAt: (coord: { q: number; r: number }) => unknown): boolean {
+  return !riverAt(coord);
+}
+
+/**
+ * Whether a hex can take a beach camp: sand on the shoreline, not a river hex, nothing standing on it (a building of any player,
+ * a settlement centre, a wildlife camp) and not part of a giant — mirrors `BeachCamp.CheckSite`. There is no spacing rule: an enemy
+ * realm is fine.
  */
 export function isCampSite(
   tile: { q: number; r: number; terrain: Terrain; buildingType?: string; camp?: { removed?: boolean } },
   terrainOf: (q: number, r: number) => Terrain,
   giantAnchorAt: (coord: { q: number; r: number }) => unknown,
+  riverAt: (coord: { q: number; r: number }) => unknown,
 ): boolean {
-  if (tile.terrain !== 'sand' || !isShorelineHex(tile, terrainOf)) return false;
+  if (riverAt(tile) || tile.terrain !== 'sand' || !isShorelineHex(tile, terrainOf)) return false;
   if (tile.buildingType) return false;
   if (tile.camp && !tile.camp.removed) return false;
   return !giantAnchorAt(tile);
