@@ -139,6 +139,22 @@ describe('TrainingModal', () => {
     expect(text).toContain(m > 0 ? `${m}m ${s}s` : `${s}s`);
   });
 
+  it('keeps the per-unit duration of the open building\'s level for Distribute, Evenly/Fastest and any count', async () => {
+    // Opened at level 7, the sibling is level 20: the shown time stays the level-7 one whatever the split or count.
+    setup(twoBarracks, true);
+    const wrapper = mountModal();
+    const time = () => wrapper.get('.unit-row .unit-time').text();
+    const here = time();
+    await wrapper.findAll('.seg')[1]!.trigger('click');
+    expect(time()).toBe(here);
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
+    expect(time()).toBe(here);
+    await wrapper.get('.seg.fastest').trigger('click');
+    expect(time()).toBe(here);
+  });
+
   it('shows costs as resource icons with numbers, and marks an uncovered resource red in the footer total', async () => {
     const world = setup([placed('barracks', 3, -2, 7)]);
     const thrall = definitions.find((d) => d.type === 'thrall')!;
