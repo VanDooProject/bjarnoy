@@ -2034,7 +2034,7 @@ public class SettlementTests
 
         var decision = settlement.PlanBuild(
             type, new HexCoord(1, 0), groundUnderRiver, T0, Guid.CreateVersion7(),
-            riverShapeAt: RiverTileShape.Straight, islandSoil: SoilType.Wheat);
+            riverShapeAt: RiverTileShape.Straight, onRiverTile: true, islandSoil: SoilType.Wheat);
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }

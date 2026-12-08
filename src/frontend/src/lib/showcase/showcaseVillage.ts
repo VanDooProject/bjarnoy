@@ -111,10 +111,9 @@ const SHOWCASE_BUILDING_LEVEL = 7;
 
 /** Whether a Sawmill or Crop Mill (`type`, or either when omitted) may stand on `c`'s river tile — the same rule `WorldModel.placeBuilding` applies. */
 function riverMillAllowed(model: WorldModel, c: AxialCoord, type?: (typeof RIVER_MILLS)[number]): boolean {
-  const river = model.getRiverTile(c.q, c.r);
+  const river = model.riverSiteAt(c);
   if (!river) return false;
-  const variant = model.riverVariantAt(c, river.shape);
-  return (type ? [type] : RIVER_MILLS).some((t) => riverBuildingAllowedHere(t, river.shape, variant, river.width));
+  return (type ? [type] : RIVER_MILLS).some((t) => riverBuildingAllowedHere(t, river.shape, river.variant, river.width));
 }
 
 /** River hexes within the crop of `at` a Sawmill or Crop Mill may stand on. */

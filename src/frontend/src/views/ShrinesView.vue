@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { standsOnLabel } from '../lib/docs/standsOn';
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
@@ -19,6 +18,7 @@ import {
   favourAt,
   runeSlots,
 } from '../lib/docs/shrineDocs';
+import { standsOnLabel } from '../lib/docs/standsOn';
 
 // The shrines page: the one-shrine rule, what each god gives, and (admin note,
 // unfinished) the runes. Every number comes from the building catalogue or the

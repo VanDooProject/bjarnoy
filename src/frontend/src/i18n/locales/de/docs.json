@@ -382,7 +382,6 @@
     "buildings": "Gebäude:",
     "none": "keine",
     "riverVariants": "Form:",
-    "riverSawmillNote": "Die Sägemühle ist das einzige Gebäude, das direkt auf einem Flussfeld steht – und nur auf einem geraden oder gebogenen.",
     "riverLookLabel": "Aussehen:",
     "riverLooks": {
       "plain": "Schlicht",

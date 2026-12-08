@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { standsOnLabel } from '../lib/docs/standsOn';
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
@@ -22,6 +21,7 @@ import {
   buildableProducerTypes,
   millBoostAt,
 } from '../lib/docs/productionDocs';
+import { standsOnLabel } from '../lib/docs/standsOn';
 
 // The production page: what each producer makes, the mills that raise producers, the storage
 // that caps everything and the upkeep that eats food. Every number comes from the building catalogue, the economy

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { standsOnLabel } from '../lib/docs/standsOn';
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
@@ -23,6 +22,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { HIDDEN_FROM_DOCS } from '../lib/techtree/layout';
 import { prerequisiteGroups, prerequisitesOf } from '../lib/techtree/nodes';
 import { GRAPH_CATEGORY_ORDER, graphCategoryOf } from '../lib/techtree/buildingPresentation';
+import { standsOnLabel } from '../lib/docs/standsOn';
 
 const catalogue = useBuildingCatalogueStore();
 const { t, te, n, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });

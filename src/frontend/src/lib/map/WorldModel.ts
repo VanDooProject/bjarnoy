@@ -1093,14 +1093,14 @@ export class WorldModel {
    * caller (river rendering, `placeBuilding`) already knows `shape` from
    * its own `RiverTile` lookup.
    */
+  riverVariantAt(coord: AxialCoord, shape: RiverTileShape): RiverVariant {
+    return riverVariantAt(coord.q, coord.r, { seed: this.seed, generation: this.generation }, shape);
+  }
+
   /** The river tile on `coord` as the placement rules read it (shape, art variant, width), or `undefined` with no river there. */
   riverSiteAt(coord: AxialCoord): RiverSite | undefined {
     const river = this.getRiverTile(coord.q, coord.r);
     return river ? { shape: river.shape, variant: this.riverVariantAt(coord, river.shape), width: river.width } : undefined;
-  }
-
-  riverVariantAt(coord: AxialCoord, shape: RiverTileShape): RiverVariant {
-    return riverVariantAt(coord.q, coord.r, { seed: this.seed, generation: this.generation }, shape);
   }
 
   /**
