@@ -167,7 +167,8 @@ public sealed record AdminBuildingEditServiceResult(
     AdminEditOutcome Outcome,
     AdminBuildingEditRejection Rejection = AdminBuildingEditRejection.None,
     SettlementEntity? Settlement = null,
-    GameClock? Clock = null)
+    GameClock? Clock = null,
+    AdminBuildingEditWarning Warning = AdminBuildingEditWarning.None)
 {
     public bool Accepted => Outcome == AdminEditOutcome.Applied && Settlement is not null;
 }
@@ -985,11 +986,23 @@ public sealed class SettlementService(
         var placeGiants = await session.GiantsAsync(cancellationToken).ConfigureAwait(false);
 
         var bogKind = await WorldTerrain.BogKindAtAsync(_dbContext, session.Anchor.WorldId, coord, cancellationToken).ConfigureAwait(false);
+        // The river on the hex, read as the player's build reads it (PlanBuild), so the admin gets a warning where a player is refused.
+        var (riverShapeAt, onRiverTile) = await RiverSiteAsync(session.Anchor.WorldId, coord, cancellationToken).ConfigureAwait(false);
+        var bridgeSite = type == BuildingType.Bridge
+            ? await BridgeSiteAsync(session.Anchor.WorldId, coord, cancellationToken).ConfigureAwait(false)
+            : default;
+        riverShapeAt = bridgeSite.Shape ?? riverShapeAt;
+        var riverVariantAt = riverShapeAt is { } shapeAt ? sampler.RiverVariantAt(coord, shapeAt) : RiverVariant.Plain;
         var result = session.View(settlementId).PlaceBuilding(
             coord, type, level, sampler.TerrainAt(coord), sampler.IsCoastalWater(coord),
             session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), sampler.TerrainAt, placeGiants, bogKind,
             realm: session.Store.Realm,
-            isInlandLakeShore: sampler.IsInlandLakeShore(coord));
+            isInlandLakeShore: sampler.IsInlandLakeShore(coord),
+            onRiverTile: onRiverTile,
+            riverShapeAt: riverShapeAt,
+            riverVariantAt: riverVariantAt,
+            isWideRiverAt: bridgeSite.IsWide,
+            onWastedIsland: bridgeSite.OnWastedIsland);
 
         if (!result.Accepted)
         {
@@ -1007,7 +1020,7 @@ public sealed class SettlementService(
             "Admin placed {Type} level {Level} at {Coord} in settlement {Id}.", type, level, coord, settlementId);
 
         return new AdminBuildingEditServiceResult(
-            AdminEditOutcome.Applied, AdminBuildingEditRejection.None, session.Anchor, session.Clock);
+            AdminEditOutcome.Applied, AdminBuildingEditRejection.None, session.Anchor, session.Clock, result.Warning);
     }
 
     /// <summary>Admin god-mode: razes whatever stands on a hex — <see cref="PlaceBuildingAsync"/>'s counterpart.</summary>

@@ -1251,6 +1251,13 @@ export interface PlaceBuildingRequest {
   level: number;
 }
 
+/** An admin's accepted building placement: the settlement as it stands, and what the placement did that the normal rules refuse. */
+export interface AdminPlaceBuildingResponse {
+  settlement: SettlementResponse;
+  /** Codes the editor words itself: `placedOnRiverHex` (the placement went through all the same). */
+  warnings: string[];
+}
+
 /** Signed: a positive count creates units, a negative one removes them. */
 export interface AdjustGarrisonRequest {
   unit: string;

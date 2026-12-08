@@ -269,9 +269,10 @@ describe('AdminSettlementsView', () => {
   });
 
   it('places a building on a clicked hex and updates the row', async () => {
-    adminPlaceBuilding.mockResolvedValue(
-      detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
-    );
+    adminPlaceBuilding.mockResolvedValue({
+      settlement: detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
+      warnings: [],
+    });
 
     const wrapper = await openDetail();
 
@@ -282,6 +283,34 @@ describe('AdminSettlementsView', () => {
     await flushPromises();
 
     expect(adminPlaceBuilding).toHaveBeenCalledWith('settlement-1', 1, 0, { building: 'farm', level: 5 });
+  });
+
+  it('shows the warning when a placement went through on a river hex', async () => {
+    adminPlaceBuilding.mockResolvedValue({
+      settlement: detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
+      warnings: ['placedOnRiverHex'],
+    });
+
+    const wrapper = await openDetail();
+
+    await wrapper.find('polygon[data-hex="1,0"]').trigger('click');
+    await wrapper.find('.hex-form select').setValue('farm');
+    await wrapper.findAll('.hex-form button').find((b) => b.text() === 'Apply')!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.warning').text()).toBe("Placed on a river hex: the normal rules don't allow this building there.");
+  });
+
+  it('shows no warning for an ordinary placement', async () => {
+    adminPlaceBuilding.mockResolvedValue({ settlement: detail(), warnings: [] });
+
+    const wrapper = await openDetail();
+
+    await wrapper.find('polygon[data-hex="1,0"]').trigger('click');
+    await wrapper.findAll('.hex-form button').find((b) => b.text() === 'Apply')!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.warning').exists()).toBe(false);
   });
 
   it('razes the building standing on a clicked hex', async () => {

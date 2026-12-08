@@ -480,6 +480,11 @@ Every ship's stats, the fire craft (Fire Raft and Fire Hulk, which replaces the 
 burns walls yet (`TODO(economy.md section 5)` in `BuildingCatalogue.PalisadeHex`).
 The admin building editor places a wall hex without the placement rules.
 
+**Admin placement on a river hex.** The admin building editor never refuses a placement because of a river: where the normal rules
+would refuse the building on a river hex (an ordinary building or a wall on any river tile, or a river building whose shape, width or
+variant does not fit, or a bridge on a river that is not wide), the placement still goes through and the response carries the warning
+`placedOnRiverHex`, which the editor shows. The river is judged by `Settlement.RiverRefusal`, the one rule `PlanBuild` also refuses by.
+
 ### Bridge
 
 A bridge over a **wide river** (`BuildingType.Bridge` 32, wire id `bridge`). A wide river

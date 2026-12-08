@@ -440,6 +440,44 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(2, layout.Hexes.Count(h => h.River is not null || h.Bog is not null));
     }
 
+    /// <summary>
+    /// A river replaces the ground under it: the normal build rules refuse an ordinary building on a river hex whatever its stored ground,
+    /// but an admin's placement still goes through. The response says so (<c>placedOnRiverHex</c>), and says nothing on plain land.
+    /// </summary>
+    [Fact]
+    public async Task Placing_a_building_on_a_river_hex_succeeds_and_reports_a_warning()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+        var grass = plain!.Hexes.Where(h => h.Terrain == "grass" && h.Building is null && !h.IsCentre).Take(2).ToList();
+        var (riverHex, landHex) = (grass[0], grass[1]);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = await db.Islands.FirstAsync(i => i.WorldId == worldId, Ct);
+            // Shape 1 = straight, width 1 = stream: a stream reports no buildable shape, so a herder has no business there.
+            island.RiverTiles = [.. island.RiverTiles, new RiverTileRecord(riverHex.Q, riverHex.R, 1, [3], 0, 1)];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var onRiver = await client.PutJsonAsync(
+            $"/api/v1/admin/settlements/{settlement.Id}/buildings/{riverHex.Q}/{riverHex.R}", new PlaceBuildingRequest("reindeerherder", 1), Ct);
+        Assert.Equal(HttpStatusCode.OK, onRiver.StatusCode);
+        var onRiverBody = await onRiver.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct);
+        Assert.Equal(["placedOnRiverHex"], onRiverBody.Warnings);
+        Assert.Contains(onRiverBody.Settlement.Buildings, b => b.Q == riverHex.Q && b.R == riverHex.R && b.Type == "reindeerherder");
+
+        var onLand = await client.PutJsonAsync(
+            $"/api/v1/admin/settlements/{settlement.Id}/buildings/{landHex.Q}/{landHex.R}", new PlaceBuildingRequest("reindeerherder", 1), Ct);
+        Assert.Equal(HttpStatusCode.OK, onLand.StatusCode);
+        Assert.Empty((await onLand.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct)).Warnings);
+    }
+
     [Fact]
     public async Task Instant_build_on_an_unknown_settlement_is_a_404()
     {

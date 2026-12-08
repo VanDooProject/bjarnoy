@@ -1572,40 +1572,9 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
         }
 
-        // A river hex (any width or shape: stream, widening, spring, confluence, mouth, bend, straight) takes no ordinary building: only the
-        // river buildings (RequiresRiverShape, checked below) and the bridge stand on one. A wall keeps its own, more specific refusal.
-        if (onRiverTile && definition.RequiresRiverShape is null
-            && type is not (BuildingType.Bridge or BuildingType.Palisade or BuildingType.PalisadeGate))
+        if (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is { } riverRefusal)
         {
-            return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-        }
-
-        if (definition.RequiresRiverShape is { } requiredShapes)
-        {
-            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-        }
-
-        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
-        // streams are passable already. A wasted island has no bridges.
-        if (type == BuildingType.Bridge)
-        {
-            if (onWastedIsland)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (!isWideRiverAt)
-            {
-                return BuildDecision.Rejected(BuildRejection.BridgeNeedsWideRiver);
-            }
+            return BuildDecision.Rejected(riverRefusal);
         }
 
         // A new wall hex must keep every wall hex drawable: no branch, a gate only on a straight, no river, the sea end on exactly
@@ -1846,6 +1815,55 @@ public sealed record Settlement
         }
 
         return BuildDecision.Accept(draft with { StartedAt = null, CompletesAt = null });
+    }
+
+    /// <summary>
+    /// What a river hex means for placing <paramref name="type"/> there, the one rule <see cref="PlanBuild"/> refuses by and
+    /// <see cref="PlaceBuilding"/> warns by (an admin may place anyway): <see langword="null"/> when the river allows it. A river replaces
+    /// the ground it lies on, so the hex is judged as a river, not by the ground stored under it. A river hex (any width or shape: stream,
+    /// widening, spring, confluence, mouth, bend, straight) takes no ordinary building: only the river buildings
+    /// (<see cref="BuildingDefinition.RequiresRiverShape"/>, which need a full-width river of a fitting shape and variant) and the bridge
+    /// stand on one (a bridge only spans a wide river, never on a wasted island); a wall has its own, more specific refusal.
+    /// </summary>
+    private static BuildRejection? RiverRefusal(
+        BuildingDefinition definition, BuildingType type, bool onRiverTile, RiverTileShape? riverShapeAt, RiverVariant riverVariantAt,
+        bool isWideRiverAt, bool onWastedIsland)
+    {
+        if (onRiverTile && definition.RequiresRiverShape is null
+            && type is not (BuildingType.Bridge or BuildingType.Palisade or BuildingType.PalisadeGate))
+        {
+            return BuildRejection.TerrainNotAllowed;
+        }
+
+        if (definition.RequiresRiverShape is { } requiredShapes)
+        {
+            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+        }
+
+        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
+        // streams are passable already. A wasted island has no bridges.
+        if (type == BuildingType.Bridge)
+        {
+            if (onWastedIsland)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (!isWideRiverAt)
+            {
+                return BuildRejection.BridgeNeedsWideRiver;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2149,7 +2167,12 @@ public sealed record Settlement
         World.BogTileKind? bogKindAt = null,
         Palisades.PalisadeLayout? palisades = null,
         ConnectedRealm? realm = null,
-        bool isInlandLakeShore = false)
+        bool isInlandLakeShore = false,
+        bool onRiverTile = false,
+        RiverTileShape? riverShapeAt = null,
+        RiverVariant riverVariantAt = RiverVariant.Plain,
+        bool isWideRiverAt = false,
+        bool onWastedIsland = false)
     {
         var giantIndex = giants ?? World.GiantIndex.Empty;
         if (giantIndex.TryGetGiant(coord, out _))
@@ -2197,7 +2220,15 @@ public sealed record Settlement
             buildings.Add(placed);
         }
 
-        return AdminBuildingEditResult.Accept(WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt));
+        // The river is judged by the normal build rules (a wall too: no wall on any river hex). An admin may still place there: it is
+        // a warning, not a refusal.
+        var onRiverAgainstRules = onRiverTile
+            && (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is not null
+                || type is BuildingType.Palisade or BuildingType.PalisadeGate);
+
+        return AdminBuildingEditResult.Accept(
+            WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt),
+            onRiverAgainstRules ? AdminBuildingEditWarning.PlacedOnRiverHex : AdminBuildingEditWarning.None);
     }
 
     /// <summary>
