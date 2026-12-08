@@ -489,9 +489,12 @@ export function reachableFrom(origin: AxialCoord, ctx: PathContext, limit = 200_
  */
 export const FLEET_SAND_COST = 2.0;
 
-/** The price of a fleet's land endpoint (a harbour or beaching hex): 1.0, except sand (`HexPathfinder.FleetLandEndpointCost`). */
-function fleetEndpointCost(terrain: Terrain): number {
-  return terrain === 'sand' ? FLEET_SAND_COST : 1.0;
+/**
+ * The price of a fleet's land endpoint (a harbour or beaching hex): 1.0, except sand (`HexPathfinder.FleetLandEndpointCost`). A river hex
+ * is no sand whatever ground lies under it (the river replaces it), so it costs 1.0.
+ */
+function fleetEndpointCost(c: AxialCoord, terrainAt: (c: AxialCoord) => Terrain, isRiver?: (c: AxialCoord) => boolean): number {
+  return terrainAt(c) === 'sand' && !isRiver?.(c) ? FLEET_SAND_COST : 1.0;
 }
 
 /**
@@ -505,13 +508,14 @@ function fleetStepCost(
   from: AxialCoord,
   to: AxialCoord,
   terrainAt: (c: AxialCoord) => Terrain,
+  isRiver?: (c: AxialCoord) => boolean,
 ): number | null {
   const isGoal = b.q === to.q && b.r === to.r;
   const enterTerrain = terrainAt(b);
   if (!isGoal && enterTerrain !== 'sea') return null;
-  const enter = enterTerrain === 'sea' ? 1 : fleetEndpointCost(enterTerrain);
+  const enter = enterTerrain === 'sea' ? 1 : fleetEndpointCost(b, terrainAt, isRiver);
   // Only the start can be land: every other hex a route leaves is sea.
-  const leave = a.q === from.q && a.r === from.r ? fleetEndpointCost(terrainAt(a)) : 1;
+  const leave = a.q === from.q && a.r === from.r ? fleetEndpointCost(a, terrainAt, isRiver) : 1;
   return (leave + enter) / 2;
 }
 
@@ -525,21 +529,27 @@ export function findSeaPath(
   from: AxialCoord,
   to: AxialCoord,
   terrainAt: (c: AxialCoord) => Terrain,
+  isRiver?: (c: AxialCoord) => boolean,
 ): AxialCoord[] | null {
-  return drain(findSeaPathSteps(from, to, terrainAt));
+  return drain(findSeaPathSteps(from, to, terrainAt, isRiver));
 }
 
 /** `findSeaPath` as a generator, see `findPathSteps`. */
-export function findSeaPathSteps(from: AxialCoord, to: AxialCoord, terrainAt: (c: AxialCoord) => Terrain): PathSearch {
-  return aStar(from, to, (a, b) => fleetStepCost(a, b, from, to, terrainAt));
+export function findSeaPathSteps(
+  from: AxialCoord,
+  to: AxialCoord,
+  terrainAt: (c: AxialCoord) => Terrain,
+  isRiver?: (c: AxialCoord) => boolean,
+): PathSearch {
+  return aStar(from, to, (a, b) => fleetStepCost(a, b, from, to, terrainAt, isRiver));
 }
 
 /** Cost of sailing `path` (from `findSeaPath`), in hex-cost units (sea hex = 1): the sum of its steps' `fleetStepCost`. */
-export function seaPathCost(path: readonly AxialCoord[], terrainAt: (c: AxialCoord) => Terrain): number {
+export function seaPathCost(path: readonly AxialCoord[], terrainAt: (c: AxialCoord) => Terrain, isRiver?: (c: AxialCoord) => boolean): number {
   const from = path[0];
   const to = path[path.length - 1];
   if (!from || !to) return 0;
   let total = 0;
-  for (let i = 1; i < path.length; i++) total += fleetStepCost(path[i - 1]!, path[i]!, from, to, terrainAt) ?? Number.POSITIVE_INFINITY;
+  for (let i = 1; i < path.length; i++) total += fleetStepCost(path[i - 1]!, path[i]!, from, to, terrainAt, isRiver) ?? Number.POSITIVE_INFINITY;
   return total;
 }
