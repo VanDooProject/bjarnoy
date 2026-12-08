@@ -145,11 +145,11 @@ describe('TrainingModal', () => {
     const wrapper = mountModal();
     const time = () => wrapper.get('.unit-row .unit-time').text();
     const here = time();
-    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
-    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
-    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
-    expect(time()).toBe(here);
     await wrapper.findAll('.seg')[1]!.trigger('click');
+    expect(time()).toBe(here);
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
+    await wrapper.get('.unit-row .step-btn:last-of-type').trigger('click');
     expect(time()).toBe(here);
     await wrapper.get('.seg.fastest').trigger('click');
     expect(time()).toBe(here);
