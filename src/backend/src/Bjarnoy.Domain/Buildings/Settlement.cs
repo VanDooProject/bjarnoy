@@ -1612,7 +1612,7 @@ public sealed record Settlement
         // one land wall (Palisades.PalisadeRules). Raising a standing wall hex a level is never refused for this.
         if (type is BuildingType.Palisade or BuildingType.PalisadeGate && baseLevel == 0)
         {
-            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, riverShapeAt is not null, bogKindAt, palisades);
+            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, onRiverTile || riverShapeAt is not null, bogKindAt, palisades);
             if (wallRefusal is not null)
             {
                 return BuildDecision.Rejected(wallRefusal.Value);

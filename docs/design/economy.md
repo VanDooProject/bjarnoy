@@ -374,7 +374,8 @@ two in step):
 
 - On a land hex inside the settlement's claim: grass, forest, sand or **plain bog moss**
   (`BogTileKind.Bog`). Not mountain, a bog shore, mouth, creek or lake, any river tile
-  (a stream or a wide river), or an occupied hex. A wall hex keeps its own ground
+  (a stream, a widening or a wide river: the river replaces the ground under it, so the wall is judged
+  against the river whatever ground is stored there), or an occupied hex. A wall hex keeps its own ground
   (grass, forest floor without the trees, sand or bog moss) under the wall piece.
 - Or on a **coastal-water hex** inside the claim, as the wall's **sea end**: it must
   touch exactly one land wall hex, and it can never be a gate.
