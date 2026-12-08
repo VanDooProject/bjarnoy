@@ -43,7 +43,7 @@ import {
   type AtlasPageProgress,
   type LoadedAtlas,
 } from './atlas';
-import type { CampFamily } from './campPlacement';
+import { CAMP_FAMILIES, type CampFamily } from './campPlacement';
 import {
   classifyGiantClips,
   giantClipLevel,
@@ -2138,8 +2138,8 @@ function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt)
   return { key, index: variant };
 }
 
-/** Camps that stand on a straight river tile and bring their own river base per level: the bears and the otters. */
-const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set<CampFamily>(['bearrapids', 'otterslide']);
+/** Camps that stand on a straight river tile and bring their own river base per level (the bears and the otters): `CAMP_FAMILIES`' `riverStraight` ground. */
+const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set(CAMP_FAMILIES.filter((f) => f.ground === 'riverStraight').map((f) => f.family));
 
 /**
  * Which art rotation a camp renders with, and (river camps only) its river art override.
