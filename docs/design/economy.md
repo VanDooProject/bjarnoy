@@ -413,7 +413,8 @@ friendly gate), then the terrain cost.
 - A **land end** (a plain palisade hex with exactly one wall neighbour) is **half open**:
   every army crosses it at the ground's own cost **plus 3** (grass 1 -> 4, forest 1.3 -> 4.3, bog 2 -> 5; a stream
   under it, which no wall can be built on, would be 9 -> 12). If it touches
-  a mountain or a wide river it is a **sealed end** and blocks like any wall hex, so a
+  a mountain or a wide river it is a **sealed end** and blocks like any wall hex (a mountain with a river tile on it is no
+  mountain for this: the river replaces the ground and a stream is walkable, so only a wide river seals there), so a
   wall run up to a river or a mountain still seals.
 - The **sea end** stays sea, impassable to land armies, so a wall that ends in one
   seals up to the water. A wall whose last hex is a plain land end next to open sea

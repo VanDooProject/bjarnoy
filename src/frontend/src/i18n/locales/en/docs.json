@@ -1410,7 +1410,7 @@
       "rules": {
         "block": "A wall hex blocks every land army, your own included. Only standing hexes count: a construction site does not block.",
         "gate": "A gate lets the owner's armies through, and those of the owner's guild and of guilds at peace with it, as quickly as the ground under it. Everyone else is stopped. A gate outside its owner's realm has no function and lets every army through.",
-        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex.",
+        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex. A mountain with a river over it does not count: the river replaces the ground, and a stream can be crossed.",
         "sea": "A wall that ends in the sea end seals at the coast. A wall that merely stops on land next to open sea does not: its half-open end is the way through.",
         "natural": "Land armies cannot cross mountains at all, and wide rivers only over a bridge. A wall run up to either one is sealed there anyway, bridge or not.",
         "rivers": "Rivers: a wide river is no way through for a land army unless a bridge spans it, but a wall that ends at one is sealed there either way. A stream is shallow enough to wade, and no wall can be built in running water, so a stream is always a way through: slow, but open. A wall that ends at a stream is not sealed there. Walls cannot stand on either.",

@@ -1776,7 +1776,7 @@ public sealed class ArmyService(
             var areFriends = timeline.Walls.Any(w => w.Wall.IsGate)
                 ? await WorldPalisades.FriendsAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false)
                 : null;
-            blocking = new WallBlocking(timeline, sampler.TerrainAt, rivers.IsWide, areFriends);
+            blocking = new WallBlocking(timeline, sampler.TerrainAt, rivers.IsWide, areFriends, rivers.IsRiver);
             _wallBlocking[world.Id] = blocking;
         }
 

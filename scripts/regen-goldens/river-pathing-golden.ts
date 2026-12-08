@@ -135,7 +135,7 @@ const contextFor = (army: 'friendly' | 'friend' | 'enemy'): PathContext => {
     rules: RULES,
     hexesPerHour: 1,
     restrictions: {
-      ...palisadeRestrictions(wallMap, terrainAt, isWideRiver, walker, friends),
+      ...palisadeRestrictions(wallMap, terrainAt, isWideRiver, walker, friends, (c) => riverByKey.has(coordKey(c))),
       ...bridgeRestrictions(bridgeMap, walker, friends, fordSet),
     },
   };
