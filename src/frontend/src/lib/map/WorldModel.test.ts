@@ -1836,6 +1836,20 @@ describe('WorldModel wildlife camps', () => {
     }
   });
 
+  it('a river neighbour counts as neither forest nor grass for a start spot (mirrors WorldGenerator.FindStartPositions)', () => {
+    const isGoodStart = (model: WorldModel, at: { q: number; r: number }) =>
+      (model as unknown as { isGoodStartCandidate(at: { q: number; r: number }): boolean }).isGoodStartCandidate(at);
+    const spot = new WorldModel(DEMO_SEED).findLandfall({ q: 0, r: 0 })!;
+    const model = new WorldModel(DEMO_SEED);
+    expect(isGoodStart(model, spot)).toBe(true);
+
+    // A river over every forest neighbour replaces the forest: the spot has no forest neighbour left.
+    const forest = neighbors(spot).filter((n) => model.getTile(n.q, n.r).terrain === 'forest');
+    expect(forest.length).toBeGreaterThan(0);
+    model.setRiverTiles(forest.map((n) => ({ q: n.q, r: n.r, shape: 'straight' as const, inDirections: [], outDirection: null, width: 'stream' as const })));
+    expect(isGoodStart(model, spot)).toBe(false);
+  });
+
   it('findLandfall keeps out of a strong camp\'s guard range plus the margin, but not a weak camp\'s', () => {
     const model = new WorldModel(DEMO_SEED);
     const spot = model.findLandfall({ q: 0, r: 0 })!;

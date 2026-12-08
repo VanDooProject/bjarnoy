@@ -208,7 +208,9 @@ Consequences:
 
 - **A route can be impossible.** A target behind a mountain ring or a wide river has no
   land route; `FindPath` returns `null`. Valley streams (`river-generation.md`) exist so
-  that every mountain-enclosed valley of 100+ hexes still has a walkable way out.
+  that every mountain-enclosed valley of 100+ hexes still has a walkable way out. The world review's cut-off check reads the same
+  rule: a river tile that is not wide is walkable whatever ground is stored under it (a stream over a mountain is a way through),
+  a wide river never is.
 - **Refused, not planned.** A dispatch, field order or founding retarget with no route is
   refused with a 409 (`DispatchRejection.UnreachableLeg`, `FieldOrderRejection.UnreachableLeg`,
   `RetargetFoundingRejection.TargetNotReachable`) and the message "No land route: mountains

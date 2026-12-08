@@ -1205,7 +1205,7 @@ export class WorldModel {
   /**
    * Whether `at` would satisfy the backend's own start-position rule
    * (`WorldGenerator.FindStartPositions`): a Grass hex off any river with at least one
-   * Forest and two Grass neighbours, no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
+   * Forest and two Grass neighbours (a river neighbour counts as neither), no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
    * has no backend to ask for a real start position — `findLandfall` uses
    * this to steer clear of a coastal sliver of sand or a lone tile at an
    * island's tip, which the literal nearest land hex to a click can
@@ -1221,6 +1221,8 @@ export class WorldModel {
     let forest = 0;
     let grass = 0;
     for (const n of neighbors(at)) {
+      // A river replaces the ground under it: a river neighbour is neither forest nor grass.
+      if (this.getRiverTile(n.q, n.r)) continue;
       const terrain = this.getTile(n.q, n.r).terrain;
       if (terrain === 'forest') forest++;
       else if (terrain === 'grass') grass++;

@@ -417,7 +417,8 @@ public sealed class WorldGenerator
             var grass = 0;
             foreach (var neighbour in tile.Neighbours())
             {
-                if (!land.TryGetValue(neighbour, out var terrain))
+                // A river replaces the ground under it: a river neighbour is neither forest nor grass.
+                if (!land.TryGetValue(neighbour, out var terrain) || riverTiles?.Contains(neighbour) == true)
                 {
                     continue;
                 }

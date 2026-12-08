@@ -1355,17 +1355,28 @@ export class BogGenerator {
     return result;
   }
 
-  /** Landing-spot candidates by terrain alone — mirrors `GuaranteeCandidates`. */
-  private guaranteeCandidates(): AxialCoord[] {
+  /** Every tile of the river paths of `bp` as they stand now — mirrors `RiverHexes`. */
+  private static riverHexes(bp: BogPaths): HexSet {
+    const rivers = new HexSet();
+    for (const path of bp.paths) for (const c of path) rivers.add(c);
+    return rivers;
+  }
+
+  /**
+   * Landing-spot candidates by terrain alone — mirrors `GuaranteeCandidates`. A river replaces the ground under it: a river hex is no
+   * candidate and a river neighbour counts as neither forest nor grass.
+   */
+  private guaranteeCandidates(bp: BogPaths): AxialCoord[] {
+    const rivers = BogGenerator.riverHexes(bp);
     const result: AxialCoord[] = [];
     for (const tile of this.islandTiles) {
-      if (this.terrainOf(tile) !== 'grass') continue;
+      if (this.terrainOf(tile) !== 'grass' || rivers.has(tile)) continue;
 
       let forest = 0;
       let grass = 0;
       for (let d = 0; d < 6; d++) {
         const n = nb(tile, d);
-        if (!this.inIsland(n)) continue;
+        if (!this.inIsland(n) || rivers.has(n)) continue;
         const terrain = this.terrainOf(n);
         if (terrain === 'forest') forest++;
         else if (terrain === 'grass') grass++;
@@ -1385,14 +1396,14 @@ export class BogGenerator {
   }
 
   /** Whether `c` is still a candidate with the bog placed so far laid over the terrain — mirrors `StillCandidate`. */
-  private stillCandidate(c: AxialCoord): boolean {
-    if (this.bog.has(c) || this.lake.has(c)) return false;
+  private stillCandidate(c: AxialCoord, rivers: HexSet): boolean {
+    if (this.bog.has(c) || this.lake.has(c) || rivers.has(c)) return false;
 
     let forest = 0;
     let grass = 0;
     for (let d = 0; d < 6; d++) {
       const n = nb(c, d);
-      if (!this.inIsland(n) || this.lake.has(n) || this.bog.has(n)) continue;
+      if (!this.inIsland(n) || this.lake.has(n) || this.bog.has(n) || rivers.has(n)) continue;
       const terrain = this.terrainOf(n);
       if (terrain === 'forest') forest++;
       else if (terrain === 'grass') grass++;
@@ -1404,7 +1415,8 @@ export class BogGenerator {
   }
 
   /** How many candidates are still candidates and have plain bog moss within `reach` — mirrors `CoveredCandidates`. */
-  private coveredCandidates(candidates: AxialCoord[], reach: number): number {
+  private coveredCandidates(candidates: AxialCoord[], reach: number, bp: BogPaths): number {
+    const rivers = BogGenerator.riverHexes(bp);
     const reachSet = new HexSet();
     for (const t of this.bog) {
       const tk = coordKey(t);
@@ -1414,7 +1426,7 @@ export class BogGenerator {
     if (reachSet.size === 0) return 0;
 
     let covered = 0;
-    for (const c of candidates) if (reachSet.has(c) && this.stillCandidate(c)) covered++;
+    for (const c of candidates) if (reachSet.has(c) && this.stillCandidate(c, rivers)) covered++;
     return covered;
   }
 
@@ -1473,8 +1485,8 @@ export class BogGenerator {
   private placeGuarantee(bp: BogPaths, widthTrial: WidthTrial, traceRiver: TraceRiver): void {
     if (!this.guaranteeApplies) return;
 
-    const candidates = this.guaranteeCandidates();
-    if (candidates.length === 0 || this.coveredCandidates(candidates, BOG_REACH) > 0) return;
+    const candidates = this.guaranteeCandidates(bp);
+    if (candidates.length === 0 || this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return;
 
     if (this.stats) {
       this.stats.guaranteeIslands++;
@@ -1528,7 +1540,7 @@ export class BogGenerator {
       const site = this.tryPlaceSite(bp, pathCount(bp), anchor.path, anchor.index, radius, GUARANTEE_LAKE_MAX, GUARANTEE_MIN_FROM_SPRING, widthTrial, true);
       if (site !== null) {
         this.buildRegion(bp, site);
-        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, BOG_REACH) > 0) return true;
+        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return true;
       }
 
       this.restore(saved, bp);
@@ -1568,7 +1580,7 @@ export class BogGenerator {
       attempts++;
       const saved = this.save(bp);
       if (this.trySpawnSite(bp, anchor.tile, widthTrial, traceRiver)) {
-        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, BOG_REACH) > 0) return true;
+        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return true;
       }
 
       this.restore(saved, bp);
