@@ -61,7 +61,7 @@ import { useQuickUpgradeInput } from '../composables/useQuickUpgradeInput';
 import { useArmyFoundingOffers } from '../composables/useArmyFoundingOffers';
 import { realmToSwitchTo } from '../lib/realmTap';
 import { quickBuildFit, type QuickBuildFit } from '../lib/map/quickBuild';
-import { appendPaintHex, computeWallLine, type WallLine } from '../lib/map/wallPaintLine';
+import { computeWallLine, nearestDirection, wallPaintPath, type WallLine } from '../lib/map/wallPaintLine';
 import { motionPreferences } from '../lib/perf/motionPreferences';
 import { apiErrorMessage } from '../i18n/apiErrors';
 import { usePlayerStore } from '../stores/player';
@@ -85,7 +85,7 @@ import { useIsMobile } from '../composables/useIsMobile';
 import { useHasActiveDraft, useHudPanelContent } from '../composables/useHudPanelContent';
 import { reportsSheetOpen } from '../composables/useReportsSheet';
 import { useEscapeCancelsPlanning } from '../composables/useEscapeCancelsPlanning';
-import { parseKey, type AxialCoord } from '../lib/hex/coords';
+import { coordKey, parseKey, type AxialCoord } from '../lib/hex/coords';
 import { buildingArt } from '../lib/map/buildingArt';
 import { buildingStatsAt, buildingUpgradeCost, scaleOutput, upgradeRateGain } from '../lib/map/buildingEconomy';
 import { razeBlock, razeRefund, razeSeconds } from '../lib/map/raze';
@@ -1834,6 +1834,9 @@ const WALL_PAINT_TYPE: BuildableType = 'palisade';
 /** The line being painted (`dragging`) or waiting for the answer (`confirm`), with the ring's card of the Palisade for the order. */
 interface WallPaint {
   phase: 'dragging' | 'confirm';
+  /** The hex the drag started on, and the grid direction it first moved in (none while the pointer is still on the start hex). */
+  start: AxialCoord;
+  firstDirection: number | undefined;
   path: readonly AxialCoord[];
   line: WallLine;
   entry: RingBuilding | undefined;
@@ -1931,7 +1934,7 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
 }
 
 // Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held, a drag on the map lays a line of wall
-// ghosts instead of panning (the renderer reports the hexes the pointer passes, `onPaintDrag`); letting go asks for confirmation, and
+// ghosts instead of panning (the renderer reports the hex under the pointer, `onPaintDrag`; the line runs from the start hex to it in straights); letting go asks for confirmation, and
 // a confirm orders every green hex through `orderBuild`, one after the other.
 
 
@@ -1975,19 +1978,25 @@ function judgeWallLine(path: readonly AxialCoord[]): { line: WallLine; entry: Ri
 }
 
 function onPaintDrag(phase: 'start' | 'enter' | 'end', coord: AxialCoord) {
-  if (phase === 'start') wallPaint.value = { phase: 'dragging', path: [], line: { hexes: [], stoppedAt: null, cost: {}, count: 0 }, entry: undefined };
+  if (phase === 'start') {
+    wallPaint.value = { phase: 'dragging', start: coord, firstDirection: undefined, path: [coord], ...judgeWallLine([coord]) };
+    return;
+  }
   const current = wallPaint.value;
   if (!current || current.phase !== 'dragging') return;
   if (phase === 'end') {
     // Letting go: a line with no green hex shows nothing and orders nothing, otherwise the dialog asks.
     const { line, entry } = judgeWallLine(current.path);
-    wallPaint.value = line.count > 0 ? { phase: 'confirm', path: current.path, line, entry } : null;
+    wallPaint.value = line.count > 0 ? { ...current, phase: 'confirm', line, entry } : null;
     return;
   }
-  // The line stops growing at its stopping hex.
-  if (current.line.stoppedAt !== null) return;
-  const path = appendPaintHex(current.path, coord);
-  if (path !== current.path) wallPaint.value = { phase: 'dragging', path, ...judgeWallLine(path) };
+  // The line runs from the start hex to the hex under the pointer, in straights (`wallPaintPath`); its first straight follows the
+  // drag's first move, which is forgotten when the pointer comes back to the start hex.
+  const { start } = current;
+  const back = coordKey(coord) === coordKey(start);
+  const firstDirection = back ? undefined : (current.firstDirection ?? nearestDirection({ q: coord.q - start.q, r: coord.r - start.r }));
+  const path = wallPaintPath(start, coord, firstDirection);
+  wallPaint.value = { ...current, firstDirection, path, ...judgeWallLine(path) };
 }
 
 function cancelWallPaint() {
@@ -2272,7 +2281,7 @@ useQuickUpgradeInput({
     >
       {{ armyHint.text }}
     </div>
-    <MobileDispatchSheet v-if="isMobile && hasActiveDraft" />
+    <MobileDispatchSheet v-if="isMobile" />
   </div>
 </template>
 

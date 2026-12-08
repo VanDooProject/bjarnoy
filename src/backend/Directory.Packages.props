@@ -42,6 +42,9 @@
   <ItemGroup Label="Auth">
     <!-- PasswordHasher<T> (PBKDF2) for account passwords. -->
     <PackageVersion Include="Microsoft.Extensions.Identity.Core" Version="$(DotNetVersion)" />
+    <!-- Encrypts the TOTP secrets at rest; the keys live in the database. -->
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection" Version="$(DotNetVersion)" />
+    <PackageVersion Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="$(DotNetVersion)" />
     <!-- JWT bearer auth for access tokens; brings System.IdentityModel.Tokens.Jwt
          transitively, which AuthEndpoints uses to mint them. -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(DotNetVersion)" />

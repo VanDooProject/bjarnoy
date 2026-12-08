@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using Asp.Versioning;
 using Bjarnoy.Api.Auth;
@@ -54,8 +55,16 @@ builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<AuthService>();
-builder.Services.AddHttpClient<DiscordLoginProvider>();
+builder.Services.AddScoped<TwoFactorService>();
+// Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Bjarnoy")
+    .PersistKeysToDbContext<GameDbContext>();
+builder.Services.AddSingleton<ExternalLoginUrls>();
+builder.Services.AddHttpClient<DiscordLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
 builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());
+builder.Services.AddHttpClient<SteamLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<SteamLoginProvider>());
 builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
@@ -263,6 +272,15 @@ builder.Services.AddApiVersioning(options =>
     options.ReportApiVersions = true;
 });
 
+// ASP.NET reads the key ring eagerly at host start. Here that would query the database before the migrations ran (and
+// create an empty SQLite file when there is none), so the ring is only read when a secret is first protected.
+foreach (var eagerKeyRing in builder.Services
+             .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "DataProtectionHostedService")
+             .ToList())
+{
+    builder.Services.Remove(eagerKeyRing);
+}
+
 var app = builder.Build();
 
 if (migrationCommand != MigrationCommandKind.None)
@@ -352,12 +370,11 @@ app.UseStatusCodePages();
 // KnownNetworks/KnownProxies are cleared because this deployment's proxy
 // topology isn't fixed; that means both headers are trusted from wherever they
 // arrive. Fine for a generous, non-authoritative cap and for link generation —
-// the external login's OAuth redirect_uri is built from this scheme and host
-// (ExternalAuthEndpoints.RedirectUri), but it is only ever compared by the
-// provider against the URI registered there, so a forged header can at worst
-// make a login fail — nothing here grants access or sets a Secure-only cookie
-// on the strength of the scheme. It would not be fine for anything
-// security-sensitive.
+// nothing here grants access or sets a Secure-only cookie on the strength of
+// the scheme or host. It would not be fine for anything security-sensitive:
+// the external login's callback URL (OAuth redirect_uri, OpenID return_to) is
+// therefore never built from the request, it comes from the configured
+// Auth:External:PublicBaseUrl (ExternalLoginUrls).
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,

@@ -323,6 +323,8 @@ export interface FogDebugTuning {
   driftSpeed: number;
   /** FogDesaturateFilter: how much colour the dark tier removes, 0..1. */
   desaturate: number;
+  /** FogDesaturateFilter: the same, on the world map (which keeps more colour so out-of-sight land stays readable), 0..1. */
+  worldDesaturate: number;
   /** FogDesaturateFilter: how far bright tones (sand, foam, snow) are pulled toward mid grey, 0..1. */
   brightPull: number;
   /** FogDesaturateFilter: how much the dark tier dims the picture, 0..0.8. */
@@ -2035,6 +2037,23 @@ export function clampAnimationDeltaMs(deltaMs: number, maxMs = 100): number {
   return Math.min(deltaMs, maxMs);
 }
 
+/** Realm wash strength (layer alpha) on the world map, at every zoom. */
+export const WORLD_REALM_WASH_ALPHA = 0.32;
+/** Realm wash strength in the settlement view at the default zoom and below. */
+export const SETTLEMENT_REALM_WASH_ALPHA = 0.22;
+/** Realm wash strength in the settlement view at twice the default zoom and above. */
+export const SETTLEMENT_REALM_WASH_ALPHA_CLOSE = 0.12;
+
+/**
+ * The realm wash's strength: constant on the world map; in the settlement view it fades linearly from
+ * `SETTLEMENT_REALM_WASH_ALPHA` at the default zoom down to `SETTLEMENT_REALM_WASH_ALPHA_CLOSE` at twice that zoom, clamped.
+ */
+export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): number {
+  if (mode === 'world') return WORLD_REALM_WASH_ALPHA;
+  const t = Math.min(1, Math.max(0, (zoom - SETTLEMENT_DEFAULT_ZOOM) / SETTLEMENT_DEFAULT_ZOOM));
+  return SETTLEMENT_REALM_WASH_ALPHA + (SETTLEMENT_REALM_WASH_ALPHA_CLOSE - SETTLEMENT_REALM_WASH_ALPHA) * t;
+}
+
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
@@ -2045,6 +2064,7 @@ export type WorldLayerName =
   | 'waves'
   | 'terrainFlat'
   | 'rivers'
+  | 'realmWash'
   | 'borders'
   | 'hover'
   | 'terrainTop'
@@ -2089,7 +2109,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
+  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2464,6 +2484,9 @@ export class HexMapRenderer {
   // rebuildAll, stale (matching every other rebuild-driven field) for the
   // frames between rebuilds during a drag.
   private deepFogOnly = false;
+  // The realm wash (area fill of every owned hex), kept apart from the border lines so its strength can follow the zoom through
+  // the layer's own alpha (realmWashAlpha, set in applyCameraTransform) without a rebuild.
+  private realmWashLayer = new Graphics();
   private borderLayer = new Graphics();
   // Settlement mode: one Graphics per bordered hex holding that hex's FRONT border edges, parented to `terrainTop` at
   // the hex's depth key + BORDER_FRONT_Z so they draw over the hex's own topping (+0.5 is its animation overlay) but
@@ -3021,6 +3044,7 @@ export class HexMapRenderer {
       waves: this.waveLayer,
       terrainFlat: this.terrainFlat,
       rivers: this.riverLayer,
+      realmWash: this.realmWashLayer,
       borders: this.borderLayer,
       hover: this.hoverLayer,
       terrainTop: this.terrainTop.container,
@@ -3240,6 +3264,7 @@ export class HexMapRenderer {
       this.viewport.width / 2 - this.camera.x * this.camera.zoom,
       this.viewport.height / 2 - this.camera.y * this.camera.zoom,
     );
+    this.realmWashLayer.alpha = realmWashAlpha(this.options.mode, this.camera.zoom);
     // The fog mist quad and the desaturation filter are genuinely screen-space (see the class-level comment
     // on whiteMistLayer/fogDesaturateFilter) — no transform to sync, just the raw
     // camera/viewport values their shader uses to invert screen -> world
@@ -3327,7 +3352,10 @@ export class HexMapRenderer {
       this.darkTierFiltered = darkTierVisible;
       this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
     }
-    if (darkTierVisible) this.fogDesaturateFilter.setTuning(fogDebugTuning);
+    if (darkTierVisible) this.fogDesaturateFilter.setTuning(
+        fogDebugTuning,
+        this.options.mode === 'world' ? fogDebugTuning.worldDesaturate : fogDebugTuning.desaturate,
+      );
     const debug = {
       warpEnabled: fogDebugFlags.warp,
       showRawMask: fogDebugFlags.showRawMask,
@@ -6247,6 +6275,7 @@ export class HexMapRenderer {
 
   private rebuildBorders(coords: AxialCoord[], fogActive: boolean, deepFogOnly: boolean) {
     const { worldModel, mode, playerId } = this.options;
+    this.realmWashLayer.clear();
     this.borderLayer.clear();
     let frontUsed = 0;
     // Hide the pooled front-edge graphics up front: every early return below leaves them hidden.
@@ -6286,8 +6315,10 @@ export class HexMapRenderer {
       const owner = worldModel.getSettlement(ownerId);
       const color = realmColor(owner, playerId);
 
-      // "Glow+wash" (docs/design/zip-brainstorms.md, zip 9): a soft
-      // translucent fill across every owned hex ("wash"), with a brighter,
+      // "Glow+wash" (docs/design/zip-brainstorms.md, zip 9): a translucent
+      // fill across every owned hex ("wash", drawn opaque into realmWashLayer, whose layer alpha
+      // is the strength — see realmWashAlpha; the washes tessellate and never overlap, so that
+      // looks the same as a per-fill alpha), with a brighter,
       // thicker stroke reserved for the realm's *outer* edges only
       // ("glow") — drawn as two overlapping strokes (a wide, faint one
       // under a thin, solid one) to fake a soft glow without a dedicated
@@ -6296,7 +6327,7 @@ export class HexMapRenderer {
       // drew a solid mesh over the whole realm instead of a border around it.
       // On a coast the line sits on the waterline the player sees (sea art's top face is lower than land's), see realmBorderWaterline.
       const { wash, lines } = waterline.hexGeometry(c, worldModel.realmBorderKeyAt(c.q, c.r)!);
-      this.borderLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color, alpha: 0.12 });
+      this.realmWashLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color });
 
       // Back edges (and in world mode, which has no tall art, all edges) stay in the layer under the toppings; in
       // settlement mode the front edges go to their own graphic in terrainTop so the hex's own art can't hide them.
@@ -7732,6 +7763,7 @@ export class HexMapRenderer {
     }
 
     this.options.mode = mode;
+    this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
     this.drawMillReach(true);
@@ -7937,8 +7969,8 @@ function strokeBorderPieces(g: Graphics, pieces: readonly BorderLinePiece[], col
 }
 
 const BORDER_STROKES: readonly (readonly [width: number, alpha: number])[] = [
-  [7, 0.25],
-  [2.5, 0.95],
+  [15.4, 0.25],
+  [5.5, 0.95],
 ];
 
 /** Fills and strokes a `loweredHexOutline`: the plain polygon path when nothing hides any of it, else the visible pieces. */

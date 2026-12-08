@@ -1,0 +1,56 @@
+{
+  "login": {
+    "hint": "Enter the 6-digit code from your authenticator app.",
+    "recoveryHint": "Enter one of your recovery codes. Each works once.",
+    "codeLabel": "Code",
+    "recoveryLabel": "Recovery code",
+    "useRecovery": "Use a recovery code",
+    "useCode": "Use an authenticator code",
+    "backToPassword": "← Back to password",
+    "errors": {
+      "invalidCode": "That code is wrong.",
+      "invalidChallenge": "This login has expired. Enter your password again.",
+      "tooManyAttempts": "Too many wrong codes. Try again in 15 minutes."
+    }
+  },
+  "settings": {
+    "title": "Two-factor authentication",
+    "hint": "When you log in with your password, you also enter a code from an authenticator app. Logging in with Discord or Steam does not ask for it.",
+    "statusOff": "Two-factor authentication is off.",
+    "statusOn": "Two-factor authentication is on.",
+    "recoveryLeft": "Recovery codes left: {count}",
+    "enable": "Set up",
+    "password": "Current password",
+    "continue": "Continue",
+    "cancel": "Cancel",
+    "scanTitle": "Scan the QR code with your authenticator app",
+    "qrAlt": "QR code for your authenticator app",
+    "secretLabel": "Or enter this key by hand",
+    "codeLabel": "Code from the app",
+    "confirm": "Confirm and turn on",
+    "recoveryTitle": "Save your recovery codes",
+    "recoveryHint": "If you lose your authenticator, each of these codes logs you in once. They are shown only now.",
+    "copy": "Copy",
+    "copied": "Copied",
+    "download": "Download",
+    "downloadName": "bjarnoy-recovery-codes.txt",
+    "saved": "I saved them",
+    "disableTitle": "Turn off",
+    "disableHint": "Enter a code from the app or a recovery code.",
+    "disableCodeLabel": "Code or recovery code",
+    "disable": "Turn off two-factor authentication",
+    "regenerateTitle": "New recovery codes",
+    "regenerateHint": "The old recovery codes stop working.",
+    "regenerate": "Create new codes",
+    "errors": {
+      "invalidCode": "That code is wrong.",
+      "invalidPassword": "The password is wrong.",
+      "tooManyAttempts": "Too many wrong codes. Try again in 15 minutes.",
+      "alreadyEnabled": "Two-factor authentication is already on.",
+      "setupRequired": "Start the setup again.",
+      "notEnabled": "Two-factor authentication is off.",
+      "network": "No connection to the server. Check your internet and try again.",
+      "generic": "Something went wrong. Try again in a moment."
+    }
+  }
+}

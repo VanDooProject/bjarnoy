@@ -2,7 +2,8 @@
 // A bottom sheet for phones: slides up over the map, up to 60% of its height, with a grip on top and a scrolling body. It is
 // a phone layer (composables/usePhoneLayer.ts) while open, so the HUD steps aside for it. A tap on the grip, a drag down
 // past 30% of the sheet or a quick flick down, and Escape close it. It slides through lib/motion.ts's animate(), so the
-// player's HUD motion setting turns the slide into an instant open and close.
+// player's HUD motion setting turns the slide into an instant open and close. An optional `header` slot sits between the grip
+// and the scrolling body and stays pinned there (a sheet whose actions must not scroll away).
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
@@ -90,7 +91,11 @@ function onGripClick(event: MouseEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && open.value && layer.isTop.value) open.value = false;
+  if (event.key !== 'Escape' || event.defaultPrevented || !open.value || !layer.isTop.value) return;
+  // Escape inside a text field belongs to that field.
+  const target = event.target instanceof Element ? event.target : null;
+  if (target?.closest('input, textarea, select, [contenteditable]')) return;
+  open.value = false;
 }
 onMounted(() => window.addEventListener('keydown', onKeydown));
 onUnmounted(() => window.removeEventListener('keydown', onKeydown));
@@ -122,6 +127,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       >
         <span class="grip-bar" />
       </button>
+      <slot name="header" />
       <div class="body">
         <slot />
       </div>
@@ -135,7 +141,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
   left: 0;
   right: 0;
   bottom: var(--hud-inset-bottom, 0px);
-  z-index: 40;
+  /* Under the queue drawer (37/38) and the HUD drawer (39): those cover a sheet when they open. */
+  z-index: 36;
   max-height: 60%;
   display: flex;
   flex-direction: column;

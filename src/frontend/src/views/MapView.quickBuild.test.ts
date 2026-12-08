@@ -5,6 +5,7 @@
 // holding a building's bubble turns the build mode on, and the ghost follows the ring's own verdict. The map, the HUD and the
 // ring are stand-ins that only hand the view its events: what is under test is the view's decision, over the real stores and the
 // real build ring model.
+import type { BuildOrderResponse } from '../api/types';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
@@ -448,12 +449,12 @@ describe('MapView quick build', () => {
       expect(armed()).toBe(false);
     });
 
-    it('shows a green ghost per hex while dragging, filling in hexes the pointer skipped', async () => {
+    it('shows a ghost per hex of the straight line from the start hex to the pointer', async () => {
       const { canvas } = await paintingWorld();
       drag(canvas, 'start', { q: 5, r: 5 });
       drag(canvas, 'enter', { q: 8, r: 5 });
       await flushPromises();
-      // (8,5) is not the player's ground in this world (q 8 belongs to someone else), the hexes between are filled in.
+      // (8,5) is not the player's ground in this world (q 8 belongs to someone else); the hexes between are on the line.
       expect(lastGhosts().map((g) => g.coord)).toEqual([{ q: 5, r: 5 }, { q: 6, r: 5 }, { q: 7, r: 5 }, { q: 8, r: 5 }]);
       expect(lastGhosts().map((g) => g.fits)).toEqual([true, true, true, false]);
       expect(lastGhosts().every((g) => g.type === 'palisade')).toBe(true);
@@ -474,15 +475,34 @@ describe('MapView quick build', () => {
       ]);
     });
 
-    it('counts the line\'s own hexes as wall: a hex that would make a branch is red', async () => {
+    it('counts the line\'s own hexes as wall: a hex that would make a branch with a wall beside the line is red', async () => {
+      const { world, canvas } = await paintingWorld();
+      // A wall order waits at (6,4), next to (5,5) and (6,5): once (7,5) joins the line, (6,5) has three wall neighbours, a branch.
+      world.hud.queue = [{ id: 'w', q: 6, r: 4, building: 'palisade', kind: 'build', targetLevel: 1, status: 'waiting' } as unknown as BuildOrderResponse];
+      await paint(canvas, 5, 7, { release: false });
+      expect(lastGhosts().map((g) => g.fits)).toEqual([true, true, false]);
+    });
+
+    it('lays the wall from the start hex to the hex under the pointer, not along every hex the pointer passed', async () => {
       const { canvas } = await paintingWorld();
       drag(canvas, 'start', { q: 5, r: 5 });
-      drag(canvas, 'enter', { q: 7, r: 5 });
-      // (6,6) touches (6,5) and (7,5), which then have three wall neighbours: a branch.
+      // A wobbly drag: south-east first, then over (6,6) and (7,5), ending on (7,6).
+      drag(canvas, 'enter', { q: 5, r: 6 });
       drag(canvas, 'enter', { q: 6, r: 6 });
+      drag(canvas, 'enter', { q: 7, r: 5 });
+      drag(canvas, 'enter', { q: 7, r: 6 });
       await flushPromises();
-      const ghosts = lastGhosts();
-      expect(ghosts.map((g) => g.fits)).toEqual([true, true, true, false]);
+      // (7,6) is 2 east + 1 south-east of the start; the drag first moved south-east, so that straight comes first: one wide bend.
+      expect(lastGhosts().map((g) => g.coord)).toEqual([{ q: 5, r: 5 }, { q: 5, r: 6 }, { q: 6, r: 6 }, { q: 7, r: 6 }]);
+    });
+
+    it('a line can shrink again when the pointer moves back', async () => {
+      const { canvas } = await paintingWorld();
+      drag(canvas, 'start', { q: 4, r: 5 });
+      drag(canvas, 'enter', { q: 7, r: 5 });
+      drag(canvas, 'enter', { q: 5, r: 5 });
+      await flushPromises();
+      expect(lastGhosts().map((g) => g.coord)).toEqual([{ q: 4, r: 5 }, { q: 5, r: 5 }]);
     });
 
     it('stops growing at the first hex the stock cannot pay for; its ghost stays red', async () => {

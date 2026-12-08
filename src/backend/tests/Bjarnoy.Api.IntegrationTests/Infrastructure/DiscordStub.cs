@@ -33,7 +33,7 @@ public sealed class DiscordStub : HttpMessageHandler
             Assert.Equal("authorization_code", fields["grant_type"]);
             Assert.Equal("test-client", fields["client_id"]);
             Assert.Equal("test-secret", fields["client_secret"]);
-            Assert.EndsWith("/api/v1/auth/external/discord/callback", fields["redirect_uri"]);
+            Assert.Equal("https://bjarnoy.test/api/v1/auth/external/discord/callback", fields["redirect_uri"]);
 
             var code = fields["code"]!;
             if (code == ServerErrorCode)

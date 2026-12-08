@@ -45,7 +45,8 @@
     "setRenown": "Set",
     "unlockUnban": "Unlock/unban",
     "lock": "Lock",
-    "ban": "Ban"
+    "ban": "Ban",
+    "resetTwoFactor": "Reset 2FA"
   },
   "cannotLockSelf": "You cannot lock your own account.",
   "cannotBanSelf": "You cannot ban your own account.",
@@ -56,5 +57,7 @@
     "previous": "Previous",
     "next": "Next",
     "summary": "Page {page} · {total} users"
-  }
+  },
+  "confirmResetTwoFactor": "Turn off two-factor authentication for \"{userName}\"? They can then log in with their password alone.",
+  "twoFactorResetError": "Could not reset two-factor authentication."
 }
