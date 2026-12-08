@@ -138,7 +138,13 @@ public class BuildingCatalogueTests
     [InlineData(BuildingType.Tower, Terrain.Forest, true)]
     [InlineData(BuildingType.Tower, Terrain.Mountain, false)]
     [InlineData(BuildingType.Sawmill, Terrain.Grass, true)]
-    [InlineData(BuildingType.Sawmill, Terrain.Forest, false)]
+    [InlineData(BuildingType.Sawmill, Terrain.Forest, true)]
+    [InlineData(BuildingType.Sawmill, Terrain.Sand, true)]
+    [InlineData(BuildingType.Sawmill, Terrain.Mountain, true)]
+    [InlineData(BuildingType.CropMill, Terrain.Grass, true)]
+    [InlineData(BuildingType.CropMill, Terrain.Forest, true)]
+    [InlineData(BuildingType.CropMill, Terrain.Sand, true)]
+    [InlineData(BuildingType.CropMill, Terrain.Mountain, true)]
     [InlineData(BuildingType.ShrineOfThor, Terrain.Grass, true)]
     [InlineData(BuildingType.ShrineOfThor, Terrain.Sand, false)]
     [InlineData(BuildingType.ShrineOfThor, Terrain.Forest, false)]
@@ -624,7 +630,6 @@ public class BuildingCatalogueTests
     [Theory]
     [InlineData(BuildingType.Meadery, Terrain.Grass)]
     [InlineData(BuildingType.TownSquare, Terrain.Grass)]
-    [InlineData(BuildingType.CropMill, Terrain.Grass)]
     [InlineData(BuildingType.DruidHut, Terrain.Forest)]
     [InlineData(BuildingType.ShrineOfUllr, Terrain.Forest)]
     [InlineData(BuildingType.CartWorkshop, Terrain.Grass)]
@@ -2008,6 +2013,40 @@ public class SettlementTests
         var decision = settlement.PlanBuild(
             BuildingType.CropMill, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
             riverShapeAt: RiverTileShape.Bend60);
+
+        Assert.Equal(BuildRejection.TerrainNotAllowed, decision.Rejection);
+    }
+
+    [Theory]
+    [InlineData(BuildingType.Sawmill, Terrain.Grass)]
+    [InlineData(BuildingType.Sawmill, Terrain.Forest)]
+    [InlineData(BuildingType.Sawmill, Terrain.Sand)]
+    [InlineData(BuildingType.Sawmill, Terrain.Mountain)]
+    [InlineData(BuildingType.CropMill, Terrain.Grass)]
+    [InlineData(BuildingType.CropMill, Terrain.Forest)]
+    [InlineData(BuildingType.CropMill, Terrain.Sand)]
+    [InlineData(BuildingType.CropMill, Terrain.Mountain)]
+    public void A_mill_on_a_river_tile_ignores_the_ground_under_the_river(BuildingType type, Terrain groundUnderRiver)
+    {
+        // Regression: the mills were checked against the ground under the river (grass only), so a river over forest, sand or
+        // mountain never offered them. The river replaces the ground; only the river decides.
+        var settlement = FoundAtLonghouseLevel(20, (BuildingType.Lumberjack, 10), (BuildingType.Farm, 10));
+
+        var decision = settlement.PlanBuild(
+            type, new HexCoord(1, 0), groundUnderRiver, T0, Guid.CreateVersion7(),
+            riverShapeAt: RiverTileShape.Straight, islandSoil: SoilType.Wheat);
+
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+    }
+
+    [Theory]
+    [InlineData(BuildingType.Sawmill, Terrain.Forest)]
+    [InlineData(BuildingType.CropMill, Terrain.Grass)]
+    public void A_mill_without_a_river_tile_is_refused_whatever_the_ground(BuildingType type, Terrain ground)
+    {
+        var settlement = FoundAtLonghouseLevel(20, (BuildingType.Lumberjack, 10), (BuildingType.Farm, 10));
+
+        var decision = settlement.PlanBuild(type, new HexCoord(1, 0), ground, T0, Guid.CreateVersion7(), islandSoil: SoilType.Wheat);
 
         Assert.Equal(BuildRejection.TerrainNotAllowed, decision.Rejection);
     }

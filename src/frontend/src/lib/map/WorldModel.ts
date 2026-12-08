@@ -13,7 +13,7 @@ import {
   ravensRings,
   wisdomBuildTimeFactor,
 } from './buildingEconomy';
-import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding } from './ringCatalogue';
+import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding, type RiverSite } from './ringCatalogue';
 import { canPlacePalisade, type PalisadeRefusal, type WallSet } from './palisadeTiles';
 import type { PalisadeWalls } from './palisadeMovement';
 import type { StandingBridges } from './bridgeMovement';
@@ -1093,6 +1093,12 @@ export class WorldModel {
    * caller (river rendering, `placeBuilding`) already knows `shape` from
    * its own `RiverTile` lookup.
    */
+  /** The river tile on `coord` as the placement rules read it (shape, art variant, width), or `undefined` with no river there. */
+  riverSiteAt(coord: AxialCoord): RiverSite | undefined {
+    const river = this.getRiverTile(coord.q, coord.r);
+    return river ? { shape: river.shape, variant: this.riverVariantAt(coord, river.shape), width: river.width } : undefined;
+  }
+
   riverVariantAt(coord: AxialCoord, shape: RiverTileShape): RiverVariant {
     return riverVariantAt(coord.q, coord.r, { seed: this.seed, generation: this.generation }, shape);
   }
@@ -2354,8 +2360,8 @@ export class WorldModel {
     // onRiverTile and BuildingDefinition.RequiresRiverShape/ExcludedRiverVariants,
     // see riverBuildingAllowedHere). textures.ts's riverBuildingArtFor reads
     // this same own-hex river tile to pick which composite (and orientation) to render.
-    const riverAtHex = this.getRiverTile(at.q, at.r);
-    return riverBuildingAllowedHere(type, riverAtHex?.shape, riverAtHex ? this.riverVariantAt(at, riverAtHex.shape) : undefined, riverAtHex?.width);
+    const river = this.riverSiteAt(at);
+    return riverBuildingAllowedHere(type, river?.shape, river?.variant, river?.width);
   }
 
   placeBuilding(settlementId: string, at: AxialCoord, type: Tile['buildingType']): boolean {
