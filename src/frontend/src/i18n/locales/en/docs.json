@@ -1404,6 +1404,18 @@
         "bog": "Bog moss"
       }
     },
+    "painting": {
+      "heading": "Laying a wall line",
+      "body": "With Premium you lay a whole wall in one go instead of hex by hex. The Palisade has to be in hand: the building you built last, or picked in the ring menu. To pick it, hold Ctrl (Cmd on a Mac) or Shift and click the Palisade bubble; that click builds nothing and closes the ring. Then hold Ctrl and drag from where the wall should start to where it should end.",
+      "rules": {
+        "line": "The wall runs straight, or as two straight runs joined by one wide bend. The first run goes the way you first dragged.",
+        "ghosts": "Every hex of the line shows the Palisade faded: green where it can stand, red where not. Red hexes are left out, and the line goes on after them.",
+        "stock": "The line stops where your resources or the build queue run out.",
+        "confirm": "When you let go, a card shows how many wall hexes it is and what they cost together. Confirm to build them all, or cancel."
+      },
+      "desktop": "Wall lines need a mouse and keyboard. See {premium} for the other build shortcuts.",
+      "premiumLink": "Premium"
+    },
     "movement": {
       "heading": "Movement",
       "body": "Walls are about land armies. Fleets are not affected.",
@@ -2143,7 +2155,7 @@
       "modeLabel": "Build mode",
       "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
       "wallsLabel": "Walls",
-      "walls": "With the Palisade as your last building, hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end. It runs straight, or with one bend. Let go and confirm to build it.",
+      "walls": "With the Palisade in hand (your last building, or picked with Ctrl+click or Shift+click on its bubble in the ring menu), hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end. It runs straight, or with one bend. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
       "free": "Without Premium you build through the ring menu."
     },
