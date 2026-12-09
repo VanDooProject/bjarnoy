@@ -56,22 +56,14 @@ describe('siegeAttackOptions', () => {
 });
 
 describe('isAttackableSettlement', () => {
-  // Regression: the ring offered Attack on every settlement that was not one of the open player's realms, so a guildmate's or a
-  // peace partner's hex offered it and the server refused with CannotAttackFriendlySettlement.
-  const friends = new Set(['ally']);
-
-  it('offers an attack only on a hostile player\'s settlement', () => {
-    expect(isAttackableSettlement({ ownerId: 'rival' }, 'me', friends)).toBe(true);
-  });
-
-  it('never on an own, a guildmate\'s or a peace partner\'s settlement', () => {
-    expect(isAttackableSettlement({ ownerId: 'me' }, 'me', friends)).toBe(false);
-    expect(isAttackableSettlement({ ownerId: 'ally' }, 'me', friends)).toBe(false);
-    expect(isAttackableSettlement({ ownerId: 'rival', relation: 'guild' }, 'me', friends)).toBe(false);
-    expect(isAttackableSettlement({ ownerId: 'rival', relation: 'treaty' }, 'me', friends)).toBe(false);
+  // Regression: the ring offered Attack on every settlement that was not one of the open player's realms, so an own, a guildmate's or
+  // a peace partner's hex offered it and the server refused with CannotAttackFriendlySettlement.
+  it('offers an attack only on a settlement the server reports as no friend', () => {
+    expect(isAttackableSettlement({})).toBe(true);
+    for (const relation of ['mine', 'guild', 'treaty'] as const) expect(isAttackableSettlement({ relation }), relation).toBe(false);
   });
 
   it('never on a settlement the client does not know', () => {
-    expect(isAttackableSettlement(undefined, 'me', friends)).toBe(false);
+    expect(isAttackableSettlement(undefined)).toBe(false);
   });
 });

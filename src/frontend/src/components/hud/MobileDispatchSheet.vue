@@ -126,7 +126,7 @@ function setMission(mission: 'move' | 'attack' | 'support' | 'hunt') {
 
 const targetSearch = ref('');
 const attackTargets = computed(() => {
-  const all = world.listAttackableSettlements();
+  const all = world.listAttackableSettlements(draft.value?.mission);
   const query = targetSearch.value.trim().toLowerCase();
   const filtered = query
     ? all.filter((s) => s.name.toLowerCase().includes(query) || s.ownerName.toLowerCase().includes(query))
@@ -135,7 +135,7 @@ const attackTargets = computed(() => {
 });
 const selectedTarget = computed(() =>
   draft.value?.targetSettlementId
-    ? world.listAttackableSettlements().find((s) => s.id === draft.value?.targetSettlementId) ?? null
+    ? world.listAttackableSettlements(draft.value?.mission).find((s) => s.id === draft.value?.targetSettlementId) ?? null
     : null,
 );
 function pickTarget(settlementId: string) {

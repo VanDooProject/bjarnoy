@@ -22,15 +22,12 @@ export function isHostileOwner(ownerPlayerId: string | null | undefined, playerI
 }
 
 /**
- * Whether the ring may offer Attack on a hex of `settlement`: its owner is hostile (`isHostileOwner`) and the server has not marked it
- * a guildmate's or a peace partner's (`relation`). The server refuses the rest (`CannotAttackFriendlySettlement`).
+ * Whether a settlement may be offered as an Attack target: one the server reports as no friend (no `relation`: not the player's own,
+ * not a guildmate's, not a peace partner's). The server decides it with `GuildRelations`, the same rule that refuses an attack on a
+ * friend (`CannotAttackFriendlySettlement`). An unknown settlement is never offered.
  */
-export function isAttackableSettlement(
-  settlement: { ownerId: string; relation?: 'guild' | 'treaty' } | undefined,
-  playerId: string,
-  friendlyUserIds: ReadonlySet<string>,
-): boolean {
-  return !!settlement && !settlement.relation && isHostileOwner(settlement.ownerId, playerId, friendlyUserIds);
+export function isAttackableSettlement(settlement: { relation?: 'mine' | 'guild' | 'treaty' } | undefined): boolean {
+  return !!settlement && !settlement.relation;
 }
 
 /** True when `tile` is a standing palisade or gate whose owner is another, non-friendly player. */
