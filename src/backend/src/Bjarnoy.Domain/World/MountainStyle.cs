@@ -17,7 +17,7 @@ public enum MountainStyle
 public static class MountainStyles
 {
     /// <summary>The style a new world gets.</summary>
-    public const MountainStyle NewWorldDefault = MountainStyle.SingleTile;
+    public const MountainStyle NewWorldDefault = MountainStyle.Peak;
 
     /// <summary>The name of <paramref name="style"/> on the wire.</summary>
     public static string ToWireName(this MountainStyle style) => style switch
