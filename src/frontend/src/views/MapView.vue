@@ -421,15 +421,13 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.value.hash,
-  (hash) => {
+  [() => route.value.hash, () => isModalRouteName(router.currentRoute.value.name)],
+  ([hash, modalOpen], [, wasModalOpen]) => {
+    // A modal opening or closing over the map swaps which URL the displayed route is read from (the stashed one, the router's
+    // own); neither is a navigation of the map, which stays where the player left it.
+    if (modalOpen !== wasModalOpen) return;
     const view = parseCameraHash(hash);
-    const renderer = canvasRef.value?.renderer;
-    if (!view || !renderer) return;
-    // The hash MapView itself wrote for where the camera already is (a modal opening or closing over the map re-reads it):
-    // moving there would only snap the camera to that hex's centre.
-    if (serializeCameraHash(view) === serializeCameraHash(renderer.cameraView)) return;
-    renderer.restoreCameraView(view.coord, view.zoom);
+    if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },
   { flush: 'post' },
 );

@@ -69,9 +69,21 @@ test('a camera hash that arrives while the map is mounted moves the camera', asy
 // Regression: opening a modal stashed the router's own path as the page behind it, whose hash is that of the last navigation, not
 // the camera the map wrote since (history.replaceState, past the router). A reload of the modal then put the map back elsewhere.
 // Reading the live hash back must also leave the camera where it is, not snap it to the hex centre the hash names.
+// It starts from a camera hash the router itself navigated to (what a reload of `/settlement#q=..` gives): closing the modal pops
+// back to that entry, whose hash names where the camera was then, and must not move the map back there.
 test('a modal opened over the map keeps the live camera behind it and leaves the camera in place', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
   await foundSettlement(page);
+  const start = await cameraView(page);
+  // A history entry vue-router adopts as its own, hash included (as on a reload): a popstate without state has it record the URL.
+  await page.evaluate(
+    ({ q, r, z }) => {
+      history.pushState(null, '', `/settlement#q=${q}&r=${r}&z=${z}`);
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }));
+    },
+    { q: start.coord.q, r: start.coord.r, z: start.zoom.toFixed(2) },
+  );
+  await expect.poll(() => page.evaluate(() => (history.state as { current?: string } | null)?.current)).toMatch(/^\/settlement#q=/);
   const rawCamera = () =>
     page.evaluate(() => {
       const { x, y, zoom } = (window.__settlementRenderer() as unknown as { camera: { x: number; y: number; zoom: number } }).camera;
@@ -102,6 +114,34 @@ test('a modal opened over the map keeps the live camera behind it and leaves the
   await dialog.getByRole('button', { name: 'Close' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(new URL(page.url()).hash).toBe(hash);
+  expect(await rawCamera()).toEqual(camera);
+});
+
+// Opening the modal before the debounced hash write has caught up with a pan must not move the camera back to the older hash.
+test('a modal opened right after a pan leaves the camera where the pan ended', async ({ page }) => {
+  test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+  await foundSettlement(page);
+  const rawCamera = () =>
+    page.evaluate(() => {
+      const { x, y, zoom } = (window.__settlementRenderer() as unknown as { camera: { x: number; y: number; zoom: number } }).camera;
+      return { x, y, zoom };
+    });
+  const box = (await page.locator('.map-container canvas').boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 230, cy - 110, { steps: 8 });
+  await page.mouse.up();
+  const camera = await rawCamera();
+
+  await clickHudMenuEntry(page, 'Reports');
+  await page.waitForURL('**/reports');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  expect(await rawCamera()).toEqual(camera);
+
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await rawCamera()).toEqual(camera);
 });
 
