@@ -10,6 +10,10 @@
     "confirm": "Confirm",
     "retry": "Retry"
   },
+  "reportLocation": {
+    "coord": "({q}, {r})",
+    "showOnMap": "Show on map"
+  },
   "states": {
     "loading": "Loading…",
     "unknown": "Unknown"
@@ -19,7 +23,7 @@
     "fieldOrderFailed": "Field order failed.",
     "selectAtLeastOneUnit": "Select at least one unit to send.",
     "clickMapForDestination": "Click the map to set a destination first.",
-    "chooseSettlementFor": "Choose a settlement to {mission} first.",
+    "chooseSettlementFor": "Choose a target settlement first ({mission}).",
     "fieldOrderPremiumRequired": "Premium required to plot more than one stop — clear the extra stop, or upgrade.",
     "chooseCampToHunt": "Choose a wildlife camp to hunt first."
   },
@@ -27,5 +31,10 @@
     "label": "Language",
     "en": "English",
     "de": "Deutsch"
+  },
+  "notFound": {
+    "title": "Page not found",
+    "body": "There is no page at this address.",
+    "home": "Back to start"
   }
 }

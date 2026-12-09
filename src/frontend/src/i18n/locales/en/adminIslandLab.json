@@ -38,6 +38,7 @@
   "mountainThresholdLabel": "Mountain threshold",
   "mountainRockinessLabel": "Mountain rockiness",
   "forestRockinessLabel": "Forest rockiness",
+  "generationVersionLabel": "Generation version",
   "presetDefault": "Default (production scale)",
   "presetCompact": "Compact (test / dev scale)"
 }

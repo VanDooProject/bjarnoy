@@ -15,7 +15,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <see cref="DatabaseServiceCollectionExtensions"/>. Nothing here may use a
 /// provider-only construct, or the other provider's migrations stop building.
 /// </remarks>
-public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(options)
+public class GameDbContext(DbContextOptions<GameDbContext> options)
+    : DbContext(options), Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
     public DbSet<WorldEntity> Worlds => Set<WorldEntity>();
 
@@ -66,6 +67,22 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
     public DbSet<UserEntity> Users => Set<UserEntity>();
 
     public DbSet<RefreshTokenEntity> RefreshTokens => Set<RefreshTokenEntity>();
+
+    public DbSet<UserExternalLoginEntity> UserExternalLogins => Set<UserExternalLoginEntity>();
+
+    public DbSet<ExternalLoginStateEntity> ExternalLoginStates => Set<ExternalLoginStateEntity>();
+
+    public DbSet<ExternalLoginCodeEntity> ExternalLoginCodes => Set<ExternalLoginCodeEntity>();
+
+    public DbSet<UserRecoveryCodeEntity> UserRecoveryCodes => Set<UserRecoveryCodeEntity>();
+
+    public DbSet<TwoFactorChallengeEntity> TwoFactorChallenges => Set<TwoFactorChallengeEntity>();
+
+    public DbSet<TwoFactorFailureEntity> TwoFactorFailures => Set<TwoFactorFailureEntity>();
+
+    /// <summary>ASP.NET Data Protection's key ring (encrypts the TOTP secrets).</summary>
+    public DbSet<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey> DataProtectionKeys =>
+        Set<Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey>();
 
     public DbSet<ApiKeyEntity> ApiKeys => Set<ApiKeyEntity>();
 
@@ -311,6 +328,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             world.Property(w => w.Status).HasConversion<int>();
             world.Property(w => w.CreationError).HasMaxLength(500);
             world.Property(w => w.RunState).HasConversion<int>();
+            world.Property(w => w.MountainStyle).HasConversion<int>();
             // The C# property initializer only applies to rows created through
             // EF; existing rows picked up by this migration need the same
             // default at the SQL level too.
@@ -794,10 +812,10 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
             user.Property(u => u.Id).ValueGeneratedNever();
             user.Property(u => u.UserName).HasMaxLength(50).IsRequired();
             user.Property(u => u.NormalizedUserName).HasMaxLength(50).IsRequired();
-            user.Property(u => u.PasswordHash).IsRequired();
             user.Property(u => u.Role).HasConversion<int>();
             user.Property(u => u.Status).HasConversion<int>();
             user.Property(u => u.DisplayName).HasMaxLength(100);
+            user.Property(u => u.TotpSecretEncrypted).HasMaxLength(500);
             user.Property(u => u.Bio).HasMaxLength(2000);
             user.Property(u => u.PreferredLocale).HasMaxLength(10);
             user.Property(u => u.StatusReason).HasMaxLength(500);
@@ -872,6 +890,96 @@ public class GameDbContext(DbContextOptions<GameDbContext> options) : DbContext(
 
             // Looked up by hash on every refresh/logout call.
             token.HasIndex(t => t.TokenHash).IsUnique();
+        });
+
+        modelBuilder.Entity<UserExternalLoginEntity>(login =>
+        {
+            login.ToTable("user_external_logins");
+            login.HasKey(l => l.Id);
+            login.Property(l => l.Id).ValueGeneratedNever();
+            login.Property(l => l.Provider).HasMaxLength(32).IsRequired();
+            login.Property(l => l.ProviderUserId).HasMaxLength(200).IsRequired();
+            login.Property(l => l.DisplayName).HasMaxLength(200).IsRequired();
+            login.HasIndex(l => new { l.Provider, l.ProviderUserId }).IsUnique();
+            login.HasIndex(l => new { l.UserId, l.Provider }).IsUnique();
+            login.HasOne(l => l.User)
+                .WithMany()
+                .HasForeignKey(l => l.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ExternalLoginStateEntity>(state =>
+        {
+            state.ToTable("external_login_states");
+            state.HasKey(s => s.Id);
+            state.Property(s => s.Id).ValueGeneratedNever();
+            state.Property(s => s.StateHash).HasMaxLength(64).IsRequired();
+            state.Property(s => s.Provider).HasMaxLength(32).IsRequired();
+            state.Property(s => s.Intent).HasMaxLength(16).IsRequired();
+            state.Property(s => s.ExistingOwnerId).HasMaxLength(200);
+            state.Property(s => s.ReturnUrl).HasMaxLength(2000).IsRequired();
+            state.Property(s => s.CodeVerifier).HasMaxLength(128).IsRequired();
+            state.Property(s => s.BrowserNonceHash).HasMaxLength(64).IsRequired();
+            state.HasIndex(s => s.StateHash).IsUnique();
+            state.HasIndex(s => s.ExpiresAt);
+        });
+
+        modelBuilder.Entity<ExternalLoginCodeEntity>(code =>
+        {
+            code.ToTable("external_login_codes");
+            code.HasKey(c => c.Id);
+            code.Property(c => c.Id).ValueGeneratedNever();
+            code.Property(c => c.CodeHash).HasMaxLength(64).IsRequired();
+            code.Property(c => c.Provider).HasMaxLength(32).IsRequired();
+            code.Property(c => c.ProviderUserId).HasMaxLength(200).IsRequired();
+            code.Property(c => c.DisplayName).HasMaxLength(200).IsRequired();
+            code.Property(c => c.Intent).HasMaxLength(16).IsRequired();
+            code.Property(c => c.ExistingOwnerId).HasMaxLength(200);
+            code.Property(c => c.ReturnUrl).HasMaxLength(2000).IsRequired();
+            code.Property(c => c.BrowserNonceHash).HasMaxLength(64).IsRequired();
+            code.Property(c => c.ConsumedAt).IsConcurrencyToken();
+            code.HasIndex(c => c.CodeHash).IsUnique();
+            code.HasIndex(c => c.ExpiresAt);
+        });
+
+        modelBuilder.Entity<UserRecoveryCodeEntity>(code =>
+        {
+            code.ToTable("user_recovery_codes");
+            code.HasKey(c => c.Id);
+            code.Property(c => c.Id).ValueGeneratedNever();
+            code.Property(c => c.CodeHash).HasMaxLength(64).IsRequired();
+            code.HasIndex(c => new { c.UserId, c.CodeHash }).IsUnique();
+            code.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TwoFactorChallengeEntity>(challenge =>
+        {
+            challenge.ToTable("two_factor_challenges");
+            challenge.HasKey(c => c.Id);
+            challenge.Property(c => c.Id).ValueGeneratedNever();
+            challenge.Property(c => c.ChallengeHash).HasMaxLength(64).IsRequired();
+            challenge.HasIndex(c => c.ChallengeHash).IsUnique();
+            challenge.HasIndex(c => c.UserId);
+            challenge.HasIndex(c => c.ExpiresAt);
+            challenge.HasOne(c => c.User)
+                .WithMany()
+                .HasForeignKey(c => c.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<TwoFactorFailureEntity>(failure =>
+        {
+            failure.ToTable("two_factor_failures");
+            failure.HasKey(f => f.Id);
+            failure.Property(f => f.Id).ValueGeneratedNever();
+            failure.HasIndex(f => new { f.UserId, f.AtUnixSeconds });
+            failure.HasOne<UserEntity>()
+                .WithMany()
+                .HasForeignKey(f => f.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ApiKeyEntity>(key =>

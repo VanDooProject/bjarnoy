@@ -201,6 +201,20 @@ public class RealmDecayTests
     }
 
     [Fact]
+    public void Training_of_a_building_that_decays_away_after_partial_delivery_refunds_only_the_undelivered_units()
+    {
+        var barracks = new PlacedBuilding(Far, BuildingType.Barracks, 1, OutsideRealmSince: T0);
+        var s = Make([Longhouse, barracks], stock: 100) with { TrainingQueue = [TrainingAt(Far, 5) with { Delivered = 2 }] };
+        var refund = UnitCatalogue.Get(UnitType.Thrall).TrainingCost * 3;
+
+        var (applied, _) = s.ApplyRealmState(Realm(s), T0 + BuildingCatalogue.DecayInterval(BuildingType.Barracks, 1.0));
+
+        Assert.Empty(applied.TrainingQueue);
+        Assert.Equal(s.Resources.At(T0 + BuildingCatalogue.DecayInterval(BuildingType.Barracks, 1.0)).Wood + refund.Wood,
+            applied.Resources.At(T0 + BuildingCatalogue.DecayInterval(BuildingType.Barracks, 1.0)).Wood, 0.5);
+    }
+
+    [Fact]
     public void A_rune_slotted_in_a_shrine_that_decays_away_stays_on_the_hex()
     {
         var shrine = new PlacedBuilding(Far, BuildingType.ShrineOfThor, 1);
@@ -216,13 +230,13 @@ public class RealmDecayTests
     }
 
     [Fact]
-    public void A_dockyard_outside_the_realm_is_no_fleet_home()
+    public void A_harbour_outside_the_realm_is_no_fleet_home()
     {
         var dock = new HexCoord(1, 0);
         Func<HexCoord, Terrain> inland = _ => Terrain.Grass;
 
-        Assert.Equal(dock, Bjarnoy.Domain.Armies.Army.FleetAnchor(Centre, [new PlacedBuilding(dock, BuildingType.Dockyard, 1)], inland));
-        Assert.Equal(Centre, Bjarnoy.Domain.Armies.Army.FleetAnchor(Centre, [new PlacedBuilding(dock, BuildingType.Dockyard, 1, T0)], inland));
+        Assert.Equal(dock, Bjarnoy.Domain.Armies.Army.FleetAnchor(Centre, [new PlacedBuilding(dock, BuildingType.Harbour, 1)], inland));
+        Assert.Equal(Centre, Bjarnoy.Domain.Armies.Army.FleetAnchor(Centre, [new PlacedBuilding(dock, BuildingType.Harbour, 1, T0)], inland));
     }
 
     // --- decay speed --------------------------------------------------------------------------------------------------------------

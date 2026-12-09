@@ -1,15 +1,27 @@
 import type { RenownResponse } from '../api/types';
-import { neighbors } from './hex/coords';
+import { hexDistance, neighbors } from './hex/coords';
 import type { Terrain } from './map/types';
 
 /** Settlers that found a settlement together — mirrors `Founding.RequiredSettlers` in the backend. */
 export const SETTLERS_PER_FOUNDING = 5;
+
+/** Hexes a new settlement needs beyond every claim border — mirrors `SettlementService.MinimumSpacing` in the backend. */
+export const MINIMUM_SPACING = 15;
 
 /** Camp builders that set a beach camp up together (and are used up doing it) — mirrors `BeachCamp.RequiredBuilders` in the backend. */
 export const CAMP_BUILDERS_PER_CAMP = 2;
 
 /** What a beach camp costs, paid at set-out — mirrors `BeachCamp.Cost` in the backend. */
 export const BEACH_CAMP_COST = { wood: 200, stone: 100, food: 0, iron: 0 } as const;
+
+/**
+ * What the camp builders of one army carry: every full set of `CAMP_BUILDERS_PER_CAMP` builders loads one camp cost into its loot
+ * at set-out, whatever the army's mission (and a split of a field army takes one cost per full set with it). Mirrors the backend.
+ */
+export function campCostFor(builders: number): { wood: number; stone: number; food: number; iron: number } {
+  const sets = Math.max(0, Math.floor(builders / CAMP_BUILDERS_PER_CAMP));
+  return { wood: BEACH_CAMP_COST.wood * sets, stone: BEACH_CAMP_COST.stone * sets, food: 0, iron: 0 };
+}
 
 /** How long the army stands on the site before the camp is up, at world speed 1 — mirrors `BeachCamp.BuildDuration`. */
 export const BEACH_CAMP_BUILD_SECONDS = 10 * 60;
@@ -45,8 +57,7 @@ export type FoundingLock =
 /**
  * What stops a founding right now, or `null` when the convoy can go. Settlers are checked first
  * (a missing convoy is the most direct blocker), then the account's renown, which the server
- * reports as `canFoundAnother`. Whether the target hex itself is foundable (spacing) is left to
- * the server's own rejection.
+ * reports as `canFoundAnother`. Whether the target hex itself is foundable is `foundingOfferAt`'s part.
  */
 export function foundingLock(
   settlersAtHome: number,
@@ -73,15 +84,66 @@ export function isShorelineHex(coord: { q: number; r: number }, terrainOf: (q: n
 }
 
 /**
- * Whether a hex can take a beach camp: sand on the shoreline, nothing standing on it (a building of any player, a settlement
- * centre, a wildlife camp) and not part of a giant — mirrors `BeachCamp.CheckSite`. There is no spacing rule: an enemy realm is fine.
+ * Whether a settlement may stand on this ground: grass or sand when the settlers come by land, sand only when they come by sea
+ * (the convoy holds ships). Mirrors `Founding.GroundAllows` in the backend.
+ */
+export function foundingGroundAllows(terrain: Terrain, byFleet: boolean): boolean {
+  return terrain === 'sand' || (!byFleet && terrain === 'grass');
+}
+
+/**
+ * Whether a hex clears the settlers' founding spacing: at least `minimumSpacing` hexes beyond the border of every claim disc (every
+ * realm's Longhouse and tower discs). Mirrors the spacing part of `Founding.IsHexFoundable`.
+ */
+export function foundingSpacingOk(
+  coord: { q: number; r: number },
+  discs: Iterable<{ q: number; r: number; radius: number }>,
+  minimumSpacing: number = MINIMUM_SPACING,
+): boolean {
+  for (const disc of discs) {
+    if (hexDistance(coord, disc) - disc.radius < minimumSpacing) return false;
+  }
+  return true;
+}
+
+/** What the ring offers on an unclaimed hex: "Land here" (a sand shore, by sea or land), "Settle here" (an own army stands on it) or "Send settlers". */
+export type FoundingOfferKind = 'land-here' | 'settle-here' | 'send-settlers';
+
+/**
+ * The one decision "what founding bubble does this hex get", shared by the tile ring and the army ring. `null`: none, because
+ * founding is never possible there (a river hex, a giant, ground other than grass or sand). Otherwise the kind and whether the
+ * spacing blocks it (`tooClose`: the bubble shows disabled with a hint). "Land here" is only for a sand shore hex; a grass shore
+ * hex is founded by land like any other grass.
+ */
+export function foundingOfferAt(
+  coord: { q: number; r: number },
+  terrainOf: (q: number, r: number) => Terrain,
+  riverAt: (coord: { q: number; r: number }) => unknown,
+  giantAt: (coord: { q: number; r: number }) => unknown,
+  claimDiscs: Iterable<{ q: number; r: number; radius: number }>,
+  settlesHere: boolean,
+): { kind: FoundingOfferKind; tooClose: boolean } | null {
+  const terrain = terrainOf(coord.q, coord.r);
+  if (riverAt(coord) || giantAt(coord) || !foundingGroundAllows(terrain, false)) return null;
+  const landHere = terrain === 'sand' && isShorelineHex(coord, terrainOf);
+  return {
+    kind: landHere ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
+    tooClose: !foundingSpacingOk(coord, claimDiscs),
+  };
+}
+
+/**
+ * Whether a hex can take a beach camp: sand on the shoreline, not a river hex, nothing standing on it (a building of any player,
+ * a settlement centre, a wildlife camp) and not part of a giant — mirrors `BeachCamp.CheckSite`. There is no spacing rule: an enemy
+ * realm is fine.
  */
 export function isCampSite(
   tile: { q: number; r: number; terrain: Terrain; buildingType?: string; camp?: { removed?: boolean } },
   terrainOf: (q: number, r: number) => Terrain,
   giantAnchorAt: (coord: { q: number; r: number }) => unknown,
+  riverAt: (coord: { q: number; r: number }) => unknown,
 ): boolean {
-  if (tile.terrain !== 'sand' || !isShorelineHex(tile, terrainOf)) return false;
+  if (riverAt(tile) || tile.terrain !== 'sand' || !isShorelineHex(tile, terrainOf)) return false;
   if (tile.buildingType) return false;
   if (tile.camp && !tile.camp.removed) return false;
   return !giantAnchorAt(tile);

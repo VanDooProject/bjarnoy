@@ -61,9 +61,14 @@ public sealed class EndpointAccessPolicyTests
     {
         // --- Auth: credential exchange has to be reachable before any session exists ---
         ["POST /api/v1/auth/login"] = "Credential exchange — must be callable before a session exists.",
+        ["POST /api/v1/auth/login/2fa"] = "Second step of a password login — exchanged for a session by challenge and code, before a session exists.",
         ["POST /api/v1/auth/register"] = "Account creation — must be callable before a session exists.",
         ["POST /api/v1/auth/refresh"] = "Exchanges a refresh token for a new access token — must be callable without a (possibly expired) access token.",
         ["POST /api/v1/auth/logout"] = "Revokes a caller-supplied refresh token; there is no session left to authorize against once it's revoked.",
+        ["GET /api/v1/auth/external/providers"] = "Lists the configured login providers for the login screen — needed before a session exists.",
+        ["POST /api/v1/auth/external/{provider}/start"] = "Begins an external login before a session exists; a link intent checks the bearer itself and answers 401 without one.",
+        ["GET /api/v1/auth/external/{provider}/callback"] = "Provider-facing redirect target; the browser arrives from the provider with no session, authenticity is the single-use state.",
+        ["POST /api/v1/auth/external/complete"] = "Exchanges the single-use code from the callback for a session — must be callable before one exists.",
 
         // --- Static catalogues: the same data for every player, every world ---
         ["GET /api/v1/buildings"] = "Public catalogue — building costs/durations (BuildingCatalogue.cs) are static game data, not per-player.",

@@ -37,14 +37,7 @@ async function expectNothingOffscreen(page: Page, where: string): Promise<void> 
 /** Whether the preview plot's own screen point hits the canvas, not an overlay on top of it. */
 async function plotHitsCanvas(page: Page): Promise<boolean> {
   return page.evaluate(() => {
-    const renderer = (
-      window as unknown as {
-        __settlementRenderer: () => {
-          previewCenter?: { q: number; r: number };
-          hexCenterScreen: (c: { q: number; r: number }) => { x: number; y: number };
-        };
-      }
-    ).__settlementRenderer();
+    const renderer = window.__settlementRenderer();
     const canvas = document.querySelector('canvas')!;
     const box = canvas.getBoundingClientRect();
     const plot = renderer.hexCenterScreen(renderer.previewCenter!);
@@ -118,11 +111,10 @@ test.describe('phone layout', { tag: '@g1' }, () => {
 
   test('static pages fit a phone viewport with every control on screen', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    // '/leaderboards' and '/guild' render as a modal over the settlement
-    // background now (App.vue's modal-route pattern, lib/modalRoute.ts) —
-    // covered separately below (modal-routes.spec.ts-style checks) rather
-    // than in this plain-page sweep.
-    for (const path of ['/login', '/register', '/worlds', '/reports', '/impressum']) {
+    // The leaderboards and guild are modal windows over a page (`?leaderboards`,
+    // `?guild`, lib/modalRoute.ts) — covered separately below rather than in this
+    // plain-page sweep.
+    for (const path of ['/login', '/register', '/worlds', '/?reports', '/impressum']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectNothingOffscreen(page, path);
@@ -131,13 +123,13 @@ test.describe('phone layout', { tag: '@g1' }, () => {
 
   test('a directly-loaded leaderboards modal fits a phone viewport with every control on screen', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     await page.waitForLoadState('networkidle');
-    await expectNothingOffscreen(page, '/leaderboards');
+    await expectNothingOffscreen(page, '/settlement?leaderboards');
   });
 
   test('the leaderboards modal keeps a side gutter instead of running its heading into the screen edge', async ({ page }) => {
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     // On a phone the dialog title is the shared header bar's text, next to the back chevron.
     const title = page.getByRole('dialog').locator('.mobile-title');
     await expect(title).toBeVisible();
@@ -278,7 +270,7 @@ test.describe('mobile tutorial focus', { tag: '@g1' }, () => {
     const settlement = await SettlementPage.openLanding(page);
 
     // Before founding there is no bar, only the floating "How to play" and
-    // "I already have a realm" group at the top right.
+    // "I have a settlement" group at the top right.
     await expect(page.locator('.hud-bar')).toHaveCount(0);
     await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
 
@@ -360,13 +352,13 @@ test.describe('phone overlay layering', { tag: '@g1' }, () => {
 
     const trigger = page.getByTestId('returning-player-trigger');
     await expect(trigger).toBeVisible();
-    await expect(trigger).toContainText('Name your jarl');
+    await expect(trigger).toContainText('Create account');
 
     await page.getByTestId('onboarding-continue').click();
     await expect(page).toHaveURL(/\/settlement(#q=[^#]*)?$/);
     await waitForMapReady(page);
     await expect(trigger).toBeVisible();
-    await expect(trigger).toContainText('Name your jarl');
+    await expect(trigger).toContainText('Create account');
     await expectInsideViewport(page, trigger);
     await expectNoOverlap(trigger, page.locator('.settlement-bubble'), 'the chip covers the settlement bubble');
 
@@ -384,7 +376,7 @@ test.describe('phone overlay layering', { tag: '@g1' }, () => {
     await SettlementPage.found(page);
     // Any queued order mounts the drawer (see queue-drawer.spec.ts's seed).
     await page.evaluate(() => {
-      const world = (window as unknown as { __demoWorld: () => any }).__demoWorld();
+      const world = window.__demoWorld();
       world.hud.garrison = [{ unit: 'spearman', count: 5 }];
       world.hud.tick += 1;
       world.syncHud();
@@ -399,7 +391,7 @@ test.describe('phone overlay layering', { tag: '@g1' }, () => {
 
 // Leaderboards/guild-as-modal (owner decision): both open as a modal over
 // whatever page is currently showing, exactly like the profile modal — see
-// App.vue's modal-route pattern and lib/modalRoute.ts.
+// the query-key windows of lib/modalRoute.ts.
 test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
@@ -412,7 +404,7 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
 
     await openHudDrawer(page);
     await page.getByRole('link', { name: 'Leaderboards' }).click();
-    await expect(page).toHaveURL(/\/leaderboards$/);
+    await expect(page).toHaveURL(/\/settlement\?leaderboards(#.*)?$/);
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -430,8 +422,8 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
     await SettlementPage.found(page);
 
     await openHudDrawer(page);
-    await page.getByRole('link', { name: 'Alliance' }).click();
-    await expect(page).toHaveURL(/\/guild$/);
+    await page.getByRole('link', { name: 'Guild' }).click();
+    await expect(page).toHaveURL(/\/settlement\?guild(#.*)?$/);
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -443,9 +435,9 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('a direct load of /leaderboards shows the modal over the settlement fallback background', async ({ page }) => {
+  test('a direct load of /settlement?leaderboards shows the modal', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();

@@ -68,7 +68,7 @@ describe('FoundingView', () => {
   it('states the spacing, the starting stock and the claim radius of a new settlement', async () => {
     const wrapper = await mountPage();
 
-    expect(wrapper.get('#where').text()).toContain('At least 15 hexes beyond the claim border');
+    expect(wrapper.get('#where').text()).toContain('At least 15 hexes beyond every claim border');
     const fresh = wrapper.get('#new').text();
     expect(fresh).toContain('Its claim reaches 2 hexes, 3 from level 2');
     expect(fresh).toContain('hold 700 each of wood, brick and food, and no iron');
@@ -91,11 +91,11 @@ describe('FoundingView', () => {
     wrapper.unmount();
   });
 
-  it('describes founding by sea: the dockyard, the slots a settler takes and the ships page', async () => {
+  it('describes founding by sea: the harbour, the slots a settler takes and the ships page', async () => {
     const wrapper = await mountPage();
 
     const sea = wrapper.get('#sea').text();
-    expect(sea).toContain('leaves from your Dockyard');
+    expect(sea).toContain('leaves from your Harbour');
     expect(sea).toContain('Each settler takes 1 slot aboard');
     expect(sea).toContain('slowest ship');
     expect(wrapper.find('#sea a[href="/docs/ships"]').exists()).toBe(true);

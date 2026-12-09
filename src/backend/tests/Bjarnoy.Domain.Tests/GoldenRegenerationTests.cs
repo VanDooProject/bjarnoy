@@ -25,6 +25,12 @@ public class GoldenRegenerationTests
 
     private sealed record Candidate(int Seed, GeneratedIsland Island);
 
+    /// <summary>
+    /// The river and bog goldens are version-1 fixtures (their readers, RiverGenerationGoldenTests / BogGenerationGoldenTests and
+    /// the frontend twins, pin <see cref="GenerationVersions.V1"/>), so they are regenerated from version-1 worlds too.
+    /// </summary>
+    private static WorldGenerationOptions V1Options(int seed) => TestWorlds.Options(seed) with { GenerationVersion = GenerationVersions.V1 };
+
     [Fact]
     public void Regenerate_river_generation_golden()
     {
@@ -33,7 +39,7 @@ public class GoldenRegenerationTests
         var candidates = new List<Candidate>();
         for (var seed = 1; seed <= 40; seed++)
         {
-            var world = new WorldGenerator(TestWorlds.Options(seed)).Generate(TestContext.Current.CancellationToken);
+            var world = new WorldGenerator(V1Options(seed)).Generate(TestContext.Current.CancellationToken);
             candidates.AddRange(world.Islands.Where(i => i.RiverTiles.Count > 0).Select(i => new Candidate(seed, i)));
         }
 
@@ -47,7 +53,7 @@ public class GoldenRegenerationTests
                 return false;
             }
 
-            var options = TestWorlds.Options(c.Seed);
+            var options = V1Options(c.Seed);
             var sampler = new TerrainSampler(options);
             var land = c.Island.Tiles.ToDictionary(t => t, t => sampler.TerrainAt(t));
             var stats = new RiverGenerator.RiverStats();
@@ -66,7 +72,7 @@ public class GoldenRegenerationTests
 
         Candidate Smallest(string what, Func<Candidate, bool> filter) =>
             candidates.Where(filter).OrderBy(c => c.Island.TileCount).ThenBy(c => c.Seed).FirstOrDefault()
-            ?? throw new InvalidOperationException($"no candidate island for '{what}' in seeds 1-40");
+            ?? throw new InvalidOperationException($"no candidate island for '{what}' in seeds {(what == "valley stream" ? "1-8" : "1-40")}");
 
         var scenarios = new (string Name, Candidate Pick)[]
         {
@@ -92,7 +98,7 @@ public class GoldenRegenerationTests
             "Cross-language parity fixture for river generation (RiverGenerator.Generate backend / generateRivers frontend): given an island's tiles (with terrain), a world seed, an island index, and wasted/allowConfluence flags, both sides must trace the same rivers in the same order. Covers: the smallest green island that keeps any rivers (a small drainage network), a stream that widens on a straight tile, a smallwide Y where two streams join, a river-width confluence (a tributary widened before joining), a stream joining a river at the wide Y (the river-stream Y), a stream that widens on the Straight tile right before its sea mouth (the mouth itself is river width), a green island whose traced rivers collide into a confluence, a green island whose river takes at least one sharp (bend60) turn, a green island with a stream carved out of a mountain-enclosed valley (valley streams), and a wasted island whose lava stream (allowConfluence: false) never merges. Every scenario is a real island of a real WorldGenerator.Generate() run at the default world size (the smallest one of seeds 1-40 with the wanted feature; of seeds 1-8 for the valley stream), so terrain, depth-field noise and the river trace all agree byte-for-byte with what that seed really produces. Regenerate with GoldenRegenerationTests (BJARNOY_REGEN_GOLDENS=1). RiverGenerationGoldenTests.cs (backend) and riverGenerator.golden.test.ts (frontend) each compute against this fixture using their own production river-tracing implementation, then assert the frozen `rivers` list below (order matters: sorted by (q, r), same as RiverGenerator.BuildRiverTiles's own output order).",
             options)).Append(",\n  \"scenarios\": [\n");
 
-        var sampler = (Func<int, TerrainSampler>)(seed => new TerrainSampler(TestWorlds.Options(seed)));
+        var sampler = (Func<int, TerrainSampler>)(seed => new TerrainSampler(V1Options(seed)));
         for (var s = 0; s < scenarios.Length; s++)
         {
             var (name, pick) = scenarios[s];
@@ -263,6 +269,7 @@ public class GoldenRegenerationTests
             sb.Append($"      \"name\": \"{name}\",\n      \"worldSeed\": {pick.Seed},\n      \"islandIndex\": {island.Index},\n");
             sb.Append("      \"tiles\": [\n");
             sb.Append(string.Join(",\n", island.Tiles.Select(t => $"        [{t.Q}, {t.R}]")));
+            var otherLandSet = otherLand.ToHashSet();
             sb.Append("\n      ],\n      \"otherLand\": [\n");
             sb.Append(string.Join(",\n", otherLand.Select(t => $"        [{t.Q}, {t.R}]")));
             sb.Append("\n      ],\n      \"camps\": [\n");
@@ -356,7 +363,7 @@ public class GoldenRegenerationTests
         var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         var sb = new StringBuilder();
         sb.Append("{\n  \"_comment\": ").Append(JsonSerializer.Serialize(
-            "Cross-language parity fixture for the endgame map (EndgameGenerator.PlaceCore backend / placeEndgame frontend): given a real wasted island's tiles (with terrain), its river (lava) tiles, its giants (anchor and family), its camp hexes, a world seed and an island index, both sides must place the same Utgard wall hexes (the natural wall loops through each ring band: ring, piece, camera file, gate flag, level) and the same Jotun watchtowers, in the same order. Covers: the island the docs Utgard example shows (docs_utgard_example: both wall lines, a tower between them, a lava stream), an island with two rings, shore ends and two gates per ring, one with a single ring, a big island with the maximum six towers (the two-ring island with the fewest open ends), and the island whose rings are cut into the most runs (land ends and shore ends). Every scenario is a real wasted island of a real WorldGenerator.Generate() run at radius 1000 (the smallest of seeds 1-40 with the wanted feature). Regenerate with GoldenRegenerationTests (BJARNOY_REGEN_GOLDENS=1). EndgamePlacementGoldenTests.cs (backend) and endgamePlacement.golden.test.ts (frontend) each compute against this fixture with their own production implementation, then assert the frozen `walls` and `towers` lists (order matters: walls by ring then ring order, towers in placement order).",
+            "Cross-language parity fixture for the endgame map (EndgameGenerator.PlaceCore backend / placeEndgame frontend): given a real wasted island's tiles (with terrain), its river (lava) tiles, its giants (anchor and family), its camp hexes, a world seed and an island index, both sides must place the same Utgard wall hexes (the natural wall loops through each ring band: ring, piece, camera file, gate flag, level) and the same Jotun watchtowers, in the same order, and the same Naglfar anchor (or none) given `otherLand`, the land hexes of the neighbouring islands within 6 hexes of this island (Naglfar needs open sea). Covers: the island the docs Utgard example shows (docs_utgard_example: both wall lines, a tower between them, a lava stream), an island with two rings, shore ends and two gates per ring, one with a single ring, a big island with the maximum six towers (the two-ring island with the fewest open ends), and the island whose rings are cut into the most runs (land ends and shore ends). Every scenario is a real wasted island of a real WorldGenerator.Generate() run at radius 1000 (the smallest of seeds 1-40 with the wanted feature). Regenerate with GoldenRegenerationTests (BJARNOY_REGEN_GOLDENS=1). EndgamePlacementGoldenTests.cs (backend) and endgamePlacement.golden.test.ts (frontend) each compute against this fixture with their own production implementation, then assert the frozen `walls`, `towers` and `naglfar` (order matters: walls by ring then ring order, towers in placement order).",
             options)).Append(",\n  \"scenarios\": [\n");
 
         for (var s = 0; s < scenarios.Length; s++)
@@ -373,7 +380,18 @@ public class GoldenRegenerationTests
             sb.Append("\n      ],\n      \"giants\": [\n");
             sb.Append(string.Join(",\n", island.Giants.Select(g => $"        {{\"q\": {g.Anchor.Q}, \"r\": {g.Anchor.R}, \"family\": \"{g.Family}\"}}")));
             sb.Append("\n      ],\n      \"camps\": [\n");
-            sb.Append(string.Join(",\n", island.Camps.Select(c => $"        [{c.Coord.Q}, {c.Coord.R}]")));
+            sb.Append(string.Join(",\n", island.Camps.Where(c => c.Family != CampFamilies.Naglfar).Select(c => $"        [{c.Coord.Q}, {c.Coord.R}]")));
+            // Land of every other island near this one: Naglfar needs open sea, so both sides see the world's land through this list.
+            var own = island.Tiles.ToHashSet();
+            var otherLand = island.Tiles
+                .SelectMany(t => t.WithinRadius(EndgameRules.NaglfarMaxCoastDistance + 2))
+                .Distinct()
+                .Where(h => !own.Contains(h) && (terrain.TerrainAt(h).IsLand() || terrain.WastedTerrainAt(h).IsLand()))
+                .OrderBy(h => h.Q).ThenBy(h => h.R)
+                .ToList();
+            var otherLandSet = otherLand.ToHashSet();
+            sb.Append("\n      ],\n      \"otherLand\": [\n");
+            sb.Append(string.Join(",\n", otherLand.Select(h => $"        [{h.Q}, {h.R}]")));
             sb.Append("\n      ],\n      \"walls\": [\n");
 
             // The frozen expectation is the placement core's own output.
@@ -382,7 +400,8 @@ public class GoldenRegenerationTests
                 island.Tiles.ToDictionary(t => t, terrain.WastedTerrainAt),
                 island.RiverTiles.Select(t => t.Coord).ToHashSet(),
                 [.. island.Giants.Select(g => new GiantGenerator.Placement(g.Anchor, g.Family))],
-                island.Camps.Select(c => c.Coord).ToHashSet(),
+                island.Camps.Where(c => c.Family != CampFamilies.Naglfar).Select(c => c.Coord).ToHashSet(),
+                c => own.Contains(c) || otherLandSet.Contains(c),
                 pick.Seed,
                 island.Index);
             sb.Append(string.Join(",\n", sites.Walls.Select(w =>
@@ -391,7 +410,8 @@ public class GoldenRegenerationTests
                 + "\", \"gate\": " + (w.IsGate ? "true" : "false") + ", \"level\": " + w.Level + "}")));
             sb.Append("\n      ],\n      \"towers\": [\n");
             sb.Append(string.Join(",\n", sites.Towers.Select(t => $"        [{t.Q}, {t.R}]")));
-            sb.Append("\n      ]\n    }").Append(s < scenarios.Length - 1 ? ",\n" : "\n");
+            sb.Append("\n      ],\n      \"naglfar\": ").Append(sites.Naglfar is { } n ? $"{{\"q\": {n.Q}, \"r\": {n.R}}}" : "null");
+            sb.Append("\n    }").Append(s < scenarios.Length - 1 ? ",\n" : "\n");
         }
 
         sb.Append("  ]\n}\n");
@@ -406,7 +426,7 @@ public class GoldenRegenerationTests
         var candidates = new List<Candidate>();
         for (var seed = 1; seed <= 40; seed++)
         {
-            var world = new WorldGenerator(TestWorlds.Options(seed)).Generate(TestContext.Current.CancellationToken);
+            var world = new WorldGenerator(V1Options(seed)).Generate(TestContext.Current.CancellationToken);
             candidates.AddRange(world.Islands.Where(i => !i.IsWasted && i.BogTiles.Count > 0).Select(i => new Candidate(seed, i)));
         }
 
@@ -418,7 +438,7 @@ public class GoldenRegenerationTests
             i.BogTiles.Count(t => t.Kind == BogTileKind.Mouth && t.InDirections[0] != t.WaterEdges[0]);
 
         var samplers = new Dictionary<int, TerrainSampler>();
-        TerrainSampler SamplerOf(int seed) => samplers.TryGetValue(seed, out var s) ? s : samplers[seed] = new TerrainSampler(TestWorlds.Options(seed));
+        TerrainSampler SamplerOf(int seed) => samplers.TryGetValue(seed, out var s) ? s : samplers[seed] = new TerrainSampler(V1Options(seed));
 
         // A creek spring whose creek runs into a lake (the guarantee's spawn bog) as opposed to out to a river (a rolled spawn).
         static bool FeedsLake(GeneratedIsland island, BogTile spring)
@@ -458,7 +478,7 @@ public class GoldenRegenerationTests
             ("green_island_enclosed_pocket", Smallest("pocket", c => IsPocket(c, SamplerOf(c.Seed)))),
             ("green_island_two_lakes", Smallest("two lakes", c => Outflows(c.Island) >= 2)),
             ("green_island_inland_lake", Smallest("inland lake", c => EnclosedWater.Pockets(c.Island.Tiles, SamplerOf(c.Seed).IsLand)
-                .Any(p => p.Count >= TestWorlds.Options(c.Seed).BogPocketMinTiles && p.All(c.Island.InlandLakeTiles.Contains)))),
+                .Any(p => p.Count >= V1Options(c.Seed).BogPocketMinTiles && p.All(c.Island.InlandLakeTiles.Contains)))),
         };
 
         var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

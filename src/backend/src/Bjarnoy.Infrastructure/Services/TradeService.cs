@@ -566,6 +566,7 @@ public sealed class TradeService(
             .Include(s => s.Buildings)
             .Include(s => s.Queue)
             .Include(s => s.Runes)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
 
     /// <summary>Writes the session back and saves when settling changed anything: a real change worth keeping even if the request was refused.</summary>

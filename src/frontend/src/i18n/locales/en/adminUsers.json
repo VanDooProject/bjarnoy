@@ -5,6 +5,8 @@
   "saveError": "Could not save.",
   "statusError": "Could not update status.",
   "premiumError": "Could not update premium status.",
+  "renownError": "Could not update renown.",
+  "renownInvalid": "Renown must be a number of zero or more.",
   "searchPlaceholder": "Search username or display name",
   "search": "Search",
   "filters": {
@@ -19,6 +21,7 @@
     "role": "Role",
     "status": "Status",
     "premium": "Premium",
+    "renown": "Renown",
     "settlements": "Settlements",
     "created": "Created",
     "lastLogin": "Last login",
@@ -39,9 +42,11 @@
   },
   "actions": {
     "save": "Save",
+    "setRenown": "Set",
     "unlockUnban": "Unlock/unban",
     "lock": "Lock",
-    "ban": "Ban"
+    "ban": "Ban",
+    "resetTwoFactor": "Reset 2FA"
   },
   "cannotLockSelf": "You cannot lock your own account.",
   "cannotBanSelf": "You cannot ban your own account.",
@@ -52,5 +57,7 @@
     "previous": "Previous",
     "next": "Next",
     "summary": "Page {page} · {total} users"
-  }
+  },
+  "confirmResetTwoFactor": "Turn off two-factor authentication for \"{userName}\"? They can then log in with their password alone.",
+  "twoFactorResetError": "Could not reset two-factor authentication."
 }

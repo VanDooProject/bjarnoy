@@ -2,7 +2,7 @@
 // One HUD navigation link (top bar, avatar menu, mobile drawer): a real
 // `<a href>` so Ctrl/Cmd/middle click opens the destination in a new tab,
 // while a plain click stays in the app and runs the caller's own navigation
-// (which may carry history state, e.g. a modal route's background view).
+// (e.g. opening a modal window over the current page).
 import { isPlainLeftClick } from '../../lib/navClick';
 
 defineProps<{ href: string }>();

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // Issue #16 "header": "nav links WORLD MAP / REPORTS / ALLIANCE, and a
-// round avatar badge" — Alliance now links to GuildView (the guild/alliance
+// round avatar badge" — Guild now links to GuildView (the guild
 // system) and Reports to ReportsView (issue #41's moderation-report inbox),
 // both real features now. The avatar carries the player's nickname initials
 // (or the game's own initials as a fallback), replacing the plain nickname
@@ -19,8 +19,7 @@ import { useIsMobile } from '../../composables/useIsMobile';
 import { barMenuHorizontal, useAnchoredMenu } from '../../composables/useAnchoredMenu';
 import { vPhoneHidden } from '../../composables/usePhoneLayer';
 import { fadeChip } from '../../lib/hud/chipMotion';
-import { profileLocation } from '../../lib/profileRoute';
-import { settingsLocation } from '../../lib/modalRoute';
+import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import { DEMO_MODE } from '../../config';
 import HudMenuLocaleRow from './HudMenuLocaleRow.vue';
 import ProfileNudge from '../onboarding/ProfileNudge.vue';
@@ -167,12 +166,12 @@ function onMenuEntryClick(entry: HudNavEntry, close: () => void) {
   close();
   entry.go();
 }
-const profileHref = computed(() => router.resolve('/profile').href);
+const profileHref = computed(() => router.resolve(profileLocation(router)).href);
 function goToProfile() {
   closeAccountMenu();
   router.push(profileLocation(router));
 }
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   closeAccountMenu();
   router.push(settingsLocation(router));

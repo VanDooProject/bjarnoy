@@ -132,7 +132,8 @@ public static class WorldPalisades
             ? await FriendsAsync(db, worldId, cancellationToken).ConfigureAwait(false)
             : null;
 
-        return new PalisadeIndex(standing, terrainAt, isWideRiver, areFriends);
+        var rivers = await WorldRivers.IndexAsync(db, worldId, cancellationToken).ConfigureAwait(false);
+        return new PalisadeIndex(standing, terrainAt, isWideRiver, areFriends, rivers.IsRiver);
     }
 
     /// <summary>

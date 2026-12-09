@@ -24,6 +24,9 @@
   "razeError": "Could not raze the building.",
   "razed": "Razed.",
   "buildingSetToLevel": "{building} set to level {level}.",
+  "warnings": {
+    "placedOnRiverHex": "Placed on a river hex: the normal rules don't allow this building there."
+  },
   "finishedQueue": "Finished {builds} build(s) and {training} training batch(es).",
   "finishQueueError": "Could not finish the queue."
 }

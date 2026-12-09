@@ -134,7 +134,7 @@ export class LeaderboardPage {
   /** Seeds the world, opens `/leaderboards` and waits for the directory's tabs to render. */
   async goto(): Promise<void> {
     await this.seedWorld();
-    await this.page.goto('/leaderboards');
+    await this.page.goto('/settlement?leaderboards');
     // The directory fetch is async even against a mocked, instant response: wait for the real tabs to render.
     await this.firstScoreBoard.waitFor();
   }

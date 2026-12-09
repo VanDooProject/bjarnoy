@@ -16,6 +16,8 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
+    // Building info starts off; these check the markers it shows.
+    await hud.switchTo('full');
 
     const farm = (await settlement.findHex({ terrain: 'grass' })).hex;
     await hud.standBuildingAt(farm, 'farm', 1);
@@ -35,20 +37,28 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     await expect(hud.marker(wall)).toHaveCount(0);
   });
 
-  test('zooming in grows a marker from the bare ring to the dial with its number, the box, then the full box', async ({ page }) => {
+  test('zooming in grows a marker from the bare ring to its level, the dial, the box, then the full box', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
+    // Building info starts off; these check the markers it shows.
+    await hud.switchTo('full');
     const { hex } = await settlement.centreHex();
     // A farm shows a production row, which only the near box spells out ("/h").
     const farm = (await settlement.findHex({ terrain: 'grass' })).hex;
     await hud.standBuildingAt(farm, 'farm', 1);
 
-    // zs = camera zoom / 0.85 (the default); the tiers start at zs 0.69 (number), 0.91 (box) and 1.3 (full box).
-    await settlement.zoomTo(0.45);
+    // zs = camera zoom / 0.85 (the default); the tiers start at zs 0.51 (level), 0.69 (countdown), 0.91 (box) and 1.3 (full box).
+    await settlement.zoomTo(0.35);
     await expect(hud.marker(hex)).toHaveAttribute('data-tier', 'far');
     await expect(hud.dial(hex)).toBeVisible();
     await expect(hud.dialLabel(hex)).toHaveCount(0);
+    await expect(hud.box(hex)).toHaveCount(0);
+
+    // The level's larger number still reads where a countdown would not.
+    await settlement.zoomTo(0.5);
+    await expect(hud.marker(hex)).toHaveAttribute('data-tier', 'level');
+    await expect(hud.dialLabel(hex)).toHaveText('1');
     await expect(hud.box(hex)).toHaveCount(0);
 
     await settlement.zoomTo(0.68);
@@ -69,40 +79,54 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     await expect(hud.box(farm)).toContainText('/h');
   });
 
-  test('the toggle button and the H key hide and show every marker, and the choice is kept across a reload', async ({ page }) => {
+  test('building info starts off, the toggle button and the H key step full, levels only and off, and the choice is kept across a reload', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
     const total = (await hud.ownedBuildings()).length;
-    await expect(hud.markers).toHaveCount(total);
-    await expect(hud.toggle).toHaveAttribute('aria-pressed', 'true');
-
-    await hud.toggle.click();
+    // Off until the player switches it on.
     await expect(hud.markers).toHaveCount(0);
+    await expect(hud.toggle).toHaveAttribute('data-mode', 'off');
     await expect(hud.toggle).toHaveAttribute('aria-pressed', 'false');
 
     await hud.toggle.click();
+    await expect(hud.toggle).toHaveAttribute('data-mode', 'full');
+    await expect(hud.toggle).toHaveAccessibleName('Building info: levels and details (H)');
     await expect(hud.markers).toHaveCount(total);
+
+    // Levels only: every dial stays.
+    await hud.toggle.click();
+    await expect(hud.toggle).toHaveAttribute('data-mode', 'levels');
     await expect(hud.toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(hud.markers).toHaveCount(total);
 
     await page.keyboard.press('h');
     await expect(hud.markers).toHaveCount(0);
     await expect(hud.toggle).toHaveAttribute('aria-pressed', 'false');
+
+    await page.keyboard.press('h');
+    await expect(hud.markers).toHaveCount(total);
+    await expect(hud.toggle).toHaveAttribute('data-mode', 'full');
+
+    await page.keyboard.press('h');
+    await expect(hud.toggle).toHaveAttribute('data-mode', 'levels');
 
     // Demo mode keeps the settlement in memory only, so a reload starts a new one: the preference is what must carry over.
     const reloaded = await SettlementPage.found(page);
-    await expect(reloaded.hud.toggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(reloaded.hud.markers).toHaveCount(0);
+    await expect(reloaded.hud.toggle).toHaveAttribute('data-mode', 'levels');
+    await expect(reloaded.hud.markers).not.toHaveCount(0);
 
     await page.keyboard.press('h');
-    await expect(reloaded.hud.markers).not.toHaveCount(0);
-    await expect(reloaded.hud.toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(reloaded.hud.markers).toHaveCount(0);
+    await expect(reloaded.hud.toggle).toHaveAttribute('aria-pressed', 'false');
   });
 
-  test('a marker never takes the pointer: the hex under its dial opens its ring, while the tile tooltip stays away', async ({ page }) => {
+  test("a marker never takes the pointer: its dial means its own building's hex, its box the hex under it", async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
+    // Building info starts off; these check the markers it shows.
+    await hud.switchTo('full');
     const { hex } = await settlement.centreHex();
     await settlement.zoomTo(1.3);
     await expect(hud.marker(hex)).toHaveAttribute('data-tier', 'near');
@@ -114,20 +138,57 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     // The pointer goes through the marker to the map: the browser hands the event to the canvas, not to the dial.
     expect(await hud.elementTagAt(at)).toBe('CANVAS');
 
-    await page.mouse.move(at.x, at.y, { steps: 4 });
-    // The marker is hovered (it grows): the tile tooltip does not show while it is.
+    // Count every tile tooltip that mounts from here on: none may, not even for a frame before the marker's hover lands.
+    await expect(settlement.tooltip).toHaveCount(0);
+    await page.evaluate(() => {
+      const w = window as unknown as { __tooltipMounts: number };
+      w.__tooltipMounts = 0;
+      new MutationObserver((records) => {
+        for (const r of records) for (const n of r.addedNodes) if (n instanceof HTMLElement && n.matches('.hex-tooltip')) w.__tooltipMounts++;
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    // One jump, so the mouse crosses no other hex on the way.
+    await page.mouse.move(at.x, at.y);
+    // The marker is hovered (it grows): the tile tooltip does not show while it is (it would be a second box beside the HUD's).
     await expect(hud.marker(hex)).toHaveAttribute('style', /scale\((1\.9|2\.)/);
     await expect(settlement.tooltip).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __tooltipMounts: number }).__tooltipMounts)).toBe(0);
+    // Nor on the longhouse's own hex, below its dial: the marker shows the details there too.
+    const box0 = await settlement.canvasBox();
+    await page.mouse.move(box0.x + 5, box0.y + 5);
+    await expect(settlement.tooltip).toHaveCount(0);
+    // Wait until the marker no longer counts as hovered (it shrinks back), so the jump below starts from a plain map.
+    await expect(hud.marker(hex)).toHaveAttribute('style', /scale\(1\.5/);
+    const own = await page.evaluate((h) => window.__settlementRenderer().hexCenterScreen(h), hex);
+    await page.mouse.move(box0.x + own.x, box0.y + own.y + 12);
+    await expect.poll(() => page.evaluate(() => window.__settlementRenderer().hoveredHexKey)).toBe(`${hex.q},${hex.r}`);
+    await expect(settlement.tooltip).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { __tooltipMounts: number }).__tooltipMounts)).toBe(0);
+    await page.mouse.move(at.x, at.y);
+    // The map's hovered hex (its outline) is the longhouse's, not the one under the dial.
+    const hovered = () => page.evaluate(() => window.__settlementRenderer().hoveredHexKey);
+    await expect.poll(hovered).toBe(`${hex.q},${hex.r}`);
 
-    await page.mouse.click(at.x, at.y);
+    // The box is drawn over the hexes right of the longhouse and takes no pointer: hovering it is the hex under it, the box
+    // turns see-through and the longhouse's marker no longer counts as hovered; a click opens the ring of the hex under it.
+    const box = await hud.box(hex).boundingBox();
+    expect(box).not.toBeNull();
+    const onBox = { x: box!.x + box!.width * 0.5, y: box!.y + box!.height / 2 };
+    await page.mouse.move(onBox.x, onBox.y, { steps: 4 });
+    await expect.poll(hovered).not.toBe(`${hex.q},${hex.r}`);
+    await expect(hud.box(hex)).toHaveClass(/hud-marker__box--see-through/);
+    const under = (await hovered())!;
+    await page.mouse.click(onBox.x, onBox.y);
     await settlement.ring.waitForOpen();
-    await expect(settlement.ring.backdrop).toHaveCount(1);
+    await expect(page.locator('.hub-sub')).toContainText(under.replace(',', ', '));
   });
 
   test('while building info is on, the marker dial shows a running upgrade; off, the same dial is a dial-only marker', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
+    // Building info starts off; these check the markers it shows.
+    await hud.switchTo('full');
     const farm = (await settlement.findHex({ terrain: 'grass' })).hex;
     const key = `${farm.q},${farm.r}`;
     await hud.standBuildingAt(farm, 'farm', 1);
@@ -141,12 +202,12 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     await expect(hud.dialLabel(farm)).toHaveText(/^\d+:\d\d$/);
     expect(await hud.dialOnlyKeys()).not.toContain(key);
 
-    await hud.toggle.click();
+    await hud.switchTo('off');
     await expect(hud.markers).toHaveCount(0);
     await expect(hud.dialOnly(farm)).toHaveCount(1);
     await expect(hud.dialOnlyDial(farm).locator('text')).toHaveText(/^\d+:\d\d$/);
 
-    await hud.toggle.click();
+    await hud.switchTo('full');
     await expect(hud.dialLabel(farm)).toHaveText(/^\d+:\d\d$/);
     await expect(hud.dialOnly(farm)).toHaveCount(0);
   });
@@ -155,6 +216,8 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const { hud } = settlement;
+    // Building info starts off; these check the markers it shows.
+    await hud.switchTo('full');
     const site = (await settlement.findHex({ terrain: 'grass' })).hex;
     await settlement.zoomTo(0.85);
     await hud.startUpgrade(site, 'farm', 1);
@@ -163,7 +226,7 @@ test.describe('building HUD', { tag: '@g2' }, () => {
     await expect(hud.dialOnly(site)).toHaveCount(1);
     await expect(hud.dialOnlyDial(site).locator('text')).toHaveText(/^\d+:\d\d$/);
 
-    await hud.toggle.click();
+    await hud.switchTo('off');
     await expect(hud.markers).toHaveCount(0);
     await expect(hud.dialOnly(site)).toHaveCount(1);
   });

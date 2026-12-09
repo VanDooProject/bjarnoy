@@ -19,7 +19,7 @@ const stub = { template: '<div />' };
 async function mountBoth(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['landing:/', 'settlement:/settlement', 'leaderboards:/leaderboards', 'messages:/messages', 'reports:/reports', 'guild:/guild', 'docs:/docs'].map((r) => {
+    routes: ['landing:/', 'settlement:/settlement', 'messages:/messages', 'docs:/docs'].map((r) => {
       const [name, p] = r.split(':') as [string, string];
       return { path: p, name, component: stub };
     }),
@@ -47,7 +47,7 @@ describe('MobileHudDrawer entries', () => {
       ...nav.findAll('.menu-entries .row-entry').map((b) => b.text().replace(/\s*\d+$/, '')),
     ];
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Messages', 'Reports', 'Alliance', 'Docs']);
+    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Messages', 'Reports', 'Guild', 'Docs']);
   });
 
   it('anonymous before founding: offers Landing on both surfaces', async () => {
@@ -55,7 +55,7 @@ describe('MobileHudDrawer entries', () => {
     await nav.find('[data-testid="returning-player-trigger"]').trigger('click');
     const navTexts = nav.findAll('.menu-entries .row-entry').map((b) => b.text());
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Reports', 'Alliance', 'Docs', 'Landing']);
+    expect(navTexts).toEqual(['Reports', 'Guild', 'Docs', 'Landing']);
   });
 
   it('shows the unread reports count and closes after a click', async () => {
@@ -65,7 +65,7 @@ describe('MobileHudDrawer entries', () => {
     expect(reports.find('.badge').text()).toBe('1');
     await reports.trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.name).toBe('reports');
+    expect(router.currentRoute.value.fullPath).toBe('/docs?reports');
     expect(drawer.emitted('close')).toHaveLength(1);
   });
 });

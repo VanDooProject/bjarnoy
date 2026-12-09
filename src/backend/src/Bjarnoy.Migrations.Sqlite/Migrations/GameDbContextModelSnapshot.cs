@@ -440,6 +440,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("R")
                         .HasColumnType("INTEGER");
 
+                    b.Property<DateTimeOffset?>("ReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");
 
@@ -518,6 +521,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -545,6 +551,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("UnitType")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("BattleReportId");
@@ -568,16 +577,28 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("AttackerReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("AttackerSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("AttackerVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<string>("DefenderOwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("DefenderReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("DefenderSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("DefenderVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<double>("DefensePower")
                         .HasColumnType("REAL");
@@ -730,6 +751,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("Tier")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("VolleyLost")
+                        .HasColumnType("INTEGER");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CampReportId");
@@ -746,6 +770,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<double>("ArmyPower")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("ArmyVolleyPower")
                         .HasColumnType("REAL");
 
                     b.Property<bool>("CampCleared")
@@ -789,6 +816,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ReadAt")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Seed")
@@ -892,6 +922,125 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.ToTable("camp_states", (string)null);
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.ExternalLoginCodeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BrowserNonceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExistingOwnerId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Intent")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderUserId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReturnUrl")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CodeHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("external_login_codes", (string)null);
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.ExternalLoginStateEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BrowserNonceHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeVerifier")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ExistingOwnerId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Intent")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReturnUrl")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("StateHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("StateHash")
+                        .IsUnique();
+
+                    b.ToTable("external_login_states", (string)null);
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.FieldBattleClaimEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -945,8 +1094,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<double>("SideAPower")
                         .HasColumnType("REAL");
 
+                    b.Property<DateTimeOffset?>("SideAReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SideASettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("SideAVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<bool>("SideAWasDefending")
                         .HasColumnType("INTEGER");
@@ -962,8 +1117,14 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<double>("SideBPower")
                         .HasColumnType("REAL");
 
+                    b.Property<DateTimeOffset?>("SideBReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SideBSettlementId")
                         .HasColumnType("TEXT");
+
+                    b.Property<double>("SideBVolleyPower")
+                        .HasColumnType("REAL");
 
                     b.Property<bool>("SideBWasDefending")
                         .HasColumnType("INTEGER");
@@ -1005,6 +1166,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("UnitType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("VolleyCount")
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
@@ -1879,6 +2043,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("AcceptorReadAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("AcceptorSettlementId")
                         .HasColumnType("TEXT");
 
@@ -1900,6 +2067,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<string>("PosterOwnerId")
                         .IsRequired()
                         .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("PosterReadAt")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid>("PosterSettlementId")
@@ -1947,6 +2117,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("Count")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Delivered")
+                        .HasColumnType("INTEGER");
+
                     b.Property<TimeSpan>("PerUnitDuration")
                         .HasColumnType("TEXT");
 
@@ -1964,6 +2137,61 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.HasIndex("SettlementId");
 
                     b.ToTable("training_orders", (string)null);
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TwoFactorChallengeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChallengeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChallengeHash")
+                        .IsUnique();
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("two_factor_challenges", (string)null);
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TwoFactorFailureEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AtUnixSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "AtUnixSeconds");
+
+                    b.ToTable("two_factor_failures", (string)null);
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UnitStackEntity", b =>
@@ -2064,7 +2292,6 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PasswordHash")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("PreferredLocale")
@@ -2090,6 +2317,16 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("StatusReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("TotpEnabledAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("TotpLastUsedStep")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("TotpSecretEncrypted")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
@@ -2152,6 +2389,70 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UserExternalLoginEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("LinkedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderUserId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Provider", "ProviderUserId")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "Provider")
+                        .IsUnique();
+
+                    b.ToTable("user_external_logins", (string)null);
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UserRecoveryCodeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "CodeHash")
+                        .IsUnique();
+
+                    b.ToTable("user_recovery_codes", (string)null);
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.WeeklyStatEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2209,10 +2510,16 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<DateTimeOffset?>("EndbossTriggeredAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("EndbossTriggeredGameAt")
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("ForestRockiness")
                         .HasColumnType("REAL");
 
                     b.Property<bool>("FrozenIslesEnabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("GenerationVersion")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("Hidden")
@@ -2284,6 +2591,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<double>("MountainRockiness")
                         .HasColumnType("REAL");
 
+                    b.Property<int>("MountainStyle")
+                        .HasColumnType("INTEGER");
+
                     b.Property<double>("MountainThreshold")
                         .HasColumnType("REAL");
 
@@ -2324,6 +2634,23 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .IsUnique();
 
                     b.ToTable("worlds", (string)null);
+                });
+
+            modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FriendlyName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Xml")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("DataProtectionKeys");
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.ApiKeyAccountEntity", b =>
@@ -2825,6 +3152,26 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Navigation("Settlement");
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TwoFactorChallengeEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TwoFactorFailureEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UnitStackEntity", b =>
                 {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
@@ -2848,6 +3195,28 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UserActivitySessionEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UserExternalLoginEntity", b =>
+                {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.UserRecoveryCodeEntity", b =>
                 {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.UserEntity", "User")
                         .WithMany()

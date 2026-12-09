@@ -5,11 +5,13 @@ using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
@@ -61,11 +63,11 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
 
         var reach = Settlement.ClaimRadiusForLonghouseLevel(1);
         var oldestCentre = new HexCoord(plot.Q, plot.R);
-        var newestCentre = new HexCoord(plot.Q + (2 * reach) + 1, plot.R);
         var otherPlot = islands[1].StartPositions[0];
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var newestCentre = await FindNewestCentreAsync(db, world.Id, new HexCoord(plot.Q, plot.R), reach);
         var first = await db.Settlements.AsNoTracking().FirstAsync(s => s.Id == oldest.Id, Ct);
         var speed = (await db.Worlds.AsNoTracking().FirstAsync(w => w.Id == world.Id, Ct)).SpeedFactor;
         var (production, capacity) = BuildingCatalogue.Totals([(BuildingType.Longhouse, 1)]);
@@ -105,6 +107,33 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
             .Where(h => h != newestCentre && oldestCentre.DistanceTo(h) > reach)
             .ToList();
         return new Scene(world.Id, oldest.Id, newest.Id, unlinked.Id, newestCentre, oldestCentre, reach, newestOnly);
+    }
+
+    /// <summary>
+    /// A centre for the newest member whose disc just touches the oldest's (centres 2 * reach + 1 apart), on walkable plain land (not
+    /// a mountain or the sea, which the terrain decides) with a hex in its own disc that a land army can walk to from it. The first
+    /// such hex in a fixed order, so the scene is the same on every run of the same world.
+    /// </summary>
+    private async Task<HexCoord> FindNewestCentreAsync(GameDbContext db, Guid worldId, HexCoord oldestCentre, int reach)
+    {
+        var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        bool Plain(HexCoord c) => sampler.TerrainAt(c) is Terrain.Grass or Terrain.Sand or Terrain.Forest && !rivers.IsRiver(c);
+
+        var distance = (2 * reach) + 1;
+        foreach (var centre in oldestCentre.WithinRadius(distance)
+                     .Where(h => oldestCentre.DistanceTo(h) == distance && Plain(h))
+                     .OrderBy(h => h.Q).ThenBy(h => h.R))
+        {
+            if (centre.WithinRadius(reach).Any(h => h != centre && oldestCentre.DistanceTo(h) > reach && Plain(h)
+                    && HexPathfinder.FindPath(centre, h, sampler.TerrainAt, true, rivers.IsRiver, rivers.IsWide) is not null))
+            {
+                return centre;
+            }
+        }
+
+        throw new InvalidOperationException("No plain land hex touching the oldest member's claim with a walkable hex of its own was found.");
     }
 
     private async Task<SettlementEntity> ReadAsync(Guid id)
@@ -162,6 +191,26 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
         Assert.True(newest.StockWood > 0);
         Assert.Equal(oldestBefore.StockWood - cost.Wood, Total(oldest, newest, s => s.StockWood), 3);
         Assert.Equal(oldestBefore.StockStone - cost.Stone, Total(oldest, newest, s => s.StockStone), 3);
+    }
+
+    [Fact]
+    public async Task Own_build_orders_lists_a_linked_realm_once_with_its_merged_queue_next_to_an_unlinked_realm()
+    {
+        var scene = await SetUpAsync();
+        var hex = await QueueBuildingAsync(scene.Oldest, scene.NewestOnlyHexes, new HashSet<HexCoord>());
+        using var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Owner-Id", OwnerId);
+
+        var orders = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
+            $"/api/v1/worlds/{scene.WorldId}/own-build-orders", SqliteApiFixture.StrictJson, Ct))!;
+
+        // Three settlements, two realms: the linked pair answers once (named by its oldest member, holding the build booked on the
+        // newer one), the unlinked one on the other island answers with an empty queue.
+        Assert.Equal(2, orders.Count);
+        var linked = Assert.Single(orders, o => o.SettlementId == scene.Oldest);
+        var order = Assert.Single(linked.Queue);
+        Assert.Equal((hex.Q, hex.R), (order.Q, order.R));
+        Assert.Empty(Assert.Single(orders, o => o.SettlementId == scene.Unlinked).Queue);
     }
 
     [Fact]
@@ -323,6 +372,18 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
             scene.Unlinked, ArmyMission.Raid, scene.Newest, gameNow - TimeSpan.FromHours(2), returning: false,
             scene.OldestCentre, scene.NewestCentre, legHours: 1, returnLegHours: 2, ResourceAmounts.Zero, new UnitStack(UnitType.Axeman, 500));
 
+        // The raider is another player's army: a raid on one's own settlement is refused and its army turns home without a fight.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var raider = new UserEntity { UserName = "raider", NormalizedUserName = "RAIDER", PasswordHash = "hash" };
+            db.Users.Add(raider);
+            var raidingArmy = await db.Armies.SingleAsync(a => a.Id == armyId, Ct);
+            raidingArmy.UserId = raider.Id;
+            raidingArmy.OwnerId = "raider-player";
+            await db.SaveChangesAsync(Ct);
+        }
+
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var armies = scope.ServiceProvider.GetRequiredService<ArmyService>();
@@ -448,7 +509,7 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Posting_a_trade_offer_keeps_the_guest_upkeep_in_the_stored_food_rate()
     {
-        // Regression: the trade paths settled with a plain SettleTo that knew nothing of hosted guests (or terrain boosts), so the
+        // Regression: the trade paths settled with a plain SettleTo that knew nothing of hosted guests, so the
         // rate they stored dropped the guests' upkeep (and a mill's boost). Every resource path now settles through the group.
         var scene = await SetUpAsync();
         await SetLonghouseLevelAsync(3, scene.Unlinked);

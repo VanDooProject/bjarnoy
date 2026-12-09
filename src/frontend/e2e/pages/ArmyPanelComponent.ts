@@ -70,7 +70,7 @@ export class ArmyPanelComponent {
       ];
       world.hud.tick += 1;
     });
-    await expect(this.panel).toContainText('Spearman');
+    await expect(this.panel.getByTestId('army-row')).toHaveCount(1);
   }
 }
 
@@ -94,12 +94,11 @@ export class MobileDispatchSheet {
     this.note = this.sheet.locator('.demo-note');
   }
 
-  /** Seeds a garrison, taps "Send army here" on `hex` and picks the longhouse garrison as the source. */
+  /** Seeds a garrison and taps "Send army here" on `hex`; the garrison is the only source, so the picker hands over to the sheet. */
   async openFromRing(settlement: SettlementPage, hex: HexTarget): Promise<void> {
     await seedGarrison(this.page);
     await settlement.clickHex(hex);
     await settlement.ring.click(settlement.ring.action('Send army here').first());
-    await this.page.locator('.send-picker [data-source^="home:"] .send-row-head').click();
     await expect(this.sheet).toBeVisible();
     await expect
       .poll(() => this.sheet.evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).length))

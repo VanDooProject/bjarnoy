@@ -44,7 +44,8 @@ internal static class TerrainChecksumFixture
 
     private static (string, string, string, string) ComputeCore(int seed)
     {
-        var options = WorldGenerationOptions.ForSeed(seed);
+        // The checksums are the frontend's version-1 output (mountain generation v1); version 2 has its own golden.
+        var options = WorldGenerationOptions.ForSeed(seed) with { GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
         var scan = Root.Value.GetProperty("scan");
         var extent = scan.GetProperty("extent").GetInt32();

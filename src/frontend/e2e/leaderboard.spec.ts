@@ -34,10 +34,10 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
     await loginTestUser(page);
     await SettlementPage.found(page);
     await clickHudMenuEntry(page, 'Leaderboards');
-    await page.waitForURL('**/leaderboards');
+    await page.waitForURL('**/settlement?leaderboards*');
 
     // Owner decision: leaderboards opens as a modal over whatever page was
-    // showing before (App.vue's modal-route pattern, lib/modalRoute.ts),
+    // showing before (a `?leaderboards` query key on it, lib/modalRoute.ts),
     // exactly like the profile modal — not a full-page navigation.
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -52,7 +52,7 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
   });
 
   test('shows the no-live-world hint when no world has been joined', async ({ page }) => {
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     await expect(page.getByText('No live world to show leaderboards for.')).toBeVisible();
   });
 
@@ -192,7 +192,7 @@ test.describe('leaderboards on a phone', { tag: '@g2' }, () => {
     const leaderboard = new LeaderboardPage(page);
     await leaderboard.mockApi({ first: { items: [scoreEntry(1), scoreEntry(2)], nextAfterRank: null } });
     await leaderboard.seedWorld();
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
 
     const dialog = leaderboard.dialog;
     await expect(dialog.locator('.mobile-title')).toHaveText('Leaderboards');

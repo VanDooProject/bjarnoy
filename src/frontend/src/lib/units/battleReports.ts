@@ -69,7 +69,7 @@ export function reportSummaryLine(
   const lines: Array<{ lost: number; survived: number }> = attacker
     ? [...report.attackerLines, ...(report.shipFight?.attackerLines ?? [])]
     : [...report.defenderLines, ...(report.shipFight?.defenderLines ?? [])];
-  // A burned Fire Ship survived the ship fight and then burned: it counts as lost, once, not as a survivor as well.
+  // A burned Fire Hulk survived the ship fight and then burned: it counts as lost, once, not as a survivor as well.
   const burned = attacker ? (report.fireShipsBurned ?? 0) : 0;
   const lost = sumLost(lines) + burned;
   const survived = Math.max(0, sumSurvived(lines) - burned);
@@ -85,17 +85,6 @@ export function reportSummaryLine(
     parts.push(i18n.global.t('hud.battleReport.summaryLooted', { n: Math.round(loot) }));
   }
   return parts.join(', ');
-}
-
-/** A report counts as unread if it happened after `lastSeenIso` (or nothing has been seen yet). */
-export function isUnread(report: { occurredAt: string }, lastSeenIso: string | null): boolean {
-  if (!lastSeenIso) return true;
-  return new Date(report.occurredAt).getTime() > new Date(lastSeenIso).getTime();
-}
-
-/** How many of `reports` are unread as of `lastSeenIso` — the HUD badge count. */
-export function unreadCount(reports: Array<{ occurredAt: string }>, lastSeenIso: string | null): number {
-  return reports.filter((r) => isUnread(r, lastSeenIso)).length;
 }
 
 /**

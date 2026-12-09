@@ -20,18 +20,22 @@ import { missionName, unitName } from '../../i18n/catalogueNames';
 import {
   dispatchHasDestination,
   isRouteDestination,
-  maxAffordableProvisions,
 } from '../../lib/units/armyDispatch';
 import { useDispatchTargetBuilding } from '../../composables/useDispatchTargetBuilding';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchTargetBuildingPicker from './DispatchTargetBuildingPicker.vue';
 import SendArmyPicker from './SendArmyPicker.vue';
 import DispatchSlots from './DispatchSlots.vue';
+import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { groupArmyRowsByHome, useArmyRows } from '../../composables/useArmyRows';
 import { useArmyRowTap } from '../../composables/useArmyRowTap';
-import { useArmyRecall } from '../../composables/useArmyRecall';
+import { useArmyOrders } from '../../composables/useArmyOrders';
+import ArmyRowItem from './ArmyRowItem.vue';
+import ArmyDetail from './ArmyDetail.vue';
 
 const emit = defineEmits<{ 'focus-army': [armyId: string] }>();
 const world = useWorldStore();
@@ -59,20 +63,9 @@ const { isRowSelectable, hasLockedOutUnits, sandHuntLacksTroops, unitSourceText 
 function quantityFor(unit: string): number {
   return draft.value?.unitCounts[unit] ?? 0;
 }
-function setQuantity(unit: string, value: string, max: number) {
+function setQuantity(unit: string, value: string | number, max: number) {
   const n = Math.floor(Number(value));
-  const clamped = Number.isFinite(n) ? Math.max(0, Math.min(n, max)) : 0;
-  world.setDispatchUnitCount(unit, clamped);
-  // Re-propose a default provisions amount whenever the selection changes,
-  // rather than leaving whatever was typed before a unit count changed the
-  // carry capacity out from under it — the player can still edit it after.
-  if (draft.value) {
-    // Issue #158: provisions come out of `available`, not raw stock — food
-    // reserved for the waiting build queue is not free to load onto an army.
-    world.setDispatchProvisions(
-      maxAffordableProvisions(draft.value.unitCounts, catalogue.byType, world.dispatchSource?.availableFood ?? world.hud.available.food),
-    );
-  }
+  world.setDispatchUnitCount(unit, Number.isFinite(n) ? Math.max(0, Math.min(n, max)) : 0);
 }
 
 const routeLength = computed(() => draft.value?.route.length ?? 0);
@@ -116,7 +109,7 @@ function setMission(mission: 'move' | 'attack' | 'support' | 'hunt') {
 // does (issue #40 phase 4) — same list, same search box.
 const targetSearch = ref('');
 const attackTargets = computed(() => {
-  const all = world.listAttackableSettlements();
+  const all = world.listAttackableSettlements(draft.value?.mission);
   const query = targetSearch.value.trim().toLowerCase();
   const filtered = query
     ? all.filter(
@@ -127,7 +120,7 @@ const attackTargets = computed(() => {
 });
 const selectedTarget = computed(() =>
   draft.value?.targetSettlementId
-    ? world.listAttackableSettlements().find((s) => s.id === draft.value?.targetSettlementId) ?? null
+    ? world.listAttackableSettlements(draft.value?.mission).find((s) => s.id === draft.value?.targetSettlementId) ?? null
     : null,
 );
 function pickTarget(settlementId: string) {
@@ -165,7 +158,7 @@ const armyGroups = computed(() => groupArmyRowsByHome(armyRows.value, t('hud.arm
 // Click selects / deselects the row's army; a double click focuses it on the map.
 const onRowClick = useArmyRowTap((armyId) => emit('focus-army', armyId));
 
-const { isRecalling, recall, refusalFor } = useArmyRecall();
+const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
 
 // Issue #156 phase 1: field-order composing — a separate, lighter draft from
 // the dispatch one above (no unit picker, just a plotted route against an
@@ -210,37 +203,24 @@ async function confirmFieldOrderClick() {
         <div
           v-for="row in group.rows"
           :key="row.id"
-          class="status-row army-row"
+          class="army-item"
           :class="{ 'is-selected': row.selected }"
-          @click="onRowClick(row.id, $event)"
+          data-testid="army-row"
         >
-          <div class="status-row-top">
-            <span class="status-row-name">{{ row.composition }}</span>
-            <span class="status-row-time">{{ row.eta ?? '—' }}</span>
-          </div>
-          <div class="status-subtext">
-            {{ row.status }}<span v-if="row.mission" class="mission-tag"> · {{ row.mission }}</span>
-          </div>
-          <div class="army-row-actions">
-            <button
-              v-if="row.canFieldOrder"
-              class="secondary field-order"
-              :disabled="row.fieldOrderLocked"
-              :title="row.fieldOrderLocked ? t('hud.armyPanel.premiumRedirectTitle') : undefined"
-              @click.stop="beginFieldOrder(row.id)"
-            >
-              <span v-if="row.fieldOrderLocked" aria-hidden="true">🔒</span> {{ row.fieldOrderLabel }}
-            </button>
-            <button
-              v-if="row.canRecall"
-              class="recall"
-              :disabled="isRecalling(row.id)"
-              @click.stop="recall(row.id)"
-            >
-              {{ isRecalling(row.id) ? t('hud.armyPanel.recalling') : t('hud.armyPanel.recall') }}
-            </button>
-          </div>
-          <p v-if="refusalFor(row.id)" class="status-subtext error-note recall-refusal">{{ refusalFor(row.id) }}</p>
+          <ArmyRowItem :row="row" @click="onRowClick(row.id, $event)" />
+          <ArmyDetail
+            v-if="row.selected"
+            :row="row"
+            layout="inline"
+            :recalling="isRecalling(row.id)"
+            :halting="isHalting(row.id)"
+            :busy="isBusy(row.id)"
+            :refusal="refusalFor(row.id)"
+            @show-on-map="emit('focus-army', row.id)"
+            @field-order="beginFieldOrder(row.id)"
+            @recall="recall(row.id)"
+            @halt="halt(row.id)"
+          />
         </div>
         </template>
       </div>
@@ -258,6 +238,7 @@ async function confirmFieldOrderClick() {
     <template v-else-if="fieldDraft">
       <div class="dispatch-form">
         <p v-if="fieldDraft.error" class="status-subtext error-note">{{ fieldDraft.error }}</p>
+        <FieldOrderMissionTabs />
         <p class="status-subtext instructions">
           {{ t('hud.armyPanel.fieldOrderInstructions', {
             count: fieldOrderRouteLength,
@@ -386,7 +367,7 @@ async function confirmFieldOrderClick() {
         <template v-else>
           <p class="status-subtext instructions">
             {{ t('hud.armyPanel.targetInstructions', {
-              mission: draft.mission,
+              mission: missionName(draft.mission),
               count: routeLength,
               waypointWord: t('hud.armyPanel.waypointWord', routeLength),
             }) }}
@@ -401,7 +382,7 @@ async function confirmFieldOrderClick() {
               v-model="targetSearch"
               type="text"
               class="target-search"
-              :placeholder="t('hud.armyPanel.searchSettlements', { mission: draft.mission })"
+              :placeholder="t('hud.armyPanel.searchSettlements', { mission: missionName(draft.mission) })"
             />
             <div v-if="attackTargets.length" class="target-list">
               <button
@@ -465,21 +446,22 @@ async function confirmFieldOrderClick() {
               @input="setQuantity(row.unit, ($event.target as HTMLInputElement).value, row.available)"
             />
             <span class="unit-picker-max">/ {{ row.available }}</span>
+            <button
+              type="button"
+              class="unit-picker-all"
+              :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) >= row.available"
+              @click="setQuantity(row.unit, row.available, row.available)"
+            >
+              {{ t('hud.dispatchSheet.allButton') }}
+            </button>
           </div>
           <div v-if="!garrisonRows.length" class="status-subtext">{{ t('hud.armyPanel.noUnitsAvailable') }}</div>
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
-        <label class="provisions-field">
-          <span>{{ t('hud.armyPanel.provisions') }}</span>
-          <input
-            type="number"
-            min="0"
-            :value="draft.provisions"
-            @input="world.setDispatchProvisions(Number(($event.target as HTMLInputElement).value))"
-          />
-        </label>
+        <DispatchProvisionsField />
 
         <div class="dispatch-actions">
           <button class="secondary" @click="world.removeLastWaypoint()" :disabled="routeLength === 0">
@@ -507,37 +489,15 @@ async function confirmFieldOrderClick() {
   font-weight: 400;
   color: var(--muted);
 }
-/* The card box and header are shared (style.css `.status-card`); this panel sets its place and size. `.status-row` mirrors
-   TrainingQueuePanel.vue's. */
+/* The card box and header are shared (style.css `.status-card`); this panel sets its place and size. */
 .status-card {
   right: 16px;
   /* --hud-inset-bottom only differs from 0px on a mobile-docked-bottom HUD
      bar (see MapView.vue's own hudInsetBottomPx). */
   bottom: calc(16px + var(--hud-inset-bottom, 0px));
-  width: 260px;
+  width: 300px;
   max-height: 60vh;
   overflow-y: auto;
-}
-.status-row {
-  padding: 8px 0;
-  border-top: 1px solid var(--panel-border);
-}
-.status-row-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
-}
-.status-row-name {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text);
-}
-.status-row-time {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--gold);
-  white-space: nowrap;
 }
 .status-subtext {
   margin-top: 4px;
@@ -554,36 +514,15 @@ async function confirmFieldOrderClick() {
   margin-top: 8px;
 }
 
-.army-row {
-  cursor: pointer;
+/* An army of the list: its row, and the detail opened in place under the row of the selected one. */
+.army-item {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
-.army-row.is-selected {
-  background: rgba(255, 197, 92, 0.08);
-}
-.army-row-actions {
-  display: flex;
-  gap: 6px;
-}
-.recall {
-  margin-top: 6px;
-  padding: 5px 10px;
-  background: transparent;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  color: #e08a8a;
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.recall:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.field-order {
-  margin-top: 6px;
-  padding: 5px 10px;
-  font-size: 11px;
-  font-weight: 600;
+.army-item.is-selected {
+  margin: 0 -8px;
+  padding: 0 8px;
+  background: rgba(255, 197, 92, 0.06);
+  box-shadow: inset 2px 0 0 var(--gold);
 }
 
 .dispatch-btn {
@@ -626,9 +565,6 @@ async function confirmFieldOrderClick() {
 }
 .instructions {
   margin-top: 0;
-}
-.mission-tag {
-  color: var(--gold);
 }
 .mission-tabs {
   display: flex;
@@ -781,28 +717,28 @@ async function confirmFieldOrderClick() {
   color: var(--text);
 }
 .unit-picker-max {
+  /* Room for a three-digit count, so the inputs and All buttons line up between rows. */
+  min-width: 5ch;
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-.qty {
-  width: 56px;
-  padding: 4px 6px;
+.unit-picker-all {
+  padding: 4px 8px;
   background: transparent;
   border: 1px solid var(--panel-border);
   border-radius: 6px;
-  color: var(--text);
+  color: var(--muted);
   font: inherit;
-  text-align: center;
+  font-size: 11px;
+  cursor: pointer;
 }
-.provisions-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text);
+.unit-picker-all:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
-.provisions-field input {
-  width: 90px;
+.qty {
+  width: 56px;
   padding: 4px 6px;
   background: transparent;
   border: 1px solid var(--panel-border);

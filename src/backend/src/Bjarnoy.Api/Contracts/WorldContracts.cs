@@ -38,6 +38,7 @@ public sealed record WorldResponse(
     DateTimeOffset? StartsAt,
     bool EndbossTriggered,
     bool FrozenIslesEnabled,
+    string MountainStyle,
     double SpeedFactor,
     WorldGenerationResponse Generation,
     WorldMovementResponse Movement)
@@ -62,6 +63,7 @@ public sealed record WorldResponse(
             world.StartsAt,
             world.EndbossTriggeredAt is not null,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
             world.SpeedFactor,
             WorldGenerationResponse.From(world.ToGenerationOptions()),
             WorldMovementResponse.Current);
@@ -192,7 +194,10 @@ public sealed record WorldGenerationResponse(
     double BeachThreshold,
     double MountainThreshold,
     double MountainRockiness,
-    double ForestRockiness)
+    double ForestRockiness,
+    int GenerationVersion,
+    int BogReach,
+    int BogGuaranteeMinTiles)
 {
     public static WorldGenerationResponse From(WorldGenerationOptions options)
     {
@@ -221,7 +226,10 @@ public sealed record WorldGenerationResponse(
             options.BeachThreshold,
             options.MountainThreshold,
             options.MountainRockiness,
-            options.ForestRockiness);
+            options.ForestRockiness,
+            options.GenerationVersion,
+            options.BogReach,
+            options.BogGuaranteeMinTiles);
     }
 }
 
@@ -584,6 +592,19 @@ public sealed record FogChunksResponse(
     }
 }
 
+/// <summary>
+/// <c>GET /worlds/{id}/fog-overview</c>: the whole world's coarse fog mask (map-fog-v2.md §3, "Overview"), one
+/// overview texel per <paramref name="Factor"/> x <paramref name="Factor"/> block of detailed texels.
+/// </summary>
+/// <param name="Factor">Detailed texels per overview texel, per axis.</param>
+/// <param name="MinU">Detailed-texel u of the grid's left edge.</param>
+/// <param name="MinV">Detailed-texel v of the grid's top edge.</param>
+/// <param name="Width">Overview grid width in texels.</param>
+/// <param name="Height">Overview grid height in texels.</param>
+/// <param name="Version">Hash of every input that shapes the pixels (also the ETag).</param>
+/// <param name="Png">Base64 RGBA8 PNG of <paramref name="Width"/> x <paramref name="Height"/>: R unknown, G out of sight, B 0.</param>
+public sealed record FogOverviewResponse(int Factor, int MinU, int MinV, int Width, int Height, string Version, string Png);
+
 public sealed record TileChunkResponse(
     Guid WorldId,
     int QMin,
@@ -652,7 +673,7 @@ public sealed record CampStateResponse(
             camp.Strong,
             camp.GuardRange,
             CampGarrisonResponse.From(garrison),
-            CampGarrisonResponse.From(CampGarrison.Full(camp.Strong ? CampStrength.Strong : CampStrength.Weak, effectiveLevel)),
+            CampGarrisonResponse.From(CampGarrison.Full(camp, effectiveLevel)),
             garrison.IsEmpty,
             state.IsCalmAt(now) ? state.CalmUntil : null,
             state.IsAggressiveAt(camp, now, inside),

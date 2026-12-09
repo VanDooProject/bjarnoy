@@ -47,9 +47,9 @@ no avatar). `TopBar`/`HudNav`/`ResourceBar` were already mounted in **both** `Se
   for onboarding). This is a deliberate scope decision, called out in the code comment on `populationFor` and
   here: it makes the HUD honest about *displaying* population like every other resource, without pretending a
   full population *system* exists yet.
-- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Alliance" placeholders (visually matching
-  "WORLD MAP / REPORTS / ALLIANCE") and a round avatar badge with the player's initials, replacing the old
-  nickname pill. Reports/Alliance are deliberately non-functional (`disabled`, tooltip "Not implemented
+- **Nav / avatar:** `HudNav` gained disabled "Reports" and "Guild" placeholders (visually matching
+  "WORLD MAP / REPORTS / GUILD") and a round avatar badge with the player's initials, replacing the old
+  nickname pill. Reports/Guild are deliberately non-functional (`disabled`, tooltip "Not implemented
   yet") rather than linking to a page that doesn't exist.
 
 **Files:** `components/hud/TopBar.vue`, `components/hud/ResourceBar.vue`, `components/hud/HudNav.vue`,
@@ -150,7 +150,7 @@ the tile:
 | Own empty tile | Build (→ outer ring of categories → outer ring of buildings) |
 | Own building | Upgrade, Raze (tear down), Train (unit buildings), Feasts (finished Town Square) |
 | Enemy-owned tile | Attack/Raid (**disabled** — no combat system exists) |
-| Unclaimed hex | Send settlers / Land here (**disabled** — no settler mechanic exists yet) |
+| Unclaimed hex | Send settlers (grass or sand only) / Land here (on a sand shore); disabled with a hint when the hex is too close to a realm or when settlers or renown are missing |
 
 The ring has no Details/Info entry any more (the hover tooltip shows the tile's facts); buildings that need their own
 modal get a dedicated entry, like Train. "Build" opens a second-level ring of
@@ -412,6 +412,8 @@ Fixed both in `rebuildSettlementLabels`: (1) the anchor now scans every hex the 
 
 **Verified:** yes — a Playwright run through the landing page's founding flow confirmed no badge appears while still on `/`, and a follow-up navigation to `/settlement` (the real village-view route, not the landing page's in-place preview) confirmed the badge appears there with the reduced clearance and is still clear of the trees below it.
 
+**Current placement and hiding (supersedes the placement above):** the world view and the settlement view show the same badge: the settlement's name, then "you · Lv 4" for your own settlement or the owner's name for a rival's ("Jarl-f0da · Lv 4"); a beach camp shows "Beach camp" in place of the level. It sits centred on the settlement's hex in both views. It fades out while the mouse is over it (so the map under it can be read and used), while an open ring menu covers it, and while building info is on (its markers sit on the same hex).
+
 ---
 
 ## 5. Status box (left side)
@@ -616,3 +618,8 @@ order it produces.
 - `lib/map/types.ts` — `Settlement.islandId` (§6)
 - `stores/world.ts` — `hud.population` (§1), `islandId` plumbing (§6)
 - `components/map/SettlementCanvas.vue`, `WorldMapCanvas.vue` — updated `hex-click` emit signature (§2)
+
+## Build ring categories
+- Resource, Military, Ships, Logistics, Defense, Shrines.
+- Ships: Harbour and Shipyard. The Fishing Hut is a Resource building, the Shrine of Njörd a Shrine.
+- A category with only one building on a hex shows that building in its place on the first ring.

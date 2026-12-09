@@ -14,6 +14,7 @@ import { buildingName } from '../../i18n/catalogueNames';
 import { useAuthStore } from '../../stores/auth';
 import { useBuildingCatalogueStore } from '../../stores/buildingCatalogue';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
+import { useQuickUpgradeStore } from '../../stores/quickUpgrade';
 import { useWorldStore } from '../../stores/world';
 import { builtBuildingLevels, ownBuildings } from '../../composables/useBuildRing';
 import { useIsMobile } from '../../composables/useIsMobile';
@@ -28,6 +29,7 @@ import {
 } from '../../composables/useBuildingHudMotion';
 import { prefersReducedMotion } from '../../lib/motion';
 import type { AxialCoord } from '../../lib/hex/coords';
+import type { PointerTarget } from '../../lib/map/HexMapRenderer';
 import {
   ageViewModel,
   hudMarkerKeys,
@@ -35,7 +37,9 @@ import {
   hasHudMarker,
   markerBoxRect,
   markerScale,
+  markerAt,
   pointInRect,
+  type MarkerHitArea,
   rowsFor,
   rowsSignature,
   stackOrder,
@@ -54,7 +58,7 @@ import {
   dialRadiusPx,
   dialRemainingSeconds,
   nextTapReveal,
-  pickTappedDial,
+  type BlockedMarker,
   type ConstructionDial,
 } from '../../lib/map/constructionDial';
 import { circleIntersectsRect, markerFadeStep, type OcclusionCircle } from '../../lib/map/markerOcclusion';
@@ -70,17 +74,23 @@ export interface BuildingHudRenderer {
   readonly dialMapScale: number;
   /** The renderer's own "may this key drive the map" guard (no Ctrl/Meta/Alt, not typing, not covered or locked). */
   keyDrivesMap(e: KeyboardEvent): boolean;
-  /** The mouse over the map in canvas px (null: touch, or over a panel) and the hex under it: what a marker hovers by. */
+  /** The mouse over the map in canvas px (null: touch, or over a panel) and the hovered hex (over a marker: its own, see `setPointerTarget`): what a marker hovers by. */
   readonly mousePoint: { x: number; y: number } | null;
   readonly hoveredHexKey: string | null;
   /** Touch taps on the map, which still reach the map itself: a tap on a marker's dial reveals it. */
   setTapObserver(fn: ((screen: { x: number; y: number }) => void) | null): void;
+  /** A click or tap on a marker (dial or box) reaches the hex the marker belongs to, not the one it is drawn over. */
+  setPointerTarget(target: PointerTarget | null): void;
   /** Called once per rendered map frame after the camera moved: the markers are placed from it, in the frame the canvas presents. */
   setFrameObserver(fn: (() => void) | null): void;
   /** The open ring menu's footprint (canvas px); markers beneath it fade out like the progress dials do. */
   readonly markerOcclusionCircle: OcclusionCircle | null;
+  /** While the building markers are shown they sit on the settlements: the renderer fades the settlement name badges out meanwhile. */
+  setSettlementBadgeCovered(covered: boolean): void;
   /** The construction dials the renderer holds: the queue's, plus finishing and refused ones. Replaced on every change. */
   readonly constructionDialList: readonly ConstructionDial[];
+  /** The markers playing the blocked-upgrade animation (a quick upgrade hit a building that cannot be upgraded now). Replaced on every change. */
+  readonly blockedMarkerList: readonly BlockedMarker[];
 }
 
 const props = withDefaults(
@@ -101,12 +111,33 @@ const world = useWorldStore();
 const auth = useAuthStore();
 const catalogue = useBuildingCatalogueStore();
 const prefs = useHudPrefsStore();
+const quick = useQuickUpgradeStore();
 const isMobile = useIsMobile();
 const hudHidden = useHiddenUnderPhoneLayer();
 const motion = useBuildingHudMotion();
 
+/**
+ * The markers are wanted: the player switched building info on, or the quick upgrade applies (a held Shift, or its mode), whose
+ * glyphs live on them. One switch for both, so the show / hide animation below is the same one.
+ */
+const markersWanted = computed(() => prefs.buildingInfo || quick.applies);
+/**
+ * The look the markers were last shown with (levels only, or full: also the quick upgrade's markers while the HUD is off). It
+ * stays while they hide, so a hide keeps what was on screen: no boxes growing after levels only, none dropping after full.
+ */
+const shownLook = ref<'full' | 'levels'>(prefs.buildingHudMode === 'levels' ? 'levels' : 'full');
+watch(
+  [markersWanted, () => prefs.buildingHudMode],
+  ([wanted, mode]) => {
+    if (wanted) shownLook.value = mode === 'levels' ? 'levels' : 'full';
+  },
+  { flush: 'sync' },
+);
+/** Levels only: the dials stand alone, a box shows only on the hovered (or tapped) marker. */
+const levelsOnly = computed(() => (markersWanted.value ? prefs.buildingHudMode === 'levels' : shownLook.value === 'levels'));
+
 /** The markers are in the DOM: from the moment they are switched on until their hide animation has ended. */
-const rendered = ref(props.buildingMarkers && prefs.buildingInfo);
+const rendered = ref(props.buildingMarkers && markersWanted.value);
 
 /** Every marker's current tier (they differ while one is hovered); the placement loop writes it only when it changes. */
 const tiers = ref<Record<string, HudTier>>({});
@@ -114,6 +145,8 @@ const tierOf = (key: string): HudTier => tiers.value[key] ?? 'mid';
 
 /** Bumped when the renderer's dial list changes (a refusal, a finish, a new order): the markers read their order dial from it. */
 const dialsVersion = ref(0);
+/** When a quick upgrade last hit each blocked building (hex key): the marker's dial plays the refusal from then (`BuildingHudDial`). */
+const blockedAt = ref<Record<string, number>>({});
 
 /** The dial is drawn at the progress dial's default-zoom size; the marker is scaled to the live size factor `zs`. */
 const DIAL_RADIUS = dialRadiusPx(1);
@@ -164,7 +197,8 @@ const baseMarkers = computed<Marker[]>(() => {
     .filter(hasHudMarker)
     .map((b) => {
       const coord = { q: b.q, r: b.r };
-      const boost = boostContextAt(b.type as BuildingKind, { ...coord, bog: tileAt(b.q, b.r).bog }, tileAt);
+      const tile = tileAt(b.q, b.r);
+      const boost = boostContextAt(b.type as BuildingKind, { ...coord, bog: tile.bog, ownerId: tile.ownerId }, tileAt);
       const vm = buildingHudViewModel({
         coord,
         type: b.type,
@@ -178,8 +212,9 @@ const baseMarkers = computed<Marker[]>(() => {
         rates: hud.rates,
         construction: hud.construction,
         worldSpeedFactor: world.worldSpeedFactor,
-        matchingNeighbours: boost.matchingNeighbours,
+        wisdomFactor: world.model.wisdomFactor(world.selectedSettlementId!),
         onLake: boost.onLake,
+        radiusBoostPercent: boost.radiusBoostPercent,
         feast,
         garrison: hud.garrison,
         trainingQueue: hud.trainingQueue,
@@ -270,20 +305,40 @@ const placeables = computed<Placeable[]>(() => [
   ...dialOnly.value,
 ]);
 
+/** The marker the mouse or a tap is on right now (set by the placement loop only when it changes). */
+const hoveredKey = ref<string | null>(null);
+
+type QuickMode = 'premium' | 'locked' | undefined;
+/**
+ * What the hovered marker's box adds for quick upgrade: while it applies, the next level's cost and time; a free account holding
+ * Shift gets the premium line instead (docs/design/premium-gating-ux.md: visible, disabled, explained).
+ */
+function quickModeOf(key: string): QuickMode {
+  if (hoveredKey.value !== key) return undefined;
+  if (quick.applies) return 'premium';
+  return !quick.available && quick.shiftHeld ? 'locked' : undefined;
+}
+
 /** Each marker's rows, worked out again only when its view model, its tier or the premium flag is not what the last ones were made from. */
-const rowMemo = new Map<string, { vm: BuildingHudViewModel; tier: HudTier; premium: boolean; rows: HudRow[] }>();
+const rowMemo = new Map<string, { vm: BuildingHudViewModel; tier: HudTier; premium: boolean; quick: QuickMode; shift: boolean; rows: HudRow[] }>();
 const rowsByKey = computed<Record<string, HudRow[]>>(() => {
   const out: Record<string, HudRow[]> = {};
   const premium = auth.isPremium;
+  const shift = quick.shiftHeld;
   for (const m of markers.value) {
+    if (levelsOnly.value && hoveredKey.value !== m.key) {
+      out[m.key] = [];
+      continue;
+    }
     const tier = tierOf(m.key);
+    const mode = quickModeOf(m.key);
     const hit = rowMemo.get(m.key);
-    if (hit && hit.vm === m.vm && hit.tier === tier && hit.premium === premium) {
+    if (hit && hit.vm === m.vm && hit.tier === tier && hit.premium === premium && hit.quick === mode && hit.shift === shift) {
       out[m.key] = hit.rows;
       continue;
     }
-    const rows = rowsFor(m.vm, tier, { premium });
-    rowMemo.set(m.key, { vm: m.vm, tier, premium, rows });
+    const rows = rowsFor(m.vm, tier, { premium, quick: mode, shift });
+    rowMemo.set(m.key, { vm: m.vm, tier, premium, quick: mode, shift, rows });
     out[m.key] = rows;
   }
   for (const key of rowMemo.keys()) if (!(key in out)) rowMemo.delete(key);
@@ -299,29 +354,58 @@ const DIAL_HALF = DIAL_RADIUS + DIAL_PAD;
 const innerStyle = { left: `${-DIAL_HALF}px`, top: `${-DIAL_HALF}px`, height: `${2 * DIAL_HALF}px` };
 
 /** The box starts on the dial's vertical centre line, behind the dial, with its text clear of the dial's right half. */
-function boxStyle(currentTier: HudTier) {
+/**
+ * How far the quick look's level hex (BuildingHudDial: on the dial's lower right corner point, 0.6 of the dial) reaches past the
+ * dial's right edge, ring included: the box's content moves right by this much so the hex never covers it. The box itself keeps
+ * its place against the dial and grows to the right (no gap between dial and box).
+ */
+const LEVEL_HEX_OVERHANG = (0.866 * 0.98 + 0.6 * 0.866 - 0.866) * DIAL_RADIUS + 2;
+
+function boxStyle(currentTier: HudTier, quickLook = false) {
   const half = (DIAL_RADIUS * Math.sqrt(3)) / 2;
   return {
     maxHeight: `${2 * DIAL_RADIUS}px`,
     marginLeft: `${-DIAL_HALF}px`,
-    paddingLeft: `${half + (currentTier === 'near' ? 9 : 7)}px`,
+    paddingLeft: `${half + (currentTier === 'near' ? 9 : 7) + (quickLook ? LEVEL_HEX_OVERHANG : 0)}px`,
   };
 }
 
 const rowsOf = (m: Marker): HudRow[] => rowsByKey.value[m.key] ?? [];
 
 /**
+ * The quick upgrade look of a marker whose dial shows the plain state: while it applies, a glyph in place of the level - an
+ * upgrade that can be ordered now (`ready`) or one that cannot yet (short of resources, the longhouse, a prerequisite or room in
+ * the stores). Max, running, queued and the other order dials keep what they show; the far tier is the ring only.
+ */
+function glyphOf(m: Marker): 'up' | 'wait' | undefined {
+  if (!quick.applies || tierOf(m.key) === 'far' || m.vm.dial.kind !== 'state') return undefined;
+  switch (m.vm.upgrade.state) {
+    case 'ready':
+      return 'up';
+    case 'short':
+    case 'longhouse':
+    case 'prereq':
+    case 'storage':
+      return 'wait';
+    default:
+      return undefined;
+  }
+}
+
+/**
  * Inside the dial: the countdown of a running upgrade or raze, `#place` of a queued order, else the level; the far tier is the
- * ring only. A pending, refused or finishing dial draws its own symbols instead of a number; an upgrade or raze whose time is up
+ * ring only, the level tier hides a countdown (its smaller font would be unreadable there). A pending, refused or finishing dial draws its own symbols instead of a number; an upgrade or raze whose time is up
  * (`settling`, or the finish animation) shows none until the poll brings the new state.
  */
 function labelOf(m: Marker): string {
   if (tierOf(m.key) === 'far') return '';
+  if (glyphOf(m)) return '';
   const { dial } = m.vm;
   switch (dial.kind) {
     case 'upgrading':
     case 'razing':
       // Time up (the finish animation, or the poll has not brought the new state yet): no number.
+      if (tierOf(m.key) === 'level') return '';
       return (dial.secondsLeft ?? 0) > 0 ? formatCountdownShort(dial.secondsLeft!) : '';
     case 'queued':
       return `#${dial.queuePosition ?? ''}`;
@@ -337,35 +421,71 @@ function labelOf(m: Marker): string {
 
 // ---- hover / tap (like the progress dial: grows to its default-zoom size, comes to the front) --------------------------------
 
-// The markers take no pointer input (like the canvas dials they never block the map's hover, tap and ring): hover is the
-// mouse position the map tracks (dial disc, box or hex), a tap is reported by the map (dial disc only).
+// The markers take no pointer input (like the canvas dials they never block the map's wheel and drags). Hover, clicks and taps
+// are the map's, which asks the layer which marker the pointer is on (`pointerTargetAt`) and then means that marker's hex: its
+// outline and tooltip, its ring menu, its quick upgrade.
 let tapKey: string | null = null;
 let tapAtMs = 0;
 const hoverT = new Map<string, number>();
-/** Where each marker's dial is drawn right now (canvas px, radius), for the tap hit test. */
+/** Where each marker's dial is drawn right now (canvas px, radius), for the tap hit test; absent while it is faded out. */
 const dialDiscs = new Map<string, { key: string; cx: number; cy: number; r: number }>();
-/** Where each marker's box is drawn right now (canvas px); absent while it has none. */
+/** Where each marker's box is drawn right now (canvas px); absent while it has none. The box takes no pointer: the mouse on it makes it see-through. */
 const boxRects = new Map<string, { x: number; y: number; w: number; h: number }>();
+/** The markers whose box the mouse is on right now (drawn see-through, the map under it takes the hover). */
+const seeThrough = new Set<string>();
 
-/** A tap on a dial reveals it (a second one closes it); a tap elsewhere closes a revealed one. A box takes no tap: the hex under it is another one's. */
+/** The marker (its dial disc; the box takes no pointer) at canvas point `screen` as placed in the last frame, or null: the top-most of several. */
+function placedMarkerAt(screen: { x: number; y: number }): MarkerHitArea | null {
+  if (hudHidden.value) return null;
+  const areas: MarkerHitArea[] = [];
+  for (const [key, disc] of dialDiscs) areas.push({ key, hexKey: disc.key, disc, z: lastZ.get(key) ?? 0 });
+  return markerAt(screen, areas);
+}
+
+/** A tap on a marker reveals it (a second one closes it); a tap elsewhere closes a revealed one. */
 function onMapTap(screen: { x: number; y: number }) {
-  tapKey = nextTapReveal(tapKey, pickTappedDial(screen, [...dialDiscs.values()]));
+  tapKey = nextTapReveal(tapKey, placedMarkerAt(screen)?.hexKey ?? null);
   tapAtMs = Date.now();
 }
 
 /**
- * The marker the mouse is directly on (its dial disc or box), or null. Of several the one stacked on top wins (`stackOrder`:
+ * The hex the pointer at canvas point `screen` means (`setPointerTarget`): on a marker, its building's hex, not the one it is
+ * drawn over, for the hover, the ring menu and quick upgrade. A route being plotted (dispatch, field order) or the send picker's target
+ * keeps the hex under the pointer.
+ */
+function pointerTargetAt(screen: { x: number; y: number }): AxialCoord | null {
+  if (world.dispatchDraft || world.fieldOrderDraft || world.sendPicker) return null;
+  const hexKey = placedMarkerAt(screen)?.hexKey;
+  return hexKey === undefined ? null : (placeables.value.find((p) => p.hexKey === hexKey)?.coord ?? null);
+}
+
+/** A placed marker (not faded, layer not hidden) stands on hex `key`: hovering that hex hovers the marker, which shows the details. */
+function marksHex(key: string): boolean {
+  if (hudHidden.value) return false;
+  for (const disc of dialDiscs.values()) if (disc.key === key) return true;
+  return false;
+}
+
+/** What the map asks the layer about the pointer (`setPointerTarget`). */
+const pointerTarget: PointerTarget = { at: pointerTargetAt, marksHex };
+
+/**
+ * The marker the mouse is directly on (its dial disc; the box takes no pointer), or null. Of several the one stacked on top wins (`stackOrder`:
  * the hovered one, else the right-most). A direct hit beats the hex under the mouse, which is often a neighbour's.
  */
 function directHit(mouse: { x: number; y: number } | null, candidates: { key: string; x: number; y: number; zs: number }[]): string | null {
   if (!mouse) return null;
-  const hits = candidates
-    .filter(({ key, x, y, zs }) => {
-      const size = boxSizes.get(key);
-      return Math.hypot(mouse.x - x, mouse.y - y) <= dialRadiusPx(zs) || (size !== undefined && pointInRect(mouse, markerBoxRect(x, y, size, zs)));
-    })
-    .map(({ key, x }) => ({ key, x, hovered: (hoverT.get(key) ?? 0) > 0 }));
-  return stackOrder(hits).at(-1)?.key ?? null;
+  const ranked = stackOrder(candidates.map((c) => ({ ...c, hovered: (hoverT.get(c.key) ?? 0) > 0 })));
+  const areas = ranked.map(({ key, x, y, zs }, z): MarkerHitArea => ({ key, hexKey: key, disc: { cx: x, cy: y, r: dialRadiusPx(zs) }, z }));
+  return markerAt(mouse, areas)?.key ?? null;
+}
+
+/** Draws a marker's box see-through while the mouse is on it (`.hud-marker__box--see-through`), touching the class only on a change. */
+function setSeeThrough(key: string, on: boolean) {
+  if (seeThrough.has(key) === on) return;
+  if (on) seeThrough.add(key);
+  else seeThrough.delete(key);
+  observedBoxes.get(key)?.classList.toggle('hud-marker__box--see-through', on);
 }
 
 // ---- per-frame placement --------------------------------------------------------------------------------------------------
@@ -422,6 +542,7 @@ function setBox(key: string, el: unknown) {
     if (previous === el) return;
     if (previous) boxObserver?.unobserve(previous);
     observedBoxes.set(key, el);
+    el.classList.toggle('hud-marker__box--see-through', seeThrough.has(key));
     ensureBoxObserver().observe(el, { box: 'border-box' });
     return;
   }
@@ -440,6 +561,7 @@ function setElement(key: string, el: unknown) {
     lastVisibility.delete(key);
     dialDiscs.delete(key);
     boxRects.delete(key);
+    seeThrough.delete(key);
     hoverT.delete(key);
     visibility.delete(key);
     placedOnce.delete(key);
@@ -462,6 +584,7 @@ function setMouseHovering(on: boolean) {
   emit('update:hovering', on);
 }
 let lastDialList: readonly ConstructionDial[] | null = null;
+let lastBlockedList: readonly BlockedMarker[] | null = null;
 
 /** Runs from the renderer's own frame (`setFrameObserver`), never from a rAF of its own: the camera it reads is the one just drawn. */
 function tick() {
@@ -477,6 +600,10 @@ function tick() {
     lastDialList = renderer.constructionDialList;
     dialsVersion.value += 1;
   }
+  if (renderer.blockedMarkerList !== lastBlockedList) {
+    lastBlockedList = renderer.blockedMarkerList;
+    blockedAt.value = Object.fromEntries(lastBlockedList.map((b) => [b.key, b.atMs]));
+  }
   if (tapKey !== null && nowMs - tapAtMs >= DIAL_TAP_REVEAL_MS) tapKey = null;
   // Nothing to place (the landing page without an order, building info off and no dial): no layout read in the map's frame.
   if (placeables.value.length === 0) {
@@ -489,6 +616,7 @@ function tick() {
   const height = rootSize?.h ?? window.innerHeight;
   const circle = renderer.markerOcclusionCircle;
   const placed: { key: string; x: number; hovered: boolean }[] = [];
+  let hoveredNow: string | null = null;
   const mouse = renderer.mousePoint;
   // A marker the mouse is directly on wins over the hex under it for every marker.
   const direct = directHit(
@@ -537,6 +665,7 @@ function tick() {
     const byMouse = !occluded && (direct !== null ? direct === marker.key : renderer.hoveredHexKey === marker.hexKey);
     if (byMouse) mouseHovering = true;
     const hovered = byMouse || (!occluded && tapKey === marker.hexKey);
+    if (hovered) hoveredNow = marker.key;
     const t = dialHoverStep(hoverT.get(marker.key) ?? 0, hovered, dtMs, prefersReducedMotion());
     if (t > 0) hoverT.set(marker.key, t);
     else hoverT.delete(marker.key);
@@ -547,8 +676,11 @@ function tick() {
     // A marker faded under the ring menu takes no tap.
     if (occluded) dialDiscs.delete(marker.key);
     else dialDiscs.set(marker.key, { key: marker.hexKey, cx: x, cy: y, r: dialRadiusPx(zs) });
-    if (boxSize) boxRects.set(marker.key, markerBoxRect(x, y, boxSize, zs));
+    const boxRect = boxSize ? markerBoxRect(x, y, boxSize, zs) : undefined;
+    if (boxRect) boxRects.set(marker.key, boxRect);
     else boxRects.delete(marker.key);
+    // The box starts on the dial's centre line, under the dial: only the mouse on the box itself, off every dial, makes it see-through.
+    setSeeThrough(marker.key, !occluded && direct === null && mouse !== null && boxRect !== undefined && pointInRect(mouse, boxRect));
     const transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${zs.toFixed(3)})`;
     if (lastTransform.get(marker.key) !== transform) {
       lastTransform.set(marker.key, transform);
@@ -567,6 +699,7 @@ function tick() {
     placed.push({ key: marker.key, x, hovered: t > 0 });
   }
   if (tiersChanged) tiers.value = nextTiers;
+  if (hoveredNow !== hoveredKey.value) hoveredKey.value = hoveredNow;
   setMouseHovering(mouseHovering);
   // Right-most on top, the hovered / tapped one above all.
   stackOrder(placed).forEach((p, i) => {
@@ -633,7 +766,7 @@ function handOverAfter(key: string, ms: number, canvasDraws: boolean) {
 
 // Show / hide: a hide keeps the markers in the DOM until it has ended; a toggle while one runs reverses it.
 watch(
-  () => prefs.buildingInfo,
+  markersWanted,
   async (on) => {
     if (!props.buildingMarkers) return;
     if (on) {
@@ -656,7 +789,7 @@ watch(
       clearHandovers();
       for (const part of parts) if (!notOwned.value.has(part.key)) handOverAfter(part.key, dialGoneAfterMs(part.delayMs, reduced), true);
       await motion.setShown(false, parts);
-      if (!prefs.buildingInfo) {
+      if (!markersWanted.value) {
         rendered.value = false;
         clearHandovers();
         notOwned.value = new Set();
@@ -713,23 +846,32 @@ function onKeyDown(e: KeyboardEvent) {
   // The renderer's own guard: no Ctrl/Meta/Alt, not while typing, not while the map is locked or covered.
   if (!props.renderer?.keyDrivesMap(e)) return;
   e.preventDefault();
-  prefs.toggleBuildingInfo();
+  prefs.cycleBuildingHud();
 }
 
 onMounted(() => {
   if (root.value) ensureBoxObserver().observe(root.value, { box: 'border-box' });
   window.addEventListener('keydown', onKeyDown);
   props.renderer?.setTapObserver(onMapTap);
+  props.renderer?.setPointerTarget(pointerTarget);
   props.renderer?.setFrameObserver(tick);
+  props.renderer?.setSettlementBadgeCovered(badgeCovered.value);
 });
+// The settlement badges give way to the markers while those are wanted (the same moment they start to show, so the fades overlap).
+const badgeCovered = computed(() => props.buildingMarkers && markersWanted.value);
+watch(badgeCovered, (covered) => props.renderer?.setSettlementBadgeCovered(covered));
 watch(
   () => props.renderer,
   (next, previous) => {
     setMouseHovering(false);
     previous?.setTapObserver(null);
+    previous?.setPointerTarget(null);
     previous?.setFrameObserver(null);
+    previous?.setSettlementBadgeCovered(false);
     next?.setTapObserver(onMapTap);
+    next?.setPointerTarget(pointerTarget);
     next?.setFrameObserver(tick);
+    next?.setSettlementBadgeCovered(badgeCovered.value);
   },
 );
 onUnmounted(() => {
@@ -743,7 +885,9 @@ onUnmounted(() => {
   boxSizes.clear();
   window.removeEventListener('keydown', onKeyDown);
   props.renderer?.setTapObserver(null);
+  props.renderer?.setPointerTarget(null);
   props.renderer?.setFrameObserver(null);
+  props.renderer?.setSettlementBadgeCovered(false);
 });
 </script>
 
@@ -762,10 +906,14 @@ onUnmounted(() => {
                 :label-fade="labelFade(m.key)"
                 :order="m.vm.dial.order"
                 :label-visible="tierOf(m.key) !== 'far'"
+                :glyph="glyphOf(m)"
+                :level="m.level"
+                :blocked-at-ms="blockedAt[m.key]"
+                :counter-clockwise="m.vm.dial.kind === 'razing'"
               />
             </span>
             <Transition :css="false" @enter="(el, done) => boxHook('in', el, done)" @leave="(el, done) => boxHook('out', el, done)">
-              <div v-if="rowsOf(m).length" :ref="(el) => setBox(m.key, el)" class="hud-marker__box" :style="boxStyle(tierOf(m.key))">
+              <div v-if="rowsOf(m).length" :ref="(el) => setBox(m.key, el)" class="hud-marker__box" :style="boxStyle(tierOf(m.key), glyphOf(m) !== undefined)">
                 <BuildingHudBox :rows="rowsOf(m)" :tier="tierOf(m.key) === 'near' ? 'near' : 'mid'" />
               </div>
             </Transition>
@@ -785,7 +933,7 @@ onUnmounted(() => {
                 :radius="DIAL_RADIUS"
                 :ring="d.ring"
                 :progress="d.progress"
-                :label="tierOf(d.key) === 'far' ? '' : d.label"
+                :label="tierOf(d.key) === 'far' || (d.time && tierOf(d.key) === 'level') ? '' : d.label"
                 :time="d.time"
                 :urgent="d.urgent"
                 :order="d.dial"
@@ -796,7 +944,11 @@ onUnmounted(() => {
         </div>
     </div>
     <!-- Desktop: the switch is the first icon of the panel column (HudPanelColumn). -->
-    <BuildingInfoToggle v-if="buildingMarkers && isMobile" class="building-hud__toggle--phone" />
+    <!-- Phone: the switch and whatever the parent slots in below it (the Reports chip) stack in one column at the map's top left. -->
+    <div v-if="isMobile" class="building-hud__corner--phone">
+      <BuildingInfoToggle v-if="buildingMarkers" />
+      <slot name="phone-corner" />
+    </div>
   </div>
 </template>
 
@@ -813,6 +965,8 @@ onUnmounted(() => {
 .building-hud__markers {
   position: absolute;
   inset: 0;
+  /* Its own stacking context: the markers' per-frame z-index (stackOrder) never lifts one above the phone switch. */
+  z-index: 0;
 }
 /* The marker is a zero-size anchor at the dial's centre; the placement loop moves and scales it (zs, like the progress dial). */
 .hud-marker {
@@ -861,10 +1015,40 @@ onUnmounted(() => {
   border-radius: 0 8px 8px 0;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
+/* The quick look's level hex slides in over 450 ms (BuildingHudDial); the content makes room alongside it. The mouse on a box:
+   it takes no pointer (the map under it takes the hover and the click), so it turns see-through. */
+.hud-marker__box {
+  transition:
+    padding-left 450ms cubic-bezier(0.3, 0, 0.2, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.hud-marker__box > * {
+  transition: opacity 150ms ease;
+}
+.hud-marker__box--see-through {
+  background: rgba(10, 20, 27, 0.55);
+  border-color: rgba(255, 255, 255, 0.26);
+  box-shadow: none;
+}
+.hud-marker__box--see-through > * {
+  opacity: 0.92;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+html[data-hud-motion='reduced'] .hud-marker__box,
+html[data-hud-motion='reduced'] .hud-marker__box > * {
+  transition: none;
+}
 /* Phone: the switch sits at the map's top left, below the settlement bubble that sits there (it ends about 44px under the bar). */
-.building-hud__toggle--phone {
+.building-hud__corner--phone {
   position: absolute;
+  z-index: 1;
   top: calc(var(--hud-inset-top, 0px) + 60px);
   left: calc(16px + var(--hud-inset-left, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 </style>

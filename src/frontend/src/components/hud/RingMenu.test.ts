@@ -6,11 +6,12 @@
 // design pass reported by hand — a card appearing for a building nobody had
 // hovered yet, and Escape throwing away a whole drill-down instead of
 // stepping back out of it.
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import RingMenu, { type RingCategory } from './RingMenu.vue';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
+import { LONG_PRESS_MS } from '../../lib/map/longPress';
 import { computeAvailability, type RingAvailabilityInput } from '../../lib/map/ringAvailability';
 
 const CATEGORIES: RingCategory[] = [
@@ -18,7 +19,10 @@ const CATEGORIES: RingCategory[] = [
     id: 'housing',
     label: 'Housing',
     color: 'var(--gold)',
-    buildings: [{ id: 'hut', label: 'Hut', cost: { wood: 100, stone: 80 }, time: '4:00', gives: '+5 population capacity' }],
+    buildings: [
+      { id: 'hut', label: 'Hut', cost: { wood: 100, stone: 80 }, time: '4:00', gives: '+5 population capacity' },
+      { id: 'longhouse', label: 'Hall', cost: { wood: 200 } },
+    ],
   },
   {
     id: 'defense',
@@ -45,7 +49,7 @@ function availability(overrides: Partial<RingAvailabilityInput> = {}) {
 
 function ringWith(building: Record<string, unknown>, props: Record<string, unknown> = {}) {
   return ring({
-    categories: [{ id: 'housing', label: 'Housing', color: 'var(--gold)', buildings: [{ id: 'hut', label: 'Hut', ...building }] }],
+    categories: [{ id: 'housing', label: 'Housing', color: 'var(--gold)', buildings: [{ id: 'hut', label: 'Hut', ...building }, { id: 'longhouse', label: 'Hall', cost: { wood: 200 } }] }],
     ...props,
   });
 }
@@ -66,8 +70,8 @@ function ring(overrides: Record<string, unknown> = {}) {
         { id: 'build', label: 'Build' },
       ],
       categories: CATEGORIES,
-      terrainLabel: 'Grassland',
-      coordLabel: 'HEX 4, -2',
+      hubLabel: 'Grassland',
+      hubSub: 'HEX 4, -2',
       bounds: { left: 16, top: 76, right: 1264, bottom: 704 },
       cardBounds: { left: 16, top: 76, right: 1264, bottom: 704 },
       stock: { wood: 150, stone: 150, food: 150, iron: 0 },
@@ -114,6 +118,74 @@ describe('RingMenu', () => {
     expect(wrapper.emitted('select')).toBeUndefined();
   });
 
+  it('puts a lone building in place of its category: one tap commits it, and hovering it shows its card', async () => {
+    const wrapper = ring({
+      categories: [
+        {
+          id: 'resource',
+          label: 'Resources',
+          color: 'var(--cat-resource)',
+          buildings: [{ id: 'lumberjack', label: 'Lumberjack', cost: { wood: 50 }, time: '2:00', gives: '+10 wood/h' }],
+        },
+        CATEGORIES[1],
+      ],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(labels(wrapper)).toEqual(['Lumberjack', 'Defense', '‹ BACK']);
+
+    await bubble(wrapper, 'Lumberjack').trigger('mouseenter');
+    expect(wrapper.get('.ring-card').text()).toContain('+10 wood/h');
+
+    await bubble(wrapper, 'Lumberjack').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['lumberjack']]);
+  });
+
+  it('on a coastal-water hex the Fishing Hut and the Shrine of Njörd stand in place of their categories beside Ships and Defence', async () => {
+    const wrapper = ring({
+      categories: [
+        { id: 'resource', label: 'Resource', color: 'var(--cat-resource)', buildings: [{ id: 'fishinghut', label: 'Fishing Hut', cost: { wood: 50 } }] },
+        {
+          id: 'ships',
+          label: 'Ships',
+          color: 'var(--cat-ships)',
+          buildings: [
+            { id: 'harbour', label: 'Harbour', cost: { wood: 100 } },
+            { id: 'shipyard', label: 'Shipyard', cost: { wood: 150 } },
+          ],
+        },
+        CATEGORIES[1],
+        { id: 'religion', label: 'Shrines', color: 'var(--cat-religion)', buildings: [{ id: 'shrineofnjord', label: 'Shrine of Njörd', cost: { wood: 80 } }] },
+      ],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(labels(wrapper)).toEqual(['Fishing Hut', 'Ships', 'Defense', 'Shrine of Njörd', '‹ BACK']);
+
+    await bubble(wrapper, 'Shrine of Njörd').trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['shrineofnjord']]);
+  });
+
+  it('a lone building in place of its category still refuses to commit while locked', async () => {
+    const wrapper = ring({
+      categories: [{ id: 'religion', label: 'Religion', color: 'var(--cat-religion)', buildings: [{ id: 'druidhut', label: 'Druid Hut', cost: { wood: 50 }, lock: 'Requires longhouse 3' }] }],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    expect(wrapper.get('.ring-bubble[aria-label="Druid Hut"]').classes()).toContain('is-locked');
+    await bubble(wrapper, 'Druid Hut').trigger('click');
+    expect(wrapper.emitted('select')).toBeUndefined();
+  });
+
+  it('a touch tap on a lone building previews it first and commits on the second tap', async () => {
+    const wrapper = ring({
+      categories: [{ id: 'resource', label: 'Resources', color: 'var(--cat-resource)', buildings: [{ id: 'lumberjack', label: 'Lumberjack', cost: { wood: 50 } }] }],
+    });
+    await bubble(wrapper, 'Build').trigger('click');
+    const touch = () => bubble(wrapper, 'Lumberjack').trigger('touchstart');
+    await touch();
+    expect(wrapper.find('.ring-card').exists()).toBe(true);
+    await bubble(wrapper, 'Lumberjack').trigger('click');
+    expect(wrapper.emitted('select')).toBeDefined();
+  });
+
   it('shows no detail card until a building is genuinely hovered', async () => {
     const wrapper = ring();
     await bubble(wrapper, 'Build').trigger('click');
@@ -150,7 +222,10 @@ describe('RingMenu', () => {
         id: 'defense',
         label: 'Defense',
         color: 'var(--iron)',
-        buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 1 }, warning: 'Wild beasts will burn this tower unless an army stands guard on it.' }],
+        buildings: [
+          { id: 'tower', label: 'Watchtower', cost: { wood: 1 }, warning: 'Wild beasts will burn this tower unless an army stands guard on it.' },
+          { id: 'barracks', label: 'Barracks', cost: { wood: 1 } },
+        ],
       },
     ];
     const wrapper = ring({ categories });
@@ -525,6 +600,21 @@ describe('RingMenu', () => {
       expect(wrapper.emitted('select')).toBeUndefined();
     });
 
+    it('says the queue is locked when orders still wait and there is no premium room', async () => {
+      const wrapper = ringWith({
+        availability: availability({
+          construction: { slots: 3, slotsUsed: 1, maxWaitingOrders: 0, waitingOrders: 1 },
+        }),
+      });
+      await hoverHut(wrapper);
+      const card = wrapper.get('.ring-card');
+      expect(card.get('[data-testid="ring-card-status"]').text()).toBe(
+        'Builds are still waiting. Without Premium you can add more once they have started.',
+      );
+      expect(card.text()).toContain('QUEUE LOCKED');
+      expect(card.text()).not.toContain('NO FREE BUILD SLOT');
+    });
+
     it('shows full slots as the same waiting look, with the free count and time until the next slot', async () => {
       const wrapper = ringWith({
         availability: availability({
@@ -574,6 +664,15 @@ describe('RingMenu', () => {
       await hoverHut(wrapper);
       expect(wrapper.get('.ring-card').text()).toContain('+15 Brick/h');
       expect(wrapper.get('[data-testid="ring-card-total"]').text()).toBe('· 90 total');
+    });
+
+    it('draws a resource-rate gain with the resource icon instead of its name', async () => {
+      const wrapper = ringWith({ gives: '+15 Brick/h', givesOutput: { kind: 'resourceRate', resource: 'stone', amount: 15 }, givesTotal: '90 total' });
+      await hoverHut(wrapper);
+      const card = wrapper.get('.ring-card');
+      expect(card.find('.output-rate svg.resource-icon').exists()).toBe(true);
+      expect(card.text()).toContain('+15');
+      expect(card.text()).not.toContain('Brick/h');
     });
 
     it('lets a premium player queue when slots are full, with a gold footer, and no clock badge', async () => {
@@ -661,7 +760,7 @@ describe('RingMenu', () => {
         actions: [{ id: 'upgrade', label: 'Upgrade', card: { title: 'Upgrade to level 2', cost: { wood: 160.8, food: 80.4 } } }],
       });
       await bubble(wrapper, 'Upgrade').trigger('mouseenter');
-      expect(wrapper.get('.ring-card').findAll('.chip b').map((b) => b.text())).toEqual(['161', '81']);
+      expect(wrapper.get('.ring-card').findAll('.cost-item b').map((b) => b.text())).toEqual(['161', '81']);
     });
 
     it('shows a lock badge on a locked Upgrade bubble', () => {
@@ -1082,7 +1181,7 @@ describe('RingMenu', () => {
         actions: [{ id: 'upgrade', label: 'Upgrade', card: { title: 'Upgrade to level 2', cost: { wood: 160.8, food: 80.4 } } }],
       });
       await bubble(wrapper, 'Upgrade').trigger('mouseenter');
-      expect(wrapper.get('.ring-card').findAll('.chip b').map((b) => b.text())).toEqual(['161', '81']);
+      expect(wrapper.get('.ring-card').findAll('.cost-item b').map((b) => b.text())).toEqual(['161', '81']);
     });
 
     it('shows a lock badge on a locked Upgrade bubble', () => {
@@ -1207,5 +1306,253 @@ describe('RingMenu', () => {
         expect(card.find('button').exists()).toBe(false);
       });
     }
+  });
+
+  describe('holding a holdable bubble', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    // jsdom has no PointerEvent: a MouseEvent of the pointer type carries the coordinates the hold reads.
+    async function pointer(target: { element: Element }, type: string, x = 10, y = 10) {
+      target.element.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+      await Promise.resolve();
+    }
+
+    const actions = [
+      { id: 'upgrade', label: 'Upgrade', holdable: true },
+      { id: 'raze', label: 'Raze' },
+    ];
+
+    it('emits hold once after LONG_PRESS_MS, shows the ring meanwhile and swallows the click of the release', async () => {
+      const wrapper = ring({ actions });
+      const upgrade = bubble(wrapper, 'Upgrade');
+      await pointer(upgrade, 'pointerdown');
+      expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(true);
+      vi.advanceTimersByTime(LONG_PRESS_MS - 1);
+      expect(wrapper.emitted('hold')).toBeUndefined();
+      vi.advanceTimersByTime(1);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.emitted('hold')).toEqual([['upgrade']]);
+      expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+      await pointer(upgrade, 'pointerup');
+      await upgrade.trigger('click');
+      expect(wrapper.emitted('select')).toBeUndefined();
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+      expect(wrapper.emitted('hold')).toHaveLength(1);
+    });
+
+    it('releasing before the time emits no hold and leaves the normal click alone', async () => {
+      const wrapper = ring({ actions });
+      const upgrade = bubble(wrapper, 'Upgrade');
+      await pointer(upgrade, 'pointerdown');
+      vi.advanceTimersByTime(LONG_PRESS_MS - 50);
+      await pointer(upgrade, 'pointerup');
+      expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+      await upgrade.trigger('click');
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+      expect(wrapper.emitted('hold')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['upgrade']]);
+    });
+
+    it('drifting off the bubble while held cancels the hold', async () => {
+      const wrapper = ring({ actions });
+      const upgrade = bubble(wrapper, 'Upgrade');
+      await pointer(upgrade, 'pointerdown');
+      await pointer(upgrade, 'pointermove', 60, 10);
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+      expect(wrapper.emitted('hold')).toBeUndefined();
+    });
+
+    it('a bubble that is not holdable never emits hold', async () => {
+      const wrapper = ring({ actions });
+      const raze = bubble(wrapper, 'Raze');
+      await pointer(raze, 'pointerdown');
+      expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+      vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+      expect(wrapper.emitted('hold')).toBeUndefined();
+    });
+
+    it('a card with okBadge null shows no badge (an upgrade is already built)', async () => {
+      const wrapper = ring({
+        actions: [{ id: 'upgrade', label: 'Upgrade', card: { title: 'Upgrade to level 2', cost: { wood: 10 }, okBadge: null } }],
+      });
+      await bubble(wrapper, 'Upgrade').trigger('mouseenter');
+      expect(wrapper.get('.ring-card').text()).not.toContain('BUILDABLE HERE');
+      expect(wrapper.find('.card-badge').exists()).toBe(false);
+    });
+
+    describe('a building bubble', () => {
+      const holdable = (flag: boolean): RingCategory[] => [
+        {
+          id: 'housing',
+          label: 'Housing',
+          color: 'var(--gold)',
+          buildings: [
+            { id: 'hut', label: 'Hut', cost: { wood: 100 }, holdable: flag },
+            { id: 'longhouse', label: 'Hall', cost: { wood: 200 }, holdable: flag, disabled: true, hint: 'Not now' },
+          ],
+        },
+        // A category with one building: its building stands in for it on the inner lane.
+        { id: 'defense', label: 'Defense', color: 'var(--iron)', buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 120 }, holdable: flag }] },
+      ];
+
+      async function openHousing(flag: boolean) {
+        const wrapper = ring({ categories: holdable(flag) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await bubble(wrapper, 'Housing').trigger('click');
+        return wrapper;
+      }
+
+      it('emits hold with the building id after LONG_PRESS_MS and swallows the click of the release', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(true);
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        await wrapper.vm.$nextTick();
+        expect(wrapper.emitted('hold')).toEqual([['hut']]);
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        expect(wrapper.emitted('select')).toBeUndefined();
+      });
+
+      it('releasing earlier is the normal build click', async () => {
+        const wrapper = await openHousing(true);
+        const hut = bubble(wrapper, 'Hut');
+        await pointer(hut, 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS - 50);
+        await pointer(hut, 'pointerup');
+        await hut.trigger('click');
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+        expect(wrapper.emitted('select')).toEqual([['hut']]);
+      });
+
+      it('a disabled building can be held too', async () => {
+        const wrapper = await openHousing(true);
+        await pointer(bubble(wrapper, 'Hall'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['longhouse']]);
+      });
+
+      it('a lone promoted building on the inner lane can be held', async () => {
+        const wrapper = ring({ categories: holdable(true) });
+        await bubble(wrapper, 'Build').trigger('click');
+        await pointer(bubble(wrapper, 'Watchtower'), 'pointerdown');
+        vi.advanceTimersByTime(LONG_PRESS_MS);
+        expect(wrapper.emitted('hold')).toEqual([['tower']]);
+      });
+
+      it('is not holdable unless flagged', async () => {
+        const wrapper = await openHousing(false);
+        await pointer(bubble(wrapper, 'Hut'), 'pointerdown');
+        expect(wrapper.find('[data-testid="hold-progress"]').exists()).toBe(false);
+        vi.advanceTimersByTime(LONG_PRESS_MS * 2);
+        expect(wrapper.emitted('hold')).toBeUndefined();
+      });
+    });
+
+    it('a disabled holdable bubble can still be held', async () => {
+      const wrapper = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', holdable: true, disabled: true, hint: 'Max level' }] });
+      await pointer(bubble(wrapper, 'Upgrade'), 'pointerdown');
+      vi.advanceTimersByTime(LONG_PRESS_MS);
+      expect(wrapper.emitted('hold')).toEqual([['upgrade']]);
+    });
+
+    it('the card carries the hold hint as its last line; without one there is no line', async () => {
+      const card = { title: 'Upgrade to level 2', cost: { wood: 10 } };
+      const wrapper = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', card: { ...card, holdHint: 'Hold to enable quick upgrade' } }] });
+      await bubble(wrapper, 'Upgrade').trigger('mouseenter');
+      expect(wrapper.get('.ring-card [data-testid="ring-hold-hint"]').text()).toBe('Hold to enable quick upgrade');
+      const plain = ring({ actions: [{ id: 'upgrade', label: 'Upgrade', card }] });
+      await bubble(plain, 'Upgrade').trigger('mouseenter');
+      expect(plain.find('[data-testid="ring-hold-hint"]').exists()).toBe(false);
+    });
+  });
+});
+
+describe('RingMenu startPath', () => {
+  it('opens on the build categories as the first ring, and Back leads to the root ring', async () => {
+    const wrapper = ring({ startPath: ['build'] });
+    // The categories are the first ring; the root actions are not shown.
+    expect(bubble(wrapper, 'Housing').exists()).toBe(true);
+    expect(bubble(wrapper, 'Defense').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(false);
+    // The back bubble is there.
+    await wrapper.find('.ring-bubble.back').trigger('click');
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
+  });
+
+  it('without a start path it opens on the root', () => {
+    const wrapper = ring();
+    expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
+    expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
+  });
+  describe('Ctrl+click or Shift+click on a pickable building bubble', () => {
+    const pickable: RingCategory[] = [
+      {
+        id: 'housing',
+        label: 'Housing',
+        color: 'var(--gold)',
+        buildings: [
+          { id: 'hut', label: 'Hut', cost: { wood: 100 }, pickable: true },
+          { id: 'longhouse', label: 'Hall', cost: { wood: 200 }, pickable: true, disabled: true, hint: 'Not now' },
+        ],
+      },
+      { id: 'defense', label: 'Defense', color: 'var(--iron)', buildings: [{ id: 'tower', label: 'Watchtower', cost: { wood: 120 } }, { id: 'barracks', label: 'Barracks', cost: { wood: 90 } }] },
+    ];
+    async function openHousing() {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Housing').trigger('click');
+      return wrapper;
+    }
+
+    it('picks the building and orders nothing', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('select')).toBeUndefined();
+    });
+
+    it('Shift+click picks the building too and orders nothing', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click', { shiftKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('select')).toBeUndefined();
+    });
+
+    it('a bubble that is not pickable takes Shift+click as a normal click', async () => {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Defense').trigger('click');
+      await bubble(wrapper, 'Barracks').trigger('click', { shiftKey: true });
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['barracks']]);
+    });
+
+    it('picks a blocked bubble too', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hall').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['longhouse']]);
+    });
+
+    it('a click without Ctrl is the normal build click', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click');
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['hut']]);
+    });
+
+    it('a bubble that is not pickable takes Ctrl+click as a normal click', async () => {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Defense').trigger('click');
+      await bubble(wrapper, 'Barracks').trigger('click', { ctrlKey: true });
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['barracks']]);
+    });
   });
 });

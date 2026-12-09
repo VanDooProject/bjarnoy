@@ -187,7 +187,7 @@ export const usePlayerStore = defineStore('player', {
       localStorage.setItem('bjarnoy.lastAccount', lastAccountName);
       this.lastAccount = lastAccountName;
     },
-    // "Start a new realm instead" on ReturningLoginPanel.vue: the visitor
+    // "Start a new settlement instead" on ReturningLoginPanel.vue: the visitor
     // declines to log back in, so the gate should stop showing and the
     // normal founding hero should return.
     forgetLastAccount() {

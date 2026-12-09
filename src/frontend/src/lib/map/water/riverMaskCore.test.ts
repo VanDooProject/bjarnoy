@@ -3,7 +3,8 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadBaseCanvases } from '../../../../build/waterDryMasks';
 import { SOURCE_H, SOURCE_W, type Canvas } from './dryMaskCore';
-import { hasRiverWater, isRiverWater, riverMaskHalf, riverTexelCount } from './riverMaskCore';
+import { CAMP_FAMILIES } from '../campPlacement';
+import { hasRiverWater, isRiverWater, RIVER_MASK_MIN_TEXELS, riverMaskHalf, riverTexelCount } from './riverMaskCore';
 
 const HALF_W = SOURCE_W / 2;
 
@@ -74,9 +75,17 @@ describe('riverMaskHalf', () => {
   });
 });
 
+// The camps that stand on a river and bring their own river base: every one needs a river mask, or its channel stays flat.
+const RIVER_CAMP_FAMILIES = CAMP_FAMILIES.filter((f) => f.ground === 'riverStraight').map((f) => f.family);
+
 describe('hasRiverWater', () => {
-  it('lets river, creek, creek-mouth and river-building frames in, and keeps frozen, lava and plain lakes out', () => {
-    for (const n of ['rivertile_bend60_loop_E_base', 'bogcreek_bend_E_base', 'boglake_mouth_E_variant001_base', 'sawmill_E_base', 'sawmillbend60_E_level000_base', 'riverbridge_W_level001_base', 'bearrapids_E_level000_base'])
+  it('lets the base frames of every river camp in', () => {
+    expect(RIVER_CAMP_FAMILIES).toEqual(expect.arrayContaining(['bearrapids', 'otterslide']));
+    for (const family of RIVER_CAMP_FAMILIES) expect(hasRiverWater(`${family}_E_level000_base`), family).toBe(true);
+  });
+
+  it('lets river, creek, creek-mouth, river-building and river-camp frames in, and keeps frozen, lava and plain lakes out', () => {
+    for (const n of ['rivertile_bend60_loop_E_base', 'bogcreek_bend_E_base', 'boglake_mouth_E_variant001_base', 'sawmill_E_base', 'sawmillbend60_E_level000_base', 'cropmillbend_E_level000_base', 'riverbridge_W_level001_base', 'bearrapids_E_level000_base', 'otterslide_E_level000_base', 'otterslide_SE_level001_base'])
       expect(hasRiverWater(n), n).toBe(true);
     for (const n of ['frozenriver_E_base', 'lavastream_E_base', 'boglake_E_variant001_base', 'boglake_inlet_E_variant001_base', 'watertile_E_base'])
       expect(hasRiverWater(n), n).toBe(false);
@@ -96,6 +105,20 @@ describe('river masks of the vendored art', () => {
       const water = mask.reduce((n, v) => n + (v >= 128 ? 1 : 0), 0);
       expect(water, name).toBeGreaterThan(200);
       expect(water, name).toBeLessThan(mask.length / 2);
+    }
+  }, 120_000);
+
+  // A river camp stands on its river and brings its own base with the channel painted in; without a mask that water
+  // stays a flat painting next to the animated river around it.
+  it.skipIf(!vendored)('cover the painted channel of every river camp base', async () => {
+    const bases = await loadBaseCanvases();
+    const camps = [...bases.entries()].filter(([n]) => n.endsWith('_base') && RIVER_CAMP_FAMILIES.some((f) => n.startsWith(`${f}_`)));
+    expect(new Set(camps.map(([n]) => n.split('_')[0]))).toEqual(new Set(RIVER_CAMP_FAMILIES));
+    for (const [name, { canvas }] of camps) {
+      expect(hasRiverWater(name), name).toBe(true);
+      expect(riverTexelCount(canvas), name).toBeGreaterThanOrEqual(RIVER_MASK_MIN_TEXELS);
+      const water = riverMaskHalf(canvas).reduce((n, v) => n + (v >= 128 ? 1 : 0), 0);
+      expect(water, name).toBeGreaterThan(200);
     }
   }, 120_000);
 });

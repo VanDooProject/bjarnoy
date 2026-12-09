@@ -48,11 +48,15 @@ function row(overrides: Partial<ArmyRow> = {}): ArmyRow {
   return {
     id: 'a',
     composition: '10× Spearman',
+    stacks: [{ unit: 'spearman', count: 10 }],
+    tone: 'march',
+    timeline: null,
     status: 'In transit',
     eta: '1h 0m',
     etaMs: Date.parse('2026-01-01T01:00:00Z'),
     progress: 0.5,
     canRecall: true,
+    canHalt: false,
     canFieldOrder: true,
     fieldOrderLocked: false,
     fieldOrderLabel: 'Move on',
@@ -133,7 +137,7 @@ describe('useArmyRows', () => {
     const r = rows.value[0];
     expect(r.composition).toBe('10× Spearman');
     expect(r.status).toBe('In transit');
-    expect(r.eta).toBe('1h 0m');
+    expect(r.eta).toBe('arrives in 1h 0m');
     expect(r.progress).toBeCloseTo(0.5); // halfway through a 0..2h leg, now at +1h
     expect(r.canRecall).toBe(true);
     expect(r.canFieldOrder).toBe(true); // 'move' mission, not at home/supporting
@@ -203,9 +207,63 @@ describe('useArmyRows', () => {
     const r = mountArmyRows().value[0];
 
     expect(r.status).toMatch(/^Building the camp, ready at \d{2}:\d{2}( [AP]M)?$/);
-    expect(r.eta).toBe('5m 0s');
+    expect(r.eta).toBe('camp ready in 5m 0s');
     expect(r.canRecall).toBe(true);
     expect(r.mission).toBe('Set up camp');
+  });
+
+  it('offers Halt only to an army that is on the move', () => {
+    const world = useWorldStore();
+    vi.setSystemTime(new Date('2026-01-01T01:00:00Z'));
+    const outbound = { ...army().movement!, arrivesAt: '2026-01-01T02:00:00Z', turnAroundAt: '2026-01-01T04:00:00Z' };
+    world.armies = [
+      army({ id: 'out', movement: outbound }),
+      army({ id: 'standing', movement: { ...outbound, arrivesAt: '2026-01-01T00:30:00Z' } }),
+      army({ id: 'stranded', movement: { ...outbound, isStranded: true } }),
+    ];
+
+    const rows = mountArmyRows().value;
+
+    expect(rows.map((r) => [r.id, r.canHalt])).toEqual([['out', true], ['standing', false], ['stranded', false]]);
+  });
+
+  it('reads "Camp ready" for a camp army whose camp is up but which is still listed, never "Arriving"', () => {
+    const world = useWorldStore();
+    world.armies = [army({ mission: 'setupcamp', movement: { ...army().movement!, arrivesAt: '2026-01-01T00:20:00Z' } })];
+    world.worldSpeedFactor = 1; // ready at 00:30, it is 01:00
+
+    expect(mountArmyRows().value[0].eta).toBe('Camp ready');
+  });
+
+  it('reads "Moving on" for a waiting group at the very moment the gathering leaves, never "Arriving"', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [
+      army({
+        gatheringId: 'g1',
+        gatherDepartsAt: '2026-01-01T01:00:00Z',
+        movement: { ...base.movement!, arrivesAt: '2026-01-01T00:30:00Z', turnAroundAt: '2026-01-01T06:00:00Z' },
+      }),
+    ];
+
+    expect(mountArmyRows().value[0].eta).toBe('Moving on');
+  });
+
+  it('reads "At home" for a returning army whose return time has passed but which is still listed', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [
+      army({ movement: { ...base.movement!, isReturning: true, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T00:40:00Z' } }),
+    ];
+
+    expect(mountArmyRows().value[0].eta).toBe('At home');
+  });
+
+  it('a standing army whose arrival has just passed counts down to its turn-around, not "Arriving"', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [army({ movement: { ...base.movement!, arrivesAt: '2026-01-01T00:59:59Z', turnAroundAt: '2026-01-01T05:00:00Z' } })];
+    expect(mountArmyRows().value[0].eta).toBe('heads home in 4h 0m');
   });
 
   it('scales the camp build time by the world speed', () => {
@@ -214,7 +272,7 @@ describe('useArmyRows', () => {
     world.worldSpeedFactor = 5; // 10 min / 5 = 2 min after arrival
     vi.setSystemTime(new Date('2026-01-01T00:51:00Z'));
 
-    expect(mountArmyRows().value[0].eta).toBe('1m 0s');
+    expect(mountArmyRows().value[0].eta).toBe('camp ready in 1m 0s');
   });
 
   it('shows an army that has arrived as standing, counting down to when it heads home', () => {
@@ -286,7 +344,7 @@ describe('useArmyRows', () => {
       const r = mountArmyRows().value[0];
 
       expect(r.status).toBe('In transit');
-      expect(r.eta).toBe('1h 0m');
+      expect(r.eta).toBe('arrives in 1h 0m');
       expect(r.etaMs).toBe(Date.parse('2026-01-01T02:00:00Z'));
     });
   });
@@ -308,7 +366,7 @@ describe('useArmyRows', () => {
     const r = mountArmyRows().value[0];
 
     expect(r.status).toBe('Returning');
-    expect(r.eta).toBe('30m 0s');
+    expect(r.eta).toBe('home in 30m 0s');
     expect(r.etaMs).toBe(Date.parse('2026-01-01T01:30:00Z'));
     expect(r.canRecall).toBe(false);
   });
@@ -320,7 +378,7 @@ describe('useArmyRows', () => {
     const r = mountArmyRows().value[0];
 
     expect(r.status).toBe('In transit');
-    expect(r.eta).toBe('1h 0m');
+    expect(r.eta).toBe('arrives in 1h 0m');
     expect(r.etaMs).toBe(Date.parse('2026-01-01T02:00:00Z'));
   });
 
@@ -331,7 +389,7 @@ describe('useArmyRows', () => {
     const r = mountArmyRows().value[0];
 
     expect(r.status).toBe('In transit');
-    expect(r.eta).toBe('1h 0m');
+    expect(r.eta).toBe('arrives in 1h 0m');
   });
 
   it('uses the return leg once an army has turned around', () => {
@@ -360,7 +418,7 @@ describe('useArmyRows', () => {
 
     const r = rows.value[0];
     expect(r.status).toBe('Returning');
-    expect(r.eta).toBe('1h 0m'); // returnArrivesAt, not arrivesAt
+    expect(r.eta).toBe('home in 1h 0m'); // returnArrivesAt, not arrivesAt
     expect(r.progress).toBeCloseTo(0.5);
     expect(r.canRecall).toBe(false); // already turned around
   });
@@ -384,6 +442,28 @@ describe('useArmyRows', () => {
     expect(r.canRecall).toBe(false); // already walking home
   });
 
+  it('marks an army fleeing after a lost field battle as fleeing, not as returning', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [
+      army({
+        id: 'fleeing',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true, isFleeing: true },
+      }),
+      army({
+        id: 'returning',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true },
+      }),
+    ];
+
+    const [fleeing, returning] = mountArmyRows().value;
+
+    expect(fleeing.status).toBe('Fleeing');
+    expect(fleeing.eta).toBe('fleeing, home in 1h 0m');
+    expect(returning.status).toBe('Returning');
+    expect(returning.eta).toBe('home in 1h 0m');
+  });
+
   it('reports no ETA/progress and no recall for a supporting army', () => {
     const world = useWorldStore();
     world.armies = [army({ supporting: true, movement: null, mission: 'support' })];
@@ -397,5 +477,41 @@ describe('useArmyRows', () => {
     expect(r.canRecall).toBe(true); // supporting armies can still be recalled
     expect(r.canFieldOrder).toBe(false); // canFieldOrderArmy excludes supporting
     expect(r.mission).toBe('Support');
+  });
+});
+
+describe('useArmyRows time line', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T01:00:00Z'));
+  });
+
+  it('carries the unit stacks, the time line and the colour of the countdown of each row', () => {
+    const world = useWorldStore();
+    world.armies = [army()];
+
+    const r = mountArmyRows().value[0];
+
+    expect(r.stacks).toEqual([{ unit: 'spearman', count: 10 }]);
+    expect(r.tone).toBe('march');
+    expect(r.timeline?.state).toBe('marching');
+    expect(r.timeline?.nowFraction).toBeCloseTo(0.25); // 1h into a 4h trip
+  });
+
+  it('colours a stranded army\'s countdown red, a supporting one green and a returning one light', () => {
+    const world = useWorldStore();
+    const base = army().movement!;
+    world.armies = [
+      army({ id: 'stranded', starvesAt: '2026-01-01T03:00:00Z', movement: { ...base, isStranded: true } }),
+      army({ id: 'support', supporting: true, movement: null }),
+      army({ id: 'home', movement: { ...base, isReturning: true } }),
+    ];
+
+    expect(mountArmyRows().value.map((r) => [r.id, r.tone, r.timeline?.state])).toEqual([
+      ['stranded', 'stranded', 'stranded'],
+      ['support', 'support', 'supporting'],
+      ['home', 'return', 'returning'],
+    ]);
   });
 });

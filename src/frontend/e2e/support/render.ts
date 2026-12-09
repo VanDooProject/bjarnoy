@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { cdpSessionFor } from './cdp';
+import { whenFrameRendered } from './renderer';
 
 /**
  * Waits for the map container's own mount-complete signal (`data-map-ready`,
@@ -20,6 +21,20 @@ export async function waitForMapReady(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until the app is on the settlement route, with or without the camera hash (world mode, `#world...`, does not count).
+ *
+ * MapView writes the camera into the URL (`/settlement#q=61&r=-2&z=0.22`, see
+ * lib/mapCameraHash.ts) a debounce after the view mounts. A bare `'**' + '/settlement'` glob
+ * matches the whole URL, hash included, so once that write has happened it never matches
+ * again and `waitForURL` hangs to the test timeout: a loaded runner that gets to the wait
+ * after the write sees exactly that. The router.push is a same-document navigation, so the
+ * `load` wait `waitForURL` adds is already satisfied and not the part that hangs.
+ */
+export async function waitForSettlementRoute(page: Page): Promise<void> {
+  await page.waitForURL(/\/settlement(#q=[^#]*)?$/);
+}
+
+/**
  * Waits until the settlement renderer (`window.__settlementRenderer`) has run
  * `frames` more frames of its render loop than when this was called.
  *
@@ -34,7 +49,7 @@ export async function waitForMapReady(page: Page): Promise<void> {
 export async function waitForRenderedFrames(page: Page, frames = 2): Promise<void> {
   const read = () =>
     page.evaluate(
-      () => (window as unknown as { __settlementRenderer: () => { renderedFrames: number } }).__settlementRenderer().renderedFrames,
+      () => window.__settlementRenderer().renderedFrames,
     );
   const start = await read();
   await expect.poll(read, { message: `the map never drew ${frames} more frames`, intervals: [100] }).toBeGreaterThanOrEqual(start + frames);
@@ -80,11 +95,7 @@ export async function captureCanvas(
   // canvas last drew: a shot taken right after a pan or a model change can
   // still show the frame from before it, so a before/after compare came out
   // identical although the camera had moved.
-  await page.evaluate(() =>
-    (window as unknown as { __settlementRenderer: () => { whenFrameRendered: () => Promise<void> } })
-      .__settlementRenderer()
-      .whenFrameRendered(),
-  );
+  await whenFrameRendered(page);
   const { data } = await (await cdpSessionFor(page)).send('Page.captureScreenshot', {
     format: 'png',
     clip: { ...box, scale: 1 },

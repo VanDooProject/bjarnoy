@@ -25,13 +25,8 @@ function testRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'landing', component: { template: '<div />' } },
-      { path: '/leaderboards', name: 'leaderboards', component: { template: '<div />' } },
-      { path: '/reports', name: 'reports', component: { template: '<div />' } },
-      { path: '/guild', name: 'guild', component: { template: '<div />' } },
       { path: '/docs', name: 'docs', component: { template: '<div />' } },
       { path: '/register', name: 'register', component: { template: '<div />' } },
-      { path: '/profile', name: 'profile', component: { template: '<div />' } },
-      { path: '/settings', name: 'settings', component: { template: '<div />' } },
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
     ],
   });
@@ -74,13 +69,13 @@ describe('HudNav profile nudge', () => {
     const wrapper = await mountHudNav();
     expect(wrapper.find('[data-testid="returning-player-trigger"]').classes()).toContain('is-nudging');
     expect(wrapper.find('.nudge-dot').exists()).toBe(true);
-    expect(wrapper.text()).toContain('Three buildings, no jarl.');
+    expect(wrapper.text()).toContain('Keep your progress');
   });
 
   it('does not show before founding', async () => {
     const wrapper = await mountHudNav();
     expect(wrapper.find('[data-testid="returning-player-trigger"]').classes()).not.toContain('is-nudging');
-    expect(wrapper.text()).not.toContain('Three buildings, no jarl.');
+    expect(wrapper.text()).not.toContain('Keep your progress');
   });
 
   it('does not show before onboarding is actually complete', async () => {
@@ -125,7 +120,7 @@ describe('HudNav profile nudge', () => {
     // anywhere, and no returning-player trigger at all.
     expect(wrapper.find('[data-testid="returning-player-trigger"]').exists()).toBe(false);
     expect(wrapper.find('.nudge-dot').exists()).toBe(false);
-    expect(wrapper.text()).not.toContain('Three buildings, no jarl.');
+    expect(wrapper.text()).not.toContain('Keep your progress');
   });
 });
 
@@ -208,7 +203,7 @@ describe('HudNav "Name your jarl" trigger', () => {
       player.dismissProfileNudge();
       const wrapper = await mountWith(props);
       const trigger = wrapper.get('[data-testid="returning-player-trigger"]');
-      expect(trigger.text()).toContain('Name your jarl');
+      expect(trigger.text()).toContain('Create account');
       expect(trigger.classes()).toContain('trigger--chip');
       expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
     });
@@ -301,14 +296,14 @@ describe('HudNav link visibility', () => {
 });
 
 // Player logout/login gate: the authenticated avatar is now a small account
-// dropdown (Profile / Log out) instead of a direct link to /profile.
+// dropdown (Profile / Log out) instead of a direct link to the profile.
 describe('HudNav account menu', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
   });
 
-  it('opens on trigger click and Profile routes to /profile', async () => {
+  it('opens on trigger click and Profile opens ?profile over the page', async () => {
     const auth = useAuthStore();
     authenticate(auth);
     const { wrapper, router } = await mountHudNavWithRouter();
@@ -321,15 +316,13 @@ describe('HudNav account menu', () => {
     await wrapper.find('[data-testid="account-menu-profile"]').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/profile');
-    // profileLocation() stashes where we came from, so ProfileModal.vue can
-    // return there on close — see lib/profileRoute.ts.
-    expect((router.options.history.state as { backgroundView?: unknown }).backgroundView).toBe('/settlement');
+    // A key on the page we came from, which stays underneath — see lib/modalRoute.ts.
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?profile');
     // Navigating away closes the menu, same as ReturningPlayerMenu's panel.
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
-  it('Settings routes to /settings as a modal over the current page', async () => {
+  it('Settings opens ?settings over the current page', async () => {
     const auth = useAuthStore();
     authenticate(auth);
     const { wrapper, router } = await mountHudNavWithRouter();
@@ -338,8 +331,7 @@ describe('HudNav account menu', () => {
     await wrapper.find('[data-testid="account-menu-settings"]').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settings');
-    expect((router.options.history.state as { backgroundView?: unknown }).backgroundView).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?settings');
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
@@ -396,7 +388,7 @@ describe('HudNav account menu', () => {
 });
 
 // After "Later" on the nudge, the top-right trigger must not fall back to
-// "I already have a realm" — the player's realm is the one on screen, what
+// "I have a settlement" — the player's realm is the one on screen, what
 // they lack is a jarl (account), so the trigger keeps leading with that.
 describe('HudNav unclaimed-realm trigger label', () => {
   beforeEach(() => {
@@ -410,28 +402,28 @@ describe('HudNav unclaimed-realm trigger label', () => {
     await wrapper.find('[data-testid="profile-nudge-later"]').trigger('click');
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
     expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
-    expect(trigger.text()).toContain('Name your jarl');
-    expect(trigger.text()).toContain('or I already have a realm');
+    expect(trigger.text()).toContain('Create account');
+    expect(trigger.text()).toContain('or I have a settlement');
   });
 
-  it('keeps "I already have a realm" before founding', async () => {
+  it('keeps "I have a settlement" before founding', async () => {
     const wrapper = await mountHudNav();
     const trigger = wrapper.find('[data-testid="returning-player-trigger"]');
-    expect(trigger.text()).toContain('I already have a realm');
-    expect(trigger.text()).not.toContain('Name your jarl');
+    expect(trigger.text()).toContain('I have a settlement');
+    expect(trigger.text()).not.toContain('Create account');
   });
 
-  it('keeps "I already have a realm" once a nickname is set', async () => {
+  it('keeps "I have a settlement" once a nickname is set', async () => {
     const player = usePlayerStore();
     foundAndOnboarded(player);
     player.nickname = 'Ragnar';
     const wrapper = await mountHudNav();
-    expect(wrapper.find('[data-testid="returning-player-trigger"]').text()).not.toContain('Name your jarl');
+    expect(wrapper.find('[data-testid="returning-player-trigger"]').text()).not.toContain('Create account');
   });
 });
 
 
-// The secondary destinations (Leaderboards, Messages, Reports, Alliance, Docs)
+// The secondary destinations (Leaderboards, Messages, Reports, Guild, Docs)
 // have no room inline next to the resource pills: they live in the avatar
 // menu, and only Settlement stays inline (plus Docs on a wide bar — see the
 // placement tests at the end of this file).
@@ -468,10 +460,10 @@ describe('HudNav secondary entries in the avatar menu', () => {
     await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
     const leaderboards = wrapper.find('[data-testid="menu-entry-leaderboards"]');
     expect(leaderboards.element.tagName).toBe('A');
-    expect(leaderboards.attributes('href')).toBe('/leaderboards');
+    expect(leaderboards.attributes('href')).toBe('/settlement?leaderboards');
     const profile = wrapper.find('[data-testid="account-menu-profile"]');
     expect(profile.element.tagName).toBe('A');
-    expect(profile.attributes('href')).toBe('/profile');
+    expect(profile.attributes('href')).toBe('/settlement?profile');
   });
 
   it('logged in: a row navigates and closes the menu', async () => {
@@ -485,7 +477,7 @@ describe('HudNav secondary entries in the avatar menu', () => {
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
-  it('anonymous: Reports, Alliance and Docs are rows of the returning-player menu, not inline', async () => {
+  it('anonymous: Reports, Guild and Docs are rows of the returning-player menu, not inline', async () => {
     const wrapper = await mountHudNav('/docs');
     expect(inlineLinkTexts(wrapper)).toEqual([]);
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
@@ -502,15 +494,14 @@ describe('HudNav secondary entries in the avatar menu', () => {
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
     await wrapper.find('[data-testid="menu-entry-guild"]').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.name).toBe('guild');
+    expect(router.currentRoute.value.fullPath).toBe('/?guild');
     expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
   });
 
   it('shows the unread reports count on the avatar and on the Reports row', async () => {
     authenticate(useAuthStore());
     const reports = useReportsStore();
-    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z' }, { id: 'r2', occurredAt: '2026-01-02T00:00:00Z' }] as never;
-    reports.lastSeenAt = null;
+    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }, { id: 'r2', occurredAt: '2026-01-02T00:00:00Z', read: false }] as never;
     const wrapper = await mountHudNav('/settlement');
     expect(wrapper.find('[data-testid="account-menu-trigger"] .badge').text()).toBe('2');
     await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
@@ -519,10 +510,9 @@ describe('HudNav secondary entries in the avatar menu', () => {
 
   it('shows the unread reports count on the returning-player trigger too, and no badge at zero', async () => {
     const reports = useReportsStore();
-    reports.lastSeenAt = null;
     const wrapper = await mountHudNav('/docs');
     expect(wrapper.find('[data-testid="returning-player-badge"]').exists()).toBe(false);
-    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z' }] as never;
+    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }] as never;
     await flushPromises();
     expect(wrapper.find('[data-testid="returning-player-trigger"] .badge').text()).toBe('1');
   });

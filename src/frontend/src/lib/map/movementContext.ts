@@ -15,6 +15,8 @@ export interface MovementWorldView {
   standingPalisadeWalls?(): PalisadeWalls;
   /** The standing bridge hexes (level 1 or more) with their owners (`WorldModel.standingBridges`); a view with none leaves it out. */
   standingBridges?(): StandingBridges;
+  /** The ford hexes (`WorldModel.fords`: the bear rapids camps' hexes); a view with none leaves it out. */
+  fords?(): ReadonlySet<string>;
 }
 
 /**
@@ -49,8 +51,11 @@ export function gamePathContext(
     rules,
     hexesPerHour,
     restrictions: mergeRestrictions(
-      palisadeRestrictions(world.standingPalisadeWalls?.() ?? new Map(), terrainAt, isWideRiver, ownerKey ?? '', friendOwners),
-      bridgeRestrictions(world.standingBridges?.() ?? new Map(), ownerKey ?? '', friendOwners),
+      palisadeRestrictions(world.standingPalisadeWalls?.() ?? new Map(), terrainAt, isWideRiver, ownerKey ?? '', friendOwners, (c) => riverAt(c) !== undefined),
+      bridgeRestrictions(world.standingBridges?.() ?? new Map(), ownerKey ?? '', friendOwners, {
+        hexes: world.fords?.() ?? new Set(),
+        riverCrossingCost: rules.riverCrossingCost,
+      }),
     ),
   };
 }

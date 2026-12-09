@@ -4,22 +4,6 @@ import { resolveAuthGuard } from './authGuard';
 import { awaitShowcaseManifests, startAtlasManifestLoad } from './atlasGuard';
 import { useAuthStore } from '../stores/auth';
 import { usePlayerStore } from '../stores/player';
-// Not lazy-loaded like the other views below: App.vue's ProfileModal.vue
-// statically imports this same component (the profile routes render as a
-// modal over the background route now, not through <router-view> — see
-// App.vue's own comment), so it's always in the main bundle regardless of
-// what this router route does. Pointing the route at the same static import
-// avoids Vite's "ineffective dynamic import" warning for no benefit.
-import ProfileView from '../views/ProfileView.vue';
-// Same reasoning as ProfileView above: LeaderboardModal.vue/GuildModal.vue
-// (App.vue's modal-route pattern) statically import these same components,
-// so pointing the routes at the same static imports avoids Vite's
-// "ineffective dynamic import" warning for no benefit.
-import LeaderboardView from '../views/LeaderboardView.vue';
-import GuildView from '../views/GuildView.vue';
-import ReportsView from '../views/ReportsView.vue';
-import DeviceSettings from '../components/settings/DeviceSettings.vue';
-
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -43,6 +27,12 @@ export const router = createRouter({
       component: () => import('../views/WorldPickerView.vue'),
     },
     {
+      // Where the provider's callback lands (external login): see ExternalDoneView.vue.
+      path: '/auth/external/done',
+      name: 'external-done',
+      component: () => import('../views/ExternalDoneView.vue'),
+    },
+    {
       // Issue #108: converts an anonymous player (local player.id, an
       // unclaimed settlement) into a permanent account — see
       // RegisterView.vue and AuthService.RegisterAsync's settlement-claim.
@@ -58,48 +48,6 @@ export const router = createRouter({
       path: '/settlement',
       name: 'settlement',
       component: () => import('../views/MapView.vue'),
-    },
-    {
-      // Own profile — needs a logged-in user to know whose it is.
-      path: '/profile',
-      name: 'own-profile',
-      component: ProfileView,
-      meta: { requiresAuth: true },
-    },
-    {
-      // Another player's public profile, by username.
-      path: '/profile/:userName',
-      name: 'profile',
-      component: ProfileView,
-    },
-    {
-      // Per-device settings (HUD, ring size, graphics) — no account needed.
-      path: '/settings',
-      name: 'settings',
-      component: DeviceSettings,
-    },
-    {
-      path: '/leaderboards',
-      name: 'leaderboards',
-      component: LeaderboardView,
-    },
-    {
-      path: '/guild',
-      name: 'guild',
-      component: GuildView,
-    },
-    {
-      // Issue #40 phase 3: battle-reports inbox, and the same view's detail
-      // mode when a report id is in the URL (so a report can be deep-linked/
-      // shared, e.g. from a future notification) — see ReportsView.vue.
-      path: '/reports',
-      name: 'reports',
-      component: ReportsView,
-    },
-    {
-      path: '/reports/:reportId',
-      name: 'report-detail',
-      component: ReportsView,
     },
     {
       // Issue #40 phase 7: the premium fight simulator — the one endpoint in
@@ -178,9 +126,26 @@ export const router = createRouter({
       beforeEnter: () => startAtlasManifestLoad(),
     },
     {
+      path: '/docs/peak-mountains',
+      name: 'peak-mountains-docs',
+      component: () => import('../views/PeakMountainsDocsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => startAtlasManifestLoad(),
+    },
+    {
       path: '/docs/wasted-lands',
       name: 'wasted-lands-docs',
       component: () => import('../views/WastedLandsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => startAtlasManifestLoad(),
+    },
+    {
+      // Admin-only for now: nothing generates frozen land yet. Left out of the hub, menus and previous/next for everyone else
+      // (`adminOnly` in docsPages.ts).
+      path: '/docs/frozen-lands',
+      name: 'frozen-lands-docs',
+      component: () => import('../views/FrozenLandsView.vue'),
+      meta: { requiresAdmin: true },
       // Computes its art synchronously at setup — see atlasGuard.ts.
       beforeEnter: () => startAtlasManifestLoad(),
     },
@@ -220,6 +185,13 @@ export const router = createRouter({
       beforeEnter: () => awaitShowcaseManifests(),
     },
     {
+      path: '/docs/units',
+      name: 'units-docs',
+      component: () => import('../views/UnitsView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => awaitShowcaseManifests(),
+    },
+    {
       path: '/docs/founding',
       name: 'founding-docs',
       component: () => import('../views/FoundingView.vue'),
@@ -244,6 +216,13 @@ export const router = createRouter({
       path: '/docs/land-movement',
       name: 'land-movement-docs',
       component: () => import('../views/LandMovementView.vue'),
+      // Computes its art synchronously at setup — see atlasGuard.ts.
+      beforeEnter: () => awaitShowcaseManifests(),
+    },
+    {
+      path: '/docs/premium',
+      name: 'premium-docs',
+      component: () => import('../views/PremiumView.vue'),
       // Computes its art synchronously at setup — see atlasGuard.ts.
       beforeEnter: () => awaitShowcaseManifests(),
     },
@@ -331,6 +310,12 @@ export const router = createRouter({
         },
       ],
     },
+    {
+      // Last: any URL no route above matches gets a message and a way back.
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('../views/NotFoundView.vue'),
+    },
   ],
 });
 
@@ -355,10 +340,10 @@ router.beforeEach(async (to) => {
   // already-founded settlement, and `/` itself is done being the founding
   // surface once onboarding is complete.
   if (to.name === 'landing' && player.hasFoundedSettlement && player.onboardingComplete) {
-    return { name: 'settlement' };
+    return { name: 'settlement', query: to.query, hash: to.hash };
   }
   if (to.name === 'settlement' && !player.hasFoundedSettlement) {
-    return { name: 'landing' };
+    return { name: 'landing', query: to.query, hash: to.hash };
   }
   return true;
 });

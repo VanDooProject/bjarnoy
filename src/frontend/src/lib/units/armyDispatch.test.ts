@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { UnitDefinitionResponse } from '../../api/types';
 import {
   armyStatusLabel,
+  canHaltArmy,
   isArmyHeadingHome,
   isArmyStanding,
   isArmyWaitingToGather,
@@ -37,6 +38,8 @@ import {
   totalSpeed,
   totalUpkeepPerHour,
   trainingSite,
+  lootCapacity,
+  campMaterialsFor,
 } from './armyDispatch';
 
 function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): UnitDefinitionResponse {
@@ -51,11 +54,14 @@ function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): Un
     cargoSlots: 0,
     shipSlots: 0,
     upkeepPerHour: 1,
+    ranged: false,
     trainingCost: { wood: 0, stone: 0, food: 0, iron: 0 },
     trainingSeconds: 0,
     requiredLonghouseLevel: 1,
     requiredUnitType: null,
     requiredBuildingType: 'longhouse',
+    fireCraftPerLevel: 0,
+    requiredBuildingLevel: 1,
     siegeTargets: [],
     ...overrides,
   };
@@ -355,6 +361,45 @@ describe('maxAffordableProvisions', () => {
   });
 });
 
+describe('lootCapacity and campMaterialsFor', () => {
+  // The catalogue's numbers: a camp builder carries 150, a Karve 200, a Snekkja 80, a Knarr 600; a camp cost is 300.
+  const byType = {
+    campbuilder: unit({ type: 'campbuilder', carryCapacity: 150 }),
+    spearman: unit({ type: 'spearman', carryCapacity: 20 }),
+    karve: unit({ type: 'karve', class: 'ship', carryCapacity: 200 }),
+    snekkja: unit({ type: 'snekkja', class: 'ship', carryCapacity: 80 }),
+    knarr: unit({ type: 'knarr', class: 'ship', carryCapacity: 600 }),
+  };
+  const RICH = { wood: 1000, stone: 1000, food: 0, iron: 0 };
+
+  it('counts every unit on land but only the ships on a fleet', () => {
+    expect(lootCapacity({ campbuilder: 2, spearman: 10 }, byType)).toBe(500);
+    expect(lootCapacity({ campbuilder: 2, spearman: 10, karve: 1 }, byType)).toBe(200);
+    expect(lootCapacity({}, byType)).toBe(0);
+  });
+
+  it('shows no camp materials below a full set of builders', () => {
+    expect(campMaterialsFor({ campbuilder: 1, spearman: 3 }, byType, RICH)).toBeNull();
+  });
+
+  it('takes one camp cost per full set of builders and is clear on land', () => {
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, RICH)).toEqual({ cost: { wood: 200, stone: 100, food: 0, iron: 0 }, block: null });
+    expect(campMaterialsFor({ campbuilder: 5 }, byType, RICH)?.cost).toEqual({ wood: 400, stone: 200, food: 0, iron: 0 });
+  });
+
+  it('blocks when the realm cannot pay', () => {
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, { ...RICH, wood: 199 })?.block).toBe('resources');
+    expect(campMaterialsFor({ campbuilder: 2 }, byType, { ...RICH, stone: 99 })?.block).toBe('resources');
+  });
+
+  it('blocks when the ships alone cannot carry the cost: one Karve or Snekkja is not enough, two Karves or a Knarr are', () => {
+    expect(campMaterialsFor({ campbuilder: 2, karve: 1 }, byType, RICH)?.block).toBe('capacity');
+    expect(campMaterialsFor({ campbuilder: 2, snekkja: 1 }, byType, RICH)?.block).toBe('capacity');
+    expect(campMaterialsFor({ campbuilder: 2, karve: 2 }, byType, RICH)?.block).toBeNull();
+    expect(campMaterialsFor({ campbuilder: 2, knarr: 1 }, byType, RICH)?.block).toBeNull();
+  });
+});
+
 describe('totalUpkeepPerHour', () => {
   it('sums upkeep across selected unit types, ignoring unselected ones', () => {
     const byType = {
@@ -388,9 +433,10 @@ describe('formatEta', () => {
 
 describe('armyStatusLabel', () => {
   const now = Date.parse('2026-01-01T03:00:00Z');
-  const movement = (fields: Partial<{ isReturning: boolean; isStranded: boolean; arrivesAt: string; turnAroundAt: string }> = {}) => ({
+  const movement = (fields: Partial<{ isReturning: boolean; isStranded: boolean; isFleeing: boolean; arrivesAt: string; turnAroundAt: string }> = {}) => ({
     isReturning: false,
     isStranded: false,
+    isFleeing: false,
     arrivesAt: '2026-01-01T04:00:00Z',
     turnAroundAt: '2026-01-01T06:00:00Z',
     ...fields,
@@ -440,6 +486,12 @@ describe('armyStatusLabel', () => {
   it('labels an army past its turn-around as returning before the next refresh reports it', () => {
     const turned = movement({ arrivesAt: '2026-01-01T01:00:00Z', turnAroundAt: '2026-01-01T03:00:00Z' });
     expect(armyStatusLabel(army({ movement: turned }), now)).toBe('Returning');
+  });
+
+  it('labels an army fleeing home after a lost field battle as fleeing, a stranded one as unable to get home', () => {
+    expect(armyStatusLabel(army({ mission: 'attack', movement: movement({ isReturning: true, isFleeing: true }) }), now)).toBe('Fleeing');
+    expect(armyStatusLabel(army({ movement: movement({ isReturning: true }) }), now)).toBe('Returning');
+    expect(armyStatusLabel(army({ movement: movement({ isFleeing: true, isStranded: true }) }), now)).toBe('Cannot get home');
   });
 
   it('does not call a stranded army standing', () => {
@@ -516,7 +568,7 @@ describe('classifyUnitSelection', () => {
     spearman: unit({ type: 'spearman', class: 'infantry' }),
     catapult: unit({ type: 'catapult', class: 'siege' }),
     karve: unit({ type: 'karve', class: 'ship' }),
-    longship: unit({ type: 'longship', class: 'ship' }),
+    snekkja: unit({ type: 'snekkja', class: 'ship' }),
   };
 
   it('reports "none" when nothing is selected', () => {
@@ -529,7 +581,7 @@ describe('classifyUnitSelection', () => {
   });
 
   it('reports "fleet" for a ship-only selection', () => {
-    expect(classifyUnitSelection({ karve: 2, longship: 1 }, byType)).toBe('fleet');
+    expect(classifyUnitSelection({ karve: 2, snekkja: 1 }, byType)).toBe('fleet');
   });
 
   it('reports "fleet" once any ship is selected: the land units become its passengers', () => {
@@ -547,7 +599,7 @@ describe('ship slots', () => {
     bowman: unit({ type: 'bowman', class: 'infantry', cargoSlots: 2 }),
     ram: unit({ type: 'ram', class: 'siege', cargoSlots: 10 }),
     karve: unit({ type: 'karve', class: 'ship', shipSlots: 10, speed: 8 }),
-    longship: unit({ type: 'longship', class: 'ship', shipSlots: 20, speed: 10 }),
+    snekkja: unit({ type: 'snekkja', class: 'ship', shipSlots: 20, speed: 10 }),
   };
 
   it('has no slot usage for a land army', () => {
@@ -556,7 +608,7 @@ describe('ship slots', () => {
   });
 
   it('counts the slots the passengers need against the slots the ships offer', () => {
-    expect(shipSlotUsage({ karve: 1, longship: 1, spearman: 4, bowman: 3 }, byType)).toEqual({ needed: 10, offered: 30 });
+    expect(shipSlotUsage({ karve: 1, snekkja: 1, spearman: 4, bowman: 3 }, byType)).toEqual({ needed: 10, offered: 30 });
     expect(shipSlotUsage({ karve: 1 }, byType)).toEqual({ needed: 0, offered: 10 });
   });
 
@@ -565,12 +617,12 @@ describe('ship slots', () => {
     expect(exceedsShipCapacity({ karve: 1, spearman: 11 }, byType)).toBe(true);
     expect(exceedsShipCapacity({ karve: 1, ram: 1 }, byType)).toBe(false);
     expect(exceedsShipCapacity({ karve: 1, ram: 2 }, byType)).toBe(true);
-    expect(exceedsShipCapacity({ longship: 1, ram: 2 }, byType)).toBe(false);
+    expect(exceedsShipCapacity({ snekkja: 1, ram: 2 }, byType)).toBe(false);
   });
 
   it('moves a fleet at its slowest ship; passengers do not slow it', () => {
     const slow = { ...byType, ram: unit({ type: 'ram', class: 'siege', cargoSlots: 10, speed: 1 }) };
-    expect(totalSpeed({ karve: 1, longship: 1, ram: 1 }, slow)).toBe(8);
+    expect(totalSpeed({ karve: 1, snekkja: 1, ram: 1 }, slow)).toBe(8);
     expect(totalSpeed({ spearman: 2, ram: 1 }, { ...slow, spearman: unit({ type: 'spearman', speed: 4 }) })).toBe(1);
     expect(totalSpeed({}, slow)).toBe(0);
   });
@@ -744,44 +796,44 @@ describe('buildHuntDispatchRequest', () => {
   });
 
   it('only land units may hunt', () => {
-    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), longship: unit({ type: 'longship', class: 'ship' }) };
+    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), snekkja: unit({ type: 'snekkja', class: 'ship' }) };
     expect(isHuntUnit('spearman', byType)).toBe(true);
-    expect(isHuntUnit('longship', byType)).toBe(false);
+    expect(isHuntUnit('snekkja', byType)).toBe(false);
     expect(isHuntUnit('unknown', byType)).toBe(false);
   });
 
   it('a camp at sea (the whale road) is hunted by a fleet: ships, with land units as passengers', () => {
-    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), longship: unit({ type: 'longship', class: 'ship' }) };
-    expect(isHuntUnit('longship', byType, true)).toBe(true);
+    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), snekkja: unit({ type: 'snekkja', class: 'ship' }) };
+    expect(isHuntUnit('snekkja', byType, true)).toBe(true);
     expect(isHuntUnit('spearman', byType, true)).toBe(true);
     expect(isHuntUnit('unknown', byType, true)).toBe(false);
   });
 
   it('a sand camp is hunted by land units that a fleet may carry: ships and land units both selectable', () => {
-    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), longship: unit({ type: 'longship', class: 'ship' }) };
-    expect(isHuntUnit('longship', byType, false, true)).toBe(true);
+    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), snekkja: unit({ type: 'snekkja', class: 'ship' }) };
+    expect(isHuntUnit('snekkja', byType, false, true)).toBe(true);
     expect(isHuntUnit('spearman', byType, false, true)).toBe(true);
     expect(isHuntUnit('unknown', byType, false, true)).toBe(false);
     // The ships take no part in the fight: a sand hunt needs a land unit to lead it, so ships alone cannot.
-    const shipsOnly = [{ unit: 'longship', count: 2 }];
-    const withLand = [{ unit: 'longship', count: 2 }, { unit: 'spearman', count: 1 }];
+    const shipsOnly = [{ unit: 'snekkja', count: 2 }];
+    const withLand = [{ unit: 'snekkja', count: 2 }, { unit: 'spearman', count: 1 }];
     expect(garrisonCanHunt(shipsOnly, byType, false)).toBe(false);
     expect(garrisonCanHunt(withLand, byType, false)).toBe(true);
   });
 
   it('a fleet without land troops aboard lacks what a sand hunt needs', () => {
-    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), longship: unit({ type: 'longship', class: 'ship' }) };
-    expect(fleetLacksLandTroops({ longship: 2 }, byType)).toBe(true);
-    expect(fleetLacksLandTroops({ longship: 2, spearman: 0 }, byType)).toBe(true);
-    expect(fleetLacksLandTroops({ longship: 2, spearman: 1 }, byType)).toBe(false);
+    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), snekkja: unit({ type: 'snekkja', class: 'ship' }) };
+    expect(fleetLacksLandTroops({ snekkja: 2 }, byType)).toBe(true);
+    expect(fleetLacksLandTroops({ snekkja: 2, spearman: 0 }, byType)).toBe(true);
+    expect(fleetLacksLandTroops({ snekkja: 2, spearman: 1 }, byType)).toBe(false);
     expect(fleetLacksLandTroops({ spearman: 4 }, byType)).toBe(false);
     expect(fleetLacksLandTroops({}, byType)).toBe(false);
   });
 
   it('the hunt ring action needs land units at home for a land camp and a ship for a camp at sea', () => {
-    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), longship: unit({ type: 'longship', class: 'ship' }) };
-    const landOnly = [{ unit: 'spearman', count: 4 }, { unit: 'longship', count: 0 }];
-    const shipsOnly = [{ unit: 'spearman', count: 0 }, { unit: 'longship', count: 2 }];
+    const byType = { spearman: unit({ type: 'spearman', class: 'infantry' }), snekkja: unit({ type: 'snekkja', class: 'ship' }) };
+    const landOnly = [{ unit: 'spearman', count: 4 }, { unit: 'snekkja', count: 0 }];
+    const shipsOnly = [{ unit: 'spearman', count: 0 }, { unit: 'snekkja', count: 2 }];
     expect(garrisonCanHunt(landOnly, byType, false)).toBe(true);
     expect(garrisonCanHunt(landOnly, byType, true)).toBe(false);
     expect(garrisonCanHunt(shipsOnly, byType, false)).toBe(false);
@@ -821,7 +873,7 @@ describe('shoreBuildings', () => {
   it('keeps only buildings on a shoreline hex or a sea hex', () => {
     const farm = { q: 3, r: 0, type: 'farm' };
     const hut = { q: 0, r: 0, type: 'fishing_hut' };
-    const dock = { q: -1, r: 0, type: 'dockyard' };
+    const dock = { q: -1, r: 0, type: 'harbour' };
     expect(shoreBuildings([farm, hut, dock], coast)).toEqual([hut, dock]);
   });
 });
@@ -936,5 +988,51 @@ describe('isArmyWaitingToGather', () => {
     expect(isArmyWaitingToGather({ ...group, movement: { ...movement, isStranded: true } }, now)).toBe(false);
     expect(isArmyWaitingToGather({ movement }, now)).toBe(false);
     expect(isArmyWaitingToGather({ movement: null, gatheringId: 'g1', gatherDepartsAt: group.gatherDepartsAt }, now)).toBe(false);
+  });
+});
+
+describe('canHaltArmy', () => {
+  const now = Date.parse('2026-01-01T01:00:00Z');
+  const movement = {
+    arrivesAt: '2026-01-01T02:00:00Z',
+    turnAroundAt: '2026-01-01T03:00:00Z',
+    isReturning: false,
+    isStranded: false,
+    isFleeing: false,
+    path: [{ q: 0, r: 0 }, { q: 1, r: 0 }],
+  };
+  const base = { atHome: false, supporting: false, mission: 'move', movement };
+
+  it('halts an army on its way out that has not arrived', () => {
+    expect(canHaltArmy(base, now)).toBe(true);
+  });
+
+  it('halts an army on its way home, also one past its turn-around the next poll has not reported yet', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isReturning: true } }, now)).toBe(true);
+    expect(canHaltArmy({ ...base, movement: { ...movement, arrivesAt: '2026-01-01T00:10:00Z', turnAroundAt: '2026-01-01T00:30:00Z' } }, now)).toBe(true);
+  });
+
+  it('halts a fleeing army', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isReturning: true, isFleeing: true } }, now)).toBe(true);
+  });
+
+  it('halts a group of a gathering that has not left home', () => {
+    const onItsSpot = { ...movement, arrivesAt: '2026-01-01T00:00:00Z', turnAroundAt: '2026-01-01T00:00:00Z', path: [{ q: 0, r: 0 }] };
+    expect(canHaltArmy({ ...base, movement: onItsSpot, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(true);
+  });
+
+  it('does not halt a group of a gathering that waits on the meeting hex', () => {
+    const waiting = { ...movement, arrivesAt: '2026-01-01T00:30:00Z', turnAroundAt: '2026-01-01T00:40:00Z' };
+    expect(canHaltArmy({ ...base, movement: waiting, gatheringId: 'g1', gatherDepartsAt: '2026-01-01T05:00:00Z' }, now)).toBe(false);
+  });
+
+  it('does not halt an army standing on its destination', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, arrivesAt: '2026-01-01T00:30:00Z' } }, now)).toBe(false);
+  });
+
+  it('does not halt a stranded, supporting or plain home army', () => {
+    expect(canHaltArmy({ ...base, movement: { ...movement, isStranded: true } }, now)).toBe(false);
+    expect(canHaltArmy({ ...base, supporting: true, movement: null }, now)).toBe(false);
+    expect(canHaltArmy({ ...base, atHome: true, movement: null }, now)).toBe(false);
   });
 });

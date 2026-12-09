@@ -4,6 +4,7 @@ import { distanceFrom, rectsOf } from './support/geometry';
 import { longestTask, observeLongTasks } from './support/render';
 import { loginTestUser } from './support/session';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
+import { LONG_PRESS_MS } from '../src/lib/map/longPress';
 import { SettlementPage, type ScreenPoint } from './pages';
 
 // DOM and game state only: water pixels cannot change these results (see `mapLayers` in fixtures.ts).
@@ -109,9 +110,16 @@ test.describe('ring menu drill-down', () => {
       await expect(settlement.tooltip).toBeHidden();
 
       const categoryTexts = categoryRects.map((r) => r.text);
-      const firstCategoryRect = categoryRects[0];
+      // A hex whose categories each hold a single building (a forest: the Lumberjack) has nothing to fan out: try the next one.
+      const drillable = settlement.ring.drillableCategoryBubbles;
+      if ((await drillable.count()) === 0) {
+        await page.mouse.click(20, 20);
+        await page.waitForTimeout(80);
+        continue;
+      }
+      const firstCategoryRect = (await rectsOf(drillable))[0];
       const categoryDist = distanceFrom(firstCategoryRect, cx + dx, cy + dy);
-      await settlement.ring.hover(categoryBubbles.first());
+      await settlement.ring.hover(drillable.first());
       await page.waitForTimeout(250);
       await expect(settlement.ring.childBubbles).toHaveCount(0);
       await settlement.ring.press();
@@ -428,9 +436,7 @@ test.describe('ring menu availability', () => {
 
     await settlement.setResources({ wood: 99_999, stone: 99_999, food: 99_999, iron: 99_999 });
     await page.evaluate(() => {
-      const world = (window as unknown as {
-        __demoWorld: () => { hud: { construction: { slots: number; slotsUsed: number } } };
-      }).__demoWorld();
+      const world = window.__demoWorld() as { hud: { construction: { slots: number; slotsUsed: number } } };
       world.hud.construction.slotsUsed = world.hud.construction.slots;
     });
     await settlement.clickHex(target);
@@ -494,6 +500,30 @@ test.describe('ring menu availability', () => {
     await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
   });
 
+  test('for a premium account (holdable bubbles) a click builds even when the runner stalls between press and release', { tag: '@g2' }, async ({ page, adminAuth }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await adminAuth.loginAsPlayer('ring-premium', { isPremium: true });
+    const settlement = await SettlementPage.found(page);
+    const target = await settlement.findHex({ terrain: 'grass' });
+    const before = await settlement.countBuildings();
+
+    await settlement.setResources({ wood: 99_999, stone: 99_999, food: 99_999, iron: 99_999 });
+    await settlement.clickHex(target);
+    await openCategoryOf(settlement, 'Resource');
+    const herder = settlement.ring.child('Reindeer Herder').first();
+    await expect(herder).toHaveClass(/holdable/);
+
+    // A loaded CI runner: should a press ever come back before its release is sent, nothing runs on the test side for longer than a hold takes.
+    const down = page.mouse.down.bind(page.mouse);
+    page.mouse.down = async (options) => {
+      await down(options);
+      const until = Date.now() + LONG_PRESS_MS + 200;
+      while (Date.now() < until);
+    };
+    await settlement.ring.click(herder);
+    await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
+  });
+
   test('a rejected build keeps the ring open and shows why', { tag: '@g2' }, async ({ page }) => {
     // A race the UI cannot see in time: the hex gets built on after the ring
     // offered it. The model refuses the placement; the ring must say so
@@ -509,9 +539,7 @@ test.describe('ring menu availability', () => {
     await settlement.ring.hover(herder);
 
     await page.evaluate((hex) => {
-      const world = (window as unknown as {
-        __demoWorld: () => { model: any; selectedSettlementId: string };
-      }).__demoWorld();
+      const world = window.__demoWorld() as { model: any; selectedSettlementId: string };
       world.model.placeBuilding(world.selectedSettlementId, hex, 'farm');
     }, target.hex);
     const before = await settlement.countBuildings();
@@ -536,18 +564,20 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex offers Send settlers and says how many settlers are missing', { tag: '@g2' }, async ({ page }) => {
-    // The bubble used to be locked with "You have no settlers available yet" whatever the garrison held.
+  test('an unclaimed hex next to the realm offers Send settlers locked with the spacing reason', { tag: '@g2' }, async ({ page }) => {
+    // A hex this close to a claim border can never be founded on, whatever the garrison holds: the spacing reason wins over the
+    // settlers / renown lock (those are covered by the unit tests of `foundingLock` and the army ring).
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const target = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
+    const tooClose = 'Too close to a realm. A settlement needs 15 hexes beyond every claim border.';
 
     await settlement.clickHex(target);
     const send = settlement.ring.action('Send settlers').first();
     await expect(send).toHaveClass(/disabled/);
-    await expect(send).toHaveAttribute('aria-description', '0 / 5 settlers at home');
+    await expect(send).toHaveAttribute('aria-description', tooClose);
     await settlement.ring.hover(send);
-    await expect(page.getByTestId('ring-hint')).toHaveText('0 / 5 settlers at home');
+    await expect(page.getByTestId('ring-hint')).toHaveText(tooClose);
   });
 });
 

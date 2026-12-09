@@ -53,6 +53,28 @@ describe('a rival\'s claim', () => {
     expect(model.realmBorderOwnerAt(3, 0)).toBeUndefined();
   });
 
+  it('is part of allClaimDiscs, the discs founding spacing is measured against: every realm\'s Longhouse and tower discs', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }), rival(NEWER, { q: 40, r: 0 }));
+    model.applyRivalBuildings([building(OLDER, 6, 0, 'tower', 2)]);
+    model.claimAllTerritory();
+
+    expect(model.allClaimDiscs()).toEqual([
+      ...model.claimDiscsOf(OLDER),
+      ...model.claimDiscsOf(NEWER),
+      { q: 0, r: 0, radius: 0 },
+      { q: 40, r: 0, radius: 0 },
+    ]);
+    expect(model.allClaimDiscs()).toContainEqual({ q: 6, r: 0, radius: 2 });
+  });
+
+  it('counts a ruin\'s centre as a radius-0 disc in allClaimDiscs: no Longhouse, no claim disc, but the centre hex stays taken', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 0));
+    model.claimAllTerritory();
+
+    expect(model.claimDiscsOf(OLDER)).toEqual([]);
+    expect(model.allClaimDiscs()).toEqual([{ q: 0, r: 0, radius: 0 }]);
+  });
+
   it('takes its radii from the catalogue helpers: the tower disc grows with the tower level, the Longhouse disc with its level', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 2));
     model.applyRivalBuildings([building(OLDER, 8, 0, 'tower', 3), building(OLDER, -8, 0, 'tower', 1)]);
@@ -112,5 +134,21 @@ describe('a rival\'s claim', () => {
     expect(model.getTile(9, 0)).toMatchObject({ buildingType: 'palisade', ownerId: OLDER });
     expect(model.realmBorderOwnerAt(9, 0)).toBeUndefined();
     expect(model.realmBorderOwnerAt(1, 0)).toBe(OLDER);
+  });
+});
+
+// Docs/design/economy.md, "A linked group is one realm": the members of a rival's linked group (same `realmId`) share one border,
+// while two different rival realms that touch still each draw their own.
+describe('a rival\'s linked realm border', () => {
+  it('shares the realm key between linked members and keeps it apart from another realm', () => {
+    const linked = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: OLDER });
+    linked.claimAllTerritory();
+    expect(linked.realmBorderOwnerAt(2, 0)).toBe(OLDER);
+    expect(linked.realmBorderOwnerAt(3, 0)).toBe(NEWER);
+    expect(linked.realmBorderKeyAt(2, 0)).toBe(linked.realmBorderKeyAt(3, 0));
+
+    const apart = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: NEWER });
+    apart.claimAllTerritory();
+    expect(apart.realmBorderKeyAt(2, 0)).not.toBe(apart.realmBorderKeyAt(3, 0));
   });
 });

@@ -1,7 +1,18 @@
 import { API_BASE_URL } from '../config';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
+import type { InboxKind } from '../lib/units/inbox';
 import type {
+  ExternalCompleteRequest,
+  ExternalCompleteResponse,
+  ExternalProviderInfo,
+  ExternalLinksResponse,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
+  ExternalStartRequest,
+  ExternalStartResponse,
+  SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
   AdjustGarrisonRequest,
@@ -33,6 +44,7 @@ import type {
   FieldBattleReportResponse,
   FieldOrderRequest,
   FogChunksResponse,
+  FogOverviewResponse,
   FoundSettlementRequest,
   GrantResourcesRequest,
   GrantRuneRequest,
@@ -66,6 +78,7 @@ import type {
   PagedMessagesResponse,
   PagedReportsResponse,
   PlaceBuildingRequest,
+  AdminPlaceBuildingResponse,
   PlotSuggestionResponse,
   PostTradeOfferRequest,
   ProblemDetails,
@@ -83,6 +96,7 @@ import type {
   SetBuildingLevelRequest,
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
+  SetUserRenownRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
   SettlementResponse,
@@ -152,6 +166,15 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
     wrapped.cause = err;
     throw wrapped;
   }
+}
+
+/**
+ * The connection failed or the server had an error, so the request may be repeated as it was: a one-time code sent with
+ * it is still good. Any other `ApiError` is the server's verdict on the request itself.
+ */
+export function isTransientFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status >= 500;
 }
 
 /**
@@ -238,31 +261,30 @@ export interface FogChunkRect {
 }
 
 /**
- * Result of a conditional fog-chunks fetch: either the rectangle is unchanged
- * since the `ETag` the caller sent (`notModified`, no body), or the new body
- * plus the `ETag` to send next time.
+ * Result of a conditional fog fetch (chunks or overview): either the body is
+ * unchanged since the `ETag` the caller sent (`notModified`, no body), or the
+ * new body plus the `ETag` to send next time.
  */
-export type FogChunksResult =
+export type ConditionalFogResult<T> =
   | { notModified: true }
-  | { notModified: false; data: FogChunksResponse; etag: string | null };
+  | { notModified: false; data: T; etag: string | null };
+
+export type FogChunksResult = ConditionalFogResult<FogChunksResponse>;
+export type FogOverviewResult = ConditionalFogResult<FogOverviewResponse>;
 
 /**
- * `GET /worlds/{id}/fog-chunks` (map-fog-v2.md §3) — one batched, conditional
- * read of a chunk rectangle. Not `request<T>` because of the 304, which has no
- * body to parse. No 401-refresh retry either: the endpoint doesn't require a
- * JWT — anonymous play proves ownership via `ownerId` the same way the
- * mutating endpoints do — so there is no access token whose expiry this call
- * needs to react to.
+ * One conditional, owner-proving GET of a fog endpoint (map-fog-v2.md §3).
+ * Not `request<T>` because of the 304, which has no body to parse. No
+ * 401-refresh retry either: the endpoints don't require a JWT — anonymous play
+ * proves ownership via `ownerId` the same way the mutating endpoints do — so
+ * there is no access token whose expiry this call needs to react to.
  */
-async function requestFogChunks(
-  worldId: string,
+async function requestFogResource<T>(
+  path: string,
   ownerId: string,
-  rect: FogChunkRect,
   etag?: string | null,
-): Promise<FogChunksResult> {
+): Promise<ConditionalFogResult<T>> {
   const accessToken = authHooks.getAccessToken();
-  const path =
-    `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`;
   const res = await fetchOrThrow('GET', path, {
     headers: {
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -278,10 +300,44 @@ async function requestFogChunks(
     throw new ApiError(res.status, problem, 'GET', path);
   }
 
-  return { notModified: false, data: (await res.json()) as FogChunksResponse, etag: res.headers.get('ETag') };
+  return { notModified: false, data: (await res.json()) as T, etag: res.headers.get('ETag') };
 }
 
 export const api = {
+  // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
+  getExternalProviders: () => request<{ providers: ExternalProviderInfo[] }>('/auth/external/providers'),
+  startExternalLogin: (provider: string, body: ExternalStartRequest) =>
+    request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  // Sends the bearer when logged in: a link-intent completion needs it.
+  completeExternalLogin: (body: ExternalCompleteRequest) =>
+    request<ExternalCompleteResponse>('/auth/external/complete', { method: 'POST', body: JSON.stringify(body) }),
+  getExternalLinks: () => request<ExternalLinksResponse>('/auth/external/links'),
+  unlinkExternal: (provider: string) =>
+    request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+  setPassword: (body: SetPasswordRequest) =>
+    request<void>('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
+  // Two-factor (TOTP) management; the login's own second step is `loginTwoFactor` in stores/auth.ts.
+  getTwoFactorStatus: () => request<TwoFactorStatusResponse>('/auth/2fa'),
+  setupTwoFactor: (password?: string) =>
+    request<TwoFactorSetupResponse>('/auth/2fa/setup', { method: 'POST', body: JSON.stringify({ password }) }),
+  // `refreshToken` is this session's own: the server keeps it and revokes the account's other sessions.
+  enableTwoFactor: (code: string, refreshToken?: string | null) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code, refreshToken: refreshToken ?? undefined }),
+    }),
+  disableTwoFactor: (code: string) =>
+    request<void>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ code }) }),
+  regenerateRecoveryCodes: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  adminResetUserTwoFactor: (userId: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(userId)}/two-factor/reset`, { method: 'POST' }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see
   // adminCreateWorld below); this listing is the minimal public info a
   // player picks a world from, not the game-client config getWorld returns.
@@ -377,6 +433,12 @@ export const api = {
   // proof as queueBuild.
   cancelBuild: (settlementId: string, orderId: string, ownerId?: string) =>
     request<unknown>(`/settlements/${settlementId}/builds/${orderId}/cancel`, {
+      method: 'POST',
+      headers: ownerHeader(ownerId),
+    }),
+  // Cancels any order of a building's training queue; the units not trained yet are refunded at 50 %.
+  cancelTraining: (settlementId: string, orderId: string, ownerId?: string) =>
+    request<unknown>(`/settlements/${settlementId}/units/${orderId}/cancel`, {
       method: 'POST',
       headers: ownerHeader(ownerId),
     }),
@@ -569,6 +631,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   adminSearchSettlements: (params?: { worldId?: string; owner?: string; page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.worldId) query.set('worldId', params.worldId);
@@ -603,7 +670,7 @@ export const api = {
   adminGetSettlementLayout: (settlementId: string) =>
     request<AdminSettlementLayoutResponse>(`/admin/settlements/${settlementId}/layout`),
   adminPlaceBuilding: (settlementId: string, q: number, r: number, body: PlaceBuildingRequest) =>
-    request<SettlementResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
+    request<AdminPlaceBuildingResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
@@ -710,6 +777,9 @@ export const api = {
     request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
+  // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
+  haltArmy: (armyId: string, ownerId?: string) =>
+    request<ArmyResponse>(`/armies/${armyId}/halt`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // The host's recall of a guest army stationed at its settlement. Mirrors
   // ArmyEndpoints.cs's `/settlements/{id}/guests/{armyId}/send-home`: 204, no
   // body — the guest's full ArmyResponse is owner-only. `ownerId` proves the
@@ -767,6 +837,14 @@ export const api = {
     request<ArmyReportResponse>(`/army-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
   getWorldArmyReports: (worldId: string, ownerId?: string) =>
     request<ArmyReportResponse[]>(`/worlds/${worldId}/army-reports`, { headers: ownerHeader(ownerId) }),
+  // Per-player read state of the report inbox. Mirrors ReportReadEndpoints.cs: marking one report is 204 with no body
+  // (404 when the caller is not a party to it), marking all returns how many were newly marked.
+  // `keepalive`: the player often reloads or leaves right after opening a report, and a plain fetch is cancelled with
+  // the page, which would lose the read state the badge already dropped.
+  markReportRead: (worldId: string, kind: InboxKind, reportId: string, ownerId?: string) =>
+    request<void>(`/worlds/${worldId}/reports/${kind}/${reportId}/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
+  markAllReportsRead: (worldId: string, ownerId?: string) =>
+    request<MarkReadResponse>(`/worlds/${worldId}/reports/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
   getMyLeaderboardRank: (
     worldId: string,
     scope: LeaderboardScope,
@@ -832,7 +910,15 @@ export const api = {
   // the way there's a public settlement list. Pass the previous response's
   // `etag` for the same rectangle to get a body-less 304 when nothing changed.
   getFogChunks: (worldId: string, ownerId: string, rect: FogChunkRect, etag?: string | null) =>
-    requestFogChunks(worldId, ownerId, rect, etag),
+    requestFogResource<FogChunksResponse>(
+      `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`,
+      ownerId,
+      etag,
+    ),
+  // The whole-world coarse fog mask the shader falls back to past the chunk
+  // window. Same auth, ownership proof and conditional-GET behaviour as getFogChunks.
+  getFogOverview: (worldId: string, ownerId: string, etag?: string | null) =>
+    requestFogResource<FogOverviewResponse>(`/worlds/${worldId}/fog-overview`, ownerId, etag),
   // The backend-owned plot suggestion (see PlotReservationService): pinned
   // per `ownerId` across reloads, held with a short exclusive reservation.
   // `ownerId` is required, same reasoning as getFogChunks's own.

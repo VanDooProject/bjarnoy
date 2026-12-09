@@ -6,7 +6,7 @@ import { neighbors, type AxialCoord } from '../hex/coords';
 import type { UnitDefinitionResponse } from '../../api/types';
 import { classifyUnitSelection, totalSpeed, totalUpkeepPerHour } from './armyDispatch';
 
-export type SendMission = 'move' | 'attack' | 'support' | 'hunt';
+export type SendMission = 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
 
 /** The slice of an `ArmyResponse` the verdict reads. */
 export interface FeasibilityArmy {

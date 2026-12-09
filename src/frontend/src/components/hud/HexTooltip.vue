@@ -10,10 +10,12 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { HoverInfo } from '../../lib/map/HexMapRenderer';
 import type { MessageSchema } from '../../i18n/schema';
-import { formatBuildingModifier, formatBuildingOutput } from '../../lib/map/buildingStatsText';
+import { formatStatsModifiers } from '../../lib/map/buildingStatsText';
+import BuildingOutputText from './BuildingOutputText.vue';
+import ResourceCost from '../ResourceCost.vue';
 import { scaleOutput } from '../../lib/map/buildingEconomy';
 import { useWorldStore } from '../../stores/world';
-import { buildingName, terrainName, wastedTerrainName, giantName, campName, beastName, endgameName } from '../../i18n/catalogueNames';
+import { buildingName, wastedTerrainName, giantName, campName, beastName, endgameName, groundName } from '../../i18n/catalogueNames';
 
 // Mirrors textures.ts's WASTED_TEXTURE_KEY (grass/forest/sand -> their
 // wasted-island art family) plus the coastal case (sea bordering wasted
@@ -32,6 +34,11 @@ const props = defineProps<{
   info: HoverInfo;
   /** The other accounts a guarded bridge also lets through (the viewer's guild and the guilds at peace with it; `guild.friendlyUserIds`). */
   friendOwners?: ReadonlySet<string>;
+  /**
+   * The quick build's ghost on this hex (docs/design/quick-build.md): the building a click would order, its cost and build time as the
+   * build ring's card gives them, and why not when it cannot go here.
+   */
+  buildGhost?: { name: string; fits: boolean; cost?: { wood?: number; stone?: number; food?: number; iron?: number }; time?: string; reason?: string };
 }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -56,12 +63,11 @@ const title = computed(() => {
   if (subject.kind === 'camp') return campName(subject.family);
   if (subject.kind === 'utgardwall') return endgameName(subject.gate ? 'utgardgate' : 'utgardwall');
   if (subject.kind === 'jotuntower') return endgameName('jotunwatchtower');
-  if (subject.isRiver) return t('hud.hoverTooltip.river');
-  if (subject.wasted) {
+  if (!subject.isRiver && subject.wasted) {
     const key = WASTED_TERRAIN_LABEL_KEY[subject.terrain];
     if (key) return wastedTerrainName(key);
   }
-  return terrainName(subject.terrain);
+  return groundName(subject.terrain, subject.isRiver);
 });
 
 const level = computed(() => {
@@ -87,7 +93,9 @@ const stat = computed(() => {
   if (subject.kind === 'jotuntower') return t(`hud.hoverTooltip.towerLevel${Math.min(Math.max(subject.level, 0), 2)}`);
   const owner = props.info.owner;
   if (!owner) return t('hud.hoverTooltip.unclaimed');
-  return owner.mine ? t('hud.hoverTooltip.clickToBuildHere') : t('hud.hoverTooltip.claimedGround');
+  // With a quick-build ghost on the hex a click orders the ghost's building, which the ghost section says itself.
+  if (owner.mine) return props.buildGhost ? undefined : t('hud.hoverTooltip.clickToBuildHere');
+  return t('hud.hoverTooltip.claimedGround');
 });
 
 // A wildlife camp's live state: garrison per tier with the beasts' names, then whether it is empty,
@@ -122,12 +130,8 @@ const bridgeAccessText = computed(() => {
   return t('hud.hoverTooltip.bridgeAccessClosed');
 });
 
-const outputText = computed(() =>
-  props.info.stats?.output ? formatBuildingOutput(scaleOutput(props.info.stats.output, world.worldSpeedFactor), t) : undefined,
-);
-const modifierText = computed(() =>
-  props.info.stats?.modifier && props.info.stats.modifier.kind !== 'bridge' ? formatBuildingModifier(props.info.stats.modifier, t) : undefined,
-);
+const output = computed(() => (props.info.stats?.output ? scaleOutput(props.info.stats.output, world.worldSpeedFactor) : undefined));
+const modifierText = computed(() => formatStatsModifiers(props.info.stats, t));
 </script>
 
 <template>
@@ -142,10 +146,10 @@ const modifierText = computed(() =>
     <ul v-if="campLines.length" class="camp-lines" data-testid="camp-lines">
       <li v-for="line in campLines" :key="line">{{ line }}</li>
     </ul>
-    <dl v-if="outputText || modifierText || bridgeText" class="stats">
-      <template v-if="outputText">
+    <dl v-if="output || modifierText || bridgeText" class="stats">
+      <template v-if="output">
         <dt>{{ t('hud.hoverTooltip.output') }}</dt>
-        <dd>{{ outputText }}</dd>
+        <dd><BuildingOutputText :output="output" /></dd>
       </template>
       <template v-if="modifierText">
         <dt>{{ t('hud.hoverTooltip.modifier') }}</dt>
@@ -160,13 +164,28 @@ const modifierText = computed(() =>
         <dd data-testid="bridge-access">{{ bridgeAccessText }}</dd>
       </template>
     </dl>
+    <div v-if="buildGhost" class="ghost" :class="buildGhost.fits ? 'ghost--fits' : 'ghost--blocked'" data-testid="tooltip-build-ghost">
+      <div class="ghost-name">{{ buildGhost.name }}</div>
+      <dl v-if="buildGhost.cost || buildGhost.time" class="stats">
+        <template v-if="buildGhost.cost">
+          <dt>{{ t('hud.ringMenu.cost') }}</dt>
+          <dd><ResourceCost :cost="buildGhost.cost" round="ceil" /></dd>
+        </template>
+        <template v-if="buildGhost.time">
+          <dt>{{ t('hud.ringMenu.buildTime') }}</dt>
+          <dd data-testid="tooltip-build-time">{{ buildGhost.time }}</dd>
+        </template>
+      </dl>
+      <div v-if="buildGhost.reason" class="ghost-reason" data-testid="tooltip-build-reason">{{ buildGhost.reason }}</div>
+    </div>
+    <div v-if="buildGhost?.fits" class="cta" data-testid="tooltip-build-cta">{{ t('hud.hoverTooltip.clickToBuild') }}</div>
     <div v-if="info.premiumLocked" class="premium-gate">
       <span class="lock">{{ t('hud.hoverTooltip.lockIcon') }}</span>
       <i18n-t keypath="hud.hoverTooltip.premiumGate" tag="span">
         <template #premium><strong>{{ t('hud.hoverTooltip.premium') }}</strong></template>
       </i18n-t>
     </div>
-    <div v-if="info.openable" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
+    <div v-if="info.openable && !buildGhost" class="cta">{{ t('hud.hoverTooltip.clickToOpen') }}</div>
   </div>
 </template>
 
@@ -242,6 +261,24 @@ const modifierText = computed(() =>
   color: var(--text);
   font-weight: 500;
   text-align: right;
+}
+.ghost {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--panel-border);
+}
+.ghost-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--rank-up);
+}
+.ghost--blocked .ghost-name,
+.ghost-reason {
+  color: var(--rival);
+}
+.ghost-reason {
+  margin-top: 4px;
+  font-size: 12px;
 }
 .cta {
   margin-top: 8px;

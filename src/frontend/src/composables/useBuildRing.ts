@@ -4,8 +4,10 @@
 import { computed, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
+import type { IslandSoil } from '../api/types';
 import { buildingName } from '../i18n/catalogueNames';
 import { useWorldStore } from '../stores/world';
+import { useAuthStore } from '../stores/auth';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
 import { DEMO_MODE } from '../config';
 import type { AxialCoord } from '../lib/hex/coords';
@@ -23,7 +25,8 @@ import {
 import { allPlacementRules } from '../lib/map/placementRules';
 import {
   buildingAllowedOnHex,
-  cropAllowedHere,
+  prerequisitesForSoil,
+  soilAllowsBuilding,
   formatBuildTime,
   hexOccupantLock,
   scaledBuildSeconds,
@@ -31,8 +34,9 @@ import {
   longhouseLock,
   palisadeLock,
   bridgeLock,
-  riverBuildingAllowedHere,
-  riverFitLock,
+  riverFitLockAt,
+  riverOffersBuilding,
+  type RiverSite,
   shrineLimitLock,
   greatStorehouseLock,
   towerLimitLock,
@@ -45,7 +49,6 @@ import {
 } from '../lib/map/ringAvailability';
 import type { RingAction, RingBuilding, RingCard, RingCategory } from '../components/hud/RingMenu.vue';
 import type { Resources, Tile } from '../lib/map/types';
-import type { RiverVariant } from '../lib/map/worldGenerator';
 import { towerThreatAt } from '../lib/map/campRules';
 
 /** A building type id (`Tile['buildingType']`). The catalogue serves the same ids as plain strings; `categoriesFor` narrows them here. */
@@ -56,19 +59,21 @@ export interface BuildCategory {
   buildings: { type: BuildableType }[];
 }
 
-/** The ring's category order: the water buildings first (a coastal-water hex offers them before its wall end), then the land groups. */
-const CATEGORY_ORDER = ['water', 'resource', 'military', 'logistics', 'defense', 'religion'];
+/** The ring's category order: resources and military first, then the ships, logistics, defence and shrines. */
+const CATEGORY_ORDER = ['resource', 'military', 'ships', 'logistics', 'defense', 'religion'];
 
 /**
- * The ring's categories for a hex, before locks or river and soil refinement: every building the catalogue lists in a ring category
- * (`ringCategory`, in its `ringOrder`) that may stand on this hex (`buildingAllowedOnHex`: terrain, coastal water, bog kind), minus the
- * ones switched off for new placement. Nothing here repeats `BuildingCatalogue.cs`: a new building, terrain or bog rule arrives with the
- * catalogue. The river shape and curve, island soil, wall and bridge rules are per hex and filtered by `useBuildRing`.
+ * The ring's categories for a hex, before locks or soil refinement: every building the catalogue lists in a ring category
+ * (`ringCategory`, in its `ringOrder`) that may stand on this hex (`buildingAllowedOnHex`: terrain, coastal water, bog kind) and on
+ * its river or lack of one (`riverOffersBuilding`: a river hex takes only the river buildings, whatever ground is under it), minus
+ * the ones switched off for new placement. Nothing here repeats `BuildingCatalogue.cs`: a new building, terrain or bog rule arrives
+ * with the catalogue. Island soil, wall and bridge rules are filtered by `useBuildRing`.
  */
-export function categoriesFor(tile: Tile): BuildCategory[] {
+export function categoriesFor(tile: Tile, river: RiverSite | undefined): BuildCategory[] {
   const byCategory = new Map<string, { type: string; order: number }[]>();
   for (const rule of allPlacementRules()) {
     if (rule.category === null || rule.newPlacementDisabled || !buildingAllowedOnHex(rule.type, tile)) continue;
+    if (!riverOffersBuilding(rule.type, river)) continue;
     const list = byCategory.get(rule.category) ?? [];
     list.push({ type: rule.type, order: rule.order });
     byCategory.set(rule.category, list);
@@ -86,7 +91,7 @@ export const CATEGORY_COLORS: Record<string, string> = {
   defense: 'var(--cat-defense)',
   religion: 'var(--cat-religion)',
   logistics: 'var(--cat-logistics)',
-  water: 'var(--cat-water)',
+  ships: 'var(--cat-ships)',
 };
 
 const RESOURCE_KINDS: (keyof Resources)[] = ['wood', 'stone', 'food', 'iron'];
@@ -115,9 +120,18 @@ export function ownBuildings(world: WorldStore): { q: number; r: number; type: s
   return id ? world.model.listBuildings(id) : [];
 }
 
-export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<AxialCoord | null | undefined>) {
+/**
+ * `extraWalls`: wall hexes that are not ordered yet but count as wall when the next one is judged, as queued wall orders do (the wall
+ * painting's line, docs/design/quick-build.md).
+ */
+export function useBuildRing(
+  tile: Ref<Tile | null | undefined>,
+  coord: Ref<AxialCoord | null | undefined>,
+  extraWalls?: Ref<readonly { q: number; r: number; gate: boolean }[]>,
+) {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const world = useWorldStore();
+  const auth = useAuthStore();
   const buildingCatalogue = useBuildingCatalogueStore();
   function tileAt(q: number, r: number): Tile {
     return world.model.getTile(q, r);
@@ -134,31 +148,12 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
   // can't drift from BuildingCatalogue.cs. "hut" is demo-only and has no
   // catalogue entry, hence the client-side cost fallback and no time/lock.
 
-  // Sawmill and Crop Mill are built directly on a river tile, and only some
-  // shapes have matching art — mirrors WorldModel.placeBuilding's own check.
-  // This is a fixed property of the hex (see riverBuildingAllowedHere), so
-  // ringCategories below filters the bubble out entirely on a hex that will
-  // never qualify, rather than rendering it locked.
-  function riverShapeAt(coord: AxialCoord): string | undefined {
-    return world.model.getRiverTile(coord.q, coord.r)?.shape;
-  }
-
-  function riverWidthAt(coord: AxialCoord): string | undefined {
-    return world.model.getRiverTile(coord.q, coord.r)?.width;
-  }
-
-  // Only meaningful once riverShapeAt(coord) has a shape at all — see
-  // riverBuildingAllowedHere's own riverVariant parameter.
-  function riverVariantAt(coord: AxialCoord): RiverVariant | undefined {
-    const river = world.model.getRiverTile(coord.q, coord.r);
-    return river ? world.model.riverVariantAt(coord, river.shape) : undefined;
-  }
-
-  // PumpkinFarm is only offered on a Pumpkin-soil island — mirrors
+  // A soil-bound building (Farm, Crop Mill: wheat; PumpkinFarm: pumpkin) is only offered on its island soil — mirrors
   // WorldModel.placeBuilding's own check, same "filter out of the category
-  // rather than render locked" reasoning riverShapeAt above uses, since this
+  // rather than render locked" reasoning the river filter in categoriesFor uses, since this
   // too is a fixed property of the settlement rather than a progression gate.
-  function currentIslandSoil(): 'wheat' | 'pumpkin' | undefined {
+  // The soil also decides which prerequisites apply (`prerequisiteLocks`).
+  function currentIslandSoil(): IslandSoil | undefined {
     return world.selectedSettlementId ? world.model.soilForSettlement(world.selectedSettlementId) : undefined;
   }
 
@@ -218,9 +213,10 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
 
   // Wall orders still in the queue (live mode only; demo places instantly): the server counts them as wall hexes when it judges the next one.
   function queuedWalls(): { q: number; r: number; gate: boolean }[] {
-    return world.hud.queue
+    const queued = world.hud.queue
       .filter((order) => order.kind !== 'raze' && isWallBuilding(order.building))
       .map((order) => ({ q: order.q, r: order.r, gate: order.building === 'palisadegate' }));
+    return extraWalls?.value.length ? [...queued, ...extraWalls.value] : queued;
   }
 
   // A catalogue build time as the selected settlement runs it: Odin's Wisdom and the world's speed (`scaledBuildSeconds`).
@@ -244,12 +240,15 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
     return builtBuildingLevels(world);
   }
 
-  /** One sentence per prerequisite building still missing (all of them are required). */
+  /**
+   * One sentence per prerequisite building still missing (all of them are required) — only the prerequisites that apply on the
+   * selected settlement's island soil (`prerequisitesForSoil`).
+   */
   function prerequisiteLocks(
-    prerequisites: readonly { type: string; level: number }[] | undefined,
+    prerequisites: readonly { type: string; level: number; soil?: IslandSoil | null }[] | undefined,
     levels: Record<string, number>,
   ): string[] {
-    return missingPrerequisites(prerequisites, levels).map((p) =>
+    return missingPrerequisites(prerequisitesForSoil(prerequisites, currentIslandSoil()), levels).map((p) =>
       t('hud.ringMenu.card.requiresBuilding', { building: buildingName(p.type), level: p.level }),
     );
   }
@@ -272,12 +271,14 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       queue: world.hud.queue,
       locked,
       hexBusy,
+      // The "enough in ..." time on the card is a premium line (docs/design/premium-gating-ux.md).
+      premium: auth.isPremium,
     });
   }
 
   function ringBuildingFor(type: BuildableType, coord: AxialCoord, levels: Record<string, number>): RingBuilding {
     const definition = buildingCatalogue.byType[type]?.find((d) => d.level === 1);
-    const stats = buildingStatsAt(type, 1, tileAt(coord.q, coord.r), tileAt);
+    const stats = buildingStatsAt(type, 1, { ...tileAt(coord.q, coord.r), ownerId: world.selectedSettlementId ?? undefined }, tileAt);
     const cost = definition?.cost ?? buildingUpgradeCost(type, 1);
     const locks = [
       longhouseLock(definition?.requiredLonghouseLevel, world.hud.level),
@@ -286,7 +287,7 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       type === 'greatstorehouse' ? greatStorehouseLockFor() : undefined,
       isWallBuilding(type) ? palisadeLock(world.model.palisadePlacement(coord, type === 'palisadegate', queuedWalls())) : undefined,
       type === 'bridge' ? bridgeLock(world.model.bridgePlacement(coord)) : undefined,
-      riverFitLock(type, riverShapeAt(coord), riverVariantAt(coord), riverWidthAt(coord)),
+      riverFitLockAt(type, world.model.riverSiteAt(coord)),
       ...prerequisiteLocks(definition?.prerequisites, levels),
     ].filter((lock): lock is string => !!lock);
     return {
@@ -296,6 +297,7 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
       cost,
       time: definition ? formatBuildTime(buildSeconds(definition.buildSeconds)) : undefined,
       gives: stats.output ? formatOutput(scaleOutput(stats.output, world.worldSpeedFactor)) : stats.modifier ? formatModifier(stats.modifier) : undefined,
+      givesOutput: stats.output ? scaleOutput(stats.output, world.worldSpeedFactor) : undefined,
       locks,
       warning: type === 'tower' ? towerCampWarning(coord) : undefined,
       art: buildingArt(type, 1),
@@ -308,7 +310,7 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
   const placementCategories = computed<BuildCategory[]>(() => {
     // The placement rules arrive with the catalogue: reading its (reactive) definitions makes the ring rebuild once they have loaded.
     void buildingCatalogue.definitions;
-    return tile.value ? categoriesFor(tile.value) : [];
+    return tile.value && coord.value ? categoriesFor(tile.value, world.model.riverSiteAt(coord.value)) : [];
   });
   /** Build is offered only on a hex that takes at least one building (docs/design/ui-guidelines.md, rule 1). */
   const canBuildHere = computed(() => categories.value.length > 0);
@@ -335,16 +337,10 @@ export function useBuildRing(tile: Ref<Tile | null | undefined>, coord: Ref<Axia
         label: t(`hud.ringMenu.categories.${category.id}`),
         color: CATEGORY_COLORS[category.id] ?? 'var(--gold)',
         buildings: category.buildings
-          // A river building whose art doesn't fit this stretch's curve stays as an explained, disabled bubble (`riverFitLock`).
-          .filter(
-            (b) =>
-              riverBuildingAllowedHere(b.type, riverShapeAt(hex), riverVariantAt(hex), riverWidthAt(hex)) ||
-              riverFitLock(b.type, riverShapeAt(hex), riverVariantAt(hex), riverWidthAt(hex)) !== undefined,
-          )
-          .filter((b) => cropAllowedHere(b.type, currentIslandSoil()))
+          .filter((b) => soilAllowsBuilding(b.type, currentIslandSoil()))
           .map((b) => ringBuildingFor(b.type, hex, levels)),
       }))
-      // A category the hex's river or soil filtered empty is not offered (a stream hex has nothing to build at all).
+      // A category the island's soil filtered empty is not offered.
       .filter((category) => category.buildings.length > 0);
   });
 

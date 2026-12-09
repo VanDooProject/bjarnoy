@@ -142,6 +142,7 @@ public static class LiveFrontendTestHelpers
         }
 
         var founded = false;
+        var foundedVia = "nothing";
         for (var attempt = 0; attempt < 10 && !founded; attempt++)
         {
             var box = await canvas.BoundingBoxAsync()
@@ -164,6 +165,7 @@ public static class LiveFrontendTestHelpers
                 {
                     await Assertions.Expect(firstStep).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bdone\b"), new() { Timeout = 10_000 });
                     founded = true;
+                    foundedVia = "the preview was gone before a click";
                 }
                 catch (PlaywrightException)
                 {
@@ -179,6 +181,7 @@ public static class LiveFrontendTestHelpers
             {
                 await Assertions.Expect(firstStep).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bdone\b"), new() { Timeout = 2_000 });
                 founded = true;
+                foundedVia = "a click on the plot";
             }
             catch (PlaywrightException)
             {
@@ -186,10 +189,9 @@ public static class LiveFrontendTestHelpers
             }
         }
 
-        page.Console -= OnConsole;
-
         if (!founded)
         {
+            page.Console -= OnConsole;
             // LandingView.vue's own status line — "Making landfall…" while a
             // request is in flight, or the "You can't found there — pick one
             // of the glowing plots" hint when the click didn't land on an
@@ -215,8 +217,38 @@ public static class LiveFrontendTestHelpers
         // the wrong hex or not at all. Same wait as the demo suite's
         // e2e/helpers.ts claimLandfall: no preview and not animating is the
         // settled camera.
-        await page.WaitForFunctionAsync(SettledCameraScript, null, new() { Timeout = 15_000 });
+        try
+        {
+            await page.WaitForFunctionAsync(SettledCameraScript, null, new() { Timeout = 15_000 });
+        }
+        catch (TimeoutException)
+        {
+            // Seen once on CI (2026-12-09) with no other trace: say which half never settled, so the next occurrence shows the cause.
+            var state = await page.EvaluateAsync<string>(CameraStateScript);
+            throw new InvalidOperationException(
+                $"The camera never settled after founding (founded via {foundedVia}). State: {state}. "
+                + $"Recent console messages: [{string.Join(" | ", consoleMessages.TakeLast(20))}]");
+        }
+        finally
+        {
+            page.Console -= OnConsole;
+        }
     }
+
+    /// <summary>What <see cref="SettledCameraScript"/> looks at, as text for a failure message.</summary>
+    private const string CameraStateScript = """
+        () => {
+          const renderer = window.__settlementRenderer?.();
+          return JSON.stringify({
+            url: location.pathname,
+            hook: typeof window.__settlementRenderer,
+            renderer: !!renderer,
+            previewCenter: renderer?.previewCenter ?? null,
+            cameraAnimating: renderer?.cameraAnimating ?? null,
+            hidden: document.hidden,
+          });
+        }
+        """;
 
     /// <summary>
     /// Whether the founding hand-off has finished on the canvas:
@@ -242,21 +274,63 @@ public static class LiveFrontendTestHelpers
     /// offers (LandingView's onboarding ring, or SettlementView's full one) —
     /// the caller clicks the ring bubble it wants next.
     /// </summary>
+    /// <remarks>
+    /// <c>Mouse.ClickAsync</c> skips the hit-target check a locator click does, so the click goes to whatever is on top
+    /// of that point. Right after founding that can be the map's status overlay ("Lifting the fog…", <c>hud.mapStatus.revealingMap</c> in
+    /// <c>MapStatusOverlay.vue</c>): it covers the whole map and takes every pointer event until the first fog mask has
+    /// arrived, so on a cold API a click there never reaches the map and no ring opens. Waits for the point to be on
+    /// the canvas itself first, which is what "the map takes this click" means.
+    /// </remarks>
     public static async Task ClickHexAsync(IPage page, int q, int r)
     {
-        var canvas = page.Locator("canvas");
-        var box = await canvas.BoundingBoxAsync()
-            ?? throw new InvalidOperationException("Map canvas never rendered a bounding box.");
-        var point = await page.EvaluateAsync<double[]>(
-            """
-            (coord) => {
-              const p = window.__settlementRenderer().hexCenterScreen(coord);
-              return [p.x, p.y];
-            }
-            """,
-            new { q, r });
-        await page.Mouse.ClickAsync(box.X + (float)point[0], box.Y + (float)point[1]);
+        double[] point;
+        try
+        {
+            var handle = await page.WaitForFunctionAsync(HexClickPointOnCanvasScript, new { q, r }, new() { Timeout = 60_000 });
+            point = (await handle.JsonValueAsync<double[]>())!;
+        }
+        catch (PlaywrightException ex)
+        {
+            var covering = await page.EvaluateAsync<string>(HexClickPointCoverScript, new { q, r });
+            throw new InvalidOperationException($"Hex {q},{r} never became clickable on the map: {covering}.", ex);
+        }
+
+        await page.Mouse.ClickAsync((float)point[0], (float)point[1]);
     }
+
+    /// <summary>
+    /// The page point of hex <c>{q, r}</c>'s centre when the element there is the map canvas, else a falsy value (so
+    /// <c>WaitForFunctionAsync</c> keeps polling).
+    /// </summary>
+    private const string HexClickPointOnCanvasScript = """
+        (coord) => {
+          const renderer = window.__settlementRenderer?.();
+          const canvas = document.querySelector('canvas');
+          if (!renderer || !canvas) return null;
+          const p = renderer.hexCenterScreen(coord);
+          const rect = canvas.getBoundingClientRect();
+          const x = rect.left + p.x;
+          const y = rect.top + p.y;
+          return document.elementFromPoint(x, y) === canvas ? [x, y] : null;
+        }
+        """;
+
+    /// <summary>What sits on top of hex <c>{q, r}</c>'s click point, for <see cref="ClickHexAsync"/>'s timeout message.</summary>
+    private const string HexClickPointCoverScript = """
+        (coord) => {
+          const renderer = window.__settlementRenderer?.();
+          const canvas = document.querySelector('canvas');
+          if (!renderer || !canvas) return `renderer ${!!renderer}, canvas ${!!canvas}`;
+          const p = renderer.hexCenterScreen(coord);
+          const rect = canvas.getBoundingClientRect();
+          const el = document.elementFromPoint(rect.left + p.x, rect.top + p.y);
+          if (!el) return `point ${Math.round(rect.left + p.x)},${Math.round(rect.top + p.y)} is outside the viewport`;
+          const owner = el.closest('[data-testid]');
+          return `covered by <${el.tagName.toLowerCase()} class="${el.getAttribute('class') ?? ''}">`
+            + (owner ? ` in [data-testid=${owner.getAttribute('data-testid')}]` : '')
+            + ` "${(el.textContent ?? '').trim().slice(0, 80)}"`;
+        }
+        """;
 
     /// <summary>
     /// Sets the map's "Smooth edges" setting (<c>lib/perf/antialiasPreference.ts</c>) to off, the way a player does: through
@@ -271,10 +345,11 @@ public static class LiveFrontendTestHelpers
     /// <summary>
     /// Builds <paramref name="building"/> through the open ring menu the way a player does: the Build hub, then
     /// <paramref name="category"/>, then the building bubble. The onboarding ring is the map's own two-lane ring
-    /// (<c>useBuildRing</c>), so a building is never on the first layer. Waits for each layer swap to land, as
+    /// (<c>useBuildRing</c>). A category that holds only this one building on the hex is not offered: the building then
+    /// stands on the Build lane itself, so pass <c>null</c> as the category. Waits for each layer swap to land, as
     /// RingMenu ignores navigation clicks until it has.
     /// </summary>
-    public static async Task BuildThroughRingAsync(IPage page, string category, string building)
+    public static async Task BuildThroughRingAsync(IPage page, string? category, string building)
     {
         await page.EvaluateAsync(RingTimelineScript);
         var swapped = page.Locator(".ring-backdrop:not([data-swapping])");
@@ -282,11 +357,14 @@ public static class LiveFrontendTestHelpers
         await Assertions.Expect(build).ToBeVisibleAsync(new() { Timeout = 10_000 });
         await build.ClickAsync();
         await ExpectSwapLandedAsync(page, swapped, "Build");
-        var categoryBubble = page.Locator(".ring-bubble:not(.back):not(.child)", new PageLocatorOptions { HasText = category }).First;
-        await Assertions.Expect(categoryBubble).ToBeVisibleAsync(new() { Timeout = 10_000 });
-        await categoryBubble.ClickAsync();
-        await ExpectSwapLandedAsync(page, swapped, category);
-        var buildingBubble = page.Locator(".ring-bubble.child", new PageLocatorOptions { HasText = building }).First;
+        if (category is not null)
+        {
+            var categoryBubble = page.Locator(".ring-bubble:not(.back):not(.child)", new PageLocatorOptions { HasText = category }).First;
+            await Assertions.Expect(categoryBubble).ToBeVisibleAsync(new() { Timeout = 10_000 });
+            await categoryBubble.ClickAsync();
+            await ExpectSwapLandedAsync(page, swapped, category);
+        }
+        var buildingBubble = page.Locator(category is null ? ".ring-bubble:not(.back):not(.child)" : ".ring-bubble.child", new PageLocatorOptions { HasText = building }).First;
         await Assertions.Expect(buildingBubble).ToBeVisibleAsync(new() { Timeout = 10_000 });
         await buildingBubble.ClickAsync();
     }

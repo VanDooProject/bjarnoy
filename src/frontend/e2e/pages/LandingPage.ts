@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { waitForMapReady } from '../support/render';
 
-/** The landing page (`/`): the settlement preview with the "choose where your realm begins" heading. */
+/** The landing page (`/`): the settlement preview with the "choose where your settlement begins" heading. */
 export class LandingPage {
   readonly page: Page;
 
@@ -10,7 +10,7 @@ export class LandingPage {
   }
 
   get heading() {
-    return this.page.getByRole('heading', { name: /choose where your realm begins/i });
+    return this.page.getByRole('heading', { name: /choose where your settlement begins/i });
   }
 
   /** Opens the landing page without the intro and waits until the preview map and its heading are up. */

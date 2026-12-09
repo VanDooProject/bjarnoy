@@ -123,4 +123,44 @@ describe('bridge movement (mirror of BridgeMovementTests.cs)', () => {
     const shut = hoursFrom(WEST, gamePathContext({ ...world, standingBridges: undefined }, RULES, 1, OWNER), 100);
     expect(shut.has(coordKey(EAST))).toBe(false);
   });
+  describe('fords (bear rapids)', () => {
+    const fords = { hexes: new Set([coordKey(SPAN)]), riverCrossingCost: RULES.riverCrossingCost };
+    const fordCtx = (terrain: Map<string, Terrain>, standing: StandingBridges, walker: string): PathContext => ({
+      ...ctxFor(terrain, standing, walker),
+      restrictions: bridgeRestrictions(standing, walker, new Set(), fords),
+    });
+
+    it('opens the wide river at the stream price for everyone', () => {
+      const ctx = fordCtx(strip(), new Map(), STRANGER);
+      expect(ctx.restrictions?.bridgeCost?.(SPAN)).toBe(9);
+      expect(ctx.restrictions?.bridgeCost?.({ q: 3, r: 1 })).toBeNull();
+      const path = findPath(WEST, EAST, ctx)!;
+      expect(path).not.toBeNull();
+      expect(pathCost(path, ctx)).toBeCloseTo(3 + 9.0, 9);
+    });
+
+    it('is not empty on its own, and is empty without bridges and fords', () => {
+      expect(bridgeRestrictions(new Map(), OWNER, new Set(), fords)).toBeDefined();
+      expect(bridgeRestrictions(new Map(), OWNER, new Set(), { hexes: new Set(), riverCrossingCost: 8 })).toBeUndefined();
+    });
+
+    it('lets a standing bridge on the ford win, a guarded one shutting a stranger', () => {
+      expect(fordCtx(strip(), bridges(3), STRANGER).restrictions?.bridgeCost?.(SPAN)).toBe(1.5);
+      expect(fordCtx(strip(), bridges(1), STRANGER).restrictions?.bridgeCost?.(SPAN)).toBe(6);
+      expect(fordCtx(strip(), bridges(4), STRANGER).restrictions?.bridgeCost?.(SPAN)).toBeNull();
+      expect(findPath(WEST, EAST, fordCtx(strip(), bridges(4), STRANGER))).toBeNull();
+    });
+
+    it('comes through gamePathContext from the world view', () => {
+      const terrain = strip();
+      const river: RiverTile[] = [];
+      for (let r = -3; r <= 3; r++) river.push({ q: 3, r, shape: 'straight', width: 'river', inDirections: ['NW'], outDirection: 'SE' } as RiverTile);
+      const world: MovementWorldView = {
+        getTile: (q, r) => ({ terrain: terrain.get(`${q},${r}`) ?? 'sea' }),
+        getRiverTile: (q, r) => river.find((t) => t.q === q && t.r === r),
+        fords: () => new Set([coordKey(SPAN)]),
+      };
+      expect(hoursFrom(WEST, gamePathContext(world, RULES, 1, OWNER), 100).get(coordKey(EAST))).toBeCloseTo(3 + 9.0, 9);
+    });
+  });
 });

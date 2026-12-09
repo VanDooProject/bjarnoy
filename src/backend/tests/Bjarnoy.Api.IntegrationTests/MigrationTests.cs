@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -146,7 +147,7 @@ public sealed class MigrationTests
         var exitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, output, Ct);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, output.ToString());
         var worlds = await factory.GetWorldsAsync(Ct);
         var world = Assert.Single(worlds);
         Assert.Equal(MigrationCommand.DefaultWorldName, world.Name);
@@ -160,18 +161,37 @@ public sealed class MigrationTests
         // catastrophe rather than a nuisance.
         await using var factory = BjarnoyApiFactory.Sqlite();
         await using var first = new StringWriter();
-        await MigrationCommand.RunAsync(
+        var firstExitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, first, Ct);
+        Assert.True(firstExitCode == 0, first.ToString());
         var seeded = Assert.Single(await factory.GetWorldsAsync(Ct));
 
         await using var second = new StringWriter();
         var exitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, second, Ct);
 
-        Assert.Equal(0, exitCode);
+        Assert.True(exitCode == 0, second.ToString());
         var after = Assert.Single(await factory.GetWorldsAsync(Ct));
         Assert.Equal(seeded.Id, after.Id);
         Assert.Contains("created nothing", second.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Ensuring_a_world_that_cannot_be_generated_fails_and_says_why()
+    {
+        // No island fits in radius 1, so every seed the seeding draws comes up
+        // empty. The deploy must stop on that and its log must say so, not
+        // "No world was created" with no reason.
+        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var tiny = factory.WithWebHostBuilder(
+            b => b.UseSetting(MigrationCommand.DefaultWorldRadiusKey, "1"));
+        await using var output = new StringWriter();
+
+        var exitCode = await MigrationCommand.RunAsync(
+            tiny.Services, MigrationCommandKind.ApplyAndEnsureWorld, output, Ct);
+
+        Assert.Equal(MigrationCommand.FailureExitCode, exitCode);
+        Assert.Contains("produced no islands", output.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -372,7 +392,7 @@ public sealed class MigrationTests
     }
 
     /// <summary>
-    /// Existing garrisons stand at the settlement's centre when the garrison-spots migration runs, ships at the Dockyard nearest
+    /// Existing garrisons stand at the settlement's centre when the garrison-spots migration runs, ships at the Harbour nearest
     /// the centre (by hex distance, ties by Q, then R) or the centre when there is none; an army's home spot and a guest's spot
     /// follow the same rule. The rows are written through the model, then the schema is taken back to the migration before
     /// <c>AddGarrisonSpots</c> (which drops the spot columns) and migrated forward again, so the data step runs over them.
@@ -419,12 +439,12 @@ public sealed class MigrationTests
                 var harbourSettlement = Settle(harbour, 3, 4);
                 foreach (var (q, r) in new[] { (7, 4), (5, 6), (9, 9) })
                 {
-                    harbourSettlement.Buildings.Add(new PlacedBuildingEntity { SettlementId = harbour, Q = q, R = r, Type = BuildingType.Dockyard, Level = 1 });
+                    harbourSettlement.Buildings.Add(new PlacedBuildingEntity { SettlementId = harbour, Q = q, R = r, Type = BuildingType.Harbour, Level = 1 });
                 }
 
                 harbourSettlement.Garrison.Add(new UnitStackEntity { SettlementId = harbour, UnitType = UnitType.Spearman, Count = 5 });
                 harbourSettlement.Garrison.Add(new UnitStackEntity { SettlementId = harbour, UnitType = UnitType.Karve, Count = 2 });
-                harbourSettlement.Garrison.Add(new UnitStackEntity { SettlementId = harbour, UnitType = UnitType.Longship, Count = 1 });
+                harbourSettlement.Garrison.Add(new UnitStackEntity { SettlementId = harbour, UnitType = UnitType.Snekkja, Count = 1 });
                 var inlandSettlement = Settle(inland, 20, 20);
                 inlandSettlement.Garrison.Add(new UnitStackEntity { SettlementId = inland, UnitType = UnitType.Karve, Count = 3 });
                 context.Settlements.AddRange(harbourSettlement, inlandSettlement);
@@ -461,7 +481,7 @@ public sealed class MigrationTests
                 Assert.Equal((3, 4), SpotOf(harbour, UnitType.Spearman));
                 // Two docks are four hexes from the centre; the lower Q wins, the farther one never does.
                 Assert.Equal((5, 6), SpotOf(harbour, UnitType.Karve));
-                Assert.Equal((5, 6), SpotOf(harbour, UnitType.Longship));
+                Assert.Equal((5, 6), SpotOf(harbour, UnitType.Snekkja));
                 Assert.Equal((20, 20), SpotOf(inland, UnitType.Karve));
 
                 var armies = await context.Armies.AsNoTracking().ToListAsync(Ct);

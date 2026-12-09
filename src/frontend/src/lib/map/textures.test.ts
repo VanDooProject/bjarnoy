@@ -35,10 +35,15 @@ import {
   selectVariantFrames,
   type FamilyFrame,
   type TileTextures,
+  keptOrientation,
+  giantOrientationFor,
+  peakBaseTextureFor,
+  peakTopTextureFor,
 } from './textures';
+import { peakCoverage, type PeakPlacement } from './peakPieces';
 import { PALISADE_FAMILY } from './palisadeTiles';
 import { bend60OrientationOf, bendOrientationOf, TILE_ORIENTATIONS } from './types';
-import type { BogTile, RiverTile, Tile } from './types';
+import type { BogTile, RiverTile, Tile, TileOrientation } from './types';
 import { findAtlasClip, findAtlasFrame, swayFramesPerColumn, swayPeriodFrames, type AtlasClip, type LoadedAtlas } from './atlas';
 import { clipFrameIndex, clipTimingOf, sharedClockPlayback } from './clipPlayback';
 
@@ -235,6 +240,7 @@ describe('KEY_FAMILY new building families (map fix #1)', () => {
 
   it('maps the new Bend60 sawmill composite to its own family', () => {
     expect(KEY_FAMILY.sawmillbend60).toBe('sawmillbend60');
+    expect(KEY_FAMILY.cropmillbend).toBe('cropmillbend');
   });
 
   it('never maps the grass/inland sawmill family — see textureKeyFor/riverBuildingArtFor\'s "never grass" guard', () => {
@@ -308,8 +314,14 @@ describe('riverBuildingArtFor', () => {
     expect(result).toEqual({ key: 'cropmill', orientation: expected.orientation });
   });
 
-  it('refuses a Crop Mill on a bend river tile — its art has no bend composite (riverBuildingAllowedHere already keeps this from being placed)', () => {
+  it('resolves a Crop Mill on a (gentle) bend river tile to cropmillbend, at the river art\'s own orientation', () => {
     const river = riverTile('bend', 'NW', 'SW');
+    const expected = riverArtFor(river, null);
+    expect(riverBuildingArtFor('cropmill', river)).toEqual({ key: 'cropmillbend', orientation: expected.orientation });
+  });
+
+  it('refuses a Crop Mill on a tight (bend60) river tile — its art has no composite for it', () => {
+    const river = riverTile('bend60', 'NW', 'SW');
     expect(riverBuildingArtFor('cropmill', river)).toBeUndefined();
   });
 
@@ -499,11 +511,11 @@ describe('classifyFamilyFrames', () => {
         { sparse: true },
       );
       const wrap = (c: typeof level1) =>
-        ({ base: {}, baseIndexed: { dockyard: c.baseIndexed }, top: { dockyard: c.top }, animTop: {}, wastedCoastalBase: emptyOrientationArrayMap(), wastedCoastalTop: emptyOrientationArrayMap(), lavaRiverBase: {}, lavaRiverTop: {}, giants: {}, giantAnims: {} }) as unknown as TileTextures;
+        ({ base: {}, baseIndexed: { harbour: c.baseIndexed }, top: { harbour: c.top }, animTop: {}, wastedCoastalBase: emptyOrientationArrayMap(), wastedCoastalTop: emptyOrientationArrayMap(), lavaRiverBase: {}, lavaRiverTop: {}, giants: {}, giantAnims: {} }) as unknown as TileTextures;
 
       const merged = mergeTileTextures(wrap(level1), wrap(statics));
 
-      expect(merged.baseIndexed.dockyard?.SE).toEqual(['dockyard_SE_level000_base', 'dockyard_SE_level001_base', 'dockyard_SE_level002_base']);
+      expect(merged.baseIndexed.harbour?.SE).toEqual(['dockyard_SE_level000_base', 'dockyard_SE_level001_base', 'dockyard_SE_level002_base']);
     });
   });
 });
@@ -819,6 +831,40 @@ describe('textureKeyFor inland lakes', () => {
 
     expect(baseTextureFor(textures, lake)).toBe(baseTextureFor(textures, sea));
     expect(baseTextureFor(textures, lake)).toBe('coastal-base');
+  });
+});
+
+describe('a building whose own atlas family is not loaded yet', () => {
+  const perRotation = <T>(value: T) => Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, value]));
+  const textures = {
+    base: { sea: perRotation('sea-base'), wasteland: perRotation('wasteland-base'), grass: perRotation('grass-base') },
+    baseIndexed: { bog: perRotation(['bog-base']) },
+    top: {},
+    animTop: {},
+    coastalBase: perRotation(['coastal-base']),
+    coastalTop: perRotation(['coastal-top']),
+    wastedCoastalBase: perRotation(['wasted-coastal-base']),
+    wastedCoastalTop: perRotation(['wasted-coastal-top']),
+  } as unknown as TileTextures;
+  const tile = (extra: Partial<Tile>): Tile => ({ q: 0, r: 0, terrain: 'grass', variant: 0, orientation: 'NW', ...extra });
+
+  it('draws a Fishing Hut on a coastal inland lake hex with the coastal water base', () => {
+    const hut = tile({ terrain: 'inlandlake', isCoastalWater: true, buildingType: 'fishinghut' });
+    expect(baseTextureFor(textures, hut)).toBe('coastal-base');
+  });
+
+  it('draws a Fishing Hut on an open inland lake hex with the sea base', () => {
+    const hut = tile({ terrain: 'inlandlake', buildingType: 'fishinghut' });
+    expect(baseTextureFor(textures, hut)).toBe('sea-base');
+  });
+
+  it('draws a bog building on the bog moss base, not a missing terrain base', () => {
+    const tower = tile({ buildingType: 'tower', bog: { kind: 'bog' } as Tile['bog'] });
+    expect(baseTextureFor(textures, tower)).toBe('bog-base');
+  });
+
+  it('draws a building on wasted ground with the wasted base', () => {
+    expect(baseTextureFor(textures, tile({ wasted: true, buildingType: 'lumberjack' }))).toBe('wasteland-base');
   });
 });
 
@@ -1899,6 +1945,8 @@ describe('bog buildings and lake decorations', () => {
     expect(KEY_FAMILY.hammerschmiede).toBe('hammerschmiede');
     expect(KEY_FAMILY.hammerschmiedebend).toBe('hammerschmiede_bend');
     expect(KEY_FAMILY.fisherhutlake).toBe('fisherhut_lake');
+    expect(KEY_FAMILY.fisherhutlakeshore).toBe('fisherhut_lakeshore');
+    expect(KEY_FAMILY.fisherhutinlet).toBe('fisherhut_inlet');
     expect(KEY_FAMILY.claybrickworks).toBe('claybrickworks');
   });
 
@@ -1914,6 +1962,22 @@ describe('bog buildings and lake decorations', () => {
     expect(textureKeyFor(tower({ terrain: 'forest' }))).toBe('towerforest');
     expect(textureKeyFor(tower({ terrain: 'forest', forestKind: 'taiga' }))).toBe('towerforest');
     expect(textureKeyFor(tower({ terrain: 'bog', bog: bog('bog', [], null) }))).toBe('towerbog');
+  });
+
+  it('draws a Reindeer Herder with its one (grass) art whatever the ground', () => {
+    const herder = (terrain: 'forest' | 'grass'): Tile => ({ q: 0, r: 0, terrain, buildingType: 'reindeerherder', buildingLevel: 1 });
+
+    expect(textureKeyFor(herder('forest'))).toBe('reindeerherder');
+    expect(textureKeyFor(herder('grass'))).toBe('reindeerherder');
+  });
+
+  it('draws the Barracks with the ring barracks art', () => {
+    expect(KEY_FAMILY.barracks).toBe('barracksring');
+  });
+
+  it('maps the Harbour to its own art family and the Shipyard to the dockyard one', () => {
+    expect(KEY_FAMILY.harbour).toBe('harbour');
+    expect(KEY_FAMILY.shipyard).toBe('dockyard');
   });
 
   it('draws a Longhouse on sand with its own beach art and keeps the grass one on grass', () => {
@@ -1935,6 +1999,29 @@ describe('bog buildings and lake decorations', () => {
     expect(shoreOrientation).not.toBe('NW');
     expect(baseTextureFor(textures, half)).toBe(`fisherhutlake-base-${shoreOrientation}`);
     expect(topTextureFor(textures, half)).toBe(`fisherhutlake-top-${shoreOrientation}`);
+  });
+
+  it('draws a Fishing Hut on a shore with the lake shore art, turned like the shore, and never on other bog kinds', () => {
+    const shore: Tile = { q: 0, r: 0, terrain: 'bog', orientation: 'NW', buildingType: 'fishinghut', buildingLevel: 2, bog: bog('shore', [], null, ['SE', 'E']) };
+    expect(textureKeyFor(shore)).toBe('fisherhutlakeshore');
+    expect(textureKeyFor({ ...shore, bog: bog('mouth', ['W'], 'E', ['E']) })).toBe('fishinghut');
+
+    const textures = labelled(['fisherhutlakeshore']);
+    const shoreOrientation = bogOrientationFor(shore.bog!, 'NW');
+    expect(shoreOrientation).not.toBe('NW');
+    expect(baseTextureFor(textures, shore)).toBe(`fisherhutlakeshore-base-${shoreOrientation}`);
+    expect(topTextureFor(textures, shore)).toBe(`fisherhutlakeshore-top-${shoreOrientation}`);
+  });
+
+  it('draws a Fishing Hut on an inlet with the inlet art, turned like the inlet tile', () => {
+    const inlet: Tile = { q: 0, r: 0, terrain: 'bog', orientation: 'NW', buildingType: 'fishinghut', buildingLevel: 2, bog: bog('inlet', [], null, ['SE']) };
+    expect(textureKeyFor(inlet)).toBe('fisherhutinlet');
+
+    const textures = labelled(['fisherhutinlet']);
+    const inletOrientation = bogOrientationFor(inlet.bog!, 'NW');
+    expect(inletOrientation).not.toBe('NW');
+    expect(baseTextureFor(textures, inlet)).toBe(`fisherhutinlet-base-${inletOrientation}`);
+    expect(topTextureFor(textures, inlet)).toBe(`fisherhutinlet-top-${inletOrientation}`);
   });
 
   it('draws a Hammer Forge on a creek as the straight or bend river mill, turned like the creek', () => {
@@ -2687,4 +2774,103 @@ describe('coastal water props', () => {
       }
     }
   });
+});
+
+describe('kept orientations', () => {
+  it('maps every orientation onto the views the art ships, by modulo', () => {
+    const kept = ['NE', 'SE'] as const;
+    expect(TILE_ORIENTATIONS.map((o) => keptOrientation(o, kept))).toEqual(
+      TILE_ORIENTATIONS.map((_o, i) => kept[i % 2]),
+    );
+    expect(keptOrientation('NW', [])).toBe('NW');
+  });
+
+  it('draws a giant whose pack ships only NE and SE in one of those two, and a full pack in its own orientation', () => {
+    const map = (os: readonly string[]) =>
+      Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, os.includes(o) ? { C: `c_${o}` } : {}]));
+    const textures = { giants: { 'naglfar#1': map(['NE', 'SE']), giantutgard: map(TILE_ORIENTATIONS) } } as unknown as TileTextures;
+    for (const o of TILE_ORIENTATIONS) {
+      expect(['NE', 'SE']).toContain(giantOrientationFor(textures, 'naglfar#1', o));
+      expect(giantOrientationFor(textures, 'giantutgard', o)).toBe(o);
+    }
+  });
+
+  it('draws a building whose art ships only some rotations in one of them, and its clip with it', () => {
+    const kept = ['NE', 'SW', 'SE'];
+    const top = Object.fromEntries(TILE_ORIENTATIONS.map((o) => [o, kept.includes(o) ? ['l0', `top_${o}`] : []]));
+    const anim = Object.fromEntries(
+      TILE_ORIENTATIONS.map((o) => [o, kept.includes(o) ? [undefined, { textures: [`f_${o}`], fps: 6, playback: 'loop' }] : []]),
+    );
+    const textures = { top: { reindeerherder: top }, animTop: { reindeerherder: anim } } as unknown as TileTextures;
+    const herder = (orientation: TileOrientation): Tile => ({
+      q: 0,
+      r: 0,
+      terrain: 'grass',
+      orientation,
+      buildingType: 'reindeerherder',
+      buildingLevel: 1,
+    });
+    // kept in TILE_ORIENTATIONS order: [NE, SW, SE]; E/W -> NE, NE/SW -> SW, NW/SE -> SE
+    expect(TILE_ORIENTATIONS.map((o) => topTextureFor(textures, herder(o)))).toEqual(
+      ['top_NE', 'top_SW', 'top_SE', 'top_NE', 'top_SW', 'top_SE'],
+    );
+    expect(topAnimFor(textures, herder('W'))?.textures).toEqual(['f_NE']);
+  });
+});
+
+// Peak-style pieces (peakPieces.ts): the `peak` pack's part frames carry `bjarnoy.giant.hex`, and a water look's outflow hex has
+// its own base family.
+describe('peak piece art', () => {
+  const fakeTexture = (name: string) => ({ label: name }) as unknown as Texture;
+
+  /** A `peak-terrain` stand-in: `peaksc_pair` in camera E (part q1_r0 lands on map offset 0,1) and the seep look with its base. */
+  function peakAtlas(): LoadedAtlas {
+    const atlas: LoadedAtlas = { textures: {}, frameMeta: {}, clips: {} };
+    const part = (name: string, family: string, hex: [number, number]) => {
+      atlas.textures[name] = fakeTexture(name);
+      atlas.frameMeta[name] = { family, layer: 'top', giant: { part: 'q0_r0', axial: [0, 0], hex, offset: [0, 0] } };
+    };
+    part('peaksc_pair_E_level000_part_q0_r0', 'peaksc_pair', [0, 0]);
+    part('peaksc_pair_E_level000_part_q1_r0', 'peaksc_pair', [0, 1]);
+    part('peakspring_seep_SE_level000_part_q0_r0', 'peakspring_seep', [0, 0]);
+    atlas.textures.peakspring_seep_base_SE_base = fakeTexture('peakspring_seep_base_SE_base');
+    atlas.frameMeta.peakspring_seep_base_SE_base = { family: 'peakspring_seep_base', layer: 'base' };
+    return atlas;
+  }
+
+  const seep: PeakPlacement = {
+    piece: 'peakspring_seep',
+    anchor: { q: 2, r: 2 },
+    orientation: 'SE',
+    cells: [{ q: 2, r: 2 }],
+    exits: [],
+    outflow: { cell: { q: 2, r: 2 }, direction: 'E' },
+    bases: [{ cell: { q: 2, r: 2 }, family: 'peakspring_seep_base', orientation: 'SE' }],
+  };
+  const pair: PeakPlacement = { piece: 'peaksc_pair', anchor: { q: 0, r: 0 }, orientation: 'E', cells: [{ q: 0, r: 0 }, { q: 0, r: 1 }], exits: [] };
+
+  it('resolves each covered hex to its own part, and the outflow hex to its look base', () => {
+    const textures = buildTileTextures([peakAtlas()]);
+    const coverage = peakCoverage([pair, seep]);
+    expect(peakTopTextureFor(textures, coverage.get('0,1')!)).toBe(textures.peakParts!.peaksc_pair!.E.get('0,1'));
+    expect((peakTopTextureFor(textures, coverage.get('0,1')!) as unknown as { label: string }).label).toBe('peaksc_pair_E_level000_part_q1_r0');
+    expect((peakBaseTextureFor(textures, coverage.get('2,2')!) as unknown as { label: string }).label).toBe('peakspring_seep_base_SE_base');
+    expect(peakBaseTextureFor(textures, coverage.get('0,0')!)).toBeUndefined();
+  });
+
+  it('has no peak art at all without the peak pack, so every covered hex draws single-tile', () => {
+    const textures = buildTileTextures([terrainOnly()]);
+    const coverage = peakCoverage([pair, seep]);
+    expect(peakTopTextureFor(textures, coverage.get('0,0')!)).toBeUndefined();
+    expect(peakBaseTextureFor(textures, coverage.get('2,2')!)).toBeUndefined();
+  });
+
+  it('keeps the peak art when a later load is merged in', () => {
+    const merged = mergeTileTextures(buildTileTextures([terrainOnly()]), buildTileTextures([peakAtlas()]));
+    expect(peakTopTextureFor(merged, peakCoverage([pair]).get('0,0')!)).toBeDefined();
+  });
+
+  function terrainOnly(): LoadedAtlas {
+    return { textures: { grasstile_E_base: fakeTexture('g') }, frameMeta: { grasstile_E_base: { family: 'grasstile', layer: 'base' } }, clips: {} };
+  }
 });

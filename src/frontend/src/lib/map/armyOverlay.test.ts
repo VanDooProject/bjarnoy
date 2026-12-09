@@ -20,9 +20,16 @@ const army: ForeignArmyResponse = {
     edgeHours: [0, 0.5],
     arrivesAt: '2026-01-01T05:00:00Z',
   },
+  stacks: [{ unit: 'ship', count: 2 }],
+  visionRadius: null,
 };
 
 describe('foreignArmyMarker', () => {
+  it('shares our vision only for an army the server sent a radius for (a guildmate), with that radius', () => {
+    expect(foreignArmyMarker({ ...army, relation: 'guild', visionRadius: 4 })).toMatchObject({ sharesVision: true, visionRadius: 4 });
+    expect(foreignArmyMarker(army)).toMatchObject({ sharesVision: false, visionRadius: 0 });
+  });
+
   it('is a foreign, never selected marker on the stretch it was given, ship or flag as sent', () => {
     const marker = foreignArmyMarker(army);
 
