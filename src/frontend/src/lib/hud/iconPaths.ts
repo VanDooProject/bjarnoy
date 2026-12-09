@@ -32,9 +32,8 @@ export const ARMY_PATHS = ['M6 21V3.5', 'M6 4.5h11.5L15 8l2.5 3.5H6'] as const;
 /** A pair of scales: a trade. */
 export const TRADE_PATHS = ['M12 4v15.5M8 20h8M5 7h14', 'M5 7 2.5 12.5a2.6 2.6 0 0 0 5 0Z', 'M19 7l-2.5 5.5a2.6 2.6 0 0 0 5 0Z'] as const;
 
-/** An envelope with a dot: the Reports panel itself. */
+/** An envelope: the Reports panel itself. */
 export const LETTER_PATHS = ['M4 6.5h16v11.5H4Z', 'M4 7l8 6 8-6'] as const;
-export const LETTER_DOT = { cx: 17.5, cy: 17.5, r: 2.6 } as const;
 
 /** A map pin (drawn at stroke width 2.2): a report's location link. */
 export const PIN_PATH = 'M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z';
