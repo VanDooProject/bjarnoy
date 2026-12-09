@@ -13,7 +13,7 @@ import {
   ravensRings,
   wisdomBuildTimeFactor,
 } from './buildingEconomy';
-import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding } from './ringCatalogue';
+import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding, type RiverSite } from './ringCatalogue';
 import { canPlacePalisade, type PalisadeRefusal, type WallSet } from './palisadeTiles';
 import type { PalisadeWalls } from './palisadeMovement';
 import type { StandingBridges } from './bridgeMovement';
@@ -1133,6 +1133,12 @@ export class WorldModel {
     return riverVariantAt(coord.q, coord.r, { seed: this.seed, generation: this.generation }, shape);
   }
 
+  /** The river tile on `coord` as the placement rules read it (shape, art variant, width), or `undefined` with no river there. */
+  riverSiteAt(coord: AxialCoord): RiverSite | undefined {
+    const river = this.getRiverTile(coord.q, coord.r);
+    return river ? { shape: river.shape, variant: this.riverVariantAt(coord, river.shape), width: river.width } : undefined;
+  }
+
   /**
    * Which crop `settlementId`'s own island grows, resolved from its stored
    * `islandId` against `listIslands()` — or `undefined` if either is
@@ -1241,7 +1247,7 @@ export class WorldModel {
   /**
    * Whether `at` would satisfy the backend's own start-position rule
    * (`WorldGenerator.FindStartPositions`): a Grass hex off any river with at least one
-   * Forest and two Grass neighbours, no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
+   * Forest and two Grass neighbours (a river neighbour counts as neither), no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
    * has no backend to ask for a real start position — `findLandfall` uses
    * this to steer clear of a coastal sliver of sand or a lone tile at an
    * island's tip, which the literal nearest land hex to a click can
@@ -1257,6 +1263,8 @@ export class WorldModel {
     let forest = 0;
     let grass = 0;
     for (const n of neighbors(at)) {
+      // A river replaces the ground under it: a river neighbour is neither forest nor grass.
+      if (this.getRiverTile(n.q, n.r)) continue;
       const terrain = this.getTile(n.q, n.r).terrain;
       if (terrain === 'forest') forest++;
       else if (terrain === 'grass') grass++;
@@ -1638,6 +1646,19 @@ export class WorldModel {
   claimDiscsOf(settlementId: string): ClaimDisc[] {
     const settlement = this.settlements.get(settlementId);
     return settlement ? this.claimDiscsFor(settlement) : [];
+  }
+
+  /**
+   * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What the settlers' founding
+   * spacing is measured against, mirroring the backend's all-realm discs. Every settlement's centre also counts as a radius-0 disc:
+   * a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken and still blocks founding.
+   */
+  allClaimDiscs(): ClaimDisc[] {
+    const settlements = [...this.settlements.values()];
+    return [
+      ...settlements.flatMap((settlement) => this.claimDiscsFor(settlement)),
+      ...settlements.map((settlement) => ({ q: settlement.q, r: settlement.r, radius: 0 })),
+    ];
   }
 
   /**
@@ -2390,8 +2411,8 @@ export class WorldModel {
     // onRiverTile and BuildingDefinition.RequiresRiverShape/ExcludedRiverVariants,
     // see riverBuildingAllowedHere). textures.ts's riverBuildingArtFor reads
     // this same own-hex river tile to pick which composite (and orientation) to render.
-    const riverAtHex = this.getRiverTile(at.q, at.r);
-    return riverBuildingAllowedHere(type, riverAtHex?.shape, riverAtHex ? this.riverVariantAt(at, riverAtHex.shape) : undefined, riverAtHex?.width);
+    const river = this.riverSiteAt(at);
+    return riverBuildingAllowedHere(type, river?.shape, river?.variant, river?.width);
   }
 
   placeBuilding(settlementId: string, at: AxialCoord, type: Tile['buildingType']): boolean {

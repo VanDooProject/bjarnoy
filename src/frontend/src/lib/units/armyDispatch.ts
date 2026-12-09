@@ -764,7 +764,7 @@ export function armyStatusLabel(
     atHome: boolean;
     supporting: boolean;
     position: HexPoint;
-    movement: ArmyTimingMovement | null;
+    movement: (ArmyTimingMovement & Pick<MovementResponse, 'isFleeing'>) | null;
     mission: string;
     gatheringId?: string | null;
     gatherDepartsAt?: string | null;
@@ -774,6 +774,8 @@ export function armyStatusLabel(
 ): string {
   if (army.atHome) return i18n.global.t('hud.armyStatus.atHome');
   if (army.movement?.isStranded) return i18n.global.t('hud.armyStatus.cannotGetHome');
+  // Fleeing after a lost field battle: on its way home, but not by the player's order.
+  if (army.movement?.isFleeing) return i18n.global.t('hud.armyStatus.fleeing');
   if (army.supporting) {
     return targetSettlementName
       ? i18n.global.t('hud.armyStatus.supportingNamed', { name: targetSettlementName })

@@ -109,7 +109,7 @@ function setMission(mission: 'move' | 'attack' | 'support' | 'hunt') {
 // does (issue #40 phase 4) — same list, same search box.
 const targetSearch = ref('');
 const attackTargets = computed(() => {
-  const all = world.listAttackableSettlements();
+  const all = world.listAttackableSettlements(draft.value?.mission);
   const query = targetSearch.value.trim().toLowerCase();
   const filtered = query
     ? all.filter(
@@ -120,7 +120,7 @@ const attackTargets = computed(() => {
 });
 const selectedTarget = computed(() =>
   draft.value?.targetSettlementId
-    ? world.listAttackableSettlements().find((s) => s.id === draft.value?.targetSettlementId) ?? null
+    ? world.listAttackableSettlements(draft.value?.mission).find((s) => s.id === draft.value?.targetSettlementId) ?? null
     : null,
 );
 function pickTarget(settlementId: string) {

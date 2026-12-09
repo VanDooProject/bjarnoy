@@ -813,6 +813,18 @@ describe('WorldModel.placeBuilding — fishing hut and sawmill', () => {
     expect(model.getTile(grass.q, grass.r).buildingType).toBe('sawmill');
   });
 
+  it.each(['forest', 'sand'] as const)('places a sawmill on a river over %s: the river replaces the ground under it', (ground) => {
+    // Regression: the mills were held to grass under the river, so a river over any other ground refused them.
+    const model = new WorldModel(20260825);
+    const { settlement } = foundLandedSettlement(model);
+    const radius = model.borderRadius(settlement);
+    const hex = findOwnedHex(model, settlement, radius, (c) => model.getTile(c.q, c.r).terrain === ground && model.getTile(c.q, c.r).buildingType === undefined);
+    model.setRiverTiles([riverTile(hex, 'straight')]);
+
+    expect(model.placeBuilding(settlement.id, hex, 'sawmill')).toBe(true);
+    expect(model.getTile(hex.q, hex.r).buildingType).toBe('sawmill');
+  });
+
   it('refuses a sawmill on plain grass with no river at all', () => {
     const model = new WorldModel(20260825);
     const { settlement } = foundLandedSettlement(model);
@@ -1835,6 +1847,20 @@ describe('WorldModel wildlife camps', () => {
       expect(model.getRiverTile(at.q, at.r)).toBeUndefined();
       expect(at).not.toEqual(spot);
     }
+  });
+
+  it('a river neighbour counts as neither forest nor grass for a start spot (mirrors WorldGenerator.FindStartPositions)', () => {
+    const isGoodStart = (model: WorldModel, at: { q: number; r: number }) =>
+      (model as unknown as { isGoodStartCandidate(at: { q: number; r: number }): boolean }).isGoodStartCandidate(at);
+    const spot = new WorldModel(DEMO_SEED).findLandfall({ q: 0, r: 0 })!;
+    const model = new WorldModel(DEMO_SEED);
+    expect(isGoodStart(model, spot)).toBe(true);
+
+    // A river over every forest neighbour replaces the forest: the spot has no forest neighbour left.
+    const forest = neighbors(spot).filter((n) => model.getTile(n.q, n.r).terrain === 'forest');
+    expect(forest.length).toBeGreaterThan(0);
+    model.setRiverTiles(forest.map((n) => ({ q: n.q, r: n.r, shape: 'straight' as const, inDirections: [], outDirection: null, width: 'stream' as const })));
+    expect(isGoodStart(model, spot)).toBe(false);
   });
 
   it('findLandfall keeps out of a strong camp\'s guard range plus the margin, but not a weak camp\'s', () => {

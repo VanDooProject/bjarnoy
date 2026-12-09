@@ -2117,6 +2117,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("Count")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("Delivered")
+                        .HasColumnType("INTEGER");
+
                     b.Property<TimeSpan>("PerUnitDuration")
                         .HasColumnType("TEXT");
 

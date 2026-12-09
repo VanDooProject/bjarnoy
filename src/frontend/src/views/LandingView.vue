@@ -63,7 +63,7 @@ import { hexDistance, type AxialCoord } from '../lib/hex/coords';
 import { claimRadiusForLevel } from '../lib/map/shoreline';
 import { ARROW_TIP_GAP_PX, HEX_TARGET_RADIUS_PX, ringBubbleAim } from '../lib/map/guidanceArrowGeometry';
 import type { Tile } from '../lib/map/types';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
+import { buildingName, terrainName, groundName } from '../i18n/catalogueNames';
 import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
 import { useMediaQuery } from '../composables/useMediaQuery';
@@ -474,8 +474,12 @@ watch(isHudDrawerOpen, (open) => {
 // endgame site with the reason).
 const ringActions = computed<RingAction[]>(() => (buildAction.value ? [buildAction.value] : []));
 
-// The hub names the tile the menu is anchored to: its bare terrain plus the hex coordinate.
-const ringTerrainLabel = computed(() => (ringTile.value ? terrainName(ringTile.value.terrain) : ''));
+// The hub names the tile the menu is anchored to: its ground (a river replaces the ground under it) plus the hex coordinate.
+const ringTerrainLabel = computed(() =>
+  ringTile.value && ringCoord.value
+    ? groundName(ringTile.value.terrain, !!world.model.getRiverTile(ringCoord.value.q, ringCoord.value.r))
+    : '',
+);
 const ringCoordLabel = computed(() =>
   ringCoord.value ? t('hud.ringMenu.hexCoord', { q: ringCoord.value.q, r: ringCoord.value.r }) : '',
 );
@@ -698,7 +702,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   // full settlement view's job once onboarding hands off to it), so any
   // other click (the longhouse, a rival's tile, open water) just closes
   // whatever ring is open rather than opening some other UI for it.
-  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile).length > 0) {
+  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile, world.model.riverSiteAt(coord)).length > 0) {
     if (!withinBuildableRange(coord)) {
       showInvalidClickMessage(t('landing.invalidClick.beyondClaim'));
       closeRing();

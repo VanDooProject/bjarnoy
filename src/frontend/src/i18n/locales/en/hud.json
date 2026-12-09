@@ -168,6 +168,7 @@
       "sendSettlers": "Send settlers",
       "foundNeedsSettlers": "{have} / {need} settlers at home",
       "foundNeedsRenown": "Renown {total} / {required}",
+      "foundTooClose": "Too close to a realm. A settlement needs {hexes} hexes beyond every claim border.",
       "foundRenownUnknown": "Checking your renown…",
       "setUpCamp": "Set up camp",
       "campNeedsBuilders": "{have} / {need} camp builders at home",
@@ -465,6 +466,8 @@
     "homeIn": "home in {eta}",
     "campReadyIn": "camp ready in {eta}",
     "campReady": "Camp ready",
+    "fleeing": "Fleeing",
+    "fleeingHomeIn": "fleeing, home in {eta}",
     "movingOn": "Moving on"
   },
   "garrisonSpots": {

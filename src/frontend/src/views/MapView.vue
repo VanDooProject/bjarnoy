@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
+import { buildingName, groundName } from '../i18n/catalogueNames';
 import { useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
@@ -41,9 +41,7 @@ import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
-  foundingLock,
   isCampSite,
-  isShorelineHex,
 } from '../lib/founding';
 import RingMenu, { type RingAction, type RingBuilding, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
@@ -97,7 +95,7 @@ import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
 import type { ArmyClickHit, ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
-import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
+import { isAttackableSettlement, isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
@@ -111,7 +109,7 @@ import { routeProgressAt } from '../lib/units/armyProgress';
 import { foreignArmyLiveCoord } from '../lib/map/armyOverlay';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
-import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
+import { campLockAcross, foundingArmiesStandingAt, isFoundingMission } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
 import { armyStacksAreFleet } from '../lib/units/armyDispatch';
@@ -206,6 +204,14 @@ function writeCameraHash() {
   history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
+// Opening a modal over the map has the router rewrite this entry's URL with its own path, the camera hash of the last
+// navigation; closing it lands back on that URL. Write the camera the map still shows back into it.
+watch(
+  () => isModalRouteName(router.currentRoute.value.name),
+  (modalOpen, wasOpen) => {
+    if (wasOpen && !modalOpen) writeCameraHash();
+  },
+);
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -412,8 +418,11 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.value.hash,
-  (hash) => {
+  [() => route.value.hash, () => isModalRouteName(router.currentRoute.value.name)],
+  ([hash, modalOpen], [, wasModalOpen]) => {
+    // A modal opening or closing over the map swaps which URL the displayed route is read from (the stashed one, the router's
+    // own); neither is a navigation of the map, which stays where the player left it.
+    if (modalOpen !== wasModalOpen) return;
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },
@@ -1017,7 +1026,7 @@ const isMineTile = computed(
 );
 
 // Issue: mobile army dispatch. Every tile's ring gets a "send army" bubble —
-// what it's called depends on who (if anyone) owns the tile: another player's
+// what it's called depends on who (if anyone) owns the tile: a hostile player's
 // settlement reads "Attack" and targets it directly; anything else (any hex of
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
@@ -1030,8 +1039,9 @@ const isMineTile = computed(
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
 // and a target there by hand.
 function sendMissionAt(tile: Tile): 'move' | 'attack' {
-  if (!tile.ownerId) return 'move';
-  return ownRealmAt(tile) ? 'move' : 'attack';
+  if (!tile.ownerId || ownRealmAt(tile)) return 'move';
+  // Only a hostile player's settlement is attacked: an own, a guildmate's or a peace partner's hex gets a plain "Send army here".
+  return isAttackableSettlement(world.model.getSettlement(tile.ownerId)) ? 'attack' : 'move';
 }
 /** The player's realm that owns `tile` (the open realm for its own or a linked member's hex), else null. */
 function ownRealmAt(tile: Tile): string | null {
@@ -1263,12 +1273,12 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
-const { foundingLockHint } = useArmyFoundingOffers();
+const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
 function campActions(tile: Tile): RingAction[] {
-  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
+  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), (c) => world.model.getRiverTile(c.q, c.r))) return [];
   // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
   const lock = campLockAcross(world.sendRealms, unitCatalogue.byType);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
@@ -1311,20 +1321,11 @@ function rootActionList(): RingAction[] {
     return [...siegeActions(tile), ...campActions(tile), sendArmyAction(tile)];
   }
   if (isUnclaimedTile.value) {
-    const onCoast = isShorelineHex(tile, world.model.terrainOf);
-    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
-    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
-    // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
+    // An own army standing right here settles on the spot.
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
+    const founding = foundingBubbleAt(tile, settlesHere);
     return [
-      {
-        id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-        label: onCoast
-          ? t('hud.ringMenu.actions.landHere')
-          : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
-        disabled: lock !== null,
-        hint: lock ? foundingLockHint(lock) : undefined,
-      },
+      ...(founding ? [founding] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1396,8 +1397,7 @@ const ringTerrainLabel = computed(() => {
   const coord = selectedCoord.value;
   if (!tile) return '';
   if (tile.buildingType) return buildingName(tile.buildingType);
-  if (coord && world.model.getRiverTile(coord.q, coord.r)) return t('hud.hoverTooltip.river');
-  return terrainName(tile.terrain);
+  return groundName(tile.terrain, !!coord && !!world.model.getRiverTile(coord.q, coord.r));
 });
 const ringCoordLabel = computed(() => {
   const coord = selectedCoord.value;

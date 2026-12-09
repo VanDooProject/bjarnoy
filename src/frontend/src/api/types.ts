@@ -431,9 +431,9 @@ export interface GarrisonSpotResponse {
 }
 
 /**
- * One queued training batch. `completedCount` is display-only — the whole
- * batch lands in the garrison at once when it completes (see the backend's
- * `TrainingOrder` remarks); `completesInSeconds` is null while the world is
+ * One queued training batch. `completedCount` units are already trained and
+ * have joined the garrison (see the backend's `TrainingOrder` remarks);
+ * `completesInSeconds` is null while the world is
  * frozen, same as `BuildOrderResponse.completesInSeconds`.
  */
 export interface TrainingOrderResponse {
@@ -1249,6 +1249,13 @@ export interface CompleteQueuesResponse {
 export interface PlaceBuildingRequest {
   building: string;
   level: number;
+}
+
+/** An admin's accepted building placement: the settlement as it stands, and what the placement did that the normal rules refuse. */
+export interface AdminPlaceBuildingResponse {
+  settlement: SettlementResponse;
+  /** Codes the editor words itself: `placedOnRiverHex` (the placement went through all the same). */
+  warnings: string[];
 }
 
 /** Signed: a positive count creates units, a negative one removes them. */

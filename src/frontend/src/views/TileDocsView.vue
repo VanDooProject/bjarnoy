@@ -236,7 +236,9 @@ const buildingsByTile = computed(() => {
         if (!def || def.newPlacementDisabled) return false;
         if (tile.coastal) return def.requiresCoastalWater;
         if (tile.inlandLake) return buildingAllowedOnHex(type, { terrain: 'inlandlake', isCoastalWater: true });
-        if (def.requiresCoastalWater || tile.terrain === null) return false;
+        // A river building stands on the river, never on the ground under it (the river replaces that ground).
+        if (tile.river) return def.requiresRiverShapes.length > 0;
+        if (def.requiresCoastalWater || def.requiresRiverShapes.length > 0 || tile.terrain === null) return false;
         return def.allowedTerrain.length === 0 || def.allowedTerrain.includes(tile.terrain);
       })
       .map(typeLabel);
@@ -288,8 +290,7 @@ const buildingsByTile = computed(() => {
           {{ $t('docs.tiles.generation') }} {{ t(`docs.tiles.entries.${tileEntryKey(tile.id)}.generation`) }}
         </p>
       </DocsAdminNote>
-      <p v-if="tile.river" class="buildings">{{ $t('docs.tiles.riverSawmillNote') }}</p>
-      <p v-else class="buildings">
+      <p class="buildings">
         {{ $t('docs.tiles.buildings') }}
         <span v-if="buildingsByTile[tile.id]?.length">{{ buildingsByTile[tile.id]!.join(', ') }}</span>
         <span v-else>{{ $t('docs.tiles.none') }}</span>

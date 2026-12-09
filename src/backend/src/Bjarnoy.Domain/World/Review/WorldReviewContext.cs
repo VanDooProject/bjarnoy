@@ -88,7 +88,7 @@ public sealed class ReviewedIsland
 
         BogLakes = island.BogTiles.Where(t => t.Kind == BogTileKind.Lake).Select(t => t.Coord).ToHashSet();
         InlandLakes = island.InlandLakeTiles.ToHashSet();
-        LandingCandidates = LandingCandidatesOf(island.Tiles, BaseLand);
+        LandingCandidates = LandingCandidatesOf(island.Tiles, BaseLand, Rivers.Keys.ToHashSet());
     }
 
     public GeneratedIsland Island { get; }
@@ -111,17 +111,19 @@ public sealed class ReviewedIsland
 
     /// <summary>
     /// Landing-spot candidates by terrain alone, on the seed terrain before the bog: the bog guarantee's own definition
-    /// (<see cref="BogGenerator"/>, <c>GuaranteeCandidates</c>) - grass with a forest and two grass neighbours and no water
-    /// within two hexes. Giants, strong camps and the bog-in-reach rule are not applied.
+    /// (<see cref="BogGenerator"/>, <c>GuaranteeCandidates</c>) - grass off any river with a forest and two grass neighbours and no
+    /// water within two hexes; a river neighbour counts as neither forest nor grass (the river replaces the ground under it).
+    /// Giants, strong camps and the bog-in-reach rule are not applied.
     /// </summary>
     public IReadOnlyList<HexCoord> LandingCandidates { get; }
 
-    internal static List<HexCoord> LandingCandidatesOf(IReadOnlyList<HexCoord> tiles, Dictionary<HexCoord, Terrain> land)
+    internal static List<HexCoord> LandingCandidatesOf(
+        IReadOnlyList<HexCoord> tiles, Dictionary<HexCoord, Terrain> land, IReadOnlySet<HexCoord> rivers)
     {
         var result = new List<HexCoord>();
         foreach (var tile in tiles)
         {
-            if (land[tile] != Terrain.Grass)
+            if (land[tile] != Terrain.Grass || rivers.Contains(tile))
             {
                 continue;
             }
@@ -130,7 +132,7 @@ public sealed class ReviewedIsland
             var grass = 0;
             foreach (var n in tile.Neighbours())
             {
-                if (land.TryGetValue(n, out var terrain))
+                if (!rivers.Contains(n) && land.TryGetValue(n, out var terrain))
                 {
                     if (terrain == Terrain.Forest)
                     {

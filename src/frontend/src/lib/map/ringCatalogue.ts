@@ -117,6 +117,29 @@ export function riverBuildingAllowedHere(
   return !rule.excludedRiverVariants.includes(riverVariant);
 }
 
+/** The river tile on a hex as the placement rules read it: its shape, art variant and width (`WorldModel.riverSiteAt`). */
+export interface RiverSite {
+  shape: string;
+  variant: RiverVariant;
+  width?: string;
+}
+
+/**
+ * Whether the river on a hex (or the lack of one) lets `type` be offered there: allowed outright, or a river building shown
+ * disabled with the reason its curve doesn't fit (`riverFitLock`). The river replaces the ground under it, so this, not the
+ * ground, decides for a river hex.
+ */
+export function riverOffersBuilding(type: string, river: RiverSite | undefined): boolean {
+  return (
+    riverBuildingAllowedHere(type, river?.shape, river?.variant, river?.width) || riverFitLockAt(type, river) !== undefined
+  );
+}
+
+/** `riverFitLock` for the river site on a hex (`WorldModel.riverSiteAt`). */
+export function riverFitLockAt(type: string, river: RiverSite | undefined): string | undefined {
+  return riverFitLock(type, river?.shape, river?.variant, river?.width);
+}
+
 /** The river shapes any river building can stand on (the union over the catalogue). */
 function buildableRiverShapes(): Set<string> {
   const shapes = new Set<string>();

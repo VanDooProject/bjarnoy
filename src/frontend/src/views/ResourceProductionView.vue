@@ -10,7 +10,7 @@ import DocsToc from '../components/docs/DocsToc.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import DocsNeeds from '../components/docs/DocsNeeds.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
-import { resourceName, terrainName } from '../i18n/catalogueNames';
+import { resourceName } from '../i18n/catalogueNames';
 import { buildingStatsFor, maxLevelFor, type BuildingKind } from '../lib/map/buildingEconomy';
 import { prerequisitesOf } from '../lib/techtree/nodes';
 import {
@@ -21,6 +21,7 @@ import {
   buildableProducerTypes,
   millBoostAt,
 } from '../lib/docs/productionDocs';
+import { standsOnLabel } from '../lib/docs/standsOn';
 
 // The production page: what each producer makes, the mills that raise producers, the storage
 // that caps everything and the upkeep that eats food. Every number comes from the building catalogue, the economy
@@ -45,9 +46,7 @@ function definitionAt(type: string, level: number) {
 function standsOn(type: string): string {
   const first = catalogue.byType[type]?.[0];
   if (!first) return '';
-  if (first.requiresCoastalWater) return t('docs.techTree.terrainCoastal');
-  if (first.allowedTerrain.length === 0) return t('docs.techTree.terrainAny');
-  return first.allowedTerrain.map(terrainName).join(', ');
+  return standsOnLabel(first);
 }
 
 const NOTED = new Set(['farm', 'pumpkinfarm', 'fishinghut', 'claybrickworks', 'bogoreworks']);

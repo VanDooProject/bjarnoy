@@ -77,6 +77,7 @@
     "InsufficientShipCapacity": "Not enough room on the ships for the troops aboard.",
     "RenownOrSettlementSlotRequirementNotMet": "You don't meet the renown or settlement-slot requirement for another settlement.",
     "TargetHexNotFoundable": "That hex can't be founded on.",
+    "TargetGroundNotFoundable": "A settlement can only be founded on grass or sand, and by sea only on sand.",
     "NoActiveJourney": "This army isn't currently travelling.",
     "MissionNotFieldOrderable": "This army's mission can't be redirected.",
     "MissionNotAllowed": "That mission can't be given as a field order.",

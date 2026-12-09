@@ -97,7 +97,7 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
     /// holds ships (passengers are shed at a dock), a land army one that holds land units.
     /// </summary>
     public static bool Fits(GarrisonSpot spot, IReadOnlyList<UnitStack> stacks) =>
-        stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship) ? spot.HoldsShips : spot.HoldsLand;
+        Army.HoldsShips(stacks) ? spot.HoldsShips : spot.HoldsLand;
 
     /// <summary>
     /// <paramref name="march"/>'s army loaded with the food its walk needs, taken from <paramref name="resources"/> (the

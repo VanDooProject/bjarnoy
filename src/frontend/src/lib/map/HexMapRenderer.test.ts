@@ -53,13 +53,15 @@ import {
   worldCampMarkers,
   worldPawHalfSize,
   worldRiverColor,
+  fittingWallGhostKeys,
+  ghostWallNeighbourFlags,
 } from './HexMapRenderer';
 import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
 import type { CartShipment, RiverTile, Tile } from './types';
-import type { TileTextures } from './textures';
-import { hexesInRadius, type AxialCoord } from '../hex/coords';
+import { palisadeArtFor, type TileTextures } from './textures';
+import { coordKey, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
 // Regression coverage for a reported bug: a river mouth's hover tooltip
@@ -1711,5 +1713,46 @@ describe('realmWashAlpha', () => {
     expect(realmWashAlpha('settlement', 1.275)).toBeCloseTo(0.17);
     expect(realmWashAlpha('settlement', 1.7)).toBeCloseTo(0.12);
     expect(realmWashAlpha('settlement', 3)).toBeCloseTo(0.12);
+  });
+});
+
+describe('wall ghosts of a painted line', () => {
+  // A line of three hexes running E (neighbors() direction 0), nothing built around it.
+  const line: AxialCoord[] = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+  const noneBuilt = [false, false, false, false, false, false];
+  const ghostsOf = (fits: boolean[]) => line.map((coord, i) => ({ coord, type: 'palisade', fits: fits[i]! }));
+  const artAt = (c: AxialCoord, lineWalls: ReadonlySet<string>, built = noneBuilt) =>
+    palisadeArtFor({ wallNeighbours: ghostWallNeighbourFlags(c, built, lineWalls), coastalWater: false, gate: false });
+
+  it('turns each ghost to the line: the middle hex is a straight, the two ends face each other', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, true, true]));
+
+    const middle = artAt(line[1]!, walls);
+    expect(middle.key).toBe('palisadestraight');
+    expect(middle).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, true, false, false], coastalWater: false, gate: false }));
+    // Each end opens towards the middle hex, not the art's default facing.
+    expect(artAt(line[0]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, false, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[2]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [false, false, false, true, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[0]!, walls)).not.toEqual(artAt(line[2]!, walls));
+  });
+
+  it('joins a ghost to a wall that is already built next to it', () => {
+    const built = neighbors(line[0]!).map((n) => coordKey(n) === coordKey({ q: -1, r: 0 }));
+
+    expect(artAt(line[0]!, fittingWallGhostKeys(ghostsOf([true, true, true])), built).key).toBe('palisadestraight');
+  });
+
+  it('does not join a red ghost: it is left out of the order, so its neighbours end there', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, false, true]));
+
+    expect(walls.has(coordKey(line[1]!))).toBe(false);
+    expect(artAt(line[0]!, walls).key).toBe('palisadeend');
+    expect(artAt(line[2]!, walls).key).toBe('palisadeend');
+    // The red ghost itself still shows the piece its fitting neighbours give it.
+    expect(artAt(line[1]!, walls).key).toBe('palisadestraight');
+  });
+
+  it('counts only wall ghosts', () => {
+    expect(fittingWallGhostKeys([{ coord: line[0]!, type: 'farm', fits: true }]).size).toBe(0);
   });
 });

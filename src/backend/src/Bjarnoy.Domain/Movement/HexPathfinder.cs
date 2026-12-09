@@ -191,15 +191,20 @@ public static class HexPathfinder
         Func<HexCoord, double?>? bridgeCost = null) =>
         LandStepCost(hex, terrainAt, isRiver, isWideRiver, blocked, friendlyGate, halfOpen, bridgeCost, leaving: true);
 
-    /// <summary>The price of a fleet's land endpoint (a harbour or beaching hex): 1.0, except sand, which a fleet runs up onto at <see cref="FleetSandCost"/>.</summary>
-    private static double FleetLandEndpointCost(Terrain terrain) => terrain == Terrain.Sand ? FleetSandCost : 1.0;
+    /// <summary>
+    /// The price of a fleet's land endpoint (a harbour or beaching hex): 1.0, except sand, which a fleet runs up onto at
+    /// <see cref="FleetSandCost"/>. A river hex is no sand whatever ground lies under it (the river replaces it), so it costs 1.0.
+    /// </summary>
+    private static double FleetLandEndpointCost(HexCoord hex, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool>? isRiver) =>
+        terrainAt(hex) == Terrain.Sand && isRiver?.Invoke(hex) != true ? FleetSandCost : 1.0;
 
     /// <summary>What a fleet pays for a sand hex at either end of its route (a beach to land on or push off from): twice a sea hex.</summary>
     public const double FleetSandCost = 2.0;
 
     /// <summary>The leave price of a fleet's hex: the sea table, with the land-endpoint fallback (<see cref="FleetLandEndpointCost"/>).</summary>
-    private static double SeaLeaveCost(IReadOnlyDictionary<Terrain, double> costTable, Terrain terrain) =>
-        costTable.TryGetValue(terrain, out var cost) ? cost : FleetLandEndpointCost(terrain);
+    private static double SeaLeaveCost(
+        IReadOnlyDictionary<Terrain, double> costTable, HexCoord hex, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool>? isRiver) =>
+        costTable.TryGetValue(terrainAt(hex), out var cost) ? cost : FleetLandEndpointCost(hex, terrainAt, isRiver);
 
     /// <summary>
     /// Hard cap on nodes the route searches of one order may expand in total (a single
@@ -354,14 +359,14 @@ public static class HexPathfinder
             {
                 if (neighbour == to)
                 {
-                    enterCost = costTable.TryGetValue(terrainAt(neighbour), out var seaCost) ? seaCost : FleetLandEndpointCost(terrainAt(neighbour));
+                    enterCost = costTable.TryGetValue(terrainAt(neighbour), out var seaCost) ? seaCost : FleetLandEndpointCost(neighbour, terrainAt, isRiver);
                 }
                 else if (!costTable.TryGetValue(terrainAt(neighbour), out enterCost))
                 {
                     return null;
                 }
 
-                leaveCost = SeaLeaveCost(costTable, terrainAt(current));
+                leaveCost = SeaLeaveCost(costTable, current, terrainAt, isRiver);
             }
 
             return (leaveCost + enterCost) / 2.0;
@@ -660,10 +665,10 @@ public static class HexPathfinder
             {
                 enterCost = costTable.TryGetValue(terrainAt(path[i]), out var cost)
                     ? cost
-                    : i == path.Count - 1 ? FleetLandEndpointCost(terrainAt(path[i])) : double.PositiveInfinity;
+                    : i == path.Count - 1 ? FleetLandEndpointCost(path[i], terrainAt, isRiver) : double.PositiveInfinity;
                 leaveCost = costTable.TryGetValue(terrainAt(path[i - 1]), out var leave)
                     ? leave
-                    : i == 1 ? FleetLandEndpointCost(terrainAt(path[i - 1])) : double.PositiveInfinity;
+                    : i == 1 ? FleetLandEndpointCost(path[i - 1], terrainAt, isRiver) : double.PositiveInfinity;
             }
 
             edges[i] = hours[i - 1] + (leaveCost / 2.0 / effectiveHexesPerHour);

@@ -53,6 +53,28 @@ describe('a rival\'s claim', () => {
     expect(model.realmBorderOwnerAt(3, 0)).toBeUndefined();
   });
 
+  it('is part of allClaimDiscs, the discs founding spacing is measured against: every realm\'s Longhouse and tower discs', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }), rival(NEWER, { q: 40, r: 0 }));
+    model.applyRivalBuildings([building(OLDER, 6, 0, 'tower', 2)]);
+    model.claimAllTerritory();
+
+    expect(model.allClaimDiscs()).toEqual([
+      ...model.claimDiscsOf(OLDER),
+      ...model.claimDiscsOf(NEWER),
+      { q: 0, r: 0, radius: 0 },
+      { q: 40, r: 0, radius: 0 },
+    ]);
+    expect(model.allClaimDiscs()).toContainEqual({ q: 6, r: 0, radius: 2 });
+  });
+
+  it('counts a ruin\'s centre as a radius-0 disc in allClaimDiscs: no Longhouse, no claim disc, but the centre hex stays taken', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 0));
+    model.claimAllTerritory();
+
+    expect(model.claimDiscsOf(OLDER)).toEqual([]);
+    expect(model.allClaimDiscs()).toEqual([{ q: 0, r: 0, radius: 0 }]);
+  });
+
   it('takes its radii from the catalogue helpers: the tower disc grows with the tower level, the Longhouse disc with its level', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 2));
     model.applyRivalBuildings([building(OLDER, 8, 0, 'tower', 3), building(OLDER, -8, 0, 'tower', 1)]);
