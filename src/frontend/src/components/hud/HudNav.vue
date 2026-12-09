@@ -151,7 +151,7 @@ function onChipLeave(el: Element, done: () => void) {
 const accountMenuRoot = ref<HTMLDivElement | null>(null);
 const accountTrigger = ref<HTMLButtonElement | null>(null);
 const accountPanel = ref<HTMLElement | null>(null);
-// The panel is 272px wide on the main rows and 300px on the world list; it starts on the main rows each time it opens.
+// The panel is 272px wide on the main rows and 340px on the world list; it starts on the main rows each time it opens.
 const { view: accountView } = useAccountWorldView();
 // The panel is teleported (the bar hides under a phone layer, see usePhoneLayer) and hangs from the avatar.
 const {
@@ -168,7 +168,7 @@ const {
   root: accountMenuRoot,
   panel: accountPanel,
   gap: 10,
-  horizontal: (anchor, trigger, isMobile) => barMenuHorizontal(accountView.value === 'worlds' ? 300 : 272)(anchor, trigger, isMobile),
+  horizontal: (anchor, trigger, isMobile) => barMenuHorizontal(accountView.value === 'worlds' ? 340 : 272)(anchor, trigger, isMobile),
 });
 watch(accountMenuOpen, (open) => {
   if (!open) accountView.value = 'main';

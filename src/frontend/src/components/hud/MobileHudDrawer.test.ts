@@ -31,7 +31,7 @@ async function mountBoth(path: string) {
 }
 
 function drawerEntryTexts(drawer: Awaited<ReturnType<typeof mountBoth>>['drawer']) {
-  return drawer.findAll('.drawer-links > .link').map((b) => b.text().replace(/\s*\d+$/, ''));
+  return drawer.findAll('.drawer-links .link').map((b) => b.text().replace(/\s*\d+$/, ''));
 }
 
 describe('MobileHudDrawer entries', () => {
@@ -50,6 +50,18 @@ describe('MobileHudDrawer entries', () => {
     expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Guild', 'Docs']);
   });
 
+  it('logged in: header and Switch world come first, then nav links and language, then Profile, Settings, Log out', async () => {
+    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    usePlayerStore().hasFoundedSettlement = true;
+    const { drawer } = await mountBoth('/settlement');
+    const order = ['account-menu-header', 'account-switch-world', 'drawer-links-entries', 'drawer-account-profile', 'drawer-account-settings', 'drawer-account-logout'];
+    const html = drawer.html();
+    const at = (id: string) => html.indexOf(id === 'drawer-links-entries' ? 'class="link' : `data-testid="${id}"`);
+    const positions = order.map(at);
+    expect(positions.every((i) => i >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  });
+
   it('anonymous before founding: offers Landing on both surfaces', async () => {
     const { nav, drawer } = await mountBoth('/docs');
     await nav.find('[data-testid="returning-player-trigger"]').trigger('click');
@@ -60,7 +72,7 @@ describe('MobileHudDrawer entries', () => {
 
   it('closes after a click', async () => {
     const { drawer, router } = await mountBoth('/docs');
-    const guild = drawer.findAll('.drawer-links > .link').find((b) => b.text().startsWith('Guild'))!;
+    const guild = drawer.findAll('.drawer-links .link').find((b) => b.text().startsWith('Guild'))!;
     await guild.trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/docs?guild');

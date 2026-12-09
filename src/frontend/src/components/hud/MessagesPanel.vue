@@ -48,7 +48,7 @@ watch(
         <button v-if="openId" type="button" class="back" :aria-label="t('messages.panel.back')" :title="t('messages.panel.back')" data-testid="messages-panel-back" @click="openId = null">
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="m15 18-6-6 6-6" /></svg>
         </button>
-        <span class="status-card-title">{{ openId ? openName : t('messages.title') }}</span>
+        <span class="status-card-title" :class="{ 'player-name': openId }">{{ openId ? openName : t('messages.title') }}</span>
       </span>
       <span class="status-card-trail">
         <span v-if="!openId && messages.unreadCount > 0" class="status-card-count unread-count">{{ t('messages.panel.unread', { count: messages.unreadCount }) }}</span>
@@ -88,6 +88,10 @@ watch(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.head-left .player-name {
+  text-transform: none;
+  letter-spacing: normal;
 }
 .back {
   display: inline-flex;
