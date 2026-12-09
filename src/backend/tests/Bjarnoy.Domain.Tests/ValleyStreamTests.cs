@@ -195,13 +195,13 @@ public class ValleyStreamTests
     }
 
     /// <summary>
-    /// World seed 6 (radius 1000, mountain version 1: version 2 carves no valleys), the island holding (-26, 209): the valley's nearest exit is a hex whose drainage walk runs down a
+    /// World seed 6 (radius 1000, generation version 1: version 2 carves no valleys), the island holding (-26, 209): the valley's nearest exit is a hex whose drainage walk runs down a
     /// corridor between bogland and a river and gets boxed in; the next target in the same layer carves fine.
     /// </summary>
     [Fact]
     public void A_valley_whose_nearest_exit_is_boxed_in_carves_through_the_next_one()
     {
-        var options = new WorldGenerationOptions { Seed = 6, Radius = 1000, MountainGenVersion = MountainGenVersions.V1 };
+        var options = new WorldGenerationOptions { Seed = 6, Radius = 1000, GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
         var start = new HexCoord(-26, 209);
         var seen = new HashSet<HexCoord> { start };
