@@ -56,6 +56,8 @@
 - show proposed doc text (dev docs, player docs, AGENTS.MD) as a Markdown blockquote (`> ...`) under a line naming the doc and
   the place it goes (`path:line`, which bullet it replaces), one quote per doc; a change inside a sentence is written as
   the quoted words being added or removed
+- when asking about that text with `AskUserQuestion`, put the same blockquote into the option's `preview` too: while the
+  question dialog is open, chat text written before it may not be visible
 - write down only what I asked for or decided: no "not planned" / "won't do" entries unless I explicitly list something as a
   don't or no-go
 
