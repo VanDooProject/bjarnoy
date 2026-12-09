@@ -142,6 +142,7 @@ public static class LiveFrontendTestHelpers
         }
 
         var founded = false;
+        var foundedVia = "nothing";
         for (var attempt = 0; attempt < 10 && !founded; attempt++)
         {
             var box = await canvas.BoundingBoxAsync()
@@ -164,6 +165,7 @@ public static class LiveFrontendTestHelpers
                 {
                     await Assertions.Expect(firstStep).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bdone\b"), new() { Timeout = 10_000 });
                     founded = true;
+                    foundedVia = "the preview was gone before a click";
                 }
                 catch (PlaywrightException)
                 {
@@ -179,6 +181,7 @@ public static class LiveFrontendTestHelpers
             {
                 await Assertions.Expect(firstStep).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bdone\b"), new() { Timeout = 2_000 });
                 founded = true;
+                foundedVia = "a click on the plot";
             }
             catch (PlaywrightException)
             {
@@ -186,10 +189,9 @@ public static class LiveFrontendTestHelpers
             }
         }
 
-        page.Console -= OnConsole;
-
         if (!founded)
         {
+            page.Console -= OnConsole;
             // LandingView.vue's own status line — "Making landfall…" while a
             // request is in flight, or the "You can't found there — pick one
             // of the glowing plots" hint when the click didn't land on an
@@ -215,8 +217,38 @@ public static class LiveFrontendTestHelpers
         // the wrong hex or not at all. Same wait as the demo suite's
         // e2e/helpers.ts claimLandfall: no preview and not animating is the
         // settled camera.
-        await page.WaitForFunctionAsync(SettledCameraScript, null, new() { Timeout = 15_000 });
+        try
+        {
+            await page.WaitForFunctionAsync(SettledCameraScript, null, new() { Timeout = 15_000 });
+        }
+        catch (TimeoutException)
+        {
+            // Seen once on CI (2026-12-09) with no other trace: say which half never settled, so the next occurrence shows the cause.
+            var state = await page.EvaluateAsync<string>(CameraStateScript);
+            throw new InvalidOperationException(
+                $"The camera never settled after founding (founded via {foundedVia}). State: {state}. "
+                + $"Recent console messages: [{string.Join(" | ", consoleMessages.TakeLast(20))}]");
+        }
+        finally
+        {
+            page.Console -= OnConsole;
+        }
     }
+
+    /// <summary>What <see cref="SettledCameraScript"/> looks at, as text for a failure message.</summary>
+    private const string CameraStateScript = """
+        () => {
+          const renderer = window.__settlementRenderer?.();
+          return JSON.stringify({
+            url: location.pathname,
+            hook: typeof window.__settlementRenderer,
+            renderer: !!renderer,
+            previewCenter: renderer?.previewCenter ?? null,
+            cameraAnimating: renderer?.cameraAnimating ?? null,
+            hidden: document.hidden,
+          });
+        }
+        """;
 
     /// <summary>
     /// Whether the founding hand-off has finished on the canvas:
