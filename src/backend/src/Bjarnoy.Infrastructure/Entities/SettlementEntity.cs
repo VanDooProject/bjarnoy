@@ -425,8 +425,11 @@ public class SettlementEntity
             var existing = TrainingQueue.FirstOrDefault(o => o.Id == order.Id);
             if (existing is not null)
             {
-                // Units join the garrison one by one while the order stays queued.
+                // Units join the garrison one by one while the order stays queued, and cancelling an order moves the
+                // orders behind it in the same building to an earlier start.
                 existing.Delivered = order.Delivered;
+                existing.StartedAt = order.StartedAt;
+                existing.PerUnitDuration = order.PerUnitDuration;
                 continue;
             }
 
