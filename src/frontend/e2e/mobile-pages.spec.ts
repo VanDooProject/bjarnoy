@@ -217,24 +217,26 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
   // browser back button on screen.
   test('the list comes first, a thread has a way back to it, and the list has one back to the game', async ({ page, adminAuth }) => {
     await adminAuth.loginAsPlayer('e2e-player');
+    // What the leaderboards spec seeds to reach a window over /settlement without founding first.
+    await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
     await page.route('**/api/v1/messages/conversations?*', (route) => route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } }));
-    await page.route('**/api/v1/messages/conversations/someone-else*', (route) => {
+    await page.route('**/api/v1/messages/conversations/someone-else**', (route) => {
       if (route.request().method() === 'POST') return route.fulfill({ json: { markedRead: 0 } });
       return route.fulfill({ json: { items: [conversation.lastMessage], totalCount: 1, page: 1, pageSize: 50 } });
     });
     await page.route('**/api/v1/profiles/someone-else', (route) =>
       route.fulfill({ json: { id: 'someone-else', userName: 'floki', displayName: null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1 } }),
     );
-    // The old pages' links still work: they land on the window.
+    // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
     await page.goto('/messages');
-    await expect(page).toHaveURL(/\/settlement\?messages$/);
+    await expect(page).toHaveURL(/\/\?messages$/);
 
     const dialog = page.getByTestId('messages-modal');
     await expect(dialog.getByTestId('conversation-row')).toBeVisible();
     await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
 
     await dialog.getByTestId('conversation-row').click();
-    await expect(page).toHaveURL(/\/settlement\?messages=someone-else$/);
+    await expect(page).toHaveURL(/\/\?messages=someone-else$/);
     await expect(dialog.getByTestId('conversation-thread')).toBeVisible();
     await expect(dialog.getByTestId('conversation-row')).toBeHidden();
     await expectFullyInViewport(page, dialog.locator('textarea'), 'composer');
@@ -242,7 +244,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
     const back = dialog.getByRole('button', { name: 'Back' });
     await expectFullyInViewport(page, back, 'back chevron');
     await back.click();
-    await expect(page).toHaveURL(/\/settlement\?messages$/);
+    await expect(page).toHaveURL(/\/\?messages$/);
     await expect(dialog.getByTestId('conversation-row')).toBeVisible();
 
     await back.click();
