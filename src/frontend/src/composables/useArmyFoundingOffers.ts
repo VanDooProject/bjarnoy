@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
 import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { DEMO_MODE } from '../config';
-import { foundingLock, isCampSite, isShorelineHex, type FoundingLock } from '../lib/founding';
+import { canFoundAt, foundingLock, isCampSite, isShorelineHex, type FoundingLock } from '../lib/founding';
 import { armyStandingHex, foundingArmiesStandingAt, settlersForFoundingLock, type FoundingMission } from '../lib/units/foundingSources';
 import type { AxialCoord } from '../lib/hex/coords';
 import type { MessageSchema } from '../i18n/schema';
@@ -46,9 +46,10 @@ export function useArmyFoundingOffers() {
     const standsHere = (mission: FoundingMission) =>
       foundingArmiesStandingAt(mission, world.sendRealms, coord, Date.now()).some((a) => a.id === armyId);
     const tile = world.model.getTile(coord.q, coord.r);
+    const riverAt = (c: { q: number; r: number }) => world.model.getRiverTile(c.q, c.r);
     const offers: ArmyFoundingOffer[] = [];
     // A realm is founded on unclaimed land only, as the tile ring offers it.
-    if (tile && !tile.ownerId && standsHere('found')) {
+    if (tile && !tile.ownerId && canFoundAt(coord, riverAt) && standsHere('found')) {
       const lock = foundingLock(settlersForFoundingLock(world.sendRealms, catalogue.byType), world.hud.renown);
       const onCoast = isShorelineHex(coord, world.model.terrainOf);
       offers.push({
@@ -60,7 +61,7 @@ export function useArmyFoundingOffers() {
         coord,
       });
     }
-    if (tile && !DEMO_MODE && isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c)) && standsHere('setupcamp')) {
+    if (tile && !DEMO_MODE && isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), riverAt) && standsHere('setupcamp')) {
       offers.push({ id: 'setupcamp', mission: 'setupcamp', label: t('hud.ringMenu.actions.setUpCamp'), disabled: false, coord });
     }
     return offers;

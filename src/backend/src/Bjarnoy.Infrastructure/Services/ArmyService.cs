@@ -506,10 +506,11 @@ public sealed class ArmyService(
         var claimedSettlements = await _settlementService
             .GetClaimedSettlementsAsync(settlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
+        var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         return new FoundingRules(
             OwnerAbandoned: false,
             RenownAndSlotAllowed: RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal),
-            IsHexFoundable: target => Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, giants));
+            IsHexFoundable: target => Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, giants, rivers.IsRiver));
     }
 
     /// <summary>
@@ -1775,7 +1776,7 @@ public sealed class ArmyService(
             var areFriends = timeline.Walls.Any(w => w.Wall.IsGate)
                 ? await WorldPalisades.FriendsAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false)
                 : null;
-            blocking = new WallBlocking(timeline, sampler.TerrainAt, rivers.IsWide, areFriends);
+            blocking = new WallBlocking(timeline, sampler.TerrainAt, rivers.IsWide, areFriends, rivers.IsRiver);
             _wallBlocking[world.Id] = blocking;
         }
 
@@ -2590,8 +2591,9 @@ public sealed class ArmyService(
             .GetClaimedSettlementsAsync(originSettlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         var arrivalGiants = await LoadGiantIndexAsync(originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
+        var arrivalRivers = await WorldRivers.IndexAsync(_dbContext, originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var targetStillFoundable =
-            Founding.IsHexFoundable(targetHex, claimedSettlements, SettlementService.MinimumSpacing, arrivalGiants);
+            Founding.IsHexFoundable(targetHex, claimedSettlements, SettlementService.MinimumSpacing, arrivalGiants, arrivalRivers.IsRiver);
 
         var arrival = Army.PlanFoundingArrival(domain, now, targetStillFoundable);
 
@@ -2646,7 +2648,8 @@ public sealed class ArmyService(
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false);
         var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
         var isOccupied = await CampSiteLookupAsync(world.Id, site, now, cancellationToken).ConfigureAwait(false);
-        var siteStillFree = BeachCamp.CheckSite(site, sampler.TerrainAt, giants, isOccupied) == DispatchRejection.None;
+        var campRivers = await WorldRivers.IndexAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false);
+        var siteStillFree = BeachCamp.CheckSite(site, sampler.TerrainAt, giants, isOccupied, campRivers.IsRiver) == DispatchRejection.None;
 
         var plan = Army.PlanCampBuild(domain, now, world.SpeedFactor, siteStillFree);
         if (!plan.ShouldBuild)

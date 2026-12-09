@@ -1410,7 +1410,7 @@
       "rules": {
         "block": "A wall hex blocks every land army, your own included. Only standing hexes count: a construction site does not block.",
         "gate": "A gate lets the owner's armies through, and those of the owner's guild and of guilds at peace with it, as quickly as the ground under it. Everyone else is stopped. A gate outside its owner's realm has no function and lets every army through.",
-        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex.",
+        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex. A mountain with a river over it does not count: the river replaces the ground, and a stream can be crossed.",
         "sea": "A wall that ends in the sea end seals at the coast. A wall that merely stops on land next to open sea does not: its half-open end is the way through.",
         "natural": "Land armies cannot cross mountains at all, and wide rivers only over a bridge. A wall run up to either one is sealed there anyway, bridge or not.",
         "rivers": "Rivers: a wide river is no way through for a land army unless a bridge spans it, but a wall that ends at one is sealed there either way. A stream is shallow enough to wade, and no wall can be built in running water, so a stream is always a way through: slow, but open. A wall that ends at a stream is not sealed there. Walls cannot stand on either.",
@@ -1658,7 +1658,7 @@
         "minutes": "{n} min"
       },
       "order": "Costs are {resources}.",
-      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there.",
+      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there. A river hex is never free to settle: the river replaces the ground under it.",
       "escorts": "You can send escorts along with the settlers. They stay at the new settlement as its garrison.",
       "provisions": "Each settler carries {food} food, {total} for all five. Load enough for the way there and back.",
       "ambush": "On the way, overland settlers can be ambushed by strong wildlife camps (see {camps}). How fast they cross each ground is on the {movement} page.",
@@ -1728,7 +1728,7 @@
       "heading": "Setting up a camp",
       "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it; each builder carries {carry}, so a pair of builders alone is enough on land. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
       "rules": {
-        "site": "It goes only on a sand hex on the shore with nothing built on it.",
+        "site": "It goes only on a sand hex on the shore with nothing built on it, and never on a river hex.",
         "field": "An army already out in the field with camp builders and a camp cost in its loot can set up a camp too.",
         "plundered": "If the camp cost is plundered on the way, the builders can't build the camp.",
         "inside": "It may stand inside another realm, an enemy's too.",

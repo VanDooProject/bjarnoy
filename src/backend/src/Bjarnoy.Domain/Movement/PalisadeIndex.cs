@@ -38,7 +38,7 @@ public sealed record WallRules(
 /// <remarks>
 /// Every wall hex blocks land armies, the owner's included, with two exceptions (<c>docs/design/economy.md</c> section 5): a gate is
 /// passable for its owner's armies and their friends (<c>areFriends</c>: the same guild, or guilds at peace), and a land end (a plain palisade hex with exactly one wall neighbour) is half open, passable for
-/// every army at <see cref="HexPathfinder.HalfOpenEndCost"/>, unless it touches a mountain or a wide river (a sealed end, which
+/// every army at <see cref="HexPathfinder.HalfOpenEndCost"/>, unless it touches a mountain without a river on it or a wide river (a sealed end, which
 /// blocks like any wall hex). The sea end stands on a sea hex a land army never enters anyway. Fleets are unaffected.
 /// </remarks>
 public sealed class PalisadeIndex
@@ -48,13 +48,16 @@ public sealed class PalisadeIndex
     private readonly Dictionary<HexCoord, bool> _halfOpen = [];
     private readonly Func<HexCoord, Terrain> _terrainAt;
     private readonly Func<HexCoord, bool> _isWideRiver;
+    private readonly Func<HexCoord, bool> _isRiver;
     private readonly Func<Guid, Guid, bool> _areFriends;
 
     /// <param name="areFriends">Whether two owner keys are friends (same guild, or guilds at peace); a key is always its own friend. Default: nobody is.</param>
+    /// <param name="isRiver">Which hexes carry a river tile of any width (<see cref="RiverIndex.IsRiver"/>): a mountain with a river on it does not seal a wall end. Default: no river.</param>
     public PalisadeIndex(
         IEnumerable<StandingWall> walls, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver,
-        Func<Guid, Guid, bool>? areFriends = null)
+        Func<Guid, Guid, bool>? areFriends = null, Func<HexCoord, bool>? isRiver = null)
     {
+        _isRiver = isRiver ?? (_ => false);
         _areFriends = areFriends ?? ((_, _) => false);
         ArgumentNullException.ThrowIfNull(walls);
         _terrainAt = terrainAt ?? throw new ArgumentNullException(nameof(terrainAt));
@@ -88,7 +91,7 @@ public sealed class PalisadeIndex
         // A sea end stands on water and is never a land end; a land end has exactly one wall neighbour.
         var halfOpen = _terrainAt(hex) != Terrain.Sea
             && PalisadeRules.WallNeighbourCount(hex, _wallHexes) == 1
-            && !PalisadeRules.IsSealedEnd(hex, _terrainAt, _isWideRiver);
+            && !PalisadeRules.IsSealedEnd(hex, _terrainAt, _isWideRiver, _isRiver);
         _halfOpen[hex] = halfOpen;
         return halfOpen;
     }

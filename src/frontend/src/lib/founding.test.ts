@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
+import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, canFoundAt, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
 import type { Terrain } from './map/types';
 
 const renown = (canFoundAnother: boolean) => ({ total: 120.7, requiredForNextSettlement: 300.2, canFoundAnother });
@@ -47,6 +47,14 @@ describe('isShorelineHex', () => {
   });
 });
 
+describe('canFoundAt', () => {
+  it('refuses a river hex whatever the ground under it and takes any other', () => {
+    expect(canFoundAt({ q: 0, r: 0 }, () => ({ width: 'stream' }))).toBe(false);
+    expect(canFoundAt({ q: 0, r: 0 }, () => undefined)).toBe(true);
+    expect(canFoundAt({ q: 1, r: 0 }, (c) => (c.q === 0 ? {} : undefined))).toBe(true);
+  });
+});
+
 describe('campLock', () => {
   const stock = (wood: number, stone: number) => ({ wood, stone, food: 0, iron: 0 });
 
@@ -67,24 +75,30 @@ describe('campLock', () => {
 
 describe('isCampSite', () => {
   const noGiant = () => null;
+  const noRiver = () => undefined;
   // (0,0) is the subject, the sea lies east of it.
   const terrainOf = (q: number, r: number): Terrain => (q === 1 && r === 0 ? 'sea' : 'grass');
   const sand = { q: 0, r: 0, terrain: 'sand' as Terrain };
 
   it('takes a free sand hex on the shore', () => {
-    expect(isCampSite(sand, terrainOf, noGiant)).toBe(true);
+    expect(isCampSite(sand, terrainOf, noGiant, noRiver)).toBe(true);
   });
 
   it('refuses non-sand ground and sand away from the sea', () => {
-    expect(isCampSite({ ...sand, terrain: 'grass' }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite(sand, () => 'grass', noGiant)).toBe(false);
+    expect(isCampSite({ ...sand, terrain: 'grass' }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite(sand, () => 'grass', noGiant, noRiver)).toBe(false);
+  });
+
+  it('refuses a river hex of any width, even on shoreline sand', () => {
+    expect(isCampSite(sand, terrainOf, noGiant, () => ({ width: 'stream' }))).toBe(false);
+    expect(isCampSite(sand, terrainOf, noGiant, (c) => (c.q === 5 ? {} : undefined))).toBe(true);
   });
 
   it('refuses a hex with a building, a standing wildlife camp or a giant, but takes one whose camp is gone', () => {
-    expect(isCampSite({ ...sand, buildingType: 'tower' }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite({ ...sand, camp: { removed: false } }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite({ ...sand, camp: { removed: true } }, terrainOf, noGiant)).toBe(true);
-    expect(isCampSite(sand, terrainOf, () => ({ q: 0, r: 0 }))).toBe(false);
+    expect(isCampSite({ ...sand, buildingType: 'tower' }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite({ ...sand, camp: { removed: false } }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite({ ...sand, camp: { removed: true } }, terrainOf, noGiant, noRiver)).toBe(true);
+    expect(isCampSite(sand, terrainOf, () => ({ q: 0, r: 0 }), noRiver)).toBe(false);
   });
 });
 

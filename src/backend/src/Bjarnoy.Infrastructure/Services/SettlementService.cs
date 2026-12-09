@@ -167,7 +167,8 @@ public sealed record AdminBuildingEditServiceResult(
     AdminEditOutcome Outcome,
     AdminBuildingEditRejection Rejection = AdminBuildingEditRejection.None,
     SettlementEntity? Settlement = null,
-    GameClock? Clock = null)
+    GameClock? Clock = null,
+    AdminBuildingEditWarning Warning = AdminBuildingEditWarning.None)
 {
     public bool Accepted => Outcome == AdminEditOutcome.Applied && Settlement is not null;
 }
@@ -985,11 +986,19 @@ public sealed class SettlementService(
         var placeGiants = await session.GiantsAsync(cancellationToken).ConfigureAwait(false);
 
         var bogKind = await WorldTerrain.BogKindAtAsync(_dbContext, session.Anchor.WorldId, coord, cancellationToken).ConfigureAwait(false);
+        // The river on the hex, read as the player's build reads it (PlanBuild), so the admin gets a warning where a player is refused.
+        var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
+            await BuildRiverSiteAsync(session.Anchor.WorldId, coord, type, sampler, cancellationToken).ConfigureAwait(false);
         var result = session.View(settlementId).PlaceBuilding(
             coord, type, level, sampler.TerrainAt(coord), sampler.IsCoastalWater(coord),
             session.Now, session.SpeedFactor, session.GuestStacksOf(settlementId), sampler.TerrainAt, placeGiants, bogKind,
             realm: session.Store.Realm,
-            isInlandLakeShore: sampler.IsInlandLakeShore(coord));
+            isInlandLakeShore: sampler.IsInlandLakeShore(coord),
+            onRiverTile: onRiverTile,
+            riverShapeAt: riverShapeAt,
+            riverVariantAt: riverVariantAt,
+            isWideRiverAt: bridgeSite.IsWide,
+            onWastedIsland: bridgeSite.OnWastedIsland);
 
         if (!result.Accepted)
         {
@@ -1007,7 +1016,7 @@ public sealed class SettlementService(
             "Admin placed {Type} level {Level} at {Coord} in settlement {Id}.", type, level, coord, settlementId);
 
         return new AdminBuildingEditServiceResult(
-            AdminEditOutcome.Applied, AdminBuildingEditRejection.None, session.Anchor, session.Clock);
+            AdminEditOutcome.Applied, AdminBuildingEditRejection.None, session.Anchor, session.Clock, result.Warning);
     }
 
     /// <summary>Admin god-mode: razes whatever stands on a hex — <see cref="PlaceBuildingAsync"/>'s counterpart.</summary>
@@ -1163,17 +1172,8 @@ public sealed class SettlementService(
         var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var terrain = sampler.TerrainAt(coord);
-        var (riverShapeAt, onRiverTile) = await RiverSiteAsync(booking.WorldId, coord, cancellationToken)
-            .ConfigureAwait(false);
-        // A bridge is the one building that stands on a wide river: it needs the raw tile (a stream's shape too, so PlanBuild can name
-        // the stream), whether the tile is wide, and whether its island is a wasted one.
-        var bridgeSite = type == BuildingType.Bridge
-            ? await BridgeSiteAsync(booking.WorldId, coord, cancellationToken).ConfigureAwait(false)
-            : default;
-        riverShapeAt = bridgeSite.Shape ?? riverShapeAt;
-        // Only meaningful when there's a river shape to begin with — see
-        // Settlement.PlanBuild's riverVariantAt doc comment.
-        var riverVariantAt = riverShapeAt is { } shapeAt ? sampler.RiverVariantAt(coord, shapeAt) : RiverVariant.Plain;
+        var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
+            await BuildRiverSiteAsync(booking.WorldId, coord, type, sampler, cancellationToken).ConfigureAwait(false);
 
         // Only worth a query for an actual shrine — every other building
         // type has no god, so PlanBuild's check is a no-op for it regardless
@@ -1688,6 +1688,24 @@ public sealed class SettlementService(
 
     private async Task<Func<HexCoord, Terrain>> TerrainAtAsync(WorldEntity world, CancellationToken cancellationToken) =>
         (await WorldTerrain.SamplerAsync(_dbContext, world, cancellationToken).ConfigureAwait(false)).TerrainAt;
+
+    /// <summary>
+    /// Everything <see cref="Settlement.PlanBuild"/> (and the admin placement, which mirrors it) needs about the river on
+    /// <paramref name="coord"/> for a <paramref name="type"/> build: the shape it reads (<see cref="RiverSiteAsync"/>; a bridge reads the raw
+    /// tile of any width so PlanBuild can name a stream, see <see cref="BridgeSiteAsync"/>), whether any river tile stands there, the art
+    /// variant (only meaningful with a shape, see PlanBuild's riverVariantAt), and the bridge's wide-river and wasted-island facts.
+    /// </summary>
+    private async Task<(RiverTileShape? Shape, bool OnRiverTile, RiverVariant Variant, (RiverTileShape? Shape, bool IsWide, bool OnWastedIsland) Bridge)>
+        BuildRiverSiteAsync(Guid worldId, HexCoord coord, BuildingType type, TerrainSampler sampler, CancellationToken cancellationToken)
+    {
+        var (shape, onRiverTile) = await RiverSiteAsync(worldId, coord, cancellationToken).ConfigureAwait(false);
+        var bridge = type == BuildingType.Bridge
+            ? await BridgeSiteAsync(worldId, coord, cancellationToken).ConfigureAwait(false)
+            : default;
+        shape = bridge.Shape ?? shape;
+        var variant = shape is { } shapeAt ? sampler.RiverVariantAt(coord, shapeAt) : RiverVariant.Plain;
+        return (shape, onRiverTile, variant, bridge);
+    }
 
     /// <summary>
     /// What the river on <paramref name="coord"/> itself means for a build there: the shape of the river tile when it is a full-width

@@ -42,6 +42,7 @@ import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
   foundingLock,
+  canFoundAt,
   isCampSite,
   isShorelineHex,
 } from '../lib/founding';
@@ -1269,7 +1270,7 @@ const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionLi
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
 function campActions(tile: Tile): RingAction[] {
-  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
+  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), (c) => world.model.getRiverTile(c.q, c.r))) return [];
   // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
   const lock = campLockAcross(world.sendRealms, unitCatalogue.byType);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
@@ -1317,15 +1318,21 @@ function rootActionList(): RingAction[] {
     const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
     // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
+    // A river hex is never founded on: the river replaces the ground under it.
+    const foundable = canFoundAt(tile, (c) => world.model.getRiverTile(c.q, c.r));
     return [
-      {
-        id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-        label: onCoast
-          ? t('hud.ringMenu.actions.landHere')
-          : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
-        disabled: lock !== null,
-        hint: lock ? foundingLockHint(lock) : undefined,
-      },
+      ...(foundable
+        ? [
+            {
+              id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
+              label: onCoast
+                ? t('hud.ringMenu.actions.landHere')
+                : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
+              disabled: lock !== null,
+              hint: lock ? foundingLockHint(lock) : undefined,
+            },
+          ]
+        : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),

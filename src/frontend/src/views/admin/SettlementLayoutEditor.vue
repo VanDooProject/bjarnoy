@@ -31,6 +31,8 @@ const level = ref(1);
 const saving = ref(false);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
+/** What the last placement did that the normal rules refuse (it went through all the same), as codes of `settlementLayoutEditor.warnings`. */
+const warnings = ref<string[]>([]);
 
 // Flat-top isometric layout matching the real settlement view (SettlementCanvas.vue /
 // HexMapRenderer.ts, both built on lib/hex/geometry.ts) — this editor used to lay its
@@ -245,14 +247,16 @@ function select(hex: AdminSettlementHexResponse) {
   selected.value = hex;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   building.value = hex.building ?? layout.value?.buildingTypes[0] ?? '';
   level.value = hex.level ?? 1;
 }
 
 /** Applies a settlement the backend just returned, then refreshes the grid it was drawn from. */
-async function applied(updated: SettlementResponse, message: string) {
+async function applied(updated: SettlementResponse, message: string, placementWarnings: string[] = []) {
   emit('changed', updated);
   notice.value = message;
+  warnings.value = placementWarnings;
   await load();
 }
 
@@ -263,14 +267,16 @@ async function place() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
-    const updated = await api.adminPlaceBuilding(props.settlementId, hex.q, hex.r, {
+    const placed = await api.adminPlaceBuilding(props.settlementId, hex.q, hex.r, {
       building: building.value,
       level: level.value,
     });
     await applied(
-      updated,
+      placed.settlement,
       t('settlementLayoutEditor.buildingSetToLevel', { building: building.value, level: level.value }),
+      placed.warnings,
     );
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('settlementLayoutEditor.placeError');
@@ -286,6 +292,7 @@ async function raze() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
     const updated = await api.adminRazeBuilding(props.settlementId, hex.q, hex.r);
     await applied(updated, t('settlementLayoutEditor.razed'));
@@ -302,6 +309,7 @@ async function instantBuild() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
     const result = await api.adminCompleteQueues(props.settlementId, { builds: true, training: true });
     await applied(
@@ -426,6 +434,7 @@ async function instantBuild() {
 
         <p v-if="error" class="error">{{ error }}</p>
         <p v-else-if="notice" class="notice">{{ notice }}</p>
+        <p v-for="code in warnings" :key="code" class="warning">{{ $t(`settlementLayoutEditor.warnings.${code}`) }}</p>
       </div>
     </div>
   </section>
@@ -579,6 +588,10 @@ button:disabled {
 }
 .notice {
   color: var(--muted);
+  font-size: 13px;
+}
+.warning {
+  color: var(--rival);
   font-size: 13px;
 }
 </style>

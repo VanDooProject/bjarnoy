@@ -78,6 +78,7 @@ import type {
   PagedMessagesResponse,
   PagedReportsResponse,
   PlaceBuildingRequest,
+  AdminPlaceBuildingResponse,
   PlotSuggestionResponse,
   PostTradeOfferRequest,
   ProblemDetails,
@@ -669,7 +670,7 @@ export const api = {
   adminGetSettlementLayout: (settlementId: string) =>
     request<AdminSettlementLayoutResponse>(`/admin/settlements/${settlementId}/layout`),
   adminPlaceBuilding: (settlementId: string, q: number, r: number, body: PlaceBuildingRequest) =>
-    request<SettlementResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
+    request<AdminPlaceBuildingResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),

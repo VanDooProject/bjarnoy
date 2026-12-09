@@ -458,7 +458,7 @@ public sealed partial record Army
         var check = ValidateDispatchRequest(
             mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
-            renownAndSlotAllowed, isCampSiteOccupied);
+            renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)
         {
             return DispatchDecision.Rejected(check.Rejection);
@@ -605,7 +605,8 @@ public sealed partial record Army
         IReadOnlyList<GarrisonSpot>? targetSpots,
         Func<HexCoord, bool>? isHexFoundable,
         bool renownAndSlotAllowed,
-        Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
     {
         // Ship slots, hunt camp, target settlement, target building and fleet shore rules: shared with
         // PlanFieldOrder, which holds a field order to exactly the same targets.
@@ -623,7 +624,7 @@ public sealed partial record Army
                 units.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: true, renownAndSlotAllowed,
                 destination, isHexFoundable),
             ArmyMission.SetUpCamp => CheckCampRules(
-                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied),
+                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied, isRiver),
             _ => DispatchRejection.None,
         };
         if (rule != DispatchRejection.None)
@@ -2570,7 +2571,7 @@ public sealed partial record Army
 
         if (mission == ArmyMission.SetUpCamp)
         {
-            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied);
+            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
             if (campRejection != FieldOrderRejection.None)
             {
                 return FieldOrderResult.Rejected(campRejection);
@@ -2739,14 +2740,15 @@ public sealed partial record Army
     /// </summary>
     private static FieldOrderRejection ValidateFieldCamp(
         Army army, IReadOnlyList<UnitStack> leavingStacks, ResourceAmounts leavingLoot, HexCoord destination,
-        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
     {
         if (!army.HasHome)
         {
             return FieldOrderRejection.CampRequiresHome;
         }
 
-        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied);
+        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
         if (rule != DispatchRejection.None)
         {
             return ToFieldOrderRejection(rule);
@@ -2784,14 +2786,14 @@ public sealed partial record Army
     /// </summary>
     private static DispatchRejection CheckCampRules(
         int builders, bool exactCount, HexCoord destination, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants,
-        Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, bool>? isCampSiteOccupied, Func<HexCoord, bool>? isRiver)
     {
         if (exactCount ? builders != BeachCamp.RequiredBuilders : builders < BeachCamp.RequiredBuilders)
         {
             return DispatchRejection.WrongCampBuilderCount;
         }
 
-        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
+        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied, isRiver);
     }
 
     /// <summary>
