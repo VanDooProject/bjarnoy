@@ -102,6 +102,10 @@ const ARMY_POLL_MS = 2000;
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
 
+// The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
+// map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
+let liveBootstrap: Promise<void> | null = null;
+
 // The fog overview only matters past the chunk window and regenerates whenever an army trail moves, so it is polled
 // slower than the live poll (an unchanged overview is a body-less 304).
 const FOG_OVERVIEW_POLL_MS = 30_000;
@@ -684,11 +688,18 @@ export const useWorldStore = defineStore('world', {
      * reseeds the local `WorldModel` from that world's seed so this client
      * renders the exact terrain the server has (`TerrainSampler` is a
      * bit-exact port of `worldGenerator.ts` — see docs/tech/backend.md).
-     * A no-op in demo mode and idempotent once a world is joined.
+     * A no-op in demo mode and idempotent once a world is joined; callers that
+     * arrive while a run is in flight share that run.
      */
     async bootstrapLiveWorld() {
       if (DEMO_MODE || this.liveReady) return;
-
+      liveBootstrap ??= this.runLiveBootstrap().finally(() => {
+        liveBootstrap = null;
+      });
+      return liveBootstrap;
+    },
+    /** The body of `bootstrapLiveWorld`, one run at a time — call that instead. */
+    async runLiveBootstrap() {
       let world = this.worldId ? await api.getWorld(this.worldId).catch(() => null) : null;
       // `getWorld` also answers for worlds players can no longer pick (hidden by an admin, or not provisioned): a
       // visitor without a settlement who remembers one of those would be stuck there ("every plot taken") while

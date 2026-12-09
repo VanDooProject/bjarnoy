@@ -1640,6 +1640,60 @@ describe('useWorldStore bootstrapLiveWorld', () => {
     expect(model.getBogTile(3, 4)).toMatchObject({ kind: 'bog' });
   });
 
+  // A direct load of a modal route (`/reports/:id`) bootstraps from the modal's view and from the map behind it at once. Two
+  // parallel runs would each build their own WorldModel, the later one replacing the model the other restored into.
+  it('runs once for callers that arrive while a bootstrap is in flight', async () => {
+    const store = await loadStoreModule(false);
+
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    const first = store.bootstrapLiveWorld();
+    const second = store.bootstrapLiveWorld();
+    await Promise.all([first, second]);
+
+    expect(listWorlds).toHaveBeenCalledTimes(1);
+    expect(getWorld).toHaveBeenCalledTimes(1);
+    expect(getIslands).toHaveBeenCalledTimes(1);
+    expect(store.worldId).toBe('world-1');
+    expect(store.liveReady).toBe(true);
+
+    // Done, a later call is the usual no-op.
+    await store.bootstrapLiveWorld();
+    expect(getWorld).toHaveBeenCalledTimes(1);
+  });
+
   it('still throws on an ordinary (non-world_not_found) getIslands failure', async () => {
     const store = await loadStoreModule(false);
 
