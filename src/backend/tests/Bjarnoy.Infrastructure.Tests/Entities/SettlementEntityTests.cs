@@ -178,4 +178,37 @@ public class SettlementEntityTests
         entity.ApplyDomain(domain with { TrainingQueue = [domain.TrainingQueue[0] with { Delivered = 7 }, added] });
         Assert.Equal(2, entity.TrainingQueue.Single(o => o.Id == added.Id).Delivered);
     }
+
+    [Fact]
+    public void Cancelling_a_training_order_saves_the_earlier_start_of_the_orders_behind_it()
+    {
+        var entity = Entity();
+        entity.Buildings = [new PlacedBuildingEntity { Q = 0, R = 0, Type = BuildingType.Longhouse, Level = 1 }];
+        var first = Guid.CreateVersion7();
+        var second = Guid.CreateVersion7();
+        var perUnit = TimeSpan.FromMinutes(1);
+        entity.TrainingQueue =
+        [
+            new TrainingOrderEntity
+            {
+                Id = first, BuildingQ = 1, BuildingR = 0, UnitType = Bjarnoy.Domain.Units.UnitType.Thrall, Count = 10,
+                StartedAt = T0, PerUnitDuration = perUnit,
+            },
+            new TrainingOrderEntity
+            {
+                Id = second, BuildingQ = 1, BuildingR = 0, UnitType = Bjarnoy.Domain.Units.UnitType.Thrall, Count = 5,
+                StartedAt = T0.AddMinutes(10), PerUnitDuration = perUnit,
+            },
+        ];
+
+        // Cancel the first order before it starts its first unit: the second one moves up to start now.
+        var cancelled = entity.ToDomain().CancelTraining(first, T0);
+        Assert.True(cancelled.Accepted);
+        var row = entity.TrainingQueue.Single(o => o.Id == second);
+        entity.ApplyDomain(cancelled.Settlement!);
+
+        Assert.Same(row, Assert.Single(entity.TrainingQueue));
+        Assert.Equal(T0, row.StartedAt);
+        Assert.Equal(T0, Assert.Single(entity.ToDomain().TrainingQueue).StartedAt);
+    }
 }
