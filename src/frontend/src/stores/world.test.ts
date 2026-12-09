@@ -3556,7 +3556,7 @@ describe('useWorldStore live realm membership', () => {
     expect(store.model.getSettlement('rival')?.ownerId).toBe('rival');
   });
 
-  it('keeps a guild or treaty relation on the settlement and leaves rivals and own ones without', async () => {
+  it('keeps the own, guild or treaty relation on the settlement and leaves rivals without', async () => {
     const store = await loadStoreModule(false);
     store.ownerId = 'player-1';
 
@@ -3570,7 +3570,7 @@ describe('useWorldStore live realm membership', () => {
     expect(store.model.getSettlement('mate')?.relation).toBe('guild');
     expect(store.model.getSettlement('partner')?.relation).toBe('treaty');
     expect(store.model.getSettlement('rival')?.relation).toBeUndefined();
-    expect(store.model.getSettlement('own-other')?.relation).toBeUndefined();
+    expect(store.model.getSettlement('own-other')?.relation).toBe('mine');
   });
 
   it("forwards the response's realm to the model", async () => {
@@ -3803,9 +3803,24 @@ describe('useWorldStore linked realms', () => {
     store.model.registerSettlement({ ...settlement('rival-old', 'rival-old'), ownerId: 'rival-old', ownerName: 'Bo', name: 'Rivals' });
     store.model.registerSettlement({ ...settlement('solo', 'solo'), ownerId: 'solo', ownerName: 'Cy', name: 'Solo' });
 
-    const ids = store.listAttackableSettlements().map((s) => s.id).sort();
+    const ids = store.listAttackableSettlements('attack').map((s) => s.id).sort();
 
     expect(ids).toEqual(['rival-old', 'solo']);
+  });
+
+  it('listAttackableSettlements leaves friends out of an attack but keeps them for a support', async () => {
+    // Regression: the Attack target list offered the player's other settlements, guildmates and peace partners, which the server
+    // refuses (CannotAttackFriendlySettlement).
+    const store = await loadStoreModule(false);
+    store.selectedSettlementId = 'home';
+    store.model.registerSettlement(settlement('home', 'home'));
+    store.model.registerSettlement({ ...settlement('other-own', 'other-own'), relation: 'mine' });
+    store.model.registerSettlement({ ...settlement('guildmate', 'guildmate'), ownerId: 'guildmate', relation: 'guild' });
+    store.model.registerSettlement({ ...settlement('peace', 'peace'), ownerId: 'peace', relation: 'treaty' });
+    store.model.registerSettlement({ ...settlement('rival', 'rival'), ownerId: 'rival' });
+
+    expect(store.listAttackableSettlements('attack').map((s) => s.id)).toEqual(['rival']);
+    expect(store.listAttackableSettlements('support').map((s) => s.id).sort()).toEqual(['guildmate', 'other-own', 'peace', 'rival']);
   });
 });
 
