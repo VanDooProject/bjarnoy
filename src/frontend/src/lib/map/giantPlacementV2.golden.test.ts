@@ -1,4 +1,4 @@
-// Giant placement on a mountain generation version 2 island (frontend half) — `src/shared/giant-placement-v2-golden.json`
+// Giant placement on a generation version 2 island (frontend half) — `src/shared/giant-placement-v2-golden.json`
 // is read by this suite and by `Bjarnoy.Domain.Tests.GiantPlacementV2Tests` (backend): each side places the giants of the
 // same real island (tiles, rivers, the core pieces of its peak plan) with its OWN production implementation
 // (`placeGiants` here, `GiantGenerator.PlaceCore` there) and asserts the fixture's frozen, ORDER-SENSITIVE giants list.

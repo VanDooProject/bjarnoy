@@ -195,7 +195,7 @@ public sealed record WorldGenerationResponse(
     double MountainThreshold,
     double MountainRockiness,
     double ForestRockiness,
-    int MountainGenVersion)
+    int GenerationVersion)
 {
     public static WorldGenerationResponse From(WorldGenerationOptions options)
     {
@@ -225,7 +225,7 @@ public sealed record WorldGenerationResponse(
             options.MountainThreshold,
             options.MountainRockiness,
             options.ForestRockiness,
-            options.MountainGenVersion);
+            options.GenerationVersion);
     }
 }
 

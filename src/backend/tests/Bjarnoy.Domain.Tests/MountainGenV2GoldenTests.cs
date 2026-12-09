@@ -5,7 +5,7 @@ using Bjarnoy.Domain.World.Peaks;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// Mountain generation version 2 (the peak rule), against <c>src/shared/mountain-gen-v2-golden.json</c>: the output of the
+/// Generation version 2 (the peak rule), against <c>src/shared/mountain-gen-v2-golden.json</c>: the output of the
 /// Python reference (<c>scripts/mountain-gen-v2/peak_rule.py</c>) over real islands of the compact and default presets.
 /// For every golden island the input digest, the pieces, roles, shoulders, springs and gorges must match exactly, and the
 /// world's terrain must be mountain exactly on the plan's cells. The frontend's <c>mountainGenV2.golden.test.ts</c> reads
@@ -159,7 +159,7 @@ public class MountainGenV2GoldenTests
     [Fact]
     public void A_version_1_world_has_no_peak_plan()
     {
-        var sampler = new TerrainSampler(WorldGenerationOptions.Compact(1, 300) with { MountainGenVersion = MountainGenVersions.V1 });
+        var sampler = new TerrainSampler(WorldGenerationOptions.Compact(1, 300) with { GenerationVersion = GenerationVersions.V1 });
         var g = Islands.Value[0];
         Assert.Null(sampler.PeakPlanFor(ShapeOf(g, sampler)));
         Assert.Null(sampler.PeakPlanAt(new HexCoord(-177, -20)));

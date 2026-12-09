@@ -477,7 +477,7 @@
       "mountain": {
         "title": "Gebirge",
         "lore": "Der felsigste Boden einer Insel.",
-        "generation": "Grüne Inseln, Gebirgsgenerierung Version 1: Ketten entlang des Inselrückgrats, mit Pässen zwischen den Massiven und kurzen Seitenarmen. Version 2 (neue Welten): Gebirgszüge aus mehrfeldrigen Gipfelstücken entlang des Rückgrats. Jeder Zug wächst aus einem großen Kernstück. Zwischen zwei Zügen und zwischen einem Zug und dem Inselrand bleibt ein Feld frei, und kein Zug teilt die Insel in zwei Hälften. Ödinseln: felsiger Boden innerhalb von 40 % des Inselradius, damit sich an der Küste nie Grate bilden."
+        "generation": "Grüne Inseln, Generierungsversion 1: Ketten entlang des Inselrückgrats, mit Pässen zwischen den Massiven und kurzen Seitenarmen. Version 2 (neue Welten): Gebirgszüge aus mehrfeldrigen Gipfelstücken entlang des Rückgrats. Jeder Zug wächst aus einem großen Kernstück. Zwischen zwei Zügen und zwischen einem Zug und dem Inselrand bleibt ein Feld frei, und kein Zug teilt die Insel in zwei Hälften. Ödinseln: felsiger Boden innerhalb von 40 % des Inselradius, damit sich an der Küste nie Grate bilden."
       },
       "river": {
         "title": "Fluss",

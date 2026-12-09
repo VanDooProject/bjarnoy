@@ -1,7 +1,7 @@
 namespace Bjarnoy.Domain.World.Peaks;
 
 /// <summary>
-/// Mountain generation version 2: the peak rule, island edition. A line-by-line port of <c>IslandPlan</c> in
+/// Generation version 2: the peak rule, island edition. A line-by-line port of <c>IslandPlan</c> in
 /// <c>scripts/mountain-gen-v2/peak_rule.py</c> (the reference; read its header for the rule), and of
 /// <c>peakRule.ts</c> in the frontend. Every number the rule compares is an integer (strengths and scores in
 /// millionths, hash rolls from <see cref="ValueNoise.Hash2Int"/>); the only floats are the island input's spine

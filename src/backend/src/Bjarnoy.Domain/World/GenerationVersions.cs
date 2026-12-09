@@ -1,11 +1,11 @@
 namespace Bjarnoy.Domain.World;
 
 /// <summary>
-/// The versions of the green-island mountain generation rule. A world stores the version it was generated with, so
-/// a new rule can ship for new worlds without moving a single hex of existing ones. Wasted and frozen islands
-/// always use version 1, whatever the world's version.
+/// The world generation versions. A world stores the version it was generated with, so a new generation rule can
+/// ship for new worlds without moving a single hex of existing ones. Version 2 is where the peak mountain rule
+/// starts; wasted and frozen islands still use the version-1 mountain rule, whatever the world's version.
 /// </summary>
-public static class MountainGenVersions
+public static class GenerationVersions
 {
     /// <summary>Version 1: <see cref="TerrainSampler.MountainV1At"/> plus the per-hex <c>MountainShape</c> art.</summary>
     public const int V1 = 1;

@@ -1,4 +1,4 @@
-// The peak plan (mountainGenVersion 2, `peakRule.ts`) turned into what the peak renderer draws (`peakPieces.ts`).
+// The peak plan (generationVersion 2, `peakRule.ts`) turned into what the peak renderer draws (`peakPieces.ts`).
 // One implementation for demo and live mode: the water looks are derived from the island's river tiles, never from what the
 // generator decided, so a server's rivers and a locally generated one give the same pieces.
 import type { AxialCoord } from '../hex/coords';

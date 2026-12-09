@@ -4,7 +4,7 @@ using Bjarnoy.Domain.World.Peaks;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// Rivers on mountain generation version 2 (the peak plan): mountains are closed to water, a river starts on a plan spring slot
+/// Rivers on generation version 2 (the peak plan): mountains are closed to water, a river starts on a plan spring slot
 /// and leaves by its edge, and crosses a mountain range only through a gorge, straight from one gorge edge to the other.
 /// </summary>
 public class RiverPeakTests
@@ -12,7 +12,7 @@ public class RiverPeakTests
     private static readonly int[] CompactSeeds = [1, 2, 3];
 
     private static GeneratedWorld CompactV2(int seed) =>
-        TestWorlds.Generate(WorldGenerationOptions.Compact(seed, 300) with { MountainGenVersion = MountainGenVersions.V2 });
+        TestWorlds.Generate(WorldGenerationOptions.Compact(seed, 300) with { GenerationVersion = GenerationVersions.V2 });
 
     private static IEnumerable<(int Seed, GeneratedIsland Island, TerrainSampler Sampler, PeakPlan Plan)> Islands()
     {
@@ -102,7 +102,7 @@ public class RiverPeakTests
     [Fact]
     public void A_version_1_world_records_no_spring_looks()
     {
-        var world = TestWorlds.Generate(WorldGenerationOptions.Compact(1, 300) with { MountainGenVersion = MountainGenVersions.V1 });
+        var world = TestWorlds.Generate(WorldGenerationOptions.Compact(1, 300) with { GenerationVersion = GenerationVersions.V1 });
         Assert.All(world.Islands, i => Assert.Empty(i.PeakSprings));
     }
 

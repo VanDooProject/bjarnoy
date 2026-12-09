@@ -34,7 +34,7 @@ public class RiverGenerationGoldenTests
         }
 
         // The fixture's islands are version-1 terrain: pin the version, the default world is version 2 (its rivers have their own fixture).
-        var options = TestWorlds.Options(scenario.WorldSeed) with { MountainGenVersion = MountainGenVersions.V1 };
+        var options = TestWorlds.Options(scenario.WorldSeed) with { GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
 
         var actual = RiverGenerator.Generate(
@@ -70,7 +70,7 @@ public class RiverGenerationGoldenTests
     {
         Assert.SkipWhen(scenario.Wasted, "lava rivers keep their own mouths");
         var tiles = scenario.Tiles.Select(t => new HexCoord(t[0].GetInt32(), t[1].GetInt32())).ToHashSet();
-        var sampler = new TerrainSampler(TestWorlds.Options(scenario.WorldSeed) with { MountainGenVersion = MountainGenVersions.V1 });
+        var sampler = new TerrainSampler(TestWorlds.Options(scenario.WorldSeed) with { GenerationVersion = GenerationVersions.V1 });
         var mouths = scenario.Rivers.Where(r => r.Shape == "mouth").ToList();
         Assert.NotEmpty(mouths);
         foreach (var mouth in mouths)

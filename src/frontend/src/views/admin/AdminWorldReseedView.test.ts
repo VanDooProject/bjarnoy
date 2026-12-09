@@ -409,9 +409,9 @@ describe('AdminWorldReseedView', () => {
     });
   });
 
-  it("pre-fills the mountain generation version, offers versions 1 and 2 and sends an edited one to the preview endpoint", async () => {
+  it("pre-fills the generation version, offers versions 1 and 2 and sends an edited one to the preview endpoint", async () => {
     const wrapper = await mountView();
-    const input = wrapper.find('#gen-mountainGenVersion');
+    const input = wrapper.find('#gen-generationVersion');
     expect((input.element as HTMLInputElement).value).toBe('2');
     expect(input.attributes('min')).toBe('1');
     expect(input.attributes('max')).toBe('2');
@@ -421,7 +421,7 @@ describe('AdminWorldReseedView', () => {
 
     expect(adminPreviewWorldSeed).toHaveBeenCalledWith('world-1', {
       seed: 4242,
-      generation: { ...DEFAULT_SETTINGS, mountainGenVersion: 1 },
+      generation: { ...DEFAULT_SETTINGS, generationVersion: 1 },
     });
   });
 

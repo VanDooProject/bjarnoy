@@ -55,7 +55,7 @@ public static class ValueNoise
 
     /// <summary>
     /// <see cref="Hash2"/> before its final division: the roll as an integer in <c>[0, 100000)</c>. The peak rule
-    /// (mountain generation version 2) compares and scales these integers, so no float is involved.
+    /// (generation version 2) compares and scales these integers, so no float is involved.
     /// Mirrors <c>hash2Int</c> in <c>worldGenerator.ts</c>.
     /// </summary>
     public static int Hash2Int(int x, int y, int seed)

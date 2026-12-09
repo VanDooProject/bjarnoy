@@ -6,7 +6,7 @@ using Bjarnoy.Domain.World;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// The safety net of mountain generation version 1 (<c>src/shared/mountain-gen-v1-golden.json</c>): a world keeps the
+/// The safety net of generation version 1 (<c>src/shared/mountain-gen-v1-golden.json</c>): a world keeps the
 /// mountain rule it was created with, so no later edit may move a single hex of a version-1 world. For the compact and the
 /// normal preset and several seeds, the fixture pins every green island's seed terrain, variant (the mountain shape on a
 /// mountain hex) and spring mountain shape as a digest over the island's hexes, plus every island's giants. The frontend's
@@ -25,8 +25,8 @@ public class MountainGenGoldenTests
     /// <summary>The presets the fixture covers: name, the options of a seed.</summary>
     private static readonly (string Name, Func<int, WorldGenerationOptions> Options, int[] Seeds)[] Presets =
     [
-        ("compact", seed => WorldGenerationOptions.Compact(seed, 300) with { MountainGenVersion = MountainGenVersions.V1 }, [1, 7, 42]),
-        ("normal", seed => TestWorlds.Options(seed) with { MountainGenVersion = MountainGenVersions.V1 }, [1, 2]),
+        ("compact", seed => WorldGenerationOptions.Compact(seed, 300) with { GenerationVersion = GenerationVersions.V1 }, [1, 7, 42]),
+        ("normal", seed => TestWorlds.Options(seed) with { GenerationVersion = GenerationVersions.V1 }, [1, 2]),
     ];
 
     private static WorldGenerationOptions OptionsOf(string preset, int seed) =>
@@ -81,7 +81,7 @@ public class MountainGenGoldenTests
 
         var sb = new StringBuilder();
         sb.Append("{\n  \"_comment\": ").Append(JsonSerializer.Serialize(
-            "Mountain generation version 1 golden: no later edit may change a version-1 world. Per preset and seed, every green island of a real WorldGenerator.Generate() run: "
+            "Generation version 1 golden: no later edit may change a version-1 world. Per preset and seed, every green island of a real WorldGenerator.Generate() run: "
             + "anchor (its smallest seed-land hex by q, then r), the size of the seed-land flood fill from it (6-neighbour, terrain != sea), its mountain hexes and the SHA-256 of "
             + "'q,r,T,v[,s]' joined by ';' over the flood set sorted by (q, r) — T the terrain's first wire letter, v the variant (the MountainShape index on a mountain), "
             + "s the spring mountain shape (mountains only). Giants: [islandIndex, q, r, family, orientation] of every island in generation order (server only). "

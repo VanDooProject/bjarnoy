@@ -49,14 +49,14 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
   return a + (b - a) * ty;
 }
 
-/** Mountain generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
-export const MOUNTAIN_GEN_V1 = 1;
-/** Mountain generation version 2: the peak rule (`peakRule.ts`), a plan per green island. */
-export const MOUNTAIN_GEN_V2 = 2;
-/** The version a new world gets. Mirrors `MountainGenVersions.NewWorldDefault`. */
-export const MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT = MOUNTAIN_GEN_V2;
-/** The highest version this build generates. Mirrors `MountainGenVersions.Latest`. */
-export const MOUNTAIN_GEN_VERSION_LATEST = MOUNTAIN_GEN_V2;
+/** Generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
+export const GENERATION_V1 = 1;
+/** Generation version 2: the peak rule (`peakRule.ts`), a plan per green island. */
+export const GENERATION_V2 = 2;
+/** The version a new world gets. Mirrors `GenerationVersions.NewWorldDefault`. */
+export const GENERATION_VERSION_NEW_WORLD_DEFAULT = GENERATION_V2;
+/** The highest version this build generates. Mirrors `GenerationVersions.Latest`. */
+export const GENERATION_VERSION_LATEST = GENERATION_V2;
 
 /**
  * The generation constants a world was created with — mirrors the backend's
@@ -102,14 +102,14 @@ export interface WorldGenerationConstants {
   islandSmallShare: number;
   islandLargeShare: number;
   beachThreshold: number;
-  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the mountain generation version). */
+  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the generation version). */
   mountainThreshold: number;
   /** Wasted islands only: the noise a hex must beat to be mountain. */
   mountainRockiness: number;
   /** Wasted islands only: the noise a hex must beat to be forest (green islands use the grove rule). */
   forestRockiness: number;
-  /** Which green-island mountain rule the world was generated with (`MOUNTAIN_GEN_V1`, ...). Changes only through a reseed. */
-  mountainGenVersion: number;
+  /** Which green-island mountain rule the world was generated with (`GENERATION_V1`, ...). Changes only through a reseed. */
+  generationVersion: number;
 }
 
 /** `WorldGenerationOptions`'s own C# defaults — demo mode's world (no backend to ask). */
@@ -137,7 +137,7 @@ export const DEFAULT_GENERATION: WorldGenerationConstants = {
   mountainThreshold: 0.4,
   mountainRockiness: 0.72,
   forestRockiness: 0.52,
-  mountainGenVersion: MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT,
+  generationVersion: GENERATION_VERSION_NEW_WORLD_DEFAULT,
 };
 
 /**
@@ -280,7 +280,7 @@ interface ShapeCache {
   /** Per cell, the islands of its scan block whose land box overlaps the cell — all a hex in it has to measure. */
   greenNear: Map<number, Map<number, IslandShape[]>>;
   wastedNear: Map<number, Map<number, IslandShape[]>>;
-  /** Per green island (by cell), its peak plan (mountain generation version 2). */
+  /** Per green island (by cell), its peak plan (generation version 2). */
   peakPlans: Map<number, Map<number, PeakPlan>>;
 }
 
@@ -993,14 +993,14 @@ function seesSea(q: number, r: number, world: WorldSeed, wasted: boolean): boole
 }
 
 function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null, is: IslandShape): boolean {
-  switch (world.generation.mountainGenVersion) {
-    case MOUNTAIN_GEN_V1:
+  switch (world.generation.generationVersion) {
+    case GENERATION_V1:
       return mountainV1At(q, r, t, world.seed, sp);
-    case MOUNTAIN_GEN_V2:
+    case GENERATION_V2:
       // Only an eligible hex (depth within MOUNTAIN_MAX_DEPTH, with a spine) can be in the plan.
       return sp !== null && peakPlanForIsland(is, world).mountains.has(peakKey(q, r));
     default:
-      throw new Error(`Mountain generation version ${world.generation.mountainGenVersion} is not implemented.`);
+      throw new Error(`Generation version ${world.generation.generationVersion} is not implemented.`);
   }
 }
 
@@ -1014,7 +1014,7 @@ export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
 }
 
-/** One hex of a green island where the peak rule (mountain generation version 2) may put a mountain. */
+/** One hex of a green island where the peak rule (generation version 2) may put a mountain. */
 export interface PeakEligibleCell {
   q: number;
   r: number;
@@ -1115,11 +1115,11 @@ function peakPlanForIsland(is: IslandShape, world: WorldSeed): PeakPlan {
 }
 
 /**
- * The peak plan of green island `is` (mountain generation version 2): the pieces, roles, springs and gorges the peak
+ * The peak plan of green island `is` (generation version 2): the pieces, roles, springs and gorges the peak
  * rule placed. `null` on a world of another mountain version. Mirrors `TerrainSampler.PeakPlanFor`.
  */
 export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null {
-  return world.generation.mountainGenVersion === MOUNTAIN_GEN_V2 ? peakPlanForIsland(is, world) : null;
+  return world.generation.generationVersion === GENERATION_V2 ? peakPlanForIsland(is, world) : null;
 }
 
 /**
@@ -1127,7 +1127,7 @@ export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null 
  * and on wasted land. Mirrors `TerrainSampler.PeakPlanAt`.
  */
 export function peakPlanAt(q: number, r: number, world: WorldSeed): PeakPlan | null {
-  if (world.generation.mountainGenVersion !== MOUNTAIN_GEN_V2) return null;
+  if (world.generation.generationVersion !== GENERATION_V2) return null;
   const { col, row } = axialToOddQ({ q, r });
   const island = closestIsland(col, row, world, false);
   return island ? peakPlanForIsland(island.is, world) : null;
