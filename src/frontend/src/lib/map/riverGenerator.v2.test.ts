@@ -50,6 +50,7 @@ function riversOf(g: GoldenIsland) {
     true,
     stats,
     plan,
+    world.generation,
   );
   return { plan, result, stats };
 }

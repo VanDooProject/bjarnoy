@@ -22,7 +22,7 @@ public class RiverGenerationV2GoldenTests
 
     public static IEnumerable<object[]> Cases() => Scenarios.Select(s => new object[] { s });
 
-    // The default preset: the compact one switches the bog guarantee's landing-spot reach off, which the frontend has no switch for.
+    // The default preset (the fixture island is a production-size one; the compact preset is covered by CompactBogParityTests).
     private static WorldGenerationOptions OptionsFor(int seed) =>
         WorldGenerationOptions.ForSeed(seed) with { Radius = Radius, GenerationVersion = GenerationVersions.V2 };
 

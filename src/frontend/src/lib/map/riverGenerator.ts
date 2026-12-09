@@ -16,7 +16,7 @@ import { coordKey, hexDistance, neighbors, parseKey, type AxialCoord } from '../
 import { hash2, valueNoise } from './worldGenerator';
 import { confluenceKind, TILE_ORIENTATIONS } from './types';
 import type { BogTile, RiverTile, RiverTileShape, RiverWidth, Terrain } from './types';
-import { BogGenerator, BogPaths, emptyBogStats, HexSet, type BogStats } from './bogGenerator';
+import { BogGenerator, BogPaths, DEFAULT_BOG_OPTIONS, emptyBogStats, HexSet, type BogOptions, type BogStats } from './bogGenerator';
 import { checkBogRules, totalViolations } from './bogRules';
 import { peakKey, type PeakPlan, type PeakSpring } from './peakRule';
 
@@ -1662,8 +1662,9 @@ export function generateRivers(
   allowConfluence = true,
   stats?: RiverStats,
   peak: PeakPlan | null = null,
+  bogOptions: BogOptions = DEFAULT_BOG_OPTIONS,
 ): RiverTile[] {
-  return generateRiversWithBogs(islandTiles, terrainOf, depthAt, globalIsLand, worldSeed, islandIndex, wasted, allowConfluence, stats, peak).rivers;
+  return generateRiversWithBogs(islandTiles, terrainOf, depthAt, globalIsLand, worldSeed, islandIndex, wasted, allowConfluence, stats, peak, bogOptions).rivers;
 }
 
 /** A green island's rivers together with the bogland placed among them — mirrors `RiverGenerator.Result`. */
@@ -1691,6 +1692,7 @@ export function generateRiversWithBogs(
   allowConfluence = true,
   stats?: RiverStats,
   peakPlan: PeakPlan | null = null,
+  bogOptions: BogOptions = DEFAULT_BOG_OPTIONS,
 ): RiversAndBogs {
   const islandLand = new Set(islandTiles.map((c) => coordKey(c)));
 
@@ -1719,7 +1721,7 @@ export function generateRiversWithBogs(
 
   // Enclosed sea pockets become bog lakes with a bog ring before any river is traced: the drainage
   // network treats the lake as land it cannot enter and the ring as blocked.
-  const bogs = new BogGenerator(islandTiles, terrainOf, isLand, seed, stats);
+  const bogs = new BogGenerator(islandTiles, terrainOf, isLand, seed, stats, bogOptions);
   bogs.findPockets();
   const pocketWater = bogs.pocketWater;
   const riverLand = pocketWater.size === 0 ? isLand : (c: AxialCoord) => isLand(c) || pocketWater.has(c);

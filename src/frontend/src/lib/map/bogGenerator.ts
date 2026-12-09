@@ -46,6 +46,18 @@ export const BOG_REACH = 12;
  */
 export const BOG_GUARANTEE_MIN_TILES = 150;
 export const BOG_GUARANTEE_RADIUS = 5;
+
+/**
+ * The two world settings that steer the bog guarantee and the landing-spot bog rule — `WorldGenerationOptions.BogReach` /
+ * `BogGuaranteeMinTiles`. 0 turns the guarantee (either one) off, as in C# (the compact preset sets both to 0).
+ */
+export interface BogOptions {
+  bogReach: number;
+  bogGuaranteeMinTiles: number;
+}
+
+/** The defaults of a normal world (`BOG_REACH` / `BOG_GUARANTEE_MIN_TILES`). */
+export const DEFAULT_BOG_OPTIONS: BogOptions = { bogReach: BOG_REACH, bogGuaranteeMinTiles: BOG_GUARANTEE_MIN_TILES };
 /** Attempt cap of the normal site pass (the guarantee keeps `MAX_SITE_ATTEMPTS`) — mirrors `BogSiteAttempts`. */
 export const BOG_SITE_ATTEMPTS = 200;
 /** Anchors may lie this many hexes closer to the coast than the disc needs — mirrors `BogCoastSlack`. */
@@ -269,6 +281,7 @@ export class BogGenerator {
   private readonly isLand: (c: AxialCoord) => boolean;
   private readonly seed: number;
   private readonly stats: BogStats | undefined;
+  private readonly options: BogOptions;
 
   /** The water tiles of accepted pockets: sea that became lake. */
   readonly pocketWater = new HexSet();
@@ -283,7 +296,9 @@ export class BogGenerator {
     isLand: (c: AxialCoord) => boolean,
     seed: number,
     stats?: BogStats,
+    options: BogOptions = DEFAULT_BOG_OPTIONS,
   ) {
+    this.options = options;
     this.islandTiles = islandTiles;
     this.terrainOf = terrainOf;
     this.isLand = isLand;
@@ -1338,7 +1353,7 @@ export class BogGenerator {
 
   /** Whether the guarantee is on for this island (by its size) — mirrors `GuaranteeApplies`. */
   get guaranteeApplies(): boolean {
-    return this.islandTiles.length >= BOG_GUARANTEE_MIN_TILES;
+    return this.options.bogGuaranteeMinTiles > 0 && this.options.bogReach > 0 && this.islandTiles.length >= this.options.bogGuaranteeMinTiles;
   }
 
   /** The guarantee alone, for an island with no river candidates at all: only a spawn bog — mirrors `PlaceGuaranteeOnly`. */
@@ -1486,14 +1501,14 @@ export class BogGenerator {
     if (!this.guaranteeApplies) return;
 
     const candidates = this.guaranteeCandidates(bp);
-    if (candidates.length === 0 || this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return;
+    if (candidates.length === 0 || this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return;
 
     if (this.stats) {
       this.stats.guaranteeIslands++;
       if (this.sites.length === 0) this.stats.guaranteeWithoutBog++;
     }
 
-    const coverage = BogGenerator.coverageMap(candidates, BOG_REACH);
+    const coverage = BogGenerator.coverageMap(candidates, this.options.bogReach);
     if (this.guaranteeThrough(bp, candidates, coverage, widthTrial)) {
       if (this.stats) this.stats.guaranteeThrough++;
       return;
@@ -1540,7 +1555,7 @@ export class BogGenerator {
       const site = this.tryPlaceSite(bp, pathCount(bp), anchor.path, anchor.index, radius, GUARANTEE_LAKE_MAX, GUARANTEE_MIN_FROM_SPRING, widthTrial, true);
       if (site !== null) {
         this.buildRegion(bp, site);
-        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return true;
+        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return true;
       }
 
       this.restore(saved, bp);
@@ -1580,7 +1595,7 @@ export class BogGenerator {
       attempts++;
       const saved = this.save(bp);
       if (this.trySpawnSite(bp, anchor.tile, widthTrial, traceRiver)) {
-        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, BOG_REACH, bp) > 0) return true;
+        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return true;
       }
 
       this.restore(saved, bp);

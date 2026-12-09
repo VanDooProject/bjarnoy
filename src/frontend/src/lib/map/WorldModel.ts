@@ -52,7 +52,6 @@ import {
 import type { PeakPlan } from './peakRule';
 import { peakPlacementsFor } from './peakPlacements';
 import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
-import { BOG_REACH } from './bogGenerator';
 import { enclosedWaterTiles } from './enclosedWater';
 import { placeLakeProps, type LakeProp, type LakePropBuilding } from './lakeProps';
 import { isOutsideRealm } from './realmDecay';
@@ -1247,7 +1246,7 @@ export class WorldModel {
   /**
    * Whether `at` would satisfy the backend's own start-position rule
    * (`WorldGenerator.FindStartPositions`): a Grass hex off any river with at least one
-   * Forest and two Grass neighbours (a river neighbour counts as neither), no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
+   * Forest and two Grass neighbours (a river neighbour counts as neither), no sea within two hexes, and plain bog within the world's `bogReach` (0 = off). Demo mode
    * has no backend to ask for a real start position — `findLandfall` uses
    * this to steer clear of a coastal sliver of sand or a lone tile at an
    * island's tip, which the literal nearest land hex to a click can
@@ -1276,16 +1275,17 @@ export class WorldModel {
   }
 
   /**
-   * Whether a plain bog hex (moss, not a shore, creek or lake) lies within `BOG_REACH` of `at` — the landing-spot
+   * Whether a plain bog hex (moss, not a shore, creek or lake) lies within the world's `bogReach` of `at` (0 turns the rule off, as in C#) — the landing-spot
    * rule of `WorldGenerator.FindStartPositions` (`docs/design/bog.md`, "Decisions"): the start's stone (Clay
    * Brickworks) and iron (bog-ore works) stand on plain bog.
    */
   hasPlainBogInReach(at: AxialCoord): boolean {
     // Bog is generated island by island together with giants and camps (`placeGiantsForIsland`); before that has run
     // (the provisional landfall that picks the island, a bare model) no bog is known, and "none in reach" would be a lie.
+    if (this.generation.bogReach <= 0) return true;
     if (this.giantPlacedIslands.size === 0) return true;
     if (this.bogByHex.size === 0) return false;
-    return hexesInRadius(at, BOG_REACH).some((c) => this.bogByHex.get(coordKey(c))?.kind === 'bog');
+    return hexesInRadius(at, this.generation.bogReach).some((c) => this.bogByHex.get(coordKey(c))?.kind === 'bog');
   }
 
   /**
@@ -2630,6 +2630,7 @@ export class WorldModel {
       undefined,
       // On a version-2 world the rivers start on the peak plan's spring slots and run through its gorges.
       wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
+      { bogReach: this.generation.bogReach, bogGuaranteeMinTiles: this.generation.bogGuaranteeMinTiles },
     );
     this.addRiverTiles(riverTiles);
     if (!wasted) this.addPeakPlanAt(lowest);

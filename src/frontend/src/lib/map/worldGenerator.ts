@@ -108,8 +108,12 @@ export interface WorldGenerationConstants {
   mountainRockiness: number;
   /** Wasted islands only: the noise a hex must beat to be forest (green islands use the grove rule). */
   forestRockiness: number;
-  /** Which green-island mountain rule the world was generated with (`GENERATION_V1`, ...). Changes only through a reseed. */
+  /** The world generation version the world was generated with (`GENERATION_V1`, ...). Changes only through a reseed. */
   generationVersion: number;
+  /** A landing spot needs plain bog within this many hexes (`BogReach`); 0 switches the rule and the bog guarantee off. */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee (`BogGuaranteeMinTiles`); 0 switches it off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** `WorldGenerationOptions`'s own C# defaults — demo mode's world (no backend to ask). */
@@ -138,6 +142,8 @@ export const DEFAULT_GENERATION: WorldGenerationConstants = {
   mountainRockiness: 0.72,
   forestRockiness: 0.52,
   generationVersion: GENERATION_VERSION_NEW_WORLD_DEFAULT,
+  bogReach: 12,
+  bogGuaranteeMinTiles: 150,
 };
 
 /**
@@ -162,6 +168,9 @@ export const COMPACT_GENERATION: WorldGenerationConstants = {
   islandCoastWarpScale: 14,
   islandCoastNoise: 0.6,
   islandCoastNoiseScale: 16,
+  // The compact preset has no room for the bog rules: both off, as `Compact` sets them.
+  bogReach: 0,
+  bogGuaranteeMinTiles: 0,
 };
 
 /**
