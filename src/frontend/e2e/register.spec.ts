@@ -38,19 +38,17 @@ test('register creates an account, claims the local settlement id, and logs in',
     });
   });
 
-  // Redirect target set to /leaderboards. Leaderboards now opens as a
-  // modal over whatever page was showing before (App.vue's modal-route
-  // pattern), so this does still mount the settlement-fallback
-  // HexMapRenderer underneath (same as the default '/') — but the
-  // assertions below are all about the register flow's own request/
-  // response wiring and the modal's URL, not the map underneath it.
-  await page.goto('/register?redirect=%2Fleaderboards');
+  // Redirect target set to the leaderboards window (`?leaderboards` over a
+  // page, lib/modalRoute.ts). The assertions below are all about the
+  // register flow's own request/response wiring and the window's URL, not
+  // the page underneath it.
+  await page.goto('/register?redirect=%2Fsettlement%3Fleaderboards');
   await page.getByLabel('Username').fill('newjarl');
   await page.getByLabel('Password', { exact: true }).fill('correct horse battery');
   await page.getByLabel('Confirm password').fill('correct horse battery');
   await page.getByRole('button', { name: 'Create account' }).click();
 
-  await expect(page).toHaveURL(/\/leaderboards$/);
+  await expect(page).toHaveURL(/\?leaderboards$/);
 
   expect(requestBody).toEqual({
     userName: 'newjarl',
