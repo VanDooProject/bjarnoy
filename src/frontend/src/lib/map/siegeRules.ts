@@ -11,6 +11,28 @@ export interface WallTileFacts {
   ownerId?: string;
 }
 
+/**
+ * Whether an army of `playerId` may attack or raid what `ownerPlayerId` holds: another player who is no friend (same guild, or a guild
+ * at peace) — mirrors the backend's `GuildRelations.AreHostile`. `null` is a rival's anonymous settlement (nobody's friend, so hostile);
+ * `undefined` is an owner the client does not know (never offered).
+ */
+export function isHostileOwner(ownerPlayerId: string | null | undefined, playerId: string, friendlyUserIds: ReadonlySet<string>): boolean {
+  if (ownerPlayerId === undefined || ownerPlayerId === playerId) return false;
+  return ownerPlayerId === null || !friendlyUserIds.has(ownerPlayerId);
+}
+
+/**
+ * Whether the ring may offer Attack on a hex of `settlement`: its owner is hostile (`isHostileOwner`) and the server has not marked it
+ * a guildmate's or a peace partner's (`relation`). The server refuses the rest (`CannotAttackFriendlySettlement`).
+ */
+export function isAttackableSettlement(
+  settlement: { ownerId: string; relation?: 'guild' | 'treaty' } | undefined,
+  playerId: string,
+  friendlyUserIds: ReadonlySet<string>,
+): boolean {
+  return !!settlement && !settlement.relation && isHostileOwner(settlement.ownerId, playerId, friendlyUserIds);
+}
+
 /** True when `tile` is a standing palisade or gate whose owner is another, non-friendly player. */
 export function isHostileWallTile(
   tile: WallTileFacts,
@@ -24,8 +46,7 @@ export function isHostileWallTile(
 ): boolean {
   if (tile.buildingType !== 'palisade' && tile.buildingType !== 'palisadegate') return false;
   if (!tile.ownerId || !tile.buildingLevel || tile.buildingLevel < 1) return false;
-  if (ownerPlayerId === undefined || ownerPlayerId === playerId) return false;
-  return ownerPlayerId === null || !friendlyUserIds.has(ownerPlayerId);
+  return isHostileOwner(ownerPlayerId, playerId, friendlyUserIds);
 }
 
 /**
