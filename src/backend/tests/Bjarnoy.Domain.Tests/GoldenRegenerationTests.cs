@@ -27,9 +27,9 @@ public class GoldenRegenerationTests
 
     /// <summary>
     /// The river and bog goldens are version-1 fixtures (their readers, RiverGenerationGoldenTests / BogGenerationGoldenTests and
-    /// the frontend twins, pin <see cref="MountainGenVersions.V1"/>), so they are regenerated from version-1 worlds too.
+    /// the frontend twins, pin <see cref="GenerationVersions.V1"/>), so they are regenerated from version-1 worlds too.
     /// </summary>
-    private static WorldGenerationOptions V1Options(int seed) => TestWorlds.Options(seed) with { MountainGenVersion = MountainGenVersions.V1 };
+    private static WorldGenerationOptions V1Options(int seed) => TestWorlds.Options(seed) with { GenerationVersion = GenerationVersions.V1 };
 
     [Fact]
     public void Regenerate_river_generation_golden()
