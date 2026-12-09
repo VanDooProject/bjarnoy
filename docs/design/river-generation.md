@@ -361,6 +361,20 @@ walk's direct join and its spring pass the same "touch only the join" check as a
 | truncated + dropped (% of rivers) | 72 (2.7%) | 76 (2.9%) |
 | valley streams carved / cut-off valleys | 1 of 2 | 1 of 2 |
 
+Trying every exit target of a cut-off valley in order instead of only the nearest (generation version 1; seed 6 lost its valley
+because the stream from the nearest exit boxed itself in between bogland and a river, the next exit carves), same seeds:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 9 (0.1) | 9 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 170 (2.5) | 170 (2.5) |
+| rivers whose course touches itself more than 2 steps apart | 0 of 2 592 | 0 of 2 593 |
+| rivers with a shore run | 29 of 2 592 (1.1%) | 29 of 2 593 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.1 | 5.1 |
+| truncated + dropped (% of rivers) | 76 (2.9%) | 76 (2.9%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 2 of 2 |
+
 Acceptance (`scripts/worldgen-preview/river-stats.ts --seeds 1-8 --radius 1000`, and
 `RiverStreamTests`): 0 inland mouths, under 3% of rivers with a shore run,
 antiparallel pairs under 5.5 per 1000 river tiles, every confluence drawable, truncated + dropped under 5% of rivers, at
