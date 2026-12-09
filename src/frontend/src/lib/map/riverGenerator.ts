@@ -1971,6 +1971,18 @@ export function valleyCandidates(
   return ground.candidates(ground.analyse(rivers));
 }
 
+type ValleySkipReason = 'valleySkippedNoPath' | 'valleySkippedTrace' | 'valleySkippedLayout' | 'valleySkippedWidths' | 'valleySkippedRules' | 'valleySkippedCutsOff' | 'valleySkippedChanged';
+
+/** A valley stream that passed every check, ready to commit. */
+interface ValleyAttempt {
+  path: AxialCoord[];
+  merged: boolean;
+  trialTiles: RiverTile[];
+  after: Walk;
+  ruleTrial: number;
+  isRiverJoin: boolean;
+}
+
 /**
  * Valley streams for one green island — mirrors `RiverGenerator.CarveValleyStreams`. The island's
  * walkable land (land that is not mountain, plus every non-wide river tile) is flood-filled; every
@@ -1978,8 +1990,10 @@ export function valleyCandidates(
  * border) and has at least VALLEY_MIN_HEXES hexes gets one stream, largest first then by lowest (q, r):
  * from a hex of the valley across the fewest mountain hexes to the nearest reachable hex (ties: the
  * target's (q, r), then the start's), joining the river there or, on plain land, running on to a river,
- * a lake or the sea like any spring's stream. A carve that breaks a map rule, cannot be drawn or cuts
- * other land off is skipped. Edits `bp` and returns the island's rivers.
+ * a lake or the sea like any spring's stream. The targets are tried in that order (fewest mountain hexes,
+ * then target (q, r)): a stream that breaks a map rule, cannot be drawn or cuts other land off is dropped and
+ * the next target is tried. Only a valley no target fits is skipped, counted under the reason its best
+ * target failed. Edits `bp` and returns the island's rivers.
  */
 function carveValleyStreams(
   islandTiles: AxialCoord[],
@@ -2006,7 +2020,7 @@ function carveValleyStreams(
   candidates.sort((a, b) => b.size - a.size || a.first.q - b.first.q || a.first.r - b.first.r);
   if (stats) stats.valleyCandidates += candidates.length;
 
-  const skip = (reason: 'valleySkippedNoPath' | 'valleySkippedTrace' | 'valleySkippedLayout' | 'valleySkippedWidths' | 'valleySkippedRules' | 'valleySkippedCutsOff' | 'valleySkippedChanged'): void => {
+  const skip = (reason: ValleySkipReason): void => {
     if (stats) stats[reason]++;
   };
 
@@ -2082,7 +2096,8 @@ function carveValleyStreams(
     });
     starts.sort((a, b) => a.q - b.q || a.r - b.r);
 
-    // Forward: how many mountain hexes from the nearest start, layer by layer; the first layer with a target wins.
+    // Forward: how many mountain hexes from the nearest start, layer by layer. The search runs until it is exhausted and keeps every
+    // target with the layer it is first found in: fewest mountain hexes first, then the target's (q, r).
     const dist = new Map<string, number>();
     let layer: AxialCoord[] = [];
     for (const s of starts) {
@@ -2094,20 +2109,23 @@ function carveValleyStreams(
         }
       }
     }
-    let bestK = 0;
-    let bestTarget: AxialCoord | null = null;
+    const found: { target: AxialCoord; k: number }[] = [];
+    const seenTargets = new Set<string>();
     for (let k = 1; layer.length > 0; k++) {
+      const here: AxialCoord[] = [];
       for (const h of layer) {
         const u = usableAt(h)!;
         const targets: AxialCoord[] = u.terminal ? [{ q: u.terminal.q, r: u.terminal.r }] : neighbors(h).filter((n) => plainTarget(n));
         for (const t of targets) {
-          if (bestTarget === null || t.q < bestTarget.q || (t.q === bestTarget.q && t.r < bestTarget.r)) {
-            bestK = k;
-            bestTarget = t;
+          const tk = coordKey(t);
+          if (!seenTargets.has(tk)) {
+            seenTargets.add(tk);
+            here.push(t);
           }
         }
       }
-      if (bestTarget !== null) break;
+      here.sort((a, b) => a.q - b.q || a.r - b.r);
+      for (const t of here) found.push({ target: t, k });
       const next: AxialCoord[] = [];
       for (const h of layer) {
         if (usableAt(h)!.terminal) continue;
@@ -2121,157 +2139,168 @@ function carveValleyStreams(
       }
       layer = next;
     }
-    if (bestTarget === null) {
+    if (found.length === 0) {
       skip('valleySkippedNoPath');
       continue;
     }
 
-    // Backward from the target: the hexes of every shortest way in, then the lowest start and the lowest direction first.
-    const target: AxialCoord = bestTarget;
-    const targetRiver = riverAt.get(coordKey(target));
-    const back = new Map<string, number>();
-    let frontier: AxialCoord[] = [];
-    for (const n of neighbors(target)) {
-      const u = usableAt(n);
-      if (u && (u.terminal === null ? targetRiver === undefined : u.terminal === targetRiver)) {
-        back.set(coordKey(n), 1);
-        frontier.push(n);
-      }
-    }
-    for (let k = 1; k < bestK; k++) {
-      const next: AxialCoord[] = [];
-      for (const h of frontier) {
-        for (const n of neighbors(h)) {
-          const nk = coordKey(n);
-          const u = usableAt(n);
-          if (!back.has(nk) && u && u.terminal === null) {
-            back.set(nk, k + 1);
-            next.push(n);
-          }
+    // One target's stream: the carve, the stream, and every check. Returns what to commit, or why this target does not fit.
+    const tryTarget = (target: AxialCoord, bestK: number): ValleyAttempt | { skip: ValleySkipReason } => {
+      // Backward from the target: the hexes of every shortest way in, then the lowest start and the lowest direction first.
+      const targetRiver = riverAt.get(coordKey(target));
+      const back = new Map<string, number>();
+      let frontier: AxialCoord[] = [];
+      for (const n of neighbors(target)) {
+        const u = usableAt(n);
+        if (u && (u.terminal === null ? targetRiver === undefined : u.terminal === targetRiver)) {
+          back.set(coordKey(n), 1);
+          frontier.push(n);
         }
       }
-      frontier = next;
-    }
-    let start: AxialCoord | null = null;
-    for (const s of starts) {
-      if (neighbors(s).some((n) => back.get(coordKey(n)) === bestK)) {
-        start = s;
-        break;
+      for (let k = 1; k < bestK; k++) {
+        const next: AxialCoord[] = [];
+        for (const h of frontier) {
+          for (const n of neighbors(h)) {
+            const nk = coordKey(n);
+            const u = usableAt(n);
+            if (!back.has(nk) && u && u.terminal === null) {
+              back.set(nk, k + 1);
+              next.push(n);
+            }
+          }
+        }
+        frontier = next;
       }
-    }
-    if (start === null) {
-      skip('valleySkippedNoPath');
-      continue;
-    }
-    const carve: AxialCoord[] = [start];
-    for (let want = bestK; want >= 1; want--) {
-      const here = carve[carve.length - 1]!;
-      carve.push(neighbors(here).find((n) => back.get(coordKey(n)) === want)!);
-    }
+      let start: AxialCoord | null = null;
+      for (const s of starts) {
+        if (neighbors(s).some((n) => back.get(coordKey(n)) === bestK)) {
+          start = s;
+          break;
+        }
+      }
+      if (start === null) {
+        return { skip: 'valleySkippedNoPath' };
+      }
+      const carve: AxialCoord[] = [start];
+      for (let want = bestK; want >= 1; want--) {
+        const here = carve[carve.length - 1]!;
+        carve.push(neighbors(here).find((n) => back.get(coordKey(n)) === want)!);
+      }
 
-    // The stream: joining the river it ends on, or running on from plain land like a spring's stream.
-    let path: AxialCoord[];
-    let merged: boolean;
-    if (targetRiver) {
-      path = [...carve, target];
-      merged = true;
-    } else {
-      const block = new HexSet();
-      for (const k of blocked) block.add(parseKey(k));
-      for (const c of carve) {
-        block.add(c);
-        for (const n of neighbors(c)) block.add(n);
+      // The stream: joining the river it ends on, or running on from plain land like a spring's stream.
+      let path: AxialCoord[];
+      let merged: boolean;
+      if (targetRiver) {
+        path = [...carve, target];
+        merged = true;
+      } else {
+        const block = new HexSet();
+        for (const k of blocked) block.add(parseKey(k));
+        for (const c of carve) {
+          block.add(c);
+          for (const n of neighbors(c)) block.add(n);
+        }
+        block.delete(target);
+        const d2 = makeDrainage(block);
+        const claims2: (Claim | null)[] = new Array<Claim | null>(d2.tiles.length).fill(null);
+        for (let j = 0; j < bp.paths.length; j++) commit(d2, bp.paths[j]!, bp.merged[j]!, claims2);
+        const onPath2 = new Array<boolean>(d2.tiles.length).fill(false);
+        const traced = traceDrainage(d2, target, claims2, onPath2, bp.paths.length > 0, directionIndex(target, carve[carve.length - 1]!));
+        if (!traced) {
+          return { skip: 'valleySkippedTrace' };
+        }
+        path = [...carve, ...traced.path];
+        merged = traced.merged;
       }
-      block.delete(target);
-      const d2 = makeDrainage(block);
-      const claims2: (Claim | null)[] = new Array<Claim | null>(d2.tiles.length).fill(null);
-      for (let j = 0; j < bp.paths.length; j++) commit(d2, bp.paths[j]!, bp.merged[j]!, claims2);
-      const onPath2 = new Array<boolean>(d2.tiles.length).fill(false);
-      const traced = traceDrainage(d2, target, claims2, onPath2, bp.paths.length > 0, directionIndex(target, carve[carve.length - 1]!));
-      if (!traced) {
-        skip('valleySkippedTrace');
+
+      // Layout: no hex twice, nothing on the bogland, no run beside itself, and none beside a river it does not drain into.
+      const rootOf = (t: RiverTile): string => {
+        let cur = t;
+        for (let guard = 0; cur.outDirection && guard < 100000; guard++) {
+          const next = riverAt.get(coordKey(neighbors(cur)[TILE_ORIENTATIONS.indexOf(cur.outDirection)]!));
+          if (!next) break;
+          cur = next;
+        }
+        return coordKey(cur);
+      };
+      // A junction on a tile the width pass later dropped is no junction.
+      const joinTile = merged ? riverAt.get(coordKey(path[path.length - 1]!)) : undefined;
+      const joinedRoot = joinTile ? rootOf(joinTile) : null;
+      const at = new Map<string, number>();
+      path.forEach((c, i) => at.set(coordKey(c), i));
+      const lastNew = merged ? path.length - 2 : path.length - 1;
+      let layoutOk = at.size === path.length && (!merged || joinTile !== undefined);
+      for (let i = 0; layoutOk && i <= lastNew; i++) {
+        const c = path[i]!;
+        const ck = coordKey(c);
+        if (riverAt.has(ck) || blocked.has(ck) || !islandLand.has(ck)) layoutOk = false;
+        for (const n of neighbors(c)) {
+          const nk = coordKey(n);
+          const j = at.get(nk);
+          const beside = riverAt.get(nk);
+          if (j !== undefined ? Math.abs(i - j) > 2 : beside !== undefined && (joinedRoot === null || rootOf(beside) !== joinedRoot)) layoutOk = false;
+        }
+      }
+      if (!layoutOk) {
+        return { skip: 'valleySkippedLayout' };
+      }
+
+      // The width pass must keep every river and the whole stream.
+      const trial = bp.clone();
+      trial.paths.push(path);
+      trial.merged.push(merged);
+      const trialTiles = assignWidths(buildNodes(trial.paths, trial.forcedOut, trial.bogIn), seed, undefined, trial.requireRiver);
+      const expected = new Set<string>(tiles.map((t) => coordKey(t)));
+      for (let i = 0; i <= lastNew; i++) expected.add(coordKey(path[i]!));
+      if (trialTiles.length !== expected.size || trialTiles.some((t) => !expected.has(coordKey(t)))) {
+        return { skip: 'valleySkippedWidths' };
+      }
+
+      // Map rules (R1-R12) may not get worse.
+      if (ruleBase < 0) ruleBase = totalViolations(checkBogRules(bogTiles, tiles, baseTerrain));
+      const ruleTrial = totalViolations(checkBogRules(bogTiles, trialTiles, baseTerrain));
+      if (ruleTrial > ruleBase) {
+        return { skip: 'valleySkippedRules' };
+      }
+
+      // Nothing may be cut off, and the valley must be reachable now.
+      const after = analyse(trialTiles);
+      const reachable = (k: string): boolean => after.regionOf.get(k) === after.main;
+      if (!region.every((c) => reachable(coordKey(c)))) {
+        return { skip: 'valleySkippedCutsOff' };
+      }
+      let cut = false;
+      for (const [k, rid] of regionOf) if (rid === walk.main && after.regionOf.has(k) && !reachable(k)) cut = true;
+      if (cut) {
+        return { skip: 'valleySkippedCutsOff' };
+      }
+
+      return { path, merged, trialTiles, after, ruleTrial, isRiverJoin: targetRiver !== undefined };
+    };
+
+    // Try the targets in order; the first stream that fits is committed. A valley no target fits is skipped, counted under the
+    // reason its best target failed.
+    let bestFailure: ValleySkipReason | null = null;
+    let carved = false;
+    for (const { target, k } of found) {
+      const result = tryTarget(target, k);
+      if ('skip' in result) {
+        bestFailure ??= result.skip;
         continue;
       }
-      path = [...carve, ...traced.path];
-      merged = traced.merged;
-    }
-
-    // Layout: no hex twice, nothing on the bogland, no run beside itself, and none beside a river it does not drain into.
-    const rootOf = (t: RiverTile): string => {
-      let cur = t;
-      for (let guard = 0; cur.outDirection && guard < 100000; guard++) {
-        const next = riverAt.get(coordKey(neighbors(cur)[TILE_ORIENTATIONS.indexOf(cur.outDirection)]!));
-        if (!next) break;
-        cur = next;
+      bp.paths.push(result.path);
+      bp.merged.push(result.merged);
+      tiles = result.trialTiles;
+      walk = result.after;
+      ruleBase = result.ruleTrial;
+      if (stats) {
+        stats.valleyStreams++;
+        if (result.isRiverJoin) stats.valleyStreamsIntoRivers++;
       }
-      return coordKey(cur);
-    };
-    // A junction on a tile the width pass later dropped is no junction.
-    const joinTile = merged ? riverAt.get(coordKey(path[path.length - 1]!)) : undefined;
-    const joinedRoot = joinTile ? rootOf(joinTile) : null;
-    const at = new Map<string, number>();
-    path.forEach((c, i) => at.set(coordKey(c), i));
-    const lastNew = merged ? path.length - 2 : path.length - 1;
-    let layoutOk = at.size === path.length && (!merged || joinTile !== undefined);
-    for (let i = 0; layoutOk && i <= lastNew; i++) {
-      const c = path[i]!;
-      const ck = coordKey(c);
-      if (riverAt.has(ck) || blocked.has(ck) || !islandLand.has(ck)) layoutOk = false;
-      for (const n of neighbors(c)) {
-        const nk = coordKey(n);
-        const j = at.get(nk);
-        const beside = riverAt.get(nk);
-        if (j !== undefined ? Math.abs(i - j) > 2 : beside !== undefined && (joinedRoot === null || rootOf(beside) !== joinedRoot)) layoutOk = false;
-      }
+      carved = true;
+      break;
     }
-    if (!layoutOk) {
-      skip('valleySkippedLayout');
-      continue;
-    }
-
-    // The width pass must keep every river and the whole stream.
-    const trial = bp.clone();
-    trial.paths.push(path);
-    trial.merged.push(merged);
-    const trialTiles = assignWidths(buildNodes(trial.paths, trial.forcedOut, trial.bogIn), seed, undefined, trial.requireRiver);
-    const expected = new Set<string>(tiles.map((t) => coordKey(t)));
-    for (let i = 0; i <= lastNew; i++) expected.add(coordKey(path[i]!));
-    if (trialTiles.length !== expected.size || trialTiles.some((t) => !expected.has(coordKey(t)))) {
-      skip('valleySkippedWidths');
-      continue;
-    }
-
-    // Map rules (R1-R12) may not get worse.
-    if (ruleBase < 0) ruleBase = totalViolations(checkBogRules(bogTiles, tiles, baseTerrain));
-    const ruleTrial = totalViolations(checkBogRules(bogTiles, trialTiles, baseTerrain));
-    if (ruleTrial > ruleBase) {
-      skip('valleySkippedRules');
-      continue;
-    }
-
-    // Nothing may be cut off, and the valley must be reachable now.
-    const after = analyse(trialTiles);
-    const reachable = (k: string): boolean => after.regionOf.get(k) === after.main;
-    if (!region.every((c) => reachable(coordKey(c)))) {
-      skip('valleySkippedCutsOff');
-      continue;
-    }
-    let cut = false;
-    for (const [k, rid] of regionOf) if (rid === walk.main && after.regionOf.has(k) && !reachable(k)) cut = true;
-    if (cut) {
-      skip('valleySkippedCutsOff');
-      continue;
-    }
-
-    bp.paths.push(path);
-    bp.merged.push(merged);
-    tiles = trialTiles;
-    walk = after;
-    ruleBase = ruleTrial;
-    if (stats) {
-      stats.valleyStreams++;
-      if (targetRiver) stats.valleyStreamsIntoRivers++;
-    }
+    if (!carved) skip(bestFailure!);
   }
   return tiles;
 }

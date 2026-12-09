@@ -361,6 +361,20 @@ walk's direct join and its spring pass the same "touch only the join" check as a
 | truncated + dropped (% of rivers) | 72 (2.7%) | 76 (2.9%) |
 | valley streams carved / cut-off valleys | 1 of 2 | 1 of 2 |
 
+Trying every exit target of a cut-off valley in order instead of only the nearest (generation version 1; seed 6 lost its valley
+because the stream from the nearest exit boxed itself in between bogland and a river, the next exit carves), same seeds:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 9 (0.1) | 9 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 170 (2.5) | 170 (2.5) |
+| rivers whose course touches itself more than 2 steps apart | 0 of 2 592 | 0 of 2 593 |
+| rivers with a shore run | 29 of 2 592 (1.1%) | 29 of 2 593 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.1 | 5.1 |
+| truncated + dropped (% of rivers) | 76 (2.9%) | 76 (2.9%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 2 of 2 |
+
 Acceptance (`scripts/worldgen-preview/river-stats.ts --seeds 1-8 --radius 1000`, and
 `RiverStreamTests`): 0 inland mouths, under 3% of rivers with a shore run,
 antiparallel pairs under 5.5 per 1000 river tiles, every confluence drawable, truncated + dropped under 5% of rivers, at
@@ -522,7 +536,9 @@ bogs are final (including the width pass) and before giants, camps and start pos
 3. **The path.** Over mountain hexes only, from a valley hex to the nearest reachable hex (the main region, which by then
    includes every valley connected before): shortest first, then the lowest target (q, r), then the lowest start (q, r);
    the path itself follows the lowest direction index at every step, so no hash-set order is involved (a forward layer
-   search finds the length and the target, a backward one from the target the way in). The target is plain land (off the
+   search, run until it is exhausted, lists every target with its length, a backward one from the target the way in).
+   The targets are tried in that order (fewest mountain hexes, then target (q, r)); when a stream from one does not fit
+   (points 4 and 5), the next target is tried, and the first that fits is carved. The target is plain land (off the
    bogland, not on the coast) or a plain one-inflow river tile (never a spring, mouth, confluence, wide tile or a tile a
    bog creek feeds or takes) at which `RiverConfluence` can draw the Y. A mountain hex on the path has no river beside it,
    except the last, which has exactly one - its target - and a start hex has none.
@@ -537,7 +553,8 @@ bogs are final (including the width pass) and before giants, camps and start pos
    branch); it breaks a map rule (`ValleySkippedRules`: `BogRules` R1-R12 may not get worse); or it cuts land off
    (`ValleySkippedCutsOff`: the valley must be reachable and no still-walkable hex that was reachable may stop being so, which
    a stream widening to river at a new confluence can do to the land beside it). With no path at all
-   there is `ValleySkippedNoPath`. A skipped valley is left as it was; nothing is retried.
+   there is `ValleySkippedNoPath`. These checks decide per target: the valley is skipped, and left as it was, only when no
+   target fits, and it is then counted once, under the reason its best (first) target failed.
 
 Measured on seeds 1-8 at radius 1000 (`pathing-cutoff.ts`): 14 mountain-only valleys of 100+ hexes (and none other
 qualifies, wide-river valleys are excluded by the decision), 12 carved, 2 skipped (one trace without a drawable

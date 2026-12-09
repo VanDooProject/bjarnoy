@@ -50,6 +50,39 @@ internal static partial class RiverGenerator
     /// <summary>A mountain hex a valley stream may run over: open (no river beside) or terminal (one joinable river beside, where it ends).</summary>
     private sealed record Usable(bool IsTerminal, HexCoord Terminal);
 
+    private enum ValleySkip { NoPath, Trace, Layout, Widths, Rules, CutsOff }
+
+    /// <summary>One target's attempt: the stream to commit, or the reason it does not fit.</summary>
+    private sealed record ValleyAttempt(
+        ValleySkip? Skip,
+        List<HexCoord>? Path,
+        bool Merged,
+        List<RiverTile>? TrialTiles,
+        Walk? After,
+        int RuleTrial,
+        bool IntoRiver)
+    {
+        public static ValleyAttempt Skipped(ValleySkip why) => new(why, null, false, null, null, 0, false);
+    }
+
+    private static void CountSkip(RiverStats? stats, ValleySkip why)
+    {
+        if (stats is null)
+        {
+            return;
+        }
+
+        switch (why)
+        {
+            case ValleySkip.NoPath: stats.ValleySkippedNoPath++; break;
+            case ValleySkip.Trace: stats.ValleySkippedTrace++; break;
+            case ValleySkip.Layout: stats.ValleySkippedLayout++; break;
+            case ValleySkip.Widths: stats.ValleySkippedWidths++; break;
+            case ValleySkip.Rules: stats.ValleySkippedRules++; break;
+            case ValleySkip.CutsOff: stats.ValleySkippedCutsOff++; break;
+        }
+    }
+
     /// <summary>A mountain-enclosed valley the movement rules cut off: its size and its lowest (Q, R) hex.</summary>
     internal readonly record struct ValleyCandidate(int Size, HexCoord First);
 
@@ -220,8 +253,10 @@ internal static partial class RiverGenerator
     /// is flood-filled; every region but the largest that is closed in by mountains alone (no sea, lake or wide river on its
     /// border) and has at least <see cref="ValleyMinHexes"/> hexes gets one stream, largest first then by lowest (Q, R): from a hex
     /// of the valley across the fewest mountain hexes to the nearest reachable hex (ties: the target's (Q, R), then the start's),
-    /// joining the river there or, on plain land, running on to a river, a lake or the sea like any spring's stream. A carve that
-    /// breaks a map rule, cannot be drawn or cuts other land off is skipped. Adds the streams to <paramref name="bp"/> and returns
+    /// joining the river there or, on plain land, running on to a river, a lake or the sea like any spring's stream. The targets are
+    /// tried in that order (fewest mountain hexes, then target (Q, R)): a stream that breaks a map rule, cannot be drawn or cuts other
+    /// land off is dropped and the next target is tried. Only a valley no target fits is skipped, counted under the reason its best
+    /// target failed. Adds the streams to <paramref name="bp"/> and returns
     /// the island's rivers as they stand.
     /// </summary>
     private static List<RiverTile> CarveValleyStreams(
@@ -385,7 +420,8 @@ internal static partial class RiverGenerator
                 .ThenBy(c => c.R)
                 .ToList();
 
-            // Forward: how many mountain hexes from the nearest start, layer by layer; the first layer with a target wins.
+            // Forward: how many mountain hexes from the nearest start, layer by layer. The search runs until it is exhausted and keeps every
+            // target with the layer it is first found in: fewest mountain hexes first, then the target's (Q, R).
             var dist = new HashSet<HexCoord>();
             var layer = new List<HexCoord>();
             foreach (var s in starts)
@@ -400,27 +436,27 @@ internal static partial class RiverGenerator
                 }
             }
 
-            var bestK = 0;
-            HexCoord? bestTarget = null;
+            var found = new List<(HexCoord Target, int K)>();
+            var seenTargets = new HashSet<HexCoord>();
             for (var k = 1; layer.Count > 0; k++)
             {
+                var here = new List<HexCoord>();
                 foreach (var h in layer)
                 {
                     var u = UsableAt(h)!;
                     var targets = u.IsTerminal ? new List<HexCoord> { u.Terminal } : h.Neighbours().Where(PlainTarget).ToList();
                     foreach (var t in targets)
                     {
-                        if (bestTarget is null || t.Q < bestTarget.Value.Q || (t.Q == bestTarget.Value.Q && t.R < bestTarget.Value.R))
+                        if (seenTargets.Add(t))
                         {
-                            bestK = k;
-                            bestTarget = t;
+                            here.Add(t);
                         }
                     }
                 }
 
-                if (bestTarget is not null)
+                foreach (var t in here.OrderBy(t => t.Q).ThenBy(t => t.R))
                 {
-                    break;
+                    found.Add((t, k));
                 }
 
                 var next = new List<HexCoord>();
@@ -444,7 +480,7 @@ internal static partial class RiverGenerator
                 layer = next;
             }
 
-            if (bestTarget is null)
+            if (found.Count == 0)
             {
                 if (stats is not null)
                 {
@@ -454,253 +490,250 @@ internal static partial class RiverGenerator
                 continue;
             }
 
-            // Backward from the target: the hexes of every shortest way in, then the lowest start and the lowest direction first.
-            var target = bestTarget.Value;
-            var targetIsRiver = riverAt.ContainsKey(target);
-            var back = new Dictionary<HexCoord, int>();
-            var frontier = new List<HexCoord>();
-            foreach (var n in target.Neighbours())
+            // One target's stream: the carve, the stream, and every check. Returns what to commit, or why this target does not fit.
+            ValleyAttempt TryTarget(HexCoord target, int bestK)
             {
-                var u = UsableAt(n);
-                if (u is not null && (u.IsTerminal ? targetIsRiver && u.Terminal == target : !targetIsRiver))
+                // Backward from the target: the hexes of every shortest way in, then the lowest start and the lowest direction first.
+                var targetIsRiver = riverAt.ContainsKey(target);
+                var back = new Dictionary<HexCoord, int>();
+                var frontier = new List<HexCoord>();
+                foreach (var n in target.Neighbours())
                 {
-                    back[n] = 1;
-                    frontier.Add(n);
-                }
-            }
-
-            for (var k = 1; k < bestK; k++)
-            {
-                var next = new List<HexCoord>();
-                foreach (var h in frontier)
-                {
-                    foreach (var n in h.Neighbours())
+                    var u = UsableAt(n);
+                    if (u is not null && (u.IsTerminal ? targetIsRiver && u.Terminal == target : !targetIsRiver))
                     {
-                        if (!back.ContainsKey(n) && UsableAt(n) is { IsTerminal: false })
+                        back[n] = 1;
+                        frontier.Add(n);
+                    }
+                }
+
+                for (var k = 1; k < bestK; k++)
+                {
+                    var next = new List<HexCoord>();
+                    foreach (var h in frontier)
+                    {
+                        foreach (var n in h.Neighbours())
                         {
-                            back[n] = k + 1;
-                            next.Add(n);
+                            if (!back.ContainsKey(n) && UsableAt(n) is { IsTerminal: false })
+                            {
+                                back[n] = k + 1;
+                                next.Add(n);
+                            }
                         }
                     }
+
+                    frontier = next;
                 }
 
-                frontier = next;
-            }
-
-            HexCoord? start = null;
-            foreach (var s in starts)
-            {
-                if (s.Neighbours().Any(n => back.TryGetValue(n, out var b) && b == bestK))
+                HexCoord? start = null;
+                foreach (var s in starts)
                 {
-                    start = s;
-                    break;
-                }
-            }
-
-            if (start is null)
-            {
-                if (stats is not null)
-                {
-                    stats.ValleySkippedNoPath++;
-                }
-
-                continue;
-            }
-
-            var carve = new List<HexCoord> { start.Value };
-            for (var want = bestK; want >= 1; want--)
-            {
-                var here = carve[^1];
-                carve.Add(here.Neighbours().First(n => back.TryGetValue(n, out var b) && b == want));
-            }
-
-            // The stream: joining the river it ends on, or running on from plain land like a spring's stream.
-            List<HexCoord> path;
-            bool merged;
-            if (targetIsRiver)
-            {
-                path = [.. carve, target];
-                merged = true;
-            }
-            else
-            {
-                var block = new HashSet<HexCoord>(blocked);
-                foreach (var c in carve)
-                {
-                    block.Add(c);
-                    foreach (var n in c.Neighbours())
+                    if (s.Neighbours().Any(n => back.TryGetValue(n, out var b) && b == bestK))
                     {
-                        block.Add(n);
-                    }
-                }
-
-                block.Remove(target);
-                var d2 = new Drainage(islandTiles, land, riverLand, options, seed, block);
-                var claims2 = new Claim?[d2.Tiles.Length];
-                for (var j = 0; j < bp.Paths.Count; j++)
-                {
-                    Commit(d2, bp.Paths[j], bp.Merged[j], claims2);
-                }
-
-                var onPath2 = new bool[d2.Tiles.Length];
-                var traced = TraceDrainage(d2, target, claims2, onPath2, options, out var tracedMerged, DirectionIndex(target, carve[^1]));
-                if (traced is null)
-                {
-                    if (stats is not null)
-                    {
-                        stats.ValleySkippedTrace++;
-                    }
-
-                    continue;
-                }
-
-                path = [.. carve, .. traced];
-                merged = tracedMerged;
-            }
-
-            // Layout: no hex twice, nothing on the bogland, no run beside itself, and none beside a river it does not drain into.
-            string RootOf(RiverTile t)
-            {
-                var cur = t;
-                for (var guard = 0; cur.OutDirection is not null && guard < 100000; guard++)
-                {
-                    if (!riverAt.TryGetValue(cur.Coord.Neighbours()[(int)cur.OutDirection.Value], out var next))
-                    {
+                        start = s;
                         break;
                     }
-
-                    cur = next;
                 }
 
-                return $"{cur.Coord.Q},{cur.Coord.R}";
-            }
-
-            // A junction on a tile the width pass later dropped is no junction.
-            RiverTile? joinTile = null;
-            if (merged && riverAt.TryGetValue(path[^1], out var joined))
-            {
-                joinTile = joined;
-            }
-
-            var joinedRoot = joinTile is { } jt ? RootOf(jt) : null;
-            var at = new Dictionary<HexCoord, int>();
-            for (var i = 0; i < path.Count; i++)
-            {
-                at[path[i]] = i;
-            }
-
-            var lastNew = merged ? path.Count - 2 : path.Count - 1;
-            var layoutOk = at.Count == path.Count && (!merged || joinTile is not null);
-            for (var i = 0; layoutOk && i <= lastNew; i++)
-            {
-                var c = path[i];
-                if (riverAt.ContainsKey(c) || blocked.Contains(c) || !islandLand.Contains(c))
+                if (start is null)
                 {
-                    layoutOk = false;
+                    return ValleyAttempt.Skipped(ValleySkip.NoPath);
                 }
 
-                foreach (var n in c.Neighbours())
+                var carve = new List<HexCoord> { start.Value };
+                for (var want = bestK; want >= 1; want--)
                 {
-                    if (at.TryGetValue(n, out var j))
+                    var here = carve[^1];
+                    carve.Add(here.Neighbours().First(n => back.TryGetValue(n, out var b) && b == want));
+                }
+
+                // The stream: joining the river it ends on, or running on from plain land like a spring's stream.
+                List<HexCoord> path;
+                bool merged;
+                if (targetIsRiver)
+                {
+                    path = [.. carve, target];
+                    merged = true;
+                }
+                else
+                {
+                    var block = new HashSet<HexCoord>(blocked);
+                    foreach (var c in carve)
                     {
-                        if (Math.Abs(i - j) > 2)
+                        block.Add(c);
+                        foreach (var n in c.Neighbours())
+                        {
+                            block.Add(n);
+                        }
+                    }
+
+                    block.Remove(target);
+                    var d2 = new Drainage(islandTiles, land, riverLand, options, seed, block);
+                    var claims2 = new Claim?[d2.Tiles.Length];
+                    for (var j = 0; j < bp.Paths.Count; j++)
+                    {
+                        Commit(d2, bp.Paths[j], bp.Merged[j], claims2);
+                    }
+
+                    var onPath2 = new bool[d2.Tiles.Length];
+                    var traced = TraceDrainage(d2, target, claims2, onPath2, options, out var tracedMerged, DirectionIndex(target, carve[^1]));
+                    if (traced is null)
+                    {
+                        return ValleyAttempt.Skipped(ValleySkip.Trace);
+                    }
+
+                    path = [.. carve, .. traced];
+                    merged = tracedMerged;
+                }
+
+                // Layout: no hex twice, nothing on the bogland, no run beside itself, and none beside a river it does not drain into.
+                string RootOf(RiverTile t)
+                {
+                    var cur = t;
+                    for (var guard = 0; cur.OutDirection is not null && guard < 100000; guard++)
+                    {
+                        if (!riverAt.TryGetValue(cur.Coord.Neighbours()[(int)cur.OutDirection.Value], out var next))
+                        {
+                            break;
+                        }
+
+                        cur = next;
+                    }
+
+                    return $"{cur.Coord.Q},{cur.Coord.R}";
+                }
+
+                // A junction on a tile the width pass later dropped is no junction.
+                RiverTile? joinTile = null;
+                if (merged && riverAt.TryGetValue(path[^1], out var joined))
+                {
+                    joinTile = joined;
+                }
+
+                var joinedRoot = joinTile is { } jt ? RootOf(jt) : null;
+                var at = new Dictionary<HexCoord, int>();
+                for (var i = 0; i < path.Count; i++)
+                {
+                    at[path[i]] = i;
+                }
+
+                var lastNew = merged ? path.Count - 2 : path.Count - 1;
+                var layoutOk = at.Count == path.Count && (!merged || joinTile is not null);
+                for (var i = 0; layoutOk && i <= lastNew; i++)
+                {
+                    var c = path[i];
+                    if (riverAt.ContainsKey(c) || blocked.Contains(c) || !islandLand.Contains(c))
+                    {
+                        layoutOk = false;
+                    }
+
+                    foreach (var n in c.Neighbours())
+                    {
+                        if (at.TryGetValue(n, out var j))
+                        {
+                            if (Math.Abs(i - j) > 2)
+                            {
+                                layoutOk = false;
+                            }
+                        }
+                        else if (riverAt.TryGetValue(n, out var beside) && (joinedRoot is null || RootOf(beside) != joinedRoot))
                         {
                             layoutOk = false;
                         }
                     }
-                    else if (riverAt.TryGetValue(n, out var beside) && (joinedRoot is null || RootOf(beside) != joinedRoot))
+                }
+
+                if (!layoutOk)
+                {
+                    return ValleyAttempt.Skipped(ValleySkip.Layout);
+                }
+
+                // The width pass must keep every river and the whole stream.
+                var trial = bp.Clone();
+                trial.Paths.Add(path);
+                trial.Merged.Add(merged);
+                var trialTiles = AssignWidths(BuildRiverTiles(trial), seed, null, trial.RequireRiver);
+                var expected = new HashSet<HexCoord>(tiles.Select(t => t.Coord));
+                for (var i = 0; i <= lastNew; i++)
+                {
+                    expected.Add(path[i]);
+                }
+
+                if (trialTiles.Count != expected.Count || trialTiles.Any(t => !expected.Contains(t.Coord)))
+                {
+                    return ValleyAttempt.Skipped(ValleySkip.Widths);
+                }
+
+                // Map rules (R1-R12) may not get worse.
+                if (ruleBase < 0)
+                {
+                    ruleBase = BogRules.Check(bogTiles, tiles, ground.BaseTerrain).Total;
+                }
+
+                var ruleTrial = BogRules.Check(bogTiles, trialTiles, ground.BaseTerrain).Total;
+                if (ruleTrial > ruleBase)
+                {
+                    return ValleyAttempt.Skipped(ValleySkip.Rules);
+                }
+
+                // Nothing may be cut off, and the valley must be reachable now.
+                var after = ground.Analyse(trialTiles);
+                bool Reachable(HexCoord c) => after.RegionOf.TryGetValue(c, out var rid) && rid == after.Main;
+                var cut = !region.All(Reachable);
+                if (!cut)
+                {
+                    foreach (var (c, rid) in regionOf)
                     {
-                        layoutOk = false;
+                        if (rid == current.Main && after.RegionOf.ContainsKey(c) && !Reachable(c))
+                        {
+                            cut = true;
+                            break;
+                        }
                     }
                 }
-            }
 
-            if (!layoutOk)
-            {
-                if (stats is not null)
+                if (cut)
                 {
-                    stats.ValleySkippedLayout++;
+                    return ValleyAttempt.Skipped(ValleySkip.CutsOff);
                 }
 
-                continue;
+                return new ValleyAttempt(null, path, merged, trialTiles, after, ruleTrial, targetIsRiver);
             }
 
-            // The width pass must keep every river and the whole stream.
-            var trial = bp.Clone();
-            trial.Paths.Add(path);
-            trial.Merged.Add(merged);
-            var trialTiles = AssignWidths(BuildRiverTiles(trial), seed, null, trial.RequireRiver);
-            var expected = new HashSet<HexCoord>(tiles.Select(t => t.Coord));
-            for (var i = 0; i <= lastNew; i++)
+            // Try the targets in order; the first stream that fits is committed. A valley no target fits is skipped, counted under the
+            // reason its best target failed.
+            ValleySkip? bestFailure = null;
+            var carved = false;
+            foreach (var (target, k) in found)
             {
-                expected.Add(path[i]);
-            }
-
-            if (trialTiles.Count != expected.Count || trialTiles.Any(t => !expected.Contains(t.Coord)))
-            {
-                if (stats is not null)
+                var result = TryTarget(target, k);
+                if (result.Skip is { } why)
                 {
-                    stats.ValleySkippedWidths++;
+                    bestFailure ??= why;
+                    continue;
                 }
 
-                continue;
-            }
-
-            // Map rules (R1-R12) may not get worse.
-            if (ruleBase < 0)
-            {
-                ruleBase = BogRules.Check(bogTiles, tiles, ground.BaseTerrain).Total;
-            }
-
-            var ruleTrial = BogRules.Check(bogTiles, trialTiles, ground.BaseTerrain).Total;
-            if (ruleTrial > ruleBase)
-            {
+                bp.Paths.Add(result.Path!);
+                bp.Merged.Add(result.Merged);
+                tiles = result.TrialTiles!;
+                walk = result.After!;
+                ruleBase = result.RuleTrial;
                 if (stats is not null)
                 {
-                    stats.ValleySkippedRules++;
-                }
-
-                continue;
-            }
-
-            // Nothing may be cut off, and the valley must be reachable now.
-            var after = ground.Analyse(trialTiles);
-            bool Reachable(HexCoord c) => after.RegionOf.TryGetValue(c, out var rid) && rid == after.Main;
-            var cut = !region.All(Reachable);
-            if (!cut)
-            {
-                foreach (var (c, rid) in regionOf)
-                {
-                    if (rid == current.Main && after.RegionOf.ContainsKey(c) && !Reachable(c))
+                    stats.ValleyStreams++;
+                    if (result.IntoRiver)
                     {
-                        cut = true;
-                        break;
+                        stats.ValleyStreamsIntoRivers++;
                     }
                 }
+
+                carved = true;
+                break;
             }
 
-            if (cut)
+            if (!carved)
             {
-                if (stats is not null)
-                {
-                    stats.ValleySkippedCutsOff++;
-                }
-
-                continue;
-            }
-
-            bp.Paths.Add(path);
-            bp.Merged.Add(merged);
-            tiles = trialTiles;
-            walk = after;
-            ruleBase = ruleTrial;
-            if (stats is not null)
-            {
-                stats.ValleyStreams++;
-                if (targetIsRiver)
-                {
-                    stats.ValleyStreamsIntoRivers++;
-                }
+                CountSkip(stats, bestFailure!.Value);
             }
         }
 
