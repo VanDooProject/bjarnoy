@@ -1678,6 +1678,11 @@ describe('useWorldStore bootstrapLiveWorld', () => {
     });
     getIslands.mockReset().mockResolvedValue([]);
     getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildOrders.mockReset().mockResolvedValue([]);
 
     const first = store.bootstrapLiveWorld();
     const second = store.bootstrapLiveWorld();
@@ -2737,6 +2742,37 @@ describe('useWorldStore joinWorld', () => {
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
     };
   }
+
+  it('joins the new world even when a bootstrap of the old one is still in flight', async () => {
+    getWorld.mockReset().mockImplementation(async (id: string) => worldFixture(id));
+    let releaseIslands: (value: unknown[]) => void = () => {};
+    getIslands.mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseIslands = resolve; }))
+      .mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getWorldMembership.mockReset().mockResolvedValue({ worldId: 'world-2', settlementId: null, settlementName: null });
+    const summary = (id: string) => ({
+      id, name: id, status: 'Running', joinable: true, joinableReason: 'None',
+      playerCount: 0, maxPlayers: 100, freeSlots: 100, startsAt: null,
+    });
+    // The old run sees only world-1; world-2 opens for the join.
+    listWorlds.mockReset().mockResolvedValueOnce([summary('world-1')]).mockResolvedValue([summary('world-1'), summary('world-2')]);
+
+    const store = await loadStoreModule(false);
+    const oldRun = store.bootstrapLiveWorld();
+    await vi.waitFor(() => expect(getIslands).toHaveBeenCalledTimes(1));
+    const join = store.joinWorld('world-2');
+    // Let the join reach its own bootstrap while the old run still waits on its islands.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseIslands([]);
+    await Promise.all([oldRun, join]);
+
+    expect(getWorld).toHaveBeenLastCalledWith('world-2');
+    expect(store.worldId).toBe('world-2');
+    expect(store.liveReady).toBe(true);
+  });
 
   it('switches to a world with an existing realm and restores it immediately', async () => {
     getWorld.mockReset().mockResolvedValue(worldFixture('world-2'));

@@ -1556,6 +1556,8 @@ export const useWorldStore = defineStore('world', {
       if (DEMO_MODE) return;
       const player = usePlayerStore();
 
+      // A bootstrap still in flight read the old world at its start and would set it back after the reset below: let it finish.
+      await liveBootstrap?.catch(() => undefined);
       this.resetPerWorldCaches();
 
       this.ownerId = player.id;
@@ -1645,6 +1647,8 @@ export const useWorldStore = defineStore('world', {
      */
     async recoverFromMissingWorld() {
       if (DEMO_MODE) return;
+      // Same as joinWorld: let a bootstrap still in flight finish before the reset.
+      await liveBootstrap?.catch(() => undefined);
       this.resetPerWorldCaches();
       this.worldId = null;
       localStorage.removeItem('bjarnoy.worldId');
