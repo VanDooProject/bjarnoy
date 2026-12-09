@@ -11,6 +11,7 @@ import { createTestI18n } from '../../test/i18n';
 import enReports from '../../i18n/locales/en/reports.json';
 import enHud from '../../i18n/locales/en/hud.json';
 import enProfile from '../../i18n/locales/en/profile.json';
+import enCommon from '../../i18n/locales/en/common.json';
 
 // Exercises the real reports list/detail content rather than the demo-mode
 // hint — the vitest config otherwise defaults DEMO_MODE to true the same
@@ -213,6 +214,43 @@ describe('ReportsModal', () => {
     expect(items.find((i) => i.attributes('data-report-id') === 'battle-2')?.find('[data-testid="report-detail"]').exists()).toBe(true);
     expect(items.find((i) => i.attributes('data-report-id') === 'battle-1')?.find('[data-testid="report-detail"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="reports-back-to-list"]').exists()).toBe(false);
+  });
+
+  // Regression (aspire-e2e ReportsModalTests, phone deep link): on a fresh page load of `/reports/:id` nothing has resolved the
+  // world yet, and only the map behind the modal used to do it, once its own lazy chunk had loaded. Until then the window
+  // showed "No reports yet." and loaded nothing.
+  describe('a deep link on a fresh page load, before the world is known', () => {
+    it('resolves the world itself and opens the linked report, without waiting for the map behind it', async () => {
+      const world = useWorldStore();
+      world.worldId = null;
+      const bootstrap = vi.spyOn(world, 'bootstrapLiveWorld').mockImplementation(async () => {
+        world.worldId = 'world-1';
+      });
+      const router = testRouter();
+      await router.push('/settlement?report=battle-1');
+      await router.isReady();
+
+      const wrapper = await mountModal(router);
+
+      expect(bootstrap).toHaveBeenCalledTimes(1);
+      expect(getWorldReports).toHaveBeenCalledWith('world-1', usePlayerStore().id);
+      expect(wrapper.find('[data-report-id="battle-1"] [data-testid="report-detail"]').exists()).toBe(true);
+    });
+
+    it('shows the list as loading, not as empty, while the world is still being resolved', async () => {
+      const world = useWorldStore();
+      world.worldId = null;
+      vi.spyOn(world, 'bootstrapLiveWorld').mockReturnValue(new Promise(() => {}));
+      const router = testRouter();
+      await router.push('/settlement?report=battle-1');
+      await router.isReady();
+
+      const wrapper = await mountModal(router);
+
+      expect(wrapper.text()).toContain(enCommon.states.loading);
+      expect(wrapper.text()).not.toContain(enReports.noReports);
+      expect(getWorldReports).not.toHaveBeenCalled();
+    });
   });
 
   it('on mobile, the chevron closes the modal even with a report open', async () => {

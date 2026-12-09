@@ -1640,6 +1640,65 @@ describe('useWorldStore bootstrapLiveWorld', () => {
     expect(model.getBogTile(3, 4)).toMatchObject({ kind: 'bog' });
   });
 
+  // A direct load of a modal route (`/reports/:id`) bootstraps from the modal's view and from the map behind it at once. Two
+  // parallel runs would each build their own WorldModel, the later one replacing the model the other restored into.
+  it('runs once for callers that arrive while a bootstrap is in flight', async () => {
+    const store = await loadStoreModule(false);
+
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildOrders.mockReset().mockResolvedValue([]);
+
+    const first = store.bootstrapLiveWorld();
+    const second = store.bootstrapLiveWorld();
+    await Promise.all([first, second]);
+
+    expect(listWorlds).toHaveBeenCalledTimes(1);
+    expect(getWorld).toHaveBeenCalledTimes(1);
+    expect(getIslands).toHaveBeenCalledTimes(1);
+    expect(store.worldId).toBe('world-1');
+    expect(store.liveReady).toBe(true);
+
+    // Done, a later call is the usual no-op.
+    await store.bootstrapLiveWorld();
+    expect(getWorld).toHaveBeenCalledTimes(1);
+  });
+
   it('still throws on an ordinary (non-world_not_found) getIslands failure', async () => {
     const store = await loadStoreModule(false);
 
@@ -2683,6 +2742,37 @@ describe('useWorldStore joinWorld', () => {
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
     };
   }
+
+  it('joins the new world even when a bootstrap of the old one is still in flight', async () => {
+    getWorld.mockReset().mockImplementation(async (id: string) => worldFixture(id));
+    let releaseIslands: (value: unknown[]) => void = () => {};
+    getIslands.mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseIslands = resolve; }))
+      .mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getWorldMembership.mockReset().mockResolvedValue({ worldId: 'world-2', settlementId: null, settlementName: null });
+    const summary = (id: string) => ({
+      id, name: id, status: 'Running', joinable: true, joinableReason: 'None',
+      playerCount: 0, maxPlayers: 100, freeSlots: 100, startsAt: null,
+    });
+    // The old run sees only world-1; world-2 opens for the join.
+    listWorlds.mockReset().mockResolvedValueOnce([summary('world-1')]).mockResolvedValue([summary('world-1'), summary('world-2')]);
+
+    const store = await loadStoreModule(false);
+    const oldRun = store.bootstrapLiveWorld();
+    await vi.waitFor(() => expect(getIslands).toHaveBeenCalledTimes(1));
+    const join = store.joinWorld('world-2');
+    // Let the join reach its own bootstrap while the old run still waits on its islands.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseIslands([]);
+    await Promise.all([oldRun, join]);
+
+    expect(getWorld).toHaveBeenLastCalledWith('world-2');
+    expect(store.worldId).toBe('world-2');
+    expect(store.liveReady).toBe(true);
+  });
 
   it('switches to a world with an existing realm and restores it immediately', async () => {
     getWorld.mockReset().mockResolvedValue(worldFixture('world-2'));

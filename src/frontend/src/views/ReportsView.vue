@@ -58,7 +58,24 @@ async function load() {
   await reports.load(world.worldId, player.id);
 }
 
-onMounted(load);
+// This window can be the first thing a page load shows (a deep link to a report, a reload): then nothing has resolved the
+// world yet. The map behind it does that as well, but only once its own, much larger code has loaded, so resolve it here too
+// (the store runs one bootstrap for both callers); the watch below loads the reports once the world is known. Until then
+// the list is still loading, not empty.
+const resolvingWorld = ref(!DEMO_MODE && !world.worldId);
+onMounted(async () => {
+  if (world.worldId) {
+    await load();
+    return;
+  }
+  try {
+    await world.bootstrapLiveWorld();
+  } catch {
+    // The map behind this window runs the same bootstrap and shows its failure; the list then stays empty.
+  } finally {
+    resolvingWorld.value = false;
+  }
+});
 watch(() => world.worldId, load);
 
 // Rows currently expanded. Local state, not the URL: any number can be open at once.
@@ -157,7 +174,7 @@ function tabLabel(tab: (typeof tabs)[number]): string {
         </button>
       </div>
 
-      <p v-if="reports.loading && !rowCount">{{ $t('common.states.loading') }}</p>
+      <p v-if="(reports.loading || resolvingWorld) && !rowCount">{{ $t('common.states.loading') }}</p>
       <p v-else-if="reports.error" class="hint error">{{ reports.error }}</p>
       <p v-else-if="!rowCount" class="hint">{{ $t('reports.noReports') }}</p>
 
