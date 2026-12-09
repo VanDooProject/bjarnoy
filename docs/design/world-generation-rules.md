@@ -17,7 +17,7 @@ the requirement list for the whole overhaul, delivered in several PRs; each sect
 | Island density: about twice the islands, same island sizes, no fused islands | Implemented (island-density PR) |
 | Mountain chains with passes, grove forests | Implemented (terrain chains PR) |
 | Generation version and mountain style per world | Implemented (version seam PR) |
-| Generation version 2: the peak rule, default for new worlds | Implemented (peak rule port PR; drawn with `singleTile` art until the peak art ships) |
+| Generation version 2: the peak rule, default for new worlds | Implemented (drawn with the `peak` art on new worlds) |
 
 ## World and islands
 
@@ -157,9 +157,8 @@ Every one of them keeps the 24-hex gap from green land and from each other.
   `GENERATION_VERSION_NEW_WORLD_DEFAULT`).
 - Every world also stores a **mountain style** (`mountainStyle`): `singleTile` (each mountain hex shows its own shape
   art: cone, table, saddleback or corrie) or `peak` (the peak art). The style is art only: an admin can change it on a
-  running world without a reseed. Existing and new worlds use `singleTile` until the peak art exists
-  (`MountainStyles.NewWorldDefault`, the one constant to flip then); a version-2 world drawn with `singleTile` shows its
-  peak layout with the per-hex art.
+  running world without a reseed. New worlds get `peak` (`MountainStyles.NewWorldDefault`); worlds created before
+  that keep `singleTile`. A version-2 world drawn with `singleTile` shows its peak layout with the per-hex art.
 - Wasted islands and frozen isles always use version-1 generation and `singleTile` art, whatever the world's version
   and style.
 - The version-1 output is pinned by a golden fixture (`src/shared/mountain-gen-v1-golden.json`, checked by
