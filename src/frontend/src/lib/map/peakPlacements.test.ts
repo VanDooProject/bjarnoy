@@ -46,6 +46,7 @@ function build(g: GoldenIsland) {
     true,
     emptyRiverStats(),
     plan,
+    world.generation,
   );
   const byKey = new Map(rivers.map((t) => [coordKey(t), t]));
   return { world, plan, rivers, riverAt: (q: number, r: number) => byKey.get(coordKey({ q, r })) };

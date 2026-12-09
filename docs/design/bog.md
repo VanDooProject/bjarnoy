@@ -200,7 +200,7 @@ Knobs (`WorldGenerationOptions`, defaults): `BogTilesPerSite` 1500, `BogMaxSites
 `BogRegionReachExtra` 2, `BogSiteRadius` 7,
 `BogLargeIslandTiles` 15000, `BogLakeMax` 12, `BogLakeMaxLarge` 18, `BogMinFromSpring` 4, `BogMinFromMouth` 6,
 `BogSinkChance` 0.15, `BogSpawnChance` 0.05, `BogPocketMinTiles` 3, `BogPocketMaxTiles` 400,
-`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off),
+`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off; with `BogReach` 12, 0 = off, both are in the world's generation response and the frontend generator takes them from there),
 `BogGuaranteeRadius` 5. The client mirrors are the
 `BOG_*` constants in `bogGenerator.ts`.
 
