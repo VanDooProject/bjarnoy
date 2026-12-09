@@ -125,6 +125,7 @@ import {
   type TileAnimClip,
   type TileTextures,
 } from './textures';
+import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
 import type { PeakCoverage } from './peakPieces';
@@ -1129,11 +1130,7 @@ export function ghostWallNeighbourFlags(c: AxialCoord, built: readonly boolean[]
 
 /** The keys of a ghost line's fitting wall hexes: what `ghostWallNeighbourFlags` counts as wall besides the built ones. */
 export function fittingWallGhostKeys(ghosts: readonly BuildGhost[]): Set<string> {
-  return new Set(ghosts.filter((g) => g.fits && isWallType(g.type)).map((g) => coordKey(g.coord)));
-}
-
-function isWallType(type: string | undefined): boolean {
-  return type === 'palisade' || type === 'palisadegate';
+  return new Set(ghosts.filter((g) => g.fits && isWallBuilding(g.type)).map((g) => coordKey(g.coord)));
 }
 
 /** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
@@ -5390,7 +5387,7 @@ export class HexMapRenderer {
     }
     const endgame = endgameDrawTile(tile);
     if (endgame) return { kind: 'art', tile: endgame.tile, art: endgame.art, animated: true };
-    if (isWallType(tile.buildingType)) {
+    if (isWallBuilding(tile.buildingType)) {
       const built = worldModel.wallNeighbourFlags(c);
       const art = palisadeArtFor({
         wallNeighbours: ghostLineWalls ? ghostWallNeighbourFlags(c, built, ghostLineWalls) : built,
