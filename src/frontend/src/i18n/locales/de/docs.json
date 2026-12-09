@@ -1551,11 +1551,11 @@
     },
     "queue": {
       "heading": "Warteschlangen und Tempo",
-      "own": "Jedes Ausbildungsgebäude hat eine eigene Warteschlange mit bis zu {max} Aufträgen. Es arbeitet sie nacheinander ab, ein neuer Auftrag reiht sich hinter den bisherigen ein.",
+      "own": "Jedes Ausbildungsgebäude hat eine eigene Warteschlange mit bis zu {max} Aufträgen. Es arbeitet sie nacheinander ab, ein neuer Auftrag reiht sich hinter den bisherigen ein. Jede Einheit kommt in deine Garnison, sobald sie fertig ausgebildet ist – nicht erst, wenn der ganze Auftrag fertig ist.",
       "parallel": "Verschiedene Gebäude bilden gleichzeitig aus. Ein zweites Gebäude derselben Art verdoppelt also, was du auf einmal ausbilden kannst.",
       "speed": "Mit jeder Gebäudestufe geht die Ausbildung {percent} % schneller, auf Stufe {level} sind es {max} %. Die Dauer steht fest, sobald du den Auftrag erteilst. Baust du das Gebäude danach aus, ändert sie sich nicht mehr.",
       "pay": "Den ganzen Auftrag bezahlst du sofort.",
-      "cancel": "Verlässt ein Gebäude dein {realm} oder wird es zerstört, werden seine Aufträge abgebrochen und du bekommst alles zurück. Die Aufträge in deinen anderen Gebäuden laufen weiter.",
+      "cancel": "Verlässt ein Gebäude dein {realm} oder wird es zerstört, werden seine Aufträge abgebrochen. Für die Einheiten, die noch nicht fertig sind, bekommst du die vollen Kosten zurück, fertige Einheiten bleiben dir. Die Aufträge in deinen anderen Gebäuden laufen weiter.",
       "realmLink": "Reich",
       "cancelOrder": "Du kannst jeden Auftrag in der Warteschlange eines Gebäudes abbrechen, auch den laufenden. Einheiten, die noch nicht fertig sind, bringen die Hälfte ihrer Kosten zurück. Einheiten des laufenden Auftrags, die schon fertig sind, bleiben bei dir."
     },

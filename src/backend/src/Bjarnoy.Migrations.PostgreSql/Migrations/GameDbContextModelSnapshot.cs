@@ -2122,6 +2122,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("Count")
                         .HasColumnType("integer");
 
+                    b.Property<int>("Delivered")
+                        .HasColumnType("integer");
+
                     b.Property<TimeSpan>("PerUnitDuration")
                         .HasColumnType("interval");
 

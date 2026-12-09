@@ -1551,11 +1551,11 @@
     },
     "queue": {
       "heading": "Queues and speed",
-      "own": "Every training building has its own queue of up to {max} orders. It trains them one after another, and a new order waits behind the orders already in the queue.",
+      "own": "Every training building has its own queue of up to {max} orders. It trains them one after another, and a new order waits behind the orders already in the queue. Every unit joins your garrison as soon as it is trained, not only when the whole order is done.",
       "parallel": "Different buildings train at the same time, so a second building of the same kind doubles what you can train at once.",
       "speed": "Training gets {percent}% faster with every building level, {max}% at level {level}. The time is fixed when you place the order; upgrading the building later does not change it.",
       "pay": "You pay for the whole order up front.",
-      "cancel": "If a building leaves your {realm} or is destroyed, its orders are cancelled and you get everything back. Orders in your other buildings keep training.",
+      "cancel": "If a building leaves your {realm} or is destroyed, its orders are cancelled and you get back the full cost of the units not trained yet. Units already trained stay with you. Orders in your other buildings keep training.",
       "realmLink": "realm",
       "cancelOrder": "You can cancel any order in a building's queue, the running one included. Units that are not trained yet give back half of their cost. Units of the running order that are already trained stay with you."
     },
