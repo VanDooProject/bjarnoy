@@ -3,7 +3,7 @@
   "title": "mountains are impassable: the army walks round the ridge instead of over it (cost 2.0 a hex before)",
   "seed": 11,
   "radius": 1000,
-  "generation": { "islandCellSize": 260, "islandMaxReach": 0, "islandMinGap": 0, "islandLargeShare": 0.12 },
+  "generation": { "generationVersion": 1, "islandCellSize": 260, "islandMaxReach": 0, "islandMinGap": 0, "islandLargeShare": 0.12 },
   "window": { "q": -752, "r": 204, "size": 30 },
   "px": 30,
   "routes": [{ "from": [-756, 204], "to": [-748, 204], "army": "enemy" }]

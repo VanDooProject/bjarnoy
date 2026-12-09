@@ -51,6 +51,7 @@ import {
 } from '../lib/units/armyDispatch';
 import { CAMP_BUILDERS_PER_CAMP, SETTLERS_PER_FOUNDING } from '../lib/founding';
 import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
+import { isAttackableSettlement } from '../lib/map/siegeRules';
 import { useUnitCatalogueStore } from './unitCatalogue';
 import { stackCounts } from '../lib/units/fieldOrderFeasibility';
 import { homeSourceId, isHomeSourceId, missionFor, type SendRealm } from '../lib/units/sendSources';
@@ -100,6 +101,10 @@ const ARMY_POLL_MS = 2000;
 
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
+
+// The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
+// map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
+let liveBootstrap: Promise<void> | null = null;
 
 // The fog overview only matters past the chunk window and regenerates whenever an army trail moves, so it is polled
 // slower than the live poll (an unchanged overview is a body-less 304).
@@ -683,11 +688,18 @@ export const useWorldStore = defineStore('world', {
      * reseeds the local `WorldModel` from that world's seed so this client
      * renders the exact terrain the server has (`TerrainSampler` is a
      * bit-exact port of `worldGenerator.ts` — see docs/tech/backend.md).
-     * A no-op in demo mode and idempotent once a world is joined.
+     * A no-op in demo mode and idempotent once a world is joined; callers that
+     * arrive while a run is in flight share that run.
      */
     async bootstrapLiveWorld() {
       if (DEMO_MODE || this.liveReady) return;
-
+      liveBootstrap ??= this.runLiveBootstrap().finally(() => {
+        liveBootstrap = null;
+      });
+      return liveBootstrap;
+    },
+    /** The body of `bootstrapLiveWorld`, one run at a time — call that instead. */
+    async runLiveBootstrap() {
       let world = this.worldId ? await api.getWorld(this.worldId).catch(() => null) : null;
       // `getWorld` also answers for worlds players can no longer pick (hidden by an admin, or not provisioned): a
       // visitor without a settlement who remembers one of those would be stuck there ("every plot taken") while
@@ -788,6 +800,9 @@ export const useWorldStore = defineStore('world', {
           })),
         ),
       );
+      // Version-2 mountains: each green island's peak pieces, with the water looks its rivers give them, built when the
+      // renderer first asks for one of the island's mountain hexes.
+      this.model.addPeakPlansOnDemand();
       // Server-generated bogland (see `IslandTerrainResponse.bogTiles`): bog moss, lakes, shores, creeks. It is
       // terrain the seed alone cannot give, so it goes in before anything that reads terrain (giants, camps).
       this.model.setBogTiles(
@@ -1544,6 +1559,8 @@ export const useWorldStore = defineStore('world', {
       if (DEMO_MODE) return;
       const player = usePlayerStore();
 
+      // A bootstrap still in flight read the old world at its start and would set it back after the reset below: let it finish.
+      await liveBootstrap?.catch(() => undefined);
       this.resetPerWorldCaches();
 
       this.ownerId = player.id;
@@ -1633,6 +1650,8 @@ export const useWorldStore = defineStore('world', {
      */
     async recoverFromMissingWorld() {
       if (DEMO_MODE) return;
+      // Same as joinWorld: let a bootstrap still in flight finish before the reset.
+      await liveBootstrap?.catch(() => undefined);
       this.resetPerWorldCaches();
       this.worldId = null;
       localStorage.removeItem('bjarnoy.worldId');
@@ -1683,7 +1702,7 @@ export const useWorldStore = defineStore('world', {
           foundedAt: Date.now(),
           realmId: summary.realmId,
           islandId: summary.islandId,
-          relation: summary.relation === 'guild' || summary.relation === 'treaty' ? summary.relation : undefined,
+          relation: summary.relation === 'rival' ? undefined : summary.relation,
           labelAt: { q: summary.labelQ, r: summary.labelR },
         });
       }
@@ -2380,11 +2399,13 @@ export const useWorldStore = defineStore('world', {
      * `hud.tick`), the same trade-off `TopBar.vue`'s `islandName` already
      * accepts for reading the model directly.
      */
-    listAttackableSettlements() {
+    listAttackableSettlements(mission: string | undefined) {
       // One entry per linked realm (keyed by `realmId`): the oldest member, whose name is the realm's, wins over a newer one.
       const byRealm = new Map<string, Settlement>();
       for (const s of this.model.listSettlements()) {
         if (this.isRealmSettlement(s.id) || this.isRealmSettlement(s.realmId)) continue;
+        // An attack never targets a friend (own, guildmate, peace partner); a support may.
+        if (mission === 'attack' && !isAttackableSettlement(s)) continue;
         const key = s.realmId ?? s.id;
         if (!byRealm.has(key) || s.id === key) byRealm.set(key, s);
       }

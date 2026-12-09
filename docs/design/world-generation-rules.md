@@ -16,7 +16,8 @@ the requirement list for the whole overhaul, delivered in several PRs; each sect
 | Wildlife camps: placement, levels, guard ranges, rendering (no gameplay) | Implemented (camps PR; bog camps in the bog PR) |
 | Island density: about twice the islands, same island sizes, no fused islands | Implemented (island-density PR) |
 | Mountain chains with passes, grove forests | Implemented (terrain chains PR) |
-| Mountain generation version and mountain style per world | Implemented (version seam PR; only version 1 and `singleTile` art exist) |
+| Generation version and mountain style per world | Implemented (version seam PR) |
+| Generation version 2: the peak rule, default for new worlds | Implemented (drawn with the `peak` art on new worlds) |
 
 ## World and islands
 
@@ -145,23 +146,98 @@ Every one of them keeps the 24-hex gap from green land and from each other.
 - Forest grows as round groves; mixed with a broader forest pattern so groves gather into larger woods in some areas
   and leave open meadow in others.
 
-### Mountain generation version and mountain style
+### Generation version and mountain style
 
-- Every world stores a **mountain generation version** (`mountainGenVersion`, a number): which rule decides which hexes of
-  its green islands are mountain. Version 1 is the rule above. Version 2 is the coming peak rule (multi-hex peak pieces);
-  it is not implemented yet, and a world cannot be set to it.
+- Every world stores a **generation version** (`generationVersion`, a number): which rule decides which hexes of
+  its green islands are mountain. Version 1 is the rule above. Version 2 is the peak rule (multi-hex peak pieces, below).
 - A world keeps its version for its whole life: terrain is recomputed from the seed, so a later release must still
   produce every hex of a version-1 world exactly as before. The version only changes through a reseed (the admin
   reseed/preview form, or the generation settings of a new world). Every world that existed before the version was
-  introduced is version 1; new worlds get version 1 until the peak rule ships, then version 2.
+  introduced is version 1; new worlds get version 2 (`GenerationVersions.NewWorldDefault` /
+  `GENERATION_VERSION_NEW_WORLD_DEFAULT`).
 - Every world also stores a **mountain style** (`mountainStyle`): `singleTile` (each mountain hex shows its own shape
   art: cone, table, saddleback or corrie) or `peak` (the peak art). The style is art only: an admin can change it on a
-  running world without a reseed. Existing and new worlds use `singleTile` until the peak art exists.
+  running world without a reseed. New worlds get `peak` (`MountainStyles.NewWorldDefault`); worlds created before
+  that keep `singleTile`. A version-2 world drawn with `singleTile` shows its peak layout with the per-hex art.
 - Wasted islands and frozen isles always use version-1 generation and `singleTile` art, whatever the world's version
   and style.
 - The version-1 output is pinned by a golden fixture (`src/shared/mountain-gen-v1-golden.json`, checked by
   `MountainGenGoldenTests` and `mountainGenV1.golden.test.ts`): terrain, variant and spring mountain shape of every
   green-island hex and the giant placements, for the compact and the normal preset. No change may move it.
+
+### Generation version 2: the peak rule
+
+*Implemented (peak rule port PR).* The rule is VanDooProject/3D_assets' peak-style chain rule (`scripts/compose_peakstyle.py`,
+`ChainPlan`) and the spring slots of its water rule (`scripts/compose_peak_water.py`, `WaterPlan.options`; docs
+`peak-style.md`, `peak-tarns.md`, `peak-springs.md`, `peak-waterfalls.md` there), moved onto islands. The reference both ports
+follow is `scripts/mountain-gen-v2/peak_rule.py`; `PeakRule.cs` and `peakRule.ts` match it bit for bit (golden below).
+
+**Pieces and ranges (unchanged from the study).** The pieces are the catalogue's connected peak pieces (1 to 19 hexes, with
+exits: rocky saddles on chosen outer edges) plus three free-standing foothills. A range starts from a core piece (19, 12 or
+10 hexes, or the flower fork) at full strength and grows out of every exit: strength falls by 0.80 per piece and 0.985 per hex
+of it (at most 4 hexes counted), an arm starts at 0.80 of its parent and is 1-2 pieces long, strength picks the piece size,
+a main way puts a summit piece (a flower, a 12 or a 19) on every piece while it is strong enough, never turns the same way more
+than twice in a row and never uses a piece with a straight way through. Every exit is met by an exit: the hex across an open
+exit is reserved, so at worst a 1-hex end closes it. Pieces of one range may touch; two ranges keep one open hex between
+them. Foothills are single peaks on a hex touching a range (12% of those hexes), never touching each other.
+
+**Island adaptation.**
+- A mountain hex must be green-island land at depth `MountainMaxDepth` (0.8) or less with a spine, and keep one ring of island
+  land around it, so a range never touches the sea, a lake or the beach line.
+- Ranges: one per 450 mountain-capable hexes (rounded; at least one from 100 such hexes, at most 24). The budget is
+  13% of the mountain-capable hexes on a small island rising to 20% from 6000 such hexes; foothills come on top.
+- Cores sit in bands along the island's spine (two lanes either side of it where the island is wider than 26), in hashed
+  order among the hexes near the band's middle; a main way follows the spine: at every exit its heading turns to the
+  spine's axis there.
+- **Pass guarantee**: a piece (with the exits it reserves) is placed only if the free land it touches stays one connected
+  region; otherwise the next-best piece is tried, down to the reserved end. So no range ever cuts an island in two (checked
+  inside the box of the mountain group the piece joins: mountains never touch non-land, so only that group can close a
+  pocket).
+- Everything the rule compares is an integer: strengths and scores in millionths, hash rolls `Hash2Int` in [0, 100000) with
+  the salts 701-725; only the island's spine numbers are floats, and they are only compared.
+- The asset catalogues use the study's frame; the game's axial frame is its mirror: asset cell (q, r) is game (-r, -q) and
+  asset direction k is game direction k + 2 (`build_catalogue.py`). The rotation index carries over, so a piece placed with
+  rotation `rot` is drawn from camera `CAM[rot]` (W, NW, NE, E, SE, SW); checked against rendered part sidecars.
+
+**What it feeds.**
+- The terrain mask: every cell of every placed piece is mountain.
+- `singleTile` art per hex from the piece role: a summit (a piece's anchor, a hex surrounded by its own piece, a foothill)
+  draws as Cone, a crest (any hex of a 1- or 2-hex piece, a hex carrying an exit) as Saddleback, a shoulder (every other hex)
+  as Table or Corrie (hashed, half and half).
+- The placements (`PeakPlan`: pieces with name, anchor, rotation, cells, exits, range and kind, the 1-hex pieces' own bases,
+  spring slots, gorges) for the peak renderer (`TerrainSampler.PeakPlanFor/PeakPlanAt`, `peakPlanFor/peakPlanAt`).
+- Rivers ([river generation](./river-generation.md#rivers-on-generation-version-2-green-islands)): springs only on the
+  pieces' water slots (a look of the slot that reads full or good in the placed rotation, `peakfall_ribbon7` only at full;
+  else a plain spring of the shape; else none), picked by the usual K, spacing and farthest-point rule; mountains are closed
+  to water except a 1-hex bend crossed straight as a gorge (`peakt_gorge1`); valleys are not carved.
+- The mountain giant: a range core of at least 7 hexes is its slot (footprint inside the core, off rivers), largest first; no
+  separate `giantmountain` search.
+- The eagle eyrie and start positions read the terrain as before.
+
+**Golden.** `src/shared/mountain-gen-v2-golden.json` (`scripts/mountain-gen-v2/regen-golden.sh`: island inputs from
+`worldGenerator.ts`, placements from the Python reference): per island an input digest and the pieces, roles, corrie
+shoulders, spring slots and gorges; checked by `MountainGenV2GoldenTests` and `mountainGenV2.golden.test.ts`. Rivers and giants
+on version 2 have their own goldens (`river-generation-v2-golden.json`, `giant-placement-v2-golden.json`).
+
+**Measured** (seeds 1-8, radius 1000, `scripts/worldgen-preview/mountain-stats.ts`):
+
+| | v1 | v2 |
+|---|---|---|
+| mountain share of green-island land (sand included) | 15.0% | 16.7% |
+| mountain share, median over islands with mountains | 15.8% | 17.5% |
+| springs picked per island with springs (mean / median) | 13.1 / 13 | 13.1 / 13 |
+| rivers per island with rivers (mean / median) | 12.7 / 12 | 11.7 / 11 |
+| river tiles on a mountain hex other than a spring | 8286 | 8 (all gorges) |
+| cut-off walkable hexes (outside an island's largest region) | 16504 | 7016 |
+| cut-off regions (all / 10+ hexes) | 363 / 66 | 148 / 39 |
+| valley candidates | 2 | 0 |
+| dropped rivers / truncated branches | 61 / 15 | 315 / 29 |
+
+482 green islands, 1 604 078 land hexes. Version 2 pieces by size (hexes 1 / 2 / 3 / 4 / 7 / 10 / 12 / 19): 154 154 /
+22 079 / 10 036 / 13 913 / 20 398 / 1 871 / 11 799 / 5 836; by kind: 6 225 cores, 72 013 main-way pieces, 91 520 arm pieces,
+70 328 foothills. The 2 341 springs that start a river: seep 65.0%, range-end mouth 9.7%, melt waterfall 9.7%, meltwater
+tarn 9.3%, saddle tarn 2.3%, cirque 1.4%, pair hollow 1.2%, snowmelt 0.9%, ribbon fall, paternoster, steps and saddle falls
+under 0.3% each; 55.9% read well in their rotation, 44.1% are the plain-spring fallback.
 
 ## Rivers and streams
 

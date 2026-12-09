@@ -40,7 +40,6 @@ const router = createRouter({
   history: createMemoryHistory(),
   routes: [
     { path: '/settlement', component: { template: '<div />' } },
-    { path: '/reports/:reportId', component: { template: '<div />' } },
   ],
 });
 

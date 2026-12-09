@@ -231,16 +231,25 @@ describe('classifyEnd', () => {
   const noRiver = () => false;
 
   it('an end on plain land or next to the sea is half open', () => {
-    expect(classifyEnd(at, () => 'grass', noRiver)).toBe('halfOpen');
-    for (let d = 0; d < 6; d++) expect(classifyEnd(at, terrainWith(d, 'sea'), noRiver)).toBe('halfOpen');
+    expect(classifyEnd(at, () => 'grass', noRiver, noRiver)).toBe('halfOpen');
+    for (let d = 0; d < 6; d++) expect(classifyEnd(at, terrainWith(d, 'sea'), noRiver, noRiver)).toBe('halfOpen');
     // Streams (not wide) and bog do not seal either.
-    expect(classifyEnd(at, terrainWith(1, 'bog'), noRiver)).toBe('halfOpen');
+    expect(classifyEnd(at, terrainWith(1, 'bog'), noRiver, noRiver)).toBe('halfOpen');
   });
 
   it('an end that touches a mountain or a wide river is sealed, from any side', () => {
     for (let d = 0; d < 6; d++) {
-      expect(classifyEnd(at, terrainWith(d, 'mountain'), noRiver)).toBe('sealed');
-      expect(classifyEnd(at, () => 'grass', (c) => coordKey(c) === coordKey(ring[d]!))).toBe('sealed');
+      expect(classifyEnd(at, terrainWith(d, 'mountain'), noRiver, noRiver)).toBe('sealed');
+      expect(classifyEnd(at, () => 'grass', (c) => coordKey(c) === coordKey(ring[d]!), (c) => coordKey(c) === coordKey(ring[d]!))).toBe('sealed');
+    }
+  });
+
+  it('a mountain with a river tile on it does not seal: the river replaces the ground, a stream is walkable', () => {
+    for (let d = 0; d < 6; d++) {
+      const onMountain = (c: AxialCoord) => coordKey(c) === coordKey(ring[d]!);
+      expect(classifyEnd(at, terrainWith(d, 'mountain'), noRiver, onMountain)).toBe('halfOpen');
+      // A wide river over it still seals.
+      expect(classifyEnd(at, terrainWith(d, 'mountain'), onMountain, onMountain)).toBe('sealed');
     }
   });
 });

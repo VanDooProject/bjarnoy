@@ -48,8 +48,6 @@ describe('ReportsPanel', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/settlement', component: { template: '<div />' } },
-        { path: '/reports', component: { template: '<div />' } },
-        { path: '/reports/:reportId', component: { template: '<div />' } },
       ],
     });
     await router.push('/settlement');
@@ -80,8 +78,7 @@ describe('ReportsPanel', () => {
     const wrapper = mountPanel(router);
     await wrapper.get('[data-testid="report-row"]').trigger('click');
     await new Promise((resolve) => setTimeout(resolve));
-    expect(router.currentRoute.value.path).toBe('/reports/camp-1');
-    expect((router.options.history.state as { backgroundView?: string }).backgroundView).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?report=camp-1');
   });
 
   it('opens the whole list from the footer', async () => {
@@ -89,7 +86,6 @@ describe('ReportsPanel', () => {
     const wrapper = mountPanel(router);
     await wrapper.get('[data-testid="reports-panel-all"]').trigger('click');
     await new Promise((resolve) => setTimeout(resolve));
-    expect(router.currentRoute.value.path).toBe('/reports');
-    expect((router.options.history.state as { backgroundView?: string }).backgroundView).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?reports');
   });
 });

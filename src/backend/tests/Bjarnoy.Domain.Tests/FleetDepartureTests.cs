@@ -272,7 +272,9 @@ public class FleetDepartureTests
         };
         var home = convoy.HomeSpot;
 
-        var result = Army.RetargetFounding(convoy, new HexCoord(9, 1), T0.AddHours(1.5), home, Strait);
+        // A sea convoy lands on sand only (Founding.GroundAllows): the new target is a sand shore.
+        var landing = new HexCoord(9, 1);
+        var result = Army.RetargetFounding(convoy, landing, T0.AddHours(1.5), home, c => c == landing ? Terrain.Sand : Strait(c));
 
         Assert.True(result.Accepted, $"expected accept, got {result.Rejection}");
         Assert.Equal(Dock, MovementOf(result.Army!).ReturnPath[^1]);

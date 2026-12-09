@@ -51,7 +51,7 @@ export function gamePathContext(
     rules,
     hexesPerHour,
     restrictions: mergeRestrictions(
-      palisadeRestrictions(world.standingPalisadeWalls?.() ?? new Map(), terrainAt, isWideRiver, ownerKey ?? '', friendOwners),
+      palisadeRestrictions(world.standingPalisadeWalls?.() ?? new Map(), terrainAt, isWideRiver, ownerKey ?? '', friendOwners, (c) => riverAt(c) !== undefined),
       bridgeRestrictions(world.standingBridges?.() ?? new Map(), ownerKey ?? '', friendOwners, {
         hexes: world.fords?.() ?? new Set(),
         riverCrossingCost: rules.riverCrossingCost,

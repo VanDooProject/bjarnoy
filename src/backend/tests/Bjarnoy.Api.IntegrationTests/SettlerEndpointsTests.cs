@@ -5,12 +5,14 @@ using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
@@ -71,8 +73,11 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     /// radius of each other. Picks the *closest* qualifying hex, to keep the
     /// convoy's food/travel-time budget small.
     /// </summary>
-    private async Task<TileCoordinate> FindOverlandFoundingTargetAsync(HttpClient client, Guid worldId, SettlementResponse settlement)
+    private async Task<TileCoordinate> FindOverlandFoundingTargetAsync(
+        HttpClient client, Guid worldId, SettlementResponse settlement, params string[] grounds)
     {
+        // Only grass and sand take a settlement (Founding.GroundAllows) unless a test asks for other ground to be refused.
+        grounds = grounds.Length > 0 ? grounds : ["grass", "sand"];
         const int Window = 40;
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
@@ -93,6 +98,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             var (q, r) = queue.Dequeue();
             var distance = HexDistance(settlement.Q, settlement.R, q, r);
             if (distance >= minFoundingDistance
+                && grounds.Contains(terrainAt[(q, r)])
                 && (best is null || distance < HexDistance(settlement.Q, settlement.R, best.Value.Q, best.Value.R)))
             {
                 best = (q, r);
@@ -277,8 +283,24 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Whether a land army can march from <paramref name="from"/> to a hex, by the server's own pathfinder over the world's terrain and
+    /// rivers (mountains and wide rivers block it), in at most <paramref name="maxSteps"/> steps (the provisions a test party carries
+    /// cover a short march, not a long detour round a range), so a test never picks a target the generated map makes unreachable.
+    /// </summary>
+    private async Task<Func<HexCoord, bool>> WalkabilityAsync(Guid worldId, HexCoord from, int maxSteps = 25)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        return to => HexPathfinder.FindPath(from, to, sampler.TerrainAt, true, rivers.IsRiver, rivers.IsWide) is { } path && path.Count <= maxSteps;
+    }
+
+    /// <summary>
     /// The closest sand hex on a shore (a sea neighbour), at least <paramref name="minDistance"/> hexes from <paramref name="settlement"/>,
-    /// that a land army can walk to from it (a real BFS over the world's generated terrain) and nothing stands on yet.
+    /// that a land army can walk to from it (a BFS over the world's generated terrain, then the server's own pathfinder, since mountains
+    /// and wide rivers block a march) and nothing stands on yet.
     /// </summary>
     private async Task<TileCoordinate> FindSandShoreTargetAsync(
         HttpClient client, Guid worldId, SettlementResponse settlement, int minDistance = 0)
@@ -291,6 +313,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var occupied = settlement.Buildings.Select(b => (b.Q, b.R)).ToHashSet();
 
+        var canWalk = await WalkabilityAsync(worldId, new HexCoord(settlement.Q, settlement.R));
         var start = (settlement.Q, settlement.R);
         var visited = new HashSet<(int Q, int R)> { start };
         var queue = new Queue<(int Q, int R)>();
@@ -300,7 +323,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             var (q, r) = queue.Dequeue();
             if (terrainAt[(q, r)] == "sand" && !occupied.Contains((q, r))
                 && HexDistance(settlement.Q, settlement.R, q, r) >= minDistance
-                && AxialNeighbourOffsets.Any(o => terrainAt.TryGetValue((q + o.Dq, r + o.Dr), out var t) && t == "sea"))
+                && AxialNeighbourOffsets.Any(o => terrainAt.TryGetValue((q + o.Dq, r + o.Dr), out var t) && t == "sea")
+                && canWalk(new HexCoord(q, r)))
             {
                 return new TileCoordinate(q, r);
             }
@@ -707,6 +731,201 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Contains(mine, s => s.Q == target.Q && s.R == target.R);
     }
     [Fact]
+    public async Task A_founding_dispatch_on_forest_is_refused_for_the_ground()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        var forest = await FindOverlandFoundingTargetAsync(client, worldId, settlement, "forest");
+
+        var dispatch = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                new HexPointRequest(forest.Q, forest.R), 200, "found"),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
+        Assert.Equal("TargetGroundNotFoundable", await dispatch.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_convoy_whose_target_turned_into_bog_on_the_way_does_not_found_and_stands_there()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, island) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        var afterTraining = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        _factory.Time.Advance(TimeSpan.FromHours(100));
+        var tokens = await RefreshAsync(client, afterTraining.RefreshToken);
+        var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+
+        var dispatch = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                new HexPointRequest(target.Q, target.R), 200, "found"),
+            Ct);
+        Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
+        var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
+
+        // The ground under the target changes before the convoy arrives (the same re-check as for the spacing).
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var stored = await db.Islands.SingleAsync(i => i.Id == island.Id, Ct);
+            stored.BogTiles = [.. stored.BogTiles, new BogTileRecord(target.Q, target.R, (int)BogTileKind.Bog, [], null, [])];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // The world's terrain overlay is cached per world; a write behind the app's back needs the cache dropped.
+        WorldIslandCaches.Invalidate(worldId);
+
+        _factory.Time.Advance(OutboundTime(army) + TimeSpan.FromMinutes(5));
+        await RefreshAsync(client, tokens.RefreshToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await SettlementCountAsync(worldId));
+    }
+
+    [Fact]
+    public async Task The_claim_discs_of_a_world_hold_every_realms_tower_discs_next_to_its_longhouse_disc()
+    {
+        using var client = Client();
+        var (worldId, settlement, _, _) = await SetUpPlayerReadyToExpandAsync(client);
+        var towerHex = await FindGrassNeighbourAsync(client, worldId, settlement);
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var home = await db.Settlements.SingleAsync(s => s.Id == settlement.Id, Ct);
+        home.Buildings.Add(new PlacedBuildingEntity { Q = towerHex.Q, R = towerHex.R, Type = BuildingType.Tower, Level = 1 });
+        await db.SaveChangesAsync(Ct);
+
+        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
+
+        Assert.Contains(discs, d => d.Centre == new HexCoord(settlement.Q, settlement.R));
+        Assert.Contains(discs, d => d.Centre == new HexCoord(towerHex.Q, towerHex.R) && d.Radius > 0);
+    }
+
+    /// <summary>Every land hex of the sampled window around <paramref name="settlement"/> whose terrain is one of <paramref name="grounds"/>.</summary>
+    private async Task<List<HexCoord>> LandHexesAroundAsync(HttpClient client, Guid worldId, SettlementResponse settlement, params string[] grounds)
+    {
+        const int Window = 40;
+        var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
+            $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
+            $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
+            SqliteApiFixture.StrictJson, Ct);
+        return [.. chunk!.Tiles.Where(t => grounds.Contains(t.Terrain)).Select(t => new HexCoord(t.Q, t.R))];
+    }
+
+    [Fact]
+    public async Task A_found_dispatch_on_a_ruins_centre_or_within_the_spacing_of_it_is_refused_not_a_server_error()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        var home = new HexCoord(settlement.Q, settlement.R);
+        var ruinSpot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var ruinCentre = new HexCoord(ruinSpot.Q, ruinSpot.R);
+
+        // A ruin: a settlement whose Longhouse is destroyed (level 0), so it claims no disc at all.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var homeRow = await db.Settlements.AsNoTracking().SingleAsync(x => x.Id == settlement.Id, Ct);
+            var ruin = new SettlementEntity
+            {
+                WorldId = worldId,
+                IslandId = homeRow.IslandId,
+                UserId = SystemUserIds.Abandoned,
+                Name = "Ruine",
+                OwnerName = "Ruine",
+                OwnerId = "ruin-owner",
+                CentreQ = ruinCentre.Q,
+                CentreR = ruinCentre.R,
+                FoundedAt = homeRow.FoundedAt,
+            };
+            ruin.Buildings.Add(new PlacedBuildingEntity { Q = ruinCentre.Q, R = ruinCentre.R, Type = BuildingType.Longhouse, Level = 0 });
+            db.Settlements.Add(ruin);
+            await db.SaveChangesAsync(Ct);
+
+            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
+            Assert.Contains(discs, d => d.Centre == ruinCentre && d.Radius == 0);
+        }
+
+        var homeRadius = Settlement.ClaimRadiusForLonghouseLevel(10);
+        var nearRuin = (await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand"))
+            .Where(h => h != ruinCentre && h.DistanceTo(ruinCentre) <= SettlementService.MinimumSpacing - 1 && h.DistanceTo(home) - homeRadius >= SettlementService.MinimumSpacing)
+            .OrderBy(h => h.DistanceTo(ruinCentre)).ThenBy(h => h.Q).ThenBy(h => h.R)
+            .Select(h => (HexCoord?)h)
+            .FirstOrDefault();
+        Assert.True(nearRuin is not null, "no grass or sand hex within the spacing of the ruin clears the home claim");
+
+        foreach (var target in new[] { ruinCentre, nearRuin!.Value })
+        {
+            var dispatch = await client.PostJsonAsync(
+                $"/api/v1/settlements/{settlement.Id}/armies",
+                new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                    new HexPointRequest(target.Q, target.R), 200, "found"),
+                Ct);
+
+            Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
+            Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
+        }
+    }
+
+    [Fact]
+    public async Task A_found_dispatch_within_the_spacing_of_a_connected_tower_disc_is_refused_though_the_longhouse_disc_alone_clears_it()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        var home = new HexCoord(settlement.Q, settlement.R);
+        var homeRadius = Settlement.ClaimRadiusForLonghouseLevel(10);
+        var spacing = SettlementService.MinimumSpacing;
+
+        // The nearest grass or sand hex the Longhouse disc alone clears by the spacing, and the free grass hex of the home claim
+        // closest to it: a tower there reaches towards the target.
+        var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
+        var target = land
+            .Where(h => h.DistanceTo(home) - homeRadius >= spacing)
+            .OrderBy(h => h.DistanceTo(home)).ThenBy(h => h.Q).ThenBy(h => h.R)
+            .First();
+        var occupied = settlement.Buildings.Select(b => new HexCoord(b.Q, b.R)).ToHashSet();
+        var towerHex = (await LandHexesAroundAsync(client, worldId, settlement, "grass"))
+            .Where(h => h.DistanceTo(home) <= homeRadius && !occupied.Contains(h) && h != home)
+            .OrderBy(h => h.DistanceTo(target)).ThenBy(h => h.Q).ThenBy(h => h.R)
+            .First();
+        const int TowerLevel = 10;
+        var towerRadius = Settlement.TowerClaimRadius(TowerLevel);
+        Assert.True(towerHex.DistanceTo(target) - towerRadius < spacing, "the tower disc does not reach the target's spacing");
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var home2 = await db.Settlements.SingleAsync(x => x.Id == settlement.Id, Ct);
+            home2.Buildings.Add(new PlacedBuildingEntity { Q = towerHex.Q, R = towerHex.R, Type = BuildingType.Tower, Level = TowerLevel });
+            await db.SaveChangesAsync(Ct);
+
+            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
+            Assert.Contains(discs, d => d.Centre == towerHex && d.Radius == towerRadius);
+        }
+
+        var dispatch = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                new HexPointRequest(target.Q, target.R), 200, "found"),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
+    }
+
+    [Fact]
     public async Task The_unit_catalogue_includes_the_camp_builder_at_its_flat_price()
     {
         using var client = Client();
@@ -846,6 +1065,17 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     {
         using var client = Client();
         var (worldId, home, _, site, army, tokens, _, _) = await DispatchCampBuildersAsync(client);
+        // The closest free sand shore depends on the generated terrain and can lie well outside the home's own claim. Give the realm
+        // towers (their discs are part of the claim) towards the site until the site touches it, so the test does not hinge on the map.
+        // Two claims link when their centres are at most the radii plus one apart; the camp's own radius is 0.
+        await using (var towerScope = _factory.Services.CreateAsyncScope())
+        {
+            var homeClaim = Settlement.ClaimRadiusForLonghouseLevel(10);
+            await RealmTowers.AddTowardsAsync(
+                towerScope.ServiceProvider.GetRequiredService<GameDbContext>(), home.Id, new HexCoord(home.Q, home.R), homeClaim,
+                centreReach: homeClaim + 1, towerReach: Settlement.TowerClaimRadius(BuildingCatalogue.MaxLevelFor(BuildingType.Tower)) + 1,
+                new HexCoord(site.Q, site.R), Ct);
+        }
 
         _factory.Time.Advance(OutboundTime(army) + BeachCamp.BuildDuration + TimeSpan.FromMinutes(1));
         await RefreshAsync(client, tokens.RefreshToken);
@@ -1174,12 +1404,12 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     private static Task<HttpResponseMessage> SendPartyAsync(
-        HttpClient client, SettlementResponse settlement, int builders, int thralls, TileCoordinate to, string? mission = null) =>
+        HttpClient client, SettlementResponse settlement, int builders, int thralls, TileCoordinate to, string? mission = null, double provisions = 100) =>
         client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
             new DispatchArmyRequest(
                 [new(settlement.Spot(), [new UnitCountRequest("campbuilder", builders), new UnitCountRequest("thrall", thralls)])],
-                null, new HexPointRequest(to.Q, to.R), 100, mission),
+                null, new HexPointRequest(to.Q, to.R), provisions, mission),
             Ct);
 
     private async Task<ResourceAmounts> LootOfAsync(Guid armyId) =>
@@ -1244,9 +1474,10 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             $"/api/v1/worlds/{worldId}/tiles?qMin={site.Q - 1}&qMax={site.Q + 1}&rMin={site.R - 1}&rMax={site.R + 1}",
             SqliteApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
+        var canWalk = await WalkabilityAsync(worldId, new HexCoord(settlement.Q, settlement.R));
         var beside = AxialNeighbourOffsets
             .Select(o => (Q: site.Q + o.Dq, R: site.R + o.Dr))
-            .First(h => terrainAt.TryGetValue(h, out var t) && t is not ("sea" or "lake" or "mountain"));
+            .First(h => terrainAt.TryGetValue(h, out var t) && t is not ("sea" or "lake" or "mountain") && canWalk(new HexCoord(h.Q, h.R)));
 
         var sent = await SendPartyAsync(client, settlement, builders, thralls, new TileCoordinate(beside.Q, beside.R));
         Assert.True(sent.IsSuccessStatusCode, $"setup dispatch was refused: {await sent.Content.ReadAsStringAsync(Ct)}");

@@ -50,7 +50,8 @@ public class ArmyBeachCampTests
         Func<HexCoord, Terrain>? terrainAt = null,
         Func<HexCoord, bool>? isOccupied = null,
         IGiantIndex? giants = null,
-        double speedFactor = 1.0) =>
+        double speedFactor = 1.0,
+        Func<HexCoord, bool>? isRiver = null) =>
         Army.PlanDispatch(
             settlement,
             settlement.Centre,
@@ -64,7 +65,8 @@ public class ArmyBeachCampTests
             ArmyMission.SetUpCamp,
             giants: giants,
             isCampSiteOccupied: isOccupied,
-            speedFactor: speedFactor);
+            speedFactor: speedFactor,
+            isRiver: isRiver);
 
     private static Army Dispatched(double provisions = 60, double speedFactor = 1.0)
     {
@@ -159,6 +161,22 @@ public class ArmyBeachCampTests
         var decision = Dispatch(Camp(), terrainAt: h => h == Site ? Terrain.Sand : Terrain.Grass);
 
         Assert.Equal(DispatchRejection.CampSiteNotSandShore, decision.Rejection);
+    }
+
+    [Fact]
+    public void A_camp_is_never_set_up_on_a_river_hex_whatever_the_ground_under_it()
+    {
+        // The river replaces the sand under it: the sand shore hex is a river hex, so no camp (any width or shape).
+        var decision = Dispatch(Camp(), isRiver: hex => hex == Site);
+
+        Assert.Equal(DispatchRejection.CampSiteNotSandShore, decision.Rejection);
+    }
+
+    [Fact]
+    public void The_site_check_refuses_a_river_hex_and_still_accepts_the_sand_shore_next_to_it()
+    {
+        Assert.Equal(DispatchRejection.CampSiteNotSandShore, BeachCamp.CheckSite(Site, SandShore, null, null, hex => hex == Site));
+        Assert.Equal(DispatchRejection.None, BeachCamp.CheckSite(Site, SandShore, null, null, hex => hex == new HexCoord(3, 0)));
     }
 
     [Fact]

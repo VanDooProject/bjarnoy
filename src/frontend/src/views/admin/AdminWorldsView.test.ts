@@ -306,10 +306,15 @@ describe('AdminWorldsView', () => {
   });
 
   it('shows the mountain style and generation version in the world table', async () => {
-    const wrapper = await mountView();
-    const cells = wrapper.findAll('tbody tr')[0].findAll('td').map((td) => td.text());
-    expect(cells).toContain('Single tile');
-    expect(cells).toContain('1');
+    const v1 = world({ id: 'world-v1', name: 'Old', playerCount: 10, generation: { ...generationSettings(), generationVersion: 1 } });
+    const v2 = world({ id: 'world-v2', name: 'New', playerCount: 10, generation: { ...generationSettings(), generationVersion: 2 } });
+    const wrapper = await mountView([v1, v2]);
+    const rows = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text()));
+    expect(rows[0]).toContain('Single tile');
+    // the version is the cell right after the mountain style
+    const versionAfterStyle = (cells: string[]) => cells[cells.indexOf('Single tile') + 1];
+    expect(versionAfterStyle(rows[0])).toBe('1');
+    expect(versionAfterStyle(rows[1])).toBe('2');
   });
 
   it('shows dates as text in the UI language layout and sends them back as ISO', async () => {

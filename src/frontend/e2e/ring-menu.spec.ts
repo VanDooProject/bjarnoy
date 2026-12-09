@@ -564,18 +564,20 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex offers Send settlers and says how many settlers are missing', { tag: '@g2' }, async ({ page }) => {
-    // The bubble used to be locked with "You have no settlers available yet" whatever the garrison held.
+  test('an unclaimed hex next to the realm offers Send settlers locked with the spacing reason', { tag: '@g2' }, async ({ page }) => {
+    // A hex this close to a claim border can never be founded on, whatever the garrison holds: the spacing reason wins over the
+    // settlers / renown lock (those are covered by the unit tests of `foundingLock` and the army ring).
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     const target = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
+    const tooClose = 'Too close to a realm. A settlement needs 15 hexes beyond every claim border.';
 
     await settlement.clickHex(target);
     const send = settlement.ring.action('Send settlers').first();
     await expect(send).toHaveClass(/disabled/);
-    await expect(send).toHaveAttribute('aria-description', '0 / 5 settlers at home');
+    await expect(send).toHaveAttribute('aria-description', tooClose);
     await settlement.ring.hover(send);
-    await expect(page.getByTestId('ring-hint')).toHaveText('0 / 5 settlers at home');
+    await expect(page.getByTestId('ring-hint')).toHaveText(tooClose);
   });
 });
 

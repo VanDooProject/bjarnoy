@@ -29,8 +29,7 @@ import { usePlayerStore } from '../../stores/player';
 import { useLogout } from '../../composables/useLogout';
 import { useHudNavEntries, type HudNavEntry } from '../../composables/useHudNavEntries';
 import { isHudDrawerPending } from '../../composables/hudDrawerPendingState';
-import { profileLocation } from '../../lib/profileRoute';
-import { settingsLocation } from '../../lib/modalRoute';
+import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
 import LocaleSwitcher from '../LocaleSwitcher.vue';
 import ProfileNudge from '../onboarding/ProfileNudge.vue';
@@ -51,12 +50,12 @@ function onEntryClick(entry: HudNavEntry) {
   emit('close');
 }
 
-const profileHref = computed(() => router.resolve('/profile').href);
+const profileHref = computed(() => router.resolve(profileLocation(router)).href);
 function goToProfile() {
   router.push(profileLocation(router));
   emit('close');
 }
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   router.push(settingsLocation(router));
   emit('close');

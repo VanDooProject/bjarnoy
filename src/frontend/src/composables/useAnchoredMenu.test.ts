@@ -157,6 +157,15 @@ describe('useAnchoredMenu', () => {
     expect(menu.open.value).toBe(false);
   });
 
+  it("stays open through a hash-only replace (the map's camera write), closes when a window opens", async () => {
+    const { wrapper, router } = await mountMenu({ top: 10, bottom: 40, left: 0, right: 30 }, 200, true);
+    await wrapper.find('.trigger').trigger('click');
+    await router.replace({ path: '/a', hash: '#q=1&r=2&z=0.40' });
+    expect(menu.open.value).toBe(true);
+    await router.push({ path: '/a', hash: '#q=1&r=2&z=0.40', query: { reports: null } });
+    expect(menu.open.value).toBe(false);
+  });
+
   it('removes its document listeners on unmount', async () => {
     const remove = vi.spyOn(document, 'removeEventListener');
     const { wrapper } = await mountMenu({ top: 10, bottom: 40, left: 0, right: 30 });

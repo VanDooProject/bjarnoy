@@ -53,7 +53,7 @@ async function run(action: () => Promise<void>) {
 
 function link(provider: ExternalProviderInfo) {
   // Returns to this settings page: the done route sends a finished link back to settings.
-  return run(() => auth.startExternal(provider.id, 'link', { returnUrl: '/settings' }));
+  return run(() => auth.startExternal(provider.id, 'link', { returnUrl: '/settlement?settings' }));
 }
 
 function unlink(provider: string) {

@@ -103,8 +103,8 @@
     "bridgeLevel0": "Building site: the river is still closed to armies",
     "bridgeLevel1": "Causeway: armies cross much slower than over land, but quicker than wading a stream",
     "bridgeLevel2": "Footbridge: armies cross slower than over land, but quicker than over a causeway",
-    "bridgeLevel3": "King's bridge: armies cross as quickly as over the ground itself",
-    "bridgeLevel4": "Guarded bridge: armies cross as quickly as over the ground, but only its owner's and their friends'",
+    "bridgeLevel3": "King's bridge: every army may cross",
+    "bridgeLevel4": "Guarded bridge: only its owner's armies and their friends' may cross",
     "bridgeAccessOwner": "Your armies may cross",
     "bridgeAccessFriend": "Your armies may cross as a friend",
     "bridgeAccessClosed": "Your armies may not cross",
@@ -168,6 +168,7 @@
       "sendSettlers": "Send settlers",
       "foundNeedsSettlers": "{have} / {need} settlers at home",
       "foundNeedsRenown": "Renown {total} / {required}",
+      "foundTooClose": "Too close to a realm. A settlement needs {hexes} hexes beyond every claim border.",
       "foundRenownUnknown": "Checking your renown…",
       "setUpCamp": "Set up camp",
       "campNeedsBuilders": "{have} / {need} camp builders at home",
@@ -465,6 +466,8 @@
     "homeIn": "home in {eta}",
     "campReadyIn": "camp ready in {eta}",
     "campReady": "Camp ready",
+    "fleeing": "Fleeing",
+    "fleeingHomeIn": "fleeing, home in {eta}",
     "movingOn": "Moving on"
   },
   "garrisonSpots": {

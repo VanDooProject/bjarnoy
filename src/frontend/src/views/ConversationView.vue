@@ -7,7 +7,7 @@ import { api, ApiError } from '../api/client';
 import type { MessageResponse, ProfileResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
 import { useAuthStore } from '../stores/auth';
-import { profileLocation } from '../lib/profileRoute';
+import { profileLocation } from '../lib/modalRoute';
 
 const route = useRoute();
 const router = useRouter();
@@ -21,8 +21,7 @@ const messages = ref<MessageResponse[]>([]);
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 
-// Opens the other player's profile as a modal over this conversation — see
-// lib/profileRoute.ts's own comment.
+// Opens the other player's profile as a window over this conversation — see lib/modalRoute.ts.
 const otherProfileLink = computed(() =>
   otherProfile.value ? profileLocation(router, otherProfile.value.userName) : null,
 );

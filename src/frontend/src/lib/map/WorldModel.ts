@@ -13,7 +13,7 @@ import {
   ravensRings,
   wisdomBuildTimeFactor,
 } from './buildingEconomy';
-import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding } from './ringCatalogue';
+import { buildingAllowedOnHex, hexOccupant, newPlacementDisabled, riverBuildingAllowedHere, soilAllowsBuilding, type RiverSite } from './ringCatalogue';
 import { canPlacePalisade, type PalisadeRefusal, type WallSet } from './palisadeTiles';
 import type { PalisadeWalls } from './palisadeMovement';
 import type { StandingBridges } from './bridgeMovement';
@@ -36,6 +36,7 @@ import {
   generateTile,
   hash2,
   islandDepthAt,
+  peakPlanAt,
   riverVariantAt,
   soilAt,
   springMountainShapeAt,
@@ -48,8 +49,9 @@ import {
   type WorldGenerationConstants,
   type WorldSeed,
 } from './worldGenerator';
+import type { PeakPlan } from './peakRule';
+import { peakPlacementsFor } from './peakPlacements';
 import { generateRiversWithBogs, isWideRiverTile } from './riverGenerator';
-import { BOG_REACH } from './bogGenerator';
 import { enclosedWaterTiles } from './enclosedWater';
 import { placeLakeProps, type LakeProp, type LakePropBuilding } from './lakeProps';
 import { isOutsideRealm } from './realmDecay';
@@ -340,6 +342,12 @@ export class WorldModel {
   private previewIslandFloodCache = new Map<string, AxialCoord[] | null>();
   /** River tiles known from the backend (live mode only), keyed by coordinate — see `setRiverTiles`. */
   private riverTiles = new Map<string, RiverTile>();
+  /** The peak plans (`peakPlanAt`) whose placements `peakByHex` already holds, so an island is added once. */
+  private peakPlansAdded = new Set<PeakPlan>();
+  /** `addPeakPlansOnDemand`: build an island's placements on the first `peakCoverageAt` of one of its mountain hexes. */
+  private peakPlansOnDemand = false;
+  /** Hexes `peakCoverageAt` already resolved on demand, so a hex no piece covers is looked up once. */
+  private peakAsked = new Set<string>();
   /**
    * Bumped whenever the river set changes (`setRiverTiles`, `addRiverTiles`).
    * The renderer records it when it bakes the water mask — whose no-foam field
@@ -964,9 +972,36 @@ export class WorldModel {
     }
   }
 
+  /**
+   * Adds the placements of the green island holding `near` (demo mode after its rivers are generated, live mode once the
+   * server's rivers are in): the island's peak plan (`peakPlanAt`; nothing on a version-1 world) turned into pieces with
+   * the rivers this model knows. Once per island.
+   */
+  addPeakPlanAt(near: AxialCoord) {
+    const plan = peakPlanAt(near.q, near.r, { seed: this.seed, generation: this.generation });
+    if (!plan || this.peakPlansAdded.has(plan)) return;
+    this.peakPlansAdded.add(plan);
+    this.addPeakPlacements(peakPlacementsFor(plan, (q, r) => this.riverTiles.get(coordKey({ q, r }))));
+  }
+
+  /**
+   * Live mode and the admin preview: every island's rivers are in, so an island's placements can be built the first time
+   * the renderer asks for one of its hexes (`peakCoverageAt`) instead of for every island up front — a plan costs up to
+   * half a second on a big island, and most islands are never looked at.
+   */
+  addPeakPlansOnDemand() {
+    this.peakPlansOnDemand = true;
+  }
+
   /** The peak piece covering `coord` and the hex's place in it, or `undefined` for a hex no piece covers. */
   peakCoverageAt(coord: AxialCoord): PeakCoverage | undefined {
-    return this.peakByHex.get(coordKey(coord));
+    const key = coordKey(coord);
+    const hit = this.peakByHex.get(key);
+    if (hit || !this.peakPlansOnDemand || this.peakAsked.has(key)) return hit;
+    this.peakAsked.add(key);
+    if (this.getTile(coord.q, coord.r).terrain !== 'mountain') return undefined;
+    this.addPeakPlanAt(coord);
+    return this.peakByHex.get(key);
   }
 
   /**
@@ -1097,6 +1132,12 @@ export class WorldModel {
     return riverVariantAt(coord.q, coord.r, { seed: this.seed, generation: this.generation }, shape);
   }
 
+  /** The river tile on `coord` as the placement rules read it (shape, art variant, width), or `undefined` with no river there. */
+  riverSiteAt(coord: AxialCoord): RiverSite | undefined {
+    const river = this.getRiverTile(coord.q, coord.r);
+    return river ? { shape: river.shape, variant: this.riverVariantAt(coord, river.shape), width: river.width } : undefined;
+  }
+
   /**
    * Which crop `settlementId`'s own island grows, resolved from its stored
    * `islandId` against `listIslands()` — or `undefined` if either is
@@ -1205,7 +1246,7 @@ export class WorldModel {
   /**
    * Whether `at` would satisfy the backend's own start-position rule
    * (`WorldGenerator.FindStartPositions`): a Grass hex off any river with at least one
-   * Forest and two Grass neighbours, no sea within two hexes, and plain bog within `BOG_REACH`. Demo mode
+   * Forest and two Grass neighbours (a river neighbour counts as neither), no sea within two hexes, and plain bog within the world's `bogReach` (0 = off). Demo mode
    * has no backend to ask for a real start position — `findLandfall` uses
    * this to steer clear of a coastal sliver of sand or a lone tile at an
    * island's tip, which the literal nearest land hex to a click can
@@ -1221,6 +1262,8 @@ export class WorldModel {
     let forest = 0;
     let grass = 0;
     for (const n of neighbors(at)) {
+      // A river replaces the ground under it: a river neighbour is neither forest nor grass.
+      if (this.getRiverTile(n.q, n.r)) continue;
       const terrain = this.getTile(n.q, n.r).terrain;
       if (terrain === 'forest') forest++;
       else if (terrain === 'grass') grass++;
@@ -1232,16 +1275,17 @@ export class WorldModel {
   }
 
   /**
-   * Whether a plain bog hex (moss, not a shore, creek or lake) lies within `BOG_REACH` of `at` — the landing-spot
+   * Whether a plain bog hex (moss, not a shore, creek or lake) lies within the world's `bogReach` of `at` (0 turns the rule off, as in C#) — the landing-spot
    * rule of `WorldGenerator.FindStartPositions` (`docs/design/bog.md`, "Decisions"): the start's stone (Clay
    * Brickworks) and iron (bog-ore works) stand on plain bog.
    */
   hasPlainBogInReach(at: AxialCoord): boolean {
     // Bog is generated island by island together with giants and camps (`placeGiantsForIsland`); before that has run
     // (the provisional landfall that picks the island, a bare model) no bog is known, and "none in reach" would be a lie.
+    if (this.generation.bogReach <= 0) return true;
     if (this.giantPlacedIslands.size === 0) return true;
     if (this.bogByHex.size === 0) return false;
-    return hexesInRadius(at, BOG_REACH).some((c) => this.bogByHex.get(coordKey(c))?.kind === 'bog');
+    return hexesInRadius(at, this.generation.bogReach).some((c) => this.bogByHex.get(coordKey(c))?.kind === 'bog');
   }
 
   /**
@@ -1602,6 +1646,19 @@ export class WorldModel {
   claimDiscsOf(settlementId: string): ClaimDisc[] {
     const settlement = this.settlements.get(settlementId);
     return settlement ? this.claimDiscsFor(settlement) : [];
+  }
+
+  /**
+   * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What the settlers' founding
+   * spacing is measured against, mirroring the backend's all-realm discs. Every settlement's centre also counts as a radius-0 disc:
+   * a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken and still blocks founding.
+   */
+  allClaimDiscs(): ClaimDisc[] {
+    const settlements = [...this.settlements.values()];
+    return [
+      ...settlements.flatMap((settlement) => this.claimDiscsFor(settlement)),
+      ...settlements.map((settlement) => ({ q: settlement.q, r: settlement.r, radius: 0 })),
+    ];
   }
 
   /**
@@ -2354,8 +2411,8 @@ export class WorldModel {
     // onRiverTile and BuildingDefinition.RequiresRiverShape/ExcludedRiverVariants,
     // see riverBuildingAllowedHere). textures.ts's riverBuildingArtFor reads
     // this same own-hex river tile to pick which composite (and orientation) to render.
-    const riverAtHex = this.getRiverTile(at.q, at.r);
-    return riverBuildingAllowedHere(type, riverAtHex?.shape, riverAtHex ? this.riverVariantAt(at, riverAtHex.shape) : undefined, riverAtHex?.width);
+    const river = this.riverSiteAt(at);
+    return riverBuildingAllowedHere(type, river?.shape, river?.variant, river?.width);
   }
 
   placeBuilding(settlementId: string, at: AxialCoord, type: Tile['buildingType']): boolean {
@@ -2557,7 +2614,11 @@ export class WorldModel {
     // choice (never `this.isLand`, which folds in a revealed wasted layer
     // `terrainAt` alone knows nothing about).
     const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
-    const { rivers: riverTiles, bogs: bogTiles, inlandLakes: greenInlandLakes } = generateRiversWithBogs(
+    const {
+      rivers: riverTiles,
+      bogs: bogTiles,
+      inlandLakes: greenInlandLakes,
+    } = generateRiversWithBogs(
       islandTiles,
       (c) => this.terrainOf(c.q, c.r),
       depthAt,
@@ -2566,8 +2627,13 @@ export class WorldModel {
       islandIndex,
       wasted,
       !wasted,
+      undefined,
+      // On a version-2 world the rivers start on the peak plan's spring slots and run through its gorges.
+      wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
+      { bogReach: this.generation.bogReach, bogGuaranteeMinTiles: this.generation.bogGuaranteeMinTiles },
     );
     this.addRiverTiles(riverTiles);
+    if (!wasted) this.addPeakPlanAt(lowest);
     // Bogland (placed inside the river pipeline: a river runs through every lake) is terrain from here on, so
     // giants and camps below see it: no giant stands on a bog or a lake, and only plain moss holds a bog camp.
     this.addBogTiles(bogTiles);
@@ -2584,7 +2650,16 @@ export class WorldModel {
     const riverKeys = new Set(riverTiles.map((t) => coordKey(t)));
     const isRiver = (c: AxialCoord) => riverKeys.has(coordKey(c));
 
-    const placements = placeGiants(islandTiles, (c) => this.terrainOf(c.q, c.r), worldSeed, islandIndex, isRiver, wasted);
+    const placements = placeGiants(
+      islandTiles,
+      (c) => this.terrainOf(c.q, c.r),
+      worldSeed,
+      islandIndex,
+      isRiver,
+      wasted,
+      // On a version-2 world the mountain giant sits on a range core of the island's peak plan.
+      wasted ? null : peakPlanAt(lowest.q, lowest.r, world),
+    );
     // `placeGiants` already enforced the real placement rules, so these go
     // through `setGiants` (like the server's giants in live mode), not
     // `placeGiant`: the latter's `canPlaceGiant` spike rule only accepts

@@ -22,7 +22,6 @@ import { DEMO_MODE } from '../../config';
 import {
   MAX_TRAINING_ORDERS_PER_BUILDING,
   canAfford,
-  distributedTrainingSeconds,
   formatTrainingDuration,
   maxAffordableCount,
   subtractCost,
@@ -163,18 +162,8 @@ const rows = computed(() =>
       max,
       cost: totalTrainingCost(definition, count),
       unitCost,
-      durationText: formatTrainingDuration(
-        split.value === 'here'
-          ? unitTrainingSeconds(definition, openLevel.value, world.worldSpeedFactor)
-          : distributedTrainingSeconds(
-              definition,
-              Math.max(1, count),
-              siblingsFor(definition).map((b) => b.level),
-              split.value,
-              world.worldSpeedFactor,
-            ),
-        1,
-      ),
+      // One unit's time at the open building's level: where the order goes ("This building", Evenly, Fastest) doesn't change it.
+      durationText: formatTrainingDuration(unitTrainingSeconds(definition, openLevel.value, world.worldSpeedFactor), 1),
     };
   }),
 );

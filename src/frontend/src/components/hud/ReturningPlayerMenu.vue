@@ -102,7 +102,7 @@ function openIntro(playNow: boolean) {
   mountLandingIntro({ playNow });
 }
 
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   close();
   router.push(settingsLocation(router));

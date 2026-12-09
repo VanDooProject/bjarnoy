@@ -24,6 +24,24 @@ public class LandingSpotBogTests
     private static HexCoord AtDistance(int distance) => new(distance, 0);
 
     [Fact]
+    public void A_river_neighbour_counts_as_neither_forest_nor_grass()
+    {
+        var land = Meadow();
+        var riverOverForest = new HashSet<HexCoord> { new(1, 0) };
+
+        // The only forest neighbour lies under a river: the river replaces it, so the origin has no forest neighbour left.
+        Assert.Contains(Origin, WorldGenerator.FindStartPositions([.. land.Keys], land, [], [], new HashSet<HexCoord>(), 0));
+        Assert.DoesNotContain(Origin, WorldGenerator.FindStartPositions([.. land.Keys], land, [], [], new HashSet<HexCoord>(), 0, riverOverForest));
+
+        // Two grass neighbours are enough, one is not: rivers over three of the five grass neighbours leave two, over four leave one.
+        var grassNeighbours = Origin.Neighbours().Where(n => n != new HexCoord(1, 0)).ToList();
+        var threeRivers = grassNeighbours.Take(3).ToHashSet();
+        var fourRivers = grassNeighbours.Take(4).ToHashSet();
+        Assert.Contains(Origin, WorldGenerator.FindStartPositions([.. land.Keys], land, [], [], new HashSet<HexCoord>(), 0, threeRivers));
+        Assert.DoesNotContain(Origin, WorldGenerator.FindStartPositions([.. land.Keys], land, [], [], new HashSet<HexCoord>(), 0, fourRivers));
+    }
+
+    [Fact]
     public void A_spot_with_plain_bog_exactly_at_the_reach_is_kept()
     {
         var land = Meadow();

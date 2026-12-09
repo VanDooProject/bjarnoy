@@ -71,7 +71,11 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
-  mountainGenVersion: number;
+  generationVersion: number;
+  /** A landing spot needs plain bog within this many hexes; 0 = rule and bog guarantee off (compact preset). */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee; 0 = off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */
@@ -431,9 +435,9 @@ export interface GarrisonSpotResponse {
 }
 
 /**
- * One queued training batch. `completedCount` is display-only — the whole
- * batch lands in the garrison at once when it completes (see the backend's
- * `TrainingOrder` remarks); `completesInSeconds` is null while the world is
+ * One queued training batch. `completedCount` units are already trained and
+ * have joined the garrison (see the backend's `TrainingOrder` remarks);
+ * `completesInSeconds` is null while the world is
  * frozen, same as `BuildOrderResponse.completesInSeconds`.
  */
 export interface TrainingOrderResponse {
@@ -923,7 +927,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
-  mountainGenVersion: number;
+  generationVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -955,7 +959,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
-  mountainGenVersion?: number;
+  generationVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;
@@ -1249,6 +1253,13 @@ export interface CompleteQueuesResponse {
 export interface PlaceBuildingRequest {
   building: string;
   level: number;
+}
+
+/** An admin's accepted building placement: the settlement as it stands, and what the placement did that the normal rules refuse. */
+export interface AdminPlaceBuildingResponse {
+  settlement: SettlementResponse;
+  /** Codes the editor words itself: `placedOnRiverHex` (the placement went through all the same). */
+  warnings: string[];
 }
 
 /** Signed: a positive count creates units, a negative one removes them. */

@@ -57,9 +57,9 @@ export function useSendSources() {
     );
     function* routeJob(from: AxialCoord, to: AxialCoord, fleet: boolean): RouteJob {
       const terrainAt = (c: AxialCoord) => world.model.getTile(c.q, c.r).terrain;
-      const path = yield* (fleet ? findSeaPathSteps(from, to, terrainAt) : findPathSteps(from, to, ctx));
+      const path = yield* (fleet ? findSeaPathSteps(from, to, terrainAt, ctx.isRiver) : findPathSteps(from, to, ctx));
       if (!path) return null;
-      const cost = fleet ? seaPathCost(path, terrainAt) : pathCost(path, ctx);
+      const cost = fleet ? seaPathCost(path, terrainAt, ctx.isRiver) : pathCost(path, ctx);
       return Number.isFinite(cost) ? { path, cost } : null;
     }
     return {

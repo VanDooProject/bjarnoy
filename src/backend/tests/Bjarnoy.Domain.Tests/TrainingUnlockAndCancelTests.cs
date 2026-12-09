@@ -190,6 +190,39 @@ public class TrainingUnlockAndCancelTests
     }
 
     [Fact]
+    public void Cancelling_after_partial_delivery_adds_only_the_finished_units_not_yet_in_the_garrison()
+    {
+        var s = Train(Found(10, Barracks(A, 3)), UnitType.Spearman, 6, A);
+        var order = s.TrainingQueue.Single();
+
+        // Two units finished and were delivered by a settle; a third finishes before the cancel without a settle in between.
+        var settled = s.SettleTo(order.StartedAt + order.PerUnitDuration * 2.5).Settlement;
+        Assert.Equal(2, settled.Garrison.Single(g => g.Type == UnitType.Spearman).Count);
+        var now = order.StartedAt + order.PerUnitDuration * 3.5;
+        var before = Stock(settled, now);
+
+        var after = settled.CancelTraining(order.Id, now).Settlement!;
+
+        Assert.Empty(after.TrainingQueue);
+        Assert.Equal(3, after.Garrison.Single(g => g.Type == UnitType.Spearman).Count);
+        var cost = UnitCatalogue.Get(UnitType.Spearman).TrainingCost;
+        Assert.Equal(before.Wood + cost.Wood * 3 * 0.5, Stock(after, now).Wood, 6);
+    }
+
+    [Fact]
+    public void Cancelling_right_after_a_settle_does_not_add_the_delivered_units_again()
+    {
+        var s = Train(Found(10, Barracks(A, 3)), UnitType.Spearman, 6, A);
+        var order = s.TrainingQueue.Single();
+        var now = order.StartedAt + order.PerUnitDuration * 2.5;
+        var settled = s.SettleTo(now).Settlement;
+
+        var after = settled.CancelTraining(order.Id, now).Settlement!;
+
+        Assert.Equal(2, after.Garrison.Single(g => g.Type == UnitType.Spearman).Count);
+    }
+
+    [Fact]
     public void Cancelling_the_running_order_moves_the_orders_behind_it_up()
     {
         var s = Train(Train(Found(10, Barracks(A, 3)), UnitType.Spearman, 4, A), UnitType.Spearman, 2, A);

@@ -442,12 +442,12 @@ public sealed partial record Army
         }
 
         var union = MergeStacksByType(groups.SelectMany(g => g.Units.Where(s => s.Count > 0)).ToList(), []);
-        var isFleet = union.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = Army.HoldsShips(union);
 
         var check = ValidateDispatchRequest(
             mission, union, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
-            renownAndSlotAllowed, isCampSiteOccupied);
+            renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)
         {
             return GatheredDispatchDecision.Rejected(check.Rejection);

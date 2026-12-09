@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/bog-generation-golden.json';
 import { coordKey, type AxialCoord } from '../hex/coords';
-import { DEFAULT_GENERATION, islandDepthAt, terrainAt, type WorldSeed } from './worldGenerator';
+import { DEFAULT_GENERATION, GENERATION_V1, islandDepthAt, terrainAt, type WorldSeed } from './worldGenerator';
 import { generateRiversWithBogs } from './riverGenerator';
 import { checkBogRules, totalViolations } from './bogRules';
 import type { BogTileKind, RiverTileShape, Terrain, TileOrientation } from './types';
@@ -42,7 +42,7 @@ describe('bog-generation golden fixture (bog generation parity)', () => {
     const tiles: AxialCoord[] = scenario.tiles.map(([q, r]) => ({ q, r }));
     const terrainByHex = new Map<string, Terrain>(scenario.tiles.map(([q, r, terrain]) => [coordKey({ q, r }), terrain]));
     const terrainOf = (c: AxialCoord): Terrain => terrainByHex.get(coordKey(c)) ?? 'sea';
-    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000 } };
+    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000, generationVersion: GENERATION_V1 } };
 
     const actual = generateRiversWithBogs(
       tiles,

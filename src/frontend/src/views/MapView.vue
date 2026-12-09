@@ -2,14 +2,13 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
-import { useRouter } from 'vue-router';
+import { buildingName, groundName } from '../i18n/catalogueNames';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
-import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
 import { lowestOnScreen } from '../composables/useMapAnchor';
-import { isModalRouteName } from '../lib/modalRoute';
+import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
@@ -42,9 +41,7 @@ import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
-  foundingLock,
   isCampSite,
-  isShorelineHex,
 } from '../lib/founding';
 import RingMenu, { type RingAction, type RingBuilding, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
@@ -98,7 +95,7 @@ import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
 import type { ArmyClickHit, ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
-import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
+import { isAttackableSettlement, isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
@@ -112,7 +109,7 @@ import { routeProgressAt } from '../lib/units/armyProgress';
 import { foreignArmyLiveCoord } from '../lib/map/armyOverlay';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
-import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
+import { campLockAcross, foundingArmiesStandingAt, isFoundingMission } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
 import { armyStacksAreFleet } from '../lib/units/armyDispatch';
@@ -147,8 +144,7 @@ const hudInsetBottomPx = computed(() => (hudBarAtBottom.value ? hudBarHeightPx.v
 const unitCatalogue = useUnitCatalogueStore();
 const guild = useGuildStore();
 const buildingCatalogue = useBuildingCatalogueStore();
-// The route this view renders, not the URL: under a modal route (App.vue) the URL is the modal's.
-const route = useDisplayedRoute();
+const route = useRoute();
 const router = useRouter();
 
 // One view/one persistent renderer serves both the settlement and the world
@@ -160,7 +156,7 @@ const router = useRouter();
 // from the route rather than tracked as separate local state, so a zoom
 // crossing, a nav click, browser back/forward, or a direct URL load all agree with the
 // renderer on what to show.
-const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world' : 'settlement'));
+const mode = computed<RenderMode>(() => (isWorldHash(route.hash) ? 'world' : 'settlement'));
 // Set right before a zoom-driven crossing pushes the route, and consumed by
 // the very next `mode` watcher run — distinguishes "the renderer already
 // switched mode itself, mid-gesture, camera untouched" from every other way
@@ -170,7 +166,7 @@ const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world'
 let zoomDrivenTransition = false;
 function onZoomModeChange(next: RenderMode) {
   zoomDrivenTransition = true;
-  router.push({ path: '/settlement', hash: next === 'world' ? WORLD_HASH : '' });
+  router.push({ path: '/settlement', query: route.query, hash: next === 'world' ? WORLD_HASH : '' });
 }
 
 // ?debug=1 surfaces FogDebugPanel — same idea as window.__fogDebug (main.ts)
@@ -191,22 +187,39 @@ const canvasRef = ref<InstanceType<typeof SettlementCanvas> | null>(null);
 // Both modes keep their camera in the URL hash (lib/mapCameraHash.ts), so a reload or a shared link
 // lands on the same spot. Read once, before the first camera change rewrites the hash; a missing or
 // invalid hash leaves the default framing.
-const initialCameraView = parseCameraHash(route.value.hash);
+const initialCameraView = parseCameraHash(route.hash);
 const CAMERA_HASH_DEBOUNCE_MS = 300;
 let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
+// Set while a navigation away from the map is under way (its guards or its lazy page chunk can take a while): a camera write
+// then would be a newer navigation and cancel it. Cleared once any navigation settles, so an aborted leave writes again.
+let leaving = false;
 function onCameraChange() {
   clearTimeout(cameraHashTimer);
+  if (leaving) return;
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);
 }
+// The camera hash this view itself last wrote: the hash watcher below must not take it for a navigation to restore.
+let lastWrittenHash: string | null = null;
 function writeCameraHash() {
   const renderer = canvasRef.value?.renderer;
-  // The real URL, not `route`: under a modal route it is the modal's, and must not get a camera hash.
-  if (!renderer || router.currentRoute.value.path !== '/settlement') return;
-  // Not router.replace: that would run the route watchers; vue-router keeps its own state in history.state.
+  if (!renderer || route.path !== '/settlement') return;
   const hash = serializeCameraHash(renderer.cameraView, mode.value === 'world');
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
+  lastWrittenHash = hash;
+  // Through the router, keeping the query: a window open over the map stays in the URL next to the camera.
+  void router.replace({ path: route.path, query: route.query, hash });
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
+// A write still pending when the player navigates away would run mid-navigation and replace it with a write to this page.
+onBeforeRouteLeave(() => {
+  leaving = true;
+  clearTimeout(cameraHashTimer);
+});
+const settleLeave = () => {
+  leaving = false;
+};
+onUnmounted(router.afterEach(settleLeave));
+// A navigation that throws (a guard error, a page chunk that fails to load) never reaches afterEach.
+onUnmounted(router.onError(settleLeave));
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -413,8 +426,17 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.value.hash,
-  (hash) => {
+  [() => route.hash, () => JSON.stringify(openWindow(route.query))],
+  ([hash, shownWindow], [, previousWindow]) => {
+    // The hash this view wrote itself is the camera already on screen.
+    if (hash === lastWrittenHash) return;
+    // Leaving a window (closing it, or switching to another) is no camera navigation. One opened within the write debounce after
+    // a pan sits over an entry that still holds the hash from before that pan: keep the camera, and put its hash back into the
+    // URL. A link that opens a window does carry a camera and is restored below.
+    if (shownWindow !== previousWindow && previousWindow !== 'null') {
+      writeCameraHash();
+      return;
+    }
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },
@@ -422,14 +444,14 @@ watch(
 );
 
 // "Show on map" requests (a report's location link, composables/useMapFocus.ts): centre and flash the hex, keeping the mode and
-// zoom the map is in. Applied only once the modal is closed and after the hash watcher above (`flush: 'post'`, defined later):
-// closing a modal pops history back to the entry whose URL still holds the camera from before it opened, and that restore must
+// zoom the map is in. Applied only once the window is closed and after the hash watcher above (`flush: 'post'`, defined later):
+// closing a window can pop history back to the entry whose URL holds the camera from before it opened, and that restore must
 // not undo this pan. Also fulfilled when the renderer only appears after the request was raised.
 const mapFocus = useMapFocus();
 watch(
-  [mapFocus.pending, () => canvasRef.value?.renderer, () => isModalRouteName(router.currentRoute.value.name)],
-  ([request, renderer, modalOpen]) => {
-    if (!request || !renderer || modalOpen) return;
+  [mapFocus.pending, () => canvasRef.value?.renderer, () => openWindow(router.currentRoute.value.query) !== null],
+  ([request, renderer, windowOpen]) => {
+    if (!request || !renderer || windowOpen) return;
     onQueueSelect(request.coord);
     mapFocus.clear();
   },
@@ -1018,7 +1040,7 @@ const isMineTile = computed(
 );
 
 // Issue: mobile army dispatch. Every tile's ring gets a "send army" bubble —
-// what it's called depends on who (if anyone) owns the tile: another player's
+// what it's called depends on who (if anyone) owns the tile: a hostile player's
 // settlement reads "Attack" and targets it directly; anything else (any hex of
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
@@ -1031,8 +1053,9 @@ const isMineTile = computed(
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
 // and a target there by hand.
 function sendMissionAt(tile: Tile): 'move' | 'attack' {
-  if (!tile.ownerId) return 'move';
-  return ownRealmAt(tile) ? 'move' : 'attack';
+  if (!tile.ownerId || ownRealmAt(tile)) return 'move';
+  // Only a hostile player's settlement is attacked: an own, a guildmate's or a peace partner's hex gets a plain "Send army here".
+  return isAttackableSettlement(world.model.getSettlement(tile.ownerId)) ? 'attack' : 'move';
 }
 /** The player's realm that owns `tile` (the open realm for its own or a linked member's hex), else null. */
 function ownRealmAt(tile: Tile): string | null {
@@ -1264,12 +1287,12 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
-const { foundingLockHint } = useArmyFoundingOffers();
+const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
 function campActions(tile: Tile): RingAction[] {
-  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
+  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), (c) => world.model.getRiverTile(c.q, c.r))) return [];
   // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
   const lock = campLockAcross(world.sendRealms, unitCatalogue.byType);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
@@ -1312,20 +1335,11 @@ function rootActionList(): RingAction[] {
     return [...siegeActions(tile), ...campActions(tile), sendArmyAction(tile)];
   }
   if (isUnclaimedTile.value) {
-    const onCoast = isShorelineHex(tile, world.model.terrainOf);
-    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
-    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
-    // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
+    // An own army standing right here settles on the spot.
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
+    const founding = foundingBubbleAt(tile, settlesHere);
     return [
-      {
-        id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-        label: onCoast
-          ? t('hud.ringMenu.actions.landHere')
-          : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
-        disabled: lock !== null,
-        hint: lock ? foundingLockHint(lock) : undefined,
-      },
+      ...(founding ? [founding] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1397,8 +1411,7 @@ const ringTerrainLabel = computed(() => {
   const coord = selectedCoord.value;
   if (!tile) return '';
   if (tile.buildingType) return buildingName(tile.buildingType);
-  if (coord && world.model.getRiverTile(coord.q, coord.r)) return t('hud.hoverTooltip.river');
-  return terrainName(tile.terrain);
+  return groundName(tile.terrain, !!coord && !!world.model.getRiverTile(coord.q, coord.r));
 });
 const ringCoordLabel = computed(() => {
   const coord = selectedCoord.value;

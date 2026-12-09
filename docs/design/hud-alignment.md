@@ -150,7 +150,7 @@ the tile:
 | Own empty tile | Build (→ outer ring of categories → outer ring of buildings) |
 | Own building | Upgrade, Raze (tear down), Train (unit buildings), Feasts (finished Town Square) |
 | Enemy-owned tile | Attack/Raid (**disabled** — no combat system exists) |
-| Unclaimed hex | Send settlers / Land here (**disabled** — no settler mechanic exists yet) |
+| Unclaimed hex | Send settlers (grass or sand only) / Land here (on a sand shore); disabled with a hint when the hex is too close to a realm or when settlers or renown are missing |
 
 The ring has no Details/Info entry any more (the hover tooltip shows the tile's facts); buildings that need their own
 modal get a dedicated entry, like Train. "Build" opens a second-level ring of

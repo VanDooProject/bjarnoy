@@ -71,9 +71,9 @@ public class ProfileEditPersistenceTests(AppHostFixture fixture)
         // page.ReloadAsync() below already covers ensureInitialized()'s
         // localStorage-refresh-token path on a real reload; this avoids
         // needing a second full navigation just to reach it once more.
-        var loginUrl = $"{frontendUrl}login?username={Uri.EscapeDataString(userName)}&password={Uri.EscapeDataString(password)}&redirect={Uri.EscapeDataString("/profile")}";
+        var loginUrl = $"{frontendUrl}login?username={Uri.EscapeDataString(userName)}&password={Uri.EscapeDataString(password)}&redirect={Uri.EscapeDataString("/settlement?profile")}";
         await page.GotoAsync(loginUrl, new PageGotoOptions { Timeout = 120_000 });
-        await page.WaitForURLAsync(url => url.Contains("/profile"), new PageWaitForURLOptions { Timeout = 15_000 });
+        await page.WaitForURLAsync(url => new Uri(url).Query == "?profile", new PageWaitForURLOptions { Timeout = 15_000 });
 
         var addBioButton = page.GetByRole(AriaRole.Button, new() { Name = "Add a bio" });
         await Assertions.Expect(addBioButton).ToBeVisibleAsync(new() { Timeout = 15_000 });

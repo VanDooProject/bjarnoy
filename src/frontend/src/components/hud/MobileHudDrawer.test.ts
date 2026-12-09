@@ -19,7 +19,7 @@ const stub = { template: '<div />' };
 async function mountBoth(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['landing:/', 'settlement:/settlement', 'leaderboards:/leaderboards', 'messages:/messages', 'reports:/reports', 'guild:/guild', 'docs:/docs'].map((r) => {
+    routes: ['landing:/', 'settlement:/settlement', 'messages:/messages', 'docs:/docs'].map((r) => {
       const [name, p] = r.split(':') as [string, string];
       return { path: p, name, component: stub };
     }),
@@ -65,7 +65,7 @@ describe('MobileHudDrawer entries', () => {
     expect(reports.find('.badge').text()).toBe('1');
     await reports.trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.name).toBe('reports');
+    expect(router.currentRoute.value.fullPath).toBe('/docs?reports');
     expect(drawer.emitted('close')).toHaveLength(1);
   });
 });

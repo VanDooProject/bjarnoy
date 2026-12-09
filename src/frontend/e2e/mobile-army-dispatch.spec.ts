@@ -165,13 +165,20 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     await expect(page.locator('.send-picker')).toBeVisible();
     await expect.poll(async () => (await demoWorld(page)).sendPicker?.coord).toEqual(first.hex);
 
-    // A hex near the first one that sits on screen above the picker sheet (it covers the lower half on a phone).
+    // A land hex near the first one that sits on screen above the picker sheet (it covers the lower half on a phone), with no
+    // army marker over it: in the picker a tap on a marker picks that army instead of reaching the hex.
     const second = await page.evaluate((from) => {
       const renderer = window.__settlementRenderer();
-      for (const [dq, dr] of [[1, -2], [2, -2], [-1, -1], [2, -3], [0, -2], [1, -1]]) {
+      const markers = renderer as unknown as { armiesAt(screen: { x: number; y: number }, scope: 'all'): string[] };
+      const world = window.__demoWorld() as { model: { getTile(q: number, r: number): { terrain: string } } };
+      for (const [dq, dr] of [[1, -2], [2, -2], [-1, -1], [2, -3], [0, -2], [1, -1], [-1, -2], [0, -3], [-2, -1], [-2, 0]]) {
         const at = { q: from.q + dq!, r: from.r + dr! };
+        if (['sea', 'lake'].includes(world.model.getTile(at.q, at.r).terrain)) continue;
         const screen = renderer.hexCenterScreen(at);
-        if (screen.x > 40 && screen.x < window.innerWidth - 40 && screen.y > 80 && screen.y < window.innerHeight * 0.45) {
+        if (
+          screen.x > 40 && screen.x < window.innerWidth - 40 && screen.y > 80 && screen.y < window.innerHeight * 0.45
+          && markers.armiesAt(screen, 'all').length === 0
+        ) {
           return { hex: at, screen };
         }
       }

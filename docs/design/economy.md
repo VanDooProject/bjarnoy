@@ -337,7 +337,9 @@ play.
   rest) stands on grass only. A stream, a widening or a river spring takes no
   building. A full-width river hex takes only what has art for its shape:
   the Sawmill on a straight or a bend (not the hairpin loop), the Crop Mill on
-  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A bog creek
+  a straight or a bend (not the tight bend), and the bridge on a wide straight or bend. A river replaces the
+  ground it runs over: the ground under it is only what the map would show without the river, so these three
+  ask nothing of it (grass, forest, sand or mountain alike). A bog creek
   takes only the Hammer Forge. Walls never stand on rivers, streams or creeks.
   Where a river hex takes a river building in general but this stretch bends
   too much for it, the ring shows the building disabled with the hint that it
@@ -374,7 +376,8 @@ two in step):
 
 - On a land hex inside the settlement's claim: grass, forest, sand or **plain bog moss**
   (`BogTileKind.Bog`). Not mountain, a bog shore, mouth, creek or lake, any river tile
-  (a stream or a wide river), or an occupied hex. A wall hex keeps its own ground
+  (a stream, a widening or a wide river: the river replaces the ground under it, so the wall is judged
+  against the river whatever ground is stored there), or an occupied hex. A wall hex keeps its own ground
   (grass, forest floor without the trees, sand or bog moss) under the wall piece.
 - Or on a **coastal-water hex** inside the claim, as the wall's **sea end**: it must
   touch exactly one land wall hex, and it can never be a gate.
@@ -412,7 +415,8 @@ friendly gate), then the terrain cost.
 - A **land end** (a plain palisade hex with exactly one wall neighbour) is **half open**:
   every army crosses it at the ground's own cost **plus 3** (grass 1 -> 4, forest 1.3 -> 4.3, bog 2 -> 5; a stream
   under it, which no wall can be built on, would be 9 -> 12). If it touches
-  a mountain or a wide river it is a **sealed end** and blocks like any wall hex, so a
+  a mountain or a wide river it is a **sealed end** and blocks like any wall hex (a mountain with a river tile on it is no
+  mountain for this: the river replaces the ground and a stream is walkable, so only a wide river seals there), so a
   wall run up to a river or a mountain still seals.
 - The **sea end** stays sea, impassable to land armies, so a wall that ends in one
   seals up to the water. A wall whose last hex is a plain land end next to open sea
@@ -477,6 +481,11 @@ Every ship's stats, the fire craft (Fire Raft and Fire Hulk, which replaces the 
 **Not built yet.** Fire takes a level off a wall hex at a time until it is gone; nothing
 burns walls yet (`TODO(economy.md section 5)` in `BuildingCatalogue.PalisadeHex`).
 The admin building editor places a wall hex without the placement rules.
+
+**Admin placement on a river hex.** The admin building editor never refuses a placement because of a river: where the normal rules
+would refuse the building on a river hex (an ordinary building or a wall on any river tile, or a river building whose shape, width or
+variant does not fit, or a bridge on a river that is not wide), the placement still goes through and the response carries the warning
+`placedOnRiverHex`, which the editor shows. The river is judged by `Settlement.RiverRefusal`, the one rule `PlanBuild` also refuses by.
 
 ### Bridge
 
@@ -551,8 +560,10 @@ shuts the river again.
   - fastest (premium): the units are split so the orders finish as early and as close together
     as possible, counting each building's speed and the orders already waiting in it.
 - The whole order is paid when it is placed.
+- Each unit of an order joins the garrison as soon as it is trained, not when the whole order is done.
 - When a building leaves the realm or is gone (destroyed, decayed to level 0), the orders in its
-  queue are cancelled and refunded in full. Orders in other buildings keep training.
+  queue are cancelled and the units not yet trained are refunded in full; units already trained stay. Orders in other
+  buildings keep training.
 - An order can be cancelled at any time. The units not yet trained are refunded at 50 % of their cost; units already
   trained stay.
 

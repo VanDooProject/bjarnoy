@@ -132,10 +132,10 @@ public sealed record WorldGenerationOptions
     public double MountainThreshold { get; init; } = 0.4;
 
     /// <summary>
-    /// Which green-island mountain rule generates this world (see <see cref="MountainGenVersions"/>). Only changes
+    /// Which green-island mountain rule generates this world (see <see cref="GenerationVersions"/>). Only changes
     /// through a reseed. Wasted and frozen islands ignore it.
     /// </summary>
-    public int MountainGenVersion { get; init; } = MountainGenVersions.NewWorldDefault;
+    public int GenerationVersion { get; init; } = GenerationVersions.NewWorldDefault;
 
     /// <summary>Wasted islands only: rockiness above which an inland hex becomes mountain.</summary>
     public double MountainRockiness { get; init; } = 0.72;
@@ -355,8 +355,8 @@ public sealed record WorldGenerationOptions
     /// </summary>
     public void Validate()
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(MountainGenVersion, MountainGenVersions.V1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(MountainGenVersion, MountainGenVersions.Latest);
+        ArgumentOutOfRangeException.ThrowIfLessThan(GenerationVersion, GenerationVersions.V1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(GenerationVersion, GenerationVersions.Latest);
         ArgumentOutOfRangeException.ThrowIfLessThan(Radius, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Radius, MaxRadius);
         ArgumentOutOfRangeException.ThrowIfLessThan(IslandCellSize, 16);

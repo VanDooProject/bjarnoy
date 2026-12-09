@@ -126,6 +126,35 @@ public class WorldReviewTests
         Assert.Empty(CutOffLandCheck.CutOffRegions(Valley(gap: true, rivers: Through(RiverWidth.Stream)), out _));
     }
 
+    [Fact]
+    public void A_stream_over_a_mountain_is_walkable_so_it_keeps_the_valley_reachable_but_a_wide_river_does_not()
+    {
+        // The ring's mountain hex (3,0) carries the river: the river replaces the mountain. A stream is walkable whatever its
+        // ground (HexPathfinder.LandStepCost), a wide river is not.
+        RiverTile[] OverMountain(RiverWidth width) =>
+        [
+            new(new HexCoord(2, 0), RiverTileShape.Spring, [], E, width),
+            new(new HexCoord(3, 0), RiverTileShape.Straight, [W], E, width),
+            new(new HexCoord(4, 0), RiverTileShape.Straight, [W], E, width),
+        ];
+
+        Assert.Empty(CutOffLandCheck.CutOffRegions(Valley(rivers: OverMountain(RiverWidth.Stream)), out _));
+        Assert.Single(CutOffLandCheck.CutOffRegions(Valley(rivers: OverMountain(RiverWidth.River)), out _));
+    }
+
+    [Fact]
+    public void A_river_hex_is_no_landing_candidate_and_its_river_neighbour_counts_as_neither_forest_nor_grass()
+    {
+        var origin = HexCoord.Origin;
+        var tiles = origin.WithinRadius(4).ToList();
+        var land = tiles.ToDictionary(t => t, _ => Terrain.Grass);
+        land[new HexCoord(1, 0)] = Terrain.Forest;
+
+        Assert.Contains(origin, ReviewedIsland.LandingCandidatesOf(tiles, land, new HashSet<HexCoord>()));
+        Assert.DoesNotContain(origin, ReviewedIsland.LandingCandidatesOf(tiles, land, new HashSet<HexCoord> { origin }));
+        Assert.DoesNotContain(origin, ReviewedIsland.LandingCandidatesOf(tiles, land, new HashSet<HexCoord> { new(1, 0) }));
+    }
+
     // ---- the review of generated worlds ----
 
     [Fact]
