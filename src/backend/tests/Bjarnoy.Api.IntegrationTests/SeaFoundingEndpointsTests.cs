@@ -70,7 +70,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         var home = terrain
-            .Where(t => t.Value == "sand")
+            .Where(t => t.Value == "grass")
             .Select(t => new HexCoord(t.Key.Q, t.Key.R))
             .Where(h => NeighboursOf(h).Count(n => IsSea(terrain, n)) >= 3 && h.DistanceTo(plotHex) <= 20)
             .OrderBy(h => h.DistanceTo(plotHex)).ThenBy(h => h.Q).ThenBy(h => h.R)
