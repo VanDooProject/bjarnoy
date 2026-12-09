@@ -189,8 +189,12 @@ const canvasRef = ref<InstanceType<typeof SettlementCanvas> | null>(null);
 const initialCameraView = parseCameraHash(route.hash);
 const CAMERA_HASH_DEBOUNCE_MS = 300;
 let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
+// Set while a navigation away from the map is under way (its guards or its lazy page chunk can take a while): a camera write
+// then would be a newer navigation and cancel it. Cleared once any navigation settles, so an aborted leave writes again.
+let leaving = false;
 function onCameraChange() {
   clearTimeout(cameraHashTimer);
+  if (leaving) return;
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);
 }
 // The camera hash this view itself last wrote: the hash watcher below must not take it for a navigation to restore.
@@ -205,7 +209,15 @@ function writeCameraHash() {
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
 // A write still pending when the player navigates away would run mid-navigation and replace it with a write to this page.
-onBeforeRouteLeave(() => clearTimeout(cameraHashTimer));
+onBeforeRouteLeave(() => {
+  leaving = true;
+  clearTimeout(cameraHashTimer);
+});
+onUnmounted(
+  router.afterEach(() => {
+    leaving = false;
+  }),
+);
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -412,10 +424,17 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.hash,
-  (hash) => {
+  [() => route.hash, () => JSON.stringify(openWindow(route.query))],
+  ([hash, shownWindow], [, previousWindow]) => {
     // The hash this view wrote itself is the camera already on screen.
     if (hash === lastWrittenHash) return;
+    // Leaving a window (closing it, or switching to another) is no camera navigation. One opened within the write debounce after
+    // a pan sits over an entry that still holds the hash from before that pan: keep the camera, and put its hash back into the
+    // URL. A link that opens a window does carry a camera and is restored below.
+    if (shownWindow !== previousWindow && previousWindow !== 'null') {
+      writeCameraHash();
+      return;
+    }
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },

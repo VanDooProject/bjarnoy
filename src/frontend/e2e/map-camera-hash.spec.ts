@@ -124,6 +124,14 @@ test('a window opened right after a pan leaves the camera where the pan ended', 
   await expect
     .poll(async () => new URL(page.url()).hash === hashOf(await cameraView(page)))
     .toBe(true);
+
+  // Closing goes back to the entry from before the window, which still holds the hash from before the pan.
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await rawCamera(page)).toEqual(camera);
+  await expect
+    .poll(async () => new URL(page.url()).hash === hashOf(await cameraView(page)))
+    .toBe(true);
 });
 
 // A followed link to a window over a map position (`/settlement?report=<id>#q=..&r=..&z=..`) shows the window over the map at that
