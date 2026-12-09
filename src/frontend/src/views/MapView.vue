@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
+import { buildingName, groundName } from '../i18n/catalogueNames';
 import { useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
@@ -1396,8 +1396,7 @@ const ringTerrainLabel = computed(() => {
   const coord = selectedCoord.value;
   if (!tile) return '';
   if (tile.buildingType) return buildingName(tile.buildingType);
-  if (coord && world.model.getRiverTile(coord.q, coord.r)) return t('hud.hoverTooltip.river');
-  return terrainName(tile.terrain);
+  return groundName(tile.terrain, !!coord && !!world.model.getRiverTile(coord.q, coord.r));
 });
 const ringCoordLabel = computed(() => {
   const coord = selectedCoord.value;

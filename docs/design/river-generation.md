@@ -166,6 +166,14 @@ Not wired through `GeneratedTile`/`TileResponse`/the frontend in this pass — s
 per-tile function" above. That wiring, plus the level-not-affecting-building-graphics bug and the missing
 buildings from the rest of issue #24, are follow-ups.
 
+## A river replaces the ground under it
+
+A river tile sits on a hex whose seeded ground (grass, forest, sand, mountain) is still stored, but the river
+replaces that ground: its art covers the whole hex, and the ground under it is only what the map would show
+without the river. Every gameplay check on a river hex asks about the river (shape, width, variant), never about
+the ground under it. The river buildings (Sawmill, Crop Mill, bridge) therefore accept every land ground
+a river runs over (`RiverGround` in `BuildingCatalogue`: grass, forest, sand, mountain); the river gates them alone.
+
 ## Mountain shapes and spring-capable art
 
 VanDooProject/3D_assets PR #36 split the single mountain render into four shapes — Cone, Table, Saddleback,

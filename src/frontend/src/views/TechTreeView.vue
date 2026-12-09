@@ -22,6 +22,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { HIDDEN_FROM_DOCS } from '../lib/techtree/layout';
 import { prerequisiteGroups, prerequisitesOf } from '../lib/techtree/nodes';
 import { GRAPH_CATEGORY_ORDER, graphCategoryOf } from '../lib/techtree/buildingPresentation';
+import { standsOnLabel } from '../lib/docs/standsOn';
 
 const catalogue = useBuildingCatalogueStore();
 const { t, te, n, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -230,11 +231,6 @@ function prerequisiteLabel(type: string): string | null {
   return [spell(main, ' and '), ...variantTexts].filter((part) => part !== '').join(' ');
 }
 
-function terrainLabel(requiresCoastalWater: boolean, terrain: string[]): string {
-  if (requiresCoastalWater) return t('docs.techTree.terrainCoastal');
-  return terrain.length === 0 ? t('docs.techTree.terrainAny') : terrain.join(', ');
-}
-
 function humanizeSeconds(seconds: number): string {
   const totalMinutes = Math.round(seconds / 60);
   const hours = Math.floor(totalMinutes / 60);
@@ -322,12 +318,7 @@ function formatAmount(value: number): string {
             <p class="lore">{{ lore(type) }}</p>
             <p class="terrain">
               {{ $t('docs.techTree.terrain') }}
-              {{
-                terrainLabel(
-                  catalogue.byType[type]![0]!.requiresCoastalWater,
-                  catalogue.byType[type]![0]!.allowedTerrain,
-                )
-              }}
+              {{ standsOnLabel(catalogue.byType[type]![0]!) }}
             </p>
             <p v-if="prerequisiteLabel(type)" class="terrain">
               {{ $t('docs.techTree.needsFirst', { prerequisites: prerequisiteLabel(type) }) }}
