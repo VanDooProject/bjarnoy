@@ -147,7 +147,7 @@ describe('auth store external login', () => {
   });
 
   it('sends the bearer on complete when logged in, so a link completion is accepted', async () => {
-    const fetchMock = vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settings' }));
+    const fetchMock = vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settlement?settings' }));
     vi.stubGlobal('fetch', fetchMock);
     const store = await loadStore();
     store.accessToken = 'access-1';
@@ -188,7 +188,7 @@ describe('auth store external login', () => {
   });
 
   it('does not sign in on a linked completion', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settings' })));
+    vi.stubGlobal('fetch', vi.fn(async () => json(200, { status: 'linked', provider: 'steam', returnUrl: '/settlement?settings' })));
     const store = await loadStore();
 
     await store.completeExternal('code-1');

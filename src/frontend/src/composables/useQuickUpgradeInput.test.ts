@@ -112,8 +112,21 @@ describe('useQuickUpgradeInput', () => {
     expect(quick.on).toBe(false);
 
     quick.start();
-    await router.push('/reports');
+    await router.push('/docs');
     expect(quick.on).toBe(false);
+
+    // A window opening over the page ends it too.
+    quick.start();
+    await router.push('/docs?reports');
+    expect(quick.on).toBe(false);
+  });
+
+  it('keeps the mode while the map writes its camera into the hash', async () => {
+    const quick = useQuickUpgradeStore();
+    await router.push('/settlement');
+    quick.start();
+    await router.replace({ path: '/settlement', hash: '#q=1&r=2&z=0.40' });
+    expect(quick.on).toBe(true);
   });
 
   it('unmounting ends the mode and releases Shift', () => {

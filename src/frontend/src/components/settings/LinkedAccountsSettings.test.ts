@@ -48,7 +48,7 @@ describe('LinkedAccountsSettings', () => {
 
     await wrapper.find('[data-testid=link-steam]').trigger('click');
 
-    expect(auth.startExternal).toHaveBeenCalledWith('steam', 'link', { returnUrl: '/settings' });
+    expect(auth.startExternal).toHaveBeenCalledWith('steam', 'link', { returnUrl: '/settlement?settings' });
   });
 
   it('asks before unlinking, then unlinks and reloads the list', async () => {

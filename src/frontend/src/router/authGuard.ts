@@ -1,4 +1,5 @@
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router';
+import { windowRequiresAuth } from '../lib/modalRoute';
 
 /** The subset of the auth store's state this guard actually reads — kept narrow so it's easy to fake in a test. */
 export interface AuthGuardState {
@@ -35,7 +36,8 @@ export function resolveAuthGuard(
 ): RouteLocationRaw | boolean {
   if (auth.sessionEnded) return false;
 
-  const needsAuth = to.meta.requiresAuth === true || to.meta.requiresAdmin === true;
+  // The own profile is a window over any page (`?profile`), so the page's own meta does not say it needs a user.
+  const needsAuth = to.meta.requiresAuth === true || to.meta.requiresAdmin === true || windowRequiresAuth(to.query);
 
   if (needsAuth && !auth.isAuthenticated) {
     return { path: '/login', query: { redirect: to.fullPath } };

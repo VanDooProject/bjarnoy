@@ -3,12 +3,11 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import { buildingName, groundName } from '../i18n/catalogueNames';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
-import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
-import { isModalRouteName } from '../lib/modalRoute';
+import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
@@ -144,8 +143,7 @@ const hudInsetBottomPx = computed(() => (hudBarAtBottom.value ? hudBarHeightPx.v
 const unitCatalogue = useUnitCatalogueStore();
 const guild = useGuildStore();
 const buildingCatalogue = useBuildingCatalogueStore();
-// The route this view renders, not the URL: under a modal route (App.vue) the URL is the modal's.
-const route = useDisplayedRoute();
+const route = useRoute();
 const router = useRouter();
 
 // One view/one persistent renderer serves both the settlement and the world
@@ -157,7 +155,7 @@ const router = useRouter();
 // from the route rather than tracked as separate local state, so a zoom
 // crossing, a nav click, browser back/forward, or a direct URL load all agree with the
 // renderer on what to show.
-const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world' : 'settlement'));
+const mode = computed<RenderMode>(() => (isWorldHash(route.hash) ? 'world' : 'settlement'));
 // Set right before a zoom-driven crossing pushes the route, and consumed by
 // the very next `mode` watcher run — distinguishes "the renderer already
 // switched mode itself, mid-gesture, camera untouched" from every other way
@@ -167,7 +165,7 @@ const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world'
 let zoomDrivenTransition = false;
 function onZoomModeChange(next: RenderMode) {
   zoomDrivenTransition = true;
-  router.push({ path: '/settlement', hash: next === 'world' ? WORLD_HASH : '' });
+  router.push({ path: '/settlement', query: route.query, hash: next === 'world' ? WORLD_HASH : '' });
 }
 
 // ?debug=1 surfaces FogDebugPanel — same idea as window.__fogDebug (main.ts)
@@ -188,30 +186,24 @@ const canvasRef = ref<InstanceType<typeof SettlementCanvas> | null>(null);
 // Both modes keep their camera in the URL hash (lib/mapCameraHash.ts), so a reload or a shared link
 // lands on the same spot. Read once, before the first camera change rewrites the hash; a missing or
 // invalid hash leaves the default framing.
-const initialCameraView = parseCameraHash(route.value.hash);
+const initialCameraView = parseCameraHash(route.hash);
 const CAMERA_HASH_DEBOUNCE_MS = 300;
 let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
 function onCameraChange() {
   clearTimeout(cameraHashTimer);
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);
 }
+// The camera hash this view itself last wrote: the hash watcher below must not take it for a navigation to restore.
+let lastWrittenHash: string | null = null;
 function writeCameraHash() {
   const renderer = canvasRef.value?.renderer;
-  // The real URL, not `route`: under a modal route it is the modal's, and must not get a camera hash.
-  if (!renderer || router.currentRoute.value.path !== '/settlement') return;
-  // Not router.replace: that would run the route watchers; vue-router keeps its own state in history.state.
+  if (!renderer || route.path !== '/settlement') return;
   const hash = serializeCameraHash(renderer.cameraView, mode.value === 'world');
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
+  lastWrittenHash = hash;
+  // Through the router, keeping the query: a window open over the map stays in the URL next to the camera.
+  void router.replace({ path: route.path, query: route.query, hash });
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
-// Opening a modal over the map has the router rewrite this entry's URL with its own path, the camera hash of the last
-// navigation; closing it lands back on that URL. Write the camera the map still shows back into it.
-watch(
-  () => isModalRouteName(router.currentRoute.value.name),
-  (modalOpen, wasOpen) => {
-    if (wasOpen && !modalOpen) writeCameraHash();
-  },
-);
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -418,11 +410,10 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  [() => route.value.hash, () => isModalRouteName(router.currentRoute.value.name)],
-  ([hash, modalOpen], [, wasModalOpen]) => {
-    // A modal opening or closing over the map swaps which URL the displayed route is read from (the stashed one, the router's
-    // own); neither is a navigation of the map, which stays where the player left it.
-    if (modalOpen !== wasModalOpen) return;
+  () => route.hash,
+  (hash) => {
+    // The hash this view wrote itself is the camera already on screen.
+    if (hash === lastWrittenHash) return;
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },
@@ -430,14 +421,14 @@ watch(
 );
 
 // "Show on map" requests (a report's location link, composables/useMapFocus.ts): centre and flash the hex, keeping the mode and
-// zoom the map is in. Applied only once the modal is closed and after the hash watcher above (`flush: 'post'`, defined later):
-// closing a modal pops history back to the entry whose URL still holds the camera from before it opened, and that restore must
+// zoom the map is in. Applied only once the window is closed and after the hash watcher above (`flush: 'post'`, defined later):
+// closing a window can pop history back to the entry whose URL holds the camera from before it opened, and that restore must
 // not undo this pan. Also fulfilled when the renderer only appears after the request was raised.
 const mapFocus = useMapFocus();
 watch(
-  [mapFocus.pending, () => canvasRef.value?.renderer, () => isModalRouteName(router.currentRoute.value.name)],
-  ([request, renderer, modalOpen]) => {
-    if (!request || !renderer || modalOpen) return;
+  [mapFocus.pending, () => canvasRef.value?.renderer, () => openWindow(router.currentRoute.value.query) !== null],
+  ([request, renderer, windowOpen]) => {
+    if (!request || !renderer || windowOpen) return;
     onQueueSelect(request.coord);
     mapFocus.clear();
   },

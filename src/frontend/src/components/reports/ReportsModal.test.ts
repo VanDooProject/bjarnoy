@@ -95,8 +95,6 @@ function testRouter(): Router {
     history: createMemoryHistory(),
     routes: [
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
-      { path: '/reports', name: 'reports', component: { template: '<div />' } },
-      { path: '/reports/:reportId', name: 'report-detail', component: { template: '<div />' } },
     ],
   });
 }
@@ -145,7 +143,7 @@ afterEach(() => {
 describe('ReportsModal', () => {
   it('shows a close (X) button, no back chevron, on desktop', async () => {
     const router = testRouter();
-    await router.push('/reports');
+    await router.push('/settlement?reports');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -157,7 +155,7 @@ describe('ReportsModal', () => {
   it('shows a back chevron and the "Reports" title on mobile, for the list', async () => {
     setIsMobile(true);
     const router = testRouter();
-    await router.push('/reports');
+    await router.push('/settlement?reports');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -170,7 +168,7 @@ describe('ReportsModal', () => {
   it('clicking a row expands its report in place, without leaving the list or touching the URL', async () => {
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/reports', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?reports');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -178,7 +176,7 @@ describe('ReportsModal', () => {
 
     await wrapper.find('[data-testid="report-row"]').trigger('click');
 
-    expect(router.currentRoute.value.path).toBe('/reports');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?reports');
     expect(wrapper.find('[data-testid="report-row"]').attributes('aria-expanded')).toBe('true');
     expect(wrapper.find('[data-testid="report-detail"]').exists()).toBe(true);
 
@@ -192,7 +190,7 @@ describe('ReportsModal', () => {
       battleReport({ id: 'battle-2', occurredAt: '2026-01-16T00:00:00Z' }),
     ]);
     const router = testRouter();
-    await router.push('/reports');
+    await router.push('/settlement?reports');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -206,7 +204,7 @@ describe('ReportsModal', () => {
   it('a deep link to a report opens that row', async () => {
     getWorldReports.mockResolvedValue([battleReport({ id: 'battle-1' }), battleReport({ id: 'battle-2' })]);
     const router = testRouter();
-    await router.push('/reports/battle-2');
+    await router.push('/settlement?report=battle-2');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -221,34 +219,34 @@ describe('ReportsModal', () => {
     setIsMobile(true);
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/reports/battle-1', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?report=battle-1');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('.back-button').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
-  it('Escape closes the whole modal, going back to the stashed backgroundView, even from a detail', async () => {
+  it('Escape closes the whole modal, back to the page underneath, even from a detail', async () => {
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/reports', state: { backgroundView: '/settlement' } });
-    await router.push({ path: '/reports/battle-1', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?reports');
+    await router.push('/settlement?report=battle-1');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('[role="dialog"]').trigger('keydown', { key: 'Escape' });
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   describe('read state', () => {
     it('opening the window marks nothing read', async () => {
       const router = testRouter();
-      await router.push('/reports');
+      await router.push('/settlement?reports');
       await router.isReady();
 
       const wrapper = await mountModal(router);
@@ -263,7 +261,7 @@ describe('ReportsModal', () => {
     it('expanding an unread row marks it read once, keeps it under Unread while open, and moves it to Earlier once collapsed', async () => {
       getWorldReports.mockResolvedValue([battleReport({ id: 'battle-1' }), battleReport({ id: 'battle-2', occurredAt: '2026-01-14T00:00:00Z' })]);
       const router = testRouter();
-      await router.push('/reports');
+      await router.push('/settlement?reports');
       await router.isReady();
       const wrapper = await mountModal(router);
 
@@ -287,7 +285,7 @@ describe('ReportsModal', () => {
     it('a deep link marks that report read', async () => {
       getWorldReports.mockResolvedValue([battleReport({ id: 'battle-1' }), battleReport({ id: 'battle-2' })]);
       const router = testRouter();
-      await router.push('/reports/battle-2');
+      await router.push('/settlement?report=battle-2');
       await router.isReady();
 
       await mountModal(router);
@@ -299,7 +297,7 @@ describe('ReportsModal', () => {
     it('"Mark read" marks every report read at once', async () => {
       getWorldReports.mockResolvedValue([battleReport({ id: 'battle-1' }), battleReport({ id: 'battle-2' })]);
       const router = testRouter();
-      await router.push('/reports');
+      await router.push('/settlement?reports');
       await router.isReady();
       const wrapper = await mountModal(router);
 
@@ -314,7 +312,7 @@ describe('ReportsModal', () => {
     it('a report the server has as read starts under Earlier, with no Unread header', async () => {
       getWorldReports.mockResolvedValue([battleReport({ read: true })]);
       const router = testRouter();
-      await router.push('/reports');
+      await router.push('/settlement?reports');
       await router.isReady();
 
       const wrapper = await mountModal(router);
@@ -331,7 +329,7 @@ describe('ReportsModal', () => {
       getWorldReports.mockResolvedValue([battleReport({ id: 'battle-1' }), battleReport({ id: 'battle-2', read: true })]);
       getWorldCampReports.mockResolvedValue([campReport()]);
       const router = testRouter();
-      await router.push('/reports');
+      await router.push('/settlement?reports');
       await router.isReady();
       return mountModal(router);
     }

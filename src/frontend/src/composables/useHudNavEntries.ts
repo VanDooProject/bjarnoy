@@ -4,11 +4,11 @@
 // drawer) both render from it, so an entry or a rule added here shows up on
 // every surface and can never drift between them.
 import { computed, type ComputedRef } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { usePlayerStore } from '../stores/player';
 import { useReportsStore } from '../stores/reports';
-import { modalLocation } from '../lib/modalRoute';
+import { guildLocation, leaderboardsLocation, openWindow, reportsLocation } from '../lib/modalRoute';
 import { showsLandingLink } from './useLandingLink';
 import { useMediaQuery } from './useMediaQuery';
 import { HUD_NAV_ROOMY_QUERY } from '../lib/breakpoints';
@@ -26,7 +26,7 @@ export interface HudNavEntry {
   id: HudNavEntryId;
   /** i18n key (global scope) of the entry's label. */
   labelKey: string;
-  /** The current route belongs to this entry. */
+  /** The current route, or the window open over it, belongs to this entry. */
   active: boolean;
   /** Unread count shown as a badge (Reports only); 0 or absent shows none. */
   badge: number;
@@ -57,6 +57,9 @@ export function useHudNavEntries(): {
 
   const routeName = () => String(route.name);
   const href = (path: string) => router.resolve(path).href;
+  const locationHref = (location: RouteLocationRaw) => router.resolve(location).href;
+  // The modal window open over the current page, if any: the Leaderboards/Reports/Guild entries are active while theirs is.
+  const windowKind = computed(() => openWindow(route.query)?.kind ?? null);
 
   const entries = computed<HudNavEntry[]>(() => {
     const all: Array<HudNavEntry & { visible: boolean }> = [
@@ -66,7 +69,7 @@ export function useHudNavEntries(): {
         visible: player.hasFoundedSettlement,
         // World mode is the same route with a `#world` hash (MapView.vue), so
         // this stays active there too; the link zooms back to the settlement.
-        active: route.name === 'settlement',
+        active: route.name === 'settlement' && windowKind.value === null,
         badge: 0,
         href: href('/settlement'),
         go: () => void router.push('/settlement'),
@@ -75,10 +78,10 @@ export function useHudNavEntries(): {
         id: 'leaderboards',
         labelKey: 'hud.nav.leaderboards',
         visible: auth.isAuthenticated,
-        active: route.name === 'leaderboards',
+        active: windowKind.value === 'leaderboards',
         badge: 0,
-        href: href('/leaderboards'),
-        go: () => void router.push(modalLocation(router, '/leaderboards')),
+        href: locationHref(leaderboardsLocation(router)),
+        go: () => void router.push(leaderboardsLocation(router)),
       },
       {
         id: 'messages',
@@ -93,19 +96,19 @@ export function useHudNavEntries(): {
         id: 'reports',
         labelKey: 'hud.nav.reports',
         visible: true,
-        active: routeName().startsWith('report'),
+        active: windowKind.value === 'reports' || windowKind.value === 'report',
         badge: reports.unreadCount,
-        href: href('/reports'),
-        go: () => void router.push(modalLocation(router, '/reports')),
+        href: locationHref(reportsLocation(router)),
+        go: () => void router.push(reportsLocation(router)),
       },
       {
         id: 'guild',
         labelKey: 'hud.nav.alliance',
         visible: true,
-        active: route.name === 'guild',
+        active: windowKind.value === 'guild',
         badge: 0,
-        href: href('/guild'),
-        go: () => void router.push(modalLocation(router, '/guild')),
+        href: locationHref(guildLocation(router)),
+        go: () => void router.push(guildLocation(router)),
       },
       {
         id: 'docs',
