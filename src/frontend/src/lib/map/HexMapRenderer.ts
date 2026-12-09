@@ -40,7 +40,7 @@ import {
 } from './markerOcclusion';
 import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
-import { axialToOddQ, coordKey, hexesInRadius, parseKey } from '../hex/coords';
+import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
 import { routeDisplayPointsOnMap } from './routeLine';
 import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
@@ -125,6 +125,7 @@ import {
   type TileAnimClip,
   type TileTextures,
 } from './textures';
+import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
 import type { PeakCoverage } from './peakPieces';
@@ -1118,6 +1119,20 @@ export interface BuildGhost {
   type: string;
   fits: boolean;
 }
+/**
+ * Which of `c`'s six neighbours a wall ghost counts as wall when it picks its piece: the built walls (`built`, the world model's
+ * `wallNeighbourFlags`) and the other hexes of the painted line that will be built (`lineWalls`, the fitting wall ghosts). A red ghost
+ * is left out of the order, so it does not join its neighbours; it still takes its own piece from them.
+ */
+export function ghostWallNeighbourFlags(c: AxialCoord, built: readonly boolean[], lineWalls: ReadonlySet<string>): boolean[] {
+  return neighbors(c).map((n, i) => built[i] || lineWalls.has(coordKey(n)));
+}
+
+/** The keys of a ghost line's fitting wall hexes: what `ghostWallNeighbourFlags` counts as wall besides the built ones. */
+export function fittingWallGhostKeys(ghosts: readonly BuildGhost[]): Set<string> {
+  return new Set(ghosts.filter((g) => g.fits && isWallBuilding(g.type)).map((g) => coordKey(g.coord)));
+}
+
 /** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
 const BUILD_GHOST_FITS_COLOR = 0x4caf6a;
 const BUILD_GHOST_BLOCKED_COLOR = 0xe2705f;
@@ -4133,13 +4148,13 @@ export class HexMapRenderer {
   }
 
   /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
-  private buildGhostArt(coord: AxialCoord, type: string): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
     const textures = this.textures;
     if (!textures || this.options.mode !== 'settlement') return null;
     const { worldModel } = this.options;
     const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
     if (tile.giant) return null;
-    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r));
+    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r), lineWalls);
     const base = this.baseArtOf(coord, plan);
     if (plan.kind === 'art') {
       const top = topTextureFor(textures, plan.tile, plan.art);
@@ -4155,6 +4170,7 @@ export class HexMapRenderer {
     if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
     const settlement = this.options.mode === 'settlement';
     this.buildGhostRests = [];
+    const lineWalls = fittingWallGhostKeys(ghosts);
     ghosts.forEach((ghost, i) => {
       if (settlement) {
         const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
@@ -4163,7 +4179,7 @@ export class HexMapRenderer {
         drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
       }
       const sprite = (this.buildGhostSprites[i] ??= new Sprite());
-      const art = this.buildGhostArt(ghost.coord, ghost.type);
+      const art = this.buildGhostArt(ghost.coord, ghost.type, lineWalls);
       if (!art) {
         sprite.visible = false;
         this.buildGhostRests[i] = { x: 0, y: 0 };
@@ -5355,12 +5371,13 @@ export class HexMapRenderer {
    * - a wildlife camp draws its guarded art on the ground's base (a river camp brings its own river base); a camp whose art cannot
    *   be resolved falls through and draws as plain ground;
    * - an Utgard wall piece or a Jötun watchtower draws its server-resolved piece at its current level;
-   * - a wall hex (palisade or gate) draws the piece its wall neighbours decide, without an animated top;
+   * - a wall hex (palisade or gate) draws the piece its wall neighbours decide, without an animated top (a build ghost also counts
+   *   the painted line's fitting hexes, `ghostLineWalls`, as wall);
    * - a Sawmill/Crop Mill on a river tile draws its building+river composite instead of the plain river art;
    * - a river hex draws its river art;
    * - anything else draws the plain tile.
    */
-  private terrainArtPlanAt(c: AxialCoord, tile: Tile, river: RiverTile | undefined): TerrainArtPlan {
+  private terrainArtPlanAt(c: AxialCoord, tile: Tile, river: RiverTile | undefined, ghostLineWalls?: ReadonlySet<string>): TerrainArtPlan {
     const { worldModel } = this.options;
     const textures = this.textures!;
     if (tile.giant) return { kind: 'giant', tile };
@@ -5370,9 +5387,10 @@ export class HexMapRenderer {
     }
     const endgame = endgameDrawTile(tile);
     if (endgame) return { kind: 'art', tile: endgame.tile, art: endgame.art, animated: true };
-    if (tile.buildingType === 'palisade' || tile.buildingType === 'palisadegate') {
+    if (isWallBuilding(tile.buildingType)) {
+      const built = worldModel.wallNeighbourFlags(c);
       const art = palisadeArtFor({
-        wallNeighbours: worldModel.wallNeighbourFlags(c),
+        wallNeighbours: ghostLineWalls ? ghostWallNeighbourFlags(c, built, ghostLineWalls) : built,
         coastalWater: tile.terrain === 'sea',
         gate: tile.buildingType === 'palisadegate',
       });
