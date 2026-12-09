@@ -1658,7 +1658,7 @@
         "minutes": "{n} min"
       },
       "order": "Costs are {resources}.",
-      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there. A river hex is never free to settle: the river replaces the ground under it.",
+      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on a sand shore, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there. Only grass and sand can be settled: forest, mountain, bog and river hexes never are, and the ring offers nothing there.",
       "escorts": "You can send escorts along with the settlers. They stay at the new settlement as its garrison.",
       "provisions": "Each settler carries {food} food, {total} for all five. Load enough for the way there and back.",
       "ambush": "On the way, overland settlers can be ambushed by strong wildlife camps (see {camps}). How fast they cross each ground is on the {movement} page.",
@@ -1667,7 +1667,7 @@
     },
     "sea": {
       "heading": "Founding by sea",
-      "body": "Add ships from your home garrison to the five settlers and the convoy sails. It leaves from your {harbour} and lands on the hex you chose: a sand hex next to the sea. On the map, tap a free hex on the coast and choose Land here.",
+      "body": "Add ships from your home garrison to the five settlers and the convoy sails. It leaves from your {harbour} and lands on the hex you chose: a sand hex next to the sea. On the map, tap a free sand hex on the coast and choose Land here.",
       "slots": "Each settler takes 1 slot aboard, so one Karve carries all five and still has room for escorts. If the troops need more slots than the ships have, the convoy cannot set out. The slots of every unit are on the {ships} page.",
       "speed": "At sea the convoy moves at the speed of its slowest ship. The settlers do not slow it down.",
       "camps": "Land camps never ambush a convoy at sea. The whale road does (see {camps}).",
@@ -1694,9 +1694,9 @@
     },
     "where": {
       "heading": "Where a settlement can land",
-      "land": "On any land hex your settlers can reach, except a giant's.",
-      "sea": "By sea, on a land hex next to the sea.",
-      "spacing": "At least {hexes} hexes beyond the claim border of every settlement in the world, yours and other players'.",
+      "land": "On a grass or sand hex your settlers can reach, except a giant's or a river hex.",
+      "sea": "By sea, on a sand hex next to the sea.",
+      "spacing": "At least {hexes} hexes beyond every claim border in the world, towers included, yours and other players'.",
       "twice": "This is checked when the settlers set out and again when they arrive.",
       "taken": "If someone else took the spot meanwhile, the settlers wait there. You can send them on or recall them, and they head home on their own when their food runs low."
     },
@@ -1707,7 +1707,7 @@
       "loot": "What the army carries in its loot goes into the new settlement's stock, as far as its storage holds it."
     },
     "adminNote": {
-      "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a land hex with a sea neighbour (Shoreline.IsShoreline), reached by the route's last hop."
+      "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a sand hex with a sea neighbour (Shoreline.IsShoreline, Founding.GroundAllows), reached by the route's last hop."
     }
   },
   "beachCamp": {

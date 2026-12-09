@@ -1658,7 +1658,7 @@
         "minutes": "{n} Min."
       },
       "order": "Die Kosten sind {resources}.",
-      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen. Ein Flussfeld kannst du nie besiedeln: Der Fluss ersetzt den Boden darunter.",
+      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an einer Sandküste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen. Besiedeln kannst du nur Gras und Sand: Auf Wald-, Berg-, Moor- und Flussfeldern geht es nie, dort bietet der Ring nichts an.",
       "escorts": "Du kannst den Siedlern Begleitschutz mitgeben. Er bleibt als Besatzung in der neuen Siedlung.",
       "provisions": "Jeder Siedler trägt {food} Nahrung, alle fünf zusammen {total}. Nimm genug für Hin- und Rückweg mit.",
       "ambush": "Unterwegs können starke Reviere deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
@@ -1667,7 +1667,7 @@
     },
     "sea": {
       "heading": "Gründen über das Meer",
-      "body": "Gib den fünf Siedlern Schiffe aus deiner Heimatbesatzung mit, dann segelt der Zug los. Er startet an deinem {harbour} und landet auf dem Feld, das du gewählt hast: einem Sandfeld direkt am Meer. Tipp dazu auf der Karte ein freies Feld an der Küste an und wähle „Hier landen“.",
+      "body": "Gib den fünf Siedlern Schiffe aus deiner Heimatbesatzung mit, dann segelt der Zug los. Er startet an deinem {harbour} und landet auf dem Feld, das du gewählt hast: einem Sandfeld direkt am Meer. Tipp dazu auf der Karte ein freies Sandfeld an der Küste an und wähle „Hier landen“.",
       "slots": "Jeder Siedler belegt an Bord einen Platz. Eine Karve nimmt also alle fünf auf und hat noch Platz für Begleitschutz. Brauchen die Truppen mehr Plätze, als die Schiffe haben, kann der Zug nicht aufbrechen. Wie viele Plätze jede Einheit braucht, steht auf der Seite {ships}.",
       "speed": "Auf See ist der Zug so schnell wie sein langsamstes Schiff. Die Siedler bremsen ihn nicht.",
       "camps": "Reviere an Land überfallen einen Zug auf See nie. Der Walweg schon (siehe {camps}).",
@@ -1694,9 +1694,9 @@
     },
     "where": {
       "heading": "Wo eine Siedlung landen kann",
-      "land": "Auf jedem Landfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen.",
-      "sea": "Über das Meer auf einem Landfeld direkt am Meer.",
-      "spacing": "Mindestens {hexes} Felder jenseits der Reichsgrenze jeder Siedlung der Welt, egal ob deiner eigenen oder der anderer Spieler.",
+      "land": "Auf einem Gras- oder Sandfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen oder einem Flussfeld.",
+      "sea": "Über das Meer auf einem Sandfeld direkt am Meer.",
+      "spacing": "Mindestens {hexes} Felder jenseits jeder Reichsgrenze der Welt, Wachtürme eingerechnet, egal ob deiner eigenen oder der anderer Spieler.",
       "twice": "Das wird beim Aufbruch geprüft und noch einmal bei der Ankunft.",
       "taken": "Hat inzwischen jemand anderes den Platz besetzt, warten die Siedler dort. Du kannst sie weiterschicken oder zurückrufen, und sie kehren von allein heim, wenn ihnen die Nahrung ausgeht."
     },
@@ -1707,7 +1707,7 @@
       "loot": "Was die Armee als Beute bei sich trägt, wandert in den Vorrat der neuen Siedlung, soweit ihr Lager es fasst."
     },
     "adminNote": {
-      "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Landfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline), das die Route mit dem letzten Schritt erreicht."
+      "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Sandfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline, Founding.GroundAllows), das die Route mit dem letzten Schritt erreicht."
     }
   },
   "beachCamp": {

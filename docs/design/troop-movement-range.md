@@ -123,6 +123,14 @@ may walk outward indefinitely as long as it can still afford the way home.
   still marching is premium.
 - A settlement is never founded on a river hex, of any width or shape: the river replaces the ground under it. The ring offers
   no Send settlers or Land here on a river hex, and a founding order for one is refused, at dispatch and again on arrival.
+- Ground: a settlement founded by land (a convoy without ships) stands on grass or sand only; one founded by sea (a convoy
+  with ships) on sand only. Forest, mountain and bog never take one. The ring offers no founding bubble on such a hex, and
+  "Land here" only on a sand hex next to the sea (a grass shore hex gets Send settlers, by land). A founding order for other
+  ground is refused (`TargetGroundNotFoundable`), at dispatch and again on arrival, where a convoy that finds the ground wrong
+  stands like a Move army.
+- Spacing: a founding hex must lie at least 15 hexes beyond the border of every claim disc of every realm in the world,
+  the player's own and other players' alike, Longhouse discs and connected tower discs both. The ring shows the bubble
+  disabled with a hint on a hex that is too close.
 - A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
   sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
   on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's
