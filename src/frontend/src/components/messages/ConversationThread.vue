@@ -3,7 +3,7 @@
 // thread oldest-first with the player's own messages on the right, read status on those, a per-message report action and the
 // composer. Opening it marks the conversation read (stores/messages.ts refreshes the unread count); sending refreshes the
 // list's last-message preview.
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
@@ -20,21 +20,11 @@ const props = defineProps<{ userId: string }>();
 
 const router = useRouter();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
-const { profile: otherProfile, ordered: orderedMessages, loading, loadError, draft, sending, sendError, send: sendDraft, isMine } = useConversation(() => props.userId);
 const threadEl = ref<HTMLElement | null>(null);
+const { profile: otherProfile, ordered: orderedMessages, loading, loadError, draft, sending, sendError, send, isMine } = useConversation(() => props.userId, threadEl);
 
 // Opens the other player's profile as a window over this one — see lib/modalRoute.ts.
 const otherProfileLink = computed(() => (otherProfile.value ? profileLocation(router, otherProfile.value.userName) : null));
-
-async function scrollToEnd() {
-  await nextTick();
-  if (threadEl.value) threadEl.value.scrollTop = threadEl.value.scrollHeight;
-}
-watch([loading, () => orderedMessages.value.length], scrollToEnd);
-
-async function send() {
-  if (await sendDraft()) void scrollToEnd();
-}
 
 // --- Reporting ---
 

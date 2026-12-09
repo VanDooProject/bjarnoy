@@ -90,6 +90,26 @@ describe('ConversationThread', () => {
     expect(store.unreadCount).toBe(0);
   });
 
+  it('shows a reply that arrives while the thread is open and marks it read', async () => {
+    getProfile.mockResolvedValue(profile());
+    getConversation.mockResolvedValue({ items: [message({ id: 'msg-1', body: 'first' })], totalCount: 1, page: 1, pageSize: 50 });
+    const store = useMessagesStore();
+    const row = { otherUserId: 'other-1', otherUserName: 'floki', otherDisplayName: null };
+    store.items = [{ ...row, lastMessage: message({ id: 'msg-1' }), unreadCount: 0 }];
+    const wrapper = await mountThread();
+    await flushPromises();
+    expect(markConversationRead).toHaveBeenCalledTimes(1);
+
+    // The store's poll brings the other player's new message into this conversation's row.
+    const reply = message({ id: 'msg-2', body: 'a reply', sentAt: '2026-01-16T12:30:00Z' });
+    getConversation.mockResolvedValue({ items: [reply, message({ id: 'msg-1', body: 'first' })], totalCount: 2, page: 1, pageSize: 50 });
+    store.items = [{ ...row, lastMessage: reply, unreadCount: 1 }];
+    await flushPromises();
+
+    expect(wrapper.findAll('.body').map((b) => b.text())).toEqual(['first', 'a reply']);
+    expect(markConversationRead).toHaveBeenCalledTimes(2);
+  });
+
   it('names the other player and links to their profile window', async () => {
     getProfile.mockResolvedValue(profile({ displayName: 'Floki Vilgerdarson' }));
     getConversation.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });

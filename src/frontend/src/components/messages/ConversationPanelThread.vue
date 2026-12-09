@@ -2,7 +2,7 @@
 // The body of the docked Messages panel's open conversation: the messages (MessageBubble.vue) in a scrollable list and a
 // one-line reply box (MessageComposer.vue). The loading, sending and marking read are composables/useConversation.ts, the same
 // code the Messages window's thread runs. Report and read receipts are the window's. Tells the panel the other player's name.
-import { nextTick, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useConversation } from '../../composables/useConversation';
 import type { MessageSchema } from '../../i18n/schema';
@@ -13,22 +13,12 @@ const props = defineProps<{ userId: string }>();
 const emit = defineEmits<{ name: [name: string] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
-const { profile, ordered, loading, loadError, draft, sending, sendError, send: sendDraft, isMine } = useConversation(() => props.userId);
 const listEl = ref<HTMLElement | null>(null);
+const { profile, ordered, loading, loadError, draft, sending, sendError, send, isMine } = useConversation(() => props.userId, listEl);
 
 watch(profile, (p) => {
   if (p) emit('name', p.displayName || p.userName);
 });
-
-async function scrollToEnd() {
-  await nextTick();
-  if (listEl.value) listEl.value.scrollTop = listEl.value.scrollHeight;
-}
-watch([loading, () => ordered.value.length], scrollToEnd);
-
-async function send() {
-  if (await sendDraft()) void scrollToEnd();
-}
 </script>
 
 <template>
