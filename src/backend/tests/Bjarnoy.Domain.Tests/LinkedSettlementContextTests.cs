@@ -254,7 +254,10 @@ public sealed class LinkedSettlementContextTests
 
         var training = new TrainingOrder { Id = Guid.CreateVersion7(), UnitType = UnitType.Spearman, Count = 1, StartedAt = T0, PerUnitDuration = TimeSpan.FromMinutes(1), BuildingCoord = new HexCoord(1, 1) };
         var both = withBuild with { TrainingQueue = [training] };
-        Assert.Equal(training.CompletesAt, both.NextCompletionAt);
+        Assert.Equal(training.NextUnitAt, both.NextCompletionAt);
+
+        var longer = training with { Count = 3 };
+        Assert.Equal(T0 + TimeSpan.FromMinutes(1), (withBuild with { TrainingQueue = [longer] }).NextCompletionAt);
     }
 
     [Fact]

@@ -238,6 +238,7 @@ public class SettlementEntity
                 Count = o.Count,
                 StartedAt = o.StartedAt,
                 PerUnitDuration = o.PerUnitDuration,
+                Delivered = o.Delivered,
             }),
         ],
         Feast = FeastStartedAt is { } startedAt && FeastEndsAt is { } endsAt
@@ -421,8 +422,11 @@ public class SettlementEntity
 
         foreach (var order in settlement.TrainingQueue)
         {
-            if (TrainingQueue.Any(o => o.Id == order.Id))
+            var existing = TrainingQueue.FirstOrDefault(o => o.Id == order.Id);
+            if (existing is not null)
             {
+                // Units join the garrison one by one while the order stays queued.
+                existing.Delivered = order.Delivered;
                 continue;
             }
 
@@ -436,6 +440,7 @@ public class SettlementEntity
                 Count = order.Count,
                 StartedAt = order.StartedAt,
                 PerUnitDuration = order.PerUnitDuration,
+                Delivered = order.Delivered,
             });
         }
     }
@@ -581,6 +586,9 @@ public class TrainingOrderEntity
 
     /// <summary>Time to train a single unit; the batch trains one after another.</summary>
     public TimeSpan PerUnitDuration { get; set; }
+
+    /// <summary>How many units of this order already joined the garrison.</summary>
+    public int Delivered { get; set; }
 }
 
 /// <summary>

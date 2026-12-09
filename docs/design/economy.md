@@ -560,8 +560,10 @@ shuts the river again.
   - fastest (premium): the units are split so the orders finish as early and as close together
     as possible, counting each building's speed and the orders already waiting in it.
 - The whole order is paid when it is placed.
+- Each unit of an order joins the garrison as soon as it is trained, not when the whole order is done.
 - When a building leaves the realm or is gone (destroyed, decayed to level 0), the orders in its
-  queue are cancelled and refunded in full. Orders in other buildings keep training.
+  queue are cancelled and the units not yet trained are refunded in full; units already trained stay. Orders in other
+  buildings keep training.
 - An order can be cancelled at any time. The units not yet trained are refunded at 50 % of their cost; units already
   trained stay.
 

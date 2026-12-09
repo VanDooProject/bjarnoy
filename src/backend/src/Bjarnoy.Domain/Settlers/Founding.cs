@@ -62,6 +62,11 @@ public static class Founding
             return false;
         }
 
+        if (isRiver?.Invoke(target) == true)
+        {
+            return false;
+        }
+
         if ((giants ?? GiantIndex.Empty).TryGetGiant(target, out _))
         {
             return false;

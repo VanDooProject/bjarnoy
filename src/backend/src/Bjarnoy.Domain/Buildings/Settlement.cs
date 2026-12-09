@@ -412,14 +412,14 @@ public sealed record Settlement
     /// </summary>
     public LinkedQueueContext? Linked { get; init; }
 
-    /// <summary>The earliest instant an active (non-waiting) build order or a training batch completes, or <see langword="null"/> when none is running.</summary>
+    /// <summary>The earliest instant an active (non-waiting) build order completes or the next unit of a training batch finishes, or <see langword="null"/> when none is running.</summary>
     public DateTimeOffset? NextCompletionAt
     {
         get
         {
             DateTimeOffset? next = null;
             foreach (var at in Queue.Where(o => !o.IsWaiting && o.CompletesAt is not null).Select(o => o.CompletesAt!.Value)
-                .Concat(TrainingQueue.Select(t => t.CompletesAt)))
+                .Concat(TrainingQueue.Where(t => t.NextUnitAt is not null).Select(t => t.NextUnitAt!.Value)))
             {
                 if (next is null || at < next)
                 {
@@ -733,6 +733,7 @@ public sealed record Settlement
         var completedBuilds = new List<BuildOrder>();
         var completedTraining = new List<TrainingOrder>();
         var promotedAny = false;
+        var deliveredAny = false;
 
         // Bounded loop: each iteration applies the single earliest still-due
         // completion (a building or a training batch — merged into one
@@ -743,19 +744,19 @@ public sealed record Settlement
         // an instant is normative: complete -> promote -> (after the loop)
         // starvation, so a promotion's food spend is visible to the
         // starvation pass at that same instant. Terminates because every
-        // iteration removes exactly one order from Queue/TrainingQueue, both
-        // finite.
+        // iteration either removes an order from Queue/TrainingQueue or
+        // delivers at least one more unit of a training order, both finite.
         while (true)
         {
             var dueBuild = queue.Where(o => !o.IsWaiting && o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
-            var dueTrain = trainingQueue.Where(o => o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
+            var dueTrain = trainingQueue.Where(o => o.NextUnitAt <= now).OrderBy(o => o.NextUnitAt).FirstOrDefault();
 
             if (dueBuild is null && dueTrain is null)
             {
                 break;
             }
 
-            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.CompletesAt);
+            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.NextUnitAt!.Value);
 
             DateTimeOffset eventTime;
             if (takeBuild)
@@ -800,19 +801,30 @@ public sealed record Settlement
             else
             {
                 var train = dueTrain!;
-                eventTime = train.CompletesAt;
+                eventTime = train.NextUnitAt!.Value;
 
-                // The whole batch lands in the garrison at once, at the
-                // instant the last unit finishes — see TrainingOrder's
-                // remarks for why a batch is not split as it partially
-                // completes.
+                // Every unit joins the garrison at the instant it finishes (and counts for upkeep from then on).
+                var remaining = train.Count - train.Delivered;
+                var units = train.PerUnitDuration <= TimeSpan.Zero ? remaining : 1;
+
                 // It joins the nearest spot that can hold it, measured from the building that trained it.
-                var batch = new[] { new UnitStack(train.UnitType, train.Count) };
+                var batch = new[] { new UnitStack(train.UnitType, units) };
                 var standing = this with { Buildings = buildings, SpotStacks = spotStacks };
                 var spot = standing.NearestSpotFor(train.BuildingCoord, batch)?.Coord ?? Centre;
                 spotStacks = [.. standing.AddToGarrisonAt(spot, batch).SpotStacks];
-                trainingQueue.Remove(train);
-                completedTraining.Add(train);
+                deliveredAny = true;
+
+                var delivered = train.Delivered + units;
+                var at = trainingQueue.IndexOf(train);
+                if (delivered >= train.Count)
+                {
+                    trainingQueue.RemoveAt(at);
+                    completedTraining.Add(train);
+                }
+                else
+                {
+                    trainingQueue[at] = train with { Delivered = delivered };
+                }
             }
 
             // Each completion changes the rate from its own instant, so a
@@ -920,7 +932,7 @@ public sealed record Settlement
             feast = null;
         }
 
-        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deaths.Count > 0
+        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deliveredAny || deaths.Count > 0
             || guestDeaths.Count > 0 || rateIsStale || promotedAny || droppedAny || feastEnded;
         if (!changed)
         {
@@ -2048,7 +2060,7 @@ public sealed record Settlement
     /// <summary>
     /// Admin god-mode "instant build": rewrites every still-pending order's
     /// <see cref="BuildOrder.CompletesAt"/> (and/or
-    /// <see cref="TrainingOrder.CompletesAt"/>) to <paramref name="now"/>, so
+    /// the remaining units of each <see cref="TrainingOrder"/>) to <paramref name="now"/>, so
     /// the very next <see cref="SettleTo"/> applies them through the ordinary
     /// completion path.
     /// </summary>
@@ -2483,8 +2495,8 @@ public sealed record Settlement
     }
 
     /// <summary>
-    /// Cancels and refunds in full (cost x count x cost multiplier) every queued training part of the buildings on
-    /// <paramref name="coords"/>: they left the realm, are gone or no longer train.
+    /// Cancels and refunds in full (cost x units not yet delivered) every queued training part of the buildings on
+    /// <paramref name="coords"/>: they left the realm, are gone or no longer train. Units that already joined the garrison stay there and are not refunded.
     /// </summary>
     private Settlement CancelTrainingAt(IReadOnlySet<HexCoord> coords, DateTimeOffset now)
     {
@@ -2494,7 +2506,7 @@ public sealed record Settlement
         {
             if (coords.Contains(order.BuildingCoord))
             {
-                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * order.Count, now);
+                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * (order.Count - order.Delivered), now);
             }
             else
             {
@@ -2941,7 +2953,7 @@ public sealed record Settlement
             return CancelTrainingResult.Rejected(CancelTrainingRejection.OrderNotFound);
         }
 
-        var done = order.CompletedCount(now);
+        var done = Math.Max(0, order.CompletedCount(now) - order.Delivered);
         var freed = order.CompletesAt - (order.StartedAt > now ? order.StartedAt : now);
         var queue = TrainingQueue
             .Where(o => o.Id != orderId)

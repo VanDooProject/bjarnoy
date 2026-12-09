@@ -431,9 +431,9 @@ export interface GarrisonSpotResponse {
 }
 
 /**
- * One queued training batch. `completedCount` is display-only — the whole
- * batch lands in the garrison at once when it completes (see the backend's
- * `TrainingOrder` remarks); `completesInSeconds` is null while the world is
+ * One queued training batch. `completedCount` units are already trained and
+ * have joined the garrison (see the backend's `TrainingOrder` remarks);
+ * `completesInSeconds` is null while the world is
  * frozen, same as `BuildOrderResponse.completesInSeconds`.
  */
 export interface TrainingOrderResponse {
