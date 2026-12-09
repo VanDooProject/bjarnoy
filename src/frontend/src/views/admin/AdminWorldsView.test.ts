@@ -306,8 +306,8 @@ describe('AdminWorldsView', () => {
   });
 
   it('shows the mountain style and generation version in the world table', async () => {
-    const v1 = world({ id: 'world-v1', name: 'Old', playerCount: 10, generation: { ...generationSettings(), mountainGenVersion: 1 } });
-    const v2 = world({ id: 'world-v2', name: 'New', playerCount: 10, generation: { ...generationSettings(), mountainGenVersion: 2 } });
+    const v1 = world({ id: 'world-v1', name: 'Old', playerCount: 10, generation: { ...generationSettings(), generationVersion: 1 } });
+    const v2 = world({ id: 'world-v2', name: 'New', playerCount: 10, generation: { ...generationSettings(), generationVersion: 2 } });
     const wrapper = await mountView([v1, v2]);
     const rows = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text()));
     expect(rows[0]).toContain('Single tile');

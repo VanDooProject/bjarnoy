@@ -349,7 +349,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <th>{{ $t('adminWorlds.columns.endboss') }}</th>
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
           <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
-          <th>{{ $t('adminWorlds.columns.mountainGenVersion') }}</th>
+          <th>{{ $t('adminWorlds.columns.generationVersion') }}</th>
           <th>{{ $t('adminWorlds.columns.renownFollowsSpeed') }}</th>
           <th>{{ $t('adminWorlds.columns.hidden') }}</th>
           <th>{{ $t('adminWorlds.columns.seed') }}</th>
@@ -366,7 +366,7 @@ async function applyRunState(world: AdminWorldResponse) {
           <td>{{ world.endbossTriggeredAt ? $t('adminWorlds.endbossStatus.triggered') : world.endbossAt ? $t('adminWorlds.endbossStatus.scheduled') : $t('adminWorlds.endbossStatus.none') }}</td>
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
           <td>{{ mountainStyleName(world.mountainStyle) }}</td>
-          <td>{{ world.generation.mountainGenVersion }}</td>
+          <td>{{ world.generation.generationVersion }}</td>
           <td>{{ world.renownFollowsSpeed ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.hidden ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.seed }}</td>

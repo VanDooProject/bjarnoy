@@ -1,11 +1,11 @@
-// Mountain generation version 1 against version 2, measured with the real generators over several seeds:
+// Generation version 1 against version 2, measured with the real generators over several seeds:
 // mountain share of the green islands, v2 pieces per size and kind, springs and rivers per island, the look
 // and tier of the springs that start a river, rivers crossing mountains (v2: gorges only), land cut off by
 // mountains and wide rivers (the pathing-stats definition), valley candidates, dropped and truncated rivers
 // and wall time. Prints Markdown tables.
 //   cd src/frontend && npx tsx ../../scripts/worldgen-preview/mountain-stats.ts --seeds 1-8 --radius 1000
 import { coordKey } from '../../src/frontend/src/lib/hex/coords';
-import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, MOUNTAIN_GEN_V2, peakPlanAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
+import { DEFAULT_GENERATION, GENERATION_V1, GENERATION_V2, peakPlanAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
 import { findLandmasses } from './landmasses';
 import { cutoffRegions } from './pathing-cutoff';
 import { buildPathingWorld } from './pathing-world';
@@ -69,7 +69,7 @@ export function measure(version: number, seeds: readonly number[], radius: numbe
     dropped: 0, truncated: 0, msPerSeed: [],
   };
   for (const seed of seeds) {
-    const world: WorldSeed = { seed, generation: { ...DEFAULT_GENERATION, worldRadius: radius, mountainGenVersion: version } };
+    const world: WorldSeed = { seed, generation: { ...DEFAULT_GENERATION, worldRadius: radius, generationVersion: version } };
     const t0 = performance.now();
     const islands = findLandmasses(world, false, true).landmasses.filter((l) => l.tiles >= 6);
     const pw = buildPathingWorld(world); // terrain + rivers + bogs (computeRivers, cached)
@@ -125,8 +125,8 @@ function main(): void {
   const opt = (n: string, d: string) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1]! : d);
   const seeds = parseSeeds(opt('seeds', '1-8'));
   const radius = Number(opt('radius', '1000'));
-  const a = measure(MOUNTAIN_GEN_V1, seeds, radius);
-  const b = measure(MOUNTAIN_GEN_V2, seeds, radius);
+  const a = measure(GENERATION_V1, seeds, radius);
+  const b = measure(GENERATION_V2, seeds, radius);
   const row = (name: string, f: (v: VersionStats, two: boolean) => string) => `| ${name} | ${f(a, false)} | ${f(b, true)} |`;
   const n1 = (x: number) => x.toFixed(1);
   const lines = [

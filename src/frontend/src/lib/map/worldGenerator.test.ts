@@ -11,7 +11,7 @@ import {
   enumerateIslandShapes,
   generateTile,
   islandsTooClose,
-  MOUNTAIN_GEN_V1,
+  GENERATION_V1,
   MOUNTAIN_SHAPE_WEIGHTS,
   soilAt,
   terrainAt,
@@ -83,7 +83,7 @@ describe('enumerateIslands', () => {
 
   it('places each island label on actual land (a crescent\'s middle is water), so WorldModel.islandFootprint has something to measure', () => {
     // Version 1: `isLand` on every island of a production-size world would build a peak plan per island under version 2.
-    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, mountainGenVersion: MOUNTAIN_GEN_V1 } };
+    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, generationVersion: GENERATION_V1 } };
     const model = new WorldModel(v1.seed, v1.generation);
     const islands = enumerateIslands(v1, WORLD_RADIUS);
     expect(islands.length).toBeGreaterThan(0);
@@ -99,7 +99,7 @@ describe('mountain shape ratios', () => {
     expect(MOUNTAIN_SHAPE_WEIGHTS[1]).toBeLessThan(0.05);
 
     // The weights are the version-1 rule's: a version-2 world takes its shapes from the peak plan's roles instead.
-    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, mountainGenVersion: MOUNTAIN_GEN_V1 } };
+    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, generationVersion: GENERATION_V1 } };
     const counts = [0, 0, 0, 0];
     for (let q = 0; q < 400; q++) {
       for (let r = 0; r < 400; r++) {

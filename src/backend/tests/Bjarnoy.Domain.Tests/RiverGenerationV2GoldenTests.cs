@@ -6,7 +6,7 @@ using Bjarnoy.Domain.World.Peaks;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// River generation on mountain generation version 2, cross-language: <c>src/shared/river-generation-v2-golden.json</c> is read
+/// River generation on generation version 2, cross-language: <c>src/shared/river-generation-v2-golden.json</c> is read
 /// by this suite and by the frontend's <c>riverGenerator.v2.golden.test.ts</c>. Each side traces the rivers of the same real
 /// island of a default-preset version-2 world with its OWN production implementation (the peak plan comes from its own sampler), and
 /// asserts the fixture's frozen, order-sensitive river tile list and the spring looks (the peak plan's spring slot of every
@@ -24,7 +24,7 @@ public class RiverGenerationV2GoldenTests
 
     // The default preset (the fixture island is a production-size one; the compact preset is covered by CompactBogParityTests).
     private static WorldGenerationOptions OptionsFor(int seed) =>
-        WorldGenerationOptions.ForSeed(seed) with { Radius = Radius, MountainGenVersion = MountainGenVersions.V2 };
+        WorldGenerationOptions.ForSeed(seed) with { Radius = Radius, GenerationVersion = GenerationVersions.V2 };
 
     [Theory]
     [MemberData(nameof(Cases))]
@@ -100,7 +100,7 @@ public class RiverGenerationV2GoldenTests
         var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         var sb = new StringBuilder();
         sb.Append("{\n  \"_comment\": ").Append(JsonSerializer.Serialize(
-            "Cross-language parity fixture for river generation on mountain generation version 2 (rivers and their bogland) (RiverGenerator.GenerateWithBogs backend / generateRiversWithBogs frontend): given a real island of a default-preset (radius 1000) version-2 world (tiles with terrain, world seed, island index), both sides derive the island's peak plan from their own terrain sampler, trace its rivers and must give the same river tiles in the same order and the same spring looks (every spring tile that starts a river with the peak plan's spring slot it sits on: q, r, look, look anchor q, r, look rotation, edge, tier). Regenerate with RiverGenerationV2GoldenTests.Regenerate_river_generation_v2_golden (BJARNOY_REGEN_GOLDENS=1) only for an intended change to the version-2 river rules; the version-1 fixture river-generation-golden.json is never regenerated for it. RiverGenerationV2GoldenTests.cs (backend) and riverGenerator.v2.golden.test.ts (frontend) assert it.",
+            "Cross-language parity fixture for river generation on generation version 2 (rivers and their bogland) (RiverGenerator.GenerateWithBogs backend / generateRiversWithBogs frontend): given a real island of a default-preset (radius 1000) version-2 world (tiles with terrain, world seed, island index), both sides derive the island's peak plan from their own terrain sampler, trace its rivers and must give the same river tiles in the same order and the same spring looks (every spring tile that starts a river with the peak plan's spring slot it sits on: q, r, look, look anchor q, r, look rotation, edge, tier). Regenerate with RiverGenerationV2GoldenTests.Regenerate_river_generation_v2_golden (BJARNOY_REGEN_GOLDENS=1) only for an intended change to the version-2 river rules; the version-1 fixture river-generation-golden.json is never regenerated for it. RiverGenerationV2GoldenTests.cs (backend) and riverGenerator.v2.golden.test.ts (frontend) assert it.",
             options)).Append(",\n  \"scenarios\": [\n");
 
         for (var s = 0; s < picks.Count; s++)

@@ -71,7 +71,7 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
-  mountainGenVersion: number;
+  generationVersion: number;
   /** A landing spot needs plain bog within this many hexes; 0 = rule and bog guarantee off (compact preset). */
   bogReach: number;
   /** Islands of at least this many land tiles get the bog guarantee; 0 = off. */
@@ -927,7 +927,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
-  mountainGenVersion: number;
+  generationVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -959,7 +959,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
-  mountainGenVersion?: number;
+  generationVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;

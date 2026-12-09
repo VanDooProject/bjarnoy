@@ -195,7 +195,7 @@ public sealed record WorldGenerationResponse(
     double MountainThreshold,
     double MountainRockiness,
     double ForestRockiness,
-    int MountainGenVersion,
+    int GenerationVersion,
     int BogReach,
     int BogGuaranteeMinTiles)
 {
@@ -227,7 +227,7 @@ public sealed record WorldGenerationResponse(
             options.MountainThreshold,
             options.MountainRockiness,
             options.ForestRockiness,
-            options.MountainGenVersion,
+            options.GenerationVersion,
             options.BogReach,
             options.BogGuaranteeMinTiles);
     }

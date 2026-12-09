@@ -16,8 +16,8 @@ the requirement list for the whole overhaul, delivered in several PRs; each sect
 | Wildlife camps: placement, levels, guard ranges, rendering (no gameplay) | Implemented (camps PR; bog camps in the bog PR) |
 | Island density: about twice the islands, same island sizes, no fused islands | Implemented (island-density PR) |
 | Mountain chains with passes, grove forests | Implemented (terrain chains PR) |
-| Mountain generation version and mountain style per world | Implemented (version seam PR) |
-| Mountain generation version 2: the peak rule, default for new worlds | Implemented (peak rule port PR; drawn with `singleTile` art until the peak art ships) |
+| Generation version and mountain style per world | Implemented (version seam PR) |
+| Generation version 2: the peak rule, default for new worlds | Implemented (peak rule port PR; drawn with `singleTile` art until the peak art ships) |
 
 ## World and islands
 
@@ -146,15 +146,15 @@ Every one of them keeps the 24-hex gap from green land and from each other.
 - Forest grows as round groves; mixed with a broader forest pattern so groves gather into larger woods in some areas
   and leave open meadow in others.
 
-### Mountain generation version and mountain style
+### Generation version and mountain style
 
-- Every world stores a **mountain generation version** (`mountainGenVersion`, a number): which rule decides which hexes of
+- Every world stores a **generation version** (`generationVersion`, a number): which rule decides which hexes of
   its green islands are mountain. Version 1 is the rule above. Version 2 is the peak rule (multi-hex peak pieces, below).
 - A world keeps its version for its whole life: terrain is recomputed from the seed, so a later release must still
   produce every hex of a version-1 world exactly as before. The version only changes through a reseed (the admin
   reseed/preview form, or the generation settings of a new world). Every world that existed before the version was
-  introduced is version 1; new worlds get version 2 (`MountainGenVersions.NewWorldDefault` /
-  `MOUNTAIN_GEN_VERSION_NEW_WORLD_DEFAULT`).
+  introduced is version 1; new worlds get version 2 (`GenerationVersions.NewWorldDefault` /
+  `GENERATION_VERSION_NEW_WORLD_DEFAULT`).
 - Every world also stores a **mountain style** (`mountainStyle`): `singleTile` (each mountain hex shows its own shape
   art: cone, table, saddleback or corrie) or `peak` (the peak art). The style is art only: an admin can change it on a
   running world without a reseed. Existing and new worlds use `singleTile` until the peak art exists
@@ -166,7 +166,7 @@ Every one of them keeps the 24-hex gap from green land and from each other.
   `MountainGenGoldenTests` and `mountainGenV1.golden.test.ts`): terrain, variant and spring mountain shape of every
   green-island hex and the giant placements, for the compact and the normal preset. No change may move it.
 
-### Mountain generation version 2: the peak rule
+### Generation version 2: the peak rule
 
 *Implemented (peak rule port PR).* The rule is VanDooProject/3D_assets' peak-style chain rule (`scripts/compose_peakstyle.py`,
 `ChainPlan`) and the spring slots of its water rule (`scripts/compose_peak_water.py`, `WaterPlan.options`; docs
@@ -207,7 +207,7 @@ them. Foothills are single peaks on a hex touching a range (12% of those hexes),
   as Table or Corrie (hashed, half and half).
 - The placements (`PeakPlan`: pieces with name, anchor, rotation, cells, exits, range and kind, the 1-hex pieces' own bases,
   spring slots, gorges) for the peak renderer (`TerrainSampler.PeakPlanFor/PeakPlanAt`, `peakPlanFor/peakPlanAt`).
-- Rivers ([river generation](./river-generation.md#rivers-on-mountain-generation-version-2-green-islands)): springs only on the
+- Rivers ([river generation](./river-generation.md#rivers-on-generation-version-2-green-islands)): springs only on the
   pieces' water slots (a look of the slot that reads full or good in the placed rotation, `peakfall_ribbon7` only at full;
   else a plain spring of the shape; else none), picked by the usual K, spacing and farthest-point rule; mountains are closed
   to water except a 1-hex bend crossed straight as a gorge (`peakt_gorge1`); valleys are not carved.

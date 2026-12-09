@@ -97,7 +97,7 @@ export const RANGE_SIDE_COST = 10.0;
 export const SHORE_RUN_LIMIT = 6;
 
 /**
- * What a peak plan (mountain generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets its
+ * What a peak plan (generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets its
  * water out by its slot edge only, and a gorge cell is crossed straight from one gorge edge to the other — mirrors `RiverGenerator.PeakRules`.
  */
 class PeakRules {
@@ -1673,7 +1673,7 @@ export interface RiversAndBogs {
   bogs: BogTile[];
   /** Enclosed water the bog did not fill, sorted by (q, r). */
   inlandLakes: AxialCoord[];
-  /** Mountain generation version 2: every spring tile that starts a river in `rivers`, by `coordKey`, with the plan's spring slot (its look) it sits on. Empty on version 1. */
+  /** Generation version 2: every spring tile that starts a river in `rivers`, by `coordKey`, with the plan's spring slot (its look) it sits on. Empty on version 1. */
   springLooks: Map<string, PeakSpring>;
 }
 

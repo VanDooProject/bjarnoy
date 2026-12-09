@@ -1,7 +1,7 @@
-// Mountain generation version 2: the peak rule, island edition. A bit-exact port of
+// Generation version 2: the peak rule, island edition. A bit-exact port of
 // `scripts/mountain-gen-v2/peak_rule.py` (`IslandPlan`), which is THE reference; the backend's
 // `Bjarnoy.Domain.World.Peaks.PeakRule` is the C# twin. Read the Python's header for the rule itself and
-// docs/design/world-generation-rules.md ("Mountain generation version 2") for the design.
+// docs/design/world-generation-rules.md ("Generation version 2") for the design.
 //
 // Everything the rule compares is an integer (strengths and scores in millionths, hash rolls in [0, 100000)); the
 // only floats are the island input's spine numbers (s, d, w, len), read as given and only compared. Iteration

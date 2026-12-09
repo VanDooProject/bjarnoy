@@ -27,7 +27,7 @@ public class BogGenerationGoldenTests
         }
 
         // The fixture's islands are version-1 terrain: pin the version, the default world is version 2.
-        var options = TestWorlds.Options(scenario.WorldSeed) with { MountainGenVersion = MountainGenVersions.V1 };
+        var options = TestWorlds.Options(scenario.WorldSeed) with { GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
         var actual = RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, scenario.IslandIndex);
 

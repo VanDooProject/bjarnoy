@@ -34,7 +34,7 @@ export const MinimumMountainHexes = 3;
 /** Two placed giants' anchors must be at least this many hex-distance steps apart. */
 export const MinimumGiantSpacing = 4;
 
-/** A range core needs at least this many cells to hold a mountain giant (mountain generation version 2). */
+/** A range core needs at least this many cells to hold a mountain giant (generation version 2). */
 export const MinimumCoreCells = 7;
 
 /** An island needs at least this many land tiles to be offered a single mountain giant. */
@@ -202,7 +202,7 @@ export function placeGiants(
   const mountainAnchors: AxialCoord[] = [];
 
   if (maxGiants > 0 && peakPlan && !wasted) {
-    // Mountain generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at least 7
+    // Generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at least 7
     // cells whose anchor is an island tile and whose footprint lies in the piece, on island land and off the rivers;
     // the biggest core first, then the same seed hash as the v1 scan, then (q, r).
     const cores: { anchor: AxialCoord; cells: number; tieBreak: number }[] = [];
