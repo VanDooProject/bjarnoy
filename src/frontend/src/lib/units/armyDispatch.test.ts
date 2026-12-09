@@ -433,9 +433,10 @@ describe('formatEta', () => {
 
 describe('armyStatusLabel', () => {
   const now = Date.parse('2026-01-01T03:00:00Z');
-  const movement = (fields: Partial<{ isReturning: boolean; isStranded: boolean; arrivesAt: string; turnAroundAt: string }> = {}) => ({
+  const movement = (fields: Partial<{ isReturning: boolean; isStranded: boolean; isFleeing: boolean; arrivesAt: string; turnAroundAt: string }> = {}) => ({
     isReturning: false,
     isStranded: false,
+    isFleeing: false,
     arrivesAt: '2026-01-01T04:00:00Z',
     turnAroundAt: '2026-01-01T06:00:00Z',
     ...fields,
@@ -485,6 +486,12 @@ describe('armyStatusLabel', () => {
   it('labels an army past its turn-around as returning before the next refresh reports it', () => {
     const turned = movement({ arrivesAt: '2026-01-01T01:00:00Z', turnAroundAt: '2026-01-01T03:00:00Z' });
     expect(armyStatusLabel(army({ movement: turned }), now)).toBe('Returning');
+  });
+
+  it('labels an army fleeing home after a lost field battle as fleeing, a stranded one as unable to get home', () => {
+    expect(armyStatusLabel(army({ mission: 'attack', movement: movement({ isReturning: true, isFleeing: true }) }), now)).toBe('Fleeing');
+    expect(armyStatusLabel(army({ movement: movement({ isReturning: true }) }), now)).toBe('Returning');
+    expect(armyStatusLabel(army({ movement: movement({ isFleeing: true, isStranded: true }) }), now)).toBe('Cannot get home');
   });
 
   it('does not call a stranded army standing', () => {
