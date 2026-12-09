@@ -465,6 +465,8 @@
     "homeIn": "home in {eta}",
     "campReadyIn": "camp ready in {eta}",
     "campReady": "Camp ready",
+    "fleeing": "Fleeing",
+    "fleeingHomeIn": "fleeing, home in {eta}",
     "movingOn": "Moving on"
   },
   "garrisonSpots": {

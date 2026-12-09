@@ -465,6 +465,8 @@
     "homeIn": "in {eta} zu Hause",
     "campReadyIn": "Lager fertig in {eta}",
     "campReady": "Lager fertig",
+    "fleeing": "Auf der Flucht",
+    "fleeingHomeIn": "auf der Flucht, in {eta} zu Hause",
     "movingOn": "Zieht weiter"
   },
   "garrisonSpots": {
