@@ -2519,6 +2519,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<bool>("FrozenIslesEnabled")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("GenerationVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("Hidden")
                         .HasColumnType("INTEGER");
 
@@ -2583,9 +2586,6 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("MinimumIslandTiles")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("MountainGenVersion")
                         .HasColumnType("INTEGER");
 
                     b.Property<double>("MountainRockiness")
