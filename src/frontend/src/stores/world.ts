@@ -51,6 +51,7 @@ import {
 } from '../lib/units/armyDispatch';
 import { CAMP_BUILDERS_PER_CAMP, SETTLERS_PER_FOUNDING } from '../lib/founding';
 import { isSandCampFamily, isWaterCampFamily } from '../lib/map/campPlacement';
+import { isAttackableSettlement } from '../lib/map/siegeRules';
 import { useUnitCatalogueStore } from './unitCatalogue';
 import { stackCounts } from '../lib/units/fieldOrderFeasibility';
 import { homeSourceId, isHomeSourceId, missionFor, type SendRealm } from '../lib/units/sendSources';
@@ -1683,7 +1684,7 @@ export const useWorldStore = defineStore('world', {
           foundedAt: Date.now(),
           realmId: summary.realmId,
           islandId: summary.islandId,
-          relation: summary.relation === 'guild' || summary.relation === 'treaty' ? summary.relation : undefined,
+          relation: summary.relation === 'rival' ? undefined : summary.relation,
           labelAt: { q: summary.labelQ, r: summary.labelR },
         });
       }
@@ -2380,11 +2381,13 @@ export const useWorldStore = defineStore('world', {
      * `hud.tick`), the same trade-off `TopBar.vue`'s `islandName` already
      * accepts for reading the model directly.
      */
-    listAttackableSettlements() {
+    listAttackableSettlements(mission: string | undefined) {
       // One entry per linked realm (keyed by `realmId`): the oldest member, whose name is the realm's, wins over a newer one.
       const byRealm = new Map<string, Settlement>();
       for (const s of this.model.listSettlements()) {
         if (this.isRealmSettlement(s.id) || this.isRealmSettlement(s.realmId)) continue;
+        // An attack never targets a friend (own, guildmate, peace partner); a support may.
+        if (mission === 'attack' && !isAttackableSettlement(s)) continue;
         const key = s.realmId ?? s.id;
         if (!byRealm.has(key) || s.id === key) byRealm.set(key, s);
       }

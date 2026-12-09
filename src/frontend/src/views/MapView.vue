@@ -95,7 +95,7 @@ import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
 import type { ArmyClickHit, ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
-import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
+import { isAttackableSettlement, isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
@@ -1015,7 +1015,7 @@ const isMineTile = computed(
 );
 
 // Issue: mobile army dispatch. Every tile's ring gets a "send army" bubble —
-// what it's called depends on who (if anyone) owns the tile: another player's
+// what it's called depends on who (if anyone) owns the tile: a hostile player's
 // settlement reads "Attack" and targets it directly; anything else (any hex of
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
@@ -1028,8 +1028,9 @@ const isMineTile = computed(
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
 // and a target there by hand.
 function sendMissionAt(tile: Tile): 'move' | 'attack' {
-  if (!tile.ownerId) return 'move';
-  return ownRealmAt(tile) ? 'move' : 'attack';
+  if (!tile.ownerId || ownRealmAt(tile)) return 'move';
+  // Only a hostile player's settlement is attacked: an own, a guildmate's or a peace partner's hex gets a plain "Send army here".
+  return isAttackableSettlement(world.model.getSettlement(tile.ownerId)) ? 'attack' : 'move';
 }
 /** The player's realm that owns `tile` (the open realm for its own or a linked member's hex), else null. */
 function ownRealmAt(tile: Tile): string | null {
