@@ -12,6 +12,7 @@ import { isHudDrawerOpen } from '../../composables/hudDrawerOpenState';
 import { HUD_COMPACT_QUERY, HUD_NAV_ROOMY_QUERY } from '../../lib/breakpoints';
 import { usePlayerStore } from '../../stores/player';
 import { useAuthStore } from '../../stores/auth';
+import { useWorldStore } from '../../stores/world';
 import { useReportsStore } from '../../stores/reports';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
@@ -428,7 +429,7 @@ describe('HudNav unclaimed-realm trigger label', () => {
 // menu, and only Settlement stays inline (plus Docs on a wide bar — see the
 // placement tests at the end of this file).
 describe('HudNav secondary entries in the avatar menu', () => {
-  const secondaryIds = ['leaderboards', 'messages', 'reports', 'guild', 'docs'];
+  const secondaryIds = ['leaderboards', 'guild', 'docs'];
 
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -477,16 +478,16 @@ describe('HudNav secondary entries in the avatar menu', () => {
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
-  it('anonymous: Reports, Guild and Docs are rows of the returning-player menu, not inline', async () => {
+  it('anonymous: Guild and Docs are rows of the returning-player menu, not inline', async () => {
     const wrapper = await mountHudNav('/docs');
     expect(inlineLinkTexts(wrapper)).toEqual([]);
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
     const menu = wrapper.find('[data-testid="returning-player-menu"]');
-    for (const id of ['reports', 'guild', 'docs']) expect(menu.find(`[data-testid="menu-entry-${id}"]`).exists(), id).toBe(true);
-    for (const id of ['leaderboards', 'messages']) expect(menu.find(`[data-testid="menu-entry-${id}"]`).exists(), id).toBe(false);
+    for (const id of ['guild', 'docs']) expect(menu.find(`[data-testid="menu-entry-${id}"]`).exists(), id).toBe(true);
+    for (const id of ['leaderboards', 'messages', 'reports']) expect(menu.find(`[data-testid="menu-entry-${id}"]`).exists(), id).toBe(false);
     const rows = menu.findAll('[role="menuitem"]').map((b) => b.attributes('data-testid'));
     // The menu's own account actions come first; the nav entries follow them.
-    expect(rows.indexOf('returning-player-login')).toBeLessThan(rows.indexOf('menu-entry-reports'));
+    expect(rows.indexOf('returning-player-login')).toBeLessThan(rows.indexOf('menu-entry-guild'));
   });
 
   it('anonymous: a row navigates and closes the menu', async () => {
@@ -498,23 +499,22 @@ describe('HudNav secondary entries in the avatar menu', () => {
     expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
   });
 
-  it('shows the unread reports count on the avatar and on the Reports row', async () => {
+  it('shows no unread count on the avatar or the returning-player trigger: Reports and Messages have their own icons', async () => {
     authenticate(useAuthStore());
-    const reports = useReportsStore();
-    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }, { id: 'r2', occurredAt: '2026-01-02T00:00:00Z', read: false }] as never;
+    useReportsStore().items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }] as never;
     const wrapper = await mountHudNav('/settlement');
-    expect(wrapper.find('[data-testid="account-menu-trigger"] .badge').text()).toBe('2');
+    expect(wrapper.find('[data-testid="account-menu-trigger"] .badge').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="account-menu-badge"]').exists()).toBe(false);
     await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
-    expect(wrapper.find('[data-testid="menu-entry-reports"] .badge').text()).toBe('2');
+    expect(wrapper.find('[data-testid="menu-entry-reports"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="menu-entry-messages"]').exists()).toBe(false);
   });
 
-  it('shows the unread reports count on the returning-player trigger too, and no badge at zero', async () => {
-    const reports = useReportsStore();
+  it('anonymous: no badge on the returning-player trigger', async () => {
+    useReportsStore().items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }] as never;
     const wrapper = await mountHudNav('/docs');
     expect(wrapper.find('[data-testid="returning-player-badge"]').exists()).toBe(false);
-    reports.items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z', read: false }] as never;
-    await flushPromises();
-    expect(wrapper.find('[data-testid="returning-player-trigger"] .badge').text()).toBe('1');
+    expect(wrapper.find('[data-testid="returning-player-trigger"] .badge').exists()).toBe(false);
   });
 });
 
@@ -579,5 +579,59 @@ describe('HudNav Docs placement and language switcher', () => {
     expect(wrapper.find('.hud-nav > .locale-switcher').exists()).toBe(false);
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
     expect(wrapper.find('[data-testid="returning-player-menu"] [data-testid="menu-locale-row"]').exists()).toBe(true);
+  });
+});
+
+// The avatar menu's header block and its in-place "Switch world" step (AccountWorldPanel.vue, shared with the phone drawer).
+describe('HudNav account menu: header and Switch world', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  async function openMenu() {
+    authenticate(useAuthStore());
+    usePlayerStore().nickname = 'Ragnar Lodbrok';
+    const world = useWorldStore();
+    world.worldName = 'Fenrir';
+    world.worldSpeedFactor = 2;
+    const wrapper = await mountHudNav('/settlement');
+    await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
+    return wrapper;
+  }
+
+  it('shows the nickname with the current world and its speed', async () => {
+    const wrapper = await openMenu();
+    expect(wrapper.find('[data-testid="account-menu-name"]').text()).toBe('Ragnar Lodbrok');
+    expect(wrapper.find('[data-testid="account-menu-world"]').text()).toBe('Fenrir · ×2 speed');
+  });
+
+  it('lists Leaderboards, Guild, Docs, then Language, Profile and Settings, with Log out last', async () => {
+    const wrapper = await openMenu();
+    const html = wrapper.find('[data-testid="account-menu"]').html();
+    const order = ['account-switch-world', 'menu-entry-leaderboards', 'menu-entry-guild', 'menu-entry-docs', 'menu-locale-row', 'account-menu-profile', 'account-menu-settings', 'account-menu-logout'];
+    const at = order.map((id) => html.indexOf(id));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  it('swaps the same panel to the world list, with a back row and a note, and back again', async () => {
+    const wrapper = await openMenu();
+    await wrapper.find('[data-testid="account-switch-world"]').trigger('click');
+    const menu = wrapper.find('[data-testid="account-menu"]');
+    expect(menu.find('[data-testid="account-world-list"]').exists()).toBe(true);
+    expect(menu.find('[data-testid="account-world-note"]').text()).toBe('Your settlement in Fenrir stays as it is.');
+    expect(menu.find('[data-testid="account-menu-profile"]').exists()).toBe(false);
+    await menu.find('[data-testid="account-switch-back"]').trigger('click');
+    expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="account-menu-profile"]').exists()).toBe(true);
+  });
+
+  it('starts on the main rows again after closing and reopening', async () => {
+    const wrapper = await openMenu();
+    await wrapper.find('[data-testid="account-switch-world"]').trigger('click');
+    await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
+    await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
+    expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="account-switch-world"]').exists()).toBe(true);
   });
 });

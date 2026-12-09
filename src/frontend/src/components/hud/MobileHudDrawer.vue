@@ -26,6 +26,7 @@ import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { usePlayerStore } from '../../stores/player';
+import { useAccountWorldView } from '../../composables/useAccountWorldView';
 import { useLogout } from '../../composables/useLogout';
 import { useHudNavEntries, type HudNavEntry } from '../../composables/useHudNavEntries';
 import { isHudDrawerPending } from '../../composables/hudDrawerPendingState';
@@ -33,6 +34,8 @@ import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
 import LocaleSwitcher from '../LocaleSwitcher.vue';
 import ProfileNudge from '../onboarding/ProfileNudge.vue';
+import AccountWorldPanel from './AccountWorldPanel.vue';
+import HudMenuIcon from './HudMenuIcon.vue';
 import HudNavLink from './HudNavLink.vue';
 
 const props = withDefaults(defineProps<{ hasResourceBar?: boolean }>(), { hasResourceBar: false });
@@ -43,6 +46,7 @@ const auth = useAuthStore();
 const player = usePlayerStore();
 const { logout } = useLogout();
 const { entries } = useHudNavEntries();
+const { view: accountView } = useAccountWorldView();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 function onEntryClick(entry: HudNavEntry) {
@@ -96,7 +100,6 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
       @navigate="onEntryClick(entry)"
     >
       {{ t(entry.labelKey) }}
-      <span v-if="entry.badge > 0" class="badge">{{ entry.badge }}</span>
     </HudNavLink>
     <!-- The language switcher's only home at phone width — see
          LocaleSwitcher.vue's own comment on why no bar carries it there. -->
@@ -109,17 +112,22 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
          "Log in" and the world list are on the floating chip instead (see
          this file's own top-of-file comment). -->
     <div class="drawer-account">
-      <template v-if="auth.isAuthenticated">
-        <HudNavLink :href="profileHref" class="link" data-testid="drawer-account-profile" @navigate="goToProfile">
-          {{ t('hud.accountMenu.profile') }}
+      <AccountWorldPanel v-if="auth.isAuthenticated" v-model:view="accountView">
+        <div class="hud-menu-divider" role="separator" />
+        <HudNavLink :href="profileHref" class="hud-menu-row" data-testid="drawer-account-profile" @navigate="goToProfile">
+          <HudMenuIcon name="profile" />
+          <span class="hud-menu-row__label">{{ t('hud.accountMenu.profile') }}</span>
         </HudNavLink>
-        <HudNavLink :href="settingsHref" class="link" data-testid="drawer-account-settings" @navigate="goToSettings">
-          {{ t('hud.accountMenu.settings') }}
+        <HudNavLink :href="settingsHref" class="hud-menu-row" data-testid="drawer-account-settings" @navigate="goToSettings">
+          <HudMenuIcon name="settings" />
+          <span class="hud-menu-row__label">{{ t('hud.accountMenu.settings') }}</span>
         </HudNavLink>
-        <button type="button" class="link" data-testid="drawer-account-logout" @click="onLogoutClick">
-          {{ t('hud.accountMenu.logout') }}
+        <div class="hud-menu-divider" role="separator" />
+        <button type="button" class="hud-menu-row" data-testid="drawer-account-logout" @click="onLogoutClick">
+          <HudMenuIcon name="logout" />
+          <span class="hud-menu-row__label">{{ t('hud.accountMenu.logout') }}</span>
         </button>
-      </template>
+      </AccountWorldPanel>
       <ProfileNudge v-else-if="showProfileNudge" in-drawer />
     </div>
   </nav>
@@ -166,17 +174,16 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
 .link.active {
   color: var(--gold);
 }
-.badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: #e08a8a;
-  color: #20160a;
-  font-size: 10px;
-  font-weight: 800;
+.drawer-account :deep(.hud-menu-row) {
+  font-size: 14px;
+  padding: 10px 4px;
+  color: var(--muted);
+}
+.drawer-account :deep(.hud-menu-row:hover) {
+  color: var(--gold);
+}
+.drawer-account :deep(.head) {
+  padding-left: 4px;
+  padding-right: 4px;
 }
 </style>

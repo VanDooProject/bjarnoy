@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Siedlung",
     "leaderboards": "Ranglisten",
-    "messages": "Nachrichten",
-    "reports": "Berichte",
     "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profil",
     "settings": "Einstellungen",
-    "logout": "Abmelden"
+    "logout": "Abmelden",
+    "switchWorld": "Welt wechseln",
+    "worldLine": "{world} · ×{factor} Geschwindigkeit",
+    "worldKeepsSettlement": "Deine Siedlung in {world} bleibt, wie sie ist."
   },
   "resourceBar": {
     "capSuffix": "/{n}",

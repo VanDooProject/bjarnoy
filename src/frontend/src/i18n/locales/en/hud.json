@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Settlement",
     "leaderboards": "Leaderboards",
-    "messages": "Messages",
-    "reports": "Reports",
     "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profile",
     "settings": "Settings",
-    "logout": "Log out"
+    "logout": "Log out",
+    "switchWorld": "Switch world",
+    "worldLine": "{world} · ×{factor} speed",
+    "worldKeepsSettlement": "Your settlement in {world} stays as it is."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
