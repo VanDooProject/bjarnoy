@@ -11535,7 +11535,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11590,7 +11593,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11639,7 +11645,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11688,7 +11697,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11737,7 +11749,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11786,7 +11801,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11835,7 +11853,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11884,7 +11905,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11933,7 +11957,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -11982,7 +12009,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12031,7 +12061,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12080,7 +12113,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12129,7 +12165,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12178,7 +12217,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12227,7 +12269,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12276,7 +12321,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12325,7 +12373,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12374,7 +12425,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12423,7 +12477,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -12472,7 +12529,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14684,7 +14744,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14736,7 +14799,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14782,7 +14848,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14828,7 +14897,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14874,7 +14946,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14920,7 +14995,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -14966,7 +15044,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15012,7 +15093,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15058,7 +15142,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15104,7 +15191,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15150,7 +15240,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15196,7 +15289,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15242,7 +15338,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15288,7 +15387,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15334,7 +15436,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15380,7 +15485,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15426,7 +15534,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15472,7 +15583,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15518,7 +15632,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -15564,7 +15681,10 @@
         "iron": 0
       },
       "allowedTerrain": [
-        "grass"
+        "forest",
+        "grass",
+        "mountain",
+        "sand"
       ],
       "requiresCoastalWater": false,
       "alsoOnCoastalWater": false,
@@ -22962,6 +23082,7 @@
       "allowedTerrain": [
         "forest",
         "grass",
+        "mountain",
         "sand"
       ],
       "requiresCoastalWater": false,
@@ -23017,6 +23138,7 @@
       "allowedTerrain": [
         "forest",
         "grass",
+        "mountain",
         "sand"
       ],
       "requiresCoastalWater": false,
@@ -23066,6 +23188,7 @@
       "allowedTerrain": [
         "forest",
         "grass",
+        "mountain",
         "sand"
       ],
       "requiresCoastalWater": false,
@@ -23115,6 +23238,7 @@
       "allowedTerrain": [
         "forest",
         "grass",
+        "mountain",
         "sand"
       ],
       "requiresCoastalWater": false,

@@ -813,6 +813,18 @@ describe('WorldModel.placeBuilding — fishing hut and sawmill', () => {
     expect(model.getTile(grass.q, grass.r).buildingType).toBe('sawmill');
   });
 
+  it.each(['forest', 'sand'] as const)('places a sawmill on a river over %s: the river replaces the ground under it', (ground) => {
+    // Regression: the mills were held to grass under the river, so a river over any other ground refused them.
+    const model = new WorldModel(20260825);
+    const { settlement } = foundLandedSettlement(model);
+    const radius = model.borderRadius(settlement);
+    const hex = findOwnedHex(model, settlement, radius, (c) => model.getTile(c.q, c.r).terrain === ground && model.getTile(c.q, c.r).buildingType === undefined);
+    model.setRiverTiles([riverTile(hex, 'straight')]);
+
+    expect(model.placeBuilding(settlement.id, hex, 'sawmill')).toBe(true);
+    expect(model.getTile(hex.q, hex.r).buildingType).toBe('sawmill');
+  });
+
   it('refuses a sawmill on plain grass with no river at all', () => {
     const model = new WorldModel(20260825);
     const { settlement } = foundLandedSettlement(model);

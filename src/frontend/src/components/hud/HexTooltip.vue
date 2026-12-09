@@ -15,7 +15,7 @@ import BuildingOutputText from './BuildingOutputText.vue';
 import ResourceCost from '../ResourceCost.vue';
 import { scaleOutput } from '../../lib/map/buildingEconomy';
 import { useWorldStore } from '../../stores/world';
-import { buildingName, terrainName, wastedTerrainName, giantName, campName, beastName, endgameName } from '../../i18n/catalogueNames';
+import { buildingName, wastedTerrainName, giantName, campName, beastName, endgameName, groundName } from '../../i18n/catalogueNames';
 
 // Mirrors textures.ts's WASTED_TEXTURE_KEY (grass/forest/sand -> their
 // wasted-island art family) plus the coastal case (sea bordering wasted
@@ -63,12 +63,11 @@ const title = computed(() => {
   if (subject.kind === 'camp') return campName(subject.family);
   if (subject.kind === 'utgardwall') return endgameName(subject.gate ? 'utgardgate' : 'utgardwall');
   if (subject.kind === 'jotuntower') return endgameName('jotunwatchtower');
-  if (subject.isRiver) return t('hud.hoverTooltip.river');
-  if (subject.wasted) {
+  if (!subject.isRiver && subject.wasted) {
     const key = WASTED_TERRAIN_LABEL_KEY[subject.terrain];
     if (key) return wastedTerrainName(key);
   }
-  return terrainName(subject.terrain);
+  return groundName(subject.terrain, subject.isRiver);
 });
 
 const level = computed(() => {

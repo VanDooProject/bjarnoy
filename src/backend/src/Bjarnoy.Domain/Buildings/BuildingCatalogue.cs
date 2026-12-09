@@ -415,7 +415,7 @@ public static class BuildingCatalogue
             // percentage of that Lumberjack's own production, applied in
             // Totals(IEnumerable{PlacedBuilding}, Func{HexCoord,Terrain}?).
             BuildingType.Sawmill =>
-                Producer(type, level, Grass, ResourceAmounts.Zero, new ResourceAmounts(Wood: 41500, Stone: 59500, Food: 5950, Iron: 0), growth: 1.313)
+                Producer(type, level, RiverGround, ResourceAmounts.Zero, new ResourceAmounts(Wood: 41500, Stone: 59500, Food: 5950, Iron: 0), growth: 1.313)
                     with
                     {
                         RequiresRiverShape = SawmillRiverShapes,
@@ -433,7 +433,7 @@ public static class BuildingCatalogue
             // grinds grain, and PumpkinFarm is a different crop (see
             // RadiusBoostTargets).
             BuildingType.CropMill =>
-                Producer(type, level, Grass, ResourceAmounts.Zero, new ResourceAmounts(Wood: 59500, Stone: 41500, Food: 5950, Iron: 0), growth: 1.313)
+                Producer(type, level, RiverGround, ResourceAmounts.Zero, new ResourceAmounts(Wood: 59500, Stone: 41500, Food: 5950, Iron: 0), growth: 1.313)
                     with { RequiresRiverShape = CropMillRiverShapes },
             // The Weaponsmith (display name; the type stays Smithy). No
             // production of its own — a troop-upgrade building only (costs and
@@ -661,6 +661,15 @@ public static class BuildingCatalogue
     private static readonly IReadOnlySet<Terrain> Ridge = new HashSet<Terrain> { Terrain.Mountain };
     private static readonly IReadOnlySet<Terrain> Grass = new HashSet<Terrain> { Terrain.Grass };
     private static readonly IReadOnlySet<Terrain> Bog = new HashSet<Terrain> { Terrain.Bog };
+
+    /// <summary>
+    /// The ground a river building (Sawmill, Crop Mill, bridge) accepts under its river tile: every land ground a river runs
+    /// over. A river replaces the ground it runs over (the ground under it is only what the map would show without the river),
+    /// so these buildings are gated by the river alone (<see cref="BuildingDefinition.RequiresRiverShape"/>, its width and
+    /// variant). Bog is left out: a water course on bog is a creek, not a river tile.
+    /// </summary>
+    private static readonly IReadOnlySet<Terrain> RiverGround =
+        new HashSet<Terrain> { Terrain.Grass, Terrain.Forest, Terrain.Sand, Terrain.Mountain };
 
     private static readonly IReadOnlySet<BogTileKind> PlainBogOnly = new HashSet<BogTileKind> { BogTileKind.Bog };
     private static readonly IReadOnlySet<BogTileKind> CreekOnly = new HashSet<BogTileKind> { BogTileKind.Creek };
@@ -1109,8 +1118,8 @@ public static class BuildingCatalogue
     ];
 
     /// <summary>
-    /// The bridge over a wide river hex (<c>docs/design/economy.md</c> section 5): it stands on the river tile itself (grass, forest or
-    /// sand under it), on a Straight, Bend or Bend60 tile only (<see cref="BuildingDefinition.RequiresRiverShape"/>; any river art
+    /// The bridge over a wide river hex (<c>docs/design/economy.md</c> section 5): it stands on the river tile itself (whatever ground is
+    /// under it), on a Straight, Bend or Bend60 tile only (<see cref="BuildingDefinition.RequiresRiverShape"/>; any river art
     /// variant, the bridge swaps it for the plain channel). <see cref="Settlement.PlanBuild"/> additionally requires the tile to be a wide
     /// river and the island not wasted. Unlocks at LH 7 behind a level-1 Town Square; no production, storage or claim of its own.
     /// </summary>
@@ -1120,7 +1129,7 @@ public static class BuildingCatalogue
         Level = level,
         Cost = BridgeCosts[level - 1],
         BuildDuration = BuildTime(BuildingType.Bridge, level),
-        AllowedTerrain = new HashSet<Terrain> { Terrain.Grass, Terrain.Forest, Terrain.Sand },
+        AllowedTerrain = RiverGround,
         RequiresRiverShape = SawmillRiverShapes,
     };
 

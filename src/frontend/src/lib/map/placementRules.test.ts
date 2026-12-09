@@ -7,7 +7,7 @@ import { isLakeFishingHut, lakeFishingHutArt, placementRuleFor, setPlacementRule
 import type { Tile } from './types';
 
 const SNAPSHOT = catalogue.data as unknown as BuildingDefinitionResponse[];
-const types = (tile: Partial<Tile>) => categoriesFor(tile as Tile).flatMap((c) => c.buildings.map((b) => b.type));
+const types = (tile: Partial<Tile>) => categoriesFor(tile as Tile, undefined).flatMap((c) => c.buildings.map((b) => b.type));
 
 // The suite's setup registers the snapshot; every test here that swaps the rules puts it back.
 afterEach(() => setPlacementRules(SNAPSHOT));
@@ -49,14 +49,14 @@ describe('the placement rules come from the building catalogue', () => {
   it('lists a building the catalogue adds in its ring category and order, with no client change', () => {
     const farm = SNAPSHOT.find((d) => d.type === 'farm' && d.level === 1)!;
     setPlacementRules([...SNAPSHOT, { ...farm, type: 'newfarm', ringCategory: 'resource', ringOrder: -1 }]);
-    const resource = categoriesFor({ terrain: 'grass' } as Tile).find((c) => c.id === 'resource')!;
+    const resource = categoriesFor({ terrain: 'grass' } as Tile, undefined).find((c) => c.id === 'resource')!;
     expect(resource.buildings[0].type).toBe('newfarm');
   });
 
   it('orders the categories (resource first, ships after military) and the buildings by the catalogue\'s ring order', () => {
-    expect(categoriesFor({ terrain: 'grass' } as Tile).map((c) => c.id)).toEqual(['resource', 'military', 'logistics', 'defense', 'religion']);
-    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile).map((c) => c.id)).toEqual(['resource', 'ships', 'defense', 'religion']);
-    expect(categoriesFor({ terrain: 'grass' } as Tile).find((c) => c.id === 'military')!.buildings.map((b) => b.type)).toEqual([
+    expect(categoriesFor({ terrain: 'grass' } as Tile, undefined).map((c) => c.id)).toEqual(['resource', 'military', 'logistics', 'defense', 'religion']);
+    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile, undefined).map((c) => c.id)).toEqual(['resource', 'ships', 'defense', 'religion']);
+    expect(categoriesFor({ terrain: 'grass' } as Tile, undefined).find((c) => c.id === 'military')!.buildings.map((b) => b.type)).toEqual([
       'archeryrange',
       'siegeworkshop',
       'barracks',
