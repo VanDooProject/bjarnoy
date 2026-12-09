@@ -25,6 +25,12 @@ public class GoldenRegenerationTests
 
     private sealed record Candidate(int Seed, GeneratedIsland Island);
 
+    /// <summary>
+    /// The river and bog goldens are version-1 fixtures (their readers, RiverGenerationGoldenTests / BogGenerationGoldenTests and
+    /// the frontend twins, pin <see cref="MountainGenVersions.V1"/>), so they are regenerated from version-1 worlds too.
+    /// </summary>
+    private static WorldGenerationOptions V1Options(int seed) => TestWorlds.Options(seed) with { MountainGenVersion = MountainGenVersions.V1 };
+
     [Fact]
     public void Regenerate_river_generation_golden()
     {
@@ -33,7 +39,7 @@ public class GoldenRegenerationTests
         var candidates = new List<Candidate>();
         for (var seed = 1; seed <= 40; seed++)
         {
-            var world = new WorldGenerator(TestWorlds.Options(seed)).Generate(TestContext.Current.CancellationToken);
+            var world = new WorldGenerator(V1Options(seed)).Generate(TestContext.Current.CancellationToken);
             candidates.AddRange(world.Islands.Where(i => i.RiverTiles.Count > 0).Select(i => new Candidate(seed, i)));
         }
 
@@ -47,7 +53,7 @@ public class GoldenRegenerationTests
                 return false;
             }
 
-            var options = TestWorlds.Options(c.Seed);
+            var options = V1Options(c.Seed);
             var sampler = new TerrainSampler(options);
             var land = c.Island.Tiles.ToDictionary(t => t, t => sampler.TerrainAt(t));
             var stats = new RiverGenerator.RiverStats();
@@ -92,7 +98,7 @@ public class GoldenRegenerationTests
             "Cross-language parity fixture for river generation (RiverGenerator.Generate backend / generateRivers frontend): given an island's tiles (with terrain), a world seed, an island index, and wasted/allowConfluence flags, both sides must trace the same rivers in the same order. Covers: the smallest green island that keeps any rivers (a small drainage network), a stream that widens on a straight tile, a smallwide Y where two streams join, a river-width confluence (a tributary widened before joining), a stream joining a river at the wide Y (the river-stream Y), a stream that widens on the Straight tile right before its sea mouth (the mouth itself is river width), a green island whose traced rivers collide into a confluence, a green island whose river takes at least one sharp (bend60) turn, a green island with a stream carved out of a mountain-enclosed valley (valley streams), and a wasted island whose lava stream (allowConfluence: false) never merges. Every scenario is a real island of a real WorldGenerator.Generate() run at the default world size (the smallest one of seeds 1-40 with the wanted feature; of seeds 1-8 for the valley stream), so terrain, depth-field noise and the river trace all agree byte-for-byte with what that seed really produces. Regenerate with GoldenRegenerationTests (BJARNOY_REGEN_GOLDENS=1). RiverGenerationGoldenTests.cs (backend) and riverGenerator.golden.test.ts (frontend) each compute against this fixture using their own production river-tracing implementation, then assert the frozen `rivers` list below (order matters: sorted by (q, r), same as RiverGenerator.BuildRiverTiles's own output order).",
             options)).Append(",\n  \"scenarios\": [\n");
 
-        var sampler = (Func<int, TerrainSampler>)(seed => new TerrainSampler(TestWorlds.Options(seed)));
+        var sampler = (Func<int, TerrainSampler>)(seed => new TerrainSampler(V1Options(seed)));
         for (var s = 0; s < scenarios.Length; s++)
         {
             var (name, pick) = scenarios[s];
@@ -420,7 +426,7 @@ public class GoldenRegenerationTests
         var candidates = new List<Candidate>();
         for (var seed = 1; seed <= 40; seed++)
         {
-            var world = new WorldGenerator(TestWorlds.Options(seed)).Generate(TestContext.Current.CancellationToken);
+            var world = new WorldGenerator(V1Options(seed)).Generate(TestContext.Current.CancellationToken);
             candidates.AddRange(world.Islands.Where(i => !i.IsWasted && i.BogTiles.Count > 0).Select(i => new Candidate(seed, i)));
         }
 
@@ -432,7 +438,7 @@ public class GoldenRegenerationTests
             i.BogTiles.Count(t => t.Kind == BogTileKind.Mouth && t.InDirections[0] != t.WaterEdges[0]);
 
         var samplers = new Dictionary<int, TerrainSampler>();
-        TerrainSampler SamplerOf(int seed) => samplers.TryGetValue(seed, out var s) ? s : samplers[seed] = new TerrainSampler(TestWorlds.Options(seed));
+        TerrainSampler SamplerOf(int seed) => samplers.TryGetValue(seed, out var s) ? s : samplers[seed] = new TerrainSampler(V1Options(seed));
 
         // A creek spring whose creek runs into a lake (the guarantee's spawn bog) as opposed to out to a river (a rolled spawn).
         static bool FeedsLake(GeneratedIsland island, BogTile spring)
@@ -472,7 +478,7 @@ public class GoldenRegenerationTests
             ("green_island_enclosed_pocket", Smallest("pocket", c => IsPocket(c, SamplerOf(c.Seed)))),
             ("green_island_two_lakes", Smallest("two lakes", c => Outflows(c.Island) >= 2)),
             ("green_island_inland_lake", Smallest("inland lake", c => EnclosedWater.Pockets(c.Island.Tiles, SamplerOf(c.Seed).IsLand)
-                .Any(p => p.Count >= TestWorlds.Options(c.Seed).BogPocketMinTiles && p.All(c.Island.InlandLakeTiles.Contains)))),
+                .Any(p => p.Count >= V1Options(c.Seed).BogPocketMinTiles && p.All(c.Island.InlandLakeTiles.Contains)))),
         };
 
         var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
