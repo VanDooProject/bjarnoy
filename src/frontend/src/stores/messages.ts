@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ApiError, api } from '../api/client';
+import { api } from '../api/client';
 import type { ConversationResponse } from '../api/types';
 
 // How often the unread count and the conversation list re-poll while the HUD is mounted: other players write at unpredictable
@@ -24,27 +24,35 @@ export const useMessagesStore = defineStore('messages', {
     page: 1,
     loading: false,
     loadingMore: false,
-    error: null as string | null,
+    /** The last fetch failed (the Messages UI words it, see `messages.loadError`). */
+    failed: false,
+    /** Newest `load()` call; an older response arriving later is dropped. */
+    loadSeq: 0,
     pollHandle: null as ReturnType<typeof setInterval> | null,
   }),
   getters: {
     unreadCount: (state): number => state.items.reduce((sum, c) => sum + c.unreadCount, 0),
   },
   actions: {
-    /** Fetches the newest page and merges it over the older pages already loaded (a conversation keeps one row, the newest data wins). */
+    /**
+     * Fetches the newest page and merges it over the older pages already loaded (a conversation keeps one row, the newest data
+     * wins). Only the newest call counts: a response that arrives after a later call started is dropped.
+     */
     async load() {
+      const seq = ++this.loadSeq;
       this.loading = true;
       try {
         const result = await api.listConversations({ page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+        if (seq !== this.loadSeq) return;
         const fresh = new Set(result.items.map((c) => c.otherUserId));
         this.items = [...result.items, ...this.items.filter((c) => !fresh.has(c.otherUserId))];
         if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
-        this.error = null;
+        this.failed = false;
         this.loaded = true;
-      } catch (err) {
-        this.error = err instanceof ApiError ? err.message : 'Could not load messages.';
+      } catch {
+        if (seq === this.loadSeq) this.failed = true;
       } finally {
-        this.loading = false;
+        if (seq === this.loadSeq) this.loading = false;
       }
     },
     /** The next older page, appended. */
@@ -58,8 +66,8 @@ export const useMessagesStore = defineStore('messages', {
         this.items = [...this.items, ...result.items.filter((c) => !known.has(c.otherUserId))];
         this.page = next;
         this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
-      } catch (err) {
-        this.error = err instanceof ApiError ? err.message : 'Could not load messages.';
+      } catch {
+        this.failed = true;
       } finally {
         this.loadingMore = false;
       }
@@ -67,14 +75,13 @@ export const useMessagesStore = defineStore('messages', {
     /** Marks one conversation read: the count drops at once, then the list is refreshed from the server. */
     async markRead(otherUserId: string) {
       const row = this.items.find((c) => c.otherUserId === otherUserId);
-      const hadUnread = !!row && row.unreadCount > 0;
       if (row) row.unreadCount = 0;
       try {
         await api.markConversationRead(otherUserId);
       } catch {
         // The next poll brings the real count back.
       }
-      if (hadUnread) await this.load();
+      await this.load();
     },
     /** Starts (or restarts) the light background poll the Messages icon's badge relies on. */
     startPolling() {

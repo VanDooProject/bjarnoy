@@ -19,7 +19,7 @@ onMounted(() => void messages.load());
 
 <template>
   <div class="conversation-list" data-testid="conversation-list">
-    <p v-if="!messages.loaded && messages.error" class="note error">{{ messages.error }}</p>
+    <p v-if="!messages.loaded && messages.failed" class="note error">{{ t('messages.loadError') }}</p>
     <p v-else-if="!messages.loaded" class="note">{{ t('common.states.loading') }}</p>
     <p v-else-if="messages.items.length === 0" class="note">{{ t('messages.empty') }}</p>
     <template v-else>
@@ -30,7 +30,7 @@ onMounted(() => void messages.load());
         :selected="conversation.otherUserId === selectedId"
         @open="$emit('open', conversation.otherUserId)"
       />
-      <p v-if="messages.error" class="note error">{{ messages.error }}</p>
+      <p v-if="messages.failed" class="note error">{{ t('messages.loadError') }}</p>
       <button v-if="messages.hasMore" type="button" class="more" :disabled="messages.loadingMore" data-testid="conversation-load-more" @click="messages.loadMore()">
         {{ t('messages.loadMore') }}
       </button>

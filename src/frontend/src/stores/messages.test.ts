@@ -77,6 +77,38 @@ describe('messages store', () => {
     expect(api.listConversations).toHaveBeenCalledTimes(2);
   });
 
+  it('drops a response that arrives after a newer load started', async () => {
+    let resolveOld!: (v: unknown) => void;
+    api.listConversations.mockImplementationOnce(() => new Promise((r) => (resolveOld = r)));
+    const store = useMessagesStore();
+    const stale = store.load();
+    api.listConversations.mockResolvedValueOnce({ items: [conversation('a', 0)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    await store.load();
+    resolveOld({ items: [conversation('a', 5)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    await stale;
+    expect(store.unreadCount).toBe(0);
+    expect(store.loading).toBe(false);
+  });
+
+  it('refreshes after marking read even when the conversation was not in the list', async () => {
+    const store = useMessagesStore();
+    api.markConversationRead.mockResolvedValue({ markedRead: 1 });
+    api.listConversations.mockResolvedValueOnce({ items: [conversation('new', 0)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    await store.markRead('new');
+    expect(api.listConversations).toHaveBeenCalledTimes(1);
+    expect(store.items.map((c) => c.otherUserId)).toEqual(['new']);
+  });
+
+  it('flags a failed fetch and clears the flag on the next success', async () => {
+    const store = useMessagesStore();
+    api.listConversations.mockRejectedValueOnce(new Error('offline'));
+    await store.load();
+    expect(store.failed).toBe(true);
+    api.listConversations.mockResolvedValueOnce({ items: [], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    await store.load();
+    expect(store.failed).toBe(false);
+  });
+
   it('stops polling and forgets everything on reset', async () => {
     api.listConversations.mockResolvedValue({ items: [conversation('a', 1)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     const store = useMessagesStore();
