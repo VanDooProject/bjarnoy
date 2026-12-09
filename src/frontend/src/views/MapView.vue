@@ -41,10 +41,7 @@ import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
-  foundingLock,
-  canFoundAt,
   isCampSite,
-  isShorelineHex,
 } from '../lib/founding';
 import RingMenu, { type RingAction, type RingBuilding, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
@@ -112,7 +109,7 @@ import { routeProgressAt } from '../lib/units/armyProgress';
 import { foreignArmyLiveCoord } from '../lib/map/armyOverlay';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
-import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
+import { campLockAcross, foundingArmiesStandingAt, isFoundingMission } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
 import { armyStacksAreFleet } from '../lib/units/armyDispatch';
@@ -1265,7 +1262,7 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
-const { foundingLockHint } = useArmyFoundingOffers();
+const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
@@ -1313,26 +1310,11 @@ function rootActionList(): RingAction[] {
     return [...siegeActions(tile), ...campActions(tile), sendArmyAction(tile)];
   }
   if (isUnclaimedTile.value) {
-    const onCoast = isShorelineHex(tile, world.model.terrainOf);
-    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
-    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
-    // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
+    // An own army standing right here settles on the spot.
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
-    // A river hex is never founded on: the river replaces the ground under it.
-    const foundable = canFoundAt(tile, (c) => world.model.getRiverTile(c.q, c.r));
+    const founding = foundingBubbleAt(tile, settlesHere);
     return [
-      ...(foundable
-        ? [
-            {
-              id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-              label: onCoast
-                ? t('hud.ringMenu.actions.landHere')
-                : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
-              disabled: lock !== null,
-              hint: lock ? foundingLockHint(lock) : undefined,
-            },
-          ]
-        : []),
+      ...(founding ? [founding] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
