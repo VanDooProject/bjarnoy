@@ -53,6 +53,9 @@
   damage to buildings on land") in the MD design docs under `docs/design/` — the doc for that topic, or a new one if none fits
 - only things that make sense and are settled (a closed rule, not a half-thought or a question still being discussed)
 - ask me before saving: name the doc and the exact text, and write it only after I say yes
+- show proposed doc text (dev docs, player docs, AGENTS.MD) as a Markdown blockquote (`> ...`) under a line naming the doc and
+  the place it goes (`path:line`, which bullet it replaces), one quote per doc; a change inside a sentence is written as
+  the quoted words being added or removed
 - write down only what I asked for or decided: no "not planned" / "won't do" entries unless I explicitly list something as a
   don't or no-go
 
