@@ -39,6 +39,11 @@ npm run test:visual:update          # rewrite the baselines that changed
 `scripts/visual.sh` runs `vite build` and Playwright inside the image with the repo mounted. There is no CI job that
 writes baselines.
 
+Screens with tile or building art (docs, ring cards, building windows) depend on the vendored
+`vendor/bg_assets_hextile`: it has to be at the commit the submodule pins (`git ls-tree HEAD
+src/frontend/vendor/bg_assets_hextile`) before updating, or the baselines are made with the wrong art and CI rejects
+them. A PR that bumps the art pin updates those baselines in the same PR.
+
 ## Reviewing a baseline change
 
 1. A PR that changes how something looks runs `npm run test:visual:update` and commits the changed PNGs under
