@@ -19,8 +19,7 @@ import { useIsMobile } from '../../composables/useIsMobile';
 import { barMenuHorizontal, useAnchoredMenu } from '../../composables/useAnchoredMenu';
 import { vPhoneHidden } from '../../composables/usePhoneLayer';
 import { fadeChip } from '../../lib/hud/chipMotion';
-import { profileLocation } from '../../lib/profileRoute';
-import { settingsLocation } from '../../lib/modalRoute';
+import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import { DEMO_MODE } from '../../config';
 import HudMenuLocaleRow from './HudMenuLocaleRow.vue';
 import ProfileNudge from '../onboarding/ProfileNudge.vue';
@@ -167,12 +166,12 @@ function onMenuEntryClick(entry: HudNavEntry, close: () => void) {
   close();
   entry.go();
 }
-const profileHref = computed(() => router.resolve('/profile').href);
+const profileHref = computed(() => router.resolve(profileLocation(router)).href);
 function goToProfile() {
   closeAccountMenu();
   router.push(profileLocation(router));
 }
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   closeAccountMenu();
   router.push(settingsLocation(router));

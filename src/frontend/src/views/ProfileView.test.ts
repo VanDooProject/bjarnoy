@@ -30,13 +30,14 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-const routeParams: { userName?: string } = {};
+// The window's query: `?profile=<userName>`.
+const routeQuery: { profile?: string | null } = {};
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>();
   return {
     ...actual,
-    useRoute: () => ({ params: routeParams }),
+    useRoute: () => ({ query: routeQuery }),
   };
 });
 
@@ -57,7 +58,7 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
-  routeParams.userName = 'ragnar';
+  routeQuery.profile = 'ragnar';
 });
 
 function ownProfileAuth() {

@@ -121,7 +121,7 @@ async function mockLeaderboardApi(
 
 async function gotoLeaderboards(page: Page) {
   await page.addInitScript((worldId) => localStorage.setItem('bjarnoy.worldId', worldId), WORLD_ID);
-  await page.goto('/leaderboards');
+  await page.goto('/settlement?leaderboards');
   // The directory fetch is async even against a mocked, instant response —
   // wait for the real tabs to render rather than a fixed sleep.
   await page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Score' }).first().waitFor();
@@ -139,10 +139,10 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
     await loginTestUser(page);
     await SettlementPage.found(page);
     await clickHudMenuEntry(page, 'Leaderboards');
-    await page.waitForURL('**/leaderboards');
+    await page.waitForURL('**/settlement?leaderboards*');
 
     // Owner decision: leaderboards opens as a modal over whatever page was
-    // showing before (App.vue's modal-route pattern, lib/modalRoute.ts),
+    // showing before (a `?leaderboards` query key on it, lib/modalRoute.ts),
     // exactly like the profile modal — not a full-page navigation.
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -157,7 +157,7 @@ test.describe('leaderboards', { tag: '@g2' }, () => {
   });
 
   test('shows the no-live-world hint when no world has been joined', async ({ page }) => {
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     await expect(page.getByText('No live world to show leaderboards for.')).toBeVisible();
   });
 
@@ -289,7 +289,7 @@ test.describe('leaderboards on a phone', { tag: '@g2' }, () => {
   test('lists the boards first, drills into one, and the back chevron returns to the list before closing', async ({ page }) => {
     await mockLeaderboardApi(page, { first: { items: [scoreEntry(1), scoreEntry(2)], nextAfterRank: null } });
     await page.addInitScript((worldId) => localStorage.setItem('bjarnoy.worldId', worldId), WORLD_ID);
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
 
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('.mobile-title')).toHaveText('Leaderboards');

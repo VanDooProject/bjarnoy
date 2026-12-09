@@ -37,7 +37,6 @@ const router = createRouter({
   routes: [
     { path: '/settlement', component: { template: '<div />' } },
     { path: '/docs', component: { template: '<div />' } },
-    { path: '/reports/:reportId', component: { template: '<div />' } },
   ],
 });
 

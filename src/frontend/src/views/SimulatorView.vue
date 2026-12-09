@@ -113,7 +113,7 @@ async function runSimulation() {
       <span class="brand">{{ $t('common.brand.name') }}</span>
       <div class="topbar-actions">
         <LocaleSwitcher />
-        <router-link to="/reports" class="back">{{ $t('simulator.back') }}</router-link>
+        <router-link to="/settlement?reports" class="back">{{ $t('simulator.back') }}</router-link>
       </div>
     </header>
 

@@ -492,7 +492,7 @@ test.describe('mobile HUD bar', () => {
     await expect(logout).toBeVisible();
 
     await profile.click();
-    await expect(page).toHaveURL('/profile');
+    await expect(page).toHaveURL(/\/settlement\?profile(#.*)?$/);
   });
 
   // Regression: the drawer's resting height used to come from the content
@@ -748,7 +748,7 @@ test.describe('mobile HUD drawer on non-map pages', () => {
   // mount outside the HUD drawer hides itself at phone width.
   test('no page shows the language switcher outside the drawer', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/reports', '/impressum', '/docs', '/docs/tech-tree']) {
+    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/?reports', '/impressum', '/docs', '/docs/tech-tree']) {
       await page.goto(path);
       // The page has rendered (its HUD bar, a standalone page's own switcher,
       // or the bar-less pre-founding map view's floating links), so this can't
@@ -802,7 +802,7 @@ test.describe('mobile HUD drawer on non-map pages', () => {
     }).toPass();
 
     await page.getByRole('link', { name: /Reports/ }).first().click();
-    await expect(page).toHaveURL(/\/reports/);
+    await expect(page).toHaveURL(/\?reports/);
   });
 });
 

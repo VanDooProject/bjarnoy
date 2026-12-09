@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// The battle-reports inbox as a modal over whatever page
-// was showing before — see lib/modalRoute.ts and App.vue's own comment on
-// the background-route pattern this sits on top of, and profile/
+// The battle-reports inbox as a modal over the current page
+// (`?reports` / `?report=<id>`) — see lib/modalRoute.ts and App.vue, and profile/
 // ProfileModal.vue for the sibling this mirrors. ReportsView.vue keeps all
 // of the actual reports logic (data loading, the kind filter, which rows are
 // open); this component only wires it into RouteModal.vue's shared

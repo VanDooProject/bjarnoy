@@ -15,10 +15,7 @@ function testRouter() {
     routes: [
       { path: '/', name: 'landing', component: stub },
       { path: '/settlement', name: 'settlement', component: stub },
-      { path: '/leaderboards', name: 'leaderboards', component: stub },
       { path: '/messages', name: 'messages', component: stub },
-      { path: '/reports', name: 'reports', component: stub },
-      { path: '/guild', name: 'guild', component: stub },
       { path: '/docs', name: 'docs', component: stub },
     ],
   });
@@ -82,10 +79,10 @@ describe('useHudNavEntries', () => {
     const hrefs = Object.fromEntries(api.entries.value.map((e) => [e.id, e.href]));
     expect(hrefs).toEqual({
       settlement: '/settlement',
-      leaderboards: '/leaderboards',
+      leaderboards: '/settlement?leaderboards',
       messages: '/messages',
-      reports: '/reports',
-      guild: '/guild',
+      reports: '/settlement?reports',
+      guild: '/settlement?guild',
       docs: '/docs',
     });
   });
@@ -99,9 +96,17 @@ describe('useHudNavEntries', () => {
     expect(api.entries.value.find((e) => e.id === 'settlement')?.active).toBe(true);
   });
 
-  it('marks the entry of the current route active', async () => {
-    const { api } = await setup('/guild');
-    expect(api.entries.value.find((e) => e.active)?.id).toBe('guild');
+  it('marks the entry of the open window active, and not the page underneath', async () => {
+    const { api } = await setup('/settlement?guild');
+    usePlayerStore().hasFoundedSettlement = true;
+    expect(api.entries.value.filter((e) => e.active).map((e) => e.id)).toEqual(['guild']);
+  });
+
+  it('marks Reports active for the list and for one report', async () => {
+    const { api, router } = await setup('/settlement?reports');
+    expect(api.entries.value.find((e) => e.active)?.id).toBe('reports');
+    await router.push('/settlement?report=r1');
+    expect(api.entries.value.find((e) => e.active)?.id).toBe('reports');
   });
 
   it('carries the unread reports count as the reports badge', async () => {
@@ -112,10 +117,10 @@ describe('useHudNavEntries', () => {
     expect(api.entries.value.find((e) => e.id === 'reports')?.badge).toBe(1);
   });
 
-  it('navigates to the entry target', async () => {
+  it('navigates to the entry target: a window key over the current page', async () => {
     const { api, router } = await setup('/docs');
     api.entries.value.find((e) => e.id === 'guild')!.go();
     await new Promise((r) => setTimeout(r, 0));
-    expect(router.currentRoute.value.name).toBe('guild');
+    expect(router.currentRoute.value.fullPath).toBe('/docs?guild');
   });
 });
