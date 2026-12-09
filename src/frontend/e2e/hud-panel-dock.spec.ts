@@ -60,7 +60,7 @@ test.describe('HUD panel dock', { tag: '@g2' }, () => {
     await expect(toggle(page, 'quests')).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('the column shows the always-there construction and reports icons (disabled when empty) and icons of panels with something to show, building info first', async ({ page }) => {
+  test('the column shows the always-there construction icon (disabled when empty) and icons of panels with something to show, building info first', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     await SettlementPage.found(page);
 
@@ -68,15 +68,14 @@ test.describe('HUD panel dock', { tag: '@g2' }, () => {
     await expect(toggle(page, 'construction')).toBeDisabled();
     await expect(toggle(page, 'garrison')).toHaveCount(0);
     const buttons = page.getByTestId('hud-panel-column').locator('button');
-    // Reports is always there too, disabled while there is nothing to list; Messages is for signed-in players only.
-    await expect(toggle(page, 'reports')).toBeDisabled();
+    // Reports and Messages need a backend (and Messages an account): the demo has neither icon.
+    await expect(toggle(page, 'reports')).toHaveCount(0);
     await expect(toggle(page, 'messages')).toHaveCount(0);
-    await expect(buttons).toHaveCount(5);
+    await expect(buttons).toHaveCount(4);
     await expect(buttons.nth(0)).toHaveAttribute('data-testid', 'building-info-toggle');
     await expect(buttons.nth(1)).toHaveAttribute('data-testid', 'hud-panel-toggle-construction');
     await expect(buttons.nth(2)).toHaveAttribute('data-testid', 'hud-panel-toggle-armies');
     await expect(buttons.nth(3)).toHaveAttribute('data-testid', 'hud-panel-toggle-quests');
-    await expect(buttons.nth(4)).toHaveAttribute('data-testid', 'hud-panel-toggle-reports');
     // 16px from the bottom; and right of the left column, because Quests (bottom left by default) reaches down to it.
     await expect
       .poll(async () => (await box(page.getByTestId('hud-panel-column'))).x)
