@@ -198,12 +198,15 @@ async function mockSettlementsApi(page: Page) {
       const body = route.request().postDataJSON() as { building: string; level: number };
       state.placed = [{ q: 1, r: 0, building: body.building, level: body.level }];
       return route.fulfill({
-        json: settlement({
-          buildings: [
-            { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
-            { q: 1, r: 0, type: body.building, level: body.level },
-          ],
-        }),
+        json: {
+          settlement: settlement({
+            buildings: [
+              { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
+              { q: 1, r: 0, type: body.building, level: body.level },
+            ],
+          }),
+          warnings: [],
+        },
       });
     }
 

@@ -136,7 +136,8 @@ public class HexPathfinderGoldenTests
         var walls = new PalisadeIndex(
             raw.Walls.Select(w => new StandingWall(new HexCoord(w.Q, w.R), w.Gate, Owner)),
             c => terrain.GetValueOrDefault(Key(c), Terrain.Sea),
-            rivers.IsWide);
+            rivers.IsWide,
+            isRiver: rivers.IsRiver);
         // The bridges share the walls' owner; the "friend" army belongs to another owner the bridge owner is friends with.
         var bridges = new BridgeIndex(
             raw.Bridges.Select(b => new StandingBridge(new HexCoord(b.Q, b.R), b.Level, Owner)),
