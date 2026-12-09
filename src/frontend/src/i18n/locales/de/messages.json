@@ -7,7 +7,8 @@
   "pickConversation": "Wähle eine Unterhaltung aus",
   "panel": {
     "unread": "{count} ungelesen",
-    "open": "Nachrichten öffnen"
+    "open": "Nachrichten öffnen",
+    "back": "Zurück zu den Nachrichten"
   },
   "conversation": {
     "loadError": "Diese Unterhaltung konnte nicht geladen werden.",

@@ -801,8 +801,8 @@ test.describe('mobile HUD drawer on non-map pages', () => {
       expect(openBox.height).toBeGreaterThan(100);
     }).toPass();
 
-    await page.getByRole('link', { name: /Reports/ }).first().click();
-    await expect(page).toHaveURL(/\?reports/);
+    await page.getByRole('link', { name: /Guild/ }).first().click();
+    await expect(page).toHaveURL(/\?guild/);
   });
 });
 

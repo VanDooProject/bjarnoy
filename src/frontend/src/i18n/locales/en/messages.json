@@ -7,7 +7,8 @@
   "pickConversation": "Pick a conversation",
   "panel": {
     "unread": "{count} unread",
-    "open": "Open messages"
+    "open": "Open messages",
+    "back": "Back to messages"
   },
   "conversation": {
     "loadError": "Could not load this conversation.",

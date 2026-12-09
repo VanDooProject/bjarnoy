@@ -29,6 +29,7 @@ import { usePlayerStore } from '../../stores/player';
 import { useAccountWorldView } from '../../composables/useAccountWorldView';
 import { useLogout } from '../../composables/useLogout';
 import { useHudNavEntries, type HudNavEntry } from '../../composables/useHudNavEntries';
+import { isHudDrawerOpen } from '../../composables/hudDrawerOpenState';
 import { isHudDrawerPending } from '../../composables/hudDrawerPendingState';
 import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
@@ -47,6 +48,10 @@ const player = usePlayerStore();
 const { logout } = useLogout();
 const { entries } = useHudNavEntries();
 const { view: accountView } = useAccountWorldView();
+// The account section starts on its main rows each time the drawer opens.
+watch(isHudDrawerOpen, (open) => {
+  if (!open) accountView.value = 'main';
+});
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 function onEntryClick(entry: HudNavEntry) {

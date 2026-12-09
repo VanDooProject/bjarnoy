@@ -33,11 +33,10 @@ export async function gotoWorldMap(page: Page): Promise<void> {
 }
 
 /**
- * Clicks a secondary HUD destination (Leaderboards, Messages, Reports,
- * Guild, Docs, Landing) on a desktop-width bar: those entries live in the
+ * Clicks a secondary HUD destination (Leaderboards, Guild, Docs, Landing) on a desktop-width bar: those entries live in the
  * avatar's dropdown — the account menu when logged in, the returning-player
- * menu otherwise — except Docs, which sits inline in `.hud-nav` on a wide bar. `label` is the visible row text
- * (a Reports row may carry an unread count after it). One helper so no spec
+ * menu otherwise — except Docs, which sits inline in `.hud-nav` on a wide bar. `label` is the visible row text.
+ * One helper so no spec
  * has to know where the entries live; phone specs use the drawer instead.
  */
 export async function clickHudMenuEntry(page: Page, label: string): Promise<void> {

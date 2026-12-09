@@ -22,6 +22,7 @@ import HudPanelColumn from '../components/hud/HudPanelColumn.vue';
 import HudPanelDock from '../components/hud/HudPanelDock.vue';
 import QuestTray from '../components/onboarding/QuestTray.vue';
 import QueueDrawer from '../components/hud/QueueDrawer.vue';
+import MessagesChip from '../components/hud/MessagesChip.vue';
 import ReportsChip from '../components/hud/ReportsChip.vue';
 import ReportsSheet from '../components/hud/ReportsSheet.vue';
 import ArmyPanel from '../components/hud/ArmyPanel.vue';
@@ -955,6 +956,8 @@ const hasActiveDraft = useHasActiveDraft();
 // The phone's Reports chip: in the settlement view, with reports to list and no order being composed. Without it the sheet closes too.
 const panelContent = useHudPanelContent();
 const showReportsChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.reports.value);
+// The phone's Messages chip: the same places, for a signed-in player (the messages API needs an account).
+const showMessagesChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && !DEMO_MODE && auth.isAuthenticated);
 watch(showReportsChip, (shown) => {
   if (!shown) reportsSheetOpen.value = false;
 });
@@ -2133,6 +2136,7 @@ useQuickUpgradeInput({
       <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
+          <MessagesChip v-if="showMessagesChip" />
         </template>
       </BuildingHudLayer>
       <template v-if="isMobile">

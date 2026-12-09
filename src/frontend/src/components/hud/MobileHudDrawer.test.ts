@@ -10,6 +10,7 @@ import HudNav from './HudNav.vue';
 import MobileHudDrawer from './MobileHudDrawer.vue';
 import { usePlayerStore } from '../../stores/player';
 import { useAuthStore } from '../../stores/auth';
+import { useWorldStore } from '../../stores/world';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enOnboarding from '../../i18n/locales/en/onboarding.json';
@@ -81,7 +82,7 @@ async function mountDrawer(path: string, props: { hasResourceBar?: boolean } = {
   await router.isReady();
   return mount(MobileHudDrawer, {
     props,
-    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })] },
+    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true } },
   });
 }
 
@@ -164,5 +165,23 @@ describe('MobileHudDrawer account section', () => {
     expect(wrapper.find('[data-testid="drawer-account-settings"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="drawer-account-logout"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
+  });
+
+  it('shows the header block and swaps the account section to the world list in place', async () => {
+    foundAndOnboard();
+    usePlayerStore().nickname = 'Ragnar';
+    const world = useWorldStore();
+    world.worldName = 'Fenrir';
+    world.worldSpeedFactor = 2;
+    useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    const wrapper = await mountDrawer('/settlement', { hasResourceBar: true });
+    expect(wrapper.get('[data-testid="account-menu-name"]').text()).toBe('Ragnar');
+    expect(wrapper.get('[data-testid="account-menu-world"]').text()).toBe('Fenrir · ×2 speed');
+
+    await wrapper.get('[data-testid="account-switch-world"]').trigger('click');
+    expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="drawer-account-profile"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="account-switch-back"]').trigger('click');
+    expect(wrapper.find('[data-testid="drawer-account-profile"]').exists()).toBe(true);
   });
 });
