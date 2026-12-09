@@ -534,8 +534,9 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
             new PlaceBuildingRequest(building, 4), Ct);
 
         Assert.Equal(HttpStatusCode.OK, placed.StatusCode);
-        var withBuilding = await placed.ReadStrictAsync<SettlementResponse>(Ct);
-        var built = withBuilding.Buildings.Single(b => b.Q == target.Q && b.R == target.R);
+        var placedResponse = await placed.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct);
+        Assert.Empty(placedResponse.Warnings);
+        var built = placedResponse.Settlement.Buildings.Single(b => b.Q == target.Q && b.R == target.R);
         Assert.Equal(building, built.Type);
         Assert.Equal(4, built.Level);
 
