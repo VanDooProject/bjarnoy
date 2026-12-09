@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { foundSettlement } from './helpers';
+import { clickHudMenuEntry, foundSettlement } from './helpers';
 import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 type CameraView = { coord: { q: number; r: number }; zoom: number };
@@ -64,6 +64,45 @@ test('a camera hash that arrives while the map is mounted moves the camera', asy
   );
 
   await expect.poll(() => cameraView(page).then((v) => v.coord)).toEqual(target);
+});
+
+// Regression: opening a modal stashed the router's own path as the page behind it, whose hash is that of the last navigation, not
+// the camera the map wrote since (history.replaceState, past the router). A reload of the modal then put the map back elsewhere.
+// Reading the live hash back must also leave the camera where it is, not snap it to the hex centre the hash names.
+test('a modal opened over the map keeps the live camera behind it and leaves the camera in place', async ({ page }) => {
+  test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+  await foundSettlement(page);
+  const rawCamera = () =>
+    page.evaluate(() => {
+      const { x, y, zoom } = (window.__settlementRenderer() as unknown as { camera: { x: number; y: number; zoom: number } }).camera;
+      return { x, y, zoom };
+    });
+
+  const box = (await page.locator('.map-container canvas').boundingBox())!;
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx - 230, cy - 110, { steps: 8 });
+  await page.mouse.up();
+  const hashOf = (v: CameraView) => `#q=${v.coord.q}&r=${v.coord.r}&z=${v.zoom.toFixed(2)}`;
+  await expect
+    .poll(async () => new URL(page.url()).hash === hashOf(await cameraView(page)))
+    .toBe(true);
+  const hash = new URL(page.url()).hash;
+  const camera = await rawCamera();
+
+  await clickHudMenuEntry(page, 'Reports');
+  await page.waitForURL('**/reports');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => (history.state as { backgroundView?: unknown }).backgroundView)).toBe(`/settlement${hash}`);
+  expect(await rawCamera()).toEqual(camera);
+
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe(hash);
+  expect(await rawCamera()).toEqual(camera);
 });
 
 test('an invalid camera hash is ignored', async ({ page }) => {
