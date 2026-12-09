@@ -112,6 +112,7 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
       true,
       islandStats,
       peakPlanAt(list[0]!.q, list[0]!.r, world),
+      world.generation,
     );
     perIsland.push({ index, land: list.length, stats: islandStats, springLooks });
     const inlandSet = new Set(inlandLakes.map(coordKey));

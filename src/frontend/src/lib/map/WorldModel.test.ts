@@ -12,7 +12,7 @@ import { guardRange, placeCamps } from './campPlacement';
 import { BOG_REACH } from './bogGenerator';
 import { placeLakeProps } from './lakeProps';
 import { FOG_SCOUT_RING, floodFillLandmass, PREVIEW_ISLAND_FLOOD_MAX_RADIUS, PREVIEW_ISLAND_RADIUS, WorldModel } from './WorldModel';
-import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, MOUNTAIN_GEN_V2, peakPlanAt, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
+import { COMPACT_GENERATION, DEFAULT_GENERATION, MOUNTAIN_GEN_V1, MOUNTAIN_GEN_V2, peakPlanAt, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
@@ -2174,6 +2174,23 @@ describe('WorldModel bogland', () => {
     expect(model.hasPlainBogInReach(exactly)).toBe(true);
     expect(model.hasPlainBogInReach(beyond)).toBe(false);
     if (notPlain) expect(model.hasPlainBogInReach(notPlain)).toBe(false);
+  });
+
+  // `WorldGenerationOptions.Compact` sets BogReach 0: the rule is off, so a landing spot needs no bog (the backend keeps it too).
+  it('keeps a landing spot with no plain bog nearby on a compact world (bogReach 0 switches the rule off)', () => {
+    const compact = new WorldModel(DEMO_SEED, COMPACT_GENERATION);
+    const near = compact.findLandfall({ q: 0, r: 0 })!;
+    compact.placeGiantsForIsland(near, DEMO_SEED);
+    compact.setBogTiles([]);
+    expect(compact.hasPlainBogInReach(near)).toBe(true);
+    expect(compact.findLandfall(near)).not.toBeNull();
+
+    // The same empty bog on a default world has none in reach.
+    const normal = new WorldModel(DEMO_SEED);
+    const at = normal.findLandfall({ q: 0, r: 0 })!;
+    normal.placeGiantsForIsland(at, DEMO_SEED);
+    normal.setBogTiles([]);
+    expect(normal.hasPlainBogInReach(at)).toBe(false);
   });
 
   it('does not apply the bog rule before any island is generated (no bog is known yet)', () => {

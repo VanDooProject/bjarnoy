@@ -72,6 +72,10 @@ export interface WorldGenerationResponse {
   mountainRockiness: number;
   forestRockiness: number;
   mountainGenVersion: number;
+  /** A landing spot needs plain bog within this many hexes; 0 = rule and bog guarantee off (compact preset). */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee; 0 = off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */

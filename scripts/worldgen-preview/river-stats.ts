@@ -47,7 +47,7 @@ for (let seed = from; seed <= to; seed++) {
     islands++;
     const s = emptyRiverStats();
     const t0 = performance.now();
-    const tiles = generateRivers(island.tileList!, (c) => terrainAt(c.q, c.r, world), (c) => islandDepthAt(c.q, c.r, world), isLand, seed, index, false, true, s, peakPlanAt(island.tileList![0]!.q, island.tileList![0]!.r, world));
+    const tiles = generateRivers(island.tileList!, (c) => terrainAt(c.q, c.r, world), (c) => islandDepthAt(c.q, c.r, world), isLand, seed, index, false, true, s, peakPlanAt(island.tileList![0]!.q, island.tileList![0]!.r, world), world.generation);
     ms += performance.now() - t0;
     for (const k of Object.keys(stats) as (keyof typeof stats)[]) stats[k] += s[k];
     if (tiles.length === 0) return;
