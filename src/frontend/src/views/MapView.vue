@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import { buildingName, groundName } from '../i18n/catalogueNames';
-import { useRoute, useRouter } from 'vue-router';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
@@ -204,6 +204,8 @@ function writeCameraHash() {
   void router.replace({ path: route.path, query: route.query, hash });
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
+// A write still pending when the player navigates away would run mid-navigation and replace it with a write to this page.
+onBeforeRouteLeave(() => clearTimeout(cameraHashTimer));
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
