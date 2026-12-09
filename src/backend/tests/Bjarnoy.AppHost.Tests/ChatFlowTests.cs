@@ -72,9 +72,13 @@ public class ChatFlowTests(AppHostFixture fixture)
         await Assertions.Expect(alicePage.GetByText("Demo mode")).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         const string messageBody = "Skål — meet at the longhouse at dawn.";
-        await alicePage.Locator("textarea").FillAsync(messageBody);
-        await alicePage.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
-        await Assertions.Expect(alicePage.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
+        // `/messages/<id>` redirects to the Messages window over the page, with that conversation open.
+        var aliceWindow = alicePage.Locator("[data-testid=\"messages-modal\"]");
+        await Assertions.Expect(aliceWindow).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        Assert.Contains($"messages={bob.User.Id}", alicePage.Url);
+        await aliceWindow.Locator("[data-testid=\"message-input\"]").FillAsync(messageBody);
+        await aliceWindow.Locator("[data-testid=\"message-send\"]").ClickAsync();
+        await Assertions.Expect(aliceWindow.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
 
         // --- Bob reads it and reports it ---
         await using var bobContext = await browser.NewContextAsync();
@@ -83,19 +87,21 @@ public class ChatFlowTests(AppHostFixture fixture)
 
         await LogInAsync(bobPage, frontendUrl, bob.User.UserName, password, "/messages");
 
-        var conversationRow = bobPage.Locator(".conversation").First;
+        var bobWindow = bobPage.Locator("[data-testid=\"messages-modal\"]");
+        await Assertions.Expect(bobWindow).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        var conversationRow = bobWindow.Locator("[data-testid=\"conversation-row\"]").First;
         await Assertions.Expect(conversationRow).ToContainTextAsync(alice.User.UserName, new() { Timeout = 10_000 });
-        await Assertions.Expect(conversationRow.Locator(".unread")).ToHaveTextAsync("1");
+        await Assertions.Expect(conversationRow.Locator("[data-testid=\"conversation-unread\"]")).ToHaveTextAsync("1");
 
         await conversationRow.ClickAsync();
-        await bobPage.WaitForURLAsync($"**/messages/{alice.User.Id}");
-        await Assertions.Expect(bobPage.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
+        await bobPage.WaitForURLAsync(url => url.Contains($"messages={alice.User.Id}"), new() { Timeout = 10_000 });
+        await Assertions.Expect(bobWindow.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
 
-        await bobPage.Locator(".report-link").ClickAsync();
+        await bobWindow.Locator(".report-link").ClickAsync();
         await bobPage.Locator(".report-dialog input").FillAsync("harassment");
         await bobPage.GetByRole(AriaRole.Button, new() { Name = "Send report" }).ClickAsync();
-        await Assertions.Expect(bobPage.GetByText("Reported")).ToBeVisibleAsync(new() { Timeout = 10_000 });
-        await Assertions.Expect(bobPage.Locator(".report-link")).Not.ToBeVisibleAsync();
+        await Assertions.Expect(bobWindow.GetByText("Reported")).ToBeVisibleAsync(new() { Timeout = 10_000 });
+        await Assertions.Expect(bobWindow.Locator(".report-link")).Not.ToBeVisibleAsync();
 
         // --- The moderator resolves it via the real admin UI ---
         await using var adminContext = await browser.NewContextAsync();
