@@ -99,6 +99,13 @@ rather than needing a separate mechanism.
   refused if the target guild is itself at its cap.
 - **Break**: `Leader` of either guild, on an `Active` treaty only.
 
+### No attacks on friends
+
+An Attack or Raid never targets a friend's settlement: the player's own, a guildmate's, or one of a guild with an active peace
+treaty (`GuildRelations.AreHostile`; the server refuses with `CannotAttackFriendlySettlement`). The map ring offers Attack only
+on a hostile player's settlement and Send army here on the others, and the Attack target list leaves friends out (the Support
+list keeps them).
+
 ### Shared vision
 
 Members of a guild share vision in their world: each member's settlements, towers and marching armies reveal the map
