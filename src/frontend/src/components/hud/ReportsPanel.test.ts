@@ -81,10 +81,10 @@ describe('ReportsPanel', () => {
     expect(router.currentRoute.value.fullPath).toBe('/settlement?report=camp-1');
   });
 
-  it('opens the whole list from the footer', async () => {
+  it('opens the whole list from the expand button in the header', async () => {
     useReportsStore().campItems = [campReport(1, false)];
     const wrapper = mountPanel(router);
-    await wrapper.get('[data-testid="reports-panel-all"]').trigger('click');
+    await wrapper.get('[data-testid="reports-panel-expand"]').trigger('click');
     await new Promise((resolve) => setTimeout(resolve));
     expect(router.currentRoute.value.fullPath).toBe('/settlement?reports');
   });

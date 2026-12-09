@@ -1,15 +1,15 @@
 {
   "title": "Nachrichten",
   "empty": "Noch keine Unterhaltungen — besuche das Profil eines Spielers, um ihm eine Nachricht zu senden.",
-  "backToGame": "← Zurück",
   "loadError": "Deine Nachrichten konnten nicht geladen werden.",
-  "pager": {
-    "previous": "Zurück",
-    "next": "Weiter",
-    "page": "Seite {page}"
+  "loadMore": "Weitere laden",
+  "unread": "ungelesen",
+  "pickConversation": "Wähle eine Unterhaltung aus",
+  "panel": {
+    "unread": "{count} ungelesen",
+    "open": "Nachrichten öffnen"
   },
   "conversation": {
-    "backToMessages": "Zurück zu den Nachrichten",
     "loadError": "Diese Unterhaltung konnte nicht geladen werden.",
     "noSuchPlayer": "Diesen Spieler gibt es nicht.",
     "read": "Gelesen {date}",

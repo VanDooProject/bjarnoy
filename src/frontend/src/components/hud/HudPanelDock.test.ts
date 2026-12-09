@@ -10,6 +10,7 @@ import type { ref } from 'vue';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enQuests from '../../i18n/locales/en/quests.json';
+import enMessages from '../../i18n/locales/en/messages.json';
 import enReports from '../../i18n/locales/en/reports.json';
 import HudPanelDock from './HudPanelDock.vue';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
@@ -18,7 +19,7 @@ import { DEFAULT_HUD_PANELS, type HudPanelId } from '../../lib/hud/hudPanelDock'
 const flags = vi.hoisted(() => ({ draft: undefined as unknown, content: undefined as unknown }));
 vi.mock('../../composables/useHudPanelContent', async () => {
   const { ref } = await import('vue');
-  flags.content = { construction: ref(true), garrison: ref(true), armies: ref(true), quests: ref(true), reports: ref(true) };
+  flags.content = { construction: ref(true), garrison: ref(true), armies: ref(true), quests: ref(true), reports: ref(true), messages: ref(true) };
   flags.draft = ref(false);
   return { useHudPanelContent: () => flags.content, useHasActiveDraft: () => flags.draft };
 });
@@ -33,11 +34,12 @@ const stubs = {
   ArmyPanel: stub('armies'),
   QuestTray: stub('quests'),
   ReportsPanel: stub('reports'),
+  MessagesPanel: stub('messages'),
 };
 
 let wrapper: VueWrapper;
 function mountDock() {
-  wrapper = mount(HudPanelDock, { attachTo: document.body, global: { stubs, plugins: [createTestI18n({ hud: enHud, quests: enQuests, reports: enReports })] } });
+  wrapper = mount(HudPanelDock, { attachTo: document.body, global: { stubs, plugins: [createTestI18n({ hud: enHud, quests: enQuests, reports: enReports, messages: enMessages })] } });
   return wrapper;
 }
 
@@ -95,6 +97,16 @@ describe('HudPanelDock', () => {
     await w.vm.$nextTick();
     expect(idsIn(w, 'left-0')).toEqual(['construction', 'quests', 'reports']);
     expect(slot(w, 'reports').attributes()).toMatchObject({ 'data-side': 'left', 'data-column': '0', 'data-align': 'bottom' });
+  });
+
+  it('docks the messages panel above the reports in the left bottom group once both are opened', async () => {
+    const w = mountDock();
+    expect(w.find('[data-hud-panel="messages"]').exists()).toBe(false);
+    store().togglePanel('reports');
+    store().togglePanel('messages');
+    await w.vm.$nextTick();
+    expect(idsIn(w, 'left-0')).toEqual(['construction', 'quests', 'reports', 'messages']);
+    expect(slot(w, 'messages').attributes()).toMatchObject({ 'data-side': 'left', 'data-column': '0', 'data-align': 'bottom' });
   });
 
   it('renders one column per stored column and lets a column hold the full height without a cap', () => {

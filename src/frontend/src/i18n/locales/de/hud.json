@@ -744,7 +744,9 @@
     "constructionEmpty": "Gerade wird nichts gebaut",
     "withCount": "{panel} ({count})",
     "collapse": "{panel} einklappen",
-    "expand": "{panel} ausklappen"
+    "expand": "{panel} ausklappen",
+    "reportsEmpty": "Noch keine Berichte",
+    "messagesEmpty": "Noch keine Nachrichten"
   },
   "quickUpgrade": {
     "chipTitle": "Schnellausbau",

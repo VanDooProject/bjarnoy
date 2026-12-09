@@ -1,15 +1,15 @@
 {
   "title": "Messages",
   "empty": "No conversations yet — visit a player's profile to send them a message.",
-  "backToGame": "← Back",
   "loadError": "Could not load your messages.",
-  "pager": {
-    "previous": "Previous",
-    "next": "Next",
-    "page": "Page {page}"
+  "loadMore": "Load more",
+  "unread": "unread",
+  "pickConversation": "Pick a conversation",
+  "panel": {
+    "unread": "{count} unread",
+    "open": "Open messages"
   },
   "conversation": {
-    "backToMessages": "Back to messages",
     "loadError": "Could not load this conversation.",
     "noSuchPlayer": "No such player.",
     "read": "Read {date}",

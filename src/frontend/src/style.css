@@ -399,6 +399,11 @@ html[data-hud-motion='reduced'] .floating-art-shadow {
   text-transform: uppercase;
   color: var(--muted);
 }
+.status-card-trail {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
 .status-card-count {
   font-size: 12px;
   color: var(--muted);

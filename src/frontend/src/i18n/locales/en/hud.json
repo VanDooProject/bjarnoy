@@ -744,7 +744,9 @@
     "constructionEmpty": "Nothing under construction",
     "withCount": "{panel} ({count})",
     "collapse": "Collapse {panel}",
-    "expand": "Expand {panel}"
+    "expand": "Expand {panel}",
+    "reportsEmpty": "No reports yet",
+    "messagesEmpty": "No messages yet"
   },
   "quickUpgrade": {
     "chipTitle": "Quick upgrade",
