@@ -2834,6 +2834,19 @@ describe('WorldModel bridge', () => {
     expect(standing.get(`${grass.q},${grass.r}`)).toEqual({ level: 3, owner: settlement.ownerId });
   });
 
+  it('a mill on the river is no bridge: its art shows a small one, but it opens nothing', () => {
+    const { model, settlement, grass } = bridgeSetting();
+    model.applyServerSnapshot(settlement.id, {
+      level: settlement.level,
+      resources: settlement.resources,
+      rates: settlement.rates,
+      capacity: settlement.resources,
+      buildings: [{ q: grass.q, r: grass.r, type: 'sawmill', level: 3 }],
+    });
+
+    expect(model.standingBridges().size).toBe(0);
+  });
+
   it('forgets a bridge that is razed', () => {
     const { model, settlement, grass } = bridgeSetting();
     model.setRiverTiles([river(grass, 'straight', 'river', ['W'], 'E')]);
