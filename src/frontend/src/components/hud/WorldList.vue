@@ -16,6 +16,8 @@ import { usePlayerStore } from '../../stores/player';
 import type { MessageSchema } from '../../i18n/schema';
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
+// Fired once the player joined or returned and was sent on, so a menu hosting the list can close itself.
+const emit = defineEmits<{ joined: [] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const joinBlockedLabel = useJoinBlockedLabel();
@@ -88,6 +90,7 @@ async function joinOrReturn(w: JoinableWorldResponse) {
   try {
     await world.joinWorld(w.id);
     router.push('/');
+    emit('joined');
   } catch (err) {
     joinError.value = err instanceof ApiError ? err.message : t('worlds.joinError');
     joiningWorldId.value = null;

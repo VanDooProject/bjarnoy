@@ -13,6 +13,8 @@ import HudMenuIcon from './HudMenuIcon.vue';
 import WorldList from './WorldList.vue';
 
 const view = defineModel<AccountWorldView>('view', { default: 'main' });
+// Joining or returning to a world navigates away; the host menu / drawer closes (the list it showed is stale then).
+const emit = defineEmits<{ close: [] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const world = useWorldStore();
@@ -46,7 +48,7 @@ const { name, initials } = useAccountIdentity();
       </button>
       <div class="hud-menu-divider" role="separator" />
       <div class="worlds" data-testid="account-world-list">
-        <WorldList compact />
+        <WorldList compact @joined="emit('close')" />
       </div>
       <p v-if="world.worldName" class="note" data-testid="account-world-note">
         {{ t('hud.accountMenu.worldKeepsSettlement', { world: world.worldName }) }}

@@ -92,7 +92,7 @@ onBeforeUnmount(() => { isHudDrawerPending.value = false; });
     <!-- Logged in: the account header and "Switch world" come first, then the nav links and language, then Profile/Settings/Log
          out (same order as the desktop account menu). Anonymous: only the nav links and, on a `hasResourceBar` bar, the
          account-creation nudge ("Name your jarl", "Log in" and the world list are on the floating chip instead). -->
-    <AccountWorldPanel v-if="auth.isAuthenticated" v-model:view="accountView" class="drawer-account">
+    <AccountWorldPanel v-if="auth.isAuthenticated" v-model:view="accountView" class="drawer-account" @close="emit('close')">
       <div class="hud-menu-divider" role="separator" />
       <MobileHudDrawerLinks @close="emit('close')" />
       <div class="hud-menu-divider" role="separator" />

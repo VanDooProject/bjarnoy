@@ -248,7 +248,7 @@ async function onLogoutClick() {
         :style="accountPanelStyle"
       >
         <div v-if="accountSide === 'below' && !accountIsMobile" class="notch" />
-        <AccountWorldPanel v-model:view="accountView">
+        <AccountWorldPanel v-model:view="accountView" @close="closeAccountMenu">
           <div v-if="secondary.length" class="menu-entries">
             <div class="hud-menu-divider" role="separator" />
             <HudNavLink
