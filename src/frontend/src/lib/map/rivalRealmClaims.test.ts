@@ -53,6 +53,19 @@ describe('a rival\'s claim', () => {
     expect(model.realmBorderOwnerAt(3, 0)).toBeUndefined();
   });
 
+  it('is part of allClaimDiscs, the discs founding spacing is measured against: every realm\'s Longhouse and tower discs', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }), rival(NEWER, { q: 40, r: 0 }));
+    model.applyRivalBuildings([building(OLDER, 6, 0, 'tower', 2)]);
+    model.claimAllTerritory();
+
+    expect(model.allClaimDiscs()).toEqual([
+      ...model.claimDiscsOf(OLDER),
+      ...model.claimDiscsOf(NEWER),
+    ]);
+    expect(model.allClaimDiscs()).toContainEqual({ q: 6, r: 0, radius: 2 });
+    expect(model.allClaimDiscs()).toHaveLength(3);
+  });
+
   it('takes its radii from the catalogue helpers: the tower disc grows with the tower level, the Longhouse disc with its level', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 2));
     model.applyRivalBuildings([building(OLDER, 8, 0, 'tower', 3), building(OLDER, -8, 0, 'tower', 1)]);

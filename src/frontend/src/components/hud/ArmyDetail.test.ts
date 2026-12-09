@@ -29,7 +29,7 @@ describe('ArmyDetail founding button', () => {
     vi.setSystemTime(ARMY_FIXTURE_NOW);
     const w = useWorldStore();
     w.selectedSettlementId = 'home-1';
-    w.model = { getTile: (q: number, r: number) => ({ q, r, terrain: 'grass' }), terrainOf: () => 'grass', giantAnchorAt: () => null, getRiverTile: () => undefined, getSettlement: () => undefined } as never;
+    w.model = { getTile: (q: number, r: number) => ({ q, r, terrain: 'grass' }), terrainOf: () => 'grass', giantAnchorAt: () => null, allClaimDiscs: () => [], getRiverTile: () => undefined, getSettlement: () => undefined } as never;
     w.hud.renown = { total: 99, requiredForNextSettlement: 10, canFoundAnother: true } as never;
   });
   afterEach(() => vi.useRealTimers());

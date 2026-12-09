@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MINIMUM_SPACING,
   feastCost,
   feastRenown,
   foundingStock,
   renownRequired,
 } from './foundingDocs';
-import { SETTLERS_PER_FOUNDING } from '../founding';
+import { MINIMUM_SPACING, SETTLERS_PER_FOUNDING } from '../founding';
 import catalogue from '../../data/building-catalogue.json';
 import units from '../../data/unit-catalogue.json';
 

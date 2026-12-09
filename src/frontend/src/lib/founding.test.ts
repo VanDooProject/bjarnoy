@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, canFoundAt, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
+import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, foundingGroundAllows, foundingOfferAt, foundingSpacingOk, isCampSite, MINIMUM_SPACING, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
 import type { Terrain } from './map/types';
 
 const renown = (canFoundAnother: boolean) => ({ total: 120.7, requiredForNextSettlement: 300.2, canFoundAnother });
@@ -47,11 +47,76 @@ describe('isShorelineHex', () => {
   });
 });
 
-describe('canFoundAt', () => {
-  it('refuses a river hex whatever the ground under it and takes any other', () => {
-    expect(canFoundAt({ q: 0, r: 0 }, () => ({ width: 'stream' }))).toBe(false);
-    expect(canFoundAt({ q: 0, r: 0 }, () => undefined)).toBe(true);
-    expect(canFoundAt({ q: 1, r: 0 }, (c) => (c.q === 0 ? {} : undefined))).toBe(true);
+describe('foundingGroundAllows', () => {
+  it('takes grass and sand by land, and only sand by sea', () => {
+    expect(foundingGroundAllows('grass', false)).toBe(true);
+    expect(foundingGroundAllows('sand', false)).toBe(true);
+    expect(foundingGroundAllows('grass', true)).toBe(false);
+    expect(foundingGroundAllows('sand', true)).toBe(true);
+  });
+
+  it('refuses forest, mountain, bog and water either way', () => {
+    for (const terrain of ['forest', 'mountain', 'bog', 'sea', 'lake', 'inlandlake'] as const) {
+      expect(foundingGroundAllows(terrain, false)).toBe(false);
+      expect(foundingGroundAllows(terrain, true)).toBe(false);
+    }
+  });
+});
+
+describe('foundingSpacingOk', () => {
+  const disc = { q: 0, r: 0, radius: 3 };
+
+  it('needs the spacing beyond the disc border, not beyond its centre', () => {
+    expect(foundingSpacingOk({ q: 3 + MINIMUM_SPACING - 1, r: 0 }, [disc])).toBe(false);
+    expect(foundingSpacingOk({ q: 3 + MINIMUM_SPACING, r: 0 }, [disc])).toBe(true);
+  });
+
+  it('counts a tower disc the Longhouse disc alone would clear', () => {
+    const tower = { q: 20, r: 0, radius: 2 };
+    const target = { q: 3 + MINIMUM_SPACING, r: 0 };
+    expect(foundingSpacingOk(target, [disc])).toBe(true);
+    expect(foundingSpacingOk(target, [disc, tower])).toBe(false);
+  });
+
+  it('is true with no discs at all', () => {
+    expect(foundingSpacingOk({ q: 0, r: 0 }, [])).toBe(true);
+  });
+});
+
+describe('foundingOfferAt', () => {
+  const grassWithSeaEast = (q: number, r: number): Terrain => (q === 1 && r === 0 ? 'sea' : 'grass');
+  const noRiver = () => undefined;
+  const noGiant = () => undefined;
+  const at = { q: 0, r: 0 };
+
+  it('offers nothing on ground other than grass or sand', () => {
+    for (const terrain of ['forest', 'mountain', 'bog'] as const) {
+      expect(foundingOfferAt(at, () => terrain, noRiver, noGiant, [], false)).toBeNull();
+    }
+  });
+
+  it('offers nothing on a river hex or a giant', () => {
+    expect(foundingOfferAt(at, () => 'grass', () => ({}), noGiant, [], false)).toBeNull();
+    expect(foundingOfferAt(at, () => 'grass', noRiver, () => ({}), [], false)).toBeNull();
+  });
+
+  it('offers "Land here" on a sand shore only; a grass shore is founded by land', () => {
+    const sandShore = (q: number, r: number): Terrain => (q === 0 && r === 0 ? 'sand' : q === 1 && r === 0 ? 'sea' : 'grass');
+    expect(foundingOfferAt(at, sandShore, noRiver, noGiant, [], false)?.kind).toBe('land-here');
+    expect(foundingOfferAt(at, grassWithSeaEast, noRiver, noGiant, [], false)?.kind).toBe('send-settlers');
+    expect(foundingOfferAt(at, grassWithSeaEast, noRiver, noGiant, [], true)?.kind).toBe('settle-here');
+  });
+
+  it('offers inland grass and sand as send-settlers, or settle-here under an own army', () => {
+    expect(foundingOfferAt(at, () => 'sand', noRiver, noGiant, [], false)?.kind).toBe('send-settlers');
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, [], true)?.kind).toBe('settle-here');
+  });
+
+  it('marks a hex too close to any claim disc, towers included', () => {
+    const near = [{ q: 5, r: 0, radius: 2 }];
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, near, false)).toEqual({ kind: 'send-settlers', tooClose: true });
+    const far = [{ q: 2 + MINIMUM_SPACING, r: 0, radius: 2 }];
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, far, false)?.tooClose).toBe(false);
   });
 });
 

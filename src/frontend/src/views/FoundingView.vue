@@ -14,13 +14,12 @@ import { resourceName } from '../i18n/catalogueNames';
 import { prerequisitesOf } from '../lib/techtree/nodes';
 import {
   FEAST_HOURS,
-  MINIMUM_SPACING,
   feastCost,
   feastRenown,
   foundingStock,
   renownRequired,
 } from '../lib/docs/foundingDocs';
-import { SETTLERS_PER_FOUNDING } from '../lib/founding';
+import { MINIMUM_SPACING, SETTLERS_PER_FOUNDING } from '../lib/founding';
 
 // The founding page: your first settlement, the settlers, renown and spacing that gate the next ones, and what a new
 // settlement starts with. Unit and building figures come from the catalogues; the settler rules are mirrored in

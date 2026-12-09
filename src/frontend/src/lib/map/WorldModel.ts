@@ -1613,6 +1613,14 @@ export class WorldModel {
   }
 
   /**
+   * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What the settlers' founding
+   * spacing is measured against, mirroring the backend's all-realm discs.
+   */
+  allClaimDiscs(): ClaimDisc[] {
+    return [...this.settlements.values()].flatMap((settlement) => this.claimDiscsFor(settlement));
+  }
+
+  /**
    * Every fog-vision disc making up this settlement's actual sight reach —
    * the centre disc (`borderRadius`) plus one satellite disc per standing
    * Tower, each Tower's own reach growing one hex per level starting at
