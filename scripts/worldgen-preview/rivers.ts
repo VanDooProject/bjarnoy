@@ -8,7 +8,8 @@ import { generateRiversWithBogs, emptyRiverStats, type RiverStats } from '../../
 import { addViolations, checkBogRules, noViolations, type BogRuleViolations } from '../../src/frontend/src/lib/map/bogRules';
 import { enclosedWaterPockets } from '../../src/frontend/src/lib/map/enclosedWater';
 import { bogWaterExits, lakeSizes } from './bogs';
-import { islandDepthAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
+import type { PeakSpring } from '../../src/frontend/src/lib/map/peakRule';
+import { islandDepthAt, peakPlanAt, terrainAt, type WorldSeed } from '../../src/frontend/src/lib/map/worldGenerator';
 import { TILE_ORIENTATIONS, type BogTile, type RiverTile } from '../../src/frontend/src/lib/map/types';
 import { findLandmasses } from './landmasses';
 
@@ -48,6 +49,8 @@ export interface RiverField {
   landTiles: number;
   islandsWithRivers: number;
   stats: RiverStats;
+  /** Per island the field covers: its index (the backend's island order), land tiles, own river stats and, on a version-2 world, the spring slots that start its rivers. */
+  perIsland: { index: number; land: number; stats: RiverStats; springLooks: Map<string, PeakSpring> }[];
   riverTiles: number;
   streamTiles: number;
   widenTiles: number;
@@ -89,6 +92,7 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
   let bogViolations = noViolations();
   const exitOf = new Map<string, string | null>();
   let islandsWithRivers = 0;
+  const perIsland: RiverField['perIsland'] = [];
 
   kept.forEach((island, index) => {
     const list = island.tileList!;
@@ -97,7 +101,7 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
       if (!list.some((t) => Math.abs(t.q - window.q) <= reach && Math.abs(t.r - window.r) <= reach)) return;
     }
     const islandStats = emptyRiverStats();
-    const { rivers, bogs: islandBogs, inlandLakes } = generateRiversWithBogs(
+    const { rivers, bogs: islandBogs, inlandLakes, springLooks } = generateRiversWithBogs(
       list,
       (c) => terrainAt(c.q, c.r, world),
       (c) => islandDepthAt(c.q, c.r, world),
@@ -107,7 +111,9 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
       false,
       true,
       islandStats,
+      peakPlanAt(list[0]!.q, list[0]!.r, world),
     );
+    perIsland.push({ index, land: list.length, stats: islandStats, springLooks });
     const inlandSet = new Set(inlandLakes.map(coordKey));
     for (const k of Object.keys(stats) as (keyof RiverStats)[]) stats[k] += islandStats[k];
     if (rivers.length > 0) islandsWithRivers++;
@@ -198,6 +204,7 @@ function computeRiversUncached(world: WorldSeed, window?: Window): RiverField {
     landTiles: kept.reduce((a, l) => a + l.tiles, 0),
     islandsWithRivers,
     stats,
+    perIsland,
     riverTiles: tiles.size,
     streamTiles,
     widenTiles,

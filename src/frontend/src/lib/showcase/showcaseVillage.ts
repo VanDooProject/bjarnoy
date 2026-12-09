@@ -196,6 +196,8 @@ const MIN_DRY_HEXES = 24;
 const VILLAGE_CLAIM_RADIUS = 4;
 /** Bog-lake hexes a bog site's crop should hold, so the frame shows open water inside the bog. */
 const MIN_LAKE_HEXES = 3;
+/** A bog site needs open sea within this many hexes so the towers' claim can reach a coastal hex for the harbour and fishing hut. */
+const SHORE_REACH = 9;
 /** Mill-capable river hexes in a bog site's crop that still add to its score. */
 const MAX_SCORED_MILL_HEXES = 6;
 
@@ -244,8 +246,10 @@ function pickBogSite(model: WorldModel): AxialCoord | null {
     // Rivers a Sawmill / Crop Mill can stand on: the village is moved onto them (`pickRiverSite`), so the crop must hold some.
     const mills = Math.min(millRiverHexes(model, bog), MAX_SCORED_MILL_HEXES);
     const score = mills * 12 + bogHexes * 2 + kinds.size * 6 + Math.min(lake, 8) * 3 + Math.min(dryNear, 24) * 8 + Math.min(feature, 10) - filler * 2;
-    // A lake-less site only competes when no site shows a lake at all.
-    const lakeTier = lake >= MIN_LAKE_HEXES ? 1 : 0;
+    // A lake-less site only competes when no site shows a lake at all (within the same coast tier).
+    // A site whose claim can reach the sea (the harbour needs a real coast) outranks any inland one, lake or not.
+    const coastTier = hexesInRadius(bog, SHORE_REACH).some((c) => model.getTile(c.q, c.r).terrain === 'sea') ? 2 : 0;
+    const lakeTier = coastTier + (lake >= MIN_LAKE_HEXES ? 1 : 0);
     if (lakeTier > bestTier || (lakeTier === bestTier && score > bestScore)) {
       best = { q: bog.q, r: bog.r };
       bestScore = score;

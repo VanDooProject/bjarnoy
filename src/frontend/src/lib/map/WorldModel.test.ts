@@ -12,7 +12,7 @@ import { guardRange, placeCamps } from './campPlacement';
 import { BOG_REACH } from './bogGenerator';
 import { placeLakeProps } from './lakeProps';
 import { FOG_SCOUT_RING, floodFillLandmass, PREVIEW_ISLAND_FLOOD_MAX_RADIUS, PREVIEW_ISLAND_RADIUS, WorldModel } from './WorldModel';
-import { DEFAULT_GENERATION, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
+import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, MOUNTAIN_GEN_V2, peakPlanAt, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
@@ -923,7 +923,8 @@ describe('WorldModel.riverMouthHexKeys / riverRevision', () => {
 
 describe('WorldModel.islandFootprint', () => {
   it('covers a whole production-size island, so its label clears the real bottom edge', () => {
-    const model = new WorldModel(20260824);
+    // About the footprint, not the mountains: version 1 keeps the scan of twelve production-size islands cheap.
+    const model = new WorldModel(20260824, { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 });
     const islands = enumerateIslands({ seed: 20260824, generation: model.generation }, model.generation.worldRadius);
     const footprints = islands.slice(0, 12).map((island) => model.islandFootprint(island).length);
     // Islands are 1.5k-40k tiles; a footprint capped at a few hundred would put labels inside them.
@@ -2106,7 +2107,8 @@ describe('WorldModel bogland', () => {
   });
 
   it('refuses to build on a lake', () => {
-    const model = new WorldModel(DEMO_SEED);
+    // Pinned to version 1: the hex next to the landfall must be buildable land, which a v2 mountain there would not be.
+    const model = new WorldModel(DEMO_SEED, { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 });
     const at = model.findLandfall({ q: 0, r: 0 })!;
     const settlement = model.foundSettlement('p1', 'Tester', 'Testerhold', at);
     const lake = neighbors(at)[0]!;
@@ -3532,5 +3534,46 @@ describe('WorldModel mountain style and peak placements', () => {
     expect(model.peakCoverageAt({ q: 1, r: 2 })).toMatchObject({ placement: { piece: 'peaksc_pair' }, hex: { q: 0, r: 1 } });
     expect(model.peakCoverageAt({ q: 9, r: 0 })?.placement.piece).toBe('peaksc_end_a');
     expect(model.peakCoverageAt({ q: 0, r: 0 })).toBeUndefined();
+  });
+});
+
+describe('peak placements of a demo island', () => {
+  const SEED = 20260824;
+
+  it('covers every mountain hex of a version-2 island, and one island only once', () => {
+    const generation = { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V2 };
+    const model = new WorldModel(SEED, generation);
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    model.placeGiantsForIsland(near, SEED);
+    const plan = peakPlanAt(near.q, near.r, { seed: SEED, generation })!;
+    expect(plan.pieces.length).toBeGreaterThan(0);
+    for (const piece of plan.pieces) {
+      for (const [q, r] of piece.cells) {
+        expect(model.terrainOf(q, r)).toBe('mountain');
+        expect(model.peakCoverageAt({ q, r }), `${q},${r}`).toBeDefined();
+      }
+    }
+    const before = model.peakCoverageAt({ q: plan.pieces[0]!.anchorQ, r: plan.pieces[0]!.anchorR });
+    model.addPeakPlanAt(near);
+    expect(model.peakCoverageAt({ q: plan.pieces[0]!.anchorQ, r: plan.pieces[0]!.anchorR })).toBe(before);
+  });
+
+  it('builds an island\'s placements on demand once its rivers are in (live mode), the first time a mountain hex is asked for', () => {
+    const generation = { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V2 };
+    const model = new WorldModel(SEED, generation);
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    const plan = peakPlanAt(near.q, near.r, { seed: SEED, generation })!;
+    const [q, r] = plan.pieces[0]!.cells[0]!;
+    expect(model.peakCoverageAt({ q, r })).toBeUndefined();
+    model.addPeakPlansOnDemand();
+    expect(model.peakCoverageAt(near)).toBeUndefined();
+    expect(model.peakCoverageAt({ q, r })?.placement.cells).toContainEqual({ q, r });
+  });
+
+  it('has no peak coverage on a version-1 island', () => {
+    const model = new WorldModel(SEED, { ...DEFAULT_GENERATION, mountainGenVersion: MOUNTAIN_GEN_V1 });
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    model.placeGiantsForIsland(near, SEED);
+    for (const c of hexesInRadius(near, 60)) expect(model.peakCoverageAt(c)).toBeUndefined();
   });
 });

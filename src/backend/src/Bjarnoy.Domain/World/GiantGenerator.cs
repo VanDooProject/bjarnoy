@@ -1,3 +1,5 @@
+using Bjarnoy.Domain.World.Peaks;
+
 namespace Bjarnoy.Domain.World;
 
 /// <summary>
@@ -40,6 +42,9 @@ internal static class GiantGenerator
     /// footprint reaches at most 1 step from its own anchor).
     /// </summary>
     public const int MinimumGiantSpacing = 4;
+
+    /// <summary>A range core needs at least this many cells to hold a mountain giant (version 2).</summary>
+    public const int MinimumCoreCells = 7;
 
     /// <summary>An island needs at least this many land tiles to be offered a single giant.</summary>
     public const int SmallIslandGiantThreshold = 150;
@@ -86,9 +91,10 @@ internal static class GiantGenerator
         WorldGenerationOptions options,
         int islandIndex,
         IReadOnlySet<HexCoord> riverTiles,
-        bool wasted = false)
+        bool wasted = false,
+        PeakPlan? peakPlan = null)
     {
-        var placements = PlaceCore(islandTiles, land, riverTiles, options.Seed, islandIndex, wasted);
+        var placements = PlaceCore(islandTiles, land, riverTiles, options.Seed, islandIndex, wasted, peakPlan);
 
         var chosen = new List<Giant>(placements.Count);
         foreach (var placement in placements)
@@ -116,7 +122,8 @@ internal static class GiantGenerator
         IReadOnlySet<HexCoord> riverTiles,
         int worldSeed,
         int islandIndex,
-        bool wasted = false)
+        bool wasted = false,
+        PeakPlan? peakPlan = null)
     {
         var islandLand = new HashSet<HexCoord>(islandTiles);
         var placements = new List<Placement>();
@@ -129,7 +136,57 @@ internal static class GiantGenerator
         var maxGiants = MaxGiantsFor(islandTiles.Count);
         var mountainAnchors = new List<HexCoord>();
 
-        if (maxGiants > 0)
+        if (maxGiants > 0 && peakPlan is not null && !wasted)
+        {
+            // Mountain generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at
+            // least 7 cells whose anchor is an island tile and whose footprint lies in the piece, on island land and
+            // off the rivers; the biggest core first, then the same seed hash as the v1 scan, then (q, r).
+            var cores = new List<(HexCoord Anchor, int Cells, double TieBreak)>();
+            foreach (var piece in peakPlan.Pieces)
+            {
+                if (piece.Kind != PeakPieceKind.Core || piece.Cells.Count < MinimumCoreCells || !islandLand.Contains(piece.Anchor))
+                {
+                    continue;
+                }
+
+                var cells = new HashSet<HexCoord>(piece.Cells);
+                if (!Giant.Footprint(piece.Anchor).All(h => cells.Contains(h) && islandLand.Contains(h) && !riverTiles.Contains(h)))
+                {
+                    continue;
+                }
+
+                cores.Add((piece.Anchor, piece.Cells.Count, ValueNoise.Hash2(piece.Anchor.Q, piece.Anchor.R, seed + 97)));
+            }
+
+            cores.Sort((a, b) =>
+            {
+                var byCells = b.Cells.CompareTo(a.Cells);
+                if (byCells != 0)
+                {
+                    return byCells;
+                }
+
+                var byHash = b.TieBreak.CompareTo(a.TieBreak);
+                return byHash != 0 ? byHash : (a.Anchor.Q, a.Anchor.R).CompareTo((b.Anchor.Q, b.Anchor.R));
+            });
+
+            foreach (var core in cores)
+            {
+                if (mountainAnchors.Count >= maxGiants)
+                {
+                    break;
+                }
+
+                if (mountainAnchors.Any(a => a.DistanceTo(core.Anchor) < MinimumGiantSpacing))
+                {
+                    continue;
+                }
+
+                mountainAnchors.Add(core.Anchor);
+                placements.Add(new Placement(core.Anchor, MountainFamily));
+            }
+        }
+        else if (maxGiants > 0)
         {
             var candidates = new List<(HexCoord Anchor, int MountainCount, double TieBreak)>();
             foreach (var anchor in islandTiles.OrderBy(c => c.Q).ThenBy(c => c.R))
