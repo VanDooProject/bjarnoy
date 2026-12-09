@@ -1004,12 +1004,12 @@ public sealed class TerrainSampler
         return (off, half * endFade * scale);
     }
 
-    // Green islands only: wasted islands never dispatch on MountainGenVersion.
-    private bool MountainAt(HexCoord coord, IslandShape island, double t, double qx, double qy) => _options.MountainGenVersion switch
+    // Green islands only: wasted islands never dispatch on GenerationVersion.
+    private bool MountainAt(HexCoord coord, IslandShape island, double t, double qx, double qy) => _options.GenerationVersion switch
     {
-        MountainGenVersions.V1 => MountainV1At(coord.Q, coord.R, t, t > MountainMaxDepth ? null : SpineAt(island, qx, qy)),
-        MountainGenVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
-        var v => throw new NotSupportedException($"Mountain generation version {v} is not implemented."),
+        GenerationVersions.V1 => MountainV1At(coord.Q, coord.R, t, t > MountainMaxDepth ? null : SpineAt(island, qx, qy)),
+        GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
+        var v => throw new NotSupportedException($"Generation version {v} is not implemented."),
     };
 
     // One peak plan per green island, built on first use. Building one reads only ClosestIsland/SpineAt (never
@@ -1017,7 +1017,7 @@ public sealed class TerrainSampler
     private readonly ConcurrentDictionary<(int Col, int Row), Lazy<PeakPlan>> _peakPlans = new();
 
     private PeakPlan? PeakPlanOf(IslandShape island) =>
-        _options.MountainGenVersion < MountainGenVersions.V2
+        _options.GenerationVersion < GenerationVersions.V2
             ? null
             : _peakPlans.GetOrAdd(
                 (island.CellCol, island.CellRow),
@@ -1027,7 +1027,7 @@ public sealed class TerrainSampler
     internal int PeakSeed => _options.Seed;
 
     /// <summary>
-    /// The peak plan (mountain generation version 2) of green island <paramref name="island"/>; <see langword="null"/>
+    /// The peak plan (generation version 2) of green island <paramref name="island"/>; <see langword="null"/>
     /// on a version-1 world. Mirrors <c>peakPlanFor</c> in <c>worldGenerator.ts</c>.
     /// </summary>
     public PeakPlan? PeakPlanFor(IslandShape island)
@@ -1041,7 +1041,7 @@ public sealed class TerrainSampler
     /// land and on a version-1 world. Mirrors <c>peakPlanAt</c> in <c>worldGenerator.ts</c>.
     /// </summary>
     public PeakPlan? PeakPlanAt(HexCoord coord) =>
-        _options.MountainGenVersion >= MountainGenVersions.V2 && ClosestIsland(coord, wasted: false) is { } c
+        _options.GenerationVersion >= GenerationVersions.V2 && ClosestIsland(coord, wasted: false) is { } c
             ? PeakPlanOf(c.Island)
             : null;
 
@@ -1267,7 +1267,7 @@ public sealed class TerrainSampler
     /// <see cref="WithWastedRevealed"/> then answers this layer from
     /// <see cref="TerrainAt"/> itself.
     /// </summary>
-    // Wasted islands never dispatch on MountainGenVersion: they always use their own noise rule.
+    // Wasted islands never dispatch on GenerationVersion: they always use their own noise rule.
     public Terrain WastedTerrainAt(HexCoord coord)
     {
         // Never on a green island: this guarantees wasted land can never fuse

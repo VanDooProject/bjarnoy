@@ -18,7 +18,7 @@ const compact = args.includes('--compact');
 const out: unknown[] = [];
 const limit = Number(opt('--islands', '1000000'));
 for (let seed = a; seed <= (b ?? a); seed++) {
-  const generation = { ...(compact ? COMPACT_GENERATION : DEFAULT_GENERATION), worldRadius: radius, mountainGenVersion: 1 };
+  const generation = { ...(compact ? COMPACT_GENERATION : DEFAULT_GENERATION), worldRadius: radius, generationVersion: 1 };
   const world = { seed, generation };
   for (const is of enumerateIslandShapes(world).slice(0, limit)) {
     const input = peakIslandInput(is, world);

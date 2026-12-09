@@ -112,7 +112,7 @@ internal static partial class RiverGenerator
     /// <summary>A green island's rivers together with the bogland (lakes, creeks, moss) placed among them.</summary>
     internal sealed record Result(IReadOnlyList<RiverTile> Rivers, IReadOnlyList<BogTile> Bogs, IReadOnlyList<HexCoord> InlandLakes)
     {
-        /// <summary>Mountain generation version 2: every spring tile that starts a river in <see cref="Rivers"/>, with the plan's spring slot (its look) it sits on.</summary>
+        /// <summary>Generation version 2: every spring tile that starts a river in <see cref="Rivers"/>, with the plan's spring slot (its look) it sits on.</summary>
         public IReadOnlyDictionary<HexCoord, PeakSpring> SpringLooks { get; init; } = new Dictionary<HexCoord, PeakSpring>();
     }
 
@@ -129,7 +129,7 @@ internal static partial class RiverGenerator
     internal const int ShoreRunLimit = 6;
 
     /// <summary>
-    /// What a peak plan (mountain generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets
+    /// What a peak plan (generation version 2) asks of the drainage: mountains are closed to water, a spring cell lets
     /// its water out by its slot edge only, and a gorge cell is crossed straight from one gorge edge to the other.
     /// </summary>
     internal sealed class PeakRules
@@ -218,7 +218,7 @@ internal static partial class RiverGenerator
             return new Result(GenerateLegacy(islandTiles, land, islandLand, depthAt, isLand, options, seed, wasted, allowConfluence), [], []);
         }
 
-        var peak = options.MountainGenVersion >= MountainGenVersions.V2 && islandTiles.Count > 0 ? sampler.PeakPlanAt(islandTiles[0]) : null;
+        var peak = options.GenerationVersion >= GenerationVersions.V2 && islandTiles.Count > 0 ? sampler.PeakPlanAt(islandTiles[0]) : null;
         return GenerateGreen(islandTiles, land, islandLand, depthAt, isLand, options, seed, stats, peak);
     }
 

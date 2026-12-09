@@ -7,7 +7,7 @@ import WorldReviewPanel from '../../components/admin/WorldReviewPanel.vue';
 import { api, ApiError } from '../../api/client';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { WorldModel } from '../../lib/map/WorldModel';
-import { MOUNTAIN_GEN_VERSION_LATEST } from '../../lib/map/worldGenerator';
+import { GENERATION_VERSION_LATEST } from '../../lib/map/worldGenerator';
 import type {
   AdminWorldResponse,
   WorldGenerationSettings,
@@ -74,7 +74,7 @@ const GENERATION_FIELDS: {
   { key: 'mountainThreshold', labelKey: 'mountainThresholdLabel', min: 0, max: 1, step: 0.01 },
   { key: 'mountainRockiness', labelKey: 'mountainRockinessLabel', min: 0, max: 1, step: 0.01 },
   { key: 'forestRockiness', labelKey: 'forestRockinessLabel', min: 0, max: 1, step: 0.01 },
-  { key: 'mountainGenVersion', labelKey: 'mountainGenVersionLabel', min: 1, max: MOUNTAIN_GEN_VERSION_LATEST, step: 1 },
+  { key: 'generationVersion', labelKey: 'generationVersionLabel', min: 1, max: GENERATION_VERSION_LATEST, step: 1 },
   { key: 'minimumIslandTiles', labelKey: 'minimumIslandTilesLabel', min: 0, step: 1 },
 ];
 

@@ -12,12 +12,12 @@ public class RiverStreamTests
 {
     private static readonly int[] Seeds = Enumerable.Range(1, 8).ToArray();
 
-    private static IEnumerable<(int Seed, GeneratedIsland Island, TerrainSampler Sampler)> GreenIslands(int? mountainGenVersion = null)
+    private static IEnumerable<(int Seed, GeneratedIsland Island, TerrainSampler Sampler)> GreenIslands(int? generationVersion = null)
     {
         foreach (var seed in Seeds)
         {
-            var world = mountainGenVersion is { } v
-                ? TestWorlds.Generate(TestWorlds.Options(seed) with { MountainGenVersion = v })
+            var world = generationVersion is { } v
+                ? TestWorlds.Generate(TestWorlds.Options(seed) with { GenerationVersion = v })
                 : TestWorlds.Default(seed);
             var sampler = new TerrainSampler(world.Options);
             foreach (var island in world.Islands.Where(i => !i.IsWasted && i.RiverTiles.Count > 0))
@@ -311,12 +311,12 @@ public class RiverStreamTests
         Assert.True(mouths > 20, $"only {mouths} sea mouths across the seeds");
     }
 
-    private static RiverGenerator.RiverStats DropStats(int mountainGenVersion)
+    private static RiverGenerator.RiverStats DropStats(int generationVersion)
     {
         var stats = new RiverGenerator.RiverStats();
         foreach (var seed in Seeds)
         {
-            var world = TestWorlds.Generate(TestWorlds.Options(seed) with { MountainGenVersion = mountainGenVersion });
+            var world = TestWorlds.Generate(TestWorlds.Options(seed) with { GenerationVersion = generationVersion });
             var sampler = new TerrainSampler(world.Options);
             foreach (var island in world.Islands.Where(i => !i.IsWasted))
             {
@@ -332,7 +332,7 @@ public class RiverStreamTests
     {
         // Pinned to mountain generation v1: on v2 a spring slot fixes where a river starts and which edge it leaves by, so a slot
         // whose first hex lies beside an earlier river cannot be drawn (see the v2 variant).
-        var stats = DropStats(MountainGenVersions.V1);
+        var stats = DropStats(GenerationVersions.V1);
         Assert.True(stats.Rivers > 20, $"only {stats.Rivers} rivers");
         Assert.True(
             stats.TruncatedBranches + stats.DroppedRivers < 0.05 * stats.Rivers,
@@ -344,7 +344,7 @@ public class RiverStreamTests
     {
         // Measured on seeds 1-8: a spring slot fixes the first hex and the edge the water leaves by, so a slot beside an earlier
         // river (or closed in by mountains next to one) is dropped. The bound is the measured rate with room, not a goal.
-        var stats = DropStats(MountainGenVersions.V2);
+        var stats = DropStats(GenerationVersions.V2);
         Assert.True(stats.Rivers > 20, $"only {stats.Rivers} rivers");
         Assert.True(
             stats.TruncatedBranches + stats.DroppedRivers < 0.25 * stats.Rivers,
@@ -352,9 +352,9 @@ public class RiverStreamTests
     }
 
     /// <summary>Every spring's walk down the finished river tiles (to its mouth, or to where the water leaves them into a bog), with the terrain each tile stands on.</summary>
-    private static IEnumerable<List<(HexCoord Coord, Terrain Terrain)>> SpringWalks(int? mountainGenVersion = null)
+    private static IEnumerable<List<(HexCoord Coord, Terrain Terrain)>> SpringWalks(int? generationVersion = null)
     {
-        foreach (var (_, island, sampler) in GreenIslands(mountainGenVersion))
+        foreach (var (_, island, sampler) in GreenIslands(generationVersion))
         {
             var byCoord = island.RiverTiles.ToDictionary(t => t.Coord);
             foreach (var spring in island.RiverTiles.Where(t => t.Shape == RiverTileShape.Spring))
@@ -395,7 +395,7 @@ public class RiverStreamTests
     public void Rivers_rarely_climb_back_into_a_mountain_range_they_left()
     {
         // Pinned to mountain generation v1: v2 ranges have passes the rivers cross (reported, not fixed here).
-        var walks = SpringWalks(MountainGenVersions.V1).ToList();
+        var walks = SpringWalks(GenerationVersions.V1).ToList();
         var reentered = 0;
         foreach (var walk in walks)
         {
@@ -429,7 +429,7 @@ public class RiverStreamTests
     {
         // Version 2 closes the mountains to water: a river starts on a spring slot, crosses a range only through a gorge,
         // and never re-enters one after leaving it.
-        var walks = SpringWalks(MountainGenVersions.V2).ToList();
+        var walks = SpringWalks(GenerationVersions.V2).ToList();
         var reentered = walks.Count(walk =>
         {
             var seenMountain = false;
@@ -673,7 +673,7 @@ public class RiverStreamTests
         var mouths = 0;
 
         // Pinned to mountain generation v1: on v2 terrain a few mouths still touch another river (river mouths on v2 terrain: reported, not fixed here).
-        foreach (var (seed, island, _) in GreenIslands(MountainGenVersions.V1))
+        foreach (var (seed, island, _) in GreenIslands(GenerationVersions.V1))
         {
             var byCoord = island.RiverTiles.ToDictionary(t => t.Coord);
 
@@ -717,7 +717,7 @@ public class RiverStreamTests
         var offenders = new List<string>();
         var mouths = 0;
 
-        foreach (var (seed, island, _) in GreenIslands(MountainGenVersions.V2))
+        foreach (var (seed, island, _) in GreenIslands(GenerationVersions.V2))
         {
             var byCoord = island.RiverTiles.ToDictionary(t => t.Coord);
 

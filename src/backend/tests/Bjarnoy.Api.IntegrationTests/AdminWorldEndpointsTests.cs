@@ -676,7 +676,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var before = await client.GetFromJsonAsync<WorldResponse>(
             $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
         Assert.Equal("singleTile", before!.MountainStyle);
-        Assert.Equal(MountainGenVersions.NewWorldDefault, before.Generation.MountainGenVersion);
+        Assert.Equal(GenerationVersions.NewWorldDefault, before.Generation.GenerationVersion);
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var response = await client.PatchJsonAsync(
@@ -686,7 +686,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
         Assert.Equal("peak", updated.MountainStyle);
-        Assert.Equal(MountainGenVersions.NewWorldDefault, updated.Generation.MountainGenVersion);
+        Assert.Equal(GenerationVersions.NewWorldDefault, updated.Generation.GenerationVersion);
 
         // Omitted from the next PATCH: left as it was.
         var second = await client.PatchJsonAsync(
@@ -726,7 +726,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
             $"/api/v1/admin/worlds/{world.Id}/preview-seed",
             new PreviewWorldSeedRequest(
                 Seed: 1,
-                Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: MountainGenVersions.Latest + 1)),
+                Generation: new WorldGenerationSettingsOverrides(GenerationVersion: GenerationVersions.Latest + 1)),
             Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
@@ -739,11 +739,11 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
 
-        foreach (var version in new[] { MountainGenVersions.V1, MountainGenVersions.V2 })
+        foreach (var version in new[] { GenerationVersions.V1, GenerationVersions.V2 })
         {
             var response = await client.PostJsonAsync(
                 $"/api/v1/admin/worlds/{world.Id}/preview-seed",
-                new PreviewWorldSeedRequest(Seed: 1, Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: version)),
+                new PreviewWorldSeedRequest(Seed: 1, Generation: new WorldGenerationSettingsOverrides(GenerationVersion: version)),
                 Ct);
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);

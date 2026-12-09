@@ -162,10 +162,10 @@ public class WorldEntity
     public bool FrozenIslesEnabled { get; set; }
 
     /// <summary>
-    /// Which green-island mountain rule generated this world (<see cref="MountainGenVersions"/>). Set when the world
+    /// Which green-island mountain rule generated this world (<see cref="GenerationVersions"/>). Set when the world
     /// is created or reseeded, never changed in place, so the terrain of a running world stays as it was.
     /// </summary>
-    public int MountainGenVersion { get; set; } = MountainGenVersions.NewWorldDefault;
+    public int GenerationVersion { get; set; } = GenerationVersions.NewWorldDefault;
 
     /// <summary>
     /// How this world's mountains are drawn. Art only: an admin can switch it on a running world without a reseed.
@@ -259,7 +259,7 @@ public class WorldEntity
         IslandMaxWidth = IslandMaxWidth,
         BeachThreshold = BeachThreshold,
         MountainThreshold = MountainThreshold,
-        MountainGenVersion = MountainGenVersion,
+        GenerationVersion = GenerationVersion,
         MountainRockiness = MountainRockiness,
         ForestRockiness = ForestRockiness,
         MinimumIslandTiles = MinimumIslandTiles,
@@ -291,7 +291,7 @@ public class WorldEntity
         IslandMaxWidth = options.IslandMaxWidth;
         BeachThreshold = options.BeachThreshold;
         MountainThreshold = options.MountainThreshold;
-        MountainGenVersion = options.MountainGenVersion;
+        GenerationVersion = options.GenerationVersion;
         MountainRockiness = options.MountainRockiness;
         ForestRockiness = options.ForestRockiness;
         MinimumIslandTiles = options.MinimumIslandTiles;

@@ -9,7 +9,7 @@ import { PEAK_GORGE_LOOK, peakKey, type PeakPiece, type PeakPlan } from './peakR
 import { emptyRiverStats, generateRiversWithBogs } from './riverGenerator';
 import {
   COMPACT_GENERATION,
-  MOUNTAIN_GEN_V2,
+  GENERATION_V2,
   islandDepthAt,
   islandShapeAt,
   peakIslandInput,
@@ -31,7 +31,7 @@ interface GoldenIsland {
 const islands = (mountainGoldenJson as unknown as GoldenIsland[]).filter((g) => g.preset === 'compact' && g.land >= 150 && g.seed <= 3);
 
 function build(g: GoldenIsland) {
-  const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, mountainGenVersion: MOUNTAIN_GEN_V2 } };
+  const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, generationVersion: GENERATION_V2 } };
   const is = islandShapeAt(g.cellCol, g.cellRow, world)!;
   const tiles = peakIslandInput(is, world).land.map(([q, r]) => ({ q, r }));
   const plan = peakPlanFor(is, world)!;

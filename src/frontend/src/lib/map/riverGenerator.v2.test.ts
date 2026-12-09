@@ -1,4 +1,4 @@
-// Rivers on mountain generation version 2 (the peak plan): mountains are closed to water, a river starts on a plan spring
+// Rivers on generation version 2 (the peak plan): mountains are closed to water, a river starts on a plan spring
 // slot and leaves by its edge, and crosses a mountain range only through a gorge, straight from one gorge edge to the other.
 // The twin of the backend's `RiverPeakTests`.
 import { describe, expect, it } from 'vitest';
@@ -8,8 +8,8 @@ import { generateRiversWithBogs, emptyRiverStats } from './riverGenerator';
 import { peakKey, type PeakPlan, type PeakSpring } from './peakRule';
 import {
   COMPACT_GENERATION,
-  MOUNTAIN_GEN_V1,
-  MOUNTAIN_GEN_V2,
+  GENERATION_V1,
+  GENERATION_V2,
   islandDepthAt,
   islandShapeAt,
   peakIslandInput,
@@ -34,7 +34,7 @@ interface GoldenIsland {
 const compactIslands = (mountainGoldenJson as unknown as GoldenIsland[]).filter((g) => g.preset === 'compact' && g.land >= 150).slice(0, 10);
 
 function riversOf(g: GoldenIsland) {
-  const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, mountainGenVersion: MOUNTAIN_GEN_V2 } };
+  const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, generationVersion: GENERATION_V2 } };
   const is = islandShapeAt(g.cellCol, g.cellRow, world)!;
   const tiles = peakIslandInput(is, world).land.map(([q, r]) => ({ q, r }));
   const plan = peakPlanFor(is, world)!;
@@ -55,7 +55,7 @@ function riversOf(g: GoldenIsland) {
   return { plan, result, stats };
 }
 
-describe('rivers on mountain generation version 2', () => {
+describe('rivers on generation version 2', () => {
   it('only spring and gorge tiles stand on mountains, a spring leaves by its slot edge, a gorge is crossed edge to edge', () => {
     let springs = 0;
     for (const g of compactIslands) {
@@ -100,9 +100,9 @@ describe('rivers on mountain generation version 2', () => {
 
   it('a version 1 plan-less call records no spring looks', () => {
     const g = compactIslands[0]!;
-    const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, mountainGenVersion: MOUNTAIN_GEN_V1 } };
+    const world: WorldSeed = { seed: g.seed, generation: { ...COMPACT_GENERATION, worldRadius: g.radius, generationVersion: GENERATION_V1 } };
     const is = islandShapeAt(g.cellCol, g.cellRow, world)!;
-    const tiles = peakIslandInput(is, { ...world, generation: { ...world.generation, mountainGenVersion: MOUNTAIN_GEN_V2 } }).land.map(([q, r]) => ({ q, r }));
+    const tiles = peakIslandInput(is, { ...world, generation: { ...world.generation, generationVersion: GENERATION_V2 } }).land.map(([q, r]) => ({ q, r }));
     const result = generateRiversWithBogs(
       tiles,
       (c) => terrainAt(c.q, c.r, world),

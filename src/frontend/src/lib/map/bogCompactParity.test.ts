@@ -10,7 +10,7 @@ import { emptyRiverStats, generateRiversWithBogs } from './riverGenerator';
 import {
   COMPACT_GENERATION,
   DEFAULT_GENERATION,
-  MOUNTAIN_GEN_V2,
+  GENERATION_V2,
   islandDepthAt,
   islandShapeAt,
   peakIslandInput,
@@ -28,7 +28,7 @@ const fixture = fixtureJson as unknown as {
   rivers: [number, number][];
 };
 
-const world: WorldSeed = { seed: fixture.worldSeed, generation: { ...COMPACT_GENERATION, worldRadius: fixture.radius, mountainGenVersion: MOUNTAIN_GEN_V2 } };
+const world: WorldSeed = { seed: fixture.worldSeed, generation: { ...COMPACT_GENERATION, worldRadius: fixture.radius, generationVersion: GENERATION_V2 } };
 const tiles: AxialCoord[] = fixture.tiles.map(([q, r]) => ({ q, r }));
 const terrainByHex = new Map(fixture.tiles.map(([q, r, t]) => [coordKey({ q, r }), t]));
 

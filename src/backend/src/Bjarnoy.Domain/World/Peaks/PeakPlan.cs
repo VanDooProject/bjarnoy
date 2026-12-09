@@ -68,7 +68,7 @@ public sealed record PeakSpring(
 public sealed record PeakGorge(HexCoord Cell, int EdgeA, int EdgeB);
 
 /// <summary>
-/// The peak rule's answer for one green island (mountain generation version 2): every placed piece, the role of every
+/// The peak rule's answer for one green island (generation version 2): every placed piece, the role of every
 /// mountain hex, the shoulders drawn as corries, the spring slots and the gorges.
 /// </summary>
 public sealed class PeakPlan

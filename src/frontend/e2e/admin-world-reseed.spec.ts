@@ -55,7 +55,7 @@ const WORLD = {
     // A world created before the island-density change: legacy reach budget, no min gap.
     islandMaxReach: 0,
     islandMinGap: 0,
-    mountainGenVersion: 1,
+    generationVersion: 1,
   },
 };
 

@@ -6,7 +6,7 @@ using Bjarnoy.Domain.World.Peaks;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// The mountain giant on a mountain generation version 2 green island sits on a range core of the island's peak plan
+/// The mountain giant on a generation version 2 green island sits on a range core of the island's peak plan
 /// (<see cref="GiantGenerator.PlaceCore"/> with a plan). Property checks over compact seeds 1-3, and the shared golden
 /// <c>src/shared/giant-placement-v2-golden.json</c> the frontend's <c>giantPlacementV2.golden.test.ts</c> reads too.
 /// </summary>
@@ -15,7 +15,7 @@ public class GiantPlacementV2Tests
     private const string EnvVar = "BJARNOY_REGEN_GOLDENS";
 
     private static GeneratedWorld World(int seed, int version) =>
-        TestWorlds.Generate(WorldGenerationOptions.Compact(seed, 300) with { MountainGenVersion = version });
+        TestWorlds.Generate(WorldGenerationOptions.Compact(seed, 300) with { GenerationVersion = version });
 
     public static TheoryData<int> Seeds() => new() { 1, 2, 3 };
 
@@ -25,7 +25,7 @@ public class GiantPlacementV2Tests
     {
         var options = WorldGenerationOptions.Compact(seed, 300);
         var sampler = new TerrainSampler(options);
-        var world = World(seed, MountainGenVersions.V2);
+        var world = World(seed, GenerationVersions.V2);
         var checkedGiants = 0;
         foreach (var island in world.Islands.Where(i => !i.IsWasted))
         {
@@ -62,16 +62,16 @@ public class GiantPlacementV2Tests
     [Fact]
     public void A_version_1_world_scans_for_mountain_clusters_as_before()
     {
-        var sampler = new TerrainSampler(WorldGenerationOptions.Compact(1, 300) with { MountainGenVersion = MountainGenVersions.V1 });
-        Assert.Null(sampler.PeakPlanAt(World(1, MountainGenVersions.V1).Islands.First(i => !i.IsWasted).Tiles[0]));
-        var giants = World(1, MountainGenVersions.V1).Islands.SelectMany(i => i.Giants).Where(g => g.Family == GiantGenerator.MountainFamily);
+        var sampler = new TerrainSampler(WorldGenerationOptions.Compact(1, 300) with { GenerationVersion = GenerationVersions.V1 });
+        Assert.Null(sampler.PeakPlanAt(World(1, GenerationVersions.V1).Islands.First(i => !i.IsWasted).Tiles[0]));
+        var giants = World(1, GenerationVersions.V1).Islands.SelectMany(i => i.Giants).Where(g => g.Family == GiantGenerator.MountainFamily);
         Assert.NotEmpty(giants);
     }
 
     private sealed record Pick(int Seed, GeneratedIsland Island);
 
     private static IEnumerable<Pick> GoldenIslands() =>
-        Enumerable.Range(1, 3).SelectMany(seed => World(seed, MountainGenVersions.V2).Islands
+        Enumerable.Range(1, 3).SelectMany(seed => World(seed, GenerationVersions.V2).Islands
             .Where(i => !i.IsWasted && i.Giants.Any(g => g.Family == GiantGenerator.MountainFamily))
             .OrderBy(i => i.Tiles.Count).Take(2).Select(i => new Pick(seed, i)));
 
@@ -82,7 +82,7 @@ public class GiantPlacementV2Tests
 
         var sb = new StringBuilder();
         sb.Append("{\n  \"_comment\": ").Append(JsonSerializer.Serialize(
-            "Cross-language parity fixture for the mountain giant of mountain generation version 2 (GiantGenerator.PlaceCore with a peak plan backend / placeGiants with a peak plan frontend): given a green island's tiles (with terrain), river tiles, the core pieces of its peak plan (anchor and cells), a world seed and an island index, both sides must place the same giants in the same order. Real islands of compact seeds 1-3 (the two smallest with a mountain giant per seed). Regenerate with GiantPlacementV2Tests (BJARNOY_REGEN_GOLDENS=1). GiantPlacementV2Tests (backend) and giantPlacementV2.golden.test.ts (frontend) each compute against this fixture with their own implementation, then assert the frozen `giants` list (order matters)."))
+            "Cross-language parity fixture for the mountain giant of generation version 2 (GiantGenerator.PlaceCore with a peak plan backend / placeGiants with a peak plan frontend): given a green island's tiles (with terrain), river tiles, the core pieces of its peak plan (anchor and cells), a world seed and an island index, both sides must place the same giants in the same order. Real islands of compact seeds 1-3 (the two smallest with a mountain giant per seed). Regenerate with GiantPlacementV2Tests (BJARNOY_REGEN_GOLDENS=1). GiantPlacementV2Tests (backend) and giantPlacementV2.golden.test.ts (frontend) each compute against this fixture with their own implementation, then assert the frozen `giants` list (order matters)."))
             .Append(",\n  \"scenarios\": [\n");
         var picks = GoldenIslands().ToList();
         for (var s = 0; s < picks.Count; s++)

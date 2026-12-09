@@ -477,7 +477,7 @@
       "mountain": {
         "title": "Mountain",
         "lore": "The rockiest ground an island has.",
-        "generation": "Green islands, mountain generation version 1: chains along the island's spine with passes between the massifs and short spur arms. Version 2 (new worlds): ranges of multi-hex peak pieces along the spine, each range grown from a big core piece, one open hex between two ranges and between a range and the island's edge, and never cutting the island in two. Wasted islands: rocky ground within 40% of the island's radius, so ridges never form on the coast."
+        "generation": "Green islands, generation version 1: chains along the island's spine with passes between the massifs and short spur arms. Version 2 (new worlds): ranges of multi-hex peak pieces along the spine, each range grown from a big core piece, one open hex between two ranges and between a range and the island's edge, and never cutting the island in two. Wasted islands: rocky ground within 40% of the island's radius, so ridges never form on the coast."
       },
       "river": {
         "title": "River",

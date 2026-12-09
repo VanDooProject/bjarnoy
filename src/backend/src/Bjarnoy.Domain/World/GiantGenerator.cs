@@ -138,7 +138,7 @@ internal static class GiantGenerator
 
         if (maxGiants > 0 && peakPlan is not null && !wasted)
         {
-            // Mountain generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at
+            // Generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at
             // least 7 cells whose anchor is an island tile and whose footprint lies in the piece, on island land and
             // off the rivers; the biggest core first, then the same seed hash as the v1 scan, then (q, r).
             var cores = new List<(HexCoord Anchor, int Cells, double TieBreak)>();

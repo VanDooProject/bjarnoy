@@ -141,12 +141,12 @@ describe('AdminIslandLabView', () => {
     expect((cellSizeInput.element as HTMLInputElement).value).toBe('150');
   });
 
-  it('shows the mountain generation version of each variant', async () => {
+  it('shows the generation version of each variant', async () => {
     stubCanvasContext();
     const wrapper = mountLab();
     await flushPromises();
 
-    const input = wrapper.find('[data-testid^="lab-gen-"][data-testid$="-mountainGenVersion"]');
+    const input = wrapper.find('[data-testid^="lab-gen-"][data-testid$="-generationVersion"]');
     expect((input.element as HTMLInputElement).value).toBe('2');
     expect(input.attributes('max')).toBe('2');
   });

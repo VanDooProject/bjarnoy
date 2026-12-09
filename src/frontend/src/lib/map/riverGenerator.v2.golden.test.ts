@@ -1,11 +1,11 @@
-// River generation on mountain generation version 2, cross-language (frontend half): `src/shared/river-generation-v2-golden.json`
+// River generation on generation version 2, cross-language (frontend half): `src/shared/river-generation-v2-golden.json`
 // is read by this suite and by `Bjarnoy.Domain.Tests.RiverGenerationV2GoldenTests`. Each side traces the rivers of the same real
 // island of a default-preset version-2 world with its OWN production implementation (the peak plan comes from its own terrain code) and
 // asserts the frozen, order-sensitive river tile list and the spring looks. Never regenerate it to make this pass.
 import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/river-generation-v2-golden.json';
 import { coordKey, type AxialCoord } from '../hex/coords';
-import { DEFAULT_GENERATION, MOUNTAIN_GEN_V2, islandDepthAt, peakPlanAt, terrainAt, type WorldSeed } from './worldGenerator';
+import { DEFAULT_GENERATION, GENERATION_V2, islandDepthAt, peakPlanAt, terrainAt, type WorldSeed } from './worldGenerator';
 import { generateRiversWithBogs } from './riverGenerator';
 import type { RiverTileShape, Terrain, TileOrientation } from './types';
 
@@ -28,7 +28,7 @@ interface Scenario {
 
 const fixture = goldenFixtureJson as unknown as { scenarios: Scenario[] };
 
-describe('river-generation v2 golden fixture (river generation parity on mountain generation version 2)', () => {
+describe('river-generation v2 golden fixture (river generation parity on generation version 2)', () => {
   it('has scenarios with springs and a confluence', () => {
     expect(fixture.scenarios.length).toBeGreaterThanOrEqual(4);
     expect(fixture.scenarios.some((s) => s.rivers.some((r) => r.shape === 'confluence'))).toBe(true);
@@ -41,7 +41,7 @@ describe('river-generation v2 golden fixture (river generation parity on mountai
     const terrainOf = (c: AxialCoord): Terrain => terrainByHex.get(coordKey(c)) ?? 'sea';
     const world: WorldSeed = {
       seed: scenario.worldSeed,
-      generation: { ...DEFAULT_GENERATION, worldRadius: scenario.radius, mountainGenVersion: MOUNTAIN_GEN_V2 },
+      generation: { ...DEFAULT_GENERATION, worldRadius: scenario.radius, generationVersion: GENERATION_V2 },
     };
 
     const actual = generateRiversWithBogs(

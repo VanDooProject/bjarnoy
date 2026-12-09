@@ -1,4 +1,4 @@
-"""Mountain generation version 2: the peak rule, island edition (the reference both ports follow).
+"""Generation version 2: the peak rule, island edition (the reference both ports follow).
 
     python3 -I scripts/mountain-gen-v2/peak_rule.py golden <islands.json> <catalogue.json> <out.json>
     python3 -I scripts/mountain-gen-v2/peak_rule.py stats  <islands.json> <catalogue.json>
@@ -14,7 +14,7 @@ rectangle onto one green island and written so C#, TypeScript and this file give
   - iteration orders are fixed: the catalogue's list order, rotations 0..5, exits in catalogue order, cells
     sorted by (q, r).
 
-Island changes against the study (docs/design/world-generation-rules.md, "Mountain generation version 2"):
+Island changes against the study (docs/design/world-generation-rules.md, "Generation version 2"):
 
   - a mountain hex must be eligible (island land at depth MountainMaxDepth or less, with a spine) and keep
     EDGE_GAP hexes of island land around it (so ranges never touch the sea, a lake or the beach line);
