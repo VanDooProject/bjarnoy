@@ -198,6 +198,20 @@ public class TrainingAndGarrisonTests
     }
 
     [Fact]
+    public void Admin_instant_finish_after_a_partial_delivery_adds_only_the_remaining_units()
+    {
+        var settlement = Found();
+        var order = Plan(settlement, UnitType.Thrall, 10, T0);
+        var at = order.StartedAt + order.PerUnitDuration * 4.5;
+        var partly = settlement.EnqueueTraining([order], T0).SettleTo(at).Settlement;
+
+        var result = partly.WithQueuesDueAt(at).SettleTo(at);
+
+        Assert.Empty(result.Settlement.TrainingQueue);
+        Assert.Equal(10, Assert.Single(result.Settlement.Garrison).Count);
+    }
+
+    [Fact]
     public void Settling_in_steps_delivers_every_unit_exactly_once_and_then_drops_the_order()
     {
         var settlement = Found();

@@ -806,9 +806,7 @@ public sealed record Settlement
 
                 // Every unit joins the garrison at the instant it finishes (and counts for upkeep from then on).
                 var remaining = train.Count - train.Delivered;
-                var units = train.PerUnitDuration <= TimeSpan.Zero
-                    ? remaining
-                    : Math.Clamp(train.CompletedCount(eventTime) - train.Delivered, 1, remaining);
+                var units = train.PerUnitDuration <= TimeSpan.Zero ? remaining : 1;
 
                 // It joins the nearest spot that can hold it, measured from the building that trained it.
                 var batch = new[] { new UnitStack(train.UnitType, units) };
