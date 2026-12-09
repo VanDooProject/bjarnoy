@@ -227,7 +227,7 @@ describe('ReportsModal', () => {
         world.worldId = 'world-1';
       });
       const router = testRouter();
-      await router.push('/reports/battle-1');
+      await router.push('/settlement?report=battle-1');
       await router.isReady();
 
       const wrapper = await mountModal(router);
@@ -242,7 +242,7 @@ describe('ReportsModal', () => {
       world.worldId = null;
       vi.spyOn(world, 'bootstrapLiveWorld').mockReturnValue(new Promise(() => {}));
       const router = testRouter();
-      await router.push('/reports/battle-1');
+      await router.push('/settlement?report=battle-1');
       await router.isReady();
 
       const wrapper = await mountModal(router);
