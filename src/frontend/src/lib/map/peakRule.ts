@@ -406,6 +406,23 @@ function lookRotation(look: CatLook, r: number): { rc: number[]; re: Array<{ d: 
   return rots[r];
 }
 
+/** Reusable per-cell marks for `keepsLandWhole`'s floods, sized to the largest box seen; a stamp tells this call's marks apart. */
+interface FloodScratch {
+  stamp: number;
+  reachedAt: Int32Array;
+  outsideAt: Int32Array;
+  freeAt: Int32Array;
+  freeVal: Uint8Array;
+}
+let floodScratchBuf: FloodScratch | null = null;
+function floodScratch(size: number): FloodScratch {
+  if (floodScratchBuf === null || floodScratchBuf.reachedAt.length < size || floodScratchBuf.stamp > 2_000_000_000) {
+    const n = Math.max(size, floodScratchBuf?.reachedAt.length ?? 0);
+    floodScratchBuf = { stamp: 0, reachedAt: new Int32Array(n), outsideAt: new Int32Array(n), freeAt: new Int32Array(n), freeVal: new Uint8Array(n) };
+  }
+  return floodScratchBuf;
+}
+
 class IslandPlan {
   private readonly land = new Set<number>();
   private readonly elig = new Map<number, PeakIslandInput['eligible'][number]>();
@@ -413,6 +430,9 @@ class IslandPlan {
   private readonly ok = new Set<number>();
   private readonly owner = new Map<number, number>();
   private readonly reserved = new Map<number, number>();
+  /** Union-find over the blocked hexes (`owner` or `reserved`, which only ever grow), with each component's (q, r) box. */
+  private readonly blockedParent = new Map<number, number>();
+  private readonly blockedBox = new Map<number, [number, number, number, number]>();
   readonly pieces: RawPiece[] = [];
   private exitsOpen: OpenExit[] = [];
   private order = 0;
@@ -512,6 +532,44 @@ class IslandPlan {
     return true;
   }
 
+  private blockedRoot(c: number): number {
+    let r = c;
+    for (let p = this.blockedParent.get(r) as number; p !== r; p = this.blockedParent.get(r) as number) r = p;
+    for (let x = c; x !== r; ) {
+      const p = this.blockedParent.get(x) as number;
+      this.blockedParent.set(x, r);
+      x = p;
+    }
+    return r;
+  }
+
+  /** The (q, r) box of the blocked component holding `c`, or undefined when `c` is not blocked. */
+  private blockedBoxOf(c: number): [number, number, number, number] | undefined {
+    if (!this.blockedParent.has(c)) return undefined;
+    return this.blockedBox.get(this.blockedRoot(c));
+  }
+
+  /** Records `c` as blocked (owned or reserved) and joins it to the blocked components beside it. */
+  private markBlocked(c: number): void {
+    if (this.blockedParent.has(c)) return;
+    const q = qOf(c);
+    const r = rOf(c);
+    this.blockedParent.set(c, c);
+    this.blockedBox.set(c, [q, q, r, r]);
+    for (const d of DIRD) {
+      const n = c + d;
+      if (!this.blockedParent.has(n)) continue;
+      const a = this.blockedRoot(c);
+      const b = this.blockedRoot(n);
+      if (a === b) continue;
+      const ba = this.blockedBox.get(a) as [number, number, number, number];
+      const bb = this.blockedBox.get(b) as [number, number, number, number];
+      this.blockedParent.set(b, a);
+      this.blockedBox.delete(b);
+      this.blockedBox.set(a, [Math.min(ba[0], bb[0]), Math.max(ba[1], bb[1]), Math.min(ba[2], bb[2]), Math.max(ba[3], bb[3])]);
+    }
+  }
+
   // ---- the pass guarantee
   private keepsLandWhole(wc: number[], we: Array<{ c: number; k: number }>, entryEdge: { c: number; k: number } | null): boolean {
     const news: number[] = [];
@@ -535,30 +593,27 @@ class IslandPlan {
     const blocked = (c: number) => this.owner.has(c) || this.reserved.has(c) || seen.has(c);
 
     // the mountain blob the new hexes join (every range and foothill touching them); a pocket of free land
-    // it could close off lies inside its (q, r) box, since mountains never touch non-land (EDGE_GAP)
-    const blob = new Set<number>(news);
-    const stack = [...news];
-    while (stack.length > 0) {
-      const c = stack.pop() as number;
-      for (const d of DIRD) {
-        const n = c + d;
-        if (!blob.has(n) && blocked(n)) {
-          blob.add(n);
-          stack.push(n);
-        }
-      }
-    }
+    // it could close off lies inside its (q, r) box, since mountains never touch non-land (EDGE_GAP). The blob is the
+    // new hexes plus every blocked component beside them, so its box is theirs and those components' boxes.
     let qmin = Infinity;
     let qmax = -Infinity;
     let rmin = Infinity;
     let rmax = -Infinity;
-    for (const c of blob) {
+    for (const c of news) {
       const q = qOf(c);
       const r = rOf(c);
       if (q < qmin) qmin = q;
       if (q > qmax) qmax = q;
       if (r < rmin) rmin = r;
       if (r > rmax) rmax = r;
+      for (const d of DIRD) {
+        const box = this.blockedBoxOf(c + d);
+        if (box === undefined) continue;
+        if (box[0] < qmin) qmin = box[0];
+        if (box[1] > qmax) qmax = box[1];
+        if (box[2] < rmin) rmin = box[2];
+        if (box[3] > rmax) rmax = box[3];
+      }
     }
 
     const free = (c: number) => this.land.has(c) && !blocked(c);
@@ -570,34 +625,60 @@ class IslandPlan {
         if (free(n)) border.push(n);
       }
     }
-    // every free hex beside the new ones must still reach free land outside the box
-    const outside = new Set<number>();
+    // every free hex beside the new ones must still reach free land outside the box. The floods stay inside the box,
+    // so they mark the box's cells in reusable stamped arrays (`floodScratch`) instead of building Sets of keys.
+    const qW = qmax - qmin + 1;
+    const rH = rmax - rmin + 1;
+    const sc = floodScratch(qW * rH);
+    const call = ++sc.stamp;
+    const idxOf = (c: number) => (qOf(c) - qmin) * rH + (rOf(c) - rmin);
+    const inBox = (c: number) => {
+      const q = qOf(c);
+      const r = rOf(c);
+      return q >= qmin && q <= qmax && r >= rmin && r <= rmax;
+    };
+    /** `free(c)` for a cell inside the box, asked once per call. */
+    const freeIn = (i: number, c: number) => {
+      if (sc.freeAt[i] !== call) {
+        sc.freeAt[i] = call;
+        sc.freeVal[i] = free(c) ? 1 : 0;
+      }
+      return sc.freeVal[i] === 1;
+    };
     for (const b of border) {
-      if (outside.has(b)) continue;
-      const reached = new Set<number>([b]);
+      const bIn = inBox(b);
+      const bi = bIn ? idxOf(b) : -1;
+      if (bIn && sc.outsideAt[bi] === call) continue;
+      const flood = ++sc.stamp;
+      if (bIn) sc.reachedAt[bi] = flood;
+      const reached: number[] = bIn ? [bi] : [];
       const st = [b];
       let escaped = false;
       while (st.length > 0 && !escaped) {
         const c = st.pop() as number;
         for (const d of DIRD) {
           const n = c + d;
-          if (reached.has(n) || !free(n)) continue;
-          if (outside.has(n)) {
+          if (!inBox(n)) {
+            // the flood leaves the box: free land outside it (a hex outside the box is never in `outside`)
+            if (n !== b && free(n)) {
+              escaped = true;
+              break;
+            }
+            continue;
+          }
+          const i = idxOf(n);
+          if (sc.reachedAt[i] === flood || !freeIn(i, n)) continue;
+          if (sc.outsideAt[i] === call) {
             escaped = true;
             break;
           }
-          const q = qOf(n);
-          const r = rOf(n);
-          if (q < qmin || q > qmax || r < rmin || r > rmax) {
-            escaped = true;
-            break;
-          }
-          reached.add(n);
+          sc.reachedAt[i] = flood;
+          reached.push(i);
           st.push(n);
         }
       }
       if (!escaped) return false;
-      for (const c of reached) outside.add(c);
+      for (const i of reached) sc.outsideAt[i] = call;
     }
     return true;
   }
@@ -629,6 +710,7 @@ class IslandPlan {
     for (const c of wc) {
       this.owner.set(c, rid);
       this.reserved.delete(c);
+      this.markBlocked(c);
     }
     this.pieces.push({
       piece,
@@ -658,6 +740,7 @@ class IslandPlan {
       const k = e.k;
       const t = c + DIRD[k];
       this.reserved.set(t, rid);
+      this.markBlocked(t);
       const isMain = mains.some((m) => m.c === c && m.k === k);
       const s = isMain ? sOn : Math.floor((sOn * ARM_SHARE) / 1000);
       let hd: number;
@@ -858,6 +941,7 @@ class IslandPlan {
       const name = FOOTHILLS[Math.floor((this.hk(SALT_FOOTHILL_KIND, c) * 3) / 100000)];
       const rot = Math.floor((this.hk(SALT_FOOTHILL_ROT, c) * 6) / 100000);
       this.owner.set(c, rid);
+      this.markBlocked(c);
       this.pieces.push({
         piece: CAT.byName.get(name) as CatPiece,
         anchor: c,
@@ -907,9 +991,12 @@ class IslandPlan {
 
   /** The placements of `look` that cover exactly the piece's cells and exits, as (offset key, rotation). */
   private fits(look: CatLook, wcells: number[], wexits: Array<{ c: number; k: number }>): Array<{ off: number; r: number }> {
+    const res: Array<{ off: number; r: number }> = [];
+    // A look covers as many cells and exits as each of its rotations: one of another size never fits, so skip the sets.
+    const r0 = lookRotation(look, 0);
+    if (r0.rc.length !== wcells.length || r0.re.length !== wexits.length) return res;
     const tc = new Set(wcells);
     const te = new Set(wexits.map((e) => e.c * 8 + e.k));
-    const res: Array<{ off: number; r: number }> = [];
     for (let r = 0; r < 6; r++) {
       const { rc, re } = lookRotation(look, r);
       const c0 = rc[0];
