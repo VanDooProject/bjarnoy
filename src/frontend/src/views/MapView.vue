@@ -204,6 +204,14 @@ function writeCameraHash() {
   history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
+// Opening a modal over the map has the router rewrite this entry's URL with its own path, the camera hash of the last
+// navigation; closing it lands back on that URL. Write the camera the map still shows back into it.
+watch(
+  () => isModalRouteName(router.currentRoute.value.name),
+  (modalOpen, wasOpen) => {
+    if (wasOpen && !modalOpen) writeCameraHash();
+  },
+);
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -410,8 +418,11 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.value.hash,
-  (hash) => {
+  [() => route.value.hash, () => isModalRouteName(router.currentRoute.value.name)],
+  ([hash, modalOpen], [, wasModalOpen]) => {
+    // A modal opening or closing over the map swaps which URL the displayed route is read from (the stashed one, the router's
+    // own); neither is a navigation of the map, which stays where the player left it.
+    if (modalOpen !== wasModalOpen) return;
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },

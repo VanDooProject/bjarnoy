@@ -40,12 +40,29 @@ export function modalLocation(router: Router, path: string): RouteLocationRaw {
     ? typeof currentState.backgroundView === 'string'
       ? currentState.backgroundView
       : undefined
-    : current.fullPath;
+    : liveFullPath(router);
 
   return {
     path,
     state: backgroundView ? { backgroundView } : undefined,
   };
+}
+
+/**
+ * The current page's full path as the address bar shows it. MapView keeps its camera in the hash with `history.replaceState`
+ * (lib/mapCameraHash.ts), past the router, so the router's own `fullPath` still holds the hash of the last navigation; the
+ * real URL holds the camera the player is looking at, which a reload of the modal must restore behind it.
+ */
+function liveFullPath(router: Router): string {
+  const current = router.currentRoute.value;
+  if (typeof window === 'undefined' || window.location.pathname !== current.path) return current.fullPath;
+  return `${current.path}${window.location.search}${window.location.hash}`;
+}
+
+/** A full path without its hash: the history entry it names, whatever camera MapView has written into that entry since. */
+function withoutHash(fullPath: string): string {
+  const hashAt = fullPath.indexOf('#');
+  return hashAt === -1 ? fullPath : fullPath.slice(0, hashAt);
 }
 
 /**
@@ -73,7 +90,8 @@ export function closeModalRoute(router: Router): void {
   // Via the router's own history object, not the global `window.history`, so it works against a memory history in tests too.
   const state = router.options.history.state as { backgroundView?: unknown; back?: unknown };
   const backgroundView = typeof state.backgroundView === 'string' ? state.backgroundView : null;
-  if (backgroundView && state.back === backgroundView) {
+  // Compared without the hash: the stashed view has the live camera hash, the router's `back` the one of the last navigation.
+  if (backgroundView && typeof state.back === 'string' && withoutHash(state.back) === withoutHash(backgroundView)) {
     router.back();
   } else {
     void router.replace(backgroundView ?? '/settlement');
