@@ -61,9 +61,18 @@ describe('a rival\'s claim', () => {
     expect(model.allClaimDiscs()).toEqual([
       ...model.claimDiscsOf(OLDER),
       ...model.claimDiscsOf(NEWER),
+      { q: 0, r: 0, radius: 0 },
+      { q: 40, r: 0, radius: 0 },
     ]);
     expect(model.allClaimDiscs()).toContainEqual({ q: 6, r: 0, radius: 2 });
-    expect(model.allClaimDiscs()).toHaveLength(3);
+  });
+
+  it('counts a ruin\'s centre as a radius-0 disc in allClaimDiscs: no Longhouse, no claim disc, but the centre hex stays taken', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 0));
+    model.claimAllTerritory();
+
+    expect(model.claimDiscsOf(OLDER)).toEqual([]);
+    expect(model.allClaimDiscs()).toEqual([{ q: 0, r: 0, radius: 0 }]);
   });
 
   it('takes its radii from the catalogue helpers: the tower disc grows with the tower level, the Longhouse disc with its level', () => {

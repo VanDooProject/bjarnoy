@@ -644,13 +644,24 @@ public sealed class SettlementService(
     /// <summary>
     /// Every claim disc of every realm in <paramref name="worldId"/> — yours or another player's, Longhouse discs and tower discs
     /// alike (connected towers, as <see cref="PlayerRealms"/> resolves them) — as (centre, radius) pairs, for
-    /// <c>Settlers.Founding.IsHexFoundable</c>'s spacing check (issue #55 §4).
+    /// <c>Settlers.Founding.IsHexFoundable</c>'s spacing check (issue #55 §4). Every settlement's centre also counts as a
+    /// (centre, 0) entry: a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken, so it still blocks founding.
     /// </summary>
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetClaimDiscsAsync(
         Guid worldId, CancellationToken cancellationToken = default)
     {
         var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        return [.. realms.SelectMany(r => r.Value.DiscsOf(r.Key))];
+        var centres = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => new { s.CentreQ, s.CentreR })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return
+        [
+            .. realms.SelectMany(r => r.Value.DiscsOf(r.Key)),
+            .. centres.Select(c => (new HexCoord(c.CentreQ, c.CentreR), 0)),
+        ];
     }
 
     /// <summary>

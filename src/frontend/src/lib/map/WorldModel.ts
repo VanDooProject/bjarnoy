@@ -1614,10 +1614,15 @@ export class WorldModel {
 
   /**
    * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What the settlers' founding
-   * spacing is measured against, mirroring the backend's all-realm discs.
+   * spacing is measured against, mirroring the backend's all-realm discs. Every settlement's centre also counts as a radius-0 disc:
+   * a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken and still blocks founding.
    */
   allClaimDiscs(): ClaimDisc[] {
-    return [...this.settlements.values()].flatMap((settlement) => this.claimDiscsFor(settlement));
+    const settlements = [...this.settlements.values()];
+    return [
+      ...settlements.flatMap((settlement) => this.claimDiscsFor(settlement)),
+      ...settlements.map((settlement) => ({ q: settlement.q, r: settlement.r, radius: 0 })),
+    ];
   }
 
   /**

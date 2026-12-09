@@ -36,7 +36,8 @@ public static class Founding
     /// yours or another player's, Longhouse discs and tower discs alike: at least
     /// <paramref name="minimumSpacing"/> hexes clear of each disc's border,
     /// not merely clear of its centre. Also false when <paramref name="target"/>
-    /// falls inside any disc outright (spacing distance would be negative).
+    /// falls inside any disc outright (spacing distance would be negative). The caller passes every settlement's centre as a
+    /// radius-0 disc too, so a ruin (no Longhouse, no disc) still blocks its own centre hex and the spacing around it.
     /// </summary>
     /// <param name="giants">
     /// This world's giant index (the territory rule), or
