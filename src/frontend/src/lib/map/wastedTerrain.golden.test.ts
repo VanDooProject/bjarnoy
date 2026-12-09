@@ -8,7 +8,7 @@
 // `src/shared/*.json` fixture.
 import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/wasted-terrain-golden.json';
-import { DEFAULT_GENERATION, wastedTerrainAt } from './worldGenerator';
+import { DEFAULT_GENERATION, MOUNTAIN_GEN_V1, wastedTerrainAt } from './worldGenerator';
 import type { Terrain } from './types';
 
 interface Scenario {
@@ -28,7 +28,7 @@ const fixture = goldenFixtureJson as unknown as GoldenFixture;
 describe('wasted-terrain golden fixture (wasted islands parity)', () => {
   it.each(fixture.scenarios)('seed=$seed: matches the shared golden fixture', (scenario: Scenario) => {
     // The fixture was generated for a radius-1000 world (see scripts/regen-goldens/wasted-terrain-golden.ts).
-    const world = { seed: scenario.seed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000 } };
+    const world = { seed: scenario.seed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000, mountainGenVersion: MOUNTAIN_GEN_V1 } };
     const actual: [number, number, Terrain][] = [];
 
     for (let dq = -scenario.radius; dq <= scenario.radius; dq++) {

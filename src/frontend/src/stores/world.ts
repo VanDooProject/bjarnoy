@@ -800,6 +800,9 @@ export const useWorldStore = defineStore('world', {
           })),
         ),
       );
+      // Version-2 mountains: each green island's peak pieces, with the water looks its rivers give them, built when the
+      // renderer first asks for one of the island's mountain hexes.
+      this.model.addPeakPlansOnDemand();
       // Server-generated bogland (see `IslandTerrainResponse.bogTiles`): bog moss, lakes, shores, creeks. It is
       // terrain the seed alone cannot give, so it goes in before anything that reads terrain (giants, camps).
       this.model.setBogTiles(

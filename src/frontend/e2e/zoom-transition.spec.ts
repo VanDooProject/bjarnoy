@@ -133,7 +133,7 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
     expect(await rendererMode()).toBe('world');
 
     await clickHudMenuEntry(page, 'Reports');
-    await expect(page).toHaveURL(/\/reports$/);
+    await expect(page).toHaveURL(/\/settlement\?reports#world(&.*)?$/);
     await expect(page.getByTestId('reports-modal')).toBeVisible();
     // Give a wrong mode switch the frames it would need to happen.
     await page.waitForTimeout(500);
@@ -160,7 +160,7 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
 
     // Navigate away from both map routes entirely — the renderer must tear
     // down, not just sit hidden (see useHexMapRenderer's onBeforeUnmount).
-    // Docs, not a modal route (reports/leaderboards/guild/profile): those
+    // Docs, not a modal window (reports/leaderboards/guild/profile): those
     // open over the map and deliberately keep it mounted underneath.
     await clickHudMenuEntry(page, 'Docs');
     await expect(page).toHaveURL(/\/docs/);

@@ -111,11 +111,10 @@ test.describe('phone layout', { tag: '@g1' }, () => {
 
   test('static pages fit a phone viewport with every control on screen', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    // '/leaderboards' and '/guild' render as a modal over the settlement
-    // background now (App.vue's modal-route pattern, lib/modalRoute.ts) —
-    // covered separately below (modal-routes.spec.ts-style checks) rather
-    // than in this plain-page sweep.
-    for (const path of ['/login', '/register', '/worlds', '/reports', '/impressum']) {
+    // The leaderboards and guild are modal windows over a page (`?leaderboards`,
+    // `?guild`, lib/modalRoute.ts) — covered separately below rather than in this
+    // plain-page sweep.
+    for (const path of ['/login', '/register', '/worlds', '/?reports', '/impressum']) {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
       await expectNothingOffscreen(page, path);
@@ -124,13 +123,13 @@ test.describe('phone layout', { tag: '@g1' }, () => {
 
   test('a directly-loaded leaderboards modal fits a phone viewport with every control on screen', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     await page.waitForLoadState('networkidle');
-    await expectNothingOffscreen(page, '/leaderboards');
+    await expectNothingOffscreen(page, '/settlement?leaderboards');
   });
 
   test('the leaderboards modal keeps a side gutter instead of running its heading into the screen edge', async ({ page }) => {
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
     // On a phone the dialog title is the shared header bar's text, next to the back chevron.
     const title = page.getByRole('dialog').locator('.mobile-title');
     await expect(title).toBeVisible();
@@ -392,7 +391,7 @@ test.describe('phone overlay layering', { tag: '@g1' }, () => {
 
 // Leaderboards/guild-as-modal (owner decision): both open as a modal over
 // whatever page is currently showing, exactly like the profile modal — see
-// App.vue's modal-route pattern and lib/modalRoute.ts.
+// the query-key windows of lib/modalRoute.ts.
 test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
@@ -405,7 +404,7 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
 
     await openHudDrawer(page);
     await page.getByRole('link', { name: 'Leaderboards' }).click();
-    await expect(page).toHaveURL(/\/leaderboards$/);
+    await expect(page).toHaveURL(/\/settlement\?leaderboards(#.*)?$/);
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -424,7 +423,7 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
 
     await openHudDrawer(page);
     await page.getByRole('link', { name: 'Guild' }).click();
-    await expect(page).toHaveURL(/\/guild$/);
+    await expect(page).toHaveURL(/\/settlement\?guild(#.*)?$/);
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
@@ -436,9 +435,9 @@ test.describe('leaderboards/guild open as modals on a phone', { tag: '@g1' }, ()
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  test('a direct load of /leaderboards shows the modal over the settlement fallback background', async ({ page }) => {
+  test('a direct load of /settlement?leaderboards shows the modal', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    await page.goto('/leaderboards');
+    await page.goto('/settlement?leaderboards');
 
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();

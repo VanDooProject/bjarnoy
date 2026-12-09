@@ -6,7 +6,7 @@ import { useRouter } from 'vue-router';
 import type { MessageSchema } from '../../i18n/schema';
 import { useMapFocus } from '../../composables/useMapFocus';
 import { PIN_DOT, PIN_PATH } from '../../lib/hud/iconPaths';
-import { backgroundViewPath, closeModalRoute, isModalRouteName } from '../../lib/modalRoute';
+import { closeWindow, openWindow } from '../../lib/modalRoute';
 
 const props = defineProps<{
   coord: { q: number; r: number };
@@ -22,14 +22,14 @@ const router = useRouter();
 const mapFocus = useMapFocus();
 
 // A report opened over a page without a map (the docs) has no map to go back to, so it goes to the map instead; a request
-// must never wait for a later visit. Outside a report modal (the HUD's Reports panel and sheet sit on the map itself) there
-// is no modal to leave: only the focus request, and the caller closes whatever it needs to via `navigate`.
+// must never wait for a later visit. Outside a report window (the HUD's Reports panel and sheet sit on the map itself) there
+// is no window to leave: only the focus request, and the caller closes whatever it needs to via `navigate`.
 function showOnMap() {
   mapFocus.request(props.coord);
   emit('navigate');
-  if (!isModalRouteName(router.currentRoute.value.name)) return;
-  const background = backgroundViewPath(router);
-  if (background === null || background === '/settlement') closeModalRoute(router);
+  const current = router.currentRoute.value;
+  if (!openWindow(current.query)) return;
+  if (current.path === '/settlement') closeWindow(router);
   else void router.replace('/settlement');
 }
 </script>

@@ -1,5 +1,5 @@
 import { inject, nextTick, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue';
-import { routerKey } from 'vue-router';
+import { routerKey, stringifyQuery } from 'vue-router';
 import { usePhoneLayer } from './usePhoneLayer';
 import { useIsMobile } from './useIsMobile';
 
@@ -139,7 +139,10 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
   });
 
   const router = inject(routerKey, null);
-  const stopRouteWatch = router?.afterEach(() => close());
+  // Closes on a navigation to another page or window, not on the map's own camera-hash writes (MapView.vue).
+  const stopRouteWatch = router?.afterEach((to, from) => {
+    if (to.path !== from.path || stringifyQuery(to.query) !== stringifyQuery(from.query)) close();
+  });
   onScopeDispose(() => {
     removeListeners();
     stopRouteWatch?.();

@@ -125,7 +125,7 @@ test.describe('mobile HUD drawer, touch', () => {
       .getByRole('link', { name: /Reports/ })
       .first()
       .tap();
-    await expect(page).toHaveURL(/\/reports/);
+    await expect(page).toHaveURL(/\?reports/);
   });
 
   test('a link tapped straight after flicking the drawer open still navigates', async ({ page }) => {
@@ -164,7 +164,7 @@ test.describe('mobile HUD drawer, touch', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: at(200) });
     await cdp.detach();
 
-    await expect(page).toHaveURL(/\/reports/);
+    await expect(page).toHaveURL(/\?reports/);
   });
 
   test('bottom-docked: a touch drag up opens the drawer, a touch drag down closes it', async ({ page }) => {

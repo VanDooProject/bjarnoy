@@ -25,13 +25,8 @@ function testRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/', name: 'landing', component: { template: '<div />' } },
-      { path: '/leaderboards', name: 'leaderboards', component: { template: '<div />' } },
-      { path: '/reports', name: 'reports', component: { template: '<div />' } },
-      { path: '/guild', name: 'guild', component: { template: '<div />' } },
       { path: '/docs', name: 'docs', component: { template: '<div />' } },
       { path: '/register', name: 'register', component: { template: '<div />' } },
-      { path: '/profile', name: 'profile', component: { template: '<div />' } },
-      { path: '/settings', name: 'settings', component: { template: '<div />' } },
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
     ],
   });
@@ -301,14 +296,14 @@ describe('HudNav link visibility', () => {
 });
 
 // Player logout/login gate: the authenticated avatar is now a small account
-// dropdown (Profile / Log out) instead of a direct link to /profile.
+// dropdown (Profile / Log out) instead of a direct link to the profile.
 describe('HudNav account menu', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     localStorage.clear();
   });
 
-  it('opens on trigger click and Profile routes to /profile', async () => {
+  it('opens on trigger click and Profile opens ?profile over the page', async () => {
     const auth = useAuthStore();
     authenticate(auth);
     const { wrapper, router } = await mountHudNavWithRouter();
@@ -321,15 +316,13 @@ describe('HudNav account menu', () => {
     await wrapper.find('[data-testid="account-menu-profile"]').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/profile');
-    // profileLocation() stashes where we came from, so ProfileModal.vue can
-    // return there on close — see lib/profileRoute.ts.
-    expect((router.options.history.state as { backgroundView?: unknown }).backgroundView).toBe('/settlement');
+    // A key on the page we came from, which stays underneath — see lib/modalRoute.ts.
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?profile');
     // Navigating away closes the menu, same as ReturningPlayerMenu's panel.
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
-  it('Settings routes to /settings as a modal over the current page', async () => {
+  it('Settings opens ?settings over the current page', async () => {
     const auth = useAuthStore();
     authenticate(auth);
     const { wrapper, router } = await mountHudNavWithRouter();
@@ -338,8 +331,7 @@ describe('HudNav account menu', () => {
     await wrapper.find('[data-testid="account-menu-settings"]').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settings');
-    expect((router.options.history.state as { backgroundView?: unknown }).backgroundView).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?settings');
     expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
   });
 
@@ -468,10 +460,10 @@ describe('HudNav secondary entries in the avatar menu', () => {
     await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
     const leaderboards = wrapper.find('[data-testid="menu-entry-leaderboards"]');
     expect(leaderboards.element.tagName).toBe('A');
-    expect(leaderboards.attributes('href')).toBe('/leaderboards');
+    expect(leaderboards.attributes('href')).toBe('/settlement?leaderboards');
     const profile = wrapper.find('[data-testid="account-menu-profile"]');
     expect(profile.element.tagName).toBe('A');
-    expect(profile.attributes('href')).toBe('/profile');
+    expect(profile.attributes('href')).toBe('/settlement?profile');
   });
 
   it('logged in: a row navigates and closes the menu', async () => {
@@ -502,7 +494,7 @@ describe('HudNav secondary entries in the avatar menu', () => {
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
     await wrapper.find('[data-testid="menu-entry-guild"]').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.name).toBe('guild');
+    expect(router.currentRoute.value.fullPath).toBe('/?guild');
     expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
   });
 

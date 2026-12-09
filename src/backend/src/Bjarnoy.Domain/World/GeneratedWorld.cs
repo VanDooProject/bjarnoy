@@ -67,6 +67,12 @@ public sealed record GeneratedIsland
     public IReadOnlyList<HexCoord> InlandLakeTiles { get; init; } = [];
 
     /// <summary>
+    /// Mountain generation version 2: every spring tile that starts one of this island's rivers, with the peak plan's spring
+    /// slot (its look and edge) it sits on. Empty on version 1 and on wasted islands.
+    /// </summary>
+    public IReadOnlyDictionary<HexCoord, Peaks.PeakSpring> PeakSprings { get; init; } = new Dictionary<HexCoord, Peaks.PeakSpring>();
+
+    /// <summary>
     /// This island's wildlife camps. Empty for an island with no tile a camp can stand on.
     /// See <see cref="CampGenerator"/> and <c>docs/design/wildlife-camps.md</c>.
     /// </summary>

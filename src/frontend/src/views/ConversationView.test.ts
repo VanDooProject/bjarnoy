@@ -25,7 +25,6 @@ function testRouter() {
     routes: [
       { path: '/', component: { template: '<div />' } },
       { path: '/messages', component: { template: '<div />' } },
-      { path: '/profile/:userName', component: { template: '<div />' } },
     ],
   });
 }

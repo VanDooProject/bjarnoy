@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // Issue #40 phase 3: battle-reports inbox — rendered inside
 // components/reports/ReportsModal.vue's shared dialog chrome as a modal over
-// whatever page was showing before (see lib/modalRoute.ts and App.vue's own
-// comment), rather than a full page of its own. This component keeps all of
+// the current page (`?reports` / `?report=<id>`, see lib/modalRoute.ts and App.vue),
+// rather than a full page of its own. This component keeps all of
 // the actual reports logic (data loading, the kind filter, which rows are
 // open); ReportsModal.vue is only the chrome around it — mirroring how
 // ProfileModal.vue wraps ProfileView.vue.
 //
 // Every row is collapsible and expands in place into its full report, any
 // number at once, so reports can be read side by side with no detail page
-// to go back from. `/reports/:reportId` is only a deep link: that row starts
+// to go back from. `?report=<id>` is only a deep link: that row starts
 // expanded (and is scrolled into view); opening and closing rows never
 // touches the URL.
 //
@@ -23,6 +23,7 @@
 // exact same markup as a real report, rather than duplicating it.
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { openWindow } from '../lib/modalRoute';
 import { usePlayerStore } from '../stores/player';
 import { useReportsStore } from '../stores/reports';
 import { useWorldStore } from '../stores/world';
@@ -45,7 +46,10 @@ const player = usePlayerStore();
 const reports = useReportsStore();
 const world = useWorldStore();
 
-const reportId = computed(() => (typeof route.params.reportId === 'string' ? route.params.reportId : null));
+const reportId = computed(() => {
+  const open = openWindow(route.query);
+  return open?.kind === 'report' ? open.id : null;
+});
 const kindFilter = ref<InboxKindFilter>('all');
 const tabs = ['all', ...INBOX_KINDS] as const;
 
@@ -110,7 +114,7 @@ const sections = computed(() => [
 ]);
 const rowCount = computed(() => unread.value.length + earlier.value.length);
 
-// A deep link (`/reports/:reportId`) opens that report's row (once, when the list has it) and brings it into view.
+// A deep link (`?report=<id>`) opens that report's row (once, when the list has it) and brings it into view.
 let deepLinked: string | null = null;
 watch(
   [reportId, () => reports.inboxItems],

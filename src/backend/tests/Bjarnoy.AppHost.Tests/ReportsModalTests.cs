@@ -372,7 +372,7 @@ public class ReportsModalTests(AppHostFixture fixture)
 
         var reportsModal = desktopPage.Locator("[data-testid=\"reports-modal\"]");
         await Assertions.Expect(reportsModal).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await desktopPage.WaitForURLAsync(url => url.EndsWith("/reports"), new PageWaitForURLOptions { Timeout = 10_000 });
+        await desktopPage.WaitForURLAsync(url => new Uri(url).Query == "?reports", new PageWaitForURLOptions { Timeout = 10_000 });
         await Assertions.Expect(reportsModal.Locator(".close-button")).ToBeVisibleAsync();
 
         var reportRow = reportsModal.Locator("[data-testid=\"report-row\"]").Filter(new LocatorFilterOptions { HasText = "Victory" });
@@ -385,7 +385,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         // A row expands in place, under its own header: the list stays, and the URL does not change.
         await reportRow.ClickAsync();
         await Assertions.Expect(reportsModal.Locator("[data-testid=\"report-detail\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        Assert.EndsWith("/reports", desktopPage.Url);
+        Assert.Equal("?reports", new Uri(desktopPage.Url).Query);
         await reportsModal.ScreenshotAsync(new LocatorScreenshotOptions
         {
             Path = Path.Combine(screenshotsDir, "reports-modal-desktop-detail.png"),
@@ -439,7 +439,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         var phoneConsoleErrors = phonePage.CollectConsoleErrors();
 
         await phonePage.AddInitScriptAsync(BuildLoginInitScript(playerOwnerId, playerSettlement.Id.ToString()));
-        await phonePage.GotoAsync($"{frontendUrl}reports/{reportId}", new PageGotoOptions { Timeout = 120_000 });
+        await phonePage.GotoAsync($"{frontendUrl}settlement?report={reportId}", new PageGotoOptions { Timeout = 120_000 });
 
         var phoneModal = phonePage.Locator("[data-testid=\"reports-modal\"]");
         await Assertions.Expect(phoneModal).ToBeVisibleAsync(new() { Timeout = 30_000 });

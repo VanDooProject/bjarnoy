@@ -407,8 +407,9 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
             $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
-        var free = plain!.Hexes.Where(h => !h.IsCentre).Take(2).ToList();
-        Assert.All(plain.Hexes, h => { Assert.Null(h.River); Assert.Null(h.Bog); });
+        // The claim may already hold a river or bog of the world's own: write onto two hexes that hold neither.
+        var free = plain!.Hexes.Where(h => !h.IsCentre && h.River is null && h.Bog is null).Take(2).ToList();
+        var alreadyWet = plain.Hexes.Count(h => h.River is not null || h.Bog is not null);
 
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
@@ -437,7 +438,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(["E", "NE", "SE"], bogHex.Bog.WaterEdges);
         Assert.Null(bogHex.River);
 
-        Assert.Equal(2, layout.Hexes.Count(h => h.River is not null || h.Bog is not null));
+        Assert.Equal(alreadyWet + 2, layout.Hexes.Count(h => h.River is not null || h.Bog is not null));
     }
 
     /// <summary>

@@ -549,6 +549,45 @@ hand-built island (a ring of mountains round a 127 hex valley gets exactly one s
 meeting a river on the far side joins it; a 99 hex valley is left alone; a wide river on the border makes it no candidate;
 determinism) and the `green_island_valley_stream` scenario of the shared golden fixture.
 
+### Rivers on mountain generation version 2 (green islands)
+
+On a version-2 green island (`MountainGenVersion >= 2`) the peak plan (`PeakPlan`: spring slots, gorges, every mountain hex)
+shapes the drainage; version 1 is untouched (`RiverGenerator.PeakRules`, `riverGenerator.ts` `PeakRules`):
+
+- **Springs** come from the plan's spring slots (the slots whose cell is a tile of the island, ordered by (q, r)) instead of
+  the range-edge candidates. `PickSprings` (K, spacing, farthest-point sampling, the +41 hash) runs on them unchanged.
+- **Mountains are closed to water**: every mountain hex except the gorge cells is blocked in every drainage built for the island
+  (the main one and the bog through-river and spawn ones), as the bog ring is: water never flows into it. `MountainCost` and
+  `MountainEntryCost` therefore never apply. Closed ranges cut an island into basins, so the main drainage gives every basin an
+  outlet (`outletPerBasin`), as the spawn drainage does.
+- **A spring cell** is a blocked tile the river starts on: its only way out is its slot edge (its own neighbour entries
+  are cut down to that edge), and the tile is a `Spring` with that out direction.
+- **A gorge cell** is not blocked, but water arriving across one gorge edge leaves by the other, and enters only across a
+  gorge edge (`Drainage.AllowedOut`, consulted in the field, `BestOut`/`CrowdedOut`/`SteeredOut` and the junction search); a
+  tributary never joins on a gorge tile. A gorge hex costs `GorgeCost` (2.5) more.
+- **What a course touches** is measured over the island as it lies (`Drainage.Adjacent`), not over the flow graph: a spring
+  tile touches all six neighbours (not just its slot edge) and a closed mountain still counts as a neighbour. So the walk's
+  own-course rule ("a river never runs back beside its own course"), the junction search's, `ClaimedAround`, `Crowding` and
+  `TouchesOnlyJoin` all see the spring tile and an earlier river's spring.
+- **Keeping off the ranges**: an interior tile beside a closed mountain costs `RangeSideCost` (10) more, and a widening goes
+  below the stream run's last tile beside a range when the run's second half has a Straight tile there (else the usual
+  second half). River-width water beside a range closes the land between them to walkers (mountains and wide rivers are
+  impassable): on seeds 1-8 at radius 1000 every walkable hex cut off on version 2 was closed in by a river-width tile beside a
+  mountain.
+- **No coast runs**: a course never runs `ShoreRunLimit` (6) tiles in a row within two hexes of the sea (over the island,
+  any terrain), followed on down the trunk it joins. `PickSprings` passes over a slot whose plain cheapest way to its outlet
+  (`Drainage.ShoreRun`) has such a run, so another slot gets the river; a traced course that still has one is not taken
+  (the steered walk falls back to the plain one, and a plain one with a run is dropped). Closed ranges a hex or two in from
+  the coast otherwise leave strips where the only way on runs along the sea.
+- **Valley streams**: the candidates are counted (`ValleyCandidates`) but nothing is carved; the peak rule's pass guarantee
+  leaves none.
+- **Spring looks**: `Result.SpringLooks` / `RiversAndBogs.springLooks` map every spring tile that starts a river in the output
+  to its slot (its look); `GeneratedIsland.PeakSprings` / `WorldModel.getPeakSpring` carry it to the peak renderer.
+
+Cross-language parity: `src/shared/river-generation-v2-golden.json` (`RiverGenerationV2GoldenTests`,
+`riverGenerator.v2.golden.test.ts`), default preset (the compact preset switches the bog guarantee's `BogReach` off, which the
+frontend has no switch for).
+
 ### Mountain ranges and forest patches (terrain)
 
 Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation
@@ -702,3 +741,21 @@ Other per-hex properties keep their own offsets (`+2` rockiness, `+29` orientati
 spring shape, `+41` soil, `+67` river variant); `+201`..`+223` and `+400`.. overlap none of them because those
 draws use the hex coordinates, not the cell's. A new cell-hashed parameter should avoid `200-223`, `300-359`
 and `400-423`.
+
+The green-island mountain rules hash hex coordinates on the world seed too: version 1 (`TerrainSampler`, see "Mountain ranges and
+forest patches") uses the odd offsets `+601`..`+633`; version 2, the peak rule (`scripts/mountain-gen-v2/peak_rule.py`,
+`PeakRule.cs`, `peakRule.ts`), the odd offsets `+701`..`+725` (as `Hash2Int`, the roll in [0, 100000)):
+
+| Offset | Peak rule draw |
+|---|---|
+| `+701` | order of a range's core candidates |
+| `+703`, `+705` | core piece and core rotation tried first |
+| `+707` | arm length (pieces) |
+| `+709`, `+711` | an arm opening with a summit, and its size |
+| `+713` | summit size on a main way |
+| `+715` | piece score jitter (keyed on hex, piece and rotation) |
+| `+717`, `+719`, `+721` | foothill chance, kind and rotation |
+| `+723` | order of a piece's spring looks |
+| `+725` | a shoulder hex drawn as table or corrie |
+
+`+791` is taken by the camps (`CampGenerator`).

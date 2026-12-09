@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
+using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
@@ -193,6 +194,13 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
                 .Where(hex => !isLand(hex) && hex.Neighbours().Any(isLand))
                 .OrderBy(hex => hex.DistanceTo(start)).ThenBy(hex => hex.Q).ThenBy(hex => hex.R)
                 .ToList();
+
+            // How far the coast lies from the settlement depends on the generated map; if it lies beyond what the realm has explored,
+            // the realm gets towers towards it until its nearest water hex is explored (as a player's scouting would do).
+            await RealmTowers.AddTowardsAsync(
+                db, settlement.Id, start, Settlement.ClaimRadiusForLonghouseLevel(1),
+                centreReach: FogVisionRadii.ExploredRadius(1), towerReach: FogVisionRadii.TowerExploredRadius(BuildingCatalogue.MaxLevelFor(BuildingType.Tower)),
+                coastalWater[0], Ct);
             var exploredService = scope.ServiceProvider.GetRequiredService<ExploredAreaService>();
             var area = await exploredService.GetAsync(world.Id, ownerId, persist: false, Ct);
             var explored = await exploredService.ExploredAmongAsync(area!, coastalWater, Ct);
