@@ -50,7 +50,7 @@
     "settings": "Settings",
     "logout": "Log out",
     "switchWorld": "Switch world",
-    "worldLine": "{world} · ×{factor} speed",
+    "worldLine": "{world} · @:worlds.speed",
     "worldKeepsSettlement": "Your settlement in {world} stays as it is."
   },
   "resourceBar": {

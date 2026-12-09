@@ -217,7 +217,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
   // browser back button on screen.
   test('the list comes first, a thread has a way back to it, and the list has one back to the game', async ({ page, adminAuth }) => {
     await adminAuth.loginAsPlayer('e2e-player');
-    // What the leaderboards spec seeds to reach a window over /settlement without founding first.
+    // A selected world, as the leaderboards spec seeds it. Nothing is founded, so the window opens over the landing page.
     await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
     await page.route('**/api/v1/messages/conversations?*', (route) => route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } }));
     await page.route('**/api/v1/messages/conversations/someone-else**', (route) => {

@@ -17,6 +17,8 @@ import { useReportsStore } from '../../stores/reports';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enOnboarding from '../../i18n/locales/en/onboarding.json';
+import enWorlds from '../../i18n/locales/en/worlds.json';
+import WorldList from './WorldList.vue';
 
 // Named the same as the real router (router/index.ts) for the routes this
 // file's tests actually care about — HudNav's `landing` v-if key off
@@ -38,7 +40,7 @@ async function mountHudNav(path = '/') {
   await router.push(path);
   await router.isReady();
   return mount(HudNav, {
-    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true, teleport: true } },
+    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true, teleport: true } },
   });
 }
 
@@ -49,7 +51,7 @@ async function mountHudNavWithRouter(path = '/settlement') {
   await router.push(path);
   await router.isReady();
   const wrapper = mount(HudNav, {
-    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true, teleport: true } },
+    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true, teleport: true } },
   });
   return { wrapper, router };
 }
@@ -190,7 +192,7 @@ describe('HudNav "Name your jarl" trigger', () => {
     await router.isReady();
     return mount(HudNav, {
       props,
-      global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { teleport: true } },
+      global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { teleport: true } },
     });
   }
 
@@ -602,7 +604,7 @@ describe('HudNav account menu: header and Switch world', () => {
   it('shows the nickname with the current world and its speed', async () => {
     const wrapper = await openMenu();
     expect(wrapper.find('[data-testid="account-menu-name"]').text()).toBe('Ragnar Lodbrok');
-    expect(wrapper.find('[data-testid="account-menu-world"]').text()).toBe('Fenrir · ×2 speed');
+    expect(wrapper.find('[data-testid="account-menu-world"]').text()).toBe('Fenrir · 2x speed');
   });
 
   it('lists Leaderboards, Guild, Docs, then Language, Profile and Settings, with Log out last', async () => {
@@ -624,6 +626,16 @@ describe('HudNav account menu: header and Switch world', () => {
     await menu.find('[data-testid="account-switch-back"]').trigger('click');
     expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="account-menu-profile"]').exists()).toBe(true);
+  });
+
+  it('closes the menu when the world list reports that the player joined or returned', async () => {
+    const wrapper = await openMenu();
+    await wrapper.find('[data-testid="account-switch-world"]').trigger('click');
+    wrapper.findComponent(WorldList).vm.$emit('joined');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('[data-testid="account-menu"]').exists()).toBe(false);
+    await wrapper.find('[data-testid="account-menu-trigger"]').trigger('click');
+    expect(wrapper.find('[data-testid="account-switch-world"]').exists()).toBe(true);
   });
 
   it('starts on the main rows again after closing and reopening', async () => {

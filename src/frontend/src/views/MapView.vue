@@ -956,8 +956,8 @@ const hasActiveDraft = useHasActiveDraft();
 // The phone's Reports chip: in the settlement view, with reports to list and no order being composed. Without it the sheet closes too.
 const panelContent = useHudPanelContent();
 const showReportsChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.reports.value);
-// The phone's Messages chip: the same places, for a signed-in player (the messages API needs an account).
-const showMessagesChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && !DEMO_MODE && auth.isAuthenticated);
+// The phone's Messages chip: the same places and rule as the Reports chip (only while there are conversations to list).
+const showMessagesChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.messages.value);
 watch(showReportsChip, (shown) => {
   if (!shown) reportsSheetOpen.value = false;
 });

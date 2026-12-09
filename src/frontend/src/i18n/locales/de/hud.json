@@ -50,7 +50,7 @@
     "settings": "Einstellungen",
     "logout": "Abmelden",
     "switchWorld": "Welt wechseln",
-    "worldLine": "{world} · ×{factor} Geschwindigkeit",
+    "worldLine": "{world} · @:worlds.speed",
     "worldKeepsSettlement": "Deine Siedlung in {world} bleibt, wie sie ist."
   },
   "resourceBar": {

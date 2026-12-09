@@ -53,7 +53,8 @@ export function useHudPanelIconShown(): Record<HudPanelId, ComputedRef<boolean>>
     garrison: content.garrison,
     armies: content.armies,
     quests: content.quests,
-    reports: computed(() => true),
+    // The demo has no reports.
+    reports: computed(() => !DEMO_MODE),
     // The messages API needs an account.
     messages: computed(() => !DEMO_MODE && auth.isAuthenticated),
   };

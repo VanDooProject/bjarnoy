@@ -14,6 +14,7 @@ import { useWorldStore } from '../../stores/world';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enOnboarding from '../../i18n/locales/en/onboarding.json';
+import enWorlds from '../../i18n/locales/en/worlds.json';
 
 const stub = { template: '<div />' };
 async function mountBoth(path: string) {
@@ -26,7 +27,7 @@ async function mountBoth(path: string) {
   });
   await router.push(path);
   await router.isReady();
-  const global = { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true, LocaleSwitcher: true, teleport: true } };
+  const global = { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true, LocaleSwitcher: true, teleport: true } };
   return { router, nav: mount(HudNav, { global }), drawer: mount(MobileHudDrawer, { global }) };
 }
 
@@ -94,7 +95,7 @@ async function mountDrawer(path: string, props: { hasResourceBar?: boolean } = {
   await router.isReady();
   return mount(MobileHudDrawer, {
     props,
-    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true } },
+    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true } },
   });
 }
 
@@ -188,7 +189,7 @@ describe('MobileHudDrawer account section', () => {
     useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
     const wrapper = await mountDrawer('/settlement', { hasResourceBar: true });
     expect(wrapper.get('[data-testid="account-menu-name"]').text()).toBe('Ragnar');
-    expect(wrapper.get('[data-testid="account-menu-world"]').text()).toBe('Fenrir · ×2 speed');
+    expect(wrapper.get('[data-testid="account-menu-world"]').text()).toBe('Fenrir · 2x speed');
 
     await wrapper.get('[data-testid="account-switch-world"]').trigger('click');
     expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(true);
