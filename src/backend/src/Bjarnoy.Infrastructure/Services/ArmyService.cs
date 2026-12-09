@@ -503,14 +503,14 @@ public sealed class ArmyService(
             .AccrueAsync(settlement.UserId, settlement.WorldId, now, cancellationToken)
             .ConfigureAwait(false);
 
-        var claimedSettlements = await _settlementService
-            .GetClaimedSettlementsAsync(settlement.WorldId, cancellationToken)
+        var claimDiscs = await _settlementService
+            .GetClaimDiscsAsync(settlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         return new FoundingRules(
             OwnerAbandoned: false,
             RenownAndSlotAllowed: RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal),
-            IsHexFoundable: target => Founding.IsHexFoundable(target, claimedSettlements, SettlementService.MinimumSpacing, giants, rivers.IsRiver));
+            IsHexFoundable: target => Founding.IsHexFoundable(target, claimDiscs, SettlementService.MinimumSpacing, giants, rivers.IsRiver));
     }
 
     /// <summary>
@@ -2587,13 +2587,15 @@ public sealed class ArmyService(
         var targetHex = movement.Path[^1];
         var originSettlement = armyEntity.Settlement!;
 
-        var claimedSettlements = await _settlementService
-            .GetClaimedSettlementsAsync(originSettlement.WorldId, cancellationToken)
+        var claimDiscs = await _settlementService
+            .GetClaimDiscsAsync(originSettlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         var arrivalGiants = await LoadGiantIndexAsync(originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var arrivalRivers = await WorldRivers.IndexAsync(_dbContext, originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
+        var arrivalSampler = await WorldTerrain.SamplerAsync(_dbContext, originSettlement.World!, cancellationToken).ConfigureAwait(false);
         var targetStillFoundable =
-            Founding.IsHexFoundable(targetHex, claimedSettlements, SettlementService.MinimumSpacing, arrivalGiants, arrivalRivers.IsRiver);
+            Founding.GroundAllows(arrivalSampler.TerrainAt(targetHex), domain.IsFleet)
+            && Founding.IsHexFoundable(targetHex, claimDiscs, SettlementService.MinimumSpacing, arrivalGiants, arrivalRivers.IsRiver);
 
         var arrival = Army.PlanFoundingArrival(domain, now, targetStillFoundable);
 

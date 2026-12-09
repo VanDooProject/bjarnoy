@@ -24,13 +24,19 @@ public static class Founding
     public const int RequiredSettlers = 5;
 
     /// <summary>
+    /// Whether a settlement may be founded on <paramref name="terrain"/>: grass or sand when the settlers come by land, sand only
+    /// when they come by sea (<paramref name="byFleet"/>: the convoy holds ships). The one ground rule every founding check shares.
+    /// </summary>
+    public static bool GroundAllows(Terrain terrain, bool byFleet) =>
+        terrain == Terrain.Sand || (!byFleet && terrain == Terrain.Grass);
+
+    /// <summary>
     /// Whether <paramref name="target"/> clears the minimum-spacing rule
-    /// (issue #55 §4) against every already-claimed settlement in the world —
-    /// yours or another player's: at least <paramref name="minimumSpacing"/>
-    /// hexes clear of each settlement's own claim border (its
-    /// <see cref="Buildings.Settlement.ClaimRadius"/>), not merely clear of
-    /// its centre. Also false when <paramref name="target"/> falls inside any
-    /// settlement's claim outright (spacing distance would be negative).
+    /// (issue #55 §4) against every claim disc in the world — of every realm,
+    /// yours or another player's, Longhouse discs and tower discs alike: at least
+    /// <paramref name="minimumSpacing"/> hexes clear of each disc's border,
+    /// not merely clear of its centre. Also false when <paramref name="target"/>
+    /// falls inside any disc outright (spacing distance would be negative).
     /// </summary>
     /// <param name="giants">
     /// This world's giant index (the territory rule), or
@@ -43,12 +49,12 @@ public static class Founding
     /// </param>
     public static bool IsHexFoundable(
         HexCoord target,
-        IEnumerable<(HexCoord Centre, int ClaimRadius)> claimedSettlements,
+        IEnumerable<(HexCoord Centre, int Radius)> claimDiscs,
         int minimumSpacing,
         IGiantIndex? giants = null,
         Func<HexCoord, bool>? isRiver = null)
     {
-        ArgumentNullException.ThrowIfNull(claimedSettlements);
+        ArgumentNullException.ThrowIfNull(claimDiscs);
 
         if (isRiver?.Invoke(target) == true)
         {
@@ -60,9 +66,9 @@ public static class Founding
             return false;
         }
 
-        foreach (var (centre, claimRadius) in claimedSettlements)
+        foreach (var (centre, radius) in claimDiscs)
         {
-            if (target.DistanceTo(centre) - claimRadius < minimumSpacing)
+            if (target.DistanceTo(centre) - radius < minimumSpacing)
             {
                 return false;
             }

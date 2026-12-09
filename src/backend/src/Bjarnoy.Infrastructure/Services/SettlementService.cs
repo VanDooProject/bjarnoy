@@ -642,31 +642,15 @@ public sealed class SettlementService(
             cancellationToken);
 
     /// <summary>
-    /// Every claimed settlement in <paramref name="worldId"/> — yours or
-    /// another player's — as a (centre, claim radius) pair, for
+    /// Every claim disc of every realm in <paramref name="worldId"/> — yours or another player's, Longhouse discs and tower discs
+    /// alike (connected towers, as <see cref="PlayerRealms"/> resolves them) — as (centre, radius) pairs, for
     /// <c>Settlers.Founding.IsHexFoundable</c>'s spacing check (issue #55 §4).
-    /// Longhouse level is fetched alongside centre in one query, mirroring
-    /// <c>ArmyService.DispatchAsync</c>'s own target-claim-radius lookup for
-    /// Attack/Support fleet dispatch.
     /// </summary>
-    public async Task<IReadOnlyList<(HexCoord Centre, int ClaimRadius)>> GetClaimedSettlementsAsync(
+    public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetClaimDiscsAsync(
         Guid worldId, CancellationToken cancellationToken = default)
     {
-        var rows = await _dbContext.Settlements
-            .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new
-            {
-                s.CentreQ,
-                s.CentreR,
-                LonghouseLevel = s.Buildings
-                    .Where(b => b.Type == BuildingType.Longhouse)
-                    .Select(b => (int?)b.Level)
-                    .Max() ?? 0,
-            })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return [.. rows.Select(r => (new HexCoord(r.CentreQ, r.CentreR), Settlement.ClaimRadiusForLonghouseLevel(r.LonghouseLevel)))];
+        var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        return [.. realms.SelectMany(r => r.Value.DiscsOf(r.Key))];
     }
 
     /// <summary>

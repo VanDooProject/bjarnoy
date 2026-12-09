@@ -671,6 +671,8 @@ public static class ArmyEndpoints
                     "Your renown does not allow another settlement yet.",
                 FieldOrderRejection.TargetHexNotFoundable =>
                     "That hex is too close to another settlement (or inside a giant) to found a settlement on.",
+                FieldOrderRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
                 FieldOrderRejection.FoundingRequiresHome =>
                     "An army without a home settlement cannot found a settlement.",
                 FieldOrderRejection.WrongCampBuilderCount =>
@@ -925,6 +927,8 @@ public static class ArmyEndpoints
                     "Not enough renown for another settlement yet, or founding requires a real account.",
                 DispatchRejection.TargetHexNotFoundable =>
                     "The target hex is too close to an already-claimed settlement's border.",
+                DispatchRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
                 DispatchRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 DispatchRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
                 DispatchRejection.HuntRequiresFleet => "Only ships can hunt a camp at sea; land units cannot reach it.",

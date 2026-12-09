@@ -56,6 +56,33 @@ public class FoundingTests
         Assert.True(Founding.IsHexFoundable(target, [], minimumSpacing: 3, giants));
     }
 
+    [Theory]
+    [InlineData(Terrain.Grass, false, true)]
+    [InlineData(Terrain.Sand, false, true)]
+    [InlineData(Terrain.Forest, false, false)]
+    [InlineData(Terrain.Mountain, false, false)]
+    [InlineData(Terrain.Bog, false, false)]
+    [InlineData(Terrain.Sea, false, false)]
+    [InlineData(Terrain.Grass, true, false)]
+    [InlineData(Terrain.Sand, true, true)]
+    [InlineData(Terrain.Forest, true, false)]
+    public void GroundAllows_takes_grass_and_sand_by_land_and_sand_only_by_sea(Terrain terrain, bool byFleet, bool expected)
+    {
+        Assert.Equal(expected, Founding.GroundAllows(terrain, byFleet));
+    }
+
+    [Fact]
+    public void IsHexFoundable_counts_a_tower_disc_the_longhouse_disc_alone_would_clear()
+    {
+        var longhouse = (Centre: new HexCoord(0, 0), Radius: 3);
+        var tower = (Centre: new HexCoord(10, 0), Radius: 2);
+        var target = new HexCoord(14, 0);
+
+        // 11 hexes beyond the Longhouse border: clear of 3. The tower disc ends at 12, leaving only 2.
+        Assert.True(Founding.IsHexFoundable(target, [longhouse], minimumSpacing: 3));
+        Assert.False(Founding.IsHexFoundable(target, [longhouse, tower], minimumSpacing: 3));
+    }
+
     [Fact]
     public void IsHexFoundable_is_false_inside_another_settlements_claim()
     {

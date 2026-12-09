@@ -15,6 +15,9 @@ public class ArmyFoundingTests
 
     private static Func<HexCoord, Terrain> AllGrass() => _ => Terrain.Grass;
 
+    /// <summary>Open sea with one sand hex: where a sea convoy lands (a fleet founds on sand only).</summary>
+    private static Func<HexCoord, Terrain> SeaWithSandAt(HexCoord sand) => hex => hex == sand ? Terrain.Sand : Terrain.Sea;
+
     private static Settlement Found(IReadOnlyList<UnitStack>? garrison = null, int longhouseLevel = 5)
     {
         var (production, capacity) = BuildingCatalogue.Totals([(BuildingType.Longhouse, longhouseLevel)]);
@@ -102,6 +105,40 @@ public class ArmyFoundingTests
         Assert.Equal(DispatchRejection.TargetHexNotFoundable, decision.Rejection);
     }
 
+    [Theory]
+    [InlineData(Terrain.Grass, true)]
+    [InlineData(Terrain.Sand, true)]
+    [InlineData(Terrain.Forest, false)]
+    [InlineData(Terrain.Mountain, false)]
+    [InlineData(Terrain.Bog, false)]
+    public void Overland_founding_dispatch_is_accepted_only_on_grass_or_sand(Terrain ground, bool accepted)
+    {
+        var target = new HexCoord(5, 0);
+
+        var decision = DispatchFound(Found(), target, terrainAt: hex => hex == target ? ground : Terrain.Grass);
+
+        Assert.Equal(accepted, decision.Accepted);
+        if (!accepted)
+        {
+            Assert.Equal(DispatchRejection.TargetGroundNotFoundable, decision.Rejection);
+        }
+    }
+
+    [Fact]
+    public void Sea_founding_dispatch_is_refused_on_grass_and_accepted_on_sand()
+    {
+        var garrison = new[] { new UnitStack(UnitType.Settler, 5), new UnitStack(UnitType.Snekkja, 1) };
+        var target = new HexCoord(5, 0);
+
+        var onGrass = DispatchFound(
+            Found(garrison: garrison), target, requested: garrison,
+            terrainAt: hex => hex == target ? Terrain.Grass : Terrain.Sea);
+        var onSand = DispatchFound(Found(garrison: garrison), target, requested: garrison, terrainAt: SeaWithSandAt(target));
+
+        Assert.Equal(DispatchRejection.TargetGroundNotFoundable, onGrass.Rejection);
+        Assert.True(onSand.Accepted, $"expected accept, got {onSand.Rejection}");
+    }
+
     [Fact]
     public void Sea_founding_convoy_allows_ships_carrying_settlers()
     {
@@ -119,7 +156,7 @@ public class ArmyFoundingTests
             // Fleet_dispatch_accepted_over_open_sea); the destination's own
             // terrain is exempt from the land/sea check for Found, same as
             // Attack, via the beaching exemption.
-            terrainAt: _ => Terrain.Sea);
+            terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -153,7 +190,7 @@ public class ArmyFoundingTests
         var decision = DispatchFound(
             settlement, new HexCoord(5, 0),
             requested: [new UnitStack(UnitType.Settler, 5), new UnitStack(UnitType.Karve, 1)],
-            terrainAt: _ => Terrain.Sea);
+            terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -170,7 +207,7 @@ public class ArmyFoundingTests
         var decision = DispatchFound(
             settlement, new HexCoord(5, 0),
             requested: [new UnitStack(UnitType.Settler, 5), new UnitStack(UnitType.Snekkja, 1)],
-            terrainAt: _ => Terrain.Sea);
+            terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -186,7 +223,7 @@ public class ArmyFoundingTests
         };
         var settlement = Found(garrison: requested);
 
-        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: _ => Terrain.Sea);
+        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -203,7 +240,7 @@ public class ArmyFoundingTests
         };
         var settlement = Found(garrison: requested);
 
-        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: _ => Terrain.Sea);
+        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.Equal(DispatchRejection.InsufficientShipCapacity, decision.Rejection);
     }
@@ -214,7 +251,7 @@ public class ArmyFoundingTests
         var requested = new[] { new UnitStack(UnitType.Settler, 4), new UnitStack(UnitType.Snekkja, 1) };
         var settlement = Found(garrison: requested);
 
-        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: _ => Terrain.Sea);
+        var decision = DispatchFound(settlement, new HexCoord(5, 0), requested: requested, terrainAt: SeaWithSandAt(new HexCoord(5, 0)));
 
         Assert.Equal(DispatchRejection.WrongSettlerCount, decision.Rejection);
     }
@@ -518,6 +555,29 @@ public class ArmyFoundingTests
         var result = FoundOrder(army, target, isHexFoundable: hex => hex != target);
 
         Assert.Equal(FieldOrderRejection.TargetHexNotFoundable, result.Rejection);
+    }
+
+    [Theory]
+    [InlineData(Terrain.Grass, true)]
+    [InlineData(Terrain.Sand, true)]
+    [InlineData(Terrain.Forest, false)]
+    [InlineData(Terrain.Mountain, false)]
+    [InlineData(Terrain.Bog, false)]
+    public void A_found_order_by_land_is_accepted_only_on_grass_or_sand(Terrain ground, bool accepted)
+    {
+        var army = StandingWith(new UnitStack(UnitType.Settler, 5));
+        var target = new HexCoord(8, 0);
+
+        var result = Army.PlanFieldOrder(
+            army, [], target, army.Home, Later(army), hex => hex == target ? ground : Terrain.Grass, isPremium: false,
+            mission: ArmyMission.Found, requestedUnits: null, splitArmyId: Guid.CreateVersion7(),
+            isHexFoundable: _ => true, renownAndSlotAllowed: true);
+
+        Assert.Equal(accepted, result.Accepted);
+        if (!accepted)
+        {
+            Assert.Equal(FieldOrderRejection.TargetGroundNotFoundable, result.Rejection);
+        }
     }
 
     [Fact]

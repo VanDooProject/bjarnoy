@@ -77,6 +77,7 @@
     "InsufficientShipCapacity": "Auf den Schiffen ist nicht genug Platz für die Truppen.",
     "RenownOrSettlementSlotRequirementNotMet": "Dir fehlt der nötige Ruhm oder ein freier Siedlungsplatz für eine weitere Siedlung.",
     "TargetHexNotFoundable": "Auf diesem Feld kann keine Siedlung gegründet werden.",
+    "TargetGroundNotFoundable": "Eine Siedlung kannst du nur auf Gras oder Sand gründen, vom Meer aus nur auf Sand.",
     "NoActiveJourney": "Diese Armee ist gerade nicht unterwegs.",
     "MissionNotFieldOrderable": "Die Mission dieser Armee kann nicht umgeleitet werden.",
     "MissionNotAllowed": "Diesen Auftrag kannst du im Feld nicht erteilen.",

@@ -348,8 +348,7 @@ public sealed record Settlement
     /// same defensive clamp <c>SettlementEntity.ToDomain</c> applies). Level 0 is a settlement whose Longhouse was destroyed
     /// (every settlement is founded with a level-1 Longhouse, so there is no other level-0 state): it has no claim, so this
     /// reads 0. A radius of 0 is <em>not</em> a disc — <see cref="LonghouseDisc"/> is the one place that decides whether
-    /// there is a centre disc at all; this number is for callers that only measure distance from the centre (founding's
-    /// spacing, <c>SettlementService.GetClaimedSettlementsAsync</c>). Public so callers with only a raw longhouse level on
+    /// there is a centre disc at all; this number is for callers that only measure distance from the centre. Public so callers with only a raw longhouse level on
     /// hand (a lightweight DB projection) can compute the same number without a full <see cref="Settlement"/>.
     /// </summary>
     public static int ClaimRadiusForLonghouseLevel(int longhouseLevel) =>
