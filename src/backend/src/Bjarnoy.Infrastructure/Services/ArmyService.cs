@@ -383,7 +383,7 @@ public sealed class ArmyService(
             : null;
 
         var isPremium = await IsPremiumAsync(callerUserId, cancellationToken).ConfigureAwait(false);
-        var isFleetOrder = groups.SelectMany(g => g.Units).Any(u => u.Count > 0 && UnitCatalogue.Get(u.Type).Class == UnitClass.Ship);
+        var isFleetOrder = Army.HoldsShips(groups.SelectMany(g => g.Units));
         var isUnexplored = await BuildIsUnexploredAsync(
             settlement.WorldId, settlement.OwnerId, isFleetOrder, mission, waypoints, effectiveDestination, sampler.TerrainAt, cancellationToken).ConfigureAwait(false);
         var targetSettlement = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetSettlementId : null;
@@ -894,9 +894,17 @@ public sealed class ArmyService(
         var domain = army.ToDomain();
         var home = domain.Home;
 
+        // The same founding rules a dispatch is checked against (spacing, river, giant), resolved for the army's home settlement.
+        Func<HexCoord, bool>? isHexFoundable = null;
+        if (army.Settlement is { } foundingHome)
+        {
+            var giants = await LoadGiantIndexAsync(army.WorldId, cancellationToken).ConfigureAwait(false);
+            isHexFoundable = (await ResolveFoundingRulesAsync(foundingHome, now, giants, cancellationToken).ConfigureAwait(false)).IsHexFoundable;
+        }
+
         var result = Army.RetargetFounding(
             domain, newTarget, now, home, sampler.TerrainAt, army.World.SpeedFactor,
-            rivers.IsRiver, rivers.IsWide, walls);
+            rivers.IsRiver, rivers.IsWide, walls, isHexFoundable);
         if (!result.Accepted)
         {
             if (outcome == ArmySettleOutcome.Updated)
@@ -1096,7 +1104,7 @@ public sealed class ArmyService(
             : null;
 
         var isFleetOrder = units is { } leavingUnits
-            ? leavingUnits.Any(u => u.Count > 0 && UnitCatalogue.Get(u.Type).Class == UnitClass.Ship)
+            ? Army.HoldsShips(leavingUnits)
             : domain.IsFleet;
         var isUnexplored = await BuildIsUnexploredAsync(
             worldId, army.OwnerId, isFleetOrder, mission, waypoints, effectiveDestination, sampler.TerrainAt, cancellationToken).ConfigureAwait(false);

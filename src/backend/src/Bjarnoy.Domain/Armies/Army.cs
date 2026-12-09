@@ -158,7 +158,17 @@ public sealed partial record Army
     /// True when any stack is a <see cref="UnitClass.Ship"/> (the rest are passengers, see this file's own class
     /// remarks). False for an empty army, same as every other <c>isFleet</c> check in this file.
     /// </summary>
-    public bool IsFleet => Stacks.Count > 0 && Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    public bool IsFleet => HoldsShips(Stacks);
+
+    /// <summary>
+    /// True when any non-empty stack of <paramref name="stacks"/> is a <see cref="UnitClass.Ship"/> — the one rule that makes a
+    /// request, an army or a gathering a fleet (the other stacks are its passengers).
+    /// </summary>
+    public static bool HoldsShips(IEnumerable<UnitStack> stacks)
+    {
+        ArgumentNullException.ThrowIfNull(stacks);
+        return stacks.Any(s => s.Count > 0 && UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    }
 
     public required ArmyLocation Location { get; init; }
 
@@ -453,7 +463,7 @@ public sealed partial record Army
         // Any request with at least one ship is a fleet, for every mission; the non-ship stacks in it are its
         // passengers (docs/design/economy.md, "Troops on ships"). Whether a requested unit type even exists is
         // Settlement.PlanDispatch's job below.
-        var isFleet = normalisedRequest.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = HoldsShips(normalisedRequest);
 
         var check = ValidateDispatchRequest(
             mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
@@ -622,7 +632,7 @@ public sealed partial record Army
         {
             ArmyMission.Found => CheckFoundingRules(
                 units.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: true, renownAndSlotAllowed,
-                destination, isHexFoundable, terrainAt, byFleet: units.Any(s => s.Count > 0 && UnitCatalogue.Get(s.Type).Class == UnitClass.Ship)),
+                destination, isHexFoundable, terrainAt, byFleet: HoldsShips(units)),
             ArmyMission.SetUpCamp => CheckCampRules(
                 BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied, isRiver),
             _ => DispatchRejection.None,
@@ -1208,7 +1218,7 @@ public sealed partial record Army
         ArgumentNullException.ThrowIfNull(stacks);
         ArgumentNullException.ThrowIfNull(terrainAt);
 
-        var isLandUnit = !stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isLandUnit = !HoldsShips(stacks);
         var path = from == spot
             ? [from]
             : HexPathfinder.FindPath(from, spot, terrainAt, isLandUnit, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
@@ -1618,11 +1628,16 @@ public sealed partial record Army
     /// <paramref name="isRiver"/> into every <see cref="HexPathfinder"/> call this makes.
     /// <see langword="null"/> (the default) treats every river hex as a crossable stream.
     /// </param>
+    /// <param name="isHexFoundable">
+    /// The founding hex lookup (spacing, river, giant — <see cref="Founding.IsHexFoundable"/>) the new target must pass, like a
+    /// dispatch's target. <see langword="null"/> (the default) checks none of it; the ground is always checked.
+    /// </param>
     public static RetargetFoundingResult RetargetFounding(
         Army army, HexCoord newTarget, DateTimeOffset now, HexCoord? home, Func<HexCoord, Terrain> terrainAt,
         double speedFactor = 1.0, Func<HexCoord, bool>? isRiver = null,
         Func<HexCoord, bool>? isWideRiver = null,
-        WallRules? walls = null)
+        WallRules? walls = null,
+        Func<HexCoord, bool>? isHexFoundable = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(terrainAt);
@@ -1652,8 +1667,19 @@ public sealed partial record Army
 
         var fromHex = start.Hex;
 
-        var isFleet = army.Stacks.Count > 0 && army.Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = army.IsFleet;
         var isLandUnit = !isFleet;
+
+        // The new target is a founding site like the first one: the same ground and spacing/river/giant rules.
+        if (!Founding.GroundAllows(terrainAt(newTarget), isFleet))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetGroundNotFoundable);
+        }
+
+        if (isHexFoundable is not null && !isHexFoundable(newTarget))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetHexNotFoundable);
+        }
 
         // Mirrors PlanDispatch's own SkipsDestinationTerrainCheck: an overland
         // convoy's new target must itself be land; a sea convoy is exempt —
@@ -3208,6 +3234,12 @@ public enum RetargetFoundingRejection
 
     TargetNotReachable,
     InsufficientProvisionsForRoundTrip,
+
+    /// <summary>The new target is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
+    TargetGroundNotFoundable,
+
+    /// <summary>The new target breaks the spacing rule or lies in a giant or on a river (<see cref="Founding.IsHexFoundable"/>).</summary>
+    TargetHexNotFoundable,
 }
 
 /// <summary>The outcome of asking to redirect a founding convoy — mirrors <see cref="DispatchDecision"/>.</summary>

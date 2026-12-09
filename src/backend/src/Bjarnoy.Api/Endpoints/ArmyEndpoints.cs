@@ -509,15 +509,21 @@ public static class ArmyEndpoints
                 RetargetFoundingRejection.TargetNotReachable => NoLandRoute,
                 RetargetFoundingRejection.InsufficientProvisionsForRoundTrip =>
                     "The provisions remaining would not cover the round trip to the new target.",
+                RetargetFoundingRejection.TargetHexNotFoundable =>
+                    "That hex is too close to another settlement (or inside a giant, or on a river) to found a settlement on.",
+                RetargetFoundingRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
                 _ => "Refused.",
             };
 
-            return TypedResults.Conflict(new ProblemDetails
+            var problem = new ProblemDetails
             {
                 Title = "The retarget was refused.",
                 Detail = detail,
                 Status = StatusCodes.Status409Conflict,
-            });
+            };
+            problem.Extensions["rejection"] = result.Rejection.ToString();
+            return TypedResults.Conflict(problem);
         }
 
         var found = await armies.GetAsync(armyId, cancellationToken);
