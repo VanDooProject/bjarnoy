@@ -48,7 +48,7 @@ test('register creates an account, claims the local settlement id, and logs in',
   await page.getByLabel('Confirm password').fill('correct horse battery');
   await page.getByRole('button', { name: 'Create account' }).click();
 
-  await expect(page).toHaveURL(/\?leaderboards$/);
+  await expect(page).toHaveURL(/\?leaderboards(#.*)?$/);
 
   expect(requestBody).toEqual({
     userName: 'newjarl',

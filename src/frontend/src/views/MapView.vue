@@ -213,11 +213,12 @@ onBeforeRouteLeave(() => {
   leaving = true;
   clearTimeout(cameraHashTimer);
 });
-onUnmounted(
-  router.afterEach(() => {
-    leaving = false;
-  }),
-);
+const settleLeave = () => {
+  leaving = false;
+};
+onUnmounted(router.afterEach(settleLeave));
+// A navigation that throws (a guard error, a page chunk that fails to load) never reaches afterEach.
+onUnmounted(router.onError(settleLeave));
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
