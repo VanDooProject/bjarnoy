@@ -74,10 +74,22 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         Factory.Events.Clear();
     }
 
-    private async Task AssertDefenderToldAtAsync(March march, int hour)
+    /// <summary>The exact instant the marcher's army steps onto the hex at <paramref name="index"/> of its path (a crossing is not on a whole hour).</summary>
+    private static DateTimeOffset CrossingInto(March march, int index) =>
+        ArmySight.EdgeCrossings(((ArmyLocation.InTransit)march.Army.ToDomain().Location).Movement, march.Plant.Start, DateTimeOffset.MaxValue)
+            .Single(c => c.Index == index).At;
+
+    /// <summary>One tick before the crossing into hex <paramref name="index"/> nothing is published; at the instant the defender is told.</summary>
+    private async Task AssertDefenderToldAtAsync(March march, int index)
     {
-        await ReachAsync(march.Plant.WorldId, Hours(march.Plant, hour));
-        Assert.True(await ProcessAsync(march.Plant.WorldId) >= 1, $"nothing published at hour {hour}");
+        var at = CrossingInto(march, index);
+        Factory.Time.Advance(at - TimeSpan.FromTicks(1) - Factory.Time.GetUtcNow());
+        Factory.Events.Clear();
+        Assert.Equal(0, await ProcessAsync(march.Plant.WorldId));
+        AssertNothingPublished(march.Plant.WorldId);
+
+        Factory.Time.Advance(TimeSpan.FromTicks(1));
+        Assert.True(await ProcessAsync(march.Plant.WorldId) >= 1, $"nothing published at the crossing into hex {index}");
         AssertPublished(march.Plant.WorldId, Defender, PushKind.ForeignArmies);
         Assert.DoesNotContain(PushKind.ForeignArmies, Factory.Events.KindsFor(march.Plant.WorldId, Marcher));
     }
