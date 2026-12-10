@@ -6,42 +6,62 @@ import { useWorldStore } from '../stores/world';
 import { useLiveWorldChange } from './useLiveWorldChange';
 
 // The landing page stayed on the old world's preview after a switch in the world list (the list navigates to `/`
-// again, so the page is not remounted): it has to hear that the live world changed and load the new one.
+// again, so the page is not remounted): it has to drop the old world when the switch starts and load the new one
+// once it is ready.
 describe('useLiveWorldChange', () => {
   beforeEach(() => setActivePinia(createPinia()));
 
-  it("ignores the view's own first load and fires once another world is ready", async () => {
-    const world = useWorldStore();
-    const onChange = vi.fn();
-    useLiveWorldChange(onChange);
+  function track() {
+    const leave = vi.fn();
+    const ready = vi.fn();
+    useLiveWorldChange({ leave, ready });
+    return { leave, ready };
+  }
 
-    // First load: the bootstrap picks a world and becomes ready.
+  it("ignores the view's own first load", async () => {
+    const world = useWorldStore();
+    const { leave, ready } = track();
+
     world.worldId = 'world-a';
+    await nextTick();
     world.liveReady = true;
     await nextTick();
-    expect(onChange).not.toHaveBeenCalled();
 
-    // joinWorld: caches reset, new id set, then the new world's bootstrap finishes.
+    expect(leave).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
+  });
+
+  it('leaves when the switch starts and is ready once the new world is', async () => {
+    const world = useWorldStore();
+    world.worldId = 'world-a';
+    world.liveReady = true;
+    const { leave, ready } = track();
+
+    // joinWorld: caches reset and the new id set; the new world's bootstrap has not run yet.
     world.liveReady = false;
     world.worldId = 'world-b';
     await nextTick();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(leave).toHaveBeenCalledOnce();
+    expect(ready).not.toHaveBeenCalled();
+
     world.liveReady = true;
     await nextTick();
-    expect(onChange).toHaveBeenCalledExactlyOnceWith('world-b');
+    expect(leave).toHaveBeenCalledOnce();
+    expect(ready).toHaveBeenCalledOnce();
   });
 
-  it('does not fire when the same world is bootstrapped again', async () => {
+  it('does nothing when the same world is bootstrapped again', async () => {
     const world = useWorldStore();
     world.worldId = 'world-a';
     world.liveReady = true;
-    const onChange = vi.fn();
-    useLiveWorldChange(onChange);
+    const { leave, ready } = track();
 
     world.liveReady = false;
     await nextTick();
     world.liveReady = true;
     await nextTick();
-    expect(onChange).not.toHaveBeenCalled();
+
+    expect(leave).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WorldList from './WorldList.vue';
+import { resolveFoundingGuard } from '../../router/foundingGuard';
 import { api } from '../../api/client';
 import type { JoinableWorldResponse } from '../../api/types';
 import { usePlayerStore } from '../../stores/player';
@@ -35,6 +36,7 @@ async function mountOnLanding() {
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
     ],
   });
+  router.beforeEach((to) => resolveFoundingGuard(to, usePlayerStore()));
   await router.push('/');
   await router.isReady();
   const wrapper = mount(WorldList, {
@@ -45,18 +47,19 @@ async function mountOnLanding() {
   return { wrapper, router };
 }
 
-// Joining from the landing page pushes a route; a push to `/` while already on `/` runs no guard, so the list has
-// to name where the joined world is played itself.
+// Joining from the landing page pushes `/`, the route already showing: without forcing that navigation no guard runs,
+// and a player with a realm in the joined world was left on the landing page.
 describe('WorldList join', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     useWorldStore().worldId = 'world-a';
     vi.spyOn(api, 'listJoinableWorlds').mockResolvedValue([joinable('world-a', 'A'), joinable('world-b', 'B')]);
+    // The list's own "do you have a realm there" lookup, which only picks the button's label.
+    vi.spyOn(api, 'getWorldMembership').mockResolvedValue({ settlementId: null } as never);
   });
   afterEach(() => vi.restoreAllMocks());
 
   it('goes to the settlement when the player has a realm in the joined world', async () => {
-    vi.spyOn(api, 'getWorldMembership').mockResolvedValue({ settlementId: 'settlement-b' } as never);
     const world = useWorldStore();
     const player = usePlayerStore();
     vi.spyOn(world, 'joinWorld').mockImplementation(async (worldId: string) => {
@@ -72,7 +75,6 @@ describe('WorldList join', () => {
   });
 
   it('stays on the landing page when the joined world has no realm of the player yet', async () => {
-    vi.spyOn(api, 'getWorldMembership').mockResolvedValue({ settlementId: null } as never);
     const world = useWorldStore();
     const player = usePlayerStore();
     vi.spyOn(world, 'joinWorld').mockImplementation(async (worldId: string) => {

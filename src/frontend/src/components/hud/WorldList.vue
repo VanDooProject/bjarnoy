@@ -89,9 +89,9 @@ async function joinOrReturn(w: JoinableWorldResponse) {
   joinError.value = null;
   try {
     await world.joinWorld(w.id);
-    // Straight to where the joined world is played: a push to the route already showing (`/` from the landing page)
-    // runs no router guard, so the guard's own `/` to `/settlement` redirect would not happen there.
-    router.push(player.hasFoundedSettlement ? '/settlement' : '/');
+    // `force`: from the landing page `/` is the route already showing, and a push to it runs no router guard without
+    // it, so the guard's redirect to /settlement for a realm in the joined world would not happen.
+    router.push({ path: '/', force: true });
     emit('joined');
   } catch (err) {
     joinError.value = err instanceof ApiError ? err.message : t('worlds.joinError');

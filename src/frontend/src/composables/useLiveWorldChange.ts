@@ -2,16 +2,23 @@ import { watch } from 'vue';
 import { useWorldStore } from '../stores/world';
 
 /**
- * Calls `onChange` once the store's live world has become another world than the one this view first loaded, e.g.
- * after a switch in the world list (`joinWorld`) or `recoverFromMissingWorld`. Fires when the new world is ready
- * (`liveReady`), not when `worldId` is first reassigned: at that point the new world's bootstrap has not run yet.
- *
- * A view that stays mounted across the switch (the world list navigates to the same route) uses it to load the new
- * world instead of keeping the old one's state on screen.
+ * Follows the store's world for a view that stays mounted while the player switches worlds (the world list navigates
+ * to the route already showing). `leave` runs as soon as `worldId` moves away from the world the view shows, so the
+ * view can drop that world's state before the new one is loaded; `ready` runs once the new world's bootstrap has
+ * finished (`liveReady`), so the view can load it. The view's own first load triggers neither.
  */
-export function useLiveWorldChange(onChange: (worldId: string) => void) {
+export function useLiveWorldChange(hooks: { leave: () => void; ready: () => void }) {
   const world = useWorldStore();
   let shownWorldId: string | null = null;
+  let leaving = false;
+  watch(
+    () => world.worldId,
+    (worldId) => {
+      if (leaving || shownWorldId === null || worldId === shownWorldId) return;
+      leaving = true;
+      hooks.leave();
+    },
+  );
   watch(
     () => (world.liveReady ? world.worldId : null),
     (worldId) => {
@@ -22,7 +29,8 @@ export function useLiveWorldChange(onChange: (worldId: string) => void) {
       }
       if (worldId === shownWorldId) return;
       shownWorldId = worldId;
-      onChange(worldId);
+      leaving = false;
+      hooks.ready();
     },
     { immediate: true },
   );
