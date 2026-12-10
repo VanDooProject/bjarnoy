@@ -34,6 +34,7 @@ public sealed class PgNotifySender : BackgroundService
     private readonly TimeProvider _time;
     private readonly ILogger<PgNotifySender> _logger;
     private readonly PushNotifySend _send;
+    private readonly NpgsqlNotifySender? _ownSender;
     private readonly string _channel;
 
     public PgNotifySender(
@@ -49,7 +50,21 @@ public sealed class PgNotifySender : BackgroundService
         _time = time;
         _logger = logger;
         _channel = options.Value.Channel;
-        _send = send ?? new NpgsqlNotifySender().SendAsync;
+        if (send is null)
+        {
+            _ownSender = new NpgsqlNotifySender();
+            send = _ownSender.SendAsync;
+        }
+
+        _send = send;
+    }
+
+    /// <summary>Closes the pooled send connections once the sender has stopped (and flushed).</summary>
+    public override void Dispose()
+    {
+        _ownSender?.Dispose();
+        base.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Queues the event; never blocks. A full queue drops it and remembers its world for a resync.</summary>
@@ -190,6 +205,9 @@ public sealed class PgNotifySender : BackgroundService
                     return;
                 }
             }
+
+            // Worlds whose events were dropped on overflow still owe their resync: the other nodes' streams would never hear of it.
+            await SendLostWorldsAsync(deadline.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -199,9 +217,19 @@ public sealed class PgNotifySender : BackgroundService
 }
 
 /// <summary>The real send: <c>SELECT pg_notify(@c, @p)</c> per payload in one batch, on a pooled data source per database.</summary>
-internal sealed class NpgsqlNotifySender
+internal sealed class NpgsqlNotifySender : IDisposable
 {
     private readonly ConcurrentDictionary<string, NpgsqlDataSource> _sources = new();
+
+    public void Dispose()
+    {
+        foreach (var source in _sources.Values)
+        {
+            source.Dispose();
+        }
+
+        _sources.Clear();
+    }
 
     public async Task SendAsync(string connectionString, string channel, IReadOnlyList<string> payloads, CancellationToken cancellationToken)
     {

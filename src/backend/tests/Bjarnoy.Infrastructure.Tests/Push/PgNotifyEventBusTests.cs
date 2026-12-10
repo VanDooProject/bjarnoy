@@ -442,4 +442,80 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
         Assert.Equal(new HashSet<Guid> { lostOne, lostTwo }, resyncs.Select(r => r.WorldId).ToHashSet());
         Assert.Equal(PgNotifySender.QueueCapacity + 1, sent.Count(e => e.WorldId == kept));
     }
+
+    [Fact]
+    public async Task Disposing_the_sender_closes_its_pooled_send_connections()
+    {
+        var node = await StartNodeAsync();
+        using var onNode = node.Subscribe(World, "ulf");
+        node.Bus.Publish(new PushEvent(World, "ulf", PushKind.Settlement));
+        await Until(() => onNode.Kinds.Contains(PushKind.Settlement), "the event to arrive");
+        Assert.True(await SendConnectionsAsync() >= 1);
+
+        await node.Sender.StopAsync(Ct);
+        node.Sender.Dispose();
+
+        await Until(() => SendConnectionsAsync().GetAwaiter().GetResult() == 0, "the send connections to close");
+    }
+
+    private async Task<long> SendConnectionsAsync()
+    {
+        await using var connection = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_connectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'bjarnoy-push-send' AND datname = current_database()";
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    [Fact]
+    public async Task On_shutdown_the_queue_is_flushed_and_the_worlds_that_lost_events_get_their_resync()
+    {
+        var time = new FakeTimeProvider();
+        var failing = true;
+        var sent = new ConcurrentQueue<PushEvent>();
+        var firstSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        PushNotifySend send = (_, _, payloads, _) =>
+        {
+            firstSend.TrySetResult();
+            if (failing)
+            {
+                throw new InvalidOperationException("database down");
+            }
+
+            foreach (var payload in payloads)
+            {
+                foreach (var e in PushNotifyPayload.TryDecode(payload, out _)!.Events)
+                {
+                    sent.Enqueue(e);
+                }
+            }
+
+            return Task.CompletedTask;
+        };
+
+        var sender = new PgNotifySender(
+            new SinglePushDatabase("Host=unused"), new PushBusState(time), Options.Create(new PushBusOptions()), time,
+            NullLogger<PgNotifySender>.Instance, send);
+        await sender.StartAsync(Ct);
+
+        var kept = Guid.CreateVersion7();
+        var lost = Guid.CreateVersion7();
+        sender.Enqueue(new PushEvent(kept, "ulf", PushKind.Settlement));
+        await firstSend.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        for (var i = 0; i < PgNotifySender.QueueCapacity; i++)
+        {
+            sender.Enqueue(new PushEvent(kept, "ulf", PushKind.Armies));
+        }
+
+        sender.Enqueue(new PushEvent(lost, "ulf", PushKind.Settlement));
+
+        // The database is back, but the backoff has not elapsed: only the shutdown flush can send now.
+        failing = false;
+        await sender.StopAsync(Ct);
+
+        Assert.Equal(PgNotifySender.QueueCapacity + 1, sent.Count(e => e.WorldId == kept));
+        var resync = Assert.Single(sent, e => e.Kind == PushKind.Resync);
+        Assert.Equal(lost, resync.WorldId);
+        Assert.True(resync.OwnerId is null && resync.Nudge);
+    }
 }
