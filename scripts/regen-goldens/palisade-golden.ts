@@ -100,6 +100,8 @@ interface EndInput {
   comment: string;
   terrain?: Record<string, Terrain>;
   wideRivers?: string[];
+  /** Every river tile of any width (the wide ones included): a mountain with a river on it is no barrier. */
+  rivers?: string[];
   coord: string;
 }
 const endInputs: EndInput[] = [
@@ -107,14 +109,30 @@ const endInputs: EndInput[] = [
   { name: 'end_on_the_coast', comment: 'Sea beside the tip leaves it half open.', terrain: { '1,0': 'sea', '1,-1': 'sea' }, coord: '0,0' },
   { name: 'end_beside_a_mountain', comment: 'A mountain neighbour seals it.', terrain: { '0,1': 'mountain' }, coord: '0,0' },
   { name: 'end_beside_a_wide_river', comment: 'A wide river neighbour seals it.', wideRivers: ['-1,0'], coord: '0,0' },
+  {
+    name: 'end_beside_a_mountain_with_a_stream',
+    comment: 'A stream over a mountain is walkable (the river replaces the ground), so the mountain does not seal.',
+    terrain: { '0,1': 'mountain' },
+    rivers: ['0,1'],
+    coord: '0,0',
+  },
+  {
+    name: 'end_beside_a_wide_river_over_a_mountain',
+    comment: 'A wide river seals whatever ground lies under it.',
+    terrain: { '0,1': 'mountain' },
+    wideRivers: ['0,1'],
+    rivers: ['0,1'],
+    coord: '0,0',
+  },
   { name: 'end_beside_a_mountain_two_away', comment: 'Only direct neighbours count.', terrain: { '2,0': 'mountain' }, coord: '0,0' },
   { name: 'end_beside_a_lake', comment: 'A lake is not a barrier for this rule.', terrain: { '0,1': 'lake' }, coord: '0,0' },
 ];
 const classifyEndCases = endInputs.map((c) => {
   const terrain = c.terrain ?? {};
   const wide = new Set(c.wideRivers ?? []);
-  const result = classifyEnd(parseKey(c.coord), (h) => terrain[coordKey(h)] ?? 'grass', (h) => wide.has(coordKey(h)));
-  return { ...c, terrain, wideRivers: [...wide], expected: result };
+  const rivers = new Set([...(c.rivers ?? []), ...wide]);
+  const result = classifyEnd(parseKey(c.coord), (h) => terrain[coordKey(h)] ?? 'grass', (h) => wide.has(coordKey(h)), (h) => rivers.has(coordKey(h)));
+  return { ...c, terrain, wideRivers: [...wide], rivers: [...rivers], expected: result };
 });
 
 const doc = {

@@ -41,7 +41,8 @@ async function mountPage() {
         appPinia,
       ],
       // The world map is a Pixi canvas, which jsdom has no WebGL for; the stub still shows whether the paws are asked for.
-      stubs: { TopBar: true, HudNav: true, MobileHudDrawer: true, WorldMapCanvas: true },
+      // The map scenes are Pixi canvases too (they have their own tests, components/docs/premium/PremiumScene.test.ts).
+      stubs: { TopBar: true, HudNav: true, MobileHudDrawer: true, WorldMapCanvas: true, PremiumUpgradeScene: true, PremiumBuildScene: true, PremiumWallScene: true },
     },
   });
   await flushPromises();
@@ -100,10 +101,27 @@ describe('PremiumView', () => {
     expect(premium).toContain('Will queue behind current builds (1 of 3 waiting)');
   });
 
+  it('shows quick upgrade, quick build, build mode and wall painting on the map, Premium only', () => {
+    const wrapper = page;
+    const quick = wrapper.findAll('#quick [data-testid="premium-compare"]')[0]!;
+    expect(quick.find('[data-testid="premium-compare-free"]').exists()).toBe(false);
+    expect(quick.find('premium-upgrade-scene-stub').exists()).toBe(true);
+    const build = wrapper.findAll('#quickBuild [data-testid="premium-compare"]');
+    expect(build).toHaveLength(3);
+    const scene = (c: (typeof build)[number]) => {
+      const buildScene = c.find('premium-build-scene-stub');
+      if (buildScene.exists()) return buildScene.attributes('mode');
+      return c.find('premium-wall-scene-stub').exists() ? 'walls' : '';
+    };
+    expect(build.map(scene)).toEqual(['again', 'mode', 'walls']);
+    expect(build.every((c) => !c.find('[data-testid="premium-compare-free"]').exists())).toBe(true);
+  });
+
   it('shows the affordable-in time, the quick upgrade lines and the hold hint to Premium only', () => {
     const wrapper = page;
     const compares = wrapper.findAll('#quick [data-testid="premium-compare"]');
-    const [boxes, card] = compares;
+    // The first one is the map scene.
+    const [, boxes, card] = compares;
     const freeBoxes = boxes.get('[data-testid="premium-compare-free"]');
     const premiumBoxes = boxes.get('[data-testid="premium-compare-premium"]');
     expect(freeBoxes.get('[data-testid="hud-quick-upgrade"]').text()).toContain('Premium: Shift+click upgrades');

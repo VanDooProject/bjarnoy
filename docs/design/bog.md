@@ -85,7 +85,8 @@ grass at a hex edge, like the wasteland does.
    path out that does not cross bog or lake turns its grass and forest (river tiles stay) into plain moss. Mountains inside stay
    mountains. The noisy region outline used to leave such patches, which made one bog look like two.
 6. **The bog guarantee** (bog buildings PR), after step 4 for the normal sites (its attempts pad too, and holes are filled after it). An island of at least `BogGuaranteeMinTiles` (150) land tiles that has a
-   landing-spot candidate by terrain alone (grass with a forest and two grass neighbours, no water within two; giants and strong camps do
+   landing-spot candidate by terrain alone (grass off any river with a forest and two grass neighbours, no water within two; a river hex
+   replaces the ground under it, so a river neighbour counts as neither forest nor grass, here and in `FindStartPositions` and the world review; giants and strong camps do
    not exist yet at this point) but no candidate with plain bog moss within `BogReach` is given a bog. Anchors are tried best-covered first
    (most candidates within reach), and a bog that would leave no candidate covered is rolled back (the generator snapshots its state):
    a. a **through-river site with relaxed criteria** (disc radius `BogGuaranteeRadius` 5, lake of 3 to 8, river tiles from 2 after the
@@ -199,7 +200,7 @@ Knobs (`WorldGenerationOptions`, defaults): `BogTilesPerSite` 1500, `BogMaxSites
 `BogRegionReachExtra` 2, `BogSiteRadius` 7,
 `BogLargeIslandTiles` 15000, `BogLakeMax` 12, `BogLakeMaxLarge` 18, `BogMinFromSpring` 4, `BogMinFromMouth` 6,
 `BogSinkChance` 0.15, `BogSpawnChance` 0.05, `BogPocketMinTiles` 3, `BogPocketMaxTiles` 400,
-`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off),
+`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off; with `BogReach` 12, 0 = off, both are in the world's generation response and the frontend generator takes them from there),
 `BogGuaranteeRadius` 5. The client mirrors are the
 `BOG_*` constants in `bogGenerator.ts`.
 

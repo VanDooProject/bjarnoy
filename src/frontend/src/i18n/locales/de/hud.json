@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Siedlung",
     "leaderboards": "Ranglisten",
-    "messages": "Nachrichten",
-    "reports": "Berichte",
     "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profil",
     "settings": "Einstellungen",
-    "logout": "Abmelden"
+    "logout": "Abmelden",
+    "switchWorld": "Welt wechseln",
+    "worldLine": "{world} · @:worlds.speed",
+    "worldKeepsSettlement": "Deine Siedlung in {world} bleibt, wie sie ist."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
@@ -103,8 +104,8 @@
     "bridgeLevel0": "Baustelle: der Fluss bleibt für Armeen noch gesperrt",
     "bridgeLevel1": "Damm: Armeen kommen viel langsamer hinüber als über Land, aber schneller als durch einen Bach zu waten",
     "bridgeLevel2": "Steg: Armeen kommen langsamer hinüber als über Land, aber schneller als über den Damm",
-    "bridgeLevel3": "Königsbrücke: Armeen kommen so schnell hinüber wie über den Boden selbst",
-    "bridgeLevel4": "Wehrbrücke: Armeen kommen so schnell hinüber wie über den Boden, aber nur die des Besitzers und seiner Freunde",
+    "bridgeLevel3": "Königsbrücke: Jede Armee darf hinüber",
+    "bridgeLevel4": "Wehrbrücke: Nur die Armeen des Besitzers und seiner Freunde dürfen hinüber",
     "bridgeAccessOwner": "Deine Armeen dürfen hinüber",
     "bridgeAccessFriend": "Deine Armeen dürfen als Freund hinüber",
     "bridgeAccessClosed": "Deine Armeen dürfen nicht hinüber",
@@ -465,6 +466,8 @@
     "homeIn": "in {eta} zu Hause",
     "campReadyIn": "Lager fertig in {eta}",
     "campReady": "Lager fertig",
+    "fleeing": "Auf der Flucht",
+    "fleeingHomeIn": "auf der Flucht, in {eta} zu Hause",
     "movingOn": "Zieht weiter"
   },
   "garrisonSpots": {
@@ -740,7 +743,9 @@
     "constructionEmpty": "Gerade wird nichts gebaut",
     "withCount": "{panel} ({count})",
     "collapse": "{panel} einklappen",
-    "expand": "{panel} ausklappen"
+    "expand": "{panel} ausklappen",
+    "reportsEmpty": "Noch keine Berichte",
+    "messagesEmpty": "Noch keine Nachrichten"
   },
   "quickUpgrade": {
     "chipTitle": "Schnellausbau",

@@ -125,6 +125,29 @@ public sealed class TrainingSplitEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Cancelling_the_first_order_saves_the_earlier_start_of_the_order_behind_it()
+    {
+        var (client, settlementId, _, low, _) = await SetUpAsync();
+        using var _ = client;
+        var first = Assert.Single((await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("thrall", 2, low.Q, low.R), Ct))
+            .ReadStrictAsync<TrainUnitsResponse>(Ct)).Orders);
+        var second = Assert.Single((await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("thrall", 1, low.Q, low.R), Ct))
+            .ReadStrictAsync<TrainUnitsResponse>(Ct)).Orders);
+
+        var cancel = await client.PostAsync($"/api/v1/settlements/{settlementId}/units/{first.Id}/cancel", null, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+
+        // Read back from the database: the second order moved up into the time the first had left.
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>(
+            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+        var moved = Assert.Single(settlement!.TrainingQueue);
+        Assert.Equal(second.Id, moved.Id);
+        Assert.True(moved.StartsAtGameTime < second.StartsAtGameTime);
+    }
+
+    [Fact]
     public async Task Evenly_gives_the_extra_unit_to_the_higher_level_building()
     {
         var (client, settlementId, _, low, high) = await SetUpAsync();

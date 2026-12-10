@@ -41,7 +41,7 @@ public class IslandShapeGoldenTests
             Seed = scenario.GetProperty("seed").GetInt32(),
             Radius = I("worldRadius"),
             // The fixture predates the version and was made with the version-1 mountain rule.
-            MountainGenVersion = MountainGenVersions.V1,
+            GenerationVersion = GenerationVersions.V1,
             IslandCellSize = I("islandCellSize"),
             IslandChance = D("islandChance"),
             IslandMaxReach = D("islandMaxReach"),

@@ -63,6 +63,13 @@ public sealed record PlaceBuildingRequest(
     [property: Required] string Building,
     [property: Required, Range(1, int.MaxValue)] int Level);
 
+/// <summary>An admin's accepted building placement: the settlement as it stands now, and what the placement did that the normal rules would have refused.</summary>
+/// <param name="Warnings">
+/// Stable codes the admin UI words itself (empty when nothing is off): <c>placedOnRiverHex</c>, the building stands on a river hex where the
+/// normal rules refuse it. The placement went through all the same.
+/// </param>
+public sealed record AdminPlaceBuildingResponse(SettlementResponse Settlement, IReadOnlyList<string> Warnings);
+
 /// <param name="Unit">Wire name of the unit type, e.g. <c>"spearman"</c>.</param>
 /// <param name="Spot">The garrison spot (longhouse, tower or dock hex) whose units change; it must be able to hold that unit type.</param>
 /// <param name="Count">Signed: positive creates units, negative removes them. Zero is refused.</param>

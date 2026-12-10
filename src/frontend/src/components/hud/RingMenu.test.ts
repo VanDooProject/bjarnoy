@@ -1490,7 +1490,7 @@ describe('RingMenu startPath', () => {
     expect(wrapper.find('.ring-bubble[aria-label="Details"]').exists()).toBe(true);
     expect(wrapper.find('.ring-bubble[aria-label="Housing"]').exists()).toBe(false);
   });
-  describe('Ctrl+click on a pickable building bubble', () => {
+  describe('Ctrl+click or Shift+click on a pickable building bubble', () => {
     const pickable: RingCategory[] = [
       {
         id: 'housing',
@@ -1515,6 +1515,22 @@ describe('RingMenu startPath', () => {
       await bubble(wrapper, 'Hut').trigger('click', { ctrlKey: true });
       expect(wrapper.emitted('pick')).toEqual([['hut']]);
       expect(wrapper.emitted('select')).toBeUndefined();
+    });
+
+    it('Shift+click picks the building too and orders nothing', async () => {
+      const wrapper = await openHousing();
+      await bubble(wrapper, 'Hut').trigger('click', { shiftKey: true });
+      expect(wrapper.emitted('pick')).toEqual([['hut']]);
+      expect(wrapper.emitted('select')).toBeUndefined();
+    });
+
+    it('a bubble that is not pickable takes Shift+click as a normal click', async () => {
+      const wrapper = ring({ categories: pickable });
+      await bubble(wrapper, 'Build').trigger('click');
+      await bubble(wrapper, 'Defense').trigger('click');
+      await bubble(wrapper, 'Barracks').trigger('click', { shiftKey: true });
+      expect(wrapper.emitted('pick')).toBeUndefined();
+      expect(wrapper.emitted('select')).toEqual([['barracks']]);
     });
 
     it('picks a blocked bubble too', async () => {

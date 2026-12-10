@@ -63,11 +63,12 @@ import { hexDistance, type AxialCoord } from '../lib/hex/coords';
 import { claimRadiusForLevel } from '../lib/map/shoreline';
 import { ARROW_TIP_GAP_PX, HEX_TARGET_RADIUS_PX, ringBubbleAim } from '../lib/map/guidanceArrowGeometry';
 import type { Tile } from '../lib/map/types';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
+import { buildingName, terrainName, groundName } from '../i18n/catalogueNames';
 import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { usePreviewPoll } from '../composables/usePreviewPoll';
+import { useLiveWorldChange } from '../composables/useLiveWorldChange';
 import { hudBarHeightPx, hudRailWidthPx } from '../composables/hudBarHeight';
 import { isHudBarAtBottom, isHudRail } from '../composables/hudSettlementBubbleState';
 import { HUD_COMPACT_QUERY, TOUCH_QUERY } from '../lib/breakpoints';
@@ -261,6 +262,23 @@ const {
 });
 
 onMounted(loadLanding);
+// Switching worlds from the world list while on this page navigates to `/` again, which keeps this view mounted. The
+// old world's preview goes as soon as the switch starts (its poll would ask the new world for a plot, its plot would
+// be drawn over the new world's model), and the new world's preview loads once that world is ready. A player with a
+// realm in the new world is sent on to /settlement by the router guard, so only the founding preview loads here.
+useLiveWorldChange({
+  leave() {
+    previewPoll.stop();
+    world.stopHudSync();
+    closeRing();
+    previewCoord.value = null;
+    nearbyStartCoords.value = [];
+    noPlotAvailable.value = false;
+  },
+  ready() {
+    if (!player.hasFoundedSettlement) void loadLanding();
+  },
+});
 // The ring's costs, build times and prerequisites come from the building catalogue, like on the map.
 onMounted(() => void useBuildingCatalogueStore().load());
 
@@ -474,8 +492,12 @@ watch(isHudDrawerOpen, (open) => {
 // endgame site with the reason).
 const ringActions = computed<RingAction[]>(() => (buildAction.value ? [buildAction.value] : []));
 
-// The hub names the tile the menu is anchored to: its bare terrain plus the hex coordinate.
-const ringTerrainLabel = computed(() => (ringTile.value ? terrainName(ringTile.value.terrain) : ''));
+// The hub names the tile the menu is anchored to: its ground (a river replaces the ground under it) plus the hex coordinate.
+const ringTerrainLabel = computed(() =>
+  ringTile.value && ringCoord.value
+    ? groundName(ringTile.value.terrain, !!world.model.getRiverTile(ringCoord.value.q, ringCoord.value.r))
+    : '',
+);
 const ringCoordLabel = computed(() =>
   ringCoord.value ? t('hud.ringMenu.hexCoord', { q: ringCoord.value.q, r: ringCoord.value.r }) : '',
 );
@@ -698,7 +720,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   // full settlement view's job once onboarding hands off to it), so any
   // other click (the longhouse, a rival's tile, open water) just closes
   // whatever ring is open rather than opening some other UI for it.
-  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile).length > 0) {
+  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile, world.model.riverSiteAt(coord)).length > 0) {
     if (!withinBuildableRange(coord)) {
       showInvalidClickMessage(t('landing.invalidClick.beyondClaim'));
       closeRing();

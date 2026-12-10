@@ -158,7 +158,17 @@ public sealed partial record Army
     /// True when any stack is a <see cref="UnitClass.Ship"/> (the rest are passengers, see this file's own class
     /// remarks). False for an empty army, same as every other <c>isFleet</c> check in this file.
     /// </summary>
-    public bool IsFleet => Stacks.Count > 0 && Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    public bool IsFleet => HoldsShips(Stacks);
+
+    /// <summary>
+    /// True when any non-empty stack of <paramref name="stacks"/> is a <see cref="UnitClass.Ship"/> — the one rule that makes a
+    /// request, an army or a gathering a fleet (the other stacks are its passengers).
+    /// </summary>
+    public static bool HoldsShips(IEnumerable<UnitStack> stacks)
+    {
+        ArgumentNullException.ThrowIfNull(stacks);
+        return stacks.Any(s => s.Count > 0 && UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    }
 
     public required ArmyLocation Location { get; init; }
 
@@ -353,8 +363,8 @@ public sealed partial record Army
     /// </param>
     /// <param name="isHexFoundable">
     /// Only consulted for <see cref="ArmyMission.Found"/> (issue #55): whether
-    /// <paramref name="destination"/> currently clears every claimed
-    /// settlement's spacing rule — see
+    /// <paramref name="destination"/> is currently a free hex outside
+    /// every other realm's claim — see
     /// <see cref="Founding.IsHexFoundable"/>. The caller
     /// (<c>ArmyService.DispatchAsync</c>) is the one with database access to
     /// every settlement in the world, so it always supplies this for a Found
@@ -453,12 +463,12 @@ public sealed partial record Army
         // Any request with at least one ship is a fleet, for every mission; the non-ship stacks in it are its
         // passengers (docs/design/economy.md, "Troops on ships"). Whether a requested unit type even exists is
         // Settlement.PlanDispatch's job below.
-        var isFleet = normalisedRequest.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = HoldsShips(normalisedRequest);
 
         var check = ValidateDispatchRequest(
             mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
-            renownAndSlotAllowed, isCampSiteOccupied);
+            renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)
         {
             return DispatchDecision.Rejected(check.Rejection);
@@ -605,7 +615,8 @@ public sealed partial record Army
         IReadOnlyList<GarrisonSpot>? targetSpots,
         Func<HexCoord, bool>? isHexFoundable,
         bool renownAndSlotAllowed,
-        Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
     {
         // Ship slots, hunt camp, target settlement, target building and fleet shore rules: shared with
         // PlanFieldOrder, which holds a field order to exactly the same targets.
@@ -621,9 +632,9 @@ public sealed partial record Army
         {
             ArmyMission.Found => CheckFoundingRules(
                 units.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: true, renownAndSlotAllowed,
-                destination, isHexFoundable),
+                destination, isHexFoundable, terrainAt, byFleet: HoldsShips(units)),
             ArmyMission.SetUpCamp => CheckCampRules(
-                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied),
+                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied, isRiver),
             _ => DispatchRejection.None,
         };
         if (rule != DispatchRejection.None)
@@ -1207,7 +1218,7 @@ public sealed partial record Army
         ArgumentNullException.ThrowIfNull(stacks);
         ArgumentNullException.ThrowIfNull(terrainAt);
 
-        var isLandUnit = !stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isLandUnit = !HoldsShips(stacks);
         var path = from == spot
             ? [from]
             : HexPathfinder.FindPath(from, spot, terrainAt, isLandUnit, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
@@ -1475,7 +1486,7 @@ public sealed partial record Army
     /// <c>BattleReportEntity</c>.
     /// </summary>
     /// <param name="targetStillFoundable">
-    /// Whether the target hex still clears the spacing rule as of
+    /// Whether the target hex is still a free hex outside every other realm's claim as of
     /// <paramref name="now"/> (see <see cref="Founding.IsHexFoundable"/>) —
     /// re-checked at arrival, not trusted from dispatch time, since someone
     /// else may have claimed nearby territory in the meantime (issue #55 §6).
@@ -1617,11 +1628,16 @@ public sealed partial record Army
     /// <paramref name="isRiver"/> into every <see cref="HexPathfinder"/> call this makes.
     /// <see langword="null"/> (the default) treats every river hex as a crossable stream.
     /// </param>
+    /// <param name="isHexFoundable">
+    /// The founding hex lookup (free hex, other realms' claims, river, giant — <see cref="Founding.IsHexFoundable"/>) the new target must pass, like a
+    /// dispatch's target. <see langword="null"/> (the default) checks none of it; the ground is always checked.
+    /// </param>
     public static RetargetFoundingResult RetargetFounding(
         Army army, HexCoord newTarget, DateTimeOffset now, HexCoord? home, Func<HexCoord, Terrain> terrainAt,
         double speedFactor = 1.0, Func<HexCoord, bool>? isRiver = null,
         Func<HexCoord, bool>? isWideRiver = null,
-        WallRules? walls = null)
+        WallRules? walls = null,
+        Func<HexCoord, bool>? isHexFoundable = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(terrainAt);
@@ -1651,8 +1667,19 @@ public sealed partial record Army
 
         var fromHex = start.Hex;
 
-        var isFleet = army.Stacks.Count > 0 && army.Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = army.IsFleet;
         var isLandUnit = !isFleet;
+
+        // The new target is a founding site like the first one: the same ground, placement, river and giant rules.
+        if (!Founding.GroundAllows(terrainAt(newTarget), isFleet))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetGroundNotFoundable);
+        }
+
+        if (isHexFoundable is not null && !isHexFoundable(newTarget))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetHexNotFoundable);
+        }
 
         // Mirrors PlanDispatch's own SkipsDestinationTerrainCheck: an overland
         // convoy's new target must itself be land; a sea convoy is exempt —
@@ -2441,7 +2468,7 @@ public sealed partial record Army
     /// <param name="isRiver">Optional river-tile lookup (issue #159 part A), threaded into every <see cref="HexPathfinder"/> call this makes.</param>
     /// <param name="isWideRiver">Optional wide-river lookup (impassable to a land army), threaded alongside <paramref name="isRiver"/>.</param>
     /// <param name="mission">What the ordered army does on arrival.</param>
-    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination clears the spacing rule, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination is a free hex outside other realms' claims, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="renownAndSlotAllowed">Only consulted for <see cref="ArmyMission.Found"/>: whether the player's renown allows another settlement, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="isCampSiteOccupied">Only consulted for <see cref="ArmyMission.SetUpCamp"/>: whether the site holds anything, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
@@ -2557,7 +2584,7 @@ public sealed partial record Army
 
         if (mission == ArmyMission.Found)
         {
-            var foundingRejection = ValidateFieldFounding(army, leavingStacks, destination, isHexFoundable, renownAndSlotAllowed);
+            var foundingRejection = ValidateFieldFounding(army, leavingStacks, destination, isHexFoundable, renownAndSlotAllowed, terrainAt, isFleet);
             if (foundingRejection != FieldOrderRejection.None)
             {
                 return FieldOrderResult.Rejected(foundingRejection);
@@ -2570,7 +2597,7 @@ public sealed partial record Army
 
         if (mission == ArmyMission.SetUpCamp)
         {
-            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied);
+            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
             if (campRejection != FieldOrderRejection.None)
             {
                 return FieldOrderResult.Rejected(campRejection);
@@ -2720,7 +2747,8 @@ public sealed partial record Army
     /// (<see cref="ValidateDispatchRequest"/>) except that more than <see cref="Founding.RequiredSettlers"/> settlers may leave.
     /// </summary>
     private static FieldOrderRejection ValidateFieldFounding(
-        Army army, IReadOnlyList<UnitStack> leavingStacks, HexCoord destination, Func<HexCoord, bool>? isHexFoundable, bool renownAndSlotAllowed)
+        Army army, IReadOnlyList<UnitStack> leavingStacks, HexCoord destination, Func<HexCoord, bool>? isHexFoundable, bool renownAndSlotAllowed,
+        Func<HexCoord, Terrain> terrainAt, bool byFleet)
     {
         if (!army.HasHome)
         {
@@ -2729,7 +2757,7 @@ public sealed partial record Army
 
         var rule = CheckFoundingRules(
             leavingStacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: false, renownAndSlotAllowed,
-            destination, isHexFoundable);
+            destination, isHexFoundable, terrainAt, byFleet);
         return rule == DispatchRejection.None ? FieldOrderRejection.None : ToFieldOrderRejection(rule);
     }
 
@@ -2739,14 +2767,15 @@ public sealed partial record Army
     /// </summary>
     private static FieldOrderRejection ValidateFieldCamp(
         Army army, IReadOnlyList<UnitStack> leavingStacks, ResourceAmounts leavingLoot, HexCoord destination,
-        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
     {
         if (!army.HasHome)
         {
             return FieldOrderRejection.CampRequiresHome;
         }
 
-        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied);
+        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
         if (rule != DispatchRejection.None)
         {
             return ToFieldOrderRejection(rule);
@@ -2761,7 +2790,8 @@ public sealed partial record Army
     /// and the target hex.
     /// </summary>
     private static DispatchRejection CheckFoundingRules(
-        int settlers, bool exactCount, bool renownAndSlotAllowed, HexCoord destination, Func<HexCoord, bool>? isHexFoundable)
+        int settlers, bool exactCount, bool renownAndSlotAllowed, HexCoord destination, Func<HexCoord, bool>? isHexFoundable,
+        Func<HexCoord, Terrain> terrainAt, bool byFleet)
     {
         if (exactCount ? settlers != Founding.RequiredSettlers : settlers < Founding.RequiredSettlers)
         {
@@ -2771,6 +2801,11 @@ public sealed partial record Army
         if (!renownAndSlotAllowed)
         {
             return DispatchRejection.RenownOrSettlementSlotRequirementNotMet;
+        }
+
+        if (!Founding.GroundAllows(terrainAt(destination), byFleet))
+        {
+            return DispatchRejection.TargetGroundNotFoundable;
         }
 
         return isHexFoundable is not null && !isHexFoundable(destination)
@@ -2784,14 +2819,14 @@ public sealed partial record Army
     /// </summary>
     private static DispatchRejection CheckCampRules(
         int builders, bool exactCount, HexCoord destination, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants,
-        Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, bool>? isCampSiteOccupied, Func<HexCoord, bool>? isRiver)
     {
         if (exactCount ? builders != BeachCamp.RequiredBuilders : builders < BeachCamp.RequiredBuilders)
         {
             return DispatchRejection.WrongCampBuilderCount;
         }
 
-        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
+        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied, isRiver);
     }
 
     /// <summary>
@@ -2923,6 +2958,7 @@ public sealed partial record Army
         DispatchRejection.WrongCampBuilderCount => FieldOrderRejection.WrongCampBuilderCount,
         DispatchRejection.RenownOrSettlementSlotRequirementNotMet => FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet,
         DispatchRejection.TargetHexNotFoundable => FieldOrderRejection.TargetHexNotFoundable,
+        DispatchRejection.TargetGroundNotFoundable => FieldOrderRejection.TargetGroundNotFoundable,
         _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule the mission target or founding and camp checks can break."),
     };
 
@@ -3150,8 +3186,8 @@ public sealed record ArmySupportArrivalResult(Army Army, bool Arrived);
 
 /// <param name="Arrived">Whether the outbound leg's arrival instant has been reached — a no-op before then.</param>
 /// <param name="ShouldFound">
-/// True only when the convoy has arrived and the target hex still clears the
-/// spacing rule (see <see cref="Army.PlanFoundingArrival"/>). The caller
+/// True only when the convoy has arrived and the target hex is still a free
+/// hex outside other realms' claims (see <see cref="Army.PlanFoundingArrival"/>). The caller
 /// (<c>ArmyService.ResolveFoundingAsync</c>) creates the new settlement only
 /// when this is true; otherwise it falls back to plain <see cref="Army.SettleTo"/>.
 /// </param>
@@ -3198,6 +3234,12 @@ public enum RetargetFoundingRejection
 
     TargetNotReachable,
     InsufficientProvisionsForRoundTrip,
+
+    /// <summary>The new target is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
+    TargetGroundNotFoundable,
+
+    /// <summary>The new target lies in another realm's claim, is not free, or lies in a giant or on a river (<see cref="Founding.IsHexFoundable"/>).</summary>
+    TargetHexNotFoundable,
 }
 
 /// <summary>The outcome of asking to redirect a founding convoy — mirrors <see cref="DispatchDecision"/>.</summary>
@@ -3308,8 +3350,11 @@ public enum FieldOrderRejection
     /// <summary>A <see cref="ArmyMission.Found"/> order's player has not the renown (or the free settlement slot) for another settlement.</summary>
     RenownOrSettlementSlotRequirementNotMet,
 
-    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex breaks the spacing rule or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex lies in another realm's claim, is not free, or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
     TargetHexNotFoundable,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
+    TargetGroundNotFoundable,
 
     /// <summary>A <see cref="ArmyMission.Found"/> order was given to an army without a home settlement: it has no settlement to found for.</summary>
     FoundingRequiresHome,
@@ -3431,10 +3476,15 @@ public enum DispatchRejection
 
     /// <summary>
     /// An <see cref="ArmyMission.Found"/> dispatch's target hex fails the
-    /// minimum-spacing rule (issue #55 §4) against some already-claimed
-    /// settlement — see <see cref="Founding.IsHexFoundable"/>.
+    /// placement rule (issue #55 §4): another realm's claim, a building on it, a giant or a river — see <see cref="Founding.IsHexFoundable"/>.
     /// </summary>
     TargetHexNotFoundable,
+
+    /// <summary>
+    /// An <see cref="ArmyMission.Found"/> dispatch's target hex is ground a settlement cannot stand on: grass or sand by land,
+    /// sand only by sea — see <see cref="Founding.GroundAllows"/>.
+    /// </summary>
+    TargetGroundNotFoundable,
 
     /// <summary>A <see cref="ArmyMission.Hunt"/> dispatch's destination hex holds no wildlife camp.</summary>
     NoCampAtDestination,

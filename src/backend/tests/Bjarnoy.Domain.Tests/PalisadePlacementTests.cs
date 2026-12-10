@@ -42,11 +42,11 @@ public sealed class PalisadePlacementTests
     private static BuildDecision Plan(
         Settlement settlement, BuildingType type, HexCoord at, Terrain terrain = Terrain.Grass, bool coastal = false,
         RiverTileShape? river = null, IReadOnlyDictionary<HexCoord, Terrain>? terrainAround = null,
-        BogTileKind? bogKind = null)
+        BogTileKind? bogKind = null, bool onRiverTile = false)
     {
         Terrain TerrainAt(HexCoord c) => terrainAround is not null && terrainAround.TryGetValue(c, out var t) ? t : Terrain.Grass;
         return settlement.PlanBuild(
-            type, at, terrain, T0, Guid.CreateVersion7(), maxWaitingOrders: 5, isCoastalWater: coastal, riverShapeAt: river, bogKindAt: bogKind,
+            type, at, terrain, T0, Guid.CreateVersion7(), maxWaitingOrders: 5, isCoastalWater: coastal, riverShapeAt: river, onRiverTile: onRiverTile, bogKindAt: bogKind,
             palisades: new PalisadeLayout(new HashSet<HexCoord>(), new HashSet<HexCoord>(), TerrainAt));
     }
 
@@ -133,6 +133,14 @@ public sealed class PalisadePlacementTests
     [InlineData(Terrain.InlandLake)]
     public void A_palisade_is_refused_on_a_mountain_bog_or_lake(Terrain terrain) =>
         Assert.Equal(BuildRejection.TerrainNotAllowed, Plan(Walled(), BuildingType.Palisade, new HexCoord(1, 0), terrain).Rejection);
+
+    [Theory]
+    [InlineData(BuildingType.Palisade)]
+    [InlineData(BuildingType.PalisadeGate)]
+    public void A_wall_is_refused_on_a_stream_or_widening_that_reports_no_shape(BuildingType type) =>
+        // RiverSite reports a shape only for river width: a stream or widening hex is onRiverTile with no shape. The river replaces the
+        // ground, so the wall's own refusal must see it too (grass here is only the visual leftover).
+        Assert.Equal(BuildRejection.TerrainNotAllowed, Plan(Walled(), type, new HexCoord(1, 0), onRiverTile: true).Rejection);
 
     [Theory]
     [InlineData(RiverTileShape.Straight)]

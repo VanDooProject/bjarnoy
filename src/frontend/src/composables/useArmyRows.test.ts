@@ -442,6 +442,28 @@ describe('useArmyRows', () => {
     expect(r.canRecall).toBe(false); // already walking home
   });
 
+  it('marks an army fleeing after a lost field battle as fleeing, not as returning', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [
+      army({
+        id: 'fleeing',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true, isFleeing: true },
+      }),
+      army({
+        id: 'returning',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true },
+      }),
+    ];
+
+    const [fleeing, returning] = mountArmyRows().value;
+
+    expect(fleeing.status).toBe('Fleeing');
+    expect(fleeing.eta).toBe('fleeing, home in 1h 0m');
+    expect(returning.status).toBe('Returning');
+    expect(returning.eta).toBe('home in 1h 0m');
+  });
+
   it('reports no ETA/progress and no recall for a supporting army', () => {
     const world = useWorldStore();
     world.armies = [army({ supporting: true, movement: null, mission: 'support' })];

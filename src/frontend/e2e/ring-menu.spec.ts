@@ -564,18 +564,20 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex offers Send settlers and says how many settlers are missing', { tag: '@g2' }, async ({ page }) => {
-    // The bubble used to be locked with "You have no settlers available yet" whatever the garrison held.
+  test('an unclaimed hex outside the realm offers Send settlers, an own hex of the realm offers no founding bubble', { tag: '@g2' }, async ({ page }) => {
+    // Settlers found on a free hex outside other realms' claims: no spacing to the own border, and no bubble at all on a claimed hex.
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
-    const target = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
+    const outside = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
 
-    await settlement.clickHex(target);
-    const send = settlement.ring.action('Send settlers').first();
-    await expect(send).toHaveClass(/disabled/);
-    await expect(send).toHaveAttribute('aria-description', '0 / 5 settlers at home');
-    await settlement.ring.hover(send);
-    await expect(page.getByTestId('ring-hint')).toHaveText('0 / 5 settlers at home');
+    await settlement.clickHex(outside);
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    const inside = await settlement.findHex({ terrain: 'grass', shoreline: false });
+    await settlement.clickHex(inside);
+    await expect(settlement.ring.action('Build').first()).toBeVisible();
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(0);
   });
 });
 

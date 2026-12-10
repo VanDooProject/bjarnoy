@@ -92,7 +92,7 @@ public sealed record WorldGenerationSettingsResponse(
     int MinimumIslandTiles,
     double IslandMaxReach,
     double IslandMinGap,
-    int MountainGenVersion)
+    int GenerationVersion)
 {
     public static WorldGenerationSettingsResponse From(WorldGenerationOptions options)
     {
@@ -122,7 +122,7 @@ public sealed record WorldGenerationSettingsResponse(
             options.MinimumIslandTiles,
             options.IslandMaxReach,
             options.IslandMinGap,
-            options.MountainGenVersion);
+            options.GenerationVersion);
     }
 }
 
@@ -156,7 +156,7 @@ public sealed record WorldGenerationSettingsOverrides(
     int? MinimumIslandTiles = null,
     double? IslandMaxReach = null,
     double? IslandMinGap = null,
-    int? MountainGenVersion = null);
+    int? GenerationVersion = null);
 
 /// <remarks>
 /// Init-only properties rather than the positional parameters this used to

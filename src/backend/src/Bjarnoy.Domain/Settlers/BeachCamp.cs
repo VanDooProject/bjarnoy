@@ -41,15 +41,17 @@ public static class BeachCamp
     /// <summary>
     /// The site rule: a Sand hex on the shoreline (<see cref="Shoreline.IsShoreline"/>), not part of a giant, and free of
     /// anything else (<paramref name="isOccupied"/>: a building of any player, a settlement centre or a wildlife camp).
+    /// A river hex (<paramref name="isRiver"/>, any shape and width) is never a site: the river replaces the sand under it.
     /// There is no spacing rule: a camp may stand inside another player's realm.
     /// </summary>
     /// <returns><see cref="DispatchRejection.None"/> when the site is fine, else the first rule broken.</returns>
     public static DispatchRejection CheckSite(
-        HexCoord hex, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isOccupied)
+        HexCoord hex, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isOccupied,
+        Func<HexCoord, bool>? isRiver = null)
     {
         ArgumentNullException.ThrowIfNull(terrainAt);
 
-        if (terrainAt(hex) != Terrain.Sand || !Shoreline.IsShoreline(hex, terrainAt))
+        if (isRiver?.Invoke(hex) == true || terrainAt(hex) != Terrain.Sand || !Shoreline.IsShoreline(hex, terrainAt))
         {
             return DispatchRejection.CampSiteNotSandShore;
         }

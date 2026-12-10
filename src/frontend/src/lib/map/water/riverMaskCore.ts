@@ -20,10 +20,12 @@ export const RIVER_MASK_MIN_TEXELS = 50;
 
 /**
  * The `_base` frame families that carry painted river water: river tiles, bog creeks and the creek mouth of a bog lake,
- * and the buildings drawn on a river hex. Frozen rivers, lava streams and plain bog lakes are not in it.
+ * the buildings drawn on a river hex, and the river wildlife camps (every `riverStraight` camp of `CAMP_FAMILIES`, which
+ * brings its own river base), and the water looks of peak mountains (`peakspring`, `peakt`, `peakfall`), whose outflow, gorge
+ * and pool bases carry the stream on a river hex. Frozen rivers, lava streams and plain bog lakes are not in it.
  */
 export const RIVER_FRAME_RE =
-  /^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids)(_|$)/;
+  /^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids|otterslide|peakspring|peakt|peakfall)(_|$)/;
 
 /** True for an opaque pixel whose colour is river or stream water. */
 export function isRiverWater(r: number, g: number, b: number, a: number): boolean {

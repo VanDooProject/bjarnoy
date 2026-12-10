@@ -4558,6 +4558,7 @@
    "coord": "0,0",
    "terrain": {},
    "wideRivers": [],
+   "rivers": [],
    "expected": "halfOpen"
   },
   {
@@ -4569,6 +4570,7 @@
    },
    "coord": "0,0",
    "wideRivers": [],
+   "rivers": [],
    "expected": "halfOpen"
   },
   {
@@ -4579,6 +4581,7 @@
    },
    "coord": "0,0",
    "wideRivers": [],
+   "rivers": [],
    "expected": "sealed"
   },
   {
@@ -4589,6 +4592,37 @@
    ],
    "coord": "0,0",
    "terrain": {},
+   "rivers": [
+    "-1,0"
+   ],
+   "expected": "sealed"
+  },
+  {
+   "name": "end_beside_a_mountain_with_a_stream",
+   "comment": "A stream over a mountain is walkable (the river replaces the ground), so the mountain does not seal.",
+   "terrain": {
+    "0,1": "mountain"
+   },
+   "rivers": [
+    "0,1"
+   ],
+   "coord": "0,0",
+   "wideRivers": [],
+   "expected": "halfOpen"
+  },
+  {
+   "name": "end_beside_a_wide_river_over_a_mountain",
+   "comment": "A wide river seals whatever ground lies under it.",
+   "terrain": {
+    "0,1": "mountain"
+   },
+   "wideRivers": [
+    "0,1"
+   ],
+   "rivers": [
+    "0,1"
+   ],
+   "coord": "0,0",
    "expected": "sealed"
   },
   {
@@ -4599,6 +4633,7 @@
    },
    "coord": "0,0",
    "wideRivers": [],
+   "rivers": [],
    "expected": "halfOpen"
   },
   {
@@ -4609,6 +4644,7 @@
    },
    "coord": "0,0",
    "wideRivers": [],
+   "rivers": [],
    "expected": "halfOpen"
   }
  ]

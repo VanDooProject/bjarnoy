@@ -52,7 +52,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
     /// <summary>
     /// A founded settlement on a coastal grass hex with a Karve, five Settlers, two Spearmen and two Berserkers in its
     /// garrison, owned by a registered player who has the renown for a second settlement, plus the founding target: the
-    /// grass hex next to the sea that clears the founding spacing from the home claim and is nearest to home, among
+    /// sand hex next to the sea that clears the founding spacing from the home claim and is nearest to home, among
     /// those whose adjacent sea is connected to the sea around home (a real flood fill over the fetched terrain).
     /// </summary>
     private async Task<Setup> SetUpConvoyAsync(HttpClient client)
@@ -101,14 +101,14 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         // Home's Longhouse starts at level 1; the level-5 claim radius is the safe upper bound the settler golden path uses too.
         var minDistance = Settlement.ClaimRadiusForLonghouseLevel(5) + SettlementService.MinimumSpacing;
         var targetOrNull = terrain
-            .Where(t => t.Value == "grass")
+            .Where(t => t.Value == "sand")
             .Select(t => new HexCoord(t.Key.Q, t.Key.R))
             .Where(h => h.DistanceTo(home) >= minDistance)
             .Where(h => NeighboursOf(h).Any(n => sea.Contains((n.Q, n.R))))
             .OrderBy(h => h.DistanceTo(home)).ThenBy(h => h.Q).ThenBy(h => h.R)
             .Select(h => (HexCoord?)h)
             .FirstOrDefault();
-        Assert.True(targetOrNull is not null, "no coastal grass hex reachable by sea clears the founding spacing");
+        Assert.True(targetOrNull is not null, "no coastal sand hex reachable by sea clears the founding spacing");
         var target = targetOrNull.Value;
 
         using (var scope = _factory.Services.CreateScope())

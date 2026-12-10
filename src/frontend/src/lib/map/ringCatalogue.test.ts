@@ -265,6 +265,15 @@ describe('shrineLimitLock', () => {
 
 // Mirrors BogBuildingTests.cs in the domain tests: where each bog building may stand (BuildingDefinition.AllowsHex).
 describe('buildingAllowedOnHex', () => {
+  it('asks nothing of the ground under a river building: the river replaces it', () => {
+    // Regression: the mills were held to grass under the river, so a river over forest, sand or mountain never offered them.
+    // The river decides (`riverBuildingAllowedHere`); a hex without a river tile still takes none of them.
+    for (const type of ['sawmill', 'cropmill', 'bridge']) {
+      for (const terrain of ['grass', 'forest', 'sand', 'mountain']) expect(buildingAllowedOnHex(type, { terrain }), `${type} on ${terrain}`).toBe(true);
+      expect(riverBuildingAllowedHere(type, undefined), `${type} without a river`).toBe(false);
+    }
+  });
+
   const ALL_KINDS = ['bog', 'lake', 'inlet', 'shore', 'half', 'mouth', 'creek', 'creekspring'] as const;
   const bogHex = (kind: (typeof ALL_KINDS)[number]) => ({ terrain: kind === 'lake' ? 'lake' : 'bog', bog: { kind } });
 
@@ -406,9 +415,9 @@ describe('the bridge in the ring menu', () => {
     expect(riverBuildingAllowedHere('sawmill', 'bend60', 'loop', 'river')).toBe(false);
   });
 
-  it('stands on grass, forest and sand, never on mountain, bog or water', () => {
-    for (const terrain of ['grass', 'forest', 'sand']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(true);
-    for (const terrain of ['mountain', 'bog', 'lake', 'sea']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(false);
+  it('asks nothing of the land under its river, and never stands on bog or water', () => {
+    for (const terrain of ['grass', 'forest', 'sand', 'mountain']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(true);
+    for (const terrain of ['bog', 'lake', 'sea']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(false);
   });
 
   it('words the refusals a bridge can get as locks, and nothing when the hex is fine', () => {

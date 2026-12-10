@@ -2122,6 +2122,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("Count")
                         .HasColumnType("integer");
 
+                    b.Property<int>("Delivered")
+                        .HasColumnType("integer");
+
                     b.Property<TimeSpan>("PerUnitDuration")
                         .HasColumnType("interval");
 
@@ -2521,6 +2524,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<bool>("FrozenIslesEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("GenerationVersion")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("Hidden")
                         .HasColumnType("boolean");
 
@@ -2585,9 +2591,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasColumnType("integer");
 
                     b.Property<int>("MinimumIslandTiles")
-                        .HasColumnType("integer");
-
-                    b.Property<int>("MountainGenVersion")
                         .HasColumnType("integer");
 
                     b.Property<double>("MountainRockiness")

@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
-        "realm": "A new settlement keeps its distance from your claim, towers included."
+        "realm": "Settlers found on a free spot outside every realm."
       },
       "beachCamp": {
         "founding": "Camp builders are trained at the same Cart Workshop as settlers.",
@@ -78,7 +78,7 @@
         "realm": "A camp claims one hex and joins your realm when it touches it."
       },
       "realm": {
-        "founding": "Where a new settlement may land is measured from every claim border, towers included.",
+        "founding": "Settlers found on a free spot.",
         "walls": "Walls stand inside your realm too, and need a level-5 Tower.",
         "wildlifeCamps": "Strong camps attack towers."
       },
@@ -282,6 +282,7 @@
     "terrain": "Terrain:",
     "terrainCoastal": "Shallow (coastal) water",
     "terrainAny": "Any buildable land",
+    "terrainRiver": "River",
     "needsFirst": "Needs first: {prerequisites}",
     "graphEyebrow": "Docs · Tech tree",
     "imageSize": {
@@ -381,7 +382,6 @@
     "buildings": "Buildings:",
     "none": "none",
     "riverVariants": "Shape:",
-    "riverSawmillNote": "The Sawmill is the one building that goes directly on a river tile — only a Straight or Bend one.",
     "riverLookLabel": "Look:",
     "riverLooks": {
       "plain": "Plain",
@@ -477,12 +477,12 @@
       "mountain": {
         "title": "Mountain",
         "lore": "The rockiest ground an island has.",
-        "generation": "Confined to an island's interior (within 40% of its radius) so ridges never form on the coast."
+        "generation": "Green islands, generation version 1: chains along the island's spine with passes between the massifs and short spur arms. Version 2 (new worlds): ranges of multi-hex peak pieces along the spine, each range grown from a big core piece, one open hex between two ranges and between a range and the island's edge, and never cutting the island in two. Wasted islands: rocky ground within 40% of the island's radius, so ridges never form on the coast."
       },
       "river": {
         "title": "River",
         "lore": "Water cut through the land itself, from a mountain spring down to the sea — a river tile's art fully replaces whatever land terrain it flows over.",
-        "generation": "Traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast, meandering as it goes; two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
+        "generation": "Version 1: traced downhill from a spring on a qualifying mountain cluster (2+ connected mountain tiles) to the coast. Version 2: springs sit on the water slots of the peak pieces (a tarn, spring or waterfall look that reads in the piece's rotation) and leave by the slot's edge; a river never crosses a range, except straight through a one-hex bend (a gorge). Either way it meanders as it goes, two rivers that cross merge into a confluence, and anything shorter than 2 tiles is discarded."
       }
     }
   },
@@ -1404,13 +1404,25 @@
         "bog": "Bog moss"
       }
     },
+    "painting": {
+      "heading": "Laying a wall line",
+      "body": "With Premium you lay a whole wall in one go instead of hex by hex. The Palisade has to be in hand: the building you built last, or picked in the ring menu. To pick it, hold Ctrl (Cmd on a Mac) or Shift and click the Palisade bubble; that click builds nothing and closes the ring. Then hold Ctrl and drag from where the wall should start to where it should end.",
+      "rules": {
+        "line": "The wall runs straight, or as two straight runs joined by one wide bend. The first run goes the way you first dragged.",
+        "ghosts": "Every hex of the line shows the Palisade faded: green where it can stand, red where not. Red hexes are left out, and the line goes on after them.",
+        "stock": "The line stops where your resources or the build queue run out.",
+        "confirm": "When you let go, a card shows how many wall hexes it is and what they cost together. Confirm to build them all, or cancel."
+      },
+      "desktop": "Wall lines need a mouse and keyboard. See {premium} for the other build shortcuts.",
+      "premiumLink": "Premium"
+    },
     "movement": {
       "heading": "Movement",
       "body": "Walls are about land armies. Fleets are not affected.",
       "rules": {
         "block": "A wall hex blocks every land army, your own included. Only standing hexes count: a construction site does not block.",
         "gate": "A gate lets the owner's armies through, and those of the owner's guild and of guilds at peace with it, as quickly as the ground under it. Everyone else is stopped. A gate outside its owner's realm has no function and lets every army through.",
-        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex.",
+        "end": "A land end is half open: any army can cross it, but the step costs 3 more than the ground under it, so armies only take it when there is no open way round. If it touches a mountain or a wide river it is a sealed end and blocks like any wall hex. A mountain with a river over it does not count: the river replaces the ground, and a stream can be crossed.",
         "sea": "A wall that ends in the sea end seals at the coast. A wall that merely stops on land next to open sea does not: its half-open end is the way through.",
         "natural": "Land armies cannot cross mountains at all, and wide rivers only over a bridge. A wall run up to either one is sealed there anyway, bridge or not.",
         "rivers": "Rivers: a wide river is no way through for a land army unless a bridge spans it, but a wall that ends at one is sealed there either way. A stream is shallow enough to wade, and no wall can be built in running water, so a stream is always a way through: slow, but open. A wall that ends at a stream is not sealed there. Walls cannot stand on either.",
@@ -1551,11 +1563,11 @@
     },
     "queue": {
       "heading": "Queues and speed",
-      "own": "Every training building has its own queue of up to {max} orders. It trains them one after another, and a new order waits behind the orders already in the queue.",
+      "own": "Every training building has its own queue of up to {max} orders. It trains them one after another, and a new order waits behind the orders already in the queue. Every unit joins your garrison as soon as it is trained, not only when the whole order is done.",
       "parallel": "Different buildings train at the same time, so a second building of the same kind doubles what you can train at once.",
       "speed": "Training gets {percent}% faster with every building level, {max}% at level {level}. The time is fixed when you place the order; upgrading the building later does not change it.",
       "pay": "You pay for the whole order up front.",
-      "cancel": "If a building leaves your {realm} or is destroyed, its orders are cancelled and you get everything back. Orders in your other buildings keep training.",
+      "cancel": "If a building leaves your {realm} or is destroyed, its orders are cancelled and you get back the full cost of the units not trained yet. Units already trained stay with you. Orders in your other buildings keep training.",
       "realmLink": "realm",
       "cancelOrder": "You can cancel any order in a building's queue, the running one included. Units that are not trained yet give back half of their cost. Units of the running order that are already trained stay with you."
     },
@@ -1658,7 +1670,7 @@
         "minutes": "{n} min"
       },
       "order": "Costs are {resources}.",
-      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on the coast, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there.",
+      "send": "To send them, tap a free hex on the map and choose Send settlers, or Land here on a sand shore, then pick who goes: the garrison of any realm with five settlers, or an army of yours already out with five or more settlers in it. An army standing on a free hex can settle right there. Only grass and sand can be settled, never forest, mountain, bog or a river hex.",
       "escorts": "You can send escorts along with the settlers. They stay at the new settlement as its garrison.",
       "provisions": "Each settler carries {food} food, {total} for all five. Load enough for the way there and back.",
       "ambush": "On the way, overland settlers can be ambushed by strong wildlife camps (see {camps}). How fast they cross each ground is on the {movement} page.",
@@ -1667,7 +1679,7 @@
     },
     "sea": {
       "heading": "Founding by sea",
-      "body": "Add ships from your home garrison to the five settlers and the convoy sails. It leaves from your {harbour} and lands on the hex you chose: a sand hex next to the sea. On the map, tap a free hex on the coast and choose Land here.",
+      "body": "Add ships from your home garrison to the five settlers and the convoy sails. It leaves from your {harbour} and lands on the hex you chose: a sand hex next to the sea. On the map, tap a free sand hex on the coast and choose Land here.",
       "slots": "Each settler takes 1 slot aboard, so one Karve carries all five and still has room for escorts. If the troops need more slots than the ships have, the convoy cannot set out. The slots of every unit are on the {ships} page.",
       "speed": "At sea the convoy moves at the speed of its slowest ship. The settlers do not slow it down.",
       "camps": "Land camps never ambush a convoy at sea. The whale road does (see {camps}).",
@@ -1694,9 +1706,9 @@
     },
     "where": {
       "heading": "Where a settlement can land",
-      "land": "On any land hex your settlers can reach, except a giant's.",
-      "sea": "By sea, on a land hex next to the sea.",
-      "spacing": "At least {hexes} hexes beyond the claim border of every settlement in the world, yours and other players'.",
+      "land": "On a grass or sand hex your settlers can reach, except a giant's or a river hex.",
+      "sea": "By sea, on a sand hex next to the sea.",
+      "spacing": "On a free spot.",
       "twice": "This is checked when the settlers set out and again when they arrive.",
       "taken": "If someone else took the spot meanwhile, the settlers wait there. You can send them on or recall them, and they head home on their own when their food runs low."
     },
@@ -1707,7 +1719,7 @@
       "loot": "What the army carries in its loot goes into the new settlement's stock, as far as its storage holds it."
     },
     "adminNote": {
-      "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a land hex with a sea neighbour (Shoreline.IsShoreline), reached by the route's last hop."
+      "sea": "A convoy with a ship in it is a fleet (Army.IsFleet): it leaves from the Harbour or Shipyard (Army.FleetAnchor), uses the sea route tables for recall and retreat, and moves at its slowest ship (ShipCargo.Pace). The landing hex is a sand hex with a sea neighbour (Shoreline.IsShoreline, Founding.GroundAllows), reached by the route's last hop."
     }
   },
   "beachCamp": {
@@ -1728,7 +1740,7 @@
       "heading": "Setting up a camp",
       "body": "You need {count} {builders}, trained at the {workshop}. Every set of {count} builders that sets out carries {cost} from the realm's stock in its loot, so the army needs free loot space for it; each builder carries {carry}, so a pair of builders alone is enough on land. Add ships and troops as you like. The camp is up {minutes} minutes after the army reaches its site. On the map, tap a free sand hex on the shore and choose Set up camp, then pick who goes: the garrison of a realm with builders and the cost to spare, or an army of yours out in the field that carries builders and a camp cost.",
       "rules": {
-        "site": "It goes only on a sand hex on the shore with nothing built on it.",
+        "site": "It goes only on a sand hex on the shore with nothing built on it, and never on a river hex.",
         "field": "An army already out in the field with camp builders and a camp cost in its loot can set up a camp too.",
         "plundered": "If the camp cost is plundered on the way, the builders can't build the camp.",
         "inside": "It may stand inside another realm, an enemy's too.",
@@ -1910,7 +1922,7 @@
     "sendOut": {
       "heading": "Sending an army that is already out",
       "spots": "Your troops stand in your longhouse, your towers, your harbours and your shipyards. Ships wait there, and at the longhouse too if it stands on sand by the sea. New units join the nearest place that can hold them, and an army comes back to the place it left from. An army put together from several spots comes back to the spot nearest the hex where its groups met. To send troops to another realm of yours, tap one of its hexes: they join its garrison as support at the spot you tapped, or at its longhouse.",
-      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
+      "orders": "Tap Send army here, Attack or Hunt on a hex and pick the army to send: the garrison of any of your realms, or an army of yours that is already out. Each row names its realm and what its troops would do there: on a hex of your own realm they move there, troops of your other realms support it. A standing army can move, attack, support or hunt. One carrying settlers or camp builders can also found a settlement or set up a camp: its Move on order then has a tab for each. With Premium you can give an army still on the march a further goal: it reaches its current destination first, then marches on. While you pick, tap another hex to aim at that one instead. You can attack only another player's settlement, and not a guildmate's or one of a guild at peace with yours: on those the hex offers Send army here. Attacking a settlement means attacking a building in its realm: a building with a garrison is defended by it. Supporting a settlement means joining one of its garrisons.",
       "split": "You can send only part of a standing army. The rest keeps standing where it is. An army on the march always goes whole.",
       "reach": "An army only goes if it can get there and still has the food for the way home. The ones that cannot stay in the list, greyed out, with the reason.",
       "support": "An army that is supporting another settlement has to be recalled first.",
@@ -2133,7 +2145,8 @@
       "cardFreeCaption": "The card names what is missing.",
       "cardPremiumCaption": "The card adds the time, and how to turn on quick upgrade.",
       "shortLabel": "Short of resources",
-      "shiftLabel": "Holding Shift"
+      "shiftLabel": "Holding Shift",
+      "sceneCaption": "Hold Shift: a building you can upgrade now shows a gold arrow, one you can’t afford yet a clock. Click it to upgrade it."
     },
     "quickBuild": {
       "heading": "Quick build",
@@ -2143,9 +2156,12 @@
       "modeLabel": "Build mode",
       "mode": "Hold a building's button in the build menu until its ring closes. Every tap on a field then builds it there. Tap ✕ to stop.",
       "wallsLabel": "Walls",
-      "walls": "With the Palisade as your last building, hold Ctrl (Cmd on a Mac) and drag across the fields to plan a whole wall. Let go and confirm to build it.",
+      "walls": "With the Palisade in hand (your last building, or picked with Ctrl+click or Shift+click on its bubble in the ring menu), hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end. It runs straight, or with one bend. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
-      "free": "Without Premium you build through the ring menu."
+      "free": "Without Premium you build through the ring menu.",
+      "againCaption": "Hold Ctrl: the Farm you built last follows your mouse, green where it fits, red on the mountain. A click orders it.",
+      "modeCaption": "Build mode for the Farm: every tap orders one.",
+      "wallsCaption": "Hold Ctrl and drag: each field of the wall shows a Palisade, green where it can go, red where it can’t. Red fields are left out. Let go and confirm the order."
     },
     "army": {
       "heading": "Army orders",
@@ -2186,6 +2202,12 @@
       "premiumCaption": "A paw on every standing camp.",
       "loading": "Loading the map…",
       "techNote": "The paws are drawn by the world map renderer under the fog. The camp data only reaches the client for islands the player has seen."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Ctrl",
+        "shift": "Shift"
+      }
     }
   },
   "historyNotes": {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MINIMUM_SPACING,
   feastCost,
   feastRenown,
   foundingStock,
@@ -27,9 +26,8 @@ describe('foundingDocs', () => {
     expect(foundingStock(longhouse.storageCapacity.wood)).toEqual({ wood: 700, stone: 700, food: 700, iron: 0 });
   });
 
-  it('founds with exactly five settlers, 15 hexes clear of every claim', () => {
+  it('founds with exactly five settlers', () => {
     expect(SETTLERS_PER_FOUNDING).toBe(5);
-    expect(MINIMUM_SPACING).toBe(15);
   });
 
   it('trains Settlers at the Cart Workshop, so the page can name it from the unit catalogue', () => {

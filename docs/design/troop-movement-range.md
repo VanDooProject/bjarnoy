@@ -121,8 +121,19 @@ may walk outward indefinitely as long as it can still afford the way home.
   shoreline, catapult-building and camp validation). Its premium gate is the one in the
   table: a standing army's order is free and waypoints are premium; an order for an army
   still marching is premium.
+- A settlement is never founded on a river hex, of any width or shape: the river replaces the ground under it. The ring offers
+  no Send settlers or Land here on a river hex, and a founding order for one is refused, at dispatch and again on arrival.
+- Ground: a settlement founded by land (a convoy without ships) stands on grass or sand only; one founded by sea (a convoy
+  with ships) on sand only. Forest, mountain and bog never take one. The ring offers no founding bubble on such a hex, and
+  "Land here" only on a sand hex next to the sea (a grass shore hex gets Send settlers, by land). A founding order for other
+  ground is refused (`TargetGroundNotFoundable`), at dispatch and again on arrival, where a convoy that finds the ground wrong
+  stands like a Move army.
+- Placement: settlers found on a free hex (no building on it) outside other realms' claims. A founding order for a hex
+  another realm claims is refused, at dispatch and again on arrival. The ring offers no founding bubble on a hex any realm
+  claims, your own included. Where the new settlement's claim reaches into another realm, the hex belongs to the older
+  settlement ([combat.md](combat.md)). Start plots keep their own spacing (`SettlementService.MinimumSpacing`).
 - A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
-  sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
+  sent from home: renown and settlement slot are checked when the order is given, the hex when it is given and again
   on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's
   garrison. What the army carries in its loot goes into the new settlement's stock on top of the founding stock, capped at
   its storage limits (the excess is wasted); the provisions do not. An army without a home can't found.
@@ -206,7 +217,9 @@ Consequences:
 
 - **A route can be impossible.** A target behind a mountain ring or a wide river has no
   land route; `FindPath` returns `null`. Valley streams (`river-generation.md`) exist so
-  that every mountain-enclosed valley of 100+ hexes still has a walkable way out.
+  that every mountain-enclosed valley of 100+ hexes still has a walkable way out. The world review's cut-off check reads the same
+  rule: a river tile that is not wide is walkable whatever ground is stored under it (a stream over a mountain is a way through),
+  a wide river never is.
 - **Refused, not planned.** A dispatch, field order or founding retarget with no route is
   refused with a 409 (`DispatchRejection.UnreachableLeg`, `FieldOrderRejection.UnreachableLeg`,
   `RetargetFoundingRejection.TargetNotReachable`) and the message "No land route: mountains

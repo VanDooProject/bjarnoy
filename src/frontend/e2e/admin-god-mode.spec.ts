@@ -198,12 +198,15 @@ async function mockSettlementsApi(page: Page) {
       const body = route.request().postDataJSON() as { building: string; level: number };
       state.placed = [{ q: 1, r: 0, building: body.building, level: body.level }];
       return route.fulfill({
-        json: settlement({
-          buildings: [
-            { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
-            { q: 1, r: 0, type: body.building, level: body.level },
-          ],
-        }),
+        json: {
+          settlement: settlement({
+            buildings: [
+              { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
+              { q: 1, r: 0, type: body.building, level: body.level },
+            ],
+          }),
+          warnings: [],
+        },
       });
     }
 
@@ -348,7 +351,7 @@ test.describe('admin god mode', { tag: '@g2' }, () => {
       runStateSince: '2026-01-01T00:00:00Z',
       createdAt: '2026-01-01T00:00:00Z',
       mountainStyle: 'singleTile',
-      generation: { mountainGenVersion: 1 },
+      generation: { generationVersion: 1 },
     };
 
     await page.route('**/api/v1/admin/worlds', (route: Route) => {
