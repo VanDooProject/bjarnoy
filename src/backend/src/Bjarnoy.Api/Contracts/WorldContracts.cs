@@ -688,19 +688,19 @@ public sealed record CampStateResponse(
 /// palisade piece, hit-test it for the siege action and tell friendly walls from hostile ones.
 /// </summary>
 /// <param name="Type">"palisade" or "palisadegate".</param>
-/// <param name="SettlementId">The settlement the wall belongs to.</param>
-/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user).</param>
+/// <param name="SettlementId">The settlement the wall belongs to; null when it belongs to no one (its settlement ended with its Longhouse).</param>
+/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user) or a wall that belongs to no one.</param>
 public sealed record WallResponse(
-    int Q, int R, string Type, int Level, Guid SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
+    int Q, int R, string Type, int Level, Guid? SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
 
 /// <summary>
 /// One building of another player's settlement, standing or under construction (level 0), on a hex the caller sees, or a tower or Longhouse whose claim disc reaches ground they see (<c>GET /worlds/{id}/rival-buildings</c>).
 /// </summary>
 /// <param name="Type">The building's wire name.</param>
-/// <param name="SettlementId">The settlement the building belongs to.</param>
-/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user).</param>
+/// <param name="SettlementId">The settlement the building belongs to; null when it belongs to no one (its settlement ended with its Longhouse).</param>
+/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user) or a building that belongs to no one.</param>
 public sealed record RivalBuildingResponse(
-    int Q, int R, string Type, int Level, Guid SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
+    int Q, int R, string Type, int Level, Guid? SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
 
 /// <summary>
 /// The active build queue of one of the caller's realms (<c>GET /worlds/{id}/own-build-orders</c>), the same orders <c>GET /settlements/{id}</c> lists for it.
