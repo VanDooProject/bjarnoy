@@ -1371,6 +1371,14 @@ export interface UnreadCountResponse {
   unread: number;
 }
 
+/** A player a group may be started with, and the tag of the guild that makes them eligible. */
+export interface GroupCandidateResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
+  guildTag: string;
+}
+
 export interface CreateGroupRequest {
   name: string;
   memberUserIds: string[];

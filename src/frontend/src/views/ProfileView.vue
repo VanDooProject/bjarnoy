@@ -109,14 +109,17 @@ const canReport = computed(() => auth.isAuthenticated && !isOwnProfile.value);
 
 // "Message" opens (or first creates) the direct chat with this player, then the Messages window on it.
 const openingChat = ref(false);
+const chatError = ref(false);
 async function openChat() {
   if (!profile.value || openingChat.value) return;
   openingChat.value = true;
+  chatError.value = false;
   try {
     const conversation = await api.openDirectConversation(profile.value.id);
     await router.push(messagesLocation(router, conversation.id));
   } catch {
-    // Stays on the profile; the button works again.
+    // Stays on the profile, says so; the button works again.
+    chatError.value = true;
   } finally {
     openingChat.value = false;
   }
@@ -182,6 +185,7 @@ function joinedDate(iso: string): string {
             {{ $t('profile.report') }}
           </button>
           <span v-if="reportDone" class="muted">{{ $t('profile.reportSent') }}</span>
+          <span v-if="chatError" class="error" role="alert" data-testid="profile-message-error">{{ $t('profile.messageError') }}</span>
         </div>
       </header>
 

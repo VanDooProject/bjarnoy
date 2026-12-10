@@ -50,7 +50,8 @@ beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
   markConversationRead.mockResolvedValue({ markedRead: 0 });
-  listConversations.mockResolvedValue({ items: [], page: 1, pageSize: 20 });
+  // The server's list is whatever the store holds: a poll must not change the rows under the test.
+  listConversations.mockImplementation(() => Promise.resolve({ items: [...useMessagesStore().items], page: 1, pageSize: 20 }));
   getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
   getConversation.mockResolvedValue(direct());
   useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
@@ -250,6 +251,40 @@ describe('ConversationThread in a group', () => {
     await wrapper.get('[data-testid="leave-confirm"]').trigger('click');
     await flushPromises();
     expect(wrapper.emitted('left')).toBeUndefined();
-    expect(wrapper.text()).toContain('Only a group can be left.');
+    // The UI words it, never the server's text.
+    expect(wrapper.text()).toContain('Could not leave the group.');
+    expect(wrapper.text()).not.toContain('Only a group can be left.');
+  });
+});
+
+describe('ConversationThread older messages', () => {
+  const page = (ids: string[], totalCount: number) => ({
+    // m0 is the oldest: the time follows the number in the id.
+    items: ids.map((id) => message({ id, body: id, sentAt: `2026-01-16T12:${10 + Number(id.slice(1))}:00Z` })),
+    totalCount,
+    page: 1,
+    pageSize: 50,
+  });
+
+  it('offers "Load older messages" only while there are older ones, pages them in above the loaded ones and keeps them through a refresh', async () => {
+    getConversationMessages.mockResolvedValueOnce(page(['m3', 'm2'], 4));
+    const store = useMessagesStore();
+    store.items = [direct()];
+    const wrapper = await mountThread();
+    await flushPromises();
+    expect(wrapper.find('[data-testid="load-older"]').exists()).toBe(true);
+
+    getConversationMessages.mockResolvedValueOnce(page(['m1', 'm0'], 4));
+    await wrapper.get('[data-testid="load-older"]').trigger('click');
+    await flushPromises();
+    expect(getConversationMessages).toHaveBeenLastCalledWith('other-1', { page: 2, pageSize: 50 });
+    expect(wrapper.findAll('.body').map((b) => b.text())).toEqual(['m0', 'm1', 'm2', 'm3']);
+    expect(wrapper.find('[data-testid="load-older"]').exists()).toBe(false);
+
+    // A new message arrives: the refresh of the newest page leaves the older ones in place.
+    getConversationMessages.mockResolvedValue(page(['m4', 'm3'], 5));
+    store.items = [direct({ unreadCount: 1, lastMessage: { id: 'm4', senderUserId: 'other-1', senderName: 'floki', bodyPreview: 'm4', attachmentCount: 0, sentAt: '2026-01-16T13:00:00Z' } })];
+    await flushPromises();
+    expect(wrapper.findAll('.body').map((b) => b.text())).toEqual(['m0', 'm1', 'm2', 'm3', 'm4']);
   });
 });

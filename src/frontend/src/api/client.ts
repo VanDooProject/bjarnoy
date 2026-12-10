@@ -68,6 +68,7 @@ import type {
   ConversationItemResponse,
   ConversationMessageResponse,
   CreateGroupRequest,
+  GroupCandidateResponse,
   PagedConversationItemsResponse,
   PagedConversationMessagesResponse,
   SendConversationMessageRequest,
@@ -528,6 +529,8 @@ export const api = {
   /** A new group, or the existing one when the same members already have a group (the server answers 200 then): either way it is the one to open. */
   createGroupConversation: (body: CreateGroupRequest) =>
     request<ConversationItemResponse>('/conversations/groups', { method: 'POST', body: JSON.stringify(body) }),
+  /** The players a group may be started with (own guild and allied guilds); 403 when the player is in no guild. */
+  getGroupCandidates: () => request<GroupCandidateResponse[]>('/conversations/group-candidates'),
   getConversation: (conversationId: string) => request<ConversationItemResponse>(`/conversations/${conversationId}`),
   leaveConversation: (conversationId: string) =>
     request<void>(`/conversations/${conversationId}/members/me`, { method: 'DELETE' }),

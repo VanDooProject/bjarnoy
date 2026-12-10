@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api/client';
 import { conversationItem } from '../test/messagesFixtures';
 import { CONVERSATIONS_PAGE_SIZE, useMessagesStore } from './messages';
 
 const api = vi.hoisted(() => ({
   listConversations: vi.fn(),
+  getConversation: vi.fn(),
   getConversationsUnreadCount: vi.fn(),
   markConversationRead: vi.fn(),
 }));
@@ -140,5 +142,28 @@ describe('messages store', () => {
     expect(store.items.map((c) => c.id)).toEqual(['g', 'a']);
     store.remove('g');
     expect(store.items.map((c) => c.id)).toEqual(['a']);
+  });
+
+  it('drops a row the newest page no longer holds once the server says it is not the player\'s any more, and closes threads on it', async () => {
+    const store = useMessagesStore();
+    store.items = [conversation('a'), conversation('left-elsewhere')];
+    api.listConversations.mockResolvedValue({ items: [conversation('a')], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    api.getConversation.mockRejectedValue(new ApiError(404, undefined));
+    await store.load();
+    expect(store.items.map((c) => c.id)).toEqual(['a']);
+    expect(store.goneIds).toEqual(['left-elsewhere']);
+  });
+
+  it('keeps a row that only slid past the newest page (the server still knows it) and the rows the window paged in', async () => {
+    const store = useMessagesStore();
+    store.items = [conversation('a'), conversation('slid'), conversation('paged')];
+    store.olderIds = ['paged'];
+    api.listConversations.mockResolvedValue({ items: [conversation('a')], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    api.getConversation.mockResolvedValue(conversation('slid'));
+    await store.load();
+    expect(store.items.map((c) => c.id).sort()).toEqual(['a', 'paged', 'slid']);
+    expect(store.goneIds).toEqual([]);
+    expect(api.getConversation).toHaveBeenCalledTimes(1);
+    expect(api.getConversation).toHaveBeenCalledWith('slid');
   });
 });

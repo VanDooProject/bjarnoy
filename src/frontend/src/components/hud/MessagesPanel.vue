@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router';
 import type { MessageSchema } from '../../i18n/schema';
 import { MESSAGES_PANEL_ROWS, conversationName } from '../../lib/messages/conversation';
 import { messagesLocation } from '../../lib/modalRoute';
+import { useConversationGone } from '../../composables/useConversationGone';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { useMessagesStore } from '../../stores/messages';
 import ConversationRow from '../messages/ConversationRow.vue';
@@ -32,6 +33,8 @@ function open(id: string, name: string) {
 function expand() {
   void router.push(messagesLocation(router, openId.value ?? undefined));
 }
+// A conversation that is gone (left on another device) takes its open thread with it.
+useConversationGone(openId, () => (openId.value = null));
 // Collapsing the panel to its header puts it back on the list.
 watch(
   () => prefs.panels.messages.collapsed,
