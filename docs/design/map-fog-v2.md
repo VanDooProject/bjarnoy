@@ -231,7 +231,7 @@ settlement's explored ring, each tower's, and each in-transit army's
 walked-over ground (§1c's radius, but only ever *appended*, never the live
 per-frame bonus itself) on every fog-chunks request, saved back only for the
 chunks that actually grew. The guildmates' sources and live discs are merged
-in on every read (`ExploredAreaService.AddVision`: the visible sight and the explored
+in on every read (`RealmSight.For` for each member's sources and live discs: the visible sight and the explored
 ground of the group), but the persisted set is the requesting player's own
 history.
 

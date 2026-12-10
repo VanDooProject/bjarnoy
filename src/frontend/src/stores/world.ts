@@ -385,7 +385,7 @@ export const useWorldStore = defineStore('world', {
     // open realm's share of it. The other realms' armies in the send picker come from here. Always empty in demo mode.
     ownArmies: [] as ArmyResponse[],
     // The player's other realms (live mode, one row per realm besides the open one): the garrison the send picker
-    // offers as a source. Refetched on the armies event; always empty in demo mode (one settlement).
+    // offers as a source. Refetched on the settlement event (units moving in or out of a garrison publish it); always empty in demo mode (one settlement).
     otherRealms: [] as OtherRealmSnapshot[],
     // Issue #40 phase 4: guest (Support) armies currently stationed at this
     // settlement — the host's read-only view, cut from `GET /worlds/{id}/armies`
