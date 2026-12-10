@@ -564,7 +564,7 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex right next to the realm offers Send settlers, an own hex of the realm offers no founding bubble', { tag: '@g2' }, async ({ page }) => {
+  test('an unclaimed hex outside the realm offers Send settlers, an own hex of the realm offers no founding bubble', { tag: '@g2' }, async ({ page }) => {
     // Settlers found on a free hex outside other realms' claims: no spacing to the own border, and no bubble at all on a claimed hex.
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
@@ -572,6 +572,7 @@ test.describe('ring menu availability', () => {
 
     await settlement.clickHex(outside);
     await expect(settlement.ring.action('Send settlers')).toHaveCount(1);
+    await page.keyboard.press('Escape');
 
     const inside = await settlement.findHex({ terrain: 'grass', shoreline: false });
     await settlement.clickHex(inside);
