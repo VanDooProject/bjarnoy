@@ -973,7 +973,7 @@ public static class WorldEndpoints
     /// drop the stale id instead of retrying it forever — see
     /// `stores/world.ts`'s `recoverFromMissingWorld`.
     /// </summary>
-    private static ProblemDetails WorldNotFoundProblem()
+    internal static ProblemDetails WorldNotFoundProblem()
     {
         var problem = new ProblemDetails
         {
