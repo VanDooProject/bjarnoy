@@ -166,6 +166,14 @@ Not wired through `GeneratedTile`/`TileResponse`/the frontend in this pass — s
 per-tile function" above. That wiring, plus the level-not-affecting-building-graphics bug and the missing
 buildings from the rest of issue #24, are follow-ups.
 
+## A river replaces the ground under it
+
+A river tile sits on a hex whose seeded ground (grass, forest, sand, mountain) is still stored, but the river
+replaces that ground: its art covers the whole hex, and the ground under it is only what the map would show
+without the river. Every gameplay check on a river hex asks about the river (shape, width, variant), never about
+the ground under it. The river buildings (Sawmill, Crop Mill, bridge) therefore accept every land ground
+a river runs over (`RiverGround` in `BuildingCatalogue`: grass, forest, sand, mountain); the river gates them alone.
+
 ## Mountain shapes and spring-capable art
 
 VanDooProject/3D_assets PR #36 split the single mountain render into four shapes — Cone, Table, Saddleback,
@@ -353,6 +361,20 @@ walk's direct join and its spring pass the same "touch only the join" check as a
 | truncated + dropped (% of rivers) | 72 (2.7%) | 76 (2.9%) |
 | valley streams carved / cut-off valleys | 1 of 2 | 1 of 2 |
 
+Trying every exit target of a cut-off valley in order instead of only the nearest (generation version 1; seed 6 lost its valley
+because the stream from the nearest exit boxed itself in between bogland and a river, the next exit carves), same seeds:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 9 (0.1) | 9 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 170 (2.5) | 170 (2.5) |
+| rivers whose course touches itself more than 2 steps apart | 0 of 2 592 | 0 of 2 593 |
+| rivers with a shore run | 29 of 2 592 (1.1%) | 29 of 2 593 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.1 | 5.1 |
+| truncated + dropped (% of rivers) | 76 (2.9%) | 76 (2.9%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 2 of 2 |
+
 Acceptance (`scripts/worldgen-preview/river-stats.ts --seeds 1-8 --radius 1000`, and
 `RiverStreamTests`): 0 inland mouths, under 3% of rivers with a shore run,
 antiparallel pairs under 5.5 per 1000 river tiles, every confluence drawable, truncated + dropped under 5% of rivers, at
@@ -514,7 +536,9 @@ bogs are final (including the width pass) and before giants, camps and start pos
 3. **The path.** Over mountain hexes only, from a valley hex to the nearest reachable hex (the main region, which by then
    includes every valley connected before): shortest first, then the lowest target (q, r), then the lowest start (q, r);
    the path itself follows the lowest direction index at every step, so no hash-set order is involved (a forward layer
-   search finds the length and the target, a backward one from the target the way in). The target is plain land (off the
+   search, run until it is exhausted, lists every target with its length, a backward one from the target the way in).
+   The targets are tried in that order (fewest mountain hexes, then target (q, r)); when a stream from one does not fit
+   (points 4 and 5), the next target is tried, and the first that fits is carved. The target is plain land (off the
    bogland, not on the coast) or a plain one-inflow river tile (never a spring, mouth, confluence, wide tile or a tile a
    bog creek feeds or takes) at which `RiverConfluence` can draw the Y. A mountain hex on the path has no river beside it,
    except the last, which has exactly one - its target - and a start hex has none.
@@ -529,7 +553,8 @@ bogs are final (including the width pass) and before giants, camps and start pos
    branch); it breaks a map rule (`ValleySkippedRules`: `BogRules` R1-R12 may not get worse); or it cuts land off
    (`ValleySkippedCutsOff`: the valley must be reachable and no still-walkable hex that was reachable may stop being so, which
    a stream widening to river at a new confluence can do to the land beside it). With no path at all
-   there is `ValleySkippedNoPath`. A skipped valley is left as it was; nothing is retried.
+   there is `ValleySkippedNoPath`. These checks decide per target: the valley is skipped, and left as it was, only when no
+   target fits, and it is then counted once, under the reason its best (first) target failed.
 
 Measured on seeds 1-8 at radius 1000 (`pathing-cutoff.ts`): 14 mountain-only valleys of 100+ hexes (and none other
 qualifies, wide-river valleys are excluded by the decision), 12 carved, 2 skipped (one trace without a drawable
@@ -541,9 +566,50 @@ hand-built island (a ring of mountains round a 127 hex valley gets exactly one s
 meeting a river on the far side joins it; a 99 hex valley is left alone; a wide river on the border makes it no candidate;
 determinism) and the `green_island_valley_stream` scenario of the shared golden fixture.
 
+### Rivers on generation version 2 (green islands)
+
+On a version-2 green island (`GenerationVersion >= 2`) the peak plan (`PeakPlan`: spring slots, gorges, every mountain hex)
+shapes the drainage; version 1 is untouched (`RiverGenerator.PeakRules`, `riverGenerator.ts` `PeakRules`):
+
+- **Springs** come from the plan's spring slots (the slots whose cell is a tile of the island, ordered by (q, r)) instead of
+  the range-edge candidates. `PickSprings` (K, spacing, farthest-point sampling, the +41 hash) runs on them unchanged.
+- **Mountains are closed to water**: every mountain hex except the gorge cells is blocked in every drainage built for the island
+  (the main one and the bog through-river and spawn ones), as the bog ring is: water never flows into it. `MountainCost` and
+  `MountainEntryCost` therefore never apply. Closed ranges cut an island into basins, so the main drainage gives every basin an
+  outlet (`outletPerBasin`), as the spawn drainage does.
+- **A spring cell** is a blocked tile the river starts on: its only way out is its slot edge (its own neighbour entries
+  are cut down to that edge), and the tile is a `Spring` with that out direction.
+- **A gorge cell** is not blocked, but water arriving across one gorge edge leaves by the other, and enters only across a
+  gorge edge (`Drainage.AllowedOut`, consulted in the field, `BestOut`/`CrowdedOut`/`SteeredOut` and the junction search); a
+  tributary never joins on a gorge tile. A gorge hex costs `GorgeCost` (2.5) more.
+- **What a course touches** is measured over the island as it lies (`Drainage.Adjacent`), not over the flow graph: a spring
+  tile touches all six neighbours (not just its slot edge) and a closed mountain still counts as a neighbour. So the walk's
+  own-course rule ("a river never runs back beside its own course"), the junction search's, `ClaimedAround`, `Crowding` and
+  `TouchesOnlyJoin` all see the spring tile and an earlier river's spring.
+- **Keeping off the ranges**: an interior tile beside a closed mountain costs `RangeSideCost` (10) more, and a widening goes
+  below the stream run's last tile beside a range when the run's second half has a Straight tile there (else the usual
+  second half). River-width water beside a range closes the land between them to walkers (mountains and wide rivers are
+  impassable): on seeds 1-8 at radius 1000 every walkable hex cut off on version 2 was closed in by a river-width tile beside a
+  mountain.
+- **No coast runs**: a course never runs `ShoreRunLimit` (6) tiles in a row within two hexes of the sea (over the island,
+  any terrain), followed on down the trunk it joins. `PickSprings` passes over a slot whose plain cheapest way to its outlet
+  (`Drainage.ShoreRun`) has such a run, so another slot gets the river; a traced course that still has one is not taken
+  (the steered walk falls back to the plain one, and a plain one with a run is dropped). Closed ranges a hex or two in from
+  the coast otherwise leave strips where the only way on runs along the sea.
+- **Valley streams**: the candidates are counted (`ValleyCandidates`) but nothing is carved; the peak rule's pass guarantee
+  leaves none.
+- **Spring looks**: `Result.SpringLooks` / `RiversAndBogs.springLooks` map every spring tile that starts a river in the output
+  to its slot (its look); `GeneratedIsland.PeakSprings` / `WorldModel.getPeakSpring` carry it to the peak renderer.
+
+Cross-language parity: `src/shared/river-generation-v2-golden.json` (`RiverGenerationV2GoldenTests`,
+`riverGenerator.v2.golden.test.ts`), default preset (the compact preset switches the bog guarantee's `BogReach` off, which the
+frontend has no switch for).
+
 ### Mountain ranges and forest patches (terrain)
 
-Green islands: `terrainAt`/`TerrainAt` make a hex mountain when `chainMountainAt` says so (depth at most 0.8): a chain
+Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation
+version (see [world generation rules](./world-generation-rules.md#generation-version-and-mountain-style)).
+Version 1, the only one so far, makes a hex mountain when `mountainV1At`/`MountainV1At` says so (depth at most 0.8): a chain
 along the island's spine (`spineAt`: arc length `s`, signed distance `d`, half-width `w` in the coast-warped island
 space), with passes where a 1D width profile drops, a rough rim, a second parallel chain on islands wider than 26 and
 tapered spur arms off the massifs. Every other hex is forest when the grove field (`groveForestAt`: round groves on a
@@ -653,8 +719,12 @@ There is no reach-budget rejection any more: the clamp shrinks a too-big island 
 
 `IslandCellSize`, `IslandChance`, `IslandMaxReach`, `IslandMinGap`, `IslandMin/MaxWidth`, `IslandMin/MaxSegments`, `IslandMin/MaxElongation`,
 `IslandMin/MaxBend`, `IslandCoastWarp`/`Scale`, `IslandCoastNoise`/`Scale`, `IslandSmallShare`,
-`IslandLargeShare`, plus the beach/mountain thresholds and rockiness, are persisted per world (`WorldEntity`
+`IslandLargeShare`, plus the beach/mountain thresholds and rockiness and `GenerationVersion`, are persisted per world (`WorldEntity`
 columns), sent to the client in `WorldGenerationResponse` and overridable in the admin reseed form and lab.
+`GenerationVersion` (1 = the mountain rule above; the only version this build accepts) defaults to
+`GenerationVersions.NewWorldDefault` / `GENERATION_VERSION_NEW_WORLD_DEFAULT` for a new world; the migration set every
+existing world to 1. It changes only through a reseed. `MountainStyle` (`singleTile` | `peak`, art only) is a world
+setting, not a generation knob: the admin world settings change it without a reseed, and `WorldResponse` carries it.
 Everything else (taper, width scales, second warp octave, octave weights, islet parameters, class scales,
 jitter 0.55) is a code constant mirrored on both sides (`IslandShapeConstants` / `ISLAND_SHAPE`).
 `WorldGenerationOptions.Compact` (and `COMPACT_GENERATION` in TS) is the same shape at test/dev scale.
@@ -688,3 +758,21 @@ Other per-hex properties keep their own offsets (`+2` rockiness, `+29` orientati
 spring shape, `+41` soil, `+67` river variant); `+201`..`+223` and `+400`.. overlap none of them because those
 draws use the hex coordinates, not the cell's. A new cell-hashed parameter should avoid `200-223`, `300-359`
 and `400-423`.
+
+The green-island mountain rules hash hex coordinates on the world seed too: version 1 (`TerrainSampler`, see "Mountain ranges and
+forest patches") uses the odd offsets `+601`..`+633`; version 2, the peak rule (`scripts/mountain-gen-v2/peak_rule.py`,
+`PeakRule.cs`, `peakRule.ts`), the odd offsets `+701`..`+725` (as `Hash2Int`, the roll in [0, 100000)):
+
+| Offset | Peak rule draw |
+|---|---|
+| `+701` | order of a range's core candidates |
+| `+703`, `+705` | core piece and core rotation tried first |
+| `+707` | arm length (pieces) |
+| `+709`, `+711` | an arm opening with a summit, and its size |
+| `+713` | summit size on a main way |
+| `+715` | piece score jitter (keyed on hex, piece and rotation) |
+| `+717`, `+719`, `+721` | foothill chance, kind and rotation |
+| `+723` | order of a piece's spring looks |
+| `+725` | a shoulder hex drawn as table or corrie |
+
+`+791` is taken by the camps (`CampGenerator`).

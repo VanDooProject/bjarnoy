@@ -85,7 +85,8 @@ grass at a hex edge, like the wasteland does.
    path out that does not cross bog or lake turns its grass and forest (river tiles stay) into plain moss. Mountains inside stay
    mountains. The noisy region outline used to leave such patches, which made one bog look like two.
 6. **The bog guarantee** (bog buildings PR), after step 4 for the normal sites (its attempts pad too, and holes are filled after it). An island of at least `BogGuaranteeMinTiles` (150) land tiles that has a
-   landing-spot candidate by terrain alone (grass with a forest and two grass neighbours, no water within two; giants and strong camps do
+   landing-spot candidate by terrain alone (grass off any river with a forest and two grass neighbours, no water within two; a river hex
+   replaces the ground under it, so a river neighbour counts as neither forest nor grass, here and in `FindStartPositions` and the world review; giants and strong camps do
    not exist yet at this point) but no candidate with plain bog moss within `BogReach` is given a bog. Anchors are tried best-covered first
    (most candidates within reach), and a bog that would leave no candidate covered is rolled back (the generator snapshots its state):
    a. a **through-river site with relaxed criteria** (disc radius `BogGuaranteeRadius` 5, lake of 3 to 8, river tiles from 2 after the
@@ -199,7 +200,7 @@ Knobs (`WorldGenerationOptions`, defaults): `BogTilesPerSite` 1500, `BogMaxSites
 `BogRegionReachExtra` 2, `BogSiteRadius` 7,
 `BogLargeIslandTiles` 15000, `BogLakeMax` 12, `BogLakeMaxLarge` 18, `BogMinFromSpring` 4, `BogMinFromMouth` 6,
 `BogSinkChance` 0.15, `BogSpawnChance` 0.05, `BogPocketMinTiles` 3, `BogPocketMaxTiles` 400,
-`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off),
+`BogPocketRadius` 4, `BogMaxSinkReroute` 12, `BogGuaranteeMinTiles` 150 (0 = off; the compact test preset has it off; with `BogReach` 12, 0 = off, both are in the world's generation response and the frontend generator takes them from there),
 `BogGuaranteeRadius` 5. The client mirrors are the
 `BOG_*` constants in `bogGenerator.ts`.
 
@@ -260,7 +261,7 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
 
 ## Buildings
 
-*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`, `Boosts`,
+*Implemented.* Rules live in `BuildingCatalogue.cs` (`RequiresBogKind`, `LakeShoreKinds`,
 `RadiusBoostTargets`), mirrored on the client in `ringCatalogue.ts` (`buildingAllowedOnHex`) and
 `buildingEconomy.ts`; `BogBuildingTests.cs` and the frontend tests pin them.
 
@@ -268,10 +269,9 @@ both boats) are dropped. The variant is `tile.variant % variants.length`, over t
   (`BogTileKind.Bog`: not a shore, mouth, creek, spring or lake). Unlocks at LH 3 behind a level-3 Clay
   Brickworks, max level 25, storage-capped like the other producers. 7 art levels (level000-006);
   game level `L` shows art level `min(L, 6)`, the same clamp every producer uses. Iron P₁ is
-  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. Terrain boost:
-  +10% per neighbouring bog, creek or lake hex (any bog kind), capped at +50%.
+  **20/h**, tuned in the Economy lab (`economy.md` §8), growing 1.20 per level. No terrain boost: the bog around it adds nothing.
 - **Clay Brickworks**: allowed terrain is plain bog now (it was grass); art was already on the bog base.
-- **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Its boost counts neighbouring lake hexes the way the coastal hut counts sea. Coastal behaviour is unchanged.
+- **Fishing Hut**: also placeable on a lake **inlet** (`BogTileKind.Inlet`, one water edge), **shore** (`BogTileKind.Shore`, two) or **half shore** (`BogTileKind.Half`, three), drawn with `fisherhut_inlet`, `fisherhut_lakeshore` or `fisherhut_lake`, turned by `bogShoreOrientationOf(waterEdges)`. Like the coastal hut it has no terrain boost.
 - **Hammer Forge** (`hammerschmiede`): a radius-boost building like the Sawmill and Crop Mill,
   on a **bog creek** (`BogTileKind.Creek`, straight or bend; never a mouth, spring or lake).
   Unlocks at LH 20 behind bog-ore works level 10, max level 20. Boosts bog-ore works within
@@ -351,5 +351,5 @@ client that knows the same buildings draws the same lake:
 >    maintainer's (see the 3D_assets `AGENTS.md`).
 >
 > Tests: landing spots (none offered without bog in reach), the map
-> rules), placement rules for the buildings, the terrain boost, and the unit
+> rules), placement rules for the buildings, and the unit
 > cost and gate changes. (All done; see the sections above.)

@@ -208,32 +208,49 @@ describe('useBuildRing', () => {
 
   it('keys the placement filter by terrain', () => {
     // Mountains offer nothing while quarries are off: no Build action at all.
-    expect(categoriesFor({ terrain: 'mountain' } as Tile)).toEqual([]);
-    expect(categoriesFor({ terrain: 'lake' } as Tile)).toEqual([]);
-    expect(categoriesFor({ terrain: 'sea', isCoastalWater: false } as Tile)).toEqual([]);
-    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile).map((c) => c.id)).toEqual(['water', 'defense']);
+    expect(categoriesFor({ terrain: 'mountain' } as Tile, undefined)).toEqual([]);
+    expect(categoriesFor({ terrain: 'lake' } as Tile, undefined)).toEqual([]);
+    expect(categoriesFor({ terrain: 'sea', isCoastalWater: false } as Tile, undefined)).toEqual([]);
+    expect(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile, undefined).map((c) => c.id)).toEqual(['resource', 'ships', 'defense', 'religion']);
+  });
+
+  it('files the water buildings by what they are: Fishing Hut under Resource, Njörd under Shrines, Harbour and Shipyard under Ships', () => {
+    const byId = new Map(categoriesFor({ terrain: 'sea', isCoastalWater: true } as Tile, undefined).map((c) => [c.id, c.buildings.map((b) => b.type)]));
+    expect(byId.get('resource')).toEqual(['fishinghut']);
+    expect(byId.get('religion')).toEqual(['shrineofnjord']);
+    expect(byId.get('ships')).toEqual(['harbour', 'shipyard']);
+    expect(byId.has('water')).toBe(false);
   });
 
   it('offers an inland-lake hex beside land only the Fishing Hut, and an interior one nothing', () => {
-    const shore = categoriesFor({ terrain: 'inlandlake', isCoastalWater: true } as Tile);
-    expect(shore.map((c) => c.id)).toEqual(['water']);
+    const shore = categoriesFor({ terrain: 'inlandlake', isCoastalWater: true } as Tile, undefined);
+    expect(shore.map((c) => c.id)).toEqual(['resource']);
     expect(shore[0].buildings.map((b) => b.type)).toEqual(['fishinghut']);
-    expect(categoriesFor({ terrain: 'inlandlake', isCoastalWater: false } as Tile)).toEqual([]);
+    expect(categoriesFor({ terrain: 'inlandlake', isCoastalWater: false } as Tile, undefined)).toEqual([]);
   });
 
   it('offers sand only the tower and the walls, and a lake\'s half shore only the Fishing Hut', () => {
-    const sand = categoriesFor({ terrain: 'sand' } as Tile);
+    const sand = categoriesFor({ terrain: 'sand' } as Tile, undefined);
     expect(sand.map((c) => c.id)).toEqual(['defense']);
-    expect(sand[0].buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate', 'bridge']);
-    const half = categoriesFor({ terrain: 'bog', bog: { kind: 'half' } } as Tile);
-    expect(half.map((c) => c.id)).toEqual(['water']);
+    expect(sand[0].buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate']);
+    const half = categoriesFor({ terrain: 'bog', bog: { kind: 'half' } } as Tile, undefined);
+    expect(half.map((c) => c.id)).toEqual(['resource']);
     expect(half[0].buildings.map((b) => b.type)).toEqual(['fishinghut']);
+  });
+
+  it('offers a river hex its river buildings whatever ground is under it, and nothing else', () => {
+    // Regression: the mills were held to grass under the river. The river replaces the ground: only the river decides.
+    const river = { shape: 'straight', variant: 'plain', width: 'river' } as const;
+    for (const terrain of ['grass', 'forest', 'sand', 'mountain']) {
+      const types = categoriesFor({ terrain } as Tile, river).flatMap((c) => c.buildings.map((b) => b.type));
+      expect(types, terrain).toEqual(['sawmill', 'cropmill', 'bridge']);
+    }
   });
 
   it('offers nothing to build on a stream, a widening or a spring hex, and only the river buildings on a river-width straight', () => {
     const hex = emptyHex(world, 'grass');
     // The model's river map is not reactive: each case gets its own ring, as a fresh selection does.
-    const ringOn = (shape: 'straight' | 'spring' | 'bend', width?: 'stream' | 'widen' | 'river') => {
+    const ringOn = (shape: 'straight' | 'spring' | 'bend' | 'bend60', width?: 'stream' | 'widen' | 'river') => {
       if (width) world.model.setRiverTiles([{ q: hex.q, r: hex.r, shape, inDirections: [], outDirection: null, width }]);
       else world.model.setRiverTiles([]);
       const { ring, select } = mountRing();
@@ -252,13 +269,18 @@ describe('useBuildRing', () => {
     const types = ringOn('straight', 'river').categories.value.flatMap((c) => c.buildings.map((b) => b.id));
     expect(types.every((id) => ['sawmill', 'cropmill', 'bridge'].includes(id))).toBe(true);
     expect(types).toContain('sawmill');
+    // The bridge is a Logistics building, the only one on a river hex.
+    const logistics = ringOn('straight', 'river').categories.value.find((c) => c.id === 'logistics');
+    expect(logistics?.buildings.map((b) => b.id)).toEqual(['bridge']);
 
-    // On a bend the Crop Mill stays as a disabled bubble that says (without degrees) it needs a straighter piece; the Sawmill is free.
-    const bend = ringOn('bend', 'river').categories.value.flatMap((c) => c.buildings);
-    const cropmill = bend.find((b) => b.id === 'cropmill')!;
+    // A bend takes both mills; on a tight bend the Crop Mill stays as a disabled bubble that says (without degrees) it needs a
+    // straighter piece.
     const tooCurved = (enHud as unknown as { ringMenu: { riverLock: { tooCurved: string } } }).ringMenu.riverLock.tooCurved;
-    expect(cropmill.locks).toContain(tooCurved);
     expect(tooCurved).not.toMatch(/\d|°|degree/i);
+    const bend = ringOn('bend', 'river').categories.value.flatMap((c) => c.buildings);
+    expect(bend.find((b) => b.id === 'cropmill')!.locks).not.toContain(tooCurved);
+    const tight = ringOn('bend60', 'river').categories.value.flatMap((c) => c.buildings);
+    expect(tight.find((b) => b.id === 'cropmill')!.locks).toContain(tooCurved);
     expect(bend.find((b) => b.id === 'sawmill')!.locks).not.toContain(tooCurved);
   });
 
@@ -270,15 +292,15 @@ describe('useBuildRing', () => {
       { terrain: 'bog', bog: { kind: 'bog' } },
     ] as Tile[];
     for (const tile of tiles) {
-      const where = categoriesFor(tile).filter((c) => c.buildings.some((b) => b.type === 'tower'));
+      const where = categoriesFor(tile, undefined).filter((c) => c.buildings.some((b) => b.type === 'tower'));
       expect(where.map((c) => c.id), JSON.stringify(tile)).toEqual(['defense']);
     }
     // The bog's wall hexes stay next to it.
-    const bogDefense = categoriesFor(tiles[3]).find((c) => c.id === 'defense')!;
+    const bogDefense = categoriesFor(tiles[3], undefined).find((c) => c.id === 'defense')!;
     expect(bogDefense.buildings.map((b) => b.type)).toEqual(['tower', 'palisade', 'palisadegate']);
     // Bog ground that is not plain moss, and sea, never offer one.
     for (const kind of ['creek', 'half', 'shore', 'mouth', 'spring']) {
-      const ids = categoriesFor({ terrain: 'bog', bog: { kind } } as Tile).flatMap((c) => c.buildings.map((b) => b.type));
+      const ids = categoriesFor({ terrain: 'bog', bog: { kind } } as Tile, undefined).flatMap((c) => c.buildings.map((b) => b.type));
       expect(ids, kind).not.toContain('tower');
     }
   });

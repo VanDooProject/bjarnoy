@@ -1,9 +1,21 @@
 import { defineStore } from 'pinia';
-import { ApiError, authHooks } from '../api/client';
-import type { AuthResponse, UserResponse } from '../api/types';
+import { ApiError, api, authHooks, isTransientFailure } from '../api/client';
+import type {
+  AuthResponse,
+  ExternalCompleteResponse,
+  ExternalIntent,
+  ExternalLinksResponse,
+  ExternalProviderInfo,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorRequiredResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
+  UserResponse,
+} from '../api/types';
 import { API_BASE_URL } from '../config';
 import { setLocale } from '../i18n';
 import { isSupportedLocale } from '../i18n/locale';
+import { clearExternalNonce, readExternalNonce, storeExternalNonce, storeExternalOrigin, type ExternalOrigin } from '../lib/externalNonce';
 import { leaveToReturningLogin } from '../lib/leaveSession';
 import { clearStoredRefreshToken, readStoredAccountName, readStoredRefreshToken, storeLogin } from '../lib/storedLogin';
 
@@ -119,9 +131,88 @@ export const useAuthStore = defineStore('auth', {
       const response = await post<AuthResponse>('/auth/register', { userName, password, existingOwnerId });
       this.applyAuthResponse(response);
     },
-    async login(userName: string, password: string) {
-      const response = await post<AuthResponse>('/auth/login', { userName, password }, { timeoutMs: LOGIN_TIMEOUT_MS });
+    /**
+     * Password login. An account with two-factor on gets no session yet: the server answers with a challenge, returned
+     * here for `loginTwoFactor`. `null` means the session is applied.
+     */
+    async login(userName: string, password: string): Promise<{ challenge: string } | null> {
+      const response = await post<AuthResponse | TwoFactorRequiredResponse>(
+        '/auth/login',
+        { userName, password },
+        { timeoutMs: LOGIN_TIMEOUT_MS },
+      );
+      if ('status' in response) return { challenge: response.challenge };
       this.applyAuthResponse(response);
+      return null;
+    },
+    /** The second step of a password login: the challenge plus an authenticator code or a recovery code. */
+    async loginTwoFactor(challenge: string, code: string) {
+      const response = await post<AuthResponse>('/auth/login/2fa', { challenge, code }, { timeoutMs: LOGIN_TIMEOUT_MS });
+      this.applyAuthResponse(response);
+    },
+    fetchTwoFactorStatus(): Promise<TwoFactorStatusResponse> {
+      return api.getTwoFactorStatus();
+    },
+    setupTwoFactor(password?: string): Promise<TwoFactorSetupResponse> {
+      return api.setupTwoFactor(password);
+    },
+    enableTwoFactor(code: string): Promise<TwoFactorRecoveryCodesResponse> {
+      // Turning two-factor on ends the account's other sessions; this one stays.
+      return api.enableTwoFactor(code, readStoredRefreshToken());
+    },
+    disableTwoFactor(code: string): Promise<void> {
+      return api.disableTwoFactor(code);
+    },
+    regenerateRecoveryCodes(code: string): Promise<TwoFactorRecoveryCodesResponse> {
+      return api.regenerateRecoveryCodes(code);
+    },
+    /** The configured external login providers; unconfigured ones are not listed. A failure just means none are offered. */
+    async externalProviders(): Promise<ExternalProviderInfo[]> {
+      try {
+        return (await api.getExternalProviders()).providers;
+      } catch {
+        return [];
+      }
+    },
+    /**
+     * Asks the server for the provider's sign-in URL and leaves for it. `returnUrl` is where the player lands afterwards;
+     * `existingOwnerId` (login only) is the guest id, so a settlement founded under it gets claimed like on register.
+     */
+    async startExternal(
+      provider: string,
+      intent: ExternalIntent,
+      opts: { returnUrl?: string; existingOwnerId?: string | null; origin?: ExternalOrigin } = {},
+    ): Promise<void> {
+      const { origin, ...body } = opts;
+      const { redirectUrl, browserNonce } = await api.startExternalLogin(provider, { intent, ...body });
+      storeExternalNonce(browserNonce);
+      if (origin) storeExternalOrigin(origin);
+      window.location.assign(redirectUrl);
+    },
+    /** Trades the callback's one-time code for a session; `signedIn` is stored like a login. */
+    async completeExternal(code: string, userName?: string): Promise<ExternalCompleteResponse> {
+      let response: ExternalCompleteResponse;
+      try {
+        response = await api.completeExternalLogin({ code, browserNonce: readExternalNonce(), userName });
+      } catch (err) {
+        // The code stays usable after a rejected name and after a failure of the connection or the server (a retry
+        // sends the same code and nonce); every other failure ends the flow.
+        const problem = err instanceof ApiError ? err.problem?.error : undefined;
+        if (problem !== 'userNameTaken' && problem !== 'invalidUserName' && !isTransientFailure(err)) clearExternalNonce();
+        throw err;
+      }
+      if (response.status !== 'nameRequired') clearExternalNonce();
+      if (response.status === 'signedIn') this.applyAuthResponse(response.auth);
+      return response;
+    },
+    fetchExternalLinks(): Promise<ExternalLinksResponse> {
+      return api.getExternalLinks();
+    },
+    unlinkExternal(provider: string): Promise<void> {
+      return api.unlinkExternal(provider);
+    },
+    setPassword(newPassword: string, currentPassword?: string): Promise<void> {
+      return api.setPassword({ newPassword, currentPassword });
     },
     /**
      * Revokes the session server-side and forgets the stored refresh token,

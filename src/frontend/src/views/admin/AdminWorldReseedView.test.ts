@@ -74,6 +74,7 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    mountainStyle: 'singleTile',
     renownFollowsSpeed: false,
     hidden: false,
     endbossAt: null,
@@ -405,6 +406,22 @@ describe('AdminWorldReseedView', () => {
     expect(adminPreviewWorldSeed).toHaveBeenCalledWith('world-1', {
       seed: 4242,
       generation: { ...DEFAULT_SETTINGS, islandMinWidth: 25.5 },
+    });
+  });
+
+  it("pre-fills the generation version, offers versions 1 and 2 and sends an edited one to the preview endpoint", async () => {
+    const wrapper = await mountView();
+    const input = wrapper.find('#gen-generationVersion');
+    expect((input.element as HTMLInputElement).value).toBe('2');
+    expect(input.attributes('min')).toBe('1');
+    expect(input.attributes('max')).toBe('2');
+
+    await input.setValue('1');
+    await previewSeed(wrapper);
+
+    expect(adminPreviewWorldSeed).toHaveBeenCalledWith('world-1', {
+      seed: 4242,
+      generation: { ...DEFAULT_SETTINGS, generationVersion: 1 },
     });
   });
 

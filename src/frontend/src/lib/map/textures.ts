@@ -36,13 +36,14 @@ import {
   loadOptionalAtlasCategory,
   unloadAtlasCategory,
   type AtlasClip,
+  type AtlasGiantPlacement,
   swayFramesPerColumn,
   swayPeriodFrames,
   type AtlasPack,
   type AtlasPageProgress,
   type LoadedAtlas,
 } from './atlas';
-import type { CampFamily } from './campPlacement';
+import { CAMP_FAMILIES, type CampFamily } from './campPlacement';
 import {
   classifyGiantClips,
   giantClipLevel,
@@ -54,6 +55,7 @@ import {
   type GiantPart,
   type GiantTextureMap,
 } from './giantTiles';
+import { classifyPeakFrames, PEAK_ART_FAMILY, peakArtFamily, peakPartFor, type PeakCoverage, type PeakPartMap } from './peakPieces';
 import { PALISADE_FAMILY, isRefusal, palisadeTileFor, type PalisadePiece } from './palisadeTiles';
 import { isLakeFishingHut, lakeFishingHutArt } from './placementRules';
 import { drawsAsSea, type BogTile, type ForestKind, type RiverTile, type Terrain, type Tile, type TileOrientation } from './types';
@@ -98,7 +100,7 @@ export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
  */
 export const TILE_ART_SEA_TOPFACE_DROP_FRAC = 12 / 200;
 
-// 'sawmillriver'/'sawmillbend'/'sawmillbend60' aren't real
+// 'sawmillriver'/'sawmillbend'/'sawmillbend60'/'cropmillbend' aren't real
 // `Tile['buildingType']` values — a Sawmill's wire building type always
 // stays 'sawmill' (see `riverBuildingArtFor`) — they're purely extra
 // texture-lookup keys for its river-adjacent art families (one per river
@@ -117,6 +119,8 @@ export type TextureKey =
   | 'sawmillriver'
   | 'sawmillbend'
   | 'sawmillbend60'
+  // The Crop Mill on the 120° bend (3D_assets hextile171); on a straight river it keeps the plain 'cropmill' family.
+  | 'cropmillbend'
   // The river bridge (3D_assets hextile135-137), one family per river shape it spans: like the Sawmill's keys these are texture-lookup keys
   // (a bridge's wire type stays 'bridge').
   | 'riverbridge'
@@ -162,8 +166,6 @@ export type TextureKey =
   | 'towerbog'
   // The Longhouse on sand (3D_assets hextile165): a texture-lookup key, the wire type is `longhouse`.
   | 'longhousesand'
-  // The Reindeer Herder on a forest hex (3D_assets hextile152): a texture-lookup key, the wire type is `reindeerherder`.
-  | 'reindeerherderforest'
   // The palisade's six pieces (`palisadeArtFor`): which one a wall hex draws is decided by its wall neighbours, so these are
   // texture-lookup keys, not wire building types (the wire types are `palisade` and `palisadegate`).
   | 'palisadestraight'
@@ -221,8 +223,6 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   // choice. Pumpkin Farm stays on the legacy `farm_pumpkin` family for now.
   // The Reindeer Herder is the starting food building (LH 1), also scripted art.
   reindeerherder: 'reindeerherder',
-  // The Reindeer Herder on a forest hex: the herd among the trees (3D_assets hextile152).
-  reindeerherderforest: 'reindeerherder_mixed',
   farm: 'farm',
   pumpkinfarm: 'farm_pumpkin',
   lumberjack: 'lumberjack',
@@ -258,6 +258,7 @@ export const KEY_FAMILY: Partial<Record<TextureKey, string>> = {
   sawmillriver: 'sawmillriver',
   sawmillbend: 'sawmillbend',
   sawmillbend60: 'sawmillbend60',
+  cropmillbend: 'cropmillbend',
   // hextile135_riverbridge (straight, 180), hextile136_riverbridge_bend (120), hextile137_riverbridge_bend60 (60): level000 the building site, level001-004 the bridges.
   riverbridge: 'riverbridge',
   riverbridgebend: 'riverbridge_bend',
@@ -1087,6 +1088,10 @@ export interface TileTextures {
    * reads its static frames straight off the atlas via `classifyGiantFrames`.
    */
   giantAnims: Partial<Record<string, GiantTextureMap<TileAnimClip>>>;
+  /** Peak-style piece parts (`peakPieces.ts`), keyed by art family, camera and map offset from the anchor. Only from the `peak` pack. */
+  peakParts?: Partial<Record<string, PeakPartMap<Texture>>>;
+  /** Bases a peak piece draws under single covered hexes (a water look's outflow, a gorge), keyed by art family. Only from the `peak` pack. */
+  peakBases?: Partial<Record<string, OrientationMap<Texture>>>;
 }
 
 /**
@@ -1219,6 +1224,23 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
     for (const level of giantFrameLevels(frames)) giants[giantStageKey(family, level)] = classifyGiantFrames(frames, level);
   }
 
+  // Peak parts are indexed by the map offset their frame's `bjarnoy.giant.hex` names (peakPieces.ts), not by their name.
+  const peakFrames: { name: string; family: string; giant: AtlasGiantPlacement; value: Texture }[] = [];
+  for (const [name, meta] of Object.entries(merged.frameMeta)) {
+    const value = merged.textures[name];
+    if (meta.giant && meta.layer === 'top' && value) peakFrames.push({ name, family: meta.family, giant: meta.giant, value });
+  }
+  const peakParts = classifyPeakFrames(peakFrames);
+  const peakBases: NonNullable<TileTextures['peakBases']> = {};
+  for (const family of new Set(Object.values(PEAK_ART_FAMILY))) {
+    // Only the base pass: a piece's part frames are top frames named by part, which the level/variant classification can't read.
+    const frames = framesOf(family).filter((f) => f.layer === 'base');
+    if (frames.length === 0) continue;
+    const classified = classifyFamilyFrames(frames, { sparse: true });
+    const base = classified.base ?? (classified.baseIndexed && mapOrientations(classified.baseIndexed, (_o, arr) => arr[0] ?? Texture.EMPTY));
+    if (base) peakBases[family] = base;
+  }
+
   return {
     base,
     coastalBase,
@@ -1234,6 +1256,8 @@ function buildStaticTileTextures(atlases: LoadedAtlas[], sparse: boolean): TileT
     lavaRiverTop,
     giants,
     giantAnims: {},
+    peakParts,
+    peakBases,
   };
 }
 
@@ -1413,6 +1437,8 @@ export function mergeTileTextures(a: TileTextures, b: TileTextures): TileTexture
     lavaRiverTop: { ...b.lavaRiverTop, ...a.lavaRiverTop },
     giants: { ...a.giants, ...b.giants },
     giantAnims: { ...a.giantAnims, ...b.giantAnims },
+    peakParts: { ...a.peakParts, ...b.peakParts },
+    peakBases: { ...a.peakBases, ...b.peakBases },
   };
 }
 
@@ -1809,12 +1835,10 @@ export function textureKeyFor(tile: Tile, riverArt?: RiverArt): TextureKey {
   }
   // A tower replaces the tile it stands on, so its art depends on the ground: sand, forest and plain bog moss have their own, grass is `tower`.
   // A Longhouse on sand has its own art too (the same hall, the beach kept round it); on grass it is `longhouse`.
-  // A Reindeer Herder on forest has its own art (the herd among the trees); on grass it is `reindeerherder`.
   if (tile.buildingType === 'tower' && tile.bog?.kind === 'bog') return 'towerbog';
   if (tile.buildingType === 'tower' && tile.terrain === 'forest') return 'towerforest';
   if (tile.buildingType === 'tower' && tile.terrain === 'sand') return 'towersand';
   if (tile.buildingType === 'longhouse' && tile.terrain === 'sand') return 'longhousesand';
-  if (tile.buildingType === 'reindeerherder' && tile.terrain === 'forest') return 'reindeerherderforest';
   if (tile.buildingType) return tile.buildingType;
   if (tile.wasted) return WASTED_TEXTURE_KEY[seaArt(tile.terrain)] ?? seaArt(tile.terrain);
   if (tile.bog) return bogTextureKey(tile.bog);
@@ -2056,7 +2080,8 @@ export function baseTextureFor(textures: TileTextures, tile: Tile, riverArt?: Ri
     if (arr.length > 0) return arr[bogVariantIn(key, tile, arr)]!;
   }
   if (indexed && !BOG_TEXTURE_KEYS.has(key)) {
-    const picked = pickIndexed(indexed[orientation], (tile.buildingLevel ?? 1));
+    // A river camp's hex has no building level: its base follows the camp's art level, like its top.
+    const picked = pickIndexed(indexed[orientation], riverCampArtLevel(tile, riverArt) ?? tile.buildingLevel ?? 1);
     if (picked !== undefined) return picked;
   }
   // A building with no art of its own in the pack (e.g. Lumberjack/Quarry —
@@ -2094,12 +2119,19 @@ export function campArtLevel(camp: NonNullable<Tile['camp']>): number {
   return camp.empty ? CAMP_CLEARED_LEVEL : CAMP_GUARDED_LEVEL;
 }
 
+/** The art level of a river camp drawn with its own river art (`campArtFor`), the same for its base and its top; else `undefined`. */
+function riverCampArtLevel(tile: Tile, riverArt?: RiverArt): number | undefined {
+  const camp = drawnCampOf(tile);
+  return camp && riverArt?.key === camp.family ? campArtLevel(camp) : undefined;
+}
+
 /** The texture key and art-level index a tile's top layer resolves to: a camp's own family (guarded or cleared level), a building's level, or a terrain variant. */
 function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt): { key: TextureKey; index: number } {
   const camp = drawnCampOf(tile);
   if (camp && !riverArt) return { key: camp.family as CampFamily, index: campArtLevel(camp) };
   const key = artKeyFor(textures, tile, riverArt);
-  if (camp && riverArt?.key === camp.family) return { key, index: campArtLevel(camp) };
+  const riverCampLevel = riverCampArtLevel(tile, riverArt);
+  if (riverCampLevel !== undefined) return { key, index: riverCampLevel };
   // An endgame site draws at its level (carried in buildingLevel, `endgameDrawTile`).
   if (riverArt && ENDGAME_KEYS.has(riverArt.key)) return { key, index: tile.buildingLevel ?? 2 };
   // A lake decoration is one frame per rotation (index 0); a building is its level; terrain its hashed variant.
@@ -2114,8 +2146,8 @@ function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt)
   return { key, index: variant };
 }
 
-/** Camps that stand on a straight river tile and bring their own river base per level: the bears and the otters. */
-const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set<CampFamily>(['bearrapids', 'otterslide']);
+/** Camps that stand on a straight river tile and bring their own river base per level (the bears and the otters): `CAMP_FAMILIES`' `riverStraight` ground. */
+const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set(CAMP_FAMILIES.filter((f) => f.ground === 'riverStraight').map((f) => f.family));
 
 /**
  * Which art rotation a camp renders with, and (river camps only) its river art override.
@@ -2160,6 +2192,19 @@ export function keptOrientation(orientation: TileOrientation, kept: readonly Til
 }
 
 /** The orientation a giant of art key `family` (a `giantStageKey`) draws in: its own, mapped onto the views its pack ships. */
+/**
+ * The rotation a tile's top art is drawn in: the tile's own, except for a building whose art ships only some rotations
+ * (3D_assets README "Kept orientations", e.g. the Reindeer Herder's E, SE and SW), whose own rotation is mapped onto
+ * the shipped ones by modulo like a camp's. Its base keeps the tile's own rotation.
+ */
+function topOrientationFor(textures: TileTextures, key: TextureKey, tile: Tile, riverArt?: RiverArt): TileOrientation {
+  const own = tileOrientationFor(tile, riverArt);
+  if (riverArt || !tile.buildingType) return own;
+  const top = textures.top[key];
+  if (!top) return own;
+  return keptOrientation(own, TILE_ORIENTATIONS.filter((o) => top[o].length > 0));
+}
+
 export function giantOrientationFor(textures: TileTextures, family: string, orientation: TileOrientation): TileOrientation {
   const kept = TILE_ORIENTATIONS.filter((o) => textures.giants[family]?.[o]?.C !== undefined);
   return keptOrientation(orientation, kept);
@@ -2172,7 +2217,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
     return arr[tile.variant ?? 0];
   }
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   if (BOG_TEXTURE_KEYS.has(key)) return arr[bogVariantIn(key, tile, arr)];
@@ -2188,7 +2233,7 @@ export function topTextureFor(textures: TileTextures, tile: Tile, riverArt?: Riv
  */
 export function topAnimFor(textures: TileTextures, tile: Tile, riverArt?: RiverArt): TileAnimClip | undefined {
   const { key, index } = topKeyAndIndex(textures, tile, riverArt);
-  const orientation = tileOrientationFor(tile, riverArt);
+  const orientation = topOrientationFor(textures, key, tile, riverArt);
   const arr = textures.top[key]?.[orientation];
   if (!arr) return undefined;
   // Bog art has no animated toppings of its own on a plain tile (the boats are placed by the buildings that use them).
@@ -2349,7 +2394,7 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
   if (buildingType === 'sawmill') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else if (buildingType === 'cropmill') {
-    if (river.shape !== 'straight') return undefined;
+    if (river.shape !== 'straight' && river.shape !== 'bend') return undefined;
   } else if (buildingType === 'bridge') {
     if (river.shape !== 'straight' && river.shape !== 'bend' && river.shape !== 'bend60') return undefined;
   } else {
@@ -2368,7 +2413,9 @@ export function riverBuildingArtFor(buildingType: string, river: RiverTile): Riv
     if (shape === 'bend60') return { key: 'sawmillbend60', orientation };
     return undefined;
   }
-  return { key: 'cropmill', orientation };
+  if (shape === 'straight') return { key: 'cropmill', orientation };
+  if (shape === 'bend') return { key: 'cropmillbend', orientation };
+  return undefined;
 }
 
 /**
@@ -2446,6 +2493,24 @@ export function riverTexturesFor(
   }
 
   return { base: textures.riverBase[shape][orientation], top: textures.riverTop[shape][orientation] };
+}
+
+/**
+ * The top frame a peak-covered hex draws (`peakPieces.ts`): its piece's part at the hex's offset from the anchor, in the
+ * piece's camera. `undefined` when the loaded `peak` pack has no such frame — the hex then draws single-tile.
+ */
+export function peakTopTextureFor(textures: TileTextures, coverage: PeakCoverage): Texture | undefined {
+  return textures.peakParts ? peakPartFor(textures.peakParts, coverage) : undefined;
+}
+
+/**
+ * The base override a peak-covered hex draws (a water look's outflow, a gorge), or `undefined` when the hex has none or the
+ * pack has no such frame. A hex without an override draws the grass base.
+ */
+export function peakBaseTextureFor(textures: TileTextures, coverage: PeakCoverage): Texture | undefined {
+  if (!coverage.base) return undefined;
+  const family = peakArtFamily(coverage.base.family);
+  return family ? textures.peakBases?.[family]?.[coverage.base.orientation] : undefined;
 }
 
 /**

@@ -18,6 +18,7 @@ public sealed record AdminWorldResponse(
     DateTimeOffset? StartsAt,
     bool JoinsClosed,
     bool FrozenIslesEnabled,
+    string MountainStyle,
     bool RenownFollowsSpeed,
     bool Hidden,
     DateTimeOffset? EndbossAt,
@@ -45,6 +46,7 @@ public sealed record AdminWorldResponse(
             world.StartsAt,
             world.JoinsClosed,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
             world.RenownFollowsSpeed,
             world.Hidden,
             world.EndbossAt,
@@ -89,7 +91,8 @@ public sealed record WorldGenerationSettingsResponse(
     double ForestRockiness,
     int MinimumIslandTiles,
     double IslandMaxReach,
-    double IslandMinGap)
+    double IslandMinGap,
+    int GenerationVersion)
 {
     public static WorldGenerationSettingsResponse From(WorldGenerationOptions options)
     {
@@ -118,7 +121,8 @@ public sealed record WorldGenerationSettingsResponse(
             options.ForestRockiness,
             options.MinimumIslandTiles,
             options.IslandMaxReach,
-            options.IslandMinGap);
+            options.IslandMinGap,
+            options.GenerationVersion);
     }
 }
 
@@ -151,7 +155,8 @@ public sealed record WorldGenerationSettingsOverrides(
     double? ForestRockiness = null,
     int? MinimumIslandTiles = null,
     double? IslandMaxReach = null,
-    double? IslandMinGap = null);
+    double? IslandMinGap = null,
+    int? GenerationVersion = null);
 
 /// <remarks>
 /// Init-only properties rather than the positional parameters this used to
@@ -187,6 +192,11 @@ public sealed record UpdateWorldSettingsRequest
 
     /// <summary>Omit to leave unchanged.</summary>
     public bool? FrozenIslesEnabled { get; init; }
+
+    /// <summary>
+    /// Omit to leave unchanged; <c>singleTile</c> or <c>peak</c>. Art only: no reseed, the terrain stays as it is.
+    /// </summary>
+    public string? MountainStyle { get; init; }
 
     /// <summary>Omit to leave unchanged. See <see cref="WorldEntity.Hidden"/>.</summary>
     public bool? Hidden { get; init; }

@@ -62,7 +62,8 @@ namespace Bjarnoy.AppHost.Tests;
 /// player's session on reload) — it never goes through <c>LoginView</c> or a
 /// JWT at all, since a plain anonymous player never does either. The rival
 /// settlement is founded the same way, under an unrelated <c>ownerId</c>, so
-/// it is never adopted by the same browser.
+/// it is never adopted by the same browser, and then claimed by registering an account for it (players without an account
+/// never fight each other).
 /// </para>
 /// <para>
 /// Both settlements are founded directly against
@@ -207,6 +208,14 @@ public class ReportsModalTests(AppHostFixture fixture)
         var rivalSettlement =
             (await rivalFoundResponse.Content.ReadFromJsonAsync<SettlementResponse>(cancellationToken))!;
 
+        // The rival then registers, claiming Rivaltown for its account: players without an account never fight each other, so the
+        // anonymous attacker may only attack a settlement that belongs to an account.
+        var rivalRegisterResponse = await rivalHttpClient.PostAsJsonAsync(
+            "/api/v1/auth/register",
+            new RegisterRequest($"rival{Guid.NewGuid():N}"[..20], "rival-password-1", rivalOwnerId),
+            cancellationToken);
+        rivalRegisterResponse.EnsureSuccessStatusCode();
+
         playerHttpClient.DefaultRequestHeaders.Add("X-Owner-Id", playerOwnerId);
 
         // --- Speed the world up before dispatch (travel time is fixed at
@@ -280,7 +289,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync();
 
-        // --- Desktop: the Reports row in the avatar menu opens the modal over the settlement view ---
+        // --- Desktop: the Reports panel and its expand button open the modal over the settlement view ---
         var desktopContext = await browser.NewContextAsync();
         var desktopPage = await desktopContext.NewPageAsync();
         var desktopConsoleErrors = desktopPage.CollectConsoleErrors();
@@ -295,9 +304,18 @@ public class ReportsModalTests(AppHostFixture fixture)
         // opening it marks it read everywhere, and a reload keeps it read (the state lives on the backend) ---
         var panelToggle = desktopPage.Locator("[data-testid=\"hud-panel-toggle-reports\"]");
         var panelBadge = desktopPage.Locator("[data-testid=\"hud-panel-badge-reports\"]");
-        var menuBadge = desktopPage.Locator("[data-testid=\"account-menu-badge\"], [data-testid=\"returning-player-badge\"]");
         await Assertions.Expect(panelBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
-        await Assertions.Expect(menuBadge).ToHaveTextAsync("1", new() { Timeout = 15_000 });
+
+        // The mark-read request is held back until the page has been reloaded, so the reload happens while it
+        // is still in flight: the read state must survive a reload right after opening a report.
+        var releaseMarkRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var markReadContinued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await desktopPage.RouteAsync("**/reports/*/*/read", async route =>
+        {
+            await releaseMarkRead.Task;
+            try { await route.ContinueAsync(); } catch (PlaywrightException) { /* a plain fetch is already gone with the page */ }
+            markReadContinued.TrySetResult();
+        });
 
         await panelToggle.ClickAsync();
         var reportsPanel = desktopPage.Locator("[data-testid=\"reports-panel\"]");
@@ -313,30 +331,38 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(panelOpenedModal).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         await Assertions.Expect(panelBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
-        await Assertions.Expect(menuBadge).ToHaveCountAsync(0, new() { Timeout = 15_000 });
         await Assertions.Expect(reportsPanel.Locator("[data-unread=\"true\"]")).ToHaveCountAsync(0);
+
+        // Reload while the mark-read request is still held, then let it go: it has to reach the backend anyway.
+        await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
+        await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
+        releaseMarkRead.SetResult();
+        await markReadContinued.Task.WaitAsync(TimeSpan.FromSeconds(15), cancellationToken);
+        await desktopPage.UnrouteAsync("**/reports/*/*/read");
+        var readOnBackend = false;
+        for (var attempt = 0; attempt < 30 && !readOnBackend; attempt++)
+        {
+            var current = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
+                $"/api/v1/worlds/{playerSettlement.WorldId}/reports", cancellationToken);
+            readOnBackend = current!.Single().Read;
+            if (!readOnBackend) await Task.Delay(500, cancellationToken);
+        }
+        Assert.True(readOnBackend, "Opening a report right before a reload must still mark it read on the backend.");
 
         await desktopPage.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
         await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
         await Assertions.Expect(panelToggle).ToBeVisibleAsync(new() { Timeout = 30_000 });
         await Assertions.Expect(panelBadge).ToHaveCountAsync(0);
-        await Assertions.Expect(menuBadge).ToHaveCountAsync(0);
 
-        // Reports sits in the avatar menu (HudNav), not inline in the bar. This
-        // player is a local, account-less one (BuildLoginInitScript), so the
-        // avatar spot is the returning-player trigger; an account would show
-        // the account-menu trigger instead. Same rule as e2e's clickHudMenuEntry.
-        var accountMenuTrigger = desktopPage.Locator(
-            "[data-testid=\"account-menu-trigger\"], [data-testid=\"returning-player-trigger\"]");
-        await Assertions.Expect(accountMenuTrigger).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await accountMenuTrigger.ClickAsync();
-        var reportsLink = desktopPage.Locator("[data-testid=\"menu-entry-reports\"]");
-        await Assertions.Expect(reportsLink).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await reportsLink.ClickAsync();
+        // The whole Reports window opens from the expand button in the Reports panel's header. The panel's open state
+        // is stored per device, so it is still open after the reloads; open it only if it is not.
+        if (!await reportsPanel.IsVisibleAsync()) await panelToggle.ClickAsync();
+        await Assertions.Expect(reportsPanel).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await reportsPanel.Locator("[data-testid=\"reports-panel-expand\"]").ClickAsync();
 
         var reportsModal = desktopPage.Locator("[data-testid=\"reports-modal\"]");
         await Assertions.Expect(reportsModal).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        await desktopPage.WaitForURLAsync(url => url.EndsWith("/reports"), new PageWaitForURLOptions { Timeout = 10_000 });
+        await desktopPage.WaitForURLAsync(url => new Uri(url).Query == "?reports", new PageWaitForURLOptions { Timeout = 10_000 });
         await Assertions.Expect(reportsModal.Locator(".close-button")).ToBeVisibleAsync();
 
         var reportRow = reportsModal.Locator("[data-testid=\"report-row\"]").Filter(new LocatorFilterOptions { HasText = "Victory" });
@@ -349,7 +375,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         // A row expands in place, under its own header: the list stays, and the URL does not change.
         await reportRow.ClickAsync();
         await Assertions.Expect(reportsModal.Locator("[data-testid=\"report-detail\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
-        Assert.EndsWith("/reports", desktopPage.Url);
+        Assert.Equal("?reports", new Uri(desktopPage.Url).Query);
         await reportsModal.ScreenshotAsync(new LocatorScreenshotOptions
         {
             Path = Path.Combine(screenshotsDir, "reports-modal-desktop-detail.png"),
@@ -403,7 +429,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         var phoneConsoleErrors = phonePage.CollectConsoleErrors();
 
         await phonePage.AddInitScriptAsync(BuildLoginInitScript(playerOwnerId, playerSettlement.Id.ToString()));
-        await phonePage.GotoAsync($"{frontendUrl}reports/{reportId}", new PageGotoOptions { Timeout = 120_000 });
+        await phonePage.GotoAsync($"{frontendUrl}settlement?report={reportId}", new PageGotoOptions { Timeout = 120_000 });
 
         var phoneModal = phonePage.Locator("[data-testid=\"reports-modal\"]");
         await Assertions.Expect(phoneModal).ToBeVisibleAsync(new() { Timeout = 30_000 });

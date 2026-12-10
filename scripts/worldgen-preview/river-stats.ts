@@ -4,7 +4,7 @@
 //   cd src/frontend && npx tsx ../../scripts/worldgen-preview/river-stats.ts --seeds 1-8 --radius 1000
 import { coordKey, hexDistance, neighbors } from '../../src/frontend/src/lib/hex/coords';
 import { emptyRiverStats, generateRivers } from '../../src/frontend/src/lib/map/riverGenerator';
-import { DEFAULT_GENERATION, islandDepthAt, terrainAt } from '../../src/frontend/src/lib/map/worldGenerator';
+import { DEFAULT_GENERATION, islandDepthAt, peakPlanAt, terrainAt } from '../../src/frontend/src/lib/map/worldGenerator';
 import { TILE_ORIENTATIONS, type RiverTile } from '../../src/frontend/src/lib/map/types';
 import { findLandmasses } from './landmasses';
 
@@ -47,7 +47,7 @@ for (let seed = from; seed <= to; seed++) {
     islands++;
     const s = emptyRiverStats();
     const t0 = performance.now();
-    const tiles = generateRivers(island.tileList!, (c) => terrainAt(c.q, c.r, world), (c) => islandDepthAt(c.q, c.r, world), isLand, seed, index, false, true, s);
+    const tiles = generateRivers(island.tileList!, (c) => terrainAt(c.q, c.r, world), (c) => islandDepthAt(c.q, c.r, world), isLand, seed, index, false, true, s, peakPlanAt(island.tileList![0]!.q, island.tileList![0]!.r, world), world.generation);
     ms += performance.now() - t0;
     for (const k of Object.keys(stats) as (keyof typeof stats)[]) stats[k] += s[k];
     if (tiles.length === 0) return;

@@ -64,7 +64,8 @@ public class ChatFlowTests(AppHostFixture fixture)
         var alicePage = await aliceContext.NewPageAsync();
         var aliceConsoleErrors = alicePage.CollectConsoleErrors();
 
-        await LogInAsync(alicePage, frontendUrl, alice.User.UserName, password, $"/messages/{bob.User.Id}");
+        await LogInAsync(alicePage, frontendUrl, alice.User.UserName, password, $"/messages/{bob.User.Id}",
+            url => new Uri(url).Query == $"?messages={bob.User.Id}");
 
         // Same regression this repo already guards for founding: a real
         // backend must mean the UI isn't silently running the in-memory
@@ -72,30 +73,36 @@ public class ChatFlowTests(AppHostFixture fixture)
         await Assertions.Expect(alicePage.GetByText("Demo mode")).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         const string messageBody = "Skål — meet at the longhouse at dawn.";
-        await alicePage.Locator("textarea").FillAsync(messageBody);
-        await alicePage.GetByRole(AriaRole.Button, new() { Name = "Send" }).ClickAsync();
-        await Assertions.Expect(alicePage.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
+        // `/messages/<id>` redirects to the Messages window over the page, with that conversation open.
+        var aliceWindow = alicePage.Locator("[data-testid=\"messages-modal\"]");
+        await Assertions.Expect(aliceWindow).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        await aliceWindow.Locator("[data-testid=\"message-input\"]").FillAsync(messageBody);
+        await aliceWindow.Locator("[data-testid=\"message-send\"]").ClickAsync();
+        await Assertions.Expect(aliceWindow.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
 
         // --- Bob reads it and reports it ---
         await using var bobContext = await browser.NewContextAsync();
         var bobPage = await bobContext.NewPageAsync();
         var bobConsoleErrors = bobPage.CollectConsoleErrors();
 
-        await LogInAsync(bobPage, frontendUrl, bob.User.UserName, password, "/messages");
+        await LogInAsync(bobPage, frontendUrl, bob.User.UserName, password, "/messages",
+            url => new Uri(url).Query == "?messages");
 
-        var conversationRow = bobPage.Locator(".conversation").First;
+        var bobWindow = bobPage.Locator("[data-testid=\"messages-modal\"]");
+        await Assertions.Expect(bobWindow).ToBeVisibleAsync(new() { Timeout = 15_000 });
+        var conversationRow = bobWindow.Locator("[data-testid=\"conversation-row\"]").First;
         await Assertions.Expect(conversationRow).ToContainTextAsync(alice.User.UserName, new() { Timeout = 10_000 });
-        await Assertions.Expect(conversationRow.Locator(".unread")).ToHaveTextAsync("1");
+        await Assertions.Expect(conversationRow.Locator("[data-testid=\"conversation-unread\"]")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^1\b"));
 
         await conversationRow.ClickAsync();
-        await bobPage.WaitForURLAsync($"**/messages/{alice.User.Id}");
-        await Assertions.Expect(bobPage.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
+        await bobPage.WaitForURLAsync(url => url.Contains($"messages={alice.User.Id}"), new() { Timeout = 10_000 });
+        await Assertions.Expect(bobWindow.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
 
-        await bobPage.Locator(".report-link").ClickAsync();
+        await bobWindow.Locator(".report-link").ClickAsync();
         await bobPage.Locator(".report-dialog input").FillAsync("harassment");
         await bobPage.GetByRole(AriaRole.Button, new() { Name = "Send report" }).ClickAsync();
-        await Assertions.Expect(bobPage.GetByText("Reported")).ToBeVisibleAsync(new() { Timeout = 10_000 });
-        await Assertions.Expect(bobPage.Locator(".report-link")).Not.ToBeVisibleAsync();
+        await Assertions.Expect(bobWindow.GetByText("Reported")).ToBeVisibleAsync(new() { Timeout = 10_000 });
+        await Assertions.Expect(bobWindow.Locator(".report-link")).Not.ToBeVisibleAsync();
 
         // --- The moderator resolves it via the real admin UI ---
         await using var adminContext = await browser.NewContextAsync();
@@ -171,7 +178,8 @@ public class ChatFlowTests(AppHostFixture fixture)
     /// canvas-heavy "/" first.
     /// </summary>
     private static async Task LogInAsync(
-        IPage page, string frontendUrl, string userName, string password, string redirectPath)
+        IPage page, string frontendUrl, string userName, string password, string redirectPath,
+        Func<string, bool>? landedOn = null)
     {
         // frontendUrl (a bare System.Uri.ToString() on an authority-only
         // endpoint) already ends in "/" — see ProfileEditPersistenceTests'
@@ -208,6 +216,10 @@ public class ChatFlowTests(AppHostFixture fixture)
         await page.Locator("#password").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Log in" }).ClickAsync();
 
-        await page.WaitForURLAsync($"**{redirectPath}", new PageWaitForURLOptions { Timeout = 30_000 });
+        // An old link (`/messages/<id>`) is redirected into the Messages window, so its caller says where it lands.
+        if (landedOn is null)
+            await page.WaitForURLAsync($"**{redirectPath}", new PageWaitForURLOptions { Timeout = 30_000 });
+        else
+            await page.WaitForURLAsync(landedOn, new PageWaitForURLOptions { Timeout = 30_000 });
     }
 }

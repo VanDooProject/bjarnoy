@@ -157,29 +157,6 @@ export function unitTrainingSeconds(
   return (definition.trainingSeconds * trainingTimeFactor(level)) / speedFactor;
 }
 
-/**
- * How long `count` units take when spread over buildings of the given `levels`, as an estimate that ignores what each building
- * already has queued: `evenly` hands each building the same share (the first ones get the remainder), `fastest` splits by speed so
- * all orders finish together. Used for the duration the training window shows in "Distribute" mode.
- */
-export function distributedTrainingSeconds(
-  definition: Pick<UnitDefinitionResponse, 'trainingSeconds'>,
-  count: number,
-  levels: number[],
-  split: Exclude<TrainingSplit, 'here'>,
-  speedFactor: number,
-): number {
-  if (levels.length === 0 || count <= 0) return 0;
-  const perUnit = levels.map((level) => unitTrainingSeconds(definition, level, speedFactor));
-  if (split === 'fastest') {
-    const rate = perUnit.reduce((sum, seconds) => sum + 1 / seconds, 0);
-    return count / rate;
-  }
-  const base = Math.floor(count / levels.length);
-  const extra = count % levels.length;
-  return Math.max(...perUnit.map((seconds, i) => (base + (i < extra ? 1 : 0)) * seconds));
-}
-
 /** The settlement's buildings of `type` that can train: standing (level 1+) and inside the realm (a building outside it has no function). */
 export function trainingBuildingsOfType(buildings: PlacedBuildingResponse[], type: string): PlacedBuildingResponse[] {
   return buildings.filter((b) => b.type === type && b.level >= 1 && !isOutsideRealm(b));

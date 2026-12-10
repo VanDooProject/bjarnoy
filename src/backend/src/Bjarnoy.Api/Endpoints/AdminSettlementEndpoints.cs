@@ -11,6 +11,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Api.Endpoints;
 
@@ -174,6 +175,7 @@ public static class AdminSettlementEndpoints
     private static async Task<Results<Ok<AdminSettlementLayoutResponse>, NotFound>> GetLayout(
         Guid settlementId,
         SettlementService settlements,
+        GameDbContext db,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -184,28 +186,36 @@ public static class AdminSettlementEndpoints
 
         var (entity, _) = found.Value;
         var domain = entity.ToDomain();
+
+        // Rivers and bog shores are not part of the terrain sampler (a river hex is plain grass/forest there), so the editor
+        // gets the islands' persisted river/bog tiles by hex to draw them, as the map does.
+        var waterRows = await db.Islands
+            .AsNoTracking()
+            .Where(i => i.WorldId == entity.WorldId)
+            .Select(i => new { i.RiverTiles, i.BogTiles })
+            .ToListAsync(cancellationToken);
+        var riverAt = waterRows.SelectMany(r => r.RiverTiles).ToDictionary(t => (t.Q, t.R), RiverTileResponse.From);
+        var bogAt = waterRows.SelectMany(r => r.BogTiles).ToDictionary(t => (t.Q, t.R), BogTileResponse.From);
         var sampler = await settlements.GetSamplerAsync(entity.World!, cancellationToken);
         var giants = await settlements.LoadGiantIndexAsync(entity.WorldId, cancellationToken);
 
-        // The editor paints the whole claimed territory, not just the
-        // occupied hexes: an empty buildable hex is exactly what an admin
-        // wants to click on, and terrain is what decides whether anything
-        // may go there. The full union of the realm's connected discs (ConnectedRealm.AllDiscs), not
-        // just the centre disc: PlaceBuilding below accepts a new building
-        // anywhere Settlement.Claims already reaches — including inside an
-        // existing tower's own satellite disc, chaining allowed — so this
-        // must paint the same shape or an admin would see buildable-looking
-        // hexes PlaceBuilding then refuses. Giant hexes are filtered out by
-        // the same territory rule PlaceBuilding enforces (Territory.Claims):
-        // a giant only paints as claimable once every one of its 7 footprint
-        // hexes is covered by this settlement's discs.
-        var discs = (await settlements.LoadRealmAsync(entity, domain, cancellationToken)).AllDiscs.ToList();
+        // The editor paints the whole claimed territory of this settlement, not just the occupied hexes: an empty buildable
+        // hex is exactly what an admin wants to click on, and terrain is what decides whether anything may go there. Only
+        // this settlement's own connected discs (its longhouse disc and its connected towers' discs, ConnectedRealm.DiscsOf),
+        // not the whole linked realm: the other settlements of the player on the island have their own editor, and their
+        // ground painted here showed up empty because only this settlement's buildings are listed. Every hex one of its own
+        // buildings stands on is painted too: the realm-wide claim rule lets a building stand on a sibling's disc (and a
+        // destroyed longhouse or a lost tower shrinks the own discs under standing buildings), and those must stay editable
+        // here. Giant hexes are filtered out by the same territory rule PlaceBuilding enforces (Territory.Claims): a giant
+        // only paints as claimable once every one of its 7 footprint hexes is covered by these discs.
+        var discs = (await settlements.LoadRealmAsync(entity, domain, cancellationToken)).DiscsOf(entity.Id).ToList();
         IReadOnlyList<AdminSettlementHexResponse> hexes =
         [
             .. discs
                 .SelectMany(disc => disc.Centre.WithinRadius(disc.Radius))
-                .Distinct()
                 .Where(coord => !giants.TryGetGiant(coord, out var giant) || Territory.IsFullyCovered(discs, giant))
+                .Concat(domain.Buildings.Select(b => b.Coord))
+                .Distinct()
                 .OrderBy(c => c.R).ThenBy(c => c.Q)
                 .Select(coord =>
                 {
@@ -219,7 +229,9 @@ public static class AdminSettlementEndpoints
                         sampler.IsCoastalWater(coord),
                         occupied ? standing.Type.ToWireName() : null,
                         occupied ? standing.Level : null,
-                        coord == domain.Centre);
+                        coord == domain.Centre,
+                        bogAt.GetValueOrDefault((coord.Q, coord.R)),
+                        riverAt.GetValueOrDefault((coord.Q, coord.R)));
                 }),
         ];
 
@@ -231,7 +243,7 @@ public static class AdminSettlementEndpoints
             BuildingCatalogue.HighestMaxLevel));
     }
 
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> PlaceBuilding(
+    private static async Task<Results<Ok<AdminPlaceBuildingResponse>, NotFound, ValidationProblem>> PlaceBuilding(
         Guid settlementId,
         int q,
         int r,
@@ -254,7 +266,12 @@ public static class AdminSettlementEndpoints
         var result = await settlements.PlaceBuildingAsync(
             settlementId, new HexCoord(q, r), type, request.Level, cancellationToken);
 
-        return await BuildingEditResult(result, request.Level, db, time, cancellationToken);
+        return await BuildingEditResult(
+            result, request.Level, db, time,
+            settlement => new AdminPlaceBuildingResponse(
+                settlement,
+                result.Warning == AdminBuildingEditWarning.PlacedOnRiverHex ? ["placedOnRiverHex"] : []),
+            cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> RazeBuilding(
@@ -268,7 +285,7 @@ public static class AdminSettlementEndpoints
     {
         var result = await settlements.RazeBuildingAsync(settlementId, new HexCoord(q, r), cancellationToken);
 
-        return await BuildingEditResult(result, level: null, db, time, cancellationToken);
+        return await BuildingEditResult(result, level: null, db, time, settlement => settlement, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> AdjustGarrison(
@@ -317,8 +334,9 @@ public static class AdminSettlementEndpoints
     }
 
     /// <summary>Shared shaping of a <see cref="AdminBuildingEditServiceResult"/> into the two rejection HTTP shapes and the happy one.</summary>
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> BuildingEditResult(
-        AdminBuildingEditServiceResult result, int? level, GameDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<T>, NotFound, ValidationProblem>> BuildingEditResult<T>(
+        AdminBuildingEditServiceResult result, int? level, GameDbContext db, TimeProvider time, Func<SettlementResponse, T> shape,
+        CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
@@ -348,8 +366,8 @@ public static class AdminSettlementEndpoints
         }
 
         var clock = result.Clock!.Value;
-        return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(shape(
+            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
     }
 
     /// <summary>Wire name (or enum name) to <see cref="BuildingType"/> — same lookup <see cref="SettlementEndpoints"/> uses for a player's build.</summary>

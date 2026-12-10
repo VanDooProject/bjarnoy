@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -13,7 +14,6 @@ import { resourceName } from '../i18n/catalogueNames';
 import { prerequisitesOf } from '../lib/techtree/nodes';
 import {
   FEAST_HOURS,
-  MINIMUM_SPACING,
   feastCost,
   feastRenown,
   foundingStock,
@@ -21,7 +21,7 @@ import {
 } from '../lib/docs/foundingDocs';
 import { SETTLERS_PER_FOUNDING } from '../lib/founding';
 
-// The founding page: your first settlement, the settlers, renown and spacing that gate the next ones, and what a new
+// The founding page: your first settlement, the settlers, renown and placement that gate the next ones, and what a new
 // settlement starts with. Unit and building figures come from the catalogues; the settler rules are mirrored in
 // foundingDocs.ts.
 
@@ -102,7 +102,7 @@ const tocLinks = computed(() =>
         <template #squareLevel>{{ workshop.needs.find((p) => p.type === 'townsquare')?.level }}</template>
         <template #count>{{ SETTLERS_PER_FOUNDING }}</template>
       </i18n-t>
-      <div v-if="settlerFacts" class="table-scroll">
+      <DocsTableScroll v-if="settlerFacts">
         <table class="small" data-testid="settler-table">
           <thead>
             <tr>
@@ -127,7 +127,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <p class="muted">{{ $t('docs.founding.more.order', { resources: RESOURCES.map(resourceName).join(' / ') }) }}</p>
       <p class="text">{{ $t('docs.founding.more.send') }}</p>
       <p class="text">{{ $t('docs.founding.more.escorts') }}</p>
@@ -169,7 +169,7 @@ const tocLinks = computed(() =>
     <section id="renown" class="block">
       <h2>{{ $t('docs.founding.renown.heading') }}</h2>
       <p class="text">{{ $t('docs.founding.renown.body') }}</p>
-      <div v-if="loaded" class="table-scroll">
+      <DocsTableScroll v-if="loaded">
         <table data-testid="price-table">
           <thead>
             <tr>
@@ -184,13 +184,13 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
       <p class="text">{{ $t('docs.founding.renown.when') }}</p>
       <i18n-t keypath="docs.founding.renown.feasts" tag="p" class="text" scope="global">
         <template #square><BuildingLink type="townsquare" /></template>
         <template #hours>{{ FEAST_HOURS }}</template>
       </i18n-t>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table class="small" data-testid="feast-table">
           <thead>
             <tr>
@@ -207,7 +207,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section id="where" class="block">
@@ -215,7 +215,7 @@ const tocLinks = computed(() =>
       <ul class="rules">
         <li>{{ $t('docs.founding.where.land') }}</li>
         <li>{{ $t('docs.founding.where.sea') }}</li>
-        <li>{{ $t('docs.founding.where.spacing', { hexes: MINIMUM_SPACING }) }}</li>
+        <li>{{ $t('docs.founding.where.spacing') }}</li>
         <li>{{ $t('docs.founding.where.twice') }}</li>
         <li>{{ $t('docs.founding.where.taken') }}</li>
       </ul>
@@ -230,6 +230,7 @@ const tocLinks = computed(() =>
         <template #stock>{{ start.stock }}</template>
       </i18n-t>
       <p class="text">{{ $t('docs.founding.new.garrison') }}</p>
+      <p class="text">{{ $t('docs.founding.new.loot') }}</p>
     </section>
     </template>
 
@@ -264,11 +265,6 @@ const tocLinks = computed(() =>
 }
 .rules li {
   margin-bottom: 6px;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

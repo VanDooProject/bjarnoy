@@ -1,5 +1,5 @@
 import { inject, nextTick, onScopeDispose, ref, watch, type ComputedRef, type Ref } from 'vue';
-import { routerKey } from 'vue-router';
+import { routerKey, stringifyQuery } from 'vue-router';
 import { usePhoneLayer } from './usePhoneLayer';
 import { useIsMobile } from './useIsMobile';
 
@@ -91,9 +91,11 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
     open.value = true;
   }
 
+  /** The menu items the arrow keys can reach: an item that is hidden right now (e.g. a row's hover-only buttons) can't take focus. */
   function items(): HTMLElement[] {
     const panel = options.panel.value;
-    return panel ? Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')) : [];
+    if (!panel) return [];
+    return Array.from(panel.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter((el) => getComputedStyle(el).visibility !== 'hidden');
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -137,7 +139,10 @@ export function useAnchoredMenu(options: AnchoredMenuOptions): AnchoredMenu {
   });
 
   const router = inject(routerKey, null);
-  const stopRouteWatch = router?.afterEach(() => close());
+  // Closes on a navigation to another page or window, not on the map's own camera-hash writes (MapView.vue).
+  const stopRouteWatch = router?.afterEach((to, from) => {
+    if (to.path !== from.path || stringifyQuery(to.query) !== stringifyQuery(from.query)) close();
+  });
   onScopeDispose(() => {
     removeListeners();
     stopRouteWatch?.();

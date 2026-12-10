@@ -112,8 +112,21 @@ describe('useQuickUpgradeInput', () => {
     expect(quick.on).toBe(false);
 
     quick.start();
-    await router.push('/reports');
+    await router.push('/docs');
     expect(quick.on).toBe(false);
+
+    // A window opening over the page ends it too.
+    quick.start();
+    await router.push('/docs?reports');
+    expect(quick.on).toBe(false);
+  });
+
+  it('keeps the mode while the map writes its camera into the hash', async () => {
+    const quick = useQuickUpgradeStore();
+    await router.push('/settlement');
+    quick.start();
+    await router.replace({ path: '/settlement', hash: '#q=1&r=2&z=0.40' });
+    expect(quick.on).toBe(true);
   });
 
   it('unmounting ends the mode and releases Shift', () => {
@@ -123,5 +136,39 @@ describe('useQuickUpgradeInput', () => {
     wrapper.unmount();
     expect(quick.on).toBe(false);
     expect(quick.shiftHeld).toBe(false);
+  });
+
+  it('tracks Ctrl down and up, reads it off a press, and drops it on blur', () => {
+    const quick = useQuickUpgradeStore();
+    key('keydown', 'Control');
+    expect(quick.ctrlHeld).toBe(true);
+    key('keyup', 'Control');
+    expect(quick.ctrlHeld).toBe(false);
+    press(map, { ctrlKey: true });
+    expect(quick.ctrlHeld).toBe(true);
+    press(map, { ctrlKey: false });
+    expect(quick.ctrlHeld).toBe(false);
+    key('keydown', 'Control');
+    window.dispatchEvent(new Event('blur'));
+    expect(quick.ctrlHeld).toBe(false);
+  });
+
+  it('the build mode ends the same ways the quick upgrade mode does', async () => {
+    const quick = useQuickUpgradeStore();
+    quick.startBuild('barracks');
+    press(map);
+    press(chip.firstElementChild!);
+    expect(quick.buildMode).toBe('barracks');
+    press(elsewhere);
+    expect(quick.buildMode).toBeNull();
+
+    quick.startBuild('barracks');
+    key('keydown', 'Escape');
+    expect(quick.buildMode).toBeNull();
+
+    quick.startBuild('barracks');
+    inSettlement.value = false;
+    await wrapper.vm.$nextTick();
+    expect(quick.buildMode).toBeNull();
   });
 });

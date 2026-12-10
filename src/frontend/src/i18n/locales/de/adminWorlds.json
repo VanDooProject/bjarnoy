@@ -25,6 +25,8 @@
     "joinable": "Beitritt",
     "endboss": "Endboss",
     "frozenIsles": "Eisinseln",
+    "mountainStyle": "Bergstil",
+    "generationVersion": "Generierungsversion",
     "renownFollowsSpeed": "Ruhm folgt Tempo",
     "hidden": "Ausgeblendet",
     "seed": "Seed"
@@ -49,6 +51,10 @@
     "enabled": "Aktiv",
     "disabled": "Inaktiv"
   },
+  "mountainStyles": {
+    "singleTile": "Einzelfeld",
+    "peak": "Gipfel"
+  },
   "yes": "Ja",
   "no": "Nein",
   "fields": {
@@ -57,6 +63,7 @@
     "startsAt": "Beginn",
     "closedToNewPlayers": "Für neue Spieler geschlossen",
     "frozenIslesEnabled": "Eisinseln aktiv",
+    "mountainStyle": "Bergstil",
     "renownFollowsSpeed": "Ruhm folgt der Weltgeschwindigkeit",
     "hidden": "Für Spieler ausgeblendet",
     "endbossAt": "Endboss am"

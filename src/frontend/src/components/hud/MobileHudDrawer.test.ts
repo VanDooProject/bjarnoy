@@ -10,28 +10,29 @@ import HudNav from './HudNav.vue';
 import MobileHudDrawer from './MobileHudDrawer.vue';
 import { usePlayerStore } from '../../stores/player';
 import { useAuthStore } from '../../stores/auth';
-import { useReportsStore } from '../../stores/reports';
+import { useWorldStore } from '../../stores/world';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enOnboarding from '../../i18n/locales/en/onboarding.json';
+import enWorlds from '../../i18n/locales/en/worlds.json';
 
 const stub = { template: '<div />' };
 async function mountBoth(path: string) {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['landing:/', 'settlement:/settlement', 'leaderboards:/leaderboards', 'messages:/messages', 'reports:/reports', 'guild:/guild', 'docs:/docs'].map((r) => {
+    routes: ['landing:/', 'settlement:/settlement', 'docs:/docs'].map((r) => {
       const [name, p] = r.split(':') as [string, string];
       return { path: p, name, component: stub };
     }),
   });
   await router.push(path);
   await router.isReady();
-  const global = { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })], stubs: { WorldList: true, LocaleSwitcher: true, teleport: true } };
+  const global = { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true, LocaleSwitcher: true, teleport: true } };
   return { router, nav: mount(HudNav, { global }), drawer: mount(MobileHudDrawer, { global }) };
 }
 
 function drawerEntryTexts(drawer: Awaited<ReturnType<typeof mountBoth>>['drawer']) {
-  return drawer.findAll('.drawer-links > .link').map((b) => b.text().replace(/\s*\d+$/, ''));
+  return drawer.findAll('.drawer-links .link').map((b) => b.text().replace(/\s*\d+$/, ''));
 }
 
 describe('MobileHudDrawer entries', () => {
@@ -44,28 +45,38 @@ describe('MobileHudDrawer entries', () => {
     await nav.find('[data-testid="account-menu-trigger"]').trigger('click');
     const navTexts = [
       ...nav.findAll('.hud-nav > .link').map((b) => b.text()),
-      ...nav.findAll('.menu-entries .row-entry').map((b) => b.text().replace(/\s*\d+$/, '')),
+      ...nav.findAll('.menu-entries .hud-menu-row').map((b) => b.text().replace(/\s*\d+$/, '')),
     ];
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Messages', 'Reports', 'Alliance', 'Docs']);
+    expect(navTexts).toEqual(['Settlement', 'Leaderboards', 'Guild', 'Docs']);
+  });
+
+  it('logged in: header and Switch world come first, then nav links and language, then Profile, Settings, Log out', async () => {
+    useAuthStore().user = { id: 'u', userName: 'r', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    usePlayerStore().hasFoundedSettlement = true;
+    const { drawer } = await mountBoth('/settlement');
+    const order = ['account-menu-header', 'account-switch-world', 'drawer-links-entries', 'drawer-account-profile', 'drawer-account-settings', 'drawer-account-logout'];
+    const html = drawer.html();
+    const at = (id: string) => html.indexOf(id === 'drawer-links-entries' ? 'class="link' : `data-testid="${id}"`);
+    const positions = order.map(at);
+    expect(positions.every((i) => i >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
   it('anonymous before founding: offers Landing on both surfaces', async () => {
     const { nav, drawer } = await mountBoth('/docs');
     await nav.find('[data-testid="returning-player-trigger"]').trigger('click');
-    const navTexts = nav.findAll('.menu-entries .row-entry').map((b) => b.text());
+    const navTexts = nav.findAll('.menu-entries .hud-menu-row').map((b) => b.text());
     expect(drawerEntryTexts(drawer)).toEqual(navTexts);
-    expect(navTexts).toEqual(['Reports', 'Alliance', 'Docs', 'Landing']);
+    expect(navTexts).toEqual(['Guild', 'Docs', 'Landing']);
   });
 
-  it('shows the unread reports count and closes after a click', async () => {
-    useReportsStore().items = [{ id: 'r1', occurredAt: '2026-01-01T00:00:00Z' }] as never;
+  it('closes after a click', async () => {
     const { drawer, router } = await mountBoth('/docs');
-    const reports = drawer.findAll('.drawer-links > .link').find((b) => b.text().startsWith('Reports'))!;
-    expect(reports.find('.badge').text()).toBe('1');
-    await reports.trigger('click');
+    const guild = drawer.findAll('.drawer-links .link').find((b) => b.text().startsWith('Guild'))!;
+    await guild.trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.name).toBe('reports');
+    expect(router.currentRoute.value.fullPath).toBe('/docs?guild');
     expect(drawer.emitted('close')).toHaveLength(1);
   });
 });
@@ -84,7 +95,7 @@ async function mountDrawer(path: string, props: { hasResourceBar?: boolean } = {
   await router.isReady();
   return mount(MobileHudDrawer, {
     props,
-    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding })] },
+    global: { plugins: [router, createTestI18n({ hud: enHud, onboarding: enOnboarding, worlds: enWorlds })], stubs: { WorldList: true } },
   });
 }
 
@@ -167,5 +178,23 @@ describe('MobileHudDrawer account section', () => {
     expect(wrapper.find('[data-testid="drawer-account-settings"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="drawer-account-logout"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="profile-nudge"]').exists()).toBe(false);
+  });
+
+  it('shows the header block and swaps the account section to the world list in place', async () => {
+    foundAndOnboard();
+    usePlayerStore().nickname = 'Ragnar';
+    const world = useWorldStore();
+    world.worldName = 'Fenrir';
+    world.worldSpeedFactor = 2;
+    useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    const wrapper = await mountDrawer('/settlement', { hasResourceBar: true });
+    expect(wrapper.get('[data-testid="account-menu-name"]').text()).toBe('Ragnar');
+    expect(wrapper.get('[data-testid="account-menu-world"]').text()).toBe('Fenrir · 2x speed');
+
+    await wrapper.get('[data-testid="account-switch-world"]').trigger('click');
+    expect(wrapper.find('[data-testid="account-world-list"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="drawer-account-profile"]').exists()).toBe(false);
+    await wrapper.get('[data-testid="account-switch-back"]').trigger('click');
+    expect(wrapper.find('[data-testid="drawer-account-profile"]').exists()).toBe(true);
   });
 });

@@ -150,7 +150,7 @@
      ring menu tints each build category and its buildings by category — see
      `Tile Menu 2a`. */
   --shrine: #b391d4;
-  /* The water build category (fishing hut, harbour) — a blue distinct from
+  /* The Ships build category's blue (harbour, shipyard) — distinct from
      the resource palette above, since it isn't one of the four resources. */
   --water: #5aa8c9;
 
@@ -162,7 +162,7 @@
   --cat-defense: #8fb8d8;
   --cat-logistics: #e88fb4;
   --cat-religion: #c7aaf0;
-  --cat-water: var(--water);
+  --cat-ships: var(--water);
 
   /* Army time line (ArmyTimelineBar.vue): the legs of an army's trip. Spare food is --food, a stranded army --rival, the "now" tick --gold. */
   --army-march: #6fb0e0;
@@ -333,6 +333,44 @@ html[data-hud-motion='reduced'] .floating-art-shadow {
   text-transform: uppercase;
   color: var(--text);
 }
+/* One row of the HUD's account menu and phone drawer (HudNav.vue, MobileHudDrawer.vue, AccountWorldPanel.vue): a 16px icon
+   (HudMenuIcon.vue), the label, and optionally a trailing chevron or badge. */
+.hud-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  text-decoration: none;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  padding: 9px 10px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  -webkit-tap-highlight-color: transparent;
+}
+.hud-menu-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--gold);
+}
+.hud-menu-row.active {
+  color: var(--gold);
+}
+.hud-menu-row__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hud-menu-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--panel-border);
+  flex: none;
+}
 /* The gold count on a HUD icon button's corner (the panel column's icons, the phone's Reports chip). */
 .hud-count-badge {
   position: absolute;
@@ -360,6 +398,11 @@ html[data-hud-motion='reduced'] .floating-art-shadow {
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
+}
+.status-card-trail {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
 }
 .status-card-count {
   font-size: 12px;

@@ -6,6 +6,7 @@ import {
   VISIBLE_RECT_MARGIN,
   armyMarkerColor,
   armyMarkerAt,
+  armyMarkersAt,
   ArmyStaticCache,
   TILE_H,
   TILE_W,
@@ -42,6 +43,7 @@ import {
   terrainTitleFor,
   waypointGrabRadiusPx,
   worldLayerOrder,
+  realmWashAlpha,
   type MapLoadState,
   type TextureLoadDeps,
   clientToCanvasPoint,
@@ -51,13 +53,15 @@ import {
   worldCampMarkers,
   worldPawHalfSize,
   worldRiverColor,
+  fittingWallGhostKeys,
+  ghostWallNeighbourFlags,
 } from './HexMapRenderer';
 import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
 import type { CartShipment, RiverTile, Tile } from './types';
-import type { TileTextures } from './textures';
-import { hexesInRadius, type AxialCoord } from '../hex/coords';
+import { palisadeArtFor, type TileTextures } from './textures';
+import { coordKey, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
 // Regression coverage for a reported bug: a river mouth's hover tooltip
@@ -208,6 +212,19 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'range'));
   });
 
+  it('draws the mill reach right after the range wash and under the pinned highlight in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'millReach')).toBe(indexIn(mode, 'range') + 1);
+      expect(indexIn(mode, 'millReach')).toBeLessThan(indexIn(mode, 'highlight'));
+    }
+  });
+
+  it('draws the quick build ghost last: above the ground art, the water and the pinned highlight', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'buildGhost')).toBe(worldLayerOrder(mode).length - 1);
+    }
+  });
+
   it('draws the river flow mesh right after the water mesh in both modes', () => {
     // §4.4e: the river flow is its own mesh, drawn over the water mesh's beach foam and under everything after it.
     for (const mode of ['world', 'settlement'] as const) {
@@ -251,7 +268,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 13, settlement: 12 } as const;
+    const expectedLength = { world: 16, settlement: 15 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -267,6 +284,13 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'bogLake')).toBe(indexIn('settlement', 'terrainBase') + 1);
     for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
       expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
+    }
+  });
+
+  it('draws the realm wash right before the borders in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'realmWash')).toBeGreaterThanOrEqual(0);
+      expect(indexIn(mode, 'realmWash')).toBe(indexIn(mode, 'borders') - 1);
     }
   });
 
@@ -1352,6 +1376,13 @@ describe('foreign army markers', () => {
     expect(grantsArmyVision(foreign)).toBe(false);
   });
 
+  it('lifts our fog live for a marching guildmate army that shares its vision, but not a standing one', () => {
+    const mate = { ...foreign, sharesVision: true, visionRadius: 3 };
+    expect(grantsArmyVision(mate)).toBe(true);
+    expect(grantsArmyVision({ ...mate, movement: undefined })).toBe(false);
+    expect(armyVisionEntryOf(mate, { x: 1, y: 2, hexes: [] })).toMatchObject({ radiusHexes: 3 });
+  });
+
   it('gives every marching army a vision source with its own radius, taken from the army as the backend sent it', () => {
     const fleet = { ...own, id: 'fleet', isFleet: true, visionRadius: 16 };
     const catapults = { ...own, id: 'catapults', visionRadius: 1 };
@@ -1391,6 +1422,39 @@ describe('armyMarkerAt', () => {
   it('only hits pick markers while the send picker is open', () => {
     const armies = [marker('a'), marker('b', { pick: 'ineligible' })];
     expect(armyMarkerAt(armies, placed, { x: 100, y: 100 }, centre)).toBe('b');
+  });
+});
+
+describe('armyMarkersAt', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+  const centre = (p: { x: number; y: number }) => p;
+  const placed = [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 110, y: 100 }, { id: 'far', x: 300, y: 300 }];
+
+  it('lists every marker under the point, own and foreign, nearest first', () => {
+    const armies = [marker('a'), marker('b', { foreign: true }), marker('far')];
+    expect(armyMarkersAt(armies, placed, { x: 107, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('puts the marker drawn later on top when two are equally near', () => {
+    const armies = [marker('a'), marker('b')];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('is empty away from every marker', () => {
+    expect(armyMarkersAt([marker('a')], placed, { x: 200, y: 200 }, centre)).toEqual([]);
+  });
+
+  it('with scope own leaves foreign markers out, and its first is what armyMarkerAt returns', () => {
+    const armies = [marker('a'), marker('b', { foreign: true })];
+    expect(armyMarkersAt(armies, placed, { x: 109, y: 100 }, centre, 'own')).toEqual(['a']);
+    expect(armyMarkerAt(armies, placed, { x: 109, y: 100 }, centre)).toBe('a');
+  });
+
+  it('only lists pick markers while the send picker is open, foreign or not', () => {
+    const armies = [marker('a'), marker('b', { pick: 'eligible' })];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b']);
   });
 });
 
@@ -1635,5 +1699,60 @@ describe('island name labels', () => {
 
   it('never hide without fog', () => {
     expect(islandLabelHidden({ x: 0, y: 0 }, false, () => false)).toBe(false);
+  });
+});
+
+describe('realmWashAlpha', () => {
+  it('is the same strong value at every zoom on the world map', () => {
+    for (const zoom of [0.05, 0.3, 0.85, 1.7, 4]) expect(realmWashAlpha('world', zoom)).toBeCloseTo(0.32);
+  });
+
+  it('holds 22% in the settlement view up to the default zoom, then fades to 12% at twice that zoom', () => {
+    expect(realmWashAlpha('settlement', 0.3)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 0.85)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 1.275)).toBeCloseTo(0.17);
+    expect(realmWashAlpha('settlement', 1.7)).toBeCloseTo(0.12);
+    expect(realmWashAlpha('settlement', 3)).toBeCloseTo(0.12);
+  });
+});
+
+describe('wall ghosts of a painted line', () => {
+  // A line of three hexes running E (neighbors() direction 0), nothing built around it.
+  const line: AxialCoord[] = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+  const noneBuilt = [false, false, false, false, false, false];
+  const ghostsOf = (fits: boolean[]) => line.map((coord, i) => ({ coord, type: 'palisade', fits: fits[i]! }));
+  const artAt = (c: AxialCoord, lineWalls: ReadonlySet<string>, built = noneBuilt) =>
+    palisadeArtFor({ wallNeighbours: ghostWallNeighbourFlags(c, built, lineWalls), coastalWater: false, gate: false });
+
+  it('turns each ghost to the line: the middle hex is a straight, the two ends face each other', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, true, true]));
+
+    const middle = artAt(line[1]!, walls);
+    expect(middle.key).toBe('palisadestraight');
+    expect(middle).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, true, false, false], coastalWater: false, gate: false }));
+    // Each end opens towards the middle hex, not the art's default facing.
+    expect(artAt(line[0]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, false, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[2]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [false, false, false, true, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[0]!, walls)).not.toEqual(artAt(line[2]!, walls));
+  });
+
+  it('joins a ghost to a wall that is already built next to it', () => {
+    const built = neighbors(line[0]!).map((n) => coordKey(n) === coordKey({ q: -1, r: 0 }));
+
+    expect(artAt(line[0]!, fittingWallGhostKeys(ghostsOf([true, true, true])), built).key).toBe('palisadestraight');
+  });
+
+  it('does not join a red ghost: it is left out of the order, so its neighbours end there', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, false, true]));
+
+    expect(walls.has(coordKey(line[1]!))).toBe(false);
+    expect(artAt(line[0]!, walls).key).toBe('palisadeend');
+    expect(artAt(line[2]!, walls).key).toBe('palisadeend');
+    // The red ghost itself still shows the piece its fitting neighbours give it.
+    expect(artAt(line[1]!, walls).key).toBe('palisadestraight');
+  });
+
+  it('counts only wall ghosts', () => {
+    expect(fittingWallGhostKeys([{ coord: line[0]!, type: 'farm', fits: true }]).size).toBe(0);
   });
 });

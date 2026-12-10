@@ -85,8 +85,10 @@ public class PalisadeGoldenTests
         var terrain = c.GetProperty("terrain").EnumerateObject().ToDictionary(p => ParseKey(p.Name), p => ParseTerrain(p.Value.GetString()!));
         var wide = c.GetProperty("wideRivers").EnumerateArray().Select(e => ParseKey(e.GetString()!)).ToHashSet();
 
+        var rivers = c.GetProperty("rivers").EnumerateArray().Select(e => ParseKey(e.GetString()!)).ToHashSet();
+
         var sealedEnd = PalisadeRules.IsSealedEnd(
-            ParseKey(c.GetProperty("coord").GetString()!), h => terrain.GetValueOrDefault(h, Terrain.Grass), wide.Contains);
+            ParseKey(c.GetProperty("coord").GetString()!), h => terrain.GetValueOrDefault(h, Terrain.Grass), wide.Contains, rivers.Contains);
 
         Assert.Equal(c.GetProperty("expected").GetString(), sealedEnd ? "sealed" : "halfOpen");
     }

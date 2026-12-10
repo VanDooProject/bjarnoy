@@ -118,6 +118,15 @@
     "setupcamp": "Set up camp",
     "hunt": "Hunt"
   },
+  "runningMissions": {
+    "move": "Move",
+    "attack": "Attack",
+    "support": "Support",
+    "raid": "Raid",
+    "found": "Founding",
+    "hunt": "Hunt",
+    "setupcamp": "Set up camp"
+  },
   "runes": {
     "types": {
       "fehu": "Fehu",
@@ -150,12 +159,12 @@
     },
     "categories": {
       "score": "Score",
-      "biggestSettlement": "Biggest Settlement",
-      "weeklyScoreGained": "Weekly Score Gained",
-      "weeklyFightsWon": "Weekly Fights Won",
-      "weeklyFightsLost": "Weekly Fights Lost",
-      "weeklyResourcesLooted": "Weekly Resources Looted",
-      "biggestArmy": "Biggest Army"
+      "biggestSettlement": "Biggest settlement",
+      "weeklyScoreGained": "Weekly score gained",
+      "weeklyFightsWon": "Weekly fights won",
+      "weeklyFightsLost": "Weekly fights lost",
+      "weeklyResourcesLooted": "Weekly resources looted",
+      "biggestArmy": "Biggest army"
     }
   },
   "beasts": {

@@ -2,7 +2,7 @@
 // BuildingModal.vue's build/details screen, so both always show the exact
 // same "current stats" for a tile instead of two formulas drifting apart.
 import type { ResourceLine } from '../../api/types';
-import { neighbors, type AxialCoord } from '../hex/coords';
+import { hexDistance, neighbors, type AxialCoord } from '../hex/coords';
 import { isLakeFishingHut } from './placementRules';
 import type { Terrain, Tile } from './types';
 
@@ -19,11 +19,12 @@ export type BuildingModifier =
   | { kind: 'trainsLandTroops' }
   | { kind: 'trainsShips' }
   | { kind: 'trainsCivilians' }
-  | { kind: 'terrainBoost'; terrain: 'forest' | 'mountain' | 'bog' | 'lake'; percent: number }
-  | { kind: 'coastal'; percent?: number }
+  | { kind: 'coastal' }
   | { kind: 'shrineFavour'; percent: number; domain: 'landAttack' | 'food' | 'wood' | 'shipAttack' }
   | { kind: 'odinFavour'; buildTimePercent: number; visionRings: number }
   | { kind: 'radiusBoost'; percent: number; range: number; resource: 'wood' | 'food' | 'iron' }
+  // The boost a producer receives from the mills of its own settlement within their range (`incomingRadiusBoostPercent`).
+  | { kind: 'millBoost'; percent: number; source: 'sawmill' | 'cropmill' | 'hammerschmiede' }
   // A wall hex (docs/design/economy.md section 5): it blocks every land army; the gate lets the owner's through.
   | { kind: 'palisadeWall' }
   | { kind: 'palisadeGate' }
@@ -39,6 +40,8 @@ export type BuildingModifier =
 export interface BuildingLevelStats {
   output?: BuildingOutput;
   modifier?: BuildingModifier;
+  /** The mill boost the building receives (a `millBoost` modifier), shown next to `modifier`. */
+  receivedBoost?: Extract<BuildingModifier, { kind: 'millBoost' }>;
 }
 
 /** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its level + 1 rings (line of sight). */
@@ -49,31 +52,6 @@ export function towerVisibleRadius(level: number): number {
 /** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its level + 3 rings (`ScoutRingHexes`). */
 export function towerExploredRadius(level: number): number {
   return Math.max(0, level) + 3;
-}
-
-/**
- * The terrain a building's production is boosted by adjacency to, mirroring
- * the server-authoritative table in `BuildingCatalogue.cs`'s `Boosts`
- * dictionary (10% per matching direct neighbour, capped at 50% — see
- * `boostMultiplier` below). A building with no entry here (Farm/PumpkinFarm
- * included) gets no such bonus. Sawmill has no entry either — it has no
- * production of its own to be terrain-boosted any more, see
- * `RADIUS_BOOST_TARGETS`/`radiusBoostPercent`/`radiusBoostRange` below.
- */
-export const BOOST_TERRAIN: Partial<Record<BuildingKind, Terrain | readonly Terrain[]>> = {
-  lumberjack: 'forest',
-  quarry: 'mountain',
-  // The hut itself already stands on coastal water; more open sea around it
-  // is what the backend rewards, not the land it backs onto. A hut on a bog
-  // lake's inlet, shore or half shore counts the lake hexes around it the same way; so does one beside an inland lake.
-  fishinghut: ['sea', 'lake', 'inlandlake'],
-  // The bog around a bog-ore works: any bog hex (moss, shore, creek, mouth, spring) or lake water.
-  bogoreworks: ['bog', 'lake'],
-};
-
-/** Mirrors `BuildingCatalogue.BoostMultiplier`'s 10%-per-neighbour curve, capped at 50% (5 of 6 neighbours). */
-function boostMultiplier(matchingNeighbours: number): number {
-  return 1 + Math.min(matchingNeighbours * 0.1, 0.5);
 }
 
 /**
@@ -112,6 +90,49 @@ export function radiusBoostPercent(level: number): number {
 export function radiusBoostRange(level: number): number {
   const clamped = Math.min(Math.max(level, 1), RADIUS_BOOST_MAX_LEVEL);
   return 1 + Math.floor((clamped - 1) / 4);
+}
+
+/** The widest range any radius booster reaches (`radiusBoostRange` at its top level). */
+const RADIUS_BOOST_MAX_RANGE = radiusBoostRange(RADIUS_BOOST_MAX_LEVEL);
+
+/**
+ * Whether a building takes part in a radius boost (as the mill or as the boosted building): it stands (level 1+), inside the
+ * realm, and belongs to `owner`'s settlement. The one rule `incomingRadiusBoostPercent` and the mill reach overlay share.
+ */
+export function takesPartInRadiusBoost(tile: Pick<Tile, 'buildingLevel' | 'buildingOutsideRealm' | 'ownerId'>, owner: string | undefined): boolean {
+  return (tile.buildingLevel ?? 0) >= 1 && !tile.buildingOutsideRealm && tile.ownerId === owner;
+}
+
+/**
+ * Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of every functioning booster of the
+ * same settlement (same `ownerId`) within its level's range of `tile` whose targets contain `type`.
+ */
+export function incomingRadiusBoostPercent(
+  type: BuildingKind,
+  tile: AxialCoord & { ownerId?: string },
+  getTile: (q: number, r: number) => Tile,
+): number {
+  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return 0;
+  const owner = tile.ownerId ?? getTile(tile.q, tile.r).ownerId;
+  let percent = 0;
+  for (let dq = -RADIUS_BOOST_MAX_RANGE; dq <= RADIUS_BOOST_MAX_RANGE; dq++) {
+    for (let dr = -RADIUS_BOOST_MAX_RANGE; dr <= RADIUS_BOOST_MAX_RANGE; dr++) {
+      const c = { q: tile.q + dq, r: tile.r + dr };
+      const distance = hexDistance(tile, c);
+      if (distance < 1 || distance > RADIUS_BOOST_MAX_RANGE) continue;
+      const other = getTile(c.q, c.r);
+      if (!other.buildingType || !RADIUS_BOOST_TARGETS[other.buildingType]?.includes(type)) continue;
+      if (!takesPartInRadiusBoost(other, owner)) continue;
+      const level = other.buildingLevel ?? 0;
+      if (distance <= radiusBoostRange(level)) percent += radiusBoostPercent(level);
+    }
+  }
+  return percent;
+}
+
+/** The mill that boosts `type`, for the received-boost line. */
+function boostSourceFor(type: BuildingKind): 'sawmill' | 'cropmill' | 'hammerschmiede' | undefined {
+  return (['sawmill', 'cropmill', 'hammerschmiede'] as const).find((m) => RADIUS_BOOST_TARGETS[m]?.includes(type));
 }
 
 /**
@@ -233,21 +254,6 @@ function geometricCapacity(c1: number, growth: number, level: number): number {
   return Math.round((c1 * (Math.pow(growth, level) - 1)) / (growth - 1));
 }
 
-/** How many of `tile`'s six direct neighbours (never `tile` itself) are `terrain` (or any of them, when several). */
-export function matchingNeighbourCount(
-  tile: AxialCoord,
-  terrain: Terrain | readonly Terrain[],
-  getTile: (q: number, r: number) => Tile,
-): number {
-  const wanted = typeof terrain === 'string' ? [terrain] : terrain;
-  return neighbors(tile).filter((c) => wanted.includes(getTile(c.q, c.r).terrain)).length;
-}
-
-/**
- * `buildingStatsFor` for a building standing on `tile`: reads the boost terrain's neighbour count off the map, and knows a
- * Fishing Hut on a bog lake's inlet, shore or half shore boosts by lake (not coastal) water. One helper for the hover card, the building
- * modal and the ring menu, so they can't drift apart.
- */
 export function scaleOutput(output: BuildingOutput, speedFactor: number): BuildingOutput {
   return output.kind === 'resourceRate' ? { ...output, amount: Math.round(output.amount * speedFactor) } : output;
 }
@@ -268,26 +274,29 @@ export function upgradeRateGain(
   return { gain: { ...nxt, amount: nxt.amount - cur.amount }, total: nxt.amount };
 }
 
+/**
+ * `buildingStatsFor` for a building standing on `tile`: reads whether it is a lake Fishing Hut and the mill boost it
+ * receives off the map. One helper for the hover card, the building modal and the ring menu, so they can't drift apart.
+ */
 export function buildingStatsAt(
   type: BuildingKind,
   level: number,
-  tile: AxialCoord & { bog?: Tile['bog'] },
+  tile: AxialCoord & { bog?: Tile['bog']; ownerId?: string },
   getTile: (q: number, r: number) => Tile,
 ): BuildingLevelStats {
-  const { matchingNeighbours, onLake } = boostContextAt(type, tile, getTile);
-  return buildingStatsFor(type, level, matchingNeighbours, onLake);
+  const { onLake, radiusBoostPercent } = boostContextAt(type, tile, getTile);
+  return buildingStatsFor(type, level, onLake, radiusBoostPercent);
 }
 
 /** The map-dependent inputs of `buildingStatsFor` for a building of `type` standing on `tile`. */
 export function boostContextAt(
   type: BuildingKind,
-  tile: AxialCoord & { bog?: Tile['bog'] },
+  tile: AxialCoord & { bog?: Tile['bog']; ownerId?: string },
   getTile: (q: number, r: number) => Tile,
-): { matchingNeighbours: number; onLake: boolean } {
-  const boostTerrain = BOOST_TERRAIN[type];
+): { onLake: boolean; radiusBoostPercent: number } {
   return {
-    matchingNeighbours: boostTerrain ? matchingNeighbourCount(tile, boostTerrain, getTile) : 0,
     onLake: isLakeFishingHut({ buildingType: type, bog: tile.bog }),
+    radiusBoostPercent: incomingRadiusBoostPercent(type, tile, getTile),
   };
 }
 
@@ -306,20 +315,32 @@ export function isNearAnyOf(tile: AxialCoord, terrains: Terrain[], getTile: (q: 
 export function buildingStatsFor(
   type: BuildingKind,
   level: number,
-  matchingNeighbours = 0,
   onLake = false,
+  millBoostPercent = 0,
 ): BuildingLevelStats {
+  const stats = buildingStatsWithoutMillBoost(type, level, onLake, millBoostPercent);
+  const source = boostSourceFor(type);
+  if (millBoostPercent > 0 && source) {
+    stats.receivedBoost = { kind: 'millBoost', percent: Math.round(millBoostPercent), source };
+  }
+  return stats;
+}
+
+function buildingStatsWithoutMillBoost(
+  type: BuildingKind,
+  level: number,
+  onLake: boolean,
+  millBoostPercent: number,
+): BuildingLevelStats {
+  const millFactor = 1 + millBoostPercent / 100;
   switch (type) {
-    // ReindeerHerder, Farm and PumpkinFarm are deliberately excluded from
-    // BuildingCatalogue.cs's Boosts table (they work a herd or a fixed field,
-    // not a resource that concentrates nearby) — no terrain or water adjacency
-    // changes their output. The herder is the starting food building; from LH 4
+    // No building's output depends on the terrain around it. The herder is the starting food building; from LH 4
     // an island grows either Farm (Wheat soil) or PumpkinFarm (Pumpkin soil,
     // see ringCatalogue.ts's soilAllowsBuilding), which yields more.
     case 'reindeerherder':
       return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(8, level) } };
     case 'farm':
-      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(12, level) } };
+      return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(12, level, millFactor) } };
     case 'hut':
       return { output: { kind: 'populationCapacity', amount: level * 5 } };
     case 'tower':
@@ -366,58 +387,23 @@ export function buildingStatsFor(
       return { output: { kind: 'storageCapacity', amount: geometricCapacity(50000, 1.25, level) } };
     case 'pumpkinfarm':
       return { output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(13, level) } };
-    case 'lumberjack': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(8, level, multiplier);
+    // A Sawmill in range raises it (millFactor).
+    case 'lumberjack':
+      return { output: { kind: 'resourceRate', resource: 'wood', amount: producerOutput(8, level, millFactor) } };
+    case 'quarry':
+      return { output: { kind: 'resourceRate', resource: 'stone', amount: producerOutput(8, level) } };
+    // Placed on coastal water itself (BuildingCatalogue.cs's FishingHut), not merely built near it; a hut on a bog
+    // lake's inlet, shore or half shore stands on lake water, not the coast.
+    case 'fishinghut':
       return {
-        output: { kind: 'resourceRate', resource: 'wood', amount: output },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'forest', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
+        output: { kind: 'resourceRate', resource: 'food', amount: producerOutput(16, level) },
+        modifier: onLake ? undefined : { kind: 'coastal' },
       };
-    }
-    case 'quarry': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(8, level, multiplier);
+    // Iron, from bog moss only; raised by the Hammer Forge. P1 is BuildingCatalogue.BogOreWorksIronAtLevelOne, tuned in the Economy lab.
+    case 'bogoreworks':
       return {
-        output: { kind: 'resourceRate', resource: 'stone', amount: output },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'mountain', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
+        output: { kind: 'resourceRate', resource: 'iron', amount: producerOutput(BOG_ORE_WORKS_IRON_AT_LEVEL_ONE, level, millFactor) },
       };
-    }
-    // Placed on coastal water itself (BuildingCatalogue.cs's FishingHut),
-    // not merely built near it — but real, server-authoritative production
-    // still scales with how much open sea (not the land it backs onto)
-    // surrounds it, same 10%-per-neighbour/50%-cap curve as lumberjack/quarry.
-    case 'fishinghut': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      const output = producerOutput(16, level, multiplier);
-      return {
-        output: { kind: 'resourceRate', resource: 'food', amount: output },
-        modifier: onLake
-          ? multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'lake', percent: Math.round((multiplier - 1) * 100) }
-            : undefined
-          : multiplier > 1
-            ? { kind: 'coastal', percent: Math.round((multiplier - 1) * 100) }
-            : { kind: 'coastal' },
-      };
-    }
-    // Iron, from bog moss only; boosted by the bog, creeks and lakes around it (10% each, capped at 50%) and by the
-    // Hammer Forge. P1 is BuildingCatalogue.BogOreWorksIronAtLevelOne, tuned in the Economy lab.
-    case 'bogoreworks': {
-      const multiplier = boostMultiplier(matchingNeighbours);
-      return {
-        output: { kind: 'resourceRate', resource: 'iron', amount: producerOutput(BOG_ORE_WORKS_IRON_AT_LEVEL_ONE, level, multiplier) },
-        modifier:
-          multiplier > 1
-            ? { kind: 'terrainBoost', terrain: 'bog', percent: Math.round((multiplier - 1) * 100) }
-            : undefined,
-      };
-    }
     // No production of its own: raises every bog-ore works within range, like the Sawmill raises Lumberjacks.
     case 'hammerschmiede':
       return {

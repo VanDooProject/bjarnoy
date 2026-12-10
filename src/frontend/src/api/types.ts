@@ -17,10 +17,14 @@ export interface WorldResponse {
   startsAt: string | null;
   endbossTriggered: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   speedFactor: number;
   generation: WorldGenerationResponse;
   movement: WorldMovementResponse;
 }
+
+/** How a world's mountains are drawn: art only, switchable on a running world. Mirrors the backend `MountainStyle` wire names. */
+export type MountainStyle = 'singleTile' | 'peak';
 
 /**
  * Mirrors `WorldSummaryResponse` — one row of `GET /worlds`, the minimal
@@ -67,6 +71,11 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  generationVersion: number;
+  /** A landing spot needs plain bog within this many hexes; 0 = rule and bog guarantee off (compact preset). */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee; 0 = off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */
@@ -207,12 +216,13 @@ export interface ArmyReportUnitLine {
 }
 
 /**
- * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way)
- * or `starved` (it could not get home and its food ran out). `units` are the troops lost (`starved`) or in the army (`stuck`).
+ * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way),
+ * `fleetstuck` (the wasted lands rose in a fleet's way) or `starved` (it could not get home and its food ran out). `units` are the
+ * troops lost (`starved`) or in the army (`stuck`, `fleetstuck`).
  */
 export interface ArmyReportResponse {
   id: string;
-  kind: 'stuck' | 'starved';
+  kind: 'stuck' | 'starved' | 'fleetstuck';
   occurredAt: string;
   armyId: string;
   hex: { q: number; r: number };
@@ -311,6 +321,8 @@ export interface JoinableWorldResponse {
   speedFactor: number;
   createdAt: string;
   status: string;
+  /** Hidden from players: only admins are sent hidden worlds. */
+  hidden: boolean;
 }
 
 /** Mirrors `WorldMembershipResponse` — whether `X-Owner-Id` already has a realm in this world (`GET /worlds/{worldId}/membership`). */
@@ -425,9 +437,9 @@ export interface GarrisonSpotResponse {
 }
 
 /**
- * One queued training batch. `completedCount` is display-only — the whole
- * batch lands in the garrison at once when it completes (see the backend's
- * `TrainingOrder` remarks); `completesInSeconds` is null while the world is
+ * One queued training batch. `completedCount` units are already trained and
+ * have joined the garrison (see the backend's `TrainingOrder` remarks);
+ * `completesInSeconds` is null while the world is
  * frozen, same as `BuildOrderResponse.completesInSeconds`.
  */
 export interface TrainingOrderResponse {
@@ -782,10 +794,80 @@ export interface UserResponse {
   preferredLocale: string | null;
 }
 
+// External (OAuth) login — `/auth/external/*`, see docs/design for the contract.
+export type ExternalProviderId = 'discord' | 'steam' | 'itch';
+export type ExternalIntent = 'login' | 'link';
+
+export interface ExternalProviderInfo {
+  id: ExternalProviderId;
+  name: string;
+}
+
+export interface ExternalStartResponse {
+  redirectUrl: string;
+  /** Binds the callback to this browser: kept in sessionStorage and sent back on `/complete`. */
+  browserNonce: string;
+}
+
+export interface ExternalCompleteRequest {
+  code: string;
+  browserNonce: string | null;
+  userName?: string;
+}
+
+export interface ExternalStartRequest {
+  intent: ExternalIntent;
+  returnUrl?: string;
+  existingOwnerId?: string | null;
+}
+
+export type ExternalCompleteResponse =
+  | { status: 'signedIn'; auth: AuthResponse; returnUrl: string }
+  | { status: 'nameRequired'; provider: ExternalProviderId; suggestedUserName: string }
+  | { status: 'linked'; provider: ExternalProviderId; returnUrl: string };
+
+export interface ExternalLink {
+  provider: ExternalProviderId;
+  displayName: string;
+  linkedAt: string;
+}
+
+export interface ExternalLinksResponse {
+  hasPassword: boolean;
+  links: ExternalLink[];
+}
+
+export interface SetPasswordRequest {
+  newPassword: string;
+  currentPassword?: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   user: UserResponse;
+}
+
+/** `POST /auth/login` for an account with two-factor on: no session yet, a code goes to `POST /auth/login/2fa`. */
+export interface TwoFactorRequiredResponse {
+  status: 'twoFactorRequired';
+  challenge: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetupResponse {
+  /** Base32, for typing into an authenticator app by hand. */
+  secret: string;
+  /** What the QR code encodes. */
+  otpauthUri: string;
+}
+
+export interface TwoFactorRecoveryCodesResponse {
+  recoveryCodes: string[];
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminWorldContracts.cs.
@@ -803,6 +885,7 @@ export interface AdminWorldResponse {
   startsAt: string | null;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   /** Whether the renown buildings earn follows the world speed factor. */
   renownFollowsSpeed: boolean;
   /** Left out of every public world list for non-admins. */
@@ -846,6 +929,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  generationVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -877,6 +961,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
+  generationVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;
@@ -894,6 +979,8 @@ export interface UpdateWorldSettingsRequest {
   startsAt?: string | null;
   joinsClosed?: boolean;
   frozenIslesEnabled?: boolean;
+  /** Art only: no reseed. */
+  mountainStyle?: MountainStyle;
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
@@ -1071,6 +1158,7 @@ export interface AdminUserResponse {
   lastLoginAt: string | null;
   isPremium: boolean;
   renown: number;
+  twoFactorEnabled: boolean;
 }
 
 export interface AdminUserSettlementSummary {
@@ -1169,6 +1257,13 @@ export interface PlaceBuildingRequest {
   level: number;
 }
 
+/** An admin's accepted building placement: the settlement as it stands, and what the placement did that the normal rules refuse. */
+export interface AdminPlaceBuildingResponse {
+  settlement: SettlementResponse;
+  /** Codes the editor words itself: `placedOnRiverHex` (the placement went through all the same). */
+  warnings: string[];
+}
+
 /** Signed: a positive count creates units, a negative one removes them. */
 export interface AdjustGarrisonRequest {
   unit: string;
@@ -1186,6 +1281,10 @@ export interface AdminSettlementHexResponse {
   building: string | null;
   level: number | null;
   isCentre: boolean;
+  /** The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any. */
+  bog?: BogTileResponse | null;
+  /** The island's persisted river tile on this hex (shape, flow, width), if any. */
+  river?: RiverTileResponse | null;
 }
 
 export interface AdminSettlementLayoutResponse {
@@ -1409,6 +1508,8 @@ export interface ProblemDetails {
   error?: string;
   /** Present on the plot-suggestion endpoint's `AlreadyFounded` 409 — the caller's existing settlement id. */
   existingSettlementId?: string;
+  /** Present on a `RouteTooLong` 409 — how far (whole percent of the straight-line distance) the route search got before it gave up. */
+  routeProgressPercent?: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/LeaderboardContracts.cs.
@@ -1702,7 +1803,7 @@ export interface DispatchArmyRequest {
 export interface FieldOrderRequest {
   waypoints?: HexPoint[];
   destination?: HexPoint;
-  mission?: 'move' | 'attack' | 'support' | 'hunt';
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
   targetSettlementId?: string;
   targetBuildingCoord?: HexPoint;
   units?: { unit: string; count: number }[];
@@ -1755,7 +1856,7 @@ export interface ForeignMovementResponse {
 
 /**
  * Mirrors `ForeignArmyResponse` (`GET /worlds/{id}/foreign-armies`): a marching army of another player inside the viewer's sight. Only
- * which realm it belongs to, flag or ship, where it is and its next stretch of route: no mission, target, units or provisions.
+ * which realm it belongs to, flag or ship, where it is, its next stretch of route and its units (`stacks`): no mission, target or provisions.
  */
 export interface ForeignArmyResponse {
   id: string;
@@ -1766,6 +1867,13 @@ export interface ForeignArmyResponse {
   isFleet: boolean;
   position: HexPoint;
   movement: ForeignMovementResponse;
+  /** The units the army is made of, exact; what a viewer sees when they point at or tap its marker. */
+  stacks: ArmyUnitStackResponse[];
+  /**
+   * How far the army sees, for the live fog. Only for an army whose owner shares vision with the viewer (a guildmate,
+   * docs/design/map-fog-v2.md §1a); null otherwise, so a rival's radius never leaks.
+   */
+  visionRadius: number | null;
 }
 
 /**
@@ -1787,6 +1895,8 @@ export interface ArmyResponse {
   supporting: boolean;
   position: HexPoint;
   provisions: number;
+  /** What the army carries off its raids and set-out: a camp builders' army starts with one camp cost per full set of builders. */
+  loot?: ResourceLine;
   totalSpeed: number;
   totalUpkeepPerHour: number;
   /** Rings of the map the army sees around itself while it travels: its best-sighted unit type plus the home settlement's Odin's Ravens (`ArmyResponse.VisionRadius`). The live fog layer draws it as is. */

@@ -44,6 +44,7 @@ interface GoldenFixture {
   terrain: Record<string, Terrain>;
   riverTiles: RiverTile[];
   walls: { q: number; r: number; gate: boolean; owner: string }[];
+  fords: { q: number; r: number }[];
   bridges: { q: number; r: number; level: number; owner: string }[];
   findPathCases: FindPathCase[];
   reachableRangeCases: ReachableRangeCase[];
@@ -81,8 +82,8 @@ function contextFor(fixture: GoldenFixture, army: 'friendly' | 'friend' | 'enemy
     rules: RULES,
     hexesPerHour: 1,
     restrictions: {
-      ...palisadeRestrictions(walls, terrainAt, isWideRiver, walker, friends),
-      ...bridgeRestrictions(bridges, walker, friends),
+      ...palisadeRestrictions(walls, terrainAt, isWideRiver, walker, friends, (c) => riverByKey.has(coordKey(c))),
+      ...bridgeRestrictions(bridges, walker, friends, { hexes: new Set(fixture.fords.map(coordKey)), riverCrossingCost: RULES.riverCrossingCost }),
     },
   };
 }
@@ -145,6 +146,13 @@ describe('hexPath golden fixture (issue #159 part B parity)', () => {
     expect(byName.get('bridge_level_4_guarded_bridge_lets_a_friend_over')?.expectedPath).not.toBeNull();
     expect(byName.get('bridge_level_4_guarded_bridge_stops_a_stranger')?.expectedPath).toBeNull();
     expect(byName.get('bridge_foundation_opens_nothing')?.expectedPath).toBeNull();
+  });
+
+  it('covers a bear rapids ford at the stream price, a bridge on it winning and a guarded bridge shutting a stranger out', () => {
+    const byName = new Map(fixture.findPathCases.map((c) => [c.name, c]));
+    expect(byName.get('ford_crosses_a_wide_river_at_9')?.expectedCumulativeHours).toEqual([0, 5, 10]);
+    expect(byName.get('ford_with_a_kings_bridge_costs_the_bridge_price')?.expectedCumulativeHours?.[1]).toBeCloseTo(1.25, 9);
+    expect(byName.get('ford_with_a_guarded_bridge_stops_a_stranger')?.expectedPath).toBeNull();
   });
 
   it('covers a half-and-half step, an army under its own wall and an army on a burnt bridge', () => {

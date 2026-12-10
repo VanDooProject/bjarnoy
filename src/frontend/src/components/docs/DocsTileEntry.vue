@@ -5,12 +5,17 @@
 // - `thumb` slot: the picture, which the component sets on the floating shadow.
 // - default slot: the paragraphs under the name.
 // - `pickers` slot: the rows of pills under the header.
-withDefaults(defineProps<{ id: string; title: string; level?: 2 | 3 }>(), { level: 2 });
+// `thumbSize="large"` for a picture that needs more room than a tile (a multi-hex mountain piece); on a phone the header then stacks
+// (picture on top, text below) so the text keeps its full width.
+withDefaults(defineProps<{ id: string; title: string; level?: 2 | 3 | 4; thumbSize?: 'default' | 'large' }>(), {
+  level: 2,
+  thumbSize: 'default',
+});
 </script>
 
 <template>
   <section :id="id" class="tile">
-    <div class="tile-header">
+    <div class="tile-header" :class="{ large: thumbSize === 'large' }">
       <div class="thumb floating-art">
         <span class="floating-art-shadow" aria-hidden="true" />
         <slot name="thumb" />
@@ -42,8 +47,29 @@ withDefaults(defineProps<{ id: string; title: string; level?: 2 | 3 }>(), { leve
   width: 96px;
   height: 144px;
 }
+.tile-header.large .thumb {
+  width: auto;
+  height: auto;
+  min-width: 96px;
+  min-height: 96px;
+  max-width: 100%;
+}
+@media (max-width: 560px) {
+  .tile-header.large {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .tile-header.large .thumb {
+    align-self: flex-start;
+  }
+}
+/* A flex item: without this a wide child (an admin table) widens the entry past the page instead of scrolling in its own box. */
+.tile-intro {
+  min-width: 0;
+}
 .tile-intro h2,
-.tile-intro h3 {
+.tile-intro h3,
+.tile-intro h4 {
   margin: 0 0 4px;
 }
 /* Paragraphs the page puts in the default slot. */

@@ -106,15 +106,15 @@ describe('TechTreeGraph', () => {
 
   it('picks out a family from the legend', async () => {
     const wrapper = mountGraph();
-    const water = wrapper.findAll('.legend-button').find((b) => b.text() === 'Water')!;
+    const ships = wrapper.findAll('.legend-button').find((b) => b.text() === 'Ships')!;
 
-    await water.trigger('mouseenter');
+    await ships.trigger('mouseenter');
 
-    expect(water.classes()).toContain('active');
-    expect(card(wrapper, 'fishinghut').classes()).toContain('card--full');
+    expect(ships.classes()).toContain('active');
+    expect(card(wrapper, 'fishinghut').classes()).toContain('card--dim');
     expect(card(wrapper, 'harbour').classes()).toContain('card--full');
     expect(card(wrapper, 'lumberjack').classes()).toContain('card--dim');
-    expect(wrapper.get('.status').text()).toContain('Water');
+    expect(wrapper.get('.status').text()).toContain('Ships');
     wrapper.unmount();
   });
 

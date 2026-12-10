@@ -63,10 +63,12 @@ import { hexDistance, type AxialCoord } from '../lib/hex/coords';
 import { claimRadiusForLevel } from '../lib/map/shoreline';
 import { ARROW_TIP_GAP_PX, HEX_TARGET_RADIUS_PX, ringBubbleAim } from '../lib/map/guidanceArrowGeometry';
 import type { Tile } from '../lib/map/types';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
+import { buildingName, terrainName, groundName } from '../i18n/catalogueNames';
 import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
 import { useMediaQuery } from '../composables/useMediaQuery';
+import { usePreviewPoll } from '../composables/usePreviewPoll';
+import { useLiveWorldChange } from '../composables/useLiveWorldChange';
 import { hudBarHeightPx, hudRailWidthPx } from '../composables/hudBarHeight';
 import { isHudBarAtBottom, isHudRail } from '../composables/hudSettlementBubbleState';
 import { HUD_COMPACT_QUERY, TOUCH_QUERY } from '../lib/breakpoints';
@@ -121,9 +123,8 @@ let invalidClickTimer: ReturnType<typeof setTimeout> | undefined;
 // same-island rivals so the "empty plot" scene reflects other visitors
 // founding nearby without a reload — comfortably inside the backend
 // reservation's 3-minute sliding TTL. Paused while the tab is hidden (see
-// `onVisibilityChange`) rather than wasting requests on a backgrounded tab.
+// `usePreviewPoll`) rather than wasting requests on a backgrounded tab.
 const PREVIEW_POLL_MS = 20000;
-let previewPollHandle: ReturnType<typeof setInterval> | undefined;
 
 // The pre-founding preview camera biases right so the island clears the left
 // column (`.founding-col`, see this file's <style> block: `left: 64px; width:
@@ -165,12 +166,12 @@ async function refreshPreview() {
     // Terminal for this poll — nothing left to preview, and repeating this
     // request would just 409 forever (this is what used to happen: the
     // unhandled rejection fired again every PREVIEW_POLL_MS).
-    stopPreviewPoll();
+    previewPoll.stop();
     await recoverAlreadyFounded(result.settlementId);
     return;
   }
   if (result.kind === 'noPlotAvailable') {
-    stopPreviewPoll();
+    previewPoll.stop();
     noPlotAvailable.value = true;
     return;
   }
@@ -187,20 +188,7 @@ async function refreshPreview() {
   }
 }
 
-function startPreviewPoll() {
-  stopPreviewPoll();
-  previewPollHandle = setInterval(() => {
-    if (document.visibilityState === 'hidden') return;
-    void refreshPreview();
-  }, PREVIEW_POLL_MS);
-}
-
-function stopPreviewPoll() {
-  if (previewPollHandle !== undefined) {
-    clearInterval(previewPollHandle);
-    previewPollHandle = undefined;
-  }
-}
+const previewPoll = usePreviewPoll(refreshPreview, PREVIEW_POLL_MS);
 
 // What the landing page is waiting on, shown by MapStatusOverlay — without it
 // a slow load is an empty backdrop and a failed one an unhandled rejection
@@ -214,7 +202,7 @@ const {
   settled: loadSettled,
   run: loadLanding,
 } = useLoadFlow(async (setStep) => {
-  stopPreviewPoll();
+  previewPoll.stop();
   setStep(t('hud.mapStatus.joiningWorld'));
   await world.bootstrapLiveWorld();
   if (player.hasFoundedSettlement && player.settlementId) {
@@ -257,7 +245,7 @@ const {
     const suggestion = world.plotSuggestion;
     previewCoord.value = suggestion?.plot ?? world.model.findLandfall({ q: 0, r: 0 }) ?? { q: 0, r: 0 };
     nearbyStartCoords.value = suggestion ? [suggestion.plot, ...suggestion.alternatives] : [];
-    startPreviewPoll();
+    previewPoll.start();
   }
   // Same test/debug-hook idea as SettlementView's own __settlementRenderer:
   // lets an e2e test convert a real hex coordinate to an exact click point
@@ -274,6 +262,23 @@ const {
 });
 
 onMounted(loadLanding);
+// Switching worlds from the world list while on this page navigates to `/` again, which keeps this view mounted. The
+// old world's preview goes as soon as the switch starts (its poll would ask the new world for a plot, its plot would
+// be drawn over the new world's model), and the new world's preview loads once that world is ready. A player with a
+// realm in the new world is sent on to /settlement by the router guard, so only the founding preview loads here.
+useLiveWorldChange({
+  leave() {
+    previewPoll.stop();
+    world.stopHudSync();
+    closeRing();
+    previewCoord.value = null;
+    nearbyStartCoords.value = [];
+    noPlotAvailable.value = false;
+  },
+  ready() {
+    if (!player.hasFoundedSettlement) void loadLanding();
+  },
+});
 // The ring's costs, build times and prerequisites come from the building catalogue, like on the map.
 onMounted(() => void useBuildingCatalogueStore().load());
 
@@ -324,12 +329,10 @@ function retryLoad() {
   else void world.fetchFogMask();
 }
 onUnmounted(() => {
-  // Leaving with a failed restore would leave the flow busy for the next
-  // visit; the no-realm notice belongs to this screen only.
-  if (loginFlow.restoreError !== null) loginFlow.reset();
+  // The no-realm notice belongs to this screen only (a failed restore is reset by useLoginRestoreOverlay).
   loginFlow.noRealm = null;
   world.stopHudSync();
-  stopPreviewPoll();
+  previewPoll.stop();
   clearTimeout(invalidClickTimer);
   delete (window as unknown as { __settlementRenderer?: () => unknown }).__settlementRenderer;
 });
@@ -439,7 +442,7 @@ const isTouch = useMediaQuery(TOUCH_QUERY);
 // screen competes with the tutorial. It comes back the moment onboarding
 // finishes (`guidance.complete`), when the completion banner hands off to
 // the full game. Desktop, and the pre-founding column/floating
-// "I already have a realm" menu, are unaffected — this only ever swaps the *founded*-branch
+// "I have a settlement" menu, are unaffected — this only ever swaps the *founded*-branch
 // TopBar below.
 const hideBarForTutorial = computed(
   () => isCompactHudLanding.value && player.hasFoundedSettlement && !guidance.value.complete,
@@ -489,8 +492,12 @@ watch(isHudDrawerOpen, (open) => {
 // endgame site with the reason).
 const ringActions = computed<RingAction[]>(() => (buildAction.value ? [buildAction.value] : []));
 
-// The hub names the tile the menu is anchored to: its bare terrain plus the hex coordinate.
-const ringTerrainLabel = computed(() => (ringTile.value ? terrainName(ringTile.value.terrain) : ''));
+// The hub names the tile the menu is anchored to: its ground (a river replaces the ground under it) plus the hex coordinate.
+const ringTerrainLabel = computed(() =>
+  ringTile.value && ringCoord.value
+    ? groundName(ringTile.value.terrain, !!world.model.getRiverTile(ringCoord.value.q, ringCoord.value.r))
+    : '',
+);
 const ringCoordLabel = computed(() =>
   ringCoord.value ? t('hud.ringMenu.hexCoord', { q: ringCoord.value.q, r: ringCoord.value.r }) : '',
 );
@@ -679,7 +686,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   if (!player.hasFoundedSettlement) {
     // Player logout/login gate: a click on the preview must not found a
     // throwaway settlement while ReturningLoginPanel is offering to log
-    // back into a real one — the panel's own "Start a new realm instead"
+    // back into a real one — the panel's own "Start a new settlement instead"
     // button is the only way to fall through to founding here.
     if (showReturningLoginGate.value) return;
     if (tile.terrain === 'sea' || tile.terrain === 'lake' || tile.terrain === 'inlandlake' || founding.value || joinBlocked.value) return;
@@ -713,7 +720,7 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
   // full settlement view's job once onboarding hands off to it), so any
   // other click (the longhouse, a rival's tile, open water) just closes
   // whatever ring is open rather than opening some other UI for it.
-  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile).length > 0) {
+  if (world.isRealmSettlement(tile.ownerId) && !tile.buildingType && categoriesFor(tile, world.model.riverSiteAt(coord)).length > 0) {
     if (!withinBuildableRange(coord)) {
       showInvalidClickMessage(t('landing.invalidClick.beyondClaim'));
       closeRing();
@@ -818,8 +825,16 @@ async function foundHere(coord: AxialCoord) {
   // assertions read, and a request whose only possible answers are "the plot
   // you already have" or "you already founded" is not worth sending at all.
   // A failed founding restarts it below.
-  stopPreviewPoll();
+  //
+  // A poll tick already on its way is waited for, not left to land after the
+  // founding: founding clears the plot suggestion, so its late answer reads as
+  // a new plot and puts the preview (and its camera framing) back over the
+  // settlement that was just founded. If that answer says this owner has
+  // already founded, it has already recovered into that settlement; if it
+  // says no plot is left, the page already shows that instead.
   try {
+    await previewPoll.stopAndSettle();
+    if (player.hasFoundedSettlement || noPlotAvailable.value) return;
     const realmName = player.nickname
       ? t('landing.foundHere.namedRealm', { nickname: player.nickname })
       : t('landing.foundHere.unnamedRealm');
@@ -831,7 +846,7 @@ async function foundHere(coord: AxialCoord) {
     // (The preview poll is already stopped — see the top of this function.
     // It matters that it stays stopped: this view stays mounted after
     // founding, flipped into settlement mode in place rather than
-    // unmounting, so onUnmounted's own stopPreviewPoll() won't run for a
+    // unmounting, so onUnmounted's own previewPoll.stop() won't run for a
     // long while yet.)
     // The canvas was mounted in preview mode (no settlementId yet) — flip it
     // into a real settlement view in place, same camera, no remount. Also
@@ -887,7 +902,7 @@ async function foundHere(coord: AxialCoord) {
     // player just click again.
     console.error('Failed to found settlement against the backend', err);
     showInvalidClickMessage(t('landing.invalidClick.plotTaken'));
-    await refreshPreview();
+    await previewPoll.refresh();
     // Founding did not happen, so this visitor is still a pre-founding
     // visitor: restart the poll stopped at the top of this function, or the
     // preview would silently stop tracking other visitors claiming plots
@@ -895,7 +910,7 @@ async function foundHere(coord: AxialCoord) {
     // paths above did not return. Live mode only, matching the one place
     // that starts it in the first place (onMounted's live branch) — demo
     // mode has no backend to poll.
-    if (!DEMO_MODE) startPreviewPoll();
+    if (!DEMO_MODE) previewPoll.start();
   } finally {
     founding.value = false;
   }
@@ -972,14 +987,14 @@ watch(
     <!-- landing-page-defects.md L1: a visitor with no settlement yet gets a
          village view (not a marketing page), but the header around it must
          not pretend they're already in-game. The full HudNav is
-         `WORLD MAP · LEADERBOARDS · REPORTS · ALLIANCE · DOCS · LANDING` —
+         `WORLD MAP · LEADERBOARDS · REPORTS · GUILD · DOCS · LANDING` —
          two of those are dead clicks pre-founding (`/world` bounces straight
          back to `/` per the router guard above; `LANDING` is a self-link),
-         and `REPORTS`/`ALLIANCE` are multiplayer surfaces with nothing in
+         and `REPORTS`/`GUILD` are multiplayer surfaces with nothing in
          them for someone who hasn't founded anything (the account-creation
          deferral rule in docs/design/zip-brainstorms.md:44). The mockup
          (docs/design/img/but_building_on_map.png) has exactly one thing on
-         the right pre-founding: "I already have a realm". Once founded, the
+         the right pre-founding: "I have a settlement". Once founded, the
          view flips into settlement mode in place (see foundHere below, no
          route change) and the in-game nav becomes correct again — hence the
          switch on the same flag that gates everything else in this view. -->
@@ -1091,8 +1106,8 @@ watch(
       :scale="ringScreen.scale"
       :actions="ringActions"
       :categories="ringCategories"
-      :terrain-label="ringTerrainLabel"
-      :coord-label="ringCoordLabel"
+      :hub-label="ringTerrainLabel"
+      :hub-sub="ringCoordLabel"
       :bounds="ringBounds"
       :stock="world.hud.available"
       :error="ringError"

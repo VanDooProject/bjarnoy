@@ -67,6 +67,11 @@ public static class BattleResolver
     /// <see cref="ApplyProportionalLosses"/>) — the same seed always produces
     /// the same result.
     /// </param>
+    /// <param name="holder">
+    /// Who holds the fight hex (<see cref="FightHolder"/>): that side fights with its Defense plus <paramref name="defenseBonusPercent"/>,
+    /// the other with its Attack; with nobody holding it both fight with their Attack. The default is the defender at its own
+    /// settlement, the shape every fight had before the location rule.
+    /// </param>
     /// <param name="raid">
     /// When <see langword="true"/> (issue #40 phase 7, design doc §4's
     /// <see cref="Armies.ArmyMission.Raid"/>), the fight breaks off early:
@@ -130,27 +135,35 @@ public static class BattleResolver
         int seed,
         bool raid = false,
         double landAttackBonusPercent = 0,
-        double shipAttackBonusPercent = 0)
+        double shipAttackBonusPercent = 0,
+        FightHolder holder = FightHolder.Defender)
     {
         ArgumentNullException.ThrowIfNull(attackerStacks);
         ArgumentNullException.ThrowIfNull(defenderGarrison);
 
         var rng = new Random(seed);
+        var attackerHolds = holder == FightHolder.Attacker;
+        var defenderHolds = holder == FightHolder.Defender;
 
         // The volley first, on the armies as they arrive; the fight is then fought by what is left.
         var volley = Volley.Exchange(
-            attackerStacks, landAttackBonusPercent, 0, defenderGarrison, 0, defenseBonusPercent, rng);
+            attackerStacks, landAttackBonusPercent, attackerHolds ? defenseBonusPercent : 0,
+            defenderGarrison, 0, defenderHolds ? defenseBonusPercent : 0, rng);
         var attackers = volley.SurvivorsA;
         var defenders = volley.SurvivorsB;
 
-        var attackPower = attackers.Sum(s =>
-        {
-            var definition = UnitCatalogue.Get(s.Type);
-            var bonusPercent = definition.Class == UnitClass.Ship ? shipAttackBonusPercent : landAttackBonusPercent;
-            return definition.Attack * s.Count * (1 + (bonusPercent / 100.0));
-        });
-        var defensePower = defenders.Sum(s => (double)UnitCatalogue.Get(s.Type).Defense * s.Count)
-            * (1 + (defenseBonusPercent / 100.0));
+        // The side that holds the fight hex fights with its Defense plus the bonus, the other with its Attack (docs/design/combat.md).
+        var attackPower = attackerHolds
+            ? DefensePower(attackers, defenseBonusPercent)
+            : attackers.Sum(s =>
+            {
+                var definition = UnitCatalogue.Get(s.Type);
+                var bonusPercent = definition.Class == UnitClass.Ship ? shipAttackBonusPercent : landAttackBonusPercent;
+                return definition.Attack * s.Count * (1 + (bonusPercent / 100.0));
+            });
+        var defensePower = defenderHolds
+            ? DefensePower(defenders, defenseBonusPercent)
+            : defenders.Sum(s => (double)UnitCatalogue.Get(s.Type).Attack * s.Count);
 
         // A tie goes to the defender — see the type-level remarks.
         var winner = attackPower > defensePower ? BattleWinner.Attacker : BattleWinner.Defender;
@@ -208,6 +221,9 @@ public static class BattleResolver
             DefenderVolleyPower = volley.PowerB,
         };
     }
+
+    private static double DefensePower(IReadOnlyList<UnitStack> stacks, double defenseBonusPercent) =>
+        stacks.Sum(s => (double)UnitCatalogue.Get(s.Type).Defense * s.Count) * (1 + (defenseBonusPercent / 100.0));
 
     /// <summary>A raid caps any loss fraction at 0.5 — see <see cref="Resolve"/>'s <c>raid</c> remarks.</summary>
     private static double RaidLossFraction(double fraction) => Math.Min(fraction, 0.5);
@@ -298,6 +314,10 @@ public static class BattleResolver
         var ships = ShipCargo.Ships(survivors);
         return CarryCapacity(ships.Count > 0 ? ships : survivors);
     }
+
+    /// <summary><see cref="LootCapacity"/> of <paramref name="survivors"/> minus what they already carry, never below zero.</summary>
+    internal static double RemainingLootCapacity(IReadOnlyList<UnitStack> survivors, ResourceAmounts alreadyCarried) =>
+        Math.Max(0, LootCapacity(survivors) - alreadyCarried.Total);
 
     /// <summary>The summed <see cref="UnitDefinition.CarryCapacity"/> of <paramref name="stacks"/>.</summary>
     internal static double CarryCapacity(IEnumerable<UnitStack> stacks) =>

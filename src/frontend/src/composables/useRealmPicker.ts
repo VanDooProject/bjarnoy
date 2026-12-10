@@ -22,7 +22,7 @@ export function realmLabel(realm: Pick<PickerRealmInput, 'name' | 'isBeachCamp'>
 }
 
 /**
- * The data of the top bar's realm picker, read from the stores: the player's realms by island (the current one's island first),
+ * The data of the top bar's realm picker, read from the stores: the player's realms by island (islands and realms by name),
  * each realm's Longhouses and its build / army / garrison summary, and the number of realms with an empty build queue. The extended
  * view (premium accounts) shows the summary; the open realm reads its live HUD data, the others the snapshots the world store already
  * keeps (`otherBuildOrders`, `otherRealms`). Nothing is fetched here.
@@ -48,8 +48,8 @@ export function useRealmPicker(fallbackName: () => string) {
         name: fallbackName(),
         isBeachCamp: !!open && world.model.isBeachCamp(open),
         islandId: (open && world.model.getSettlement(open)?.islandId) || null,
-        q: 0,
-        r: 0,
+        q: (open && world.model.getSettlement(open)?.q) || 0,
+        r: (open && world.model.getSettlement(open)?.r) || 0,
       },
     ];
   });

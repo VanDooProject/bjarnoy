@@ -6,6 +6,7 @@
     "rename": "Rename…",
     "realmCount": "{count} realm | {count} realms",
     "longhouses": "Longhouses",
+    "coords": "Coordinates",
     "building": "Building",
     "buildingTime": "{order} · {time}",
     "queueEmpty": "Build queue empty",
@@ -30,9 +31,7 @@
   "nav": {
     "settlement": "Settlement",
     "leaderboards": "Leaderboards",
-    "messages": "Messages",
-    "reports": "Reports",
-    "alliance": "Alliance",
+    "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
     "profileTitle": "Your profile",
@@ -40,16 +39,19 @@
   },
   "returningPlayer": {
     "settings": "Settings",
-    "trigger": "I already have a realm",
+    "trigger": "I have a settlement",
     "triggerSub": "or want to join another world",
     "logIn": "Log in",
-    "nameJarlTrigger": "Name your jarl",
-    "nameJarlTriggerSub": "or I already have a realm"
+    "nameJarlTrigger": "Create account",
+    "nameJarlTriggerSub": "or I have a settlement"
   },
   "accountMenu": {
     "profile": "Profile",
     "settings": "Settings",
-    "logout": "Log out"
+    "logout": "Log out",
+    "switchWorld": "Switch world",
+    "worldLine": "{world} · @:worlds.speed",
+    "worldKeepsSettlement": "Your settlement in {world} stays as it is."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
@@ -69,6 +71,7 @@
   "hoverTooltip": {
     "level": "LEVEL {level}",
     "clickToOpen": "CLICK TO OPEN",
+    "clickToBuild": "CLICK TO BUILD",
     "clickToBuildHere": "Click to build here",
     "claimedGround": "Claimed ground",
     "campStrong": "Strong camp",
@@ -90,9 +93,7 @@
     "modifierTrainsLandTroops": "Trains land troops",
     "modifierTrainsShips": "Trains ships",
     "modifierTrainsCivilians": "Trains provisioners and settlers",
-    "modifierTerrainBoost": "{terrain} (+{percent}%)",
     "modifierCoastal": "Coastal",
-    "modifierCoastalBoost": "Coastal (+{percent}%)",
     "modifierShrineFavour": "+{percent}% {domain} production",
     "modifierShrineFavourLandAttack": "+{percent}% land unit attack",
     "modifierShrineFavourShipAttack": "+{percent}% ship attack",
@@ -103,12 +104,13 @@
     "bridgeLevel0": "Building site: the river is still closed to armies",
     "bridgeLevel1": "Causeway: armies cross much slower than over land, but quicker than wading a stream",
     "bridgeLevel2": "Footbridge: armies cross slower than over land, but quicker than over a causeway",
-    "bridgeLevel3": "King's bridge: armies cross as quickly as over the ground itself",
-    "bridgeLevel4": "Guarded bridge: armies cross as quickly as over the ground, but only its owner's and their friends'",
+    "bridgeLevel3": "King's bridge: every army may cross",
+    "bridgeLevel4": "Guarded bridge: only its owner's armies and their friends' may cross",
     "bridgeAccessOwner": "Your armies may cross",
     "bridgeAccessFriend": "Your armies may cross as a friend",
     "bridgeAccessClosed": "Your armies may not cross",
     "modifierRadiusBoost": "+{percent}% {resource} to buildings within {range} rings",
+    "modifierMillBoost": "{mill} (+{percent}%)",
     "modifierRadiusBoostOneRing": "+{percent}% {resource} to buildings within 1 ring",
     "domainFood": "Food",
     "domainIron": "Iron",
@@ -157,12 +159,13 @@
       "logistics": "Logistics",
       "religion": "Shrines",
       "defense": "Defence",
-      "water": "Water"
+      "ships": "Ships"
     },
     "actions": {
       "attackRaid": "Attack / Raid",
       "combatNotImplemented": "Combat is not implemented yet",
       "landHere": "Land here",
+      "settleHere": "Settle here",
       "sendSettlers": "Send settlers",
       "foundNeedsSettlers": "{have} / {need} settlers at home",
       "foundNeedsRenown": "Renown {total} / {required}",
@@ -463,6 +466,8 @@
     "homeIn": "home in {eta}",
     "campReadyIn": "camp ready in {eta}",
     "campReady": "Camp ready",
+    "fleeing": "Fleeing",
+    "fleeingHomeIn": "fleeing, home in {eta}",
     "movingOn": "Moving on"
   },
   "garrisonSpots": {
@@ -484,6 +489,9 @@
     "recalling": "Recalling…",
     "recallFailed": "Recall failed.",
     "recall": "Recall",
+    "halting": "Halting…",
+    "haltFailed": "Halt failed.",
+    "halt": "Halt",
     "fieldOrderInstructions": "Click hexes on the map to plot where this army should go next — the last click is the new destination. {count} {hexWord} plotted.",
     "hexWord": "hex | hexes",
     "freeAccountWaypoints": "Free with the account: one destination, no stops along the way.",
@@ -500,11 +508,11 @@
     "campInstructions": "The last hex of the route is where the beach camp is set up. Two camp builders go, and you can add ships and escorts. It costs {cost} and takes {time} to build once the army is there.",
     "foundInstructions": "The last hex of the route is where the settlement is founded. Five settlers go, and you can add ships and escorts. With ships the convoy sails and lands on the last hex.",
     "dispatchInstructions": "Click hexes on the map to plot a route — the last click is the destination. {count} {hexWord} plotted.",
-    "targetInstructions": "Choose a settlement to {mission}, then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
+    "targetInstructions": "Choose a target settlement ({mission}), then optionally click hexes on the map to plot a route there. {count} {waypointWord} plotted.",
     "waypointWord": "waypoint | waypoints",
     "target": "Target:",
     "change": "Change",
-    "searchSettlements": "Search settlements to {mission}…",
+    "searchSettlements": "Search target settlements ({mission})…",
     "noSettlementsFound": "No other settlements found yet.",
     "supportNote": "The host feeds your troops once they arrive, but they still need enough food loaded for the round trip home if recalled.",
     "buildingPickerHint": "Preferred siege target — may change if it's no longer there by the time your army arrives.",
@@ -520,6 +528,9 @@
     "noPreference": "No preference — target will be chosen at random on arrival.",
     "shipSlots": "Troop slots: {used} of {offered} used",
     "shipSlotsOver": "The troops need more room than the ships have. Send more ships or fewer troops.",
+    "campMaterials": "The camp builders take {cost} along in the loot.",
+    "campMaterialsResources": "The realm does not have these materials free right now.",
+    "campMaterialsCapacity": "The army can't carry them. On a fleet only the ships' storage counts. Send more or bigger ships.",
     "huntLandOnlyNote": "Ships can't hunt a camp on land.",
     "noUnitsAvailable": "No units available to send.",
     "provisions": "Provisions",
@@ -587,6 +598,12 @@
     "units": "{count} unit | {count} units",
     "homeUnits": "Home · {count} unit | Home · {count} units",
     "homeEmpty": "Home · no units",
+    "homeSettlers": "Home · {count} settler | Home · {count} settlers",
+    "homeBuilders": "Home · {count} camp builder | Home · {count} camp builders",
+    "armySettlersAt": "Army · {count} settler at ({q}, {r}) | Army · {count} settlers at ({q}, {r})",
+    "armySettlersMarching": "Army · {count} settler marching to ({q}, {r}) | Army · {count} settlers marching to ({q}, {r})",
+    "armyBuildersAt": "Army · {count} camp builder at ({q}, {r}) | Army · {count} camp builders at ({q}, {r})",
+    "armyBuildersMarching": "Army · {count} camp builder marching to ({q}, {r}) | Army · {count} camp builders marching to ({q}, {r})",
     "armyStandingAt": "Army · {count} unit at ({q}, {r}) | Army · {count} units at ({q}, {r})",
     "armyMarchingTo": "Army · {count} unit marching to ({q}, {r}) | Army · {count} units marching to ({q}, {r})",
     "etaMinutes": "{minutes} min",
@@ -596,6 +613,13 @@
     "pickOne": "Pick at least one unit.",
     "reasons": {
       "noUnitsAtHome": "No units at home",
+      "needsSettlers": "Needs {count} settlers",
+      "needsBuilders": "Needs {count} camp builders",
+      "needsHome": "Has no home to found for",
+      "needsHomeCamp": "Has no home to set up a camp for",
+      "needsCampCarry": "The camp builders can't carry the camp materials",
+      "needsCampCostHome": "Needs {wood} wood and {stone} brick for the camp",
+      "needsCampCostLoot": "No wood and brick for the camp in its loot",
       "noLandUnits": "No land units",
       "noShips": "No ships",
       "supportingNamed": "Supporting {name}, recall it first",
@@ -719,7 +743,9 @@
     "constructionEmpty": "Nothing under construction",
     "withCount": "{panel} ({count})",
     "collapse": "Collapse {panel}",
-    "expand": "Expand {panel}"
+    "expand": "Expand {panel}",
+    "reportsEmpty": "No reports yet",
+    "messagesEmpty": "No messages yet"
   },
   "quickUpgrade": {
     "chipTitle": "Quick upgrade",
@@ -729,5 +755,81 @@
     "holdHint": "Hold to enable quick upgrade",
     "shiftHint": "Shift+click: upgrade to level {level}",
     "premiumShift": "Premium: Shift+click upgrades"
+  },
+  "quickBuild": {
+    "cannotBuildHere": "Can't be built here",
+    "chipTitle": "Build mode: {building}",
+    "chipHintTouch": "Tap a field to build · hold the map to stop",
+    "chipHintMouse": "Click a field to build · Esc to stop",
+    "stop": "Stop build mode",
+    "holdHint": "Hold to turn on build mode"
+  },
+  "wallPaint": {
+    "title": "Build {count} wall hex | Build {count} wall hexes",
+    "cost": "Cost",
+    "confirm": "Confirm",
+    "cancel": "Cancel",
+    "hint": "Esc to cancel"
+  },
+  "armyCard": {
+    "yourArmy": "Your army",
+    "yourFleet": "Your fleet",
+    "armyOf": {
+      "rival": "Rival army",
+      "guild": "Guild army",
+      "treaty": "Treaty army"
+    },
+    "fleetOf": {
+      "rival": "Rival fleet",
+      "guild": "Guild fleet",
+      "treaty": "Treaty fleet"
+    },
+    "marching": {
+      "north": "Marching north",
+      "northEast": "Marching north-east",
+      "east": "Marching east",
+      "southEast": "Marching south-east",
+      "south": "Marching south",
+      "southWest": "Marching south-west",
+      "west": "Marching west",
+      "northWest": "Marching north-west"
+    },
+    "sailing": {
+      "north": "Sailing north",
+      "northEast": "Sailing north-east",
+      "east": "Sailing east",
+      "southEast": "Sailing south-east",
+      "south": "Sailing south",
+      "southWest": "Sailing south-west",
+      "west": "Sailing west",
+      "northWest": "Sailing north-west"
+    },
+    "standing": "Standing still",
+    "men": "{count} man | {count} men",
+    "ships": "{count} ship | {count} ships",
+    "unknownIntent": "Mission and target unknown",
+    "toTarget": "→ {name}",
+    "toHex": "→ Hex ({q}, {r})",
+    "returningTo": "Returning to {name}",
+    "guestAt": "Guest garrison at {name}",
+    "provisions": "Provisions",
+    "upkeep": "Upkeep",
+    "upkeepValue": "{perHour} food/h",
+    "moreHere": "+{count} more army here · click to choose | +{count} more armies here · click to choose"
+  },
+  "armyRing": {
+    "tile": "Tile",
+    "several": "{count} armies",
+    "hereSheet": "Armies here",
+    "who": {
+      "mine": "Yours",
+      "rival": "Rival",
+      "guild": "Guild",
+      "treaty": "Treaty"
+    },
+    "pick": "{who} · {size}"
+  },
+  "millReach": {
+    "boost": "+{percent}%"
   }
 }

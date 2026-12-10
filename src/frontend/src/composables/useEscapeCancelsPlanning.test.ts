@@ -48,6 +48,16 @@ describe('useEscapeCancelsPlanning', () => {
     wrapper.unmount();
   });
 
+  it('closes the send-army picker and the field order it composes', () => {
+    const { wrapper, world } = setup();
+    world.openSendPicker({ q: 1, r: 2 });
+    world.fieldOrderDraft = { armyId: 'a' } as unknown as typeof world.fieldOrderDraft;
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(world.sendPicker).toBeNull();
+    expect(world.fieldOrderDraft).toBeNull();
+    wrapper.unmount();
+  });
+
   it('ignores Escape typed in a text field and other keys', () => {
     const { wrapper, world } = setup();
     world.startDispatch();

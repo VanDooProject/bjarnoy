@@ -126,10 +126,16 @@ public sealed record WorldGenerationOptions
 
     /// <summary>
     /// Wasted islands only: fraction of an island's radius within which terrain is allowed to rise to
-    /// mountain, so ridges form inland rather than on the coast. Green islands use the chain rule
-    /// (<see cref="TerrainSampler.ChainMountainAt"/>).
+    /// mountain, so ridges form inland rather than on the coast. Green islands use mountain generation
+    /// version 1 (<see cref="TerrainSampler.MountainV1At"/>).
     /// </summary>
     public double MountainThreshold { get; init; } = 0.4;
+
+    /// <summary>
+    /// Which green-island mountain rule generates this world (see <see cref="GenerationVersions"/>). Only changes
+    /// through a reseed. Wasted and frozen islands ignore it.
+    /// </summary>
+    public int GenerationVersion { get; init; } = GenerationVersions.NewWorldDefault;
 
     /// <summary>Wasted islands only: rockiness above which an inland hex becomes mountain.</summary>
     public double MountainRockiness { get; init; } = 0.72;
@@ -349,6 +355,8 @@ public sealed record WorldGenerationOptions
     /// </summary>
     public void Validate()
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(GenerationVersion, GenerationVersions.V1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(GenerationVersion, GenerationVersions.Latest);
         ArgumentOutOfRangeException.ThrowIfLessThan(Radius, 1);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Radius, MaxRadius);
         ArgumentOutOfRangeException.ThrowIfLessThan(IslandCellSize, 16);

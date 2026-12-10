@@ -38,12 +38,23 @@ import {
   badgeOccluded,
   type OcclusionCircle,
 } from './markerOcclusion';
-import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Texture, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
-import { axialToOddQ, coordKey, hexesInRadius, parseKey } from '../hex/coords';
-import { isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
+import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
+import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
+import { routeDisplayPointsOnMap } from './routeLine';
+import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
+import {
+  borderFractionNear,
+  borderLoopFrom,
+  dashPolyline,
+  halfPolyline,
+  labelPlacement,
+  polylineUpTo,
+  type LabelPlacement,
+} from './millReachGeometry';
 import type { Camera } from './camera';
-import { DIAL_FINISH_MS, DIAL_REJECT_MS, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
+import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
@@ -92,6 +103,8 @@ import {
   giantTopAnimFor,
   giantOrientationFor,
   giantTopTextureFor,
+  peakBaseTextureFor,
+  peakTopTextureFor,
   loadAnimAtlases,
   loadBuildingAtlases,
   loadLevel1Atlases,
@@ -112,8 +125,10 @@ import {
   type TileAnimClip,
   type TileTextures,
 } from './textures';
+import { isWallBuilding } from './ringCatalogue';
 import { GIANT_MAX_RISE_NATIVE, giantCrop, giantFootprintOutline, giantStageKey } from './giantTiles';
 import type { GiantFamily } from './giantPlacement';
+import type { PeakCoverage } from './peakPieces';
 import { bogEdgeShapes, bogEdgesOf, isBogGround, type BogEdgeShape } from './bogEdge';
 import { transitionForZoom, zoomTransitionTuning } from './zoomTransition';
 import { PinchTracker } from './pinchGesture';
@@ -146,6 +161,29 @@ const CART_MARKER_SIZE = 36;
 // owner colour or CART.
 const RANGE_TINT_COLOR = 0xffffff;
 const RANGE_TINT_ALPHA = 0.16;
+// The selected mill's reach (`setMillReach`), in world units like the hex outlines (they scale with the zoom).
+const MILL_REACH_NAVY = 0x101923;
+const MILL_REACH_TINT_ALPHA = 0.2;
+const MILL_REACH_BOOSTED_ALPHA = 0.34;
+const MILL_REACH_OUTLINE_WIDTH = 2;
+const MILL_REACH_BORDER_WIDTH = 3;
+const MILL_REACH_DASH_ON = 10;
+const MILL_REACH_DASH_OFF = 7;
+/** The arrow ring's diameter as a share of the hex width, and how much the ground perspective squashes it vertically. */
+const MILL_REACH_ARROW_DIAMETER = 0.5;
+const MILL_REACH_GROUND_SQUASH = 0.58;
+/** About 34 screen px at the default settlement zoom (`SETTLEMENT_DEFAULT_ZOOM`), still readable (about 22 px) zoomed out. */
+const MILL_REACH_FONT_SIZE = 40;
+/** The block arrow in a 24 x 24 box centred on 0 (the ring's disc has radius 12 there). */
+const MILL_REACH_ARROW: readonly (readonly [number, number])[] = [
+  [0, -7.5],
+  [6.5, 0],
+  [2.5, 0],
+  [2.5, 7],
+  [-2.5, 7],
+  [-2.5, 0],
+  [-6.5, 0],
+];
 const HOVER_FILL = 0xffffff;
 const HOVER_STROKE = 0xffe9c2;
 
@@ -286,6 +324,8 @@ export interface FogDebugTuning {
   driftSpeed: number;
   /** FogDesaturateFilter: how much colour the dark tier removes, 0..1. */
   desaturate: number;
+  /** FogDesaturateFilter: the same, on the world map (which keeps more colour so out-of-sight land stays readable), 0..1. */
+  worldDesaturate: number;
   /** FogDesaturateFilter: how far bright tones (sand, foam, snow) are pulled toward mid grey, 0..1. */
   brightPull: number;
   /** FogDesaturateFilter: how much the dark tier dims the picture, 0..0.8. */
@@ -504,10 +544,23 @@ export interface HexMapRendererOptions {
    */
   onLongPressProgress?: (state: { screen: { x: number; y: number } } | null) => void;
   /**
+   * A paint drag (`setPaintDragEnabled`): a primary press on the map that, instead of panning, reports the hexes the pointer
+   * passes. `start` (the hex the press began on) comes when the pointer first enters another hex, followed at once by `enter` for it;
+   * `enter` follows for every hex the pointer enters (the host fills gaps between two reports); `end` when the press is released.
+   * A press that never leaves its hex is an ordinary tap and reports none of this.
+   */
+  onPaintDrag?: (phase: 'start' | 'enter' | 'end', coord: AxialCoord) => void;
+  /**
    * A tap landed on an army's marker (while the send picker is open, only on its `pick` markers; otherwise on any own marker): the
    * army's id and the marker's canvas position, so the host can show a hint beside it. While the send picker is open the tap does not reach the tile below (`armyTapSwallowed`); otherwise it does.
    */
-  onArmyTap?: (armyId: string, screen: { x: number; y: number }) => void;
+  onArmyTap?: (armyId: string, screen: { x: number; y: number }, hit: ArmyClickHit) => void;
+  /**
+   * Mouse only: the markers under the pointer (every marker, own and foreign, topmost first) changed. An empty list means none (the
+   * pointer left them, moved onto the HUD, or the map is locked or being dragged). `screen` is the topmost marker's canvas position, so the
+   * host can show its card beside it; it is also fired when that marker moves on while the mouse stands still.
+   */
+  onArmyHover?: (armyIds: string[], screen: { x: number; y: number }) => void;
   /**
    * Asked right after `onArmyTap`: true means the marker tap is all there is, it does not also reach the tile below (no ring menu). A
    * query rather than `onArmyTap`'s return value, because hosts forward `onArmyTap` through a component event, which cannot return one.
@@ -550,6 +603,33 @@ export interface HexMapRendererOptions {
  * between polls and a `refreshArmies()` that returns the same leg produces
  * the exact same interpolation — no jump on re-sync (see `resolveArmyPoint`).
  */
+/** What `setMillReach` shows: the mill's hex, every hex of its reach, the boosted buildings among them and the boost text. */
+export interface MillReachData {
+  origin: AxialCoord;
+  reach: AxialCoord[];
+  boosted: AxialCoord[];
+  label: string;
+}
+
+interface MillReachState {
+  key: string;
+  data: MillReachData;
+  loop: ReturnType<typeof borderLoopFrom>;
+  /** The border's two halves from its bottom vertex, drawn up both sides at once. */
+  halves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>];
+  arrows: { coord: AxialCoord; at: number }[];
+  label: LabelPlacement | null;
+  phase: MillReachPhase;
+  startedAt: number;
+  /** The phase has run out and what is drawn is final, so `drawMillReach` skips frames until something changes. */
+  settled: boolean;
+}
+
+function millReachKey(data: MillReachData): string {
+  const keys = (cs: AxialCoord[]) => cs.map((c) => `${c.q},${c.r}`).join(';');
+  return `${data.origin.q},${data.origin.r}|${keys(data.reach)}|${keys(data.boosted)}|${data.label}`;
+}
+
 export interface ArmyOverlayMovement {
   /** The active leg's route, start hex included (`MovementResponse.path`, or `returnPath` while returning). */
   path: AxialCoord[];
@@ -586,7 +666,7 @@ export interface ArmyOverlayMarker {
   isFleet: boolean;
   /**
    * Rings this army sees around itself while marching (`ArmyResponse.visionRadius`, computed by the backend: its best-sighted unit type plus
-   * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants no vision, so its value is never read.
+   * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants vision only when it `sharesVision`, so otherwise its value is never read.
    */
   visionRadius: number;
   /**
@@ -599,9 +679,11 @@ export interface ArmyOverlayMarker {
   movement?: ArmyOverlayMovement;
   /**
    * A marching army of another player inside our sight (docs/design/map-fog-v2.md §1g). Drawn in `color`, never selected, and it grants no
-   * live fog vision (that is only our own armies'). Its `movement` is the short stretch we may see, not the full leg.
+   * live fog vision unless it `sharesVision`. Its `movement` is the short stretch we may see, not the full leg.
    */
   foreign?: boolean;
+  /** A foreign army whose owner shares vision with us (a guildmate, docs/design/map-fog-v2.md §1a): it lifts our fog live like our own. */
+  sharesVision?: boolean;
   /** The marker's colour for a `foreign` army: its owner's realm colour (`realmColor`). Own armies ignore it. */
   color?: number;
 }
@@ -611,36 +693,63 @@ export function armyTapSwallowed(armies: readonly ArmyOverlayMarker[]): boolean 
   return armies.some((a) => a.pick);
 }
 
+/**
+ * What a tap on an army marker also tells the host: every marker under the tap (topmost first, the first being the `armyId` of
+ * `onArmyTap`) and the hex the tap landed on, with its tile and ring anchor, for a host that opens the tile's ring from there instead.
+ */
+export interface ArmyClickHit {
+  armyIds: string[];
+  /** Where the first marker's body is on canvas: what an army ring anchors on. */
+  marker: { x: number; y: number };
+  coord: AxialCoord;
+  tile: Tile;
+  anchor: { x: number; y: number };
+}
+
 /** Whether a tap on an army marker ends there instead of reaching the tile: the send picker is open, or the host's `armyTapStopsAtMarker` said so. */
 export function armyTapStopsHere(armies: readonly ArmyOverlayMarker[], handled: boolean | undefined): boolean {
   return handled === true || armyTapSwallowed(armies);
 }
 
 /**
- * The id of the army marker under canvas point `screen`, nearest first. While the send picker marks armies (`pick`) only those are
- * hit; otherwise every own marker is (a foreign army is not ours to select). `placed` are the markers' resolved screen points.
+ * The ids of every army marker under canvas point `screen`, topmost first (nearest to the point; of two equally near, the one drawn
+ * later). While the send picker marks armies (`pick`) only those are hit. `scope` `own` leaves foreign markers out (a foreign army is
+ * not ours to select), `all` keeps them (what the hover card and the army ring are about). `placed` are the markers' resolved
+ * screen points.
  */
+export function armyMarkersAt(
+  armies: readonly ArmyOverlayMarker[],
+  placed: readonly { id: string; x: number; y: number }[],
+  screen: { x: number; y: number },
+  hitCentre: (p: { x: number; y: number }, isFleet: boolean) => { x: number; y: number },
+  scope: 'own' | 'all' = 'all',
+): string[] {
+  const picking = armyTapSwallowed(armies);
+  const hits: { id: string; distance: number; order: number }[] = [];
+  placed.forEach((p, order) => {
+    const army = armies.find((a) => a.id === p.id);
+    if (!army || (picking ? !army.pick : scope === 'own' && army.foreign)) return;
+    const c = hitCentre(p, army.isFleet);
+    const distance = Math.hypot(screen.x - c.x, screen.y - c.y);
+    if (distance <= PICK_RING_RADIUS + 4) hits.push({ id: army.id, distance, order });
+  });
+  hits.sort((a, b) => a.distance - b.distance || b.order - a.order);
+  return hits.map((h) => h.id);
+}
+
+/** The nearest own (or, while picking, pickable) marker under `screen`: the first of `armyMarkersAt`'s own markers. */
 export function armyMarkerAt(
   armies: readonly ArmyOverlayMarker[],
   placed: readonly { id: string; x: number; y: number }[],
   screen: { x: number; y: number },
   hitCentre: (p: { x: number; y: number }, isFleet: boolean) => { x: number; y: number },
 ): string | null {
-  const picking = armyTapSwallowed(armies);
-  let best: { id: string; distance: number } | null = null;
-  for (const p of placed) {
-    const army = armies.find((a) => a.id === p.id);
-    if (!army || (picking ? !army.pick : army.foreign)) continue;
-    const c = hitCentre(p, army.isFleet);
-    const distance = Math.hypot(screen.x - c.x, screen.y - c.y);
-    if (distance <= PICK_RING_RADIUS + 4 && (!best || distance < best.distance)) best = { id: army.id, distance };
-  }
-  return best?.id ?? null;
+  return armyMarkersAt(armies, placed, screen, hitCentre, 'own')[0] ?? null;
 }
 
-/** Whether `army` lifts our fog live: only our own armies on the march (a foreign army's sight is its owner's). */
+/** Whether `army` lifts our fog live: our own armies on the march, and a guildmate's (shared vision, §1a); never a rival's. */
 export function grantsArmyVision(army: ArmyOverlayMarker): boolean {
-  return !!army.movement && !army.foreign;
+  return !!army.movement && (!army.foreign || !!army.sharesVision);
 }
 
 /**
@@ -954,6 +1063,12 @@ export function fadeAlphaAt(elapsedMs: number, delayMs: number, durationMs: numb
 // One tile-art size for both views — see the module comment above.
 export const TILE_W = 168;
 export const TILE_H = TILE_W * TILE_ART_TOPFACE_H_FRAC;
+
+/**
+ * Tolerance for "on the edge" when drawing an army route: the line may run along the edge of (or touch a vertex of) a hex
+ * that is not on the route, but not enter its interior by more than this, in world px.
+ */
+const ROUTE_LINE_EPS = 1e-6 * TILE_H;
 const TILE_CANVAS_H = TILE_W * (TILE_ART_NATIVE_H / TILE_ART_NATIVE_W);
 const TILE_TOPFACE_Y_OFFSET = TILE_W * TILE_ART_TOPFACE_Y_FRAC;
 // How far past the viewport edge (world-space) coordsInRect/isEntirelyDeepFog
@@ -998,9 +1113,56 @@ function hexInBounds(c: AxialCoord, b: ReturnType<typeof hexBoundsOfRect>): bool
   return c.q >= b.colMin && c.q <= b.colMax && row >= b.rowMin && row <= b.rowMax;
 }
 
+/** The quick build's ghost: `type` as it would look on `coord`, and whether the build ring lets it be placed there. */
+export interface BuildGhost {
+  coord: AxialCoord;
+  type: string;
+  fits: boolean;
+}
+/**
+ * Which of `c`'s six neighbours a wall ghost counts as wall when it picks its piece: the built walls (`built`, the world model's
+ * `wallNeighbourFlags`) and the other hexes of the painted line that will be built (`lineWalls`, the fitting wall ghosts). A red ghost
+ * is left out of the order, so it does not join its neighbours; it still takes its own piece from them.
+ */
+export function ghostWallNeighbourFlags(c: AxialCoord, built: readonly boolean[], lineWalls: ReadonlySet<string>): boolean[] {
+  return neighbors(c).map((n, i) => built[i] || lineWalls.has(coordKey(n)));
+}
+
+/** The keys of a ghost line's fitting wall hexes: what `ghostWallNeighbourFlags` counts as wall besides the built ones. */
+export function fittingWallGhostKeys(ghosts: readonly BuildGhost[]): Set<string> {
+  return new Set(ghosts.filter((g) => g.fits && isWallBuilding(g.type)).map((g) => coordKey(g.coord)));
+}
+
+/** The hex outline of a ghost that fits (`--rank-up`) and the red of a refused build (`--rival`, as in realmColours.ts), which also tints the ghost. */
+const BUILD_GHOST_FITS_COLOR = 0x4caf6a;
+const BUILD_GHOST_BLOCKED_COLOR = 0xe2705f;
+const BUILD_GHOST_ALPHA = 0.65;
+/** The dark line under the ghost's outline, so green still reads on grass and forest. */
+const BUILD_GHOST_UNDERLINE = 0x0a141b;
+
+/** The ground a peak-covered hex stands on: the grass block, in the hex's own rotation (the pieces are a topping on it). */
+function peakGroundOf(tile: Tile): Tile {
+  return { ...tile, terrain: 'grass', forestKind: undefined, buildingType: undefined, buildingLevel: undefined, giant: undefined };
+}
+
+const loggedMissingPeakHexes = new Set<string>();
+/** Dev only: names a peak-covered hex that draws single-tile because the `peak` pack lacks its frame, once per hex. */
+function logMissingPeakFrame(c: AxialCoord, coverage: PeakCoverage, partMissing: boolean) {
+  const key = coordKey(c);
+  if (loggedMissingPeakHexes.has(key)) return;
+  loggedMissingPeakHexes.add(key);
+  const { placement, hex } = coverage;
+  const what = partMissing
+    ? `part ${hex.q},${hex.r} of ${placement.piece} (${placement.orientation})`
+    : `base ${coverage.base!.family} (${coverage.base!.orientation})`;
+  console.warn(`peak: hex ${c.q},${c.r} draws single-tile, the peak pack has no ${what}`);
+}
+
 /** What a hex's terrain art is, decided once by `terrainArtPlanAt`. */
 type TerrainArtPlan =
   | { kind: 'giant'; tile: Tile }
+  // A hex a peak piece covers on a `peak` world (peakPieces.ts): its part as the top, its base override or the grass base under it.
+  | { kind: 'peak'; tile: Tile; top: Texture; base?: Texture }
   | { kind: 'river'; river: RiverTile }
   // A camp, endgame site, wall (`animated: false`), river building or plain tile (`plain`).
   | { kind: 'art'; tile: Tile; art?: RiverArt; animated: boolean; plain?: boolean };
@@ -1890,6 +2052,23 @@ export function clampAnimationDeltaMs(deltaMs: number, maxMs = 100): number {
   return Math.min(deltaMs, maxMs);
 }
 
+/** Realm wash strength (layer alpha) on the world map, at every zoom. */
+export const WORLD_REALM_WASH_ALPHA = 0.32;
+/** Realm wash strength in the settlement view at the default zoom and below. */
+export const SETTLEMENT_REALM_WASH_ALPHA = 0.22;
+/** Realm wash strength in the settlement view at twice the default zoom and above. */
+export const SETTLEMENT_REALM_WASH_ALPHA_CLOSE = 0.12;
+
+/**
+ * The realm wash's strength: constant on the world map; in the settlement view it fades linearly from
+ * `SETTLEMENT_REALM_WASH_ALPHA` at the default zoom down to `SETTLEMENT_REALM_WASH_ALPHA_CLOSE` at twice that zoom, clamped.
+ */
+export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): number {
+  if (mode === 'world') return WORLD_REALM_WASH_ALPHA;
+  const t = Math.min(1, Math.max(0, (zoom - SETTLEMENT_DEFAULT_ZOOM) / SETTLEMENT_DEFAULT_ZOOM));
+  return SETTLEMENT_REALM_WASH_ALPHA + (SETTLEMENT_REALM_WASH_ALPHA_CLOSE - SETTLEMENT_REALM_WASH_ALPHA) * t;
+}
+
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
@@ -1900,11 +2079,14 @@ export type WorldLayerName =
   | 'waves'
   | 'terrainFlat'
   | 'rivers'
+  | 'realmWash'
   | 'borders'
   | 'hover'
   | 'terrainTop'
   | 'range'
-  | 'highlight';
+  | 'millReach'
+  | 'highlight'
+  | 'buildGhost';
 
 /**
  * The order `world`'s children are added in — docs/design/water-shader.md §3.2
@@ -1942,7 +2124,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['borders', 'hover', 'terrainTop', 'range', 'highlight'];
+  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2317,6 +2499,9 @@ export class HexMapRenderer {
   // rebuildAll, stale (matching every other rebuild-driven field) for the
   // frames between rebuilds during a drag.
   private deepFogOnly = false;
+  // The realm wash (area fill of every owned hex), kept apart from the border lines so its strength can follow the zoom through
+  // the layer's own alpha (realmWashAlpha, set in applyCameraTransform) without a rebuild.
+  private realmWashLayer = new Graphics();
   private borderLayer = new Graphics();
   // Settlement mode: one Graphics per bordered hex holding that hex's FRONT border edges, parented to `terrainTop` at
   // the hex's depth key + BORDER_FRONT_Z so they draw over the hex's own topping (+0.5 is its animation overlay) but
@@ -2324,6 +2509,18 @@ export class HexMapRenderer {
   private borderFrontPool: Graphics[] = [];
   private riverLayer = new Graphics();
   private hoverLayer = new Graphics();
+  // The quick build's ghosts (`setBuildGhosts`): the would-be building of the hovered hex (or of every hex of a painted wall line),
+  // faded, above the ground art. Each ghost hex gets its own green or red outline here too (`applyBuildGhosts`), above the trees;
+  // the hover outline skips it.
+  private buildGhostLayer = new Container();
+  // One sprite per ghost, pooled (wall painting shows a whole line of them); unused ones are hidden.
+  private buildGhostSprites: Sprite[] = [];
+  // The ghosts' hex outlines, in the ghost layer above the trees (the settlement view's hover outline lies under them).
+  private buildGhostOutline = new Graphics();
+  private buildGhostStates: BuildGhost[] = [];
+  /** Where each ghost sprite rests (world units), by sprite index; the shake offsets them from here. */
+  private buildGhostRests: { x: number; y: number }[] = [];
+  private buildGhostShake: { startedAt: number; reducedMotion: boolean } | null = null;
   // zip 6a: "click to place" — a persistent (not hover-gated) pulsing glow
   // on `options.highlightCoord`, redrawn every tick since the pulse itself
   // is time-based, unlike everything else here which only redraws on a
@@ -2352,6 +2549,23 @@ export class HexMapRenderer {
   // hidden under fog with no extra check needed here.
   private rangeLayer = new Graphics();
   private rangeOverlay: AxialCoord[] | null = null;
+  // The selected radius-boost mill's reach (`setMillReach`): the tint, the dashed border, the arrows on the boosted buildings and the
+  // boost label. Animated from `onTick` (`drawMillReach`) while its IN/OUT phase runs, drawn once when settled.
+  private millReachLayer = new Container();
+  private millReachGraphics = new Graphics();
+  private millReachLabel = new Text({
+    text: '',
+    style: {
+      fontFamily: 'Outfit',
+      fontWeight: '800',
+      fontSize: MILL_REACH_FONT_SIZE,
+      fill: GOLD,
+      stroke: { color: MILL_REACH_NAVY, width: MILL_REACH_FONT_SIZE * 0.18, join: 'round' },
+    },
+    resolution: 3,
+  });
+  private millReach: MillReachState | null = null;
+  private hudMotion = true;
   // Construction progress dials — just stores data, drawn every tick into
   // `highlightLayer` (above the buildings) in settlement mode only.
   private constructionDials: ConstructionDial[] | null = null;
@@ -2431,6 +2645,10 @@ export class HexMapRenderer {
   // Read back by `lastArmyOverlayFrame()` — recorded by drawArmyOverlay as it
   // draws, so it always describes the frame actually on screen.
   private armyOverlayFrame: ArmyOverlayFrame = { armies: [], waypoints: [], targets: [], iconsReady: false };
+  /** The markers under the mouse pointer, topmost first (`syncArmyHover`): the first wears the hover ring. */
+  private hoveredArmyIds: string[] = [];
+  /** Where the topmost hovered marker was when `onArmyHover` last reported it. */
+  private hoveredArmyAt: { x: number; y: number } | null = null;
   // Issue #94 "keep it poll-tolerant": per army, the world-space point its
   // marker is currently drawn at, plus which leg produced it. Interpolating a
   // frozen leg is already jump-free across polls (same inputs, same answer),
@@ -2488,6 +2706,10 @@ export class HexMapRenderer {
    * once-per-instance guard as `wastedPackLoading`, see `maybeLoadFrozenPack`.
    */
   private frozenPackLoading: Promise<void> | null = null;
+  /** Set once the `peak` pack's load has been kicked off — see `maybeLoadPeakPack`. */
+  private peakPackLoading: Promise<void> | null = null;
+  /** True once the `peak` pack is merged in: a covered hex without its frame only counts as missing art from then on. */
+  private peakPackLoaded = false;
 
   /**
    * Whether `buildings-anim` art should be loaded/drawn — set from outside
@@ -2568,6 +2790,10 @@ export class HexMapRenderer {
   // stays within the tap slop for LONG_PRESS_MS fires `onLongPress`, and touch taps no longer wait out the double-tap window
   // (`handleTap`): the mode that turns this on is one where repeated taps on one spot must each count.
   private longPressEnabled = false;
+  // Paint drag (`setPaintDragEnabled`): off, a press pans as it always did. On, a primary press starts a paint drag instead (checked
+  // at the press only: a drag that has begun runs on whatever the switch does meanwhile).
+  private paintDragEnabled = false;
+  private paintDrag: { pointerId: number; origin: AxialCoord; last: AxialCoord; started: boolean } | null = null;
   private longPressScreen: { x: number; y: number } | null = null;
   private longPress = new LongPressTracker(
     {
@@ -2635,6 +2861,8 @@ export class HexMapRenderer {
   private options: HexMapRendererOptions;
 
   constructor(options: HexMapRendererOptions) {
+    this.millReachLabel.visible = false;
+    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
@@ -2831,11 +3059,14 @@ export class HexMapRenderer {
       waves: this.waveLayer,
       terrainFlat: this.terrainFlat,
       rivers: this.riverLayer,
+      realmWash: this.realmWashLayer,
       borders: this.borderLayer,
       hover: this.hoverLayer,
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
+      millReach: this.millReachLayer,
       highlight: this.highlightLayer,
+      buildGhost: this.buildGhostLayer,
     };
   }
 
@@ -3048,6 +3279,7 @@ export class HexMapRenderer {
       this.viewport.width / 2 - this.camera.x * this.camera.zoom,
       this.viewport.height / 2 - this.camera.y * this.camera.zoom,
     );
+    this.realmWashLayer.alpha = realmWashAlpha(this.options.mode, this.camera.zoom);
     // The fog mist quad and the desaturation filter are genuinely screen-space (see the class-level comment
     // on whiteMistLayer/fogDesaturateFilter) — no transform to sync, just the raw
     // camera/viewport values their shader uses to invert screen -> world
@@ -3064,6 +3296,7 @@ export class HexMapRenderer {
     this.mapAnimMs += this.app!.ticker.deltaMS * waterDebugTuning.mapAnimationSpeed;
     this.advanceTopAnimations(clampAnimationDeltaMs(this.app!.ticker.deltaMS) * waterDebugTuning.mapAnimationSpeed);
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
+    this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
     // modes, not just settlement: the governor is measuring this device's
     // general Pixi frame rate (worldModel.tick, fog, markers, the camera
@@ -3134,7 +3367,10 @@ export class HexMapRenderer {
       this.darkTierFiltered = darkTierVisible;
       this.underFogLayer.filters = darkTierVisible ? [this.fogDesaturateFilter] : [];
     }
-    if (darkTierVisible) this.fogDesaturateFilter.setTuning(fogDebugTuning);
+    if (darkTierVisible) this.fogDesaturateFilter.setTuning(
+        fogDebugTuning,
+        this.options.mode === 'world' ? fogDebugTuning.worldDesaturate : fogDebugTuning.desaturate,
+      );
     const debug = {
       warpEnabled: fogDebugFlags.warp,
       showRawMask: fogDebugFlags.showRawMask,
@@ -3144,6 +3380,7 @@ export class HexMapRenderer {
     this.fogField.tick(now, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
     this.drawHighlight();
+    this.drawMillReach();
   };
 
   /**
@@ -3178,6 +3415,108 @@ export class HexMapRenderer {
    */
   private animateCameraTo(target: Camera, durationMs: number) {
     this.cameraAnim = { from: { ...this.camera }, to: target, startedAt: performance.now(), durationMs };
+  }
+
+  /**
+   * Shows the reach of the selected radius-boost mill (see `millReachFor`): the tinted hexes, a dashed border, an arrow on every
+   * boosted building and `label` (the boost) on the border. New data plays the IN animation (replacing what was shown); null plays
+   * OUT and then clears. Setting what is already shown changes nothing.
+   */
+  setMillReach(data: MillReachData | null) {
+    const shown = this.millReach;
+    if (!data) {
+      if (shown && shown.phase === 'in') this.millReach = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      return;
+    }
+    const key = millReachKey(data);
+    if (shown && shown.key === key && shown.phase === 'in') return;
+    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.reach], TILE_W, TILE_H));
+    const arrows = data.boosted.map((coord) => {
+      const grid = isoGridPosition(coord, TILE_W, TILE_H);
+      const centre = { x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET };
+      return { coord, at: borderFractionNear(loop, centre) };
+    });
+    this.millReach = {
+      key,
+      data,
+      loop,
+      halves: [halfPolyline(loop, 1), halfPolyline(loop, -1)],
+      arrows,
+      label: labelPlacement(loop, MILL_REACH_FONT_SIZE * 0.75),
+      phase: 'in',
+      startedAt: performance.now(),
+      settled: false,
+    };
+    this.millReachLabel.text = data.label;
+  }
+
+  /** Redraws the mill reach while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
+  private drawMillReach(force = false) {
+    const state = this.millReach;
+    if (!state) return;
+    if (state.settled && !force) return;
+    const frame = millReachFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
+    const g = this.millReachGraphics;
+    g.clear();
+    if (state.phase === 'out' && frame.done) {
+      this.millReach = null;
+      this.millReachLabel.visible = false;
+      return;
+    }
+    const data = state.data;
+    const boosted = new Set(data.boosted.map((c) => `${c.q},${c.r}`));
+    for (const c of data.reach) {
+      if (boosted.has(`${c.q},${c.r}`)) continue;
+      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: MILL_REACH_TINT_ALPHA * frame.tintAlpha });
+    }
+    const boostedFill = MILL_REACH_TINT_ALPHA * frame.tintAlpha + (MILL_REACH_BOOSTED_ALPHA - MILL_REACH_TINT_ALPHA) * frame.outlineAlpha;
+    for (const c of data.boosted) {
+      drawHexOutline(g, this.hexOutline(c, MILL_REACH_OUTLINE_WIDTH), GOLD, boostedFill, MILL_REACH_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    }
+    this.drawMillReachBorder(state, frame);
+    state.arrows.forEach((arrow, i) => this.drawMillReachArrow(arrow.coord, frame.arrows[i]!));
+    this.positionMillReachLabel(state.label, frame);
+    if (frame.done) state.settled = true;
+  }
+
+  private drawMillReachBorder(state: MillReachState, frame: MillReachFrame) {
+    if (frame.border <= 0) return;
+    for (const half of state.halves) {
+      for (const dash of dashPolyline(polylineUpTo(half, frame.border), MILL_REACH_DASH_ON, MILL_REACH_DASH_OFF)) {
+        this.millReachGraphics.moveTo(dash[0]!.x, dash[0]!.y);
+        for (const p of dash.slice(1)) this.millReachGraphics.lineTo(p.x, p.y);
+      }
+    }
+    this.millReachGraphics.stroke({ width: MILL_REACH_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
+  }
+
+  /** A flat arrow in a ring lying on the hex: the disc and ring squashed by the ground perspective, the arrow pointing up the map. */
+  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    if (pop.alpha <= 0 || pop.scale <= 0) return;
+    const grid = isoGridPosition(coord, TILE_W, TILE_H);
+    const cx = grid.x + TILE_W / 2;
+    const cy = grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET;
+    const unit = ((TILE_W * MILL_REACH_ARROW_DIAMETER) / 2 / 12) * pop.scale;
+    const rx = 12 * unit;
+    const ry = rx * MILL_REACH_GROUND_SQUASH;
+    const g = this.millReachGraphics;
+    g.ellipse(cx, cy, rx, ry).fill({ color: MILL_REACH_NAVY, alpha: 0.55 * pop.alpha });
+    g.ellipse(cx, cy, rx, ry).stroke({ width: rx * 0.09, color: GOLD, alpha: pop.alpha });
+    g.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+  }
+
+  private positionMillReachLabel(placement: LabelPlacement | null, frame: MillReachFrame) {
+    const text = this.millReachLabel;
+    if (!placement || frame.label.alpha <= 0 || frame.label.scale <= 0) {
+      text.visible = false;
+      return;
+    }
+    text.visible = true;
+    text.anchor.set(0.5);
+    text.position.set(placement.x, placement.y);
+    text.rotation = placement.rotation;
+    text.scale.set(frame.label.scale);
+    text.alpha = frame.label.alpha;
   }
 
   /** Issue #159 part B: a flat white wash over every hex in range — fill only, no outline. Static: redrawn only when `setRangeOverlay` changes the hexes. */
@@ -3344,6 +3683,14 @@ export class HexMapRenderer {
         this.setCursor('grabbing');
         return;
       }
+      if (this.paintDragEnabled && screen && e.pointerType === 'mouse' && e.button === 0) {
+        this.dropPendingTap();
+        this.idleDrift = false;
+        const origin = this.hexAtPointer(screen).coord;
+        this.paintDrag = { pointerId: e.pointerId, origin, last: origin, started: false };
+        this.setHoveredCoord(null);
+        return;
+      }
       this.startDrag(e);
       if (this.longPressEnabled && screen && (e.pointerType !== 'mouse' || e.button === 0)) {
         this.longPressScreen = screen;
@@ -3478,6 +3825,21 @@ export class HexMapRenderer {
       this.options.onWaypointMove?.(this.waypointDrag.index, coord);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const screen = this.pointerScreen(e);
+      if (!screen) return;
+      const coord = this.hexAtPointer(screen).coord;
+      const drag = this.paintDrag;
+      if (coordKey(coord) === coordKey(drag.last)) return;
+      if (!drag.started) {
+        drag.started = true;
+        this.options.onPaintDrag?.('start', drag.origin);
+      }
+      drag.last = coord;
+      this.options.onPaintDrag?.('enter', coord);
+      return;
+    }
     if (!this.dragging) {
       if (this.interactionLocked) return;
       // "This pin is draggable" affordance, off the same hit-test the drag
@@ -3545,6 +3907,15 @@ export class HexMapRenderer {
       if (wasTap) this.options.onWaypointTap?.(index);
       return;
     }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      // A press that never left its hex is a plain tap (a Ctrl+click with the building in hand still builds it).
+      if (started) this.options.onPaintDrag?.('end', last);
+      else this.handleTap(e);
+      return;
+    }
     // Not a pointer this gesture is tracking (e.g. its down never reached
     // this canvas, or it already ended) — nothing to release.
     if (!this.dragging) return;
@@ -3565,6 +3936,13 @@ export class HexMapRenderer {
       if (e.pointerId !== this.waypointDrag.pointerId) return;
       this.waypointDrag = null;
       this.setCursor('');
+      return;
+    }
+    if (this.paintDrag) {
+      if (e.pointerId !== this.paintDrag.pointerId) return;
+      const { started, last } = this.paintDrag;
+      this.paintDrag = null;
+      if (started) this.options.onPaintDrag?.('end', last);
       return;
     }
     if (!this.dragging) return;
@@ -3721,7 +4099,7 @@ export class HexMapRenderer {
         .fill({ color: HOVER_FILL, alpha: 0.28 })
         .stroke({ width: 4, color: HOVER_STROKE, alpha: 1 });
     } else {
-      drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+      this.drawHoverOutline(coord);
     }
 
     if (mode === 'settlement') {
@@ -3729,6 +4107,111 @@ export class HexMapRenderer {
       const info = this.hoverInfoFor(tile, { x: grid.x, y: grid.y + this.topFaceDrop(coord) }, river);
       this.options.onHoverChange?.(onMarker ? { ...info, onMarker: true } : info);
     }
+  }
+
+  /** The plain hover outline of `coord`: white, or green / red while the quick build's ghost is on this hex (`setBuildGhosts`). */
+  private drawHoverOutline(coord: AxialCoord) {
+    // A ghost's hex: its outline is drawn in the ghost layer (`applyBuildGhosts`), above the trees.
+    if (this.buildGhostStates.some((g) => coordKey(g.coord) === coordKey(coord))) return;
+    drawHexOutline(this.hoverLayer, this.hexOutline(coord, 4), HOVER_FILL, 0.28, 4, HOVER_STROKE, 1);
+  }
+
+  /**
+   * The quick build's ghosts (premium, docs/design/quick-build.md): the level-1 art of each ghost's `type` drawn faded on its `coord`,
+   * and that hex's outline green where `fits` and red (with the ghost tinted red) where not; an empty list removes them all. A
+   * single hovered hex passes one ghost, wall painting passes a whole line. One sprite per ghost and one outline, redrawn only when a
+   * hex, a type or a verdict changes. Settlement view only.
+   */
+  setBuildGhosts(ghosts: readonly BuildGhost[]) {
+    const prev = this.buildGhostStates;
+    const same = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type && g.fits === ghosts[i].fits);
+    if (same) return;
+    this.buildGhostStates = ghosts.map((g) => ({ ...g }));
+    const sameHexes = prev.length === ghosts.length && prev.every((g, i) => coordKey(g.coord) === coordKey(ghosts[i].coord) && g.type === ghosts[i].type);
+    if (!sameHexes) this.buildGhostShake = null;
+    this.applyBuildGhosts();
+    // The outline follows: a hex that lost its ghost goes back to white, the hovered ghost hex gets its colour.
+    const hovered = this.hoveredKey;
+    if (hovered) {
+      const at = [...ghosts, ...prev].find((g) => coordKey(g.coord) === hovered)?.coord;
+      if (at && !this.options.worldModel.getTile(at.q, at.r).giant) {
+        this.hoverLayer.clear();
+        this.drawHoverOutline(at);
+      }
+    }
+  }
+
+  /** The ghosts shake sideways like a refused construction dial (same keyframes and time); with `reducedMotion` they do not move. */
+  shakeBuildGhost(reducedMotion: boolean) {
+    if (!this.buildGhostStates.length || reducedMotion) return;
+    this.buildGhostShake = { startedAt: performance.now(), reducedMotion };
+  }
+
+  /** The art the ghost shows for `type` on `coord`: the building's top (the ground stays the hex's own), else the whole tile as it would be drawn. */
+  private buildGhostArt(coord: AxialCoord, type: string, lineWalls: ReadonlySet<string>): { texture: Texture; crop?: { nativeY: number; nativeH: number } } | null {
+    const textures = this.textures;
+    if (!textures || this.options.mode !== 'settlement') return null;
+    const { worldModel } = this.options;
+    const tile = { ...worldModel.getTile(coord.q, coord.r), buildingType: type, buildingLevel: 1 } as Tile;
+    if (tile.giant) return null;
+    const plan = this.terrainArtPlanAt(coord, tile, worldModel.getRiverTile(coord.q, coord.r), lineWalls);
+    const base = this.baseArtOf(coord, plan);
+    if (plan.kind === 'art') {
+      const top = topTextureFor(textures, plan.tile, plan.art);
+      if (top) return { texture: top };
+    }
+    return base.top ?? base;
+  }
+
+  private applyBuildGhosts() {
+    const ghosts = this.buildGhostStates;
+    const outline = this.buildGhostOutline;
+    outline.clear();
+    if (!outline.parent) this.buildGhostLayer.addChildAt(outline, 0);
+    const settlement = this.options.mode === 'settlement';
+    this.buildGhostRests = [];
+    const lineWalls = fittingWallGhostKeys(ghosts);
+    ghosts.forEach((ghost, i) => {
+      if (settlement) {
+        const color = ghost.fits ? BUILD_GHOST_FITS_COLOR : BUILD_GHOST_BLOCKED_COLOR;
+        const hex = this.hexOutline(ghost.coord, 4);
+        drawHexOutline(outline, hex, color, 0, 7, BUILD_GHOST_UNDERLINE, 0.45);
+        drawHexOutline(outline, hex, color, 0.35, 4, color, 1);
+      }
+      const sprite = (this.buildGhostSprites[i] ??= new Sprite());
+      const art = this.buildGhostArt(ghost.coord, ghost.type, lineWalls);
+      if (!art) {
+        sprite.visible = false;
+        this.buildGhostRests[i] = { x: 0, y: 0 };
+        return;
+      }
+      if (!sprite.parent) this.buildGhostLayer.addChild(sprite);
+      const grid = isoGridPosition(ghost.coord, TILE_W, TILE_H);
+      const cropOffsetY = art.crop ? (TILE_W * art.crop.nativeY) / TILE_ART_NATIVE_W : 0;
+      sprite.texture = art.texture;
+      sprite.width = TILE_W;
+      sprite.height = art.crop ? (TILE_W * art.crop.nativeH) / TILE_ART_NATIVE_W : TILE_CANVAS_H;
+      this.buildGhostRests[i] = { x: grid.x, y: grid.y - TILE_TOPFACE_Y_OFFSET + cropOffsetY };
+      sprite.position.set(this.buildGhostRests[i].x, this.buildGhostRests[i].y);
+      sprite.alpha = BUILD_GHOST_ALPHA;
+      sprite.tint = ghost.fits ? 0xffffff : BUILD_GHOST_BLOCKED_COLOR;
+      sprite.visible = true;
+    });
+    for (let i = ghosts.length; i < this.buildGhostSprites.length; i++) this.buildGhostSprites[i].visible = false;
+  }
+
+  /** Per tick: the refused ghosts' shake, in screen px converted to world units. */
+  private tickBuildGhostShake() {
+    const shake = this.buildGhostShake;
+    if (!shake) return;
+    const elapsed = performance.now() - shake.startedAt;
+    const done = elapsed >= REJECT_SHAKE_MS;
+    const offset = done ? 0 : rejectShakeOffset(elapsed, shake.reducedMotion);
+    this.buildGhostRests.forEach((rest, i) => {
+      const sprite = this.buildGhostSprites[i];
+      if (sprite) sprite.position.x = rest.x + offset / this.camera.zoom;
+    });
+    if (done) this.buildGhostShake = null;
   }
 
   /**
@@ -4129,13 +4612,9 @@ export class HexMapRenderer {
     // Touch/pen has no hover: the HTML markers (construction dials included) reveal themselves from this tap, which still reaches the tile.
     if (e.pointerType !== 'mouse') this.tapObserver?.(screen);
     // An army's marker is a button while the send picker is open: the tap picks it instead of reaching the tile below. Otherwise the
-    // tap also selects the army but still reaches the tile (ring menu, waypoint drafts), so a hex holding an army stays tappable,
-    // unless the host reports the tap as fully handled (a moving army: selection only, no ring).
-    const armyId = this.pickedArmyAt(screen);
-    if (armyId) {
-      this.options.onArmyTap?.(armyId, screen);
-      if (armyTapStopsHere(this.armyOverlay?.armies ?? [], this.options.armyTapStopsAtMarker?.(armyId))) return;
-    }
+    // tap also reports every marker under it (own and foreign) and the host decides: it may fully handle the tap (a ring or sheet for the
+    // army), or let it reach the tile (ring menu, waypoint drafts), so a hex holding an army stays tappable.
+    const armyIds = this.armiesAt(screen, 'all');
     // A tap on an HTML marker (the building HUD's dial or box) means the hex it belongs to, not the one it is drawn over.
     const { coord } = this.hexAtPointer(screen);
     const tile = this.options.worldModel.getTile(coord.q, coord.r);
@@ -4145,6 +4624,12 @@ export class HexMapRenderer {
     // tile regardless of exactly where within it the player clicked.
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     const anchor = this.toScreen({ x: grid.x + TILE_W / 2, y: grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET });
+    if (armyIds.length > 0) {
+      const first = this.armyOverlayFrame.armies.find((a) => a.id === armyIds[0]);
+      const marker = first ? this.armyHitCentre(first, this.armyOverlay?.armies.find((a) => a.id === first.id)?.isFleet ?? false) : screen;
+      this.options.onArmyTap?.(armyIds[0], screen, { armyIds, marker, coord, tile, anchor });
+      if (armyTapStopsHere(this.armyOverlay?.armies ?? [], this.options.armyTapStopsAtMarker?.(armyIds[0]))) return;
+    }
     this.options.onHexClick?.(coord, tile, anchor);
   }
 
@@ -4153,11 +4638,11 @@ export class HexMapRenderer {
     return { x: p.x, y: isFleet ? p.y : p.y - 14 };
   }
 
-  /** The id of the army marker under canvas point `screen` (see `armyMarkerAt`). */
-  private pickedArmyAt(screen: { x: number; y: number }): string | null {
+  /** The ids of the army markers under canvas point `screen`, topmost first (see `armyMarkersAt`). */
+  private armiesAt(screen: { x: number; y: number }, scope: 'own' | 'all'): string[] {
     const overlay = this.armyOverlay;
-    if (!overlay) return null;
-    return armyMarkerAt(overlay.armies, this.armyOverlayFrame.armies, screen, (p, isFleet) => this.armyHitCentre(p, isFleet));
+    if (!overlay) return [];
+    return armyMarkersAt(overlay.armies, this.armyOverlayFrame.armies, screen, (p, isFleet) => this.armyHitCentre(p, isFleet), scope);
   }
 
   /**
@@ -4355,6 +4840,11 @@ export class HexMapRenderer {
     this.fogMotion = enabled;
   }
 
+  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the mill reach only fades instead of drawing and popping. */
+  setHudMotion(enabled: boolean) {
+    this.hudMotion = enabled;
+  }
+
   /**
    * Turns `buildings-anim` art on/off, per the `animationPreference`
    * singleton (see `useHexMapRenderer`'s wiring). Just records the wanted
@@ -4491,11 +4981,34 @@ export class HexMapRenderer {
       });
   }
 
+  /**
+   * Loads the `peak` atlas pack (`peak-terrain` — see `loadPackAtlases`) on a world whose `mountainStyle` is `peak`, and merges
+   * it into `this.textures`, same shape as `maybeLoadFrozenPack`. A `singleTile` world never loads it. Until it lands (or if it
+   * fails) every peak-covered hex draws single-tile.
+   */
+  private maybeLoadPeakPack() {
+    if (this.options.mode !== 'settlement' || !this.textures) return;
+    if (this.peakPackLoading) return;
+    if (this.options.worldModel.getMountainStyle() !== 'peak') return;
+
+    this.peakPackLoading = loadPackAtlases('peak')
+      .then((peak) => {
+        if (this.destroyed || !this.textures) return;
+        this.textures = mergeTileTextures(this.textures, peak);
+        this.peakPackLoaded = true;
+        this.rebuildAll();
+      })
+      .catch((err) => {
+        console.warn('Peak atlas pack failed to load; peak mountains stay on single-tile art', err);
+      });
+  }
+
   private rebuildAll() {
     if (!this.app) return;
     if (this.options.mode === 'settlement' && !this.textures) return;
     this.maybeLoadWastedPack();
     this.maybeLoadFrozenPack();
+    this.maybeLoadPeakPack();
     this.syncAnimationAtlases();
     this.lastBuiltCamera = { ...this.camera };
     const rebuildStart = performance.now();
@@ -4858,24 +5371,31 @@ export class HexMapRenderer {
    * - a wildlife camp draws its guarded art on the ground's base (a river camp brings its own river base); a camp whose art cannot
    *   be resolved falls through and draws as plain ground;
    * - an Utgard wall piece or a Jötun watchtower draws its server-resolved piece at its current level;
-   * - a wall hex (palisade or gate) draws the piece its wall neighbours decide, without an animated top;
+   * - a wall hex (palisade or gate) draws the piece its wall neighbours decide, without an animated top (a build ghost also counts
+   *   the painted line's fitting hexes, `ghostLineWalls`, as wall);
    * - a Sawmill/Crop Mill on a river tile draws its building+river composite instead of the plain river art;
    * - a river hex draws its river art;
    * - anything else draws the plain tile.
    */
-  private terrainArtPlanAt(c: AxialCoord, tile: Tile, river: RiverTile | undefined): TerrainArtPlan {
+  private terrainArtPlanAt(c: AxialCoord, tile: Tile, river: RiverTile | undefined, ghostLineWalls?: ReadonlySet<string>): TerrainArtPlan {
     const { worldModel } = this.options;
     const textures = this.textures!;
-    if (tile.giant) return { kind: 'giant', tile };
+    if (tile.giant) {
+      // On a peak-style world the mountain giant stands on a range core (the peak rule's giant slot): the core's own peak
+      // piece draws it, so the range stays one landform instead of the single-tile giant art cutting into it.
+      const peak = tile.giant.family === 'giantmountain' ? this.peakPlanAt(c, tile) : undefined;
+      return peak ?? { kind: 'giant', tile };
+    }
     if (drawnCampOf(tile)) {
       const campArt = campArtFor(textures, tile, river);
       if (campArt) return { kind: 'art', tile: { ...tile, orientation: campArt.orientation }, art: campArt.riverArt, animated: true };
     }
     const endgame = endgameDrawTile(tile);
     if (endgame) return { kind: 'art', tile: endgame.tile, art: endgame.art, animated: true };
-    if (tile.buildingType === 'palisade' || tile.buildingType === 'palisadegate') {
+    if (isWallBuilding(tile.buildingType)) {
+      const built = worldModel.wallNeighbourFlags(c);
       const art = palisadeArtFor({
-        wallNeighbours: worldModel.wallNeighbourFlags(c),
+        wallNeighbours: ghostLineWalls ? ghostWallNeighbourFlags(c, built, ghostLineWalls) : built,
         coastalWater: tile.terrain === 'sea',
         gate: tile.buildingType === 'palisadegate',
       });
@@ -4883,8 +5403,28 @@ export class HexMapRenderer {
     }
     const riverArt = river && tile.buildingType ? riverBuildingArtFor(tile.buildingType, river) : undefined;
     if (riverArt) return { kind: 'art', tile, art: riverArt, animated: true };
+    const peak = this.peakPlanAt(c, tile);
+    if (peak) return peak;
     if (river) return { kind: 'river', river };
     return { kind: 'art', tile, animated: true, plain: true };
+  }
+
+  /**
+   * The peak piece plan of a hex (`peakPieces.ts`), on a world whose `mountainStyle` is `peak` only. A covered hex whose part
+   * frame (or base override, on a water look's outflow hex) is missing from the loaded `peak` pack draws single-tile through the
+   * ordinary plan instead; in dev each such hex is logged once. Without the pack every covered hex draws single-tile.
+   */
+  private peakPlanAt(c: AxialCoord, tile: Tile): TerrainArtPlan | undefined {
+    const { worldModel } = this.options;
+    if (worldModel.getMountainStyle() !== 'peak') return undefined;
+    const coverage = worldModel.peakCoverageAt(c);
+    if (!coverage) return undefined;
+    const textures = this.textures!;
+    const top = peakTopTextureFor(textures, coverage);
+    const base = peakBaseTextureFor(textures, coverage);
+    if (top && (base || !coverage.base)) return { kind: 'peak', tile, top, base };
+    if (import.meta.env.DEV && this.peakPackLoaded) logMissingPeakFrame(c, coverage, !top);
+    return undefined;
   }
 
   /**
@@ -4896,6 +5436,9 @@ export class HexMapRenderer {
     switch (plan.kind) {
       case 'giant':
         return { texture: baseTextureFor(textures, plan.tile) };
+      case 'peak':
+        // Every covered hex stands on the grass block (the pieces are a topping on it), unless the piece names a base there.
+        return { texture: plan.base ?? baseTextureFor(textures, peakGroundOf(plan.tile)) };
       case 'river': {
         const { base, top } = this.riverTexturesAt(c, plan.river);
         return { texture: base, top: { texture: top } };
@@ -5000,6 +5543,9 @@ export class HexMapRenderer {
           // rather than throwing or showing a placeholder.
           topEntries.set(key, { texture: giantTexture, coord: c, crop: giantCrop(giantTexture.height), anim: giantAnim });
         }
+      } else if (plan.kind === 'peak') {
+        // The part depth-sorts with its own hex like any top sprite: the reference compositor's order (compose_peakstyle.py).
+        topEntries.set(key, { texture: plan.top, coord: c, crop: giantCrop(plan.top.height) });
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
@@ -5752,6 +6298,7 @@ export class HexMapRenderer {
 
   private rebuildBorders(coords: AxialCoord[], fogActive: boolean, deepFogOnly: boolean) {
     const { worldModel, mode, playerId } = this.options;
+    this.realmWashLayer.clear();
     this.borderLayer.clear();
     let frontUsed = 0;
     // Hide the pooled front-edge graphics up front: every early return below leaves them hidden.
@@ -5791,8 +6338,10 @@ export class HexMapRenderer {
       const owner = worldModel.getSettlement(ownerId);
       const color = realmColor(owner, playerId);
 
-      // "Glow+wash" (docs/design/zip-brainstorms.md, zip 9): a soft
-      // translucent fill across every owned hex ("wash"), with a brighter,
+      // "Glow+wash" (docs/design/zip-brainstorms.md, zip 9): a translucent
+      // fill across every owned hex ("wash", drawn opaque into realmWashLayer, whose layer alpha
+      // is the strength — see realmWashAlpha; the washes tessellate and never overlap, so that
+      // looks the same as a per-fill alpha), with a brighter,
       // thicker stroke reserved for the realm's *outer* edges only
       // ("glow") — drawn as two overlapping strokes (a wide, faint one
       // under a thin, solid one) to fake a soft glow without a dedicated
@@ -5801,7 +6350,7 @@ export class HexMapRenderer {
       // drew a solid mesh over the whole realm instead of a border around it.
       // On a coast the line sits on the waterline the player sees (sea art's top face is lower than land's), see realmBorderWaterline.
       const { wash, lines } = waterline.hexGeometry(c, worldModel.realmBorderKeyAt(c.q, c.r)!);
-      this.borderLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color, alpha: 0.12 });
+      this.realmWashLayer.poly(wash.flatMap((p) => [p.x, p.y])).fill({ color });
 
       // Back edges (and in world mode, which has no tall art, all edges) stay in the layer under the toppings; in
       // settlement mode the front edges go to their own graphic in terrainTop so the hex's own art can't hide them.
@@ -6628,6 +7177,23 @@ export class HexMapRenderer {
     this.fogViewportListener(range);
   }
 
+  /**
+   * World-space display points of a route, one per hex (see `routeDisplayPoints`): the line and the army marker follow
+   * these instead of the hex centres. Memoized per route, since the marker reads it every frame.
+   */
+  private routeDisplayWorld(route: readonly AxialCoord[]): { x: number; y: number }[] {
+    const key = route.map(coordKey).join(';');
+    let points = this.routeDisplayCache.get(key);
+    if (!points) {
+      points = routeDisplayPointsOnMap(route, TILE_W, TILE_H, ROUTE_LINE_EPS);
+      if (this.routeDisplayCache.size >= 8) this.routeDisplayCache.clear();
+      this.routeDisplayCache.set(key, points);
+    }
+    return points;
+  }
+
+  private readonly routeDisplayCache = new Map<string, { x: number; y: number }[]>();
+
   /** World-space centre of a hex's top face — `hexCenterScreen` before the camera transform. */
   private hexCenterWorld(coord: AxialCoord): { x: number; y: number } {
     return hexCenterWorldOf(coord);
@@ -6673,8 +7239,9 @@ export class HexMapRenderer {
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
     if (progress && !progress.arrived) {
-      const from = this.hexCenterWorld(progress.from);
-      const to = this.hexCenterWorld(progress.to);
+      const display = this.routeDisplayWorld(movement!.path);
+      const from = display[progress.legIndex];
+      const to = display[progress.legIndex + 1];
       target = lerpPoint(from, to, progress.t);
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
@@ -6807,7 +7374,7 @@ export class HexMapRenderer {
     const sink: ArmyDrawSink = { g, icons: this.staticIcons };
 
     if (overlay.route.length > 1) {
-      const points = overlay.route.map(at);
+      const points = this.routeDisplayWorld(overlay.route).map((w) => ({ x: w.x * zoom, y: w.y * zoom }));
       if (splitLeg >= 0) {
         this.drawRoute(sink, points.slice(0, splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(sink, points.slice(splitLeg + 1), { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -6892,6 +7459,7 @@ export class HexMapRenderer {
     };
     this.armyOverlayFrame = frame;
     if (!overlay) {
+      this.syncArmyHover(frame);
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
       return;
@@ -6930,8 +7498,9 @@ export class HexMapRenderer {
         progress && !progress.arrived && selected!.movement!.path.length === overlay.route.length ? progress : null;
       if (split) {
         // Only the leg being walked changes from frame to frame; the legs before and after it are in the static part.
-        const legStart = this.hexCenterScreen(overlay.route[split.legIndex]);
-        const legEnd = this.hexCenterScreen(overlay.route[split.legIndex + 1]);
+        const display = this.routeDisplayWorld(overlay.route);
+        const legStart = this.toScreen(display[split.legIndex]);
+        const legEnd = this.toScreen(display[split.legIndex + 1]);
         const marker = lerpPoint(legStart, legEnd, split.t);
         this.drawRoute(movingSink, [legStart, marker], { color: ROUTE_COLOR, alpha: 0.3, width: 2 });
         this.drawRoute(movingSink, [marker, legEnd], { color: ROUTE_COLOR, alpha: 0.85, width: 2 });
@@ -6968,7 +7537,7 @@ export class HexMapRenderer {
       // home or as a guest garrison already sits inside its settlement's own
       // explored/visible rings, same scope as the backend's own in-transit-
       // only condition (FogMaskService.GeneratePlayerMaskAsync).
-      // A foreign army's sight is its owner's, not ours: no live fog reveal from it.
+      // A rival's army lifts none of our fog; a guildmate's does (sharesVision), like our own.
       const vision = fogDebugFlags.armyVisionReveal ? armyVisionEntryOf(army, point) : null;
       if (vision) {
         armyVisionSources.push({ x: vision.x, y: vision.y, radiusHexes: vision.radiusHexes });
@@ -7059,10 +7628,12 @@ export class HexMapRenderer {
       }
     }
 
+    this.syncArmyHover(frame);
+
     // §1c: pushed every tick, independent of any mask fetch — see
     // FogField.setArmyVisionSources's own remarks on why this stays out
     // of the cached mask texture entirely.
-    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE);
+    this.fogField.setArmyVisionSources(armyVisionSources, ARMY_HEX_SIZE, { x: this.camera.x, y: this.camera.y });
     this.syncArmyCullSources(armyCullSourcesOf(armyVisionLegs));
 
     // Armies that have gone away (arrived home and been folded back) would
@@ -7073,6 +7644,33 @@ export class HexMapRenderer {
         if (!live.has(id)) this.armyPoints.delete(id);
       }
     }
+  }
+
+  /**
+   * The mouse pointer's army hover: which markers are under it on this frame's placement (every marker, `armyMarkersAt`), re-read every
+   * frame so a marching marker that moves under a still mouse (or a pan/zoom) keeps the hover right. The topmost one wears a ring in its
+   * colour (gold for our own, the realm colour for a foreign one); the host hears `onArmyHover` when the set changes or the topmost moves.
+   */
+  private syncArmyHover(frame: ArmyOverlayFrame) {
+    const overlay = this.armyOverlay;
+    const pointer = this.hoverPointer;
+    const ids =
+      overlay && pointer && !this.dragging && !this.interactionLocked
+        ? armyMarkersAt(overlay.armies, frame.armies, pointer, (p, isFleet) => this.armyHitCentre(p, isFleet), 'all')
+        : [];
+    const top = ids.length ? frame.armies.find((a) => a.id === ids[0]) : undefined;
+    const army = top ? overlay?.armies.find((a) => a.id === top.id) : undefined;
+    const centre = top && army ? this.armyHitCentre(top, army.isFleet) : null;
+    if (centre && army) {
+      const color = army.foreign ? armyMarkerColor(army) : GOLD;
+      this.armyFrameGraphics.circle(centre.x, centre.y, PICK_RING_RADIUS).fill({ color, alpha: 0.12 }).stroke({ width: 2.5, color, alpha: 1 });
+    }
+    const changed = ids.length !== this.hoveredArmyIds.length || ids.some((id, i) => id !== this.hoveredArmyIds[i]);
+    const moved = !!centre && (!this.hoveredArmyAt || Math.hypot(centre.x - this.hoveredArmyAt.x, centre.y - this.hoveredArmyAt.y) >= 1);
+    this.hoveredArmyIds = ids;
+    if (!changed && !moved) return;
+    this.hoveredArmyAt = centre;
+    this.options.onArmyHover?.(ids, centre ?? { x: 0, y: 0 });
   }
 
   /**
@@ -7106,6 +7704,17 @@ export class HexMapRenderer {
   }
 
   /**
+   * Points the renderer at another of the player's realms after a realm switch, without moving the camera: the camera's home
+   * (`settlementCameraOrigin`, `focusSettlementCamera`, `focusWorldCamera`) and everything drawn for "the open settlement" follow
+   * the new id from here on. Unlike `updateOptions` it never re-aims the camera, so the caller decides whether to centre.
+   */
+  setSettlementId(settlementId: string | undefined) {
+    if (this.options.settlementId === settlementId) return;
+    this.options = { ...this.options, settlementId };
+    if (this.app) this.rebuildAll();
+  }
+
+  /**
    * Switches the world map's camp paw symbols on or off (`showCampMarkers`). Unlike `updateOptions` it does not
    * re-aim the camera or rebuild the terrain: world mode redraws its markers every tick.
    */
@@ -7120,6 +7729,14 @@ export class HexMapRenderer {
   setLongPressEnabled(enabled: boolean) {
     this.longPressEnabled = enabled;
     if (!enabled) this.longPress.cancel();
+  }
+
+  /**
+   * Turns the paint drag on or off (`onPaintDrag`). Off is the renderer as it always was; on, a primary mouse press starts a paint
+   * drag instead of a camera pan. Read at the press: a drag that has started is not cut short by the switch going off.
+   */
+  setPaintDragEnabled(enabled: boolean) {
+    this.paintDragEnabled = enabled;
   }
 
   /**
@@ -7169,8 +7786,10 @@ export class HexMapRenderer {
     }
 
     this.options.mode = mode;
+    this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
+    this.drawMillReach(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.syncSeaBackdrop();
@@ -7373,8 +7992,8 @@ function strokeBorderPieces(g: Graphics, pieces: readonly BorderLinePiece[], col
 }
 
 const BORDER_STROKES: readonly (readonly [width: number, alpha: number])[] = [
-  [7, 0.25],
-  [2.5, 0.95],
+  [15.4, 0.25],
+  [5.5, 0.95],
 ];
 
 /** Fills and strokes a `loweredHexOutline`: the plain polygon path when nothing hides any of it, else the visible pieces. */

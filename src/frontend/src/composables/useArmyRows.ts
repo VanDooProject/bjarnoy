@@ -7,7 +7,7 @@ import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
 import { useAuthStore } from '../stores/auth';
-import { missionName, unitName } from '../i18n/catalogueNames';
+import { runningMissionName, unitName } from '../i18n/catalogueNames';
 import {
   armyStatusLabel,
   campReadyAtMs,
@@ -17,6 +17,7 @@ import {
   isArmyStanding,
   isArmyWaitingToGather,
   isFieldOrderMidMarch,
+  canHaltArmy,
 } from '../lib/units/armyDispatch';
 import { buildArmyTimeline, type ArmyTimeline } from '../lib/units/armyTimeline';
 import type { MessageSchema } from '../i18n/schema';
@@ -41,6 +42,8 @@ export interface ArmyRow {
   /** Time fraction along the active leg (departedAt→arrivesAt, or turnAroundAt→returnArrivesAt while returning); null for a supporting army, which has no active leg. */
   progress: number | null;
   canRecall: boolean;
+  /** The army is on the move (out, home, fleeing) or in a gathering that has not left home: it can be halted. */
+  canHalt: boolean;
   canFieldOrder: boolean;
   fieldOrderLocked: boolean;
   fieldOrderLabel: string;
@@ -129,7 +132,7 @@ export function useArmyRows() {
             : waiting
               ? countdown('hud.armyStatus.movesOnIn', etaIso, 'hud.armyStatus.movingOn')
               : headingHome
-                ? countdown('hud.armyStatus.homeIn', etaIso, 'hud.armyStatus.atHome')
+                ? countdown(army.movement?.isFleeing ? 'hud.armyStatus.fleeingHomeIn' : 'hud.armyStatus.homeIn', etaIso, 'hud.armyStatus.atHome')
                 : standing
                   ? countdown('hud.armyStatus.headsHomeIn', etaIso, 'hud.armyStatus.returning')
                   : countdown('hud.armyStatus.arrivesIn', etaIso)
@@ -156,11 +159,12 @@ export function useArmyRows() {
         etaMs,
         progress: armyProgressFraction(army, now),
         canRecall,
+        canHalt: canHaltArmy(army, now),
         canFieldOrder: canFieldOrderArmy(army),
         fieldOrderLocked: midMarch && !auth.isPremium,
         fieldOrderLabel: midMarch ? t('hud.armyPanel.appendGoal') : t('hud.armyPanel.moveOn'),
         selected: army.id === world.selectedArmyId,
-        mission: army.mission !== 'move' ? missionName(army.mission) : null,
+        mission: army.mission !== 'move' ? runningMissionName(army.mission) : null,
         withoutHome,
       };
     });

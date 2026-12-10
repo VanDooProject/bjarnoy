@@ -5,6 +5,7 @@
 // the whole map — memory is bounded by hexes actually visited.
 import { axialToOddQ, hexDistance, hexRing, oddQToAxial, neighbors } from '../hex/coords';
 import { drawsAsSea, TILE_ORIENTATIONS } from './types';
+import { buildPeakPlan, peakKey, type PeakPlan } from './peakRule';
 import type { ForestKind, IslandLabel, RiverTileShape, Terrain, Tile, TileOrientation } from './types';
 
 /**
@@ -15,10 +16,18 @@ import type { ForestKind, IslandLabel, RiverTileShape, Terrain, Tile, TileOrient
  * without duplicating the arithmetic.
  */
 export function hash2(x: number, y: number, seed: number): number {
+  return hash2Int(x, y, seed) / 100000;
+}
+
+/**
+ * `hash2` before its final division: the roll as an integer in `[0, 100000)`. The peak rule (`peakRule.ts`) compares
+ * these integers, so C#, TypeScript and the Python reference agree bit for bit. Mirrors `ValueNoise.Hash2Int`.
+ */
+export function hash2Int(x: number, y: number, seed: number): number {
   let h = x * 374761393 + y * 668265263 + seed * 2147483647;
   h = (h ^ (h >>> 13)) * 1274126177;
   h = h ^ (h >>> 16);
-  return ((h >>> 0) % 100000) / 100000;
+  return (h >>> 0) % 100000;
 }
 
 function smooth(t: number): number {
@@ -39,6 +48,15 @@ export function valueNoise(x: number, y: number, seed: number, cell: number): nu
   const b = v01 + (v11 - v01) * tx;
   return a + (b - a) * ty;
 }
+
+/** Generation version 1: `mountainV1At` plus the per-hex mountain shape art. */
+export const GENERATION_V1 = 1;
+/** Generation version 2: the peak rule (`peakRule.ts`), a plan per green island. */
+export const GENERATION_V2 = 2;
+/** The version a new world gets. Mirrors `GenerationVersions.NewWorldDefault`. */
+export const GENERATION_VERSION_NEW_WORLD_DEFAULT = GENERATION_V2;
+/** The highest version this build generates. Mirrors `GenerationVersions.Latest`. */
+export const GENERATION_VERSION_LATEST = GENERATION_V2;
 
 /**
  * The generation constants a world was created with — mirrors the backend's
@@ -84,12 +102,18 @@ export interface WorldGenerationConstants {
   islandSmallShare: number;
   islandLargeShare: number;
   beachThreshold: number;
-  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the chain rule). */
+  /** Wasted islands only: the depth below which a hex can be mountain (green islands use the generation version). */
   mountainThreshold: number;
   /** Wasted islands only: the noise a hex must beat to be mountain. */
   mountainRockiness: number;
   /** Wasted islands only: the noise a hex must beat to be forest (green islands use the grove rule). */
   forestRockiness: number;
+  /** The world generation version the world was generated with (`GENERATION_V1`, ...). Changes only through a reseed. */
+  generationVersion: number;
+  /** A landing spot needs plain bog within this many hexes (`BogReach`); 0 switches the rule and the bog guarantee off. */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee (`BogGuaranteeMinTiles`); 0 switches it off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** `WorldGenerationOptions`'s own C# defaults — demo mode's world (no backend to ask). */
@@ -117,6 +141,9 @@ export const DEFAULT_GENERATION: WorldGenerationConstants = {
   mountainThreshold: 0.4,
   mountainRockiness: 0.72,
   forestRockiness: 0.52,
+  generationVersion: GENERATION_VERSION_NEW_WORLD_DEFAULT,
+  bogReach: 12,
+  bogGuaranteeMinTiles: 150,
 };
 
 /**
@@ -141,6 +168,9 @@ export const COMPACT_GENERATION: WorldGenerationConstants = {
   islandCoastWarpScale: 14,
   islandCoastNoise: 0.6,
   islandCoastNoiseScale: 16,
+  // The compact preset has no room for the bog rules: both off, as `Compact` sets them.
+  bogReach: 0,
+  bogGuaranteeMinTiles: 0,
 };
 
 /**
@@ -259,6 +289,8 @@ interface ShapeCache {
   /** Per cell, the islands of its scan block whose land box overlaps the cell — all a hex in it has to measure. */
   greenNear: Map<number, Map<number, IslandShape[]>>;
   wastedNear: Map<number, Map<number, IslandShape[]>>;
+  /** Per green island (by cell), its peak plan (generation version 2). */
+  peakPlans: Map<number, Map<number, PeakPlan>>;
 }
 
 /** A cell's island before the world edge and the min-gap rule — the backend's `TerrainSampler.Candidate`. */
@@ -305,7 +337,7 @@ function shapeCacheFor(gen: WorldGenerationConstants): ShapeCache {
     }
     if (same) return cache;
   }
-  cache = { params, green: new Map(), wasted: new Map(), greenCandidates: new Map(), wastedCandidates: new Map(), greenNear: new Map(), wastedNear: new Map() };
+  cache = { params, green: new Map(), wasted: new Map(), greenCandidates: new Map(), wastedCandidates: new Map(), greenNear: new Map(), wastedNear: new Map(), peakPlans: new Map() };
   shapeCaches.set(gen, cache);
   return cache;
 }
@@ -863,24 +895,35 @@ export function wastedDepthAt(q: number, r: number, world: WorldSeed): number | 
 }
 
 // Deterministic Norse-flavoured island names, mirroring the backend's
-// `Bjarnoy.Domain.World.IslandNames` (the stem/ending lists are copy-kept in
+// `Bjarnoy.Domain.World.IslandNames` (the prefix/stem/ending lists are copy-kept in
 // sync by eye, not shared code — demo mode has no access to backend code and
 // only ever needs *a* name, not the exact same one a live world would pick).
+const NAME_PREFIXES = [
+  'Litla', 'Stora', 'Ytre', 'Indre', 'Nordre', 'Sudre',
+  'Vestre', 'Austre', 'Svarta', 'Kvita', 'Rauda', 'Helga',
+];
 const NAME_STEMS = [
   'Bjorn', 'Fjord', 'Grim', 'Hav', 'Isa', 'Jarl', 'Kettil', 'Lyng',
   'Mork', 'Nord', 'Orm', 'Rav', 'Sig', 'Thor', 'Ulf', 'Vald',
   'Ymir', 'Aske', 'Brand', 'Dyr', 'Eik', 'Frost', 'Gard', 'Hjalm',
+  'Alf', 'Bard', 'Dag', 'Egil', 'Frey', 'Gunn', 'Hald', 'Kol',
+  'Leif', 'Njord', 'Odd', 'Rune', 'Skog', 'Stein', 'Torv', 'Vind',
 ];
 const NAME_ENDINGS = [
   'ey', 'holm', 'vik', 'nes', 'fjell', 'sund', 'strand', 'berg',
-  'havn', 'skar', 'oy', 'dal',
+  'havn', 'skar', 'oy', 'dal', 'sker', 'stad', 'lund', 'by',
 ];
 
 function islandNameFor(cellCol: number, cellRow: number, seed: number): string {
   const stem = NAME_STEMS[Math.floor(hash2(cellCol, cellRow, seed + 101) * NAME_STEMS.length) % NAME_STEMS.length];
   const ending =
     NAME_ENDINGS[Math.floor(hash2(cellCol, cellRow, seed + 103) * NAME_ENDINGS.length) % NAME_ENDINGS.length];
-  return stem + ending;
+  const name = stem + ending;
+  // Two thirds of the islands get no prefix word (same rule as the backend).
+  const h = hash2(cellCol, cellRow, seed + 107);
+  if (h < 2 / 3) return name;
+  const prefix = NAME_PREFIXES[Math.min(Math.floor((h - 2 / 3) * 3 * NAME_PREFIXES.length), NAME_PREFIXES.length - 1)];
+  return `${prefix} ${name}`;
 }
 
 /**
@@ -903,7 +946,7 @@ export function enumerateIslands(world: WorldSeed, radius: number): IslandLabel[
     // The middle of a crescent or a C is open water: like the backend's `CentreOf`, put the
     // label on the land hex nearest to it (an island cell whose land eroded away entirely,
     // or was only a speck, gets no label).
-    if (terrainAt(center.q, center.r, world) === 'sea') {
+    if (!isGreenLand(center.q, center.r, world)) {
       const land = nearestLandWithin(center, Math.ceil(shape.reach), world);
       if (!land) continue;
       center = land;
@@ -918,9 +961,15 @@ export function enumerateIslands(world: WorldSeed, radius: number): IslandLabel[
   return islands;
 }
 
+/** Whether `(q, r)` is green-island land (`terrainAt` is not `sea`), asked of the island shape alone: no mountain rule runs, so no peak plan is built. */
+function isGreenLand(q: number, r: number, world: WorldSeed): boolean {
+  const { col, row } = axialToOddQ({ q, r });
+  return closestIsland(col, row, world, false) !== null;
+}
+
 function nearestLandWithin(from: { q: number; r: number }, maxRadius: number, world: WorldSeed): { q: number; r: number } | null {
   for (let ring = 1; ring <= maxRadius; ring++) {
-    for (const c of hexRing(from, ring)) if (terrainAt(c.q, c.r, world) !== 'sea') return c;
+    for (const c of hexRing(from, ring)) if (isGreenLand(c.q, c.r, world)) return c;
   }
   return null;
 }
@@ -952,14 +1001,161 @@ function seesSea(q: number, r: number, world: WorldSeed, wasted: boolean): boole
   return false;
 }
 
+function mountainAt(q: number, r: number, t: number, world: WorldSeed, sp: Spine | null, is: IslandShape): boolean {
+  switch (world.generation.generationVersion) {
+    case GENERATION_V1:
+      return mountainV1At(q, r, t, world.seed, sp);
+    case GENERATION_V2:
+      // Only an eligible hex (depth within MOUNTAIN_MAX_DEPTH, with a spine) can be in the plan.
+      return sp !== null && peakPlanForIsland(is, world).mountains.has(peakKey(q, r));
+    default:
+      throw new Error(`Generation version ${world.generation.generationVersion} is not implemented.`);
+  }
+}
+
 export function terrainAt(q: number, r: number, world: WorldSeed): Terrain {
   const { col, row } = axialToOddQ({ q, r });
   const island = closestIsland(col, row, world, false);
   if (!island) return 'sea';
   if (island.t > world.generation.beachThreshold && seesSea(q, r, world, false)) return 'sand';
   const sp = island.t > MOUNTAIN_MAX_DEPTH ? null : spineAt(island.is, island.qx, island.qy, world.seed);
-  if (chainMountainAt(q, r, island.t, world.seed, sp)) return 'mountain';
+  if (mountainAt(q, r, island.t, world, sp, island.is)) return 'mountain';
   return groveForestAt(q, r, world.seed) ? 'forest' : 'grass';
+}
+
+/** One hex of a green island where the peak rule (generation version 2) may put a mountain. */
+export interface PeakEligibleCell {
+  q: number;
+  r: number;
+  /** `spineAt`'s arc length, signed distance and half-width at the hex */
+  s: number;
+  d: number;
+  w: number;
+  /** the hex axis most along the spine there: `a` stands for the directions `NEIGHBOR_DIRS[a]` and `[a + 3]` */
+  axis: number;
+}
+
+/** What the peak rule reads of one green island (see `peakRule.ts`). */
+export interface PeakIslandInput {
+  cellCol: number;
+  cellRow: number;
+  /** total spine length */
+  len: number;
+  /** every hex of the island that is land (sand included), sorted by (q, r) */
+  land: Array<[number, number]>;
+  /** the land hexes at depth `MOUNTAIN_MAX_DEPTH` or less with a spine, sorted by (q, r) */
+  eligible: PeakEligibleCell[];
+}
+
+// The hex axes as offset-space (col, row) vectors: direction 0 (1, 0), 1 (1, -1), 2 (0, -1) of `NEIGHBOR_DIRS`; a
+// step in q moves the row by half a hex on average.
+const PEAK_AXIS_COL = [1, 1, 0];
+const PEAK_AXIS_ROW = [0.5, -0.5, -1];
+
+/** The hex axis most along the spine segment nearest `(qx, qy)` (the segment `spineAt` picks). */
+export function spineAxisAt(is: IslandShape, qx: number, qy: number): number {
+  const n = is.sx.length;
+  let bestV = Infinity;
+  let bdx = 0;
+  let bdy = 0;
+  for (let k = 0; k < n - 1; k++) {
+    const x0 = is.sx[k];
+    const y0 = is.sy[k];
+    const dx = is.sx[k + 1] - x0;
+    const dy = is.sy[k + 1] - y0;
+    const l2 = dx * dx + dy * dy;
+    let t = l2 > 0 ? ((qx - x0) * dx + (qy - y0) * dy) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = qx - (x0 + t * dx);
+    const ey = qy - (y0 + t * dy);
+    const w = is.w[k] + (is.w[k + 1] - is.w[k]) * t;
+    const v = Math.sqrt(ex * ex + ey * ey) / w;
+    if (v < bestV) {
+      bestV = v;
+      bdx = dx;
+      bdy = dy;
+    }
+  }
+  let best = 0;
+  let bestScore = -1;
+  for (let a = 0; a < 3; a++) {
+    const dot = bdx * PEAK_AXIS_COL[a] + bdy * PEAK_AXIS_ROW[a];
+    const score = (dot * dot) / (PEAK_AXIS_COL[a] * PEAK_AXIS_COL[a] + PEAK_AXIS_ROW[a] * PEAK_AXIS_ROW[a]);
+    if (score > bestScore) {
+      bestScore = score;
+      best = a;
+    }
+  }
+  return best;
+}
+
+/** The peak rule's input for green island `is`: its land and the hexes where a mountain may stand. */
+export function peakIslandInput(is: IslandShape, world: WorldSeed): PeakIslandInput {
+  const land: Array<[number, number]> = [];
+  const eligible: PeakEligibleCell[] = [];
+  let len = 0;
+  for (let col = is.minCol; col <= is.maxCol; col++) {
+    for (let row = is.minRow; row <= is.maxRow; row++) {
+      const c = closestIsland(col, row, world, false);
+      if (!c || c.is.cellCol !== is.cellCol || c.is.cellRow !== is.cellRow) continue;
+      const { q, r } = oddQToAxial({ col, row });
+      land.push([q, r]);
+      if (c.t > MOUNTAIN_MAX_DEPTH) continue;
+      const sp = spineAt(is, c.qx, c.qy, world.seed);
+      if (!sp) continue;
+      len = sp.len;
+      eligible.push({ q, r, s: sp.s, d: sp.d, w: sp.w, axis: spineAxisAt(is, c.qx, c.qy) });
+    }
+  }
+  land.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  eligible.sort((a, b) => a.q - b.q || a.r - b.r);
+  return { cellCol: is.cellCol, cellRow: is.cellRow, len, land, eligible };
+}
+
+function peakPlanForIsland(is: IslandShape, world: WorldSeed): PeakPlan {
+  const plans = cellsFor(shapeCacheFor(world.generation).peakPlans, world.seed);
+  const key = cellKey(is.cellCol, is.cellRow);
+  let plan = plans.get(key);
+  if (plan === undefined) {
+    plan = buildPeakPlan(world.seed, peakIslandInput(is, world), hash2Int);
+    plans.set(key, plan);
+  }
+  return plan;
+}
+
+/**
+ * The peak plan of green island `is` (generation version 2): the pieces, roles, springs and gorges the peak
+ * rule placed. `null` on a world of another mountain version. Mirrors `TerrainSampler.PeakPlanFor`.
+ */
+export function peakPlanFor(is: IslandShape, world: WorldSeed): PeakPlan | null {
+  return world.generation.generationVersion === GENERATION_V2 ? peakPlanForIsland(is, world) : null;
+}
+
+/**
+ * The peak plan of the green island whose land holds `(q, r)`; `null` on a world of another mountain version, at sea
+ * and on wasted land. Mirrors `TerrainSampler.PeakPlanAt`.
+ */
+export function peakPlanAt(q: number, r: number, world: WorldSeed): PeakPlan | null {
+  if (world.generation.generationVersion !== GENERATION_V2) return null;
+  const { col, row } = axialToOddQ({ q, r });
+  const island = closestIsland(col, row, world, false);
+  return island ? peakPlanForIsland(island.is, world) : null;
+}
+
+/**
+ * The mountain shape (`MountainShape` index) the peak plan gives mountain hex `(q, r)` of a version-2 world: summit
+ * cone (0), crest saddleback (2), shoulder table (1), or corrie (3) where the shoulder roll says so. `null` when the
+ * world is not version 2 or the hex is not a plan mountain (wasted land included), so the caller rolls as before.
+ */
+function peakShapeAt(q: number, r: number, world: WorldSeed): number | null {
+  const plan = peakPlanAt(q, r, world);
+  if (!plan) return null;
+  const key = peakKey(q, r);
+  const role = plan.roles.get(key);
+  if (role === undefined) return null;
+  if (role === 'summit') return 0;
+  if (role === 'crest') return 2;
+  return plan.corrieShoulders.has(key) ? 3 : 1;
 }
 
 // ---- Green-island mountains and forests -------------------------------------------------
@@ -1121,9 +1317,9 @@ function crestAt(sp: Spine, seed: number, crest: number, offFrac: number, passBe
 /**
  * Whether green-island hex `(q, r)` at depth `t` is mountain: chains along the island's spine
  * (a second parallel chain on wide islands) with passes, a rough rim, and tapered spur arms off the
- * massifs. Mirrors `TerrainSampler.ChainMountainAt`.
+ * massifs. Mirrors `TerrainSampler.MountainV1At`.
  */
-export function chainMountainAt(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
+export function mountainV1At(q: number, r: number, t: number, seed: number, sp: Spine | null): boolean {
   if (!sp || t > MOUNTAIN_MAX_DEPTH) return false;
   const x = 1.5 * q;
   const y = SQRT3 * (r + q / 2);
@@ -1422,7 +1618,9 @@ function landVariantIndex(terrain: Terrain, h: number): number {
 export function variantAt(q: number, r: number, world: WorldSeed): number {
   const h = hash2(q, r, world.seed + 31);
   if (isCoastalWater(q, r, world)) return weightedIndex(h, COASTAL_WATER_VARIANT_WEIGHTS);
-  return landVariantIndex(terrainAt(q, r, world), h);
+  const terrain = terrainAt(q, r, world);
+  if (terrain === 'mountain') return peakShapeAt(q, r, world) ?? landVariantIndex(terrain, h);
+  return landVariantIndex(terrain, h);
 }
 
 /**
@@ -1431,7 +1629,9 @@ export function variantAt(q: number, r: number, world: WorldSeed): number {
  * cannot answer for them.
  */
 export function variantForTerrain(q: number, r: number, world: WorldSeed, terrain: Terrain): number {
-  return landVariantIndex(terrain, hash2(q, r, world.seed + 31));
+  const h = hash2(q, r, world.seed + 31);
+  if (terrain === 'mountain') return peakShapeAt(q, r, world) ?? landVariantIndex(terrain, h);
+  return landVariantIndex(terrain, h);
 }
 
 /**
@@ -1590,7 +1790,7 @@ export function generateTile(q: number, r: number, world: WorldSeed, sample?: Te
   if (coastal) {
     variant = weightedIndex(h, COASTAL_WATER_VARIANT_WEIGHTS);
   } else {
-    variant = landVariantIndex(terrain, h);
+    variant = (terrain === 'mountain' ? peakShapeAt(q, r, world) : null) ?? landVariantIndex(terrain, h);
   }
 
   const tile: Tile = {

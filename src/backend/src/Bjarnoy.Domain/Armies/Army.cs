@@ -74,9 +74,9 @@ public enum ArmyMission
 
     /// <summary>
     /// Travel to a free sand shore hex and, once the army has stood there for <see cref="BeachCamp.BuildDuration"/>, set up a
-    /// beach camp: a one-hex settlement (<c>ArmyService.ResolveCampAsync</c>, <see cref="Army.PlanCampBuild"/>). The two camp
-    /// builders are used up. The camp's cost rides in <see cref="Army.Loot"/> until then, so a recall or an invalid site brings
-    /// it home with the army. See <c>docs/design/skirmish/beach-camp.md</c>.
+    /// beach camp: a one-hex settlement (<c>ArmyService.ResolveCampAsync</c>, <see cref="Army.PlanCampBuild"/>). Two camp
+    /// builders and one <see cref="BeachCamp.Cost"/> from <see cref="Army.Loot"/> are used up; the materials ride in the loot until
+    /// then, so a recall or an invalid site brings them home with the army. See <c>docs/design/skirmish/beach-camp.md</c>.
     /// </summary>
     SetUpCamp = 6,
 }
@@ -158,7 +158,17 @@ public sealed partial record Army
     /// True when any stack is a <see cref="UnitClass.Ship"/> (the rest are passengers, see this file's own class
     /// remarks). False for an empty army, same as every other <c>isFleet</c> check in this file.
     /// </summary>
-    public bool IsFleet => Stacks.Count > 0 && Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    public bool IsFleet => HoldsShips(Stacks);
+
+    /// <summary>
+    /// True when any non-empty stack of <paramref name="stacks"/> is a <see cref="UnitClass.Ship"/> — the one rule that makes a
+    /// request, an army or a gathering a fleet (the other stacks are its passengers).
+    /// </summary>
+    public static bool HoldsShips(IEnumerable<UnitStack> stacks)
+    {
+        ArgumentNullException.ThrowIfNull(stacks);
+        return stacks.Any(s => s.Count > 0 && UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+    }
 
     public required ArmyLocation Location { get; init; }
 
@@ -217,6 +227,12 @@ public sealed partial record Army
     public double TotalUpkeepPerHour => Stacks.Sum(s => UnitCatalogue.Get(s.Type).UpkeepPerHour * s.Count);
 
     public double TotalFoodCarryCapacity => Stacks.Sum(s => UnitCatalogue.Get(s.Type).FoodCarryCapacity * s.Count);
+
+    /// <summary>
+    /// How much loot (all resources together, <see cref="ResourceAmounts.Total"/>) this army can carry: its ships' storage
+    /// when it has ships, else every unit's carry capacity (<see cref="BattleResolver.LootCapacity"/>).
+    /// </summary>
+    public double LootCapacity => BattleResolver.LootCapacity(Stacks);
 
     /// <summary>Provisions remaining at <paramref name="now"/>, burned at <see cref="TotalUpkeepPerHour"/> since the active leg departed.</summary>
     public double ProvisionsAt(DateTimeOffset now)
@@ -347,8 +363,8 @@ public sealed partial record Army
     /// </param>
     /// <param name="isHexFoundable">
     /// Only consulted for <see cref="ArmyMission.Found"/> (issue #55): whether
-    /// <paramref name="destination"/> currently clears every claimed
-    /// settlement's spacing rule — see
+    /// <paramref name="destination"/> is currently a free hex outside
+    /// every other realm's claim — see
     /// <see cref="Founding.IsHexFoundable"/>. The caller
     /// (<c>ArmyService.DispatchAsync</c>) is the one with database access to
     /// every settlement in the world, so it always supplies this for a Found
@@ -447,12 +463,12 @@ public sealed partial record Army
         // Any request with at least one ship is a fleet, for every mission; the non-ship stacks in it are its
         // passengers (docs/design/economy.md, "Troops on ships"). Whether a requested unit type even exists is
         // Settlement.PlanDispatch's job below.
-        var isFleet = normalisedRequest.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isFleet = HoldsShips(normalisedRequest);
 
         var check = ValidateDispatchRequest(
             mission, normalisedRequest, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
-            renownAndSlotAllowed, isCampSiteOccupied);
+            renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)
         {
             return DispatchDecision.Rejected(check.Rejection);
@@ -467,17 +483,11 @@ public sealed partial record Army
             return DispatchDecision.Rejected(settlementDecision.Rejection);
         }
 
-        // The camp's cost leaves the stock now, like the provisions (and not out of what the build queue has reserved), and
-        // rides in the army's Loot.
-        var dispatchedFrom = settlementDecision.Settlement!;
-        if (isCampMission)
+        // Camp builders take their camp materials along, on any mission.
+        var (campRejection, dispatchedFrom, campMaterials) = LoadCampMaterials(settlementDecision.Settlement!, settlementDecision.Stacks!, now);
+        if (campRejection != DispatchRejection.None)
         {
-            if (!dispatchedFrom.TrySpendAvailable(BeachCamp.Cost, now, out var paidForCamp))
-            {
-                return DispatchDecision.Rejected(DispatchRejection.InsufficientResources);
-            }
-
-            dispatchedFrom = dispatchedFrom with { Resources = paidForCamp };
+            return DispatchDecision.Rejected(campRejection);
         }
 
         // A fleet needs every hex of its route to be open sea; a land army
@@ -500,7 +510,7 @@ public sealed partial record Army
         var (fullPath, routeRejection) = router.Chain(fromSpot, [.. routeWaypoints, routeDestination], isLandUnit);
         if (fullPath is null)
         {
-            return DispatchDecision.Rejected(routeRejection);
+            return DispatchDecision.Rejected(routeRejection, router.LimitProgress);
         }
 
         var stacks = settlementDecision.Stacks!;
@@ -548,10 +558,39 @@ public sealed partial record Army
             TargetSettlementId = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetSettlementId : null,
             TargetBuildingCoord = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetBuildingCoord : null,
             TargetCampCoord = mission == ArmyMission.Hunt ? targetCampCoord : null,
-            Loot = isCampMission ? BeachCamp.Cost : default,
+            Loot = campMaterials,
         };
 
         return DispatchDecision.Accept(dispatchedFrom, army);
+    }
+
+    /// <summary>
+    /// The camp materials an army setting out from a realm takes along: one <see cref="BeachCamp.Cost"/> per full set of camp
+    /// builders among <paramref name="travelling"/> (<see cref="BeachCamp.CostFor"/>), whatever its mission. They leave the stock now,
+    /// like the provisions (and not out of what the build queue has reserved), and ride in the army's <see cref="Loot"/>, so they
+    /// must fit its <see cref="LootCapacity"/>. Refused with <see cref="DispatchRejection.InsufficientResources"/> when the realm
+    /// can't pay, <see cref="DispatchRejection.InsufficientLootCapacityForCampCost"/> when the loot doesn't fit.
+    /// </summary>
+    private static (DispatchRejection Rejection, Settlement Settlement, ResourceAmounts Materials) LoadCampMaterials(
+        Settlement launching, IReadOnlyList<UnitStack> travelling, DateTimeOffset now)
+    {
+        var materials = BeachCamp.CostFor(travelling);
+        if (materials.IsZero)
+        {
+            return (DispatchRejection.None, launching, default);
+        }
+
+        if (!launching.TrySpendAvailable(materials, now, out var paid))
+        {
+            return (DispatchRejection.InsufficientResources, launching, default);
+        }
+
+        if (materials.Total > BattleResolver.LootCapacity(travelling))
+        {
+            return (DispatchRejection.InsufficientLootCapacityForCampCost, launching, default);
+        }
+
+        return (DispatchRejection.None, launching with { Resources = paid }, materials);
     }
 
     /// <summary>
@@ -576,7 +615,8 @@ public sealed partial record Army
         IReadOnlyList<GarrisonSpot>? targetSpots,
         Func<HexCoord, bool>? isHexFoundable,
         bool renownAndSlotAllowed,
-        Func<HexCoord, bool>? isCampSiteOccupied)
+        Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
     {
         // Ship slots, hunt camp, target settlement, target building and fleet shore rules: shared with
         // PlanFieldOrder, which holds a field order to exactly the same targets.
@@ -588,42 +628,18 @@ public sealed partial record Army
             return target;
         }
 
-        if (mission == ArmyMission.Found)
+        var rule = mission switch
         {
-            var settlerCount = units
-                .Where(s => s.Type == UnitType.Settler)
-                .Sum(s => s.Count);
-            if (settlerCount != Founding.RequiredSettlers)
-            {
-                return (DispatchRejection.WrongSettlerCount, destination);
-            }
-
-            if (!renownAndSlotAllowed)
-            {
-                return (DispatchRejection.RenownOrSettlementSlotRequirementNotMet, destination);
-            }
-
-            if (isHexFoundable is not null && !isHexFoundable(destination))
-            {
-                return (DispatchRejection.TargetHexNotFoundable, destination);
-            }
-        }
-
-        if (mission == ArmyMission.SetUpCamp)
+            ArmyMission.Found => CheckFoundingRules(
+                units.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: true, renownAndSlotAllowed,
+                destination, isHexFoundable, terrainAt, byFleet: HoldsShips(units)),
+            ArmyMission.SetUpCamp => CheckCampRules(
+                BeachCamp.BuildersIn(units), exactCount: true, destination, terrainAt, giants, isCampSiteOccupied, isRiver),
+            _ => DispatchRejection.None,
+        };
+        if (rule != DispatchRejection.None)
         {
-            var builderCount = units
-                .Where(s => s.Type == UnitType.CampBuilder)
-                .Sum(s => s.Count);
-            if (builderCount != BeachCamp.RequiredBuilders)
-            {
-                return (DispatchRejection.WrongCampBuilderCount, destination);
-            }
-
-            var siteRejection = BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied);
-            if (siteRejection != DispatchRejection.None)
-            {
-                return (siteRejection, destination);
-            }
+            return (rule, destination);
         }
 
         return target;
@@ -948,13 +964,18 @@ public sealed partial record Army
     /// The defender's chain-rule realm (<see cref="ConnectedRealm"/>, including the player's other settlements on the island),
     /// or <see langword="null"/> to resolve the defender alone. Only connected towers count for the defence bonus.
     /// </param>
+    /// <param name="groundAt">
+    /// Who holds a hex and what bonus that gives (the territory rule, <see cref="TerritoryHolders"/>), asked for the fight hex; or
+    /// <see langword="null"/> for the defender holding its own centre with its own realm's bonus.
+    /// </param>
     public static ArmyArrivalResult SettleArrival(
         Army army, Settlement defenderSettlement, double defenderSpeedFactor, DateTimeOffset now, int seed,
         IReadOnlyList<UnitStack>? guestDefenderStacks = null,
         double landAttackBonusPercent = 0,
         double shipAttackBonusPercent = 0,
         ConnectedRealm? defenderRealm = null,
-        Func<HexCoord, Terrain>? terrainAt = null)
+        Func<HexCoord, Terrain>? terrainAt = null,
+        Func<HexCoord, FightGround>? groundAt = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(defenderSettlement);
@@ -990,10 +1011,16 @@ public sealed partial record Army
         // ordinary garrison starvation between reads.
         var settledDefender = defenderSettlement.SettleTo(battleInstant, defenderSpeedFactor).Settlement;
 
-        // Only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
-        var towerLevel = (defenderRealm ?? ConnectedRealm.Resolve([settledDefender.AsRealmSettlement()]))
-            .HighestConnectedTowerLevel(settledDefender.Id, settledDefender.Buildings);
-        var defenseBonusPercent = BuildingCatalogue.TowerDefenseBonusPercent(towerLevel);
+        // Who holds the fight hex decides which stat each side fights with (docs/design/combat.md): a land army fights at the target's
+        // centre, a fleet at the building it was sent at. Without a territory lookup (the simulator) the defender holds its own centre,
+        // and only a tower connected to a longhouse (ConnectedRealm) adds its defence bonus; a cut-off one claims and defends nothing.
+        var fightHex = army.IsFleet && army.TargetBuildingCoord is { } buildingHex ? buildingHex : settledDefender.Centre;
+        var ground = groundAt?.Invoke(fightHex) ?? new FightGround(
+            FightHolder.Defender,
+            BuildingCatalogue.TowerDefenseBonusPercent(
+                (defenderRealm ?? ConnectedRealm.Resolve([settledDefender.AsRealmSettlement()]))
+                    .HighestConnectedTowerLevel(settledDefender.Id, settledDefender.Buildings)));
+        var defenseBonusPercent = ground.BonusPercent;
 
         var lootAvailable = settledDefender.Resources.At(battleInstant);
 
@@ -1013,7 +1040,7 @@ public sealed partial record Army
             raid: army.Mission == ArmyMission.Raid,
             landAttackBonusPercent: landAttackBonusPercent,
             shipAttackBonusPercent: shipAttackBonusPercent,
-            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle);
+            army.TargetBuildingCoord, settledDefender.Buildings, terrainAt, provisionsAtBattle, ground.Holder, army.Loot);
         var plan = attack.Overall;
 
         // Loot leaves the defender's stock at the instant of battle even
@@ -1083,7 +1110,7 @@ public sealed partial record Army
         {
             Stacks = plan.AttackerSurvivors,
             Location = new ArmyLocation.InTransit(returning),
-            Loot = plan.LootTaken,
+            Loot = army.Loot + plan.LootTaken,
         }).WithProvisionsAt(battleInstant, provisionsAtBattle + attack.Refill);
 
         return new ArmyArrivalResult(survivorArmy, finalDefender, Fought: true, plan, guestLosses, siege, attack, defenderPostBattle.Garrison);
@@ -1133,7 +1160,7 @@ public sealed partial record Army
         {
             Stacks = plan.ArmySurvivors,
             Location = new ArmyLocation.InTransit(returning),
-            Loot = plan.Loot,
+            Loot = Loot + plan.Loot,
         }).WithProvisionsAt(battleInstant, provisionsAtBattle + plan.Refill);
     }
 
@@ -1191,7 +1218,7 @@ public sealed partial record Army
         ArgumentNullException.ThrowIfNull(stacks);
         ArgumentNullException.ThrowIfNull(terrainAt);
 
-        var isLandUnit = !stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var isLandUnit = !HoldsShips(stacks);
         var path = from == spot
             ? [from]
             : HexPathfinder.FindPath(from, spot, terrainAt, isLandUnit, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
@@ -1305,10 +1332,17 @@ public sealed partial record Army
 
         if (movement.IsReturning)
         {
-            var march = PlanSpotMarch(Id, SettlementId, newHome, Stacks, movement.PositionAt(now), now, terrainAt, speedFactor, isRiver, isWideRiver, walls);
+            // Re-routed from the next hex centre (Movement.OrderStartAt), with the stretch to it in front.
+            var start = movement.OrderStartAt(now);
+            var march = PlanSpotMarch(Id, SettlementId, newHome, Stacks, start.Hex, now, terrainAt, speedFactor, isRiver, isWideRiver, walls);
             return march is null
                 ? null
-                : this with { Location = march.Army.Location, Provisions = ProvisionsAt(now), HomeSpot = newHome };
+                : this with
+                {
+                    Location = new ArmyLocation.InTransit(start.WithLeadOn(((ArmyLocation.InTransit)march.Army.Location).Movement)),
+                    Provisions = start.ProvisionsBaseline(ProvisionsAt(now), TotalUpkeepPerHour, now),
+                    HomeSpot = newHome,
+                };
         }
 
         // Outbound: the route out stays as it is; only the way back changes, from the destination to the new home.
@@ -1452,7 +1486,7 @@ public sealed partial record Army
     /// <c>BattleReportEntity</c>.
     /// </summary>
     /// <param name="targetStillFoundable">
-    /// Whether the target hex still clears the spacing rule as of
+    /// Whether the target hex is still a free hex outside every other realm's claim as of
     /// <paramref name="now"/> (see <see cref="Founding.IsHexFoundable"/>) —
     /// re-checked at arrival, not trusted from dispatch time, since someone
     /// else may have claimed nearby territory in the meantime (issue #55 §6).
@@ -1484,17 +1518,26 @@ public sealed partial record Army
 
         var targetHex = inTransit.Movement.Path[^1];
 
-        // Exactly RequiredSettlers were required at dispatch (PlanDispatch's
-        // WrongSettlerCount rejection), so every Settler stack present
-        // is consumed entire; whatever else travelled along (ships that
-        // carried them, any escort) is what the new settlement starts with —
-        // "undefended except for any escort units that travelled with the
+        // Exactly RequiredSettlers are used up. A dispatch from home carries exactly that many; a field order may carry more,
+        // and the extra settlers join whatever else travelled along (ships that carried them, any escort) as the new
+        // settlement's starting garrison — "undefended except for any escort units that travelled with the
         // convoy" (issue #55 §5). Ships are not a sensible land garrison, but
         // this deliberately does not special-case them out: a player who
         // sailed settlers over with no other escort ends up with the ships
         // themselves as the only "defenders", exactly as reasonable a v1
         // reading of "leaves it undefended except escorts" as any other.
-        var garrisonForNewSettlement = army.Stacks.Where(s => s.Type != UnitType.Settler).ToList();
+        var settlers = army.Stacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count);
+        if (settlers < Founding.RequiredSettlers)
+        {
+            // Casualties on the way left too few settlers to found anything: the convoy stands like a Move army.
+            return new FoundingArrivalResult(Arrived: true, ShouldFound: false, army, [], default);
+        }
+
+        List<UnitStack> garrisonForNewSettlement = [.. army.Stacks.Where(s => s.Type != UnitType.Settler)];
+        if (settlers > Founding.RequiredSettlers)
+        {
+            garrisonForNewSettlement.Add(new UnitStack(UnitType.Settler, settlers - Founding.RequiredSettlers));
+        }
 
         return new FoundingArrivalResult(
             Arrived: true, ShouldFound: true, Army: null, GarrisonForNewSettlement: garrisonForNewSettlement, FoundedAt: targetHex);
@@ -1506,7 +1549,10 @@ public sealed partial record Army
     /// whether the site is still free. A pure decision; creating the settlement is <c>ArmyService.ResolveCampAsync</c>'s job.
     /// A recalled army (<see cref="Movement.IsReturning"/>) is never due: recalling during the build cancels the camp.
     /// When the site is no longer free the caller settles the army the ordinary way: it stands, auto-returns and can be
-    /// recalled, and its <see cref="Loot"/> (the camp's cost) comes home with it.
+    /// recalled, and its <see cref="Loot"/> (the camp materials) comes home with it. The same happens when the army no longer
+    /// holds <see cref="BeachCamp.RequiredBuilders"/> builders or one full <see cref="BeachCamp.Cost"/> in its loot (lost or plundered
+    /// in a fight on the way). Otherwise two builders and one camp cost are used up; extra builders garrison the camp with the
+    /// rest, and the rest of the loot goes into the camp's piles.
     /// </summary>
     /// <param name="siteStillFree">The site rule (<see cref="BeachCamp.CheckSite"/>) re-checked as of the completion instant.</param>
     public static CampBuildResult PlanCampBuild(Army army, DateTimeOffset now, double speedFactor, bool siteStillFree)
@@ -1526,14 +1572,22 @@ public sealed partial record Army
             return new CampBuildResult(false, false, site, completesAt, [], 0);
         }
 
-        if (!siteStillFree)
+        var builders = BeachCamp.BuildersIn(army.Stacks);
+        if (!siteStillFree || builders < BeachCamp.RequiredBuilders || !army.Loot.Covers(BeachCamp.Cost))
         {
             return new CampBuildResult(true, false, site, completesAt, [], 0);
         }
 
-        // The camp builders are used up; whatever else travelled along (troops, the ships that carried them) garrisons the camp.
-        var garrison = army.Stacks.Where(s => s.Type != UnitType.CampBuilder).ToList();
-        return new CampBuildResult(true, true, site, completesAt, garrison, army.ProvisionsAt(completesAt));
+        // Two camp builders are used up; whatever else travelled along (extra builders, troops, the ships that carried them)
+        // garrisons the camp.
+        List<UnitStack> garrison = [.. army.Stacks.Where(s => s.Type != UnitType.CampBuilder)];
+        if (builders > BeachCamp.RequiredBuilders)
+        {
+            garrison.Add(new UnitStack(UnitType.CampBuilder, builders - BeachCamp.RequiredBuilders));
+        }
+
+        return new CampBuildResult(
+            true, true, site, completesAt, garrison, army.ProvisionsAt(completesAt), army.Loot - BeachCamp.Cost);
     }
 
     /// <summary>
@@ -1574,11 +1628,16 @@ public sealed partial record Army
     /// <paramref name="isRiver"/> into every <see cref="HexPathfinder"/> call this makes.
     /// <see langword="null"/> (the default) treats every river hex as a crossable stream.
     /// </param>
+    /// <param name="isHexFoundable">
+    /// The founding hex lookup (free hex, other realms' claims, river, giant — <see cref="Founding.IsHexFoundable"/>) the new target must pass, like a
+    /// dispatch's target. <see langword="null"/> (the default) checks none of it; the ground is always checked.
+    /// </param>
     public static RetargetFoundingResult RetargetFounding(
         Army army, HexCoord newTarget, DateTimeOffset now, HexCoord? home, Func<HexCoord, Terrain> terrainAt,
         double speedFactor = 1.0, Func<HexCoord, bool>? isRiver = null,
         Func<HexCoord, bool>? isWideRiver = null,
-        WallRules? walls = null)
+        WallRules? walls = null,
+        Func<HexCoord, bool>? isHexFoundable = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(terrainAt);
@@ -1594,19 +1653,33 @@ public sealed partial record Army
             return RetargetFoundingResult.Rejected(RetargetFoundingRejection.NothingToRetarget);
         }
 
-        HexCoord fromHex;
+        // The new route starts at the next hex centre of the convoy (Movement.OrderStartAt).
+        OrderStart start;
         switch (army.Location)
         {
             case ArmyLocation.InTransit { Movement.IsReturning: false } inTransit:
-                fromHex = inTransit.Movement.PositionAt(now);
+                start = inTransit.Movement.OrderStartAt(now);
                 break;
 
             default:
                 return RetargetFoundingResult.Rejected(RetargetFoundingRejection.NothingToRetarget);
         }
 
-        var isFleet = army.Stacks.Count > 0 && army.Stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship);
+        var fromHex = start.Hex;
+
+        var isFleet = army.IsFleet;
         var isLandUnit = !isFleet;
+
+        // The new target is a founding site like the first one: the same ground, placement, river and giant rules.
+        if (!Founding.GroundAllows(terrainAt(newTarget), isFleet))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetGroundNotFoundable);
+        }
+
+        if (isHexFoundable is not null && !isHexFoundable(newTarget))
+        {
+            return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetHexNotFoundable);
+        }
 
         // Mirrors PlanDispatch's own SkipsDestinationTerrainCheck: an overland
         // convoy's new target must itself be land; a sea convoy is exempt —
@@ -1639,17 +1712,21 @@ public sealed partial record Army
         var returnCumulativeHours = HexPathfinder.CumulativeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
         var returnEdgeHours = HexPathfinder.EdgeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
 
+        // The leg departs at the stretch's start (OrderStart): its food is counted from there, the stretch included.
         var provisionsNow = army.ProvisionsAt(now);
-        var totalFoodNeeded = (cumulativeHours[^1] + returnCumulativeHours[^1]) * upkeepPerHour;
-        if (provisionsNow < totalFoodNeeded)
+        var provisionsAtDeparture = start.ProvisionsBaseline(provisionsNow, upkeepPerHour, now);
+        var (fullPath, fullCumulative, fullEdge) = start.Prepend(path, cumulativeHours, edgeHours);
+        var totalFoodNeeded = (fullCumulative[^1] + returnCumulativeHours[^1]) * upkeepPerHour;
+        if (provisionsAtDeparture < totalFoodNeeded)
         {
             return RetargetFoundingResult.Rejected(RetargetFoundingRejection.InsufficientProvisionsForRoundTrip);
         }
 
         var movement = Movement.Movement.Create(
-            now, path, cumulativeHours, edgeHours, returnPath, returnCumulativeHours, returnEdgeHours, provisionsNow, upkeepPerHour);
+            start.DepartedAt, fullPath, fullCumulative, fullEdge, returnPath, returnCumulativeHours, returnEdgeHours, provisionsAtDeparture, upkeepPerHour)
+            with { RoutePlannedAt = now };
 
-        var retargeted = army with { Location = new ArmyLocation.InTransit(movement), Provisions = provisionsNow };
+        var retargeted = army with { Location = new ArmyLocation.InTransit(movement), Provisions = provisionsAtDeparture };
         return RetargetFoundingResult.Accept(retargeted);
     }
 
@@ -1809,20 +1886,35 @@ public sealed partial record Army
             return null;
         }
 
-        HexCoord fromHex;
+        // The order takes effect at the next hex centre of a marching army (Movement.OrderStartAt); a guest starts at its host's spot now.
+        OrderStart start;
         switch (Location)
         {
             case ArmyLocation.InTransit { Movement.IsReturning: false } inTransit:
-                fromHex = inTransit.Movement.PositionAt(now);
+                start = inTransit.Movement.OrderStartAt(now);
                 break;
 
             case ArmyLocation.Supporting when currentHex is { } supportingHex:
-                fromHex = supportingHex;
+                start = new OrderStart(supportingHex, now, now, [], [], []);
                 break;
 
             default:
                 return null;
         }
+
+        return RecallFrom(start, now, homeHex, terrainAt, speedFactor, isRiver, isWideRiver, walls);
+    }
+
+    /// <summary>
+    /// <see cref="Recall"/>'s way home from <paramref name="start"/>: a route from <see cref="OrderStart.Hex"/> to <paramref name="homeHex"/>
+    /// behind the stretch <paramref name="start"/> still walks. A system re-route that must start from the exact hex the army has reached
+    /// (<see cref="RerouteAroundWall"/>) passes a start without a stretch.
+    /// </summary>
+    private Army? RecallFrom(
+        OrderStart start, DateTimeOffset now, HexCoord homeHex, Func<HexCoord, Terrain> terrainAt, double speedFactor,
+        Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver, WallRules? walls)
+    {
+        var fromHex = start.Hex;
 
         // Any ship makes the whole army a fleet (a sea Found convoy carries settlers on its ships), the same
         // read IsFleet uses, so the route table always matches the fleet it belongs to.
@@ -1845,21 +1937,111 @@ public sealed partial record Army
         // Move/Attack recall rebases against elapsed outbound upkeep.
         var provisionsNow = ProvisionsAt(now);
 
+        // The way home starts with the stretch to the next centre (OrderStart), so the marker does not jump when the order is given.
+        var (fullPath, fullCumulative, fullEdge) = start.Prepend(path, cumulativeHours, edgeHours);
         var recallMovement = new Movement.Movement
         {
-            DepartedAt = now,
-            Path = path,
-            CumulativeHours = cumulativeHours,
-            EdgeHours = edgeHours,
-            ReturnPath = path,
-            ReturnCumulativeHours = cumulativeHours,
-            ReturnEdgeHours = edgeHours,
-            TurnAroundAt = now,
+            DepartedAt = start.DepartedAt,
+            Path = fullPath,
+            CumulativeHours = fullCumulative,
+            EdgeHours = fullEdge,
+            ReturnPath = fullPath,
+            ReturnCumulativeHours = fullCumulative,
+            ReturnEdgeHours = fullEdge,
+            TurnAroundAt = start.DepartedAt,
             IsReturning = true,
             RoutePlannedAt = now,
         };
 
-        return (this with { Location = new ArmyLocation.InTransit(recallMovement), Provisions = provisionsNow }).LeaveGathering();
+        return (this with
+        {
+            Location = new ArmyLocation.InTransit(recallMovement),
+            Provisions = start.ProvisionsBaseline(provisionsNow, TotalUpkeepPerHour, now),
+        }).LeaveGathering();
+    }
+
+    /// <summary>
+    /// Stops this army on the move (<c>docs/design/troop-movement-range.md</c> §3a): on its way out, on its way home, or fleeing after a lost
+    /// field battle. It walks on to the next hex centre (<see cref="Movement.Movement.OrderStartAt"/>) and stands there like an army that has
+    /// reached its destination: an outbound leg that ends on that hex, with the way home planned from it and its turn-around recomputed from
+    /// the food it carries then (<see cref="Movement.Movement.Create"/>, as a dispatch does). <see langword="null"/> when there is nothing to
+    /// halt: the army is not on a movement, is stranded, or already stands (arrived on its destination).
+    /// </summary>
+    /// <remarks>
+    /// The mission becomes <see cref="ArmyMission.Move"/> and every target is dropped (an attack, raid, hunt, support or founding march
+    /// loses it); the new movement has no <see cref="Movement.Movement.FieldBattleImmuneUntil"/>, so halting a fleeing army ends its
+    /// protection. No food check refuses it: the halt hex lies on a route that was checked. An army without a home, or with no route home
+    /// from the halt hex, is stranded there (<see cref="Strand"/>) and starves when its food runs out. An army of a gathering that still
+    /// stands on its own garrison spot is recalled instead: it is home again at once (<see cref="Recall"/>).
+    /// </remarks>
+    /// <param name="home">The hex the army returns to (<see cref="Home"/>); <see langword="null"/> for an army without a home.</param>
+    public Army? Halt(
+        DateTimeOffset now, HexCoord? home, Func<HexCoord, Terrain> terrainAt, double speedFactor = 1.0,
+        Func<HexCoord, bool>? isRiver = null, Func<HexCoord, bool>? isWideRiver = null, WallRules? walls = null)
+    {
+        ArgumentNullException.ThrowIfNull(terrainAt);
+
+        if (Location is not ArmyLocation.InTransit { Movement: var movement } || movement.IsStranded)
+        {
+            return null;
+        }
+
+        // A group that has not left its own spot yet stays home: leaving the gathering is recalling it from where it stands.
+        if (GatheringId is not null && !movement.IsReturning && movement.Path.Count == 1 && movement.Path[0] == HomeSpot)
+        {
+            return Recall(now, home, terrainAt, null, speedFactor, isRiver, isWideRiver, walls);
+        }
+
+        // Standing on its destination (before it turns home on its own), or arrived home: nothing is moving.
+        if (now >= movement.ArrivesAt)
+        {
+            return null;
+        }
+
+        var start = movement.OrderStartAt(now);
+        var haltHex = start.Hex;
+        var upkeepPerHour = TotalUpkeepPerHour;
+        var provisionsNow = ProvisionsAt(now);
+        var stopped = (this with
+        {
+            Mission = ArmyMission.Move,
+            TargetSettlementId = null,
+            TargetBuildingCoord = null,
+            TargetCampCoord = null,
+        }).LeaveGathering();
+
+        var isLandUnit = !IsFleet;
+        var back = HasHome ? RouteHome(haltHex, home, terrainAt, isLandUnit, isRiver, isWideRiver, walls) : null;
+        if (back is not { Count: > 0 })
+        {
+            // No home, or no way home from here: it stays on the halt hex and starves when its food runs out. Stranded at the instant it
+            // gets there, with the stretch to it in front, so the marker does not jump.
+            var stranded = (ArmyLocation.InTransit)stopped.Strand(start.At, haltHex).Location;
+            var (walk, walkHours, walkEdges) = start.Prepend(stranded.Movement.Path, stranded.Movement.CumulativeHours, stranded.Movement.EdgeHours);
+            return stopped with
+            {
+                Location = new ArmyLocation.InTransit(stranded.Movement with
+                {
+                    DepartedAt = start.DepartedAt,
+                    Path = walk,
+                    CumulativeHours = walkHours,
+                    EdgeHours = walkEdges,
+                    FieldBattleImmuneUntil = null,
+                }),
+                Provisions = start.ProvisionsBaseline(provisionsNow, upkeepPerHour, now),
+            };
+        }
+
+        var speed = TotalSpeed;
+        var (path, cumulativeHours, edgeHours) = start.Prepend([haltHex], [0], [0]);
+        var backHours = HexPathfinder.CumulativeHours(back, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        var backEdges = HexPathfinder.EdgeHours(back, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        var baseline = start.ProvisionsBaseline(provisionsNow, upkeepPerHour, now);
+        var standing = Movement.Movement.Create(
+            start.DepartedAt, path, cumulativeHours, edgeHours, back, backHours, backEdges, baseline, upkeepPerHour)
+            with { RoutePlannedAt = now };
+
+        return stopped with { Location = new ArmyLocation.InTransit(standing), Provisions = baseline };
     }
 
     /// <summary>
@@ -1960,6 +2142,30 @@ public sealed partial record Army
 
         var at = encounter.At;
         var from = movement.PositionAt(at);
+        if (ReplanFrom(movement, from, at, home, terrainAt, speedFactor, isRiver, isWideRiver, walls) is { } replanned)
+        {
+            return new WallRerouteResult(replanned, null);
+        }
+
+        var isLandUnit = !IsFleet;
+        var speed = TotalSpeed;
+        return StopBeforeWall(
+            movement, encounter, at,
+            a => RouteHome(a, home, terrainAt, isLandUnit, isRiver, isWideRiver, walls) is { Count: > 0 } path ? path : null,
+            path => HexPathfinder.CumulativeHours(path, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost),
+            path => HexPathfinder.EdgeHours(path, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost));
+    }
+
+    /// <summary>
+    /// Plans this army's current order afresh from <paramref name="from"/> at <paramref name="at"/> (the army is settled to <paramref name="at"/>
+    /// already): outbound, a fresh leg to its destination and home from there when its food covers both, else a turn home from <paramref name="from"/>;
+    /// returning or stranded, a fresh way home. <see langword="null"/> when there is no way (no way on or home, or the destination is
+    /// <paramref name="targetBlocked"/>, or the turn home has no route), which each caller handles its own way.
+    /// </summary>
+    private Army? ReplanFrom(
+        Movement.Movement movement, HexCoord from, DateTimeOffset at, HexCoord? home, Func<HexCoord, Terrain> terrainAt, double speedFactor,
+        Func<HexCoord, bool>? isRiver, Func<HexCoord, bool>? isWideRiver, WallRules? walls, Func<HexCoord, bool>? targetBlocked = null)
+    {
         var isLandUnit = !IsFleet;
         var speed = TotalSpeed;
         var upkeep = TotalUpkeepPerHour;
@@ -1977,7 +2183,7 @@ public sealed partial record Army
         if (!movement.IsReturning && !movement.IsStranded)
         {
             var target = movement.Path[^1];
-            if (Route(from, target) is { } onward && WayHomeFrom(target) is { } back)
+            if (targetBlocked?.Invoke(target) != true && Route(from, target) is { } onward && WayHomeFrom(target) is { } back)
             {
                 var onwardHours = Hours(onward);
                 var backHours = Hours(back);
@@ -1985,13 +2191,14 @@ public sealed partial record Army
                 {
                     var rerouted = Movement.Movement.Create(
                         at, onward, onwardHours, Edges(onward), back, backHours, Edges(back), provisionsNow, upkeep);
-                    return new WallRerouteResult(this with { Location = new ArmyLocation.InTransit(rerouted), Provisions = provisionsNow }, null);
+                    return this with { Location = new ArmyLocation.InTransit(rerouted), Provisions = provisionsNow };
                 }
 
                 // The detour costs more food than it carries: it turns home at once.
-                if (Recall(at, home, terrainAt, null, speedFactor, isRiver, isWideRiver, walls) is { } recalled)
+                if (HasHome && home is { } homeNow
+                    && RecallFrom(new OrderStart(from, at, at, [], [], []), at, homeNow, terrainAt, speedFactor, isRiver, isWideRiver, walls) is { } recalled)
                 {
-                    return new WallRerouteResult(recalled, null);
+                    return recalled;
                 }
             }
         }
@@ -2013,10 +2220,96 @@ public sealed partial record Army
                 FieldBattleImmuneUntil = movement.FieldBattleImmuneUntil,
                 RoutePlannedAt = at,
             };
-            return new WallRerouteResult(this with { Location = new ArmyLocation.InTransit(returning), Provisions = provisionsNow }, null);
+            return this with { Location = new ArmyLocation.InTransit(returning), Provisions = provisionsNow };
         }
 
-        return StopBeforeWall(movement, encounter, at, WayHomeFrom, Hours, Edges);
+        return null;
+    }
+
+    /// <summary>
+    /// What a fleet under way does when the wasted islands rise in its way (<paramref name="at"/>: the reveal, or, for a fleet standing on its
+    /// destination whose only problem is the way home, its turn-around, see <see cref="Movement.Movement.RisenLandEncounterAt"/>;
+    /// <c>docs/design/endgame.md</c>, "Movement"). The army must be settled to <paramref name="at"/> already. A land army, or a fleet whose
+    /// active leg ahead touches no <paramref name="isRisenLand"/> hex, is returned unchanged. Otherwise the fleet is first moved off the new land
+    /// to the nearest sea hex, then re-plans from there like an army whose way a wall closes (<see cref="RerouteAroundWall"/>): a fresh
+    /// route to its target and home when its food covers both, else home; with no way on it drops its target and stands where it is until
+    /// its food sends it home; on its way home it takes a new way home; with no way home it is stranded where it is.
+    /// </summary>
+    /// <param name="isRisenLand">Whether a hex was sea before the reveal and is land (or a lake) now.</param>
+    /// <returns>The army afterwards, and the hex it stopped on when it cannot go on as ordered (the "fleet stuck" report's hex).</returns>
+    public WallRerouteResult LeaveRisenLand(
+        DateTimeOffset at, HexCoord? home, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isRisenLand, double speedFactor = 1.0)
+    {
+        ArgumentNullException.ThrowIfNull(terrainAt);
+        ArgumentNullException.ThrowIfNull(isRisenLand);
+        if (!IsFleet || Location is not ArmyLocation.InTransit { Movement: var movement }
+            || !movement.Path.Skip(movement.ReachedIndexAt(at)).Any(isRisenLand))
+        {
+            return new WallRerouteResult(this, null);
+        }
+
+        var wasOutbound = !movement.IsReturning && !movement.IsStranded;
+        var withoutTarget = this with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null, TargetCampCoord = null };
+
+        var pos = movement.PositionAt(at);
+        HexCoord from;
+        if (isRisenLand(pos))
+        {
+            if (NearestSea(pos, terrainAt) is not { } sea)
+            {
+                return new WallRerouteResult((wasOutbound ? withoutTarget : this).Strand(at, pos), pos);
+            }
+
+            from = sea;
+        }
+        else
+        {
+            from = pos;
+        }
+
+        if (ReplanFrom(movement, from, at, home, terrainAt, speedFactor, null, null, null, isRisenLand) is { } replanned)
+        {
+            // An outbound fleet that turned home because its food no longer covers the detour cannot go on as ordered.
+            var turnedHome = wasOutbound && replanned.Location is ArmyLocation.InTransit { Movement.IsReturning: true };
+            return new WallRerouteResult(replanned, turnedHome ? from : null);
+        }
+
+        // It cannot go on as ordered: it stops where it is (on `from`, not before the land).
+        if (wasOutbound)
+        {
+            var speed = TotalSpeed;
+            if (RouteHome(from, home, terrainAt, false, null, null, null) is { Count: > 0 } back)
+            {
+                var backHours = HexPathfinder.CumulativeHours(back, terrainAt, speed, false, speedFactor);
+                var backEdges = HexPathfinder.EdgeHours(back, terrainAt, speed, false, speedFactor);
+                var standing = Movement.Movement.Create(
+                    at, [from], [0], [0], back, backHours, backEdges, ProvisionsAt(at), TotalUpkeepPerHour)
+                    with { RoutePlannedAt = at };
+                return new WallRerouteResult(withoutTarget with { Location = new ArmyLocation.InTransit(standing), Provisions = ProvisionsAt(at) }, from);
+            }
+
+            return new WallRerouteResult(withoutTarget.Strand(at, from), from);
+        }
+
+        return new WallRerouteResult(Strand(at, from), from);
+    }
+
+    /// <summary>
+    /// The nearest hex of sea around <paramref name="centre"/>: the first ring (distance 1 to 256) that holds one, and in it the lowest
+    /// <c>Q</c>, then the lowest <c>R</c>. <see langword="null"/> when there is none that close.
+    /// </summary>
+    private static HexCoord? NearestSea(HexCoord centre, Func<HexCoord, Terrain> terrainAt)
+    {
+        for (var radius = 1; radius <= 256; radius++)
+        {
+            var sea = Ring(centre, radius).Where(h => terrainAt(h) == Terrain.Sea).OrderBy(h => h.Q).ThenBy(h => h.R).Cast<HexCoord?>().FirstOrDefault();
+            if (sea is not null)
+            {
+                return sea;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -2120,8 +2413,8 @@ public sealed partial record Army
     /// or an already-returning <see cref="ArmyLocation.InTransit"/> — none of
     /// those have anywhere left to extend from (recall/re-dispatch cover them
     /// instead). Restricted by the caller (<c>ArmyService</c>) to armies whose current mission is
-    /// <see cref="ArmyMission.Move"/>/<see cref="ArmyMission.Found"/>; <see cref="ArmyMission.Found"/> is not an order
-    /// mission (founding from the field is <c>RetargetFounding</c>).
+    /// <see cref="ArmyMission.Move"/>/<see cref="ArmyMission.Found"/>. An order may itself be a
+    /// <see cref="ArmyMission.Found"/> order: see the remarks.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -2130,6 +2423,20 @@ public sealed partial record Army
     /// leaving units become a new army (<paramref name="splitArmyId"/>, same home settlement) departing from here, and the
     /// rest stay standing where they are with their existing <see cref="Movement"/> (the result's
     /// <see cref="FieldOrderResult.Remainder"/>). For a fleet, both parts must still have ship slots for their passengers.
+    /// </para>
+    /// <para>
+    /// <b>Founding.</b> A <see cref="ArmyMission.Found"/> order is allowed when the leaving units hold at least
+    /// <see cref="Founding.RequiredSettlers"/> settlers (<see cref="FieldOrderRejection.WrongSettlerCount"/>), the army has a
+    /// home (<see cref="FieldOrderRejection.FoundingRequiresHome"/>), and the same renown/slot and hex rules hold as for a dispatch
+    /// from home, resolved by the caller when the order is given. On arrival <see cref="PlanFoundingArrival"/> uses up exactly
+    /// <see cref="Founding.RequiredSettlers"/> settlers; every other unit garrisons the new settlement.
+    /// </para>
+    /// <para>
+    /// <b>Beach camp.</b> A <see cref="ArmyMission.SetUpCamp"/> order needs at least <see cref="BeachCamp.RequiredBuilders"/> camp
+    /// builders among the leaving units (<see cref="FieldOrderRejection.WrongCampBuilderCount"/>), one full <see cref="BeachCamp.Cost"/>
+    /// in the leaving part's loot (<see cref="FieldOrderRejection.CampCostNotCarried"/>), a home and a free sand shore
+    /// (<see cref="BeachCamp.CheckSite"/>). On a split the camp materials follow the builders: the leaving part takes
+    /// <see cref="BeachCamp.CostFor"/> its units, as far as the loot holds it, whatever its mission.
     /// </para>
     /// <para>
     /// <b>Provisions.</b> The food on hand now is split by upkeep share: the leaving part takes
@@ -2160,7 +2467,10 @@ public sealed partial record Army
     /// <param name="home">The army's home settlement's own hex — needed to price the new return leg, exactly as <see cref="Recall"/> needs it.</param>
     /// <param name="isRiver">Optional river-tile lookup (issue #159 part A), threaded into every <see cref="HexPathfinder"/> call this makes.</param>
     /// <param name="isWideRiver">Optional wide-river lookup (impassable to a land army), threaded alongside <paramref name="isRiver"/>.</param>
-    /// <param name="mission">What the ordered army does on arrival; <see cref="ArmyMission.Found"/> is refused.</param>
+    /// <param name="mission">What the ordered army does on arrival.</param>
+    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination is a free hex outside other realms' claims, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="renownAndSlotAllowed">Only consulted for <see cref="ArmyMission.Found"/>: whether the player's renown allows another settlement, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="isCampSiteOccupied">Only consulted for <see cref="ArmyMission.SetUpCamp"/>: whether the site holds anything, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
     /// <param name="targetBuildingCoord">Attack/Raid only; always required for a fleet (see <see cref="PlanDispatch"/>).</param>
     /// <param name="targetClaimDiscs">The target's claim discs, for the fleet shore rule — see <see cref="PlanDispatch"/>.</param>
@@ -2197,7 +2507,10 @@ public sealed partial record Army
         Guid? splitArmyId = null,
         IReadOnlyList<GarrisonSpot>? targetSpots = null,
         int routeSearchBudget = HexPathfinder.MaxExpandedNodes,
-        Func<HexCoord, bool>? isUnexplored = null)
+        Func<HexCoord, bool>? isUnexplored = null,
+        Func<HexCoord, bool>? isHexFoundable = null,
+        bool renownAndSlotAllowed = true,
+        Func<HexCoord, bool>? isCampSiteOccupied = null)
     {
         ArgumentNullException.ThrowIfNull(army);
         ArgumentNullException.ThrowIfNull(waypoints);
@@ -2215,11 +2528,6 @@ public sealed partial record Army
             || (inTransit.Movement.IsReturning && !inTransit.Movement.IsFleeing))
         {
             return FieldOrderResult.Rejected(FieldOrderRejection.NoActiveJourney);
-        }
-
-        if (mission is ArmyMission.Found or ArmyMission.SetUpCamp)
-        {
-            return FieldOrderResult.Rejected(FieldOrderRejection.MissionNotAllowed);
         }
 
         var movement = inTransit.Movement;
@@ -2274,8 +2582,32 @@ public sealed partial record Army
             return FieldOrderResult.Rejected(ToFieldOrderRejection(target.Rejection));
         }
 
-        // The route's first stop is reached from where the order starts: the hex the army stands on, or the end of its running leg.
-        var orderStart = arrived ? movement.PositionAt(now) : movement.Path[^1];
+        if (mission == ArmyMission.Found)
+        {
+            var foundingRejection = ValidateFieldFounding(army, leavingStacks, destination, isHexFoundable, renownAndSlotAllowed, terrainAt, isFleet);
+            if (foundingRejection != FieldOrderRejection.None)
+            {
+                return FieldOrderResult.Rejected(foundingRejection);
+            }
+        }
+
+        // The camp materials follow the builders: the leaving part of a split takes what its full sets of builders need, as far
+        // as the loot holds it (per resource); the rest stays with the part that keeps standing.
+        var leavingLoot = isSplit ? army.Loot.ClampTo(BeachCamp.CostFor(leavingStacks)) : army.Loot;
+
+        if (mission == ArmyMission.SetUpCamp)
+        {
+            var campRejection = ValidateFieldCamp(army, leavingStacks, leavingLoot, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
+            if (campRejection != FieldOrderRejection.None)
+            {
+                return FieldOrderResult.Rejected(campRejection);
+            }
+        }
+
+        // The route's first stop is reached from where the order starts: the hex the army stands on (a fleeing army on its way home: the next
+        // hex centre, Movement.OrderStartAt), or the end of its running leg.
+        var start = movement.OrderStartAt(now);
+        var orderStart = arrived ? start.Hex : movement.Path[^1];
         var (endpointRejection, routeWaypoints, routeDestination) = ResolveStops(
             isFleet, mission, targetCampIsSand, orderStart, target.RouteDestination, waypoints, terrainAt, isUnexplored);
         if (endpointRejection != DispatchRejection.None)
@@ -2306,14 +2638,19 @@ public sealed partial record Army
 
         if (arrived)
         {
-            var fromHex = movement.PositionAt(now);
-            departedAt = now;
+            var fromHex = start.Hex;
+            departedAt = start.DepartedAt;
             provisionsAtDeparture = army.ProvisionsAt(now);
 
             if (isSplit)
             {
                 (provisionsAtDeparture, remainder) = SplitStanding(army, leavingStacks, remainingStacks, now);
+                remainder = remainder with { Loot = army.Loot - leavingLoot };
             }
+
+            // A fleeing army still walking to its next centre keeps that stretch in front of the new route (OrderStart): the food is then
+            // counted from where the stretch starts. A standing army has no stretch, the baseline is its food now.
+            provisionsAtDeparture = start.ProvisionsBaseline(provisionsAtDeparture, army.TotalUpkeepPerHour, now);
 
             List<HexCoord> stops = [fromHex, .. routeWaypoints, routeDestination];
             fullPath = [fromHex];
@@ -2322,7 +2659,7 @@ public sealed partial record Army
                 var search = router.Find(stops[i], stops[i + 1], isLandUnit);
                 if (search.Path is not { Count: > 0 } leg)
                 {
-                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit));
+                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit), search.Progress);
                 }
 
                 fullPath.AddRange(leg.Skip(1));
@@ -2343,7 +2680,7 @@ public sealed partial record Army
                 var search = router.Find(stops[i], stops[i + 1], isLandUnit);
                 if (search.Path is not { Count: > 0 } leg)
                 {
-                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit));
+                    return FieldOrderResult.Rejected(NoRouteRejection(search, isLandUnit), search.Progress);
                 }
 
                 fullPath.AddRange(leg.Skip(1));
@@ -2357,7 +2694,7 @@ public sealed partial record Army
             var returnSearch = router.Find(routeDestination, homeHex, isLandUnit);
             if (returnSearch.Path is not { Count: > 0 } found)
             {
-                return FieldOrderResult.Rejected(NoRouteRejection(returnSearch, isLandUnit));
+                return FieldOrderResult.Rejected(NoRouteRejection(returnSearch, isLandUnit), returnSearch.Progress);
             }
 
             returnPath = found;
@@ -2365,13 +2702,20 @@ public sealed partial record Army
 
         var speed = leaving.TotalSpeed;
         var upkeepPerHour = leaving.TotalUpkeepPerHour;
-        var cumulativeHours = HexPathfinder.CumulativeHours(fullPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
-        var edgeHours = HexPathfinder.EdgeHours(fullPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        IReadOnlyList<HexCoord> routePath = fullPath;
+        var routeCumulative = HexPathfinder.CumulativeHours(fullPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        var routeEdge = HexPathfinder.EdgeHours(fullPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
         var returnCumulativeHours = HexPathfinder.CumulativeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
         var returnEdgeHours = HexPathfinder.EdgeHours(returnPath, terrainAt, speed, isLandUnit, speedFactor, isRiver, isWideRiver, walls?.Blocked, walls?.FriendlyGate, walls?.HalfOpen, walls?.BridgeCost);
+        if (arrived)
+        {
+            (routePath, routeCumulative, routeEdge) = start.Prepend(routePath, routeCumulative, routeEdge);
+        }
 
-        // The leaving part's own share of the food must carry it there and back from where it stands.
-        var totalFoodNeeded = (cumulativeHours[^1] + returnCumulativeHours[^1]) * upkeepPerHour;
+        // The leaving part's own share of the food must carry it there and back from where it stands (and, for a camp, through
+        // the build time it stands on the site, as for a dispatch).
+        var standingHours = mission == ArmyMission.SetUpCamp ? BeachCamp.ScaledBuildDuration(speedFactor).TotalHours : 0;
+        var totalFoodNeeded = (routeCumulative[^1] + standingHours + returnCumulativeHours[^1]) * upkeepPerHour;
         if (provisionsAtDeparture < totalFoodNeeded)
         {
             return FieldOrderResult.Rejected(FieldOrderRejection.InsufficientProvisionsForRoundTrip);
@@ -2380,7 +2724,7 @@ public sealed partial record Army
         // A route planned now is checked against the walls from now on. An army still marching keeps its old hexes, so it keeps
         // the older planning instant too: an earlier instant only means more wall checks, never a missed one.
         var newMovement = Movement.Movement.Create(
-            departedAt, fullPath, cumulativeHours, edgeHours, returnPath, returnCumulativeHours, returnEdgeHours, provisionsAtDeparture, upkeepPerHour)
+            departedAt, routePath, routeCumulative, routeEdge, returnPath, returnCumulativeHours, returnEdgeHours, provisionsAtDeparture, upkeepPerHour)
             with { RoutePlannedAt = arrived ? now : movement.RoutePlannedAt };
 
         var ordered = (leaving with
@@ -2388,7 +2732,7 @@ public sealed partial record Army
             Id = isSplit ? splitArmyId ?? Guid.CreateVersion7() : army.Id,
             Location = new ArmyLocation.InTransit(newMovement),
             Provisions = provisionsAtDeparture,
-            Loot = isSplit ? default : army.Loot,
+            Loot = leavingLoot,
             Mission = mission,
             TargetSettlementId = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetSettlementId : null,
             TargetBuildingCoord = mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid ? targetBuildingCoord : null,
@@ -2396,6 +2740,93 @@ public sealed partial record Army
         }).LeaveGathering();
 
         return FieldOrderResult.Accept(ordered, remainder);
+    }
+
+    /// <summary>
+    /// The founding rules a <see cref="ArmyMission.Found"/> field order is held to, the same ones a dispatch from home meets
+    /// (<see cref="ValidateDispatchRequest"/>) except that more than <see cref="Founding.RequiredSettlers"/> settlers may leave.
+    /// </summary>
+    private static FieldOrderRejection ValidateFieldFounding(
+        Army army, IReadOnlyList<UnitStack> leavingStacks, HexCoord destination, Func<HexCoord, bool>? isHexFoundable, bool renownAndSlotAllowed,
+        Func<HexCoord, Terrain> terrainAt, bool byFleet)
+    {
+        if (!army.HasHome)
+        {
+            return FieldOrderRejection.FoundingRequiresHome;
+        }
+
+        var rule = CheckFoundingRules(
+            leavingStacks.Where(s => s.Type == UnitType.Settler).Sum(s => s.Count), exactCount: false, renownAndSlotAllowed,
+            destination, isHexFoundable, terrainAt, byFleet);
+        return rule == DispatchRejection.None ? FieldOrderRejection.None : ToFieldOrderRejection(rule);
+    }
+
+    /// <summary>
+    /// The rules a <see cref="ArmyMission.SetUpCamp"/> field order is held to: a home, at least <see cref="BeachCamp.RequiredBuilders"/>
+    /// builders leaving, the site rule a dispatch from home meets, and one camp cost in the leaving part's loot.
+    /// </summary>
+    private static FieldOrderRejection ValidateFieldCamp(
+        Army army, IReadOnlyList<UnitStack> leavingStacks, ResourceAmounts leavingLoot, HexCoord destination,
+        Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants, Func<HexCoord, bool>? isCampSiteOccupied,
+        Func<HexCoord, bool>? isRiver)
+    {
+        if (!army.HasHome)
+        {
+            return FieldOrderRejection.CampRequiresHome;
+        }
+
+        var rule = CheckCampRules(BeachCamp.BuildersIn(leavingStacks), exactCount: false, destination, terrainAt, giants, isCampSiteOccupied, isRiver);
+        if (rule != DispatchRejection.None)
+        {
+            return ToFieldOrderRejection(rule);
+        }
+
+        return leavingLoot.Covers(BeachCamp.Cost) ? FieldOrderRejection.None : FieldOrderRejection.CampCostNotCarried;
+    }
+
+    /// <summary>
+    /// The founding rules a dispatch from home and a field order share: the settler count (exactly
+    /// <see cref="Founding.RequiredSettlers"/> from home, at least that many from an army in the field), renown and settlement slot,
+    /// and the target hex.
+    /// </summary>
+    private static DispatchRejection CheckFoundingRules(
+        int settlers, bool exactCount, bool renownAndSlotAllowed, HexCoord destination, Func<HexCoord, bool>? isHexFoundable,
+        Func<HexCoord, Terrain> terrainAt, bool byFleet)
+    {
+        if (exactCount ? settlers != Founding.RequiredSettlers : settlers < Founding.RequiredSettlers)
+        {
+            return DispatchRejection.WrongSettlerCount;
+        }
+
+        if (!renownAndSlotAllowed)
+        {
+            return DispatchRejection.RenownOrSettlementSlotRequirementNotMet;
+        }
+
+        if (!Founding.GroundAllows(terrainAt(destination), byFleet))
+        {
+            return DispatchRejection.TargetGroundNotFoundable;
+        }
+
+        return isHexFoundable is not null && !isHexFoundable(destination)
+            ? DispatchRejection.TargetHexNotFoundable
+            : DispatchRejection.None;
+    }
+
+    /// <summary>
+    /// The camp rules a dispatch from home and a field order share: the builder count (exactly <see cref="BeachCamp.RequiredBuilders"/>
+    /// from home, at least that many from an army in the field) and the site (<see cref="BeachCamp.CheckSite"/>).
+    /// </summary>
+    private static DispatchRejection CheckCampRules(
+        int builders, bool exactCount, HexCoord destination, Func<HexCoord, Terrain> terrainAt, IGiantIndex? giants,
+        Func<HexCoord, bool>? isCampSiteOccupied, Func<HexCoord, bool>? isRiver)
+    {
+        if (exactCount ? builders != BeachCamp.RequiredBuilders : builders < BeachCamp.RequiredBuilders)
+        {
+            return DispatchRejection.WrongCampBuilderCount;
+        }
+
+        return BeachCamp.CheckSite(destination, terrainAt, giants, isCampSiteOccupied, isRiver);
     }
 
     /// <summary>
@@ -2501,11 +2932,12 @@ public sealed partial record Army
         return (leavingFood, remainder);
     }
 
-    /// <summary>The field-order name of a rule <see cref="ValidateMissionTarget"/> or <see cref="ResolveStops"/> broke (the names match the dispatch ones).</summary>
+    /// <summary>The field-order name of a rule <see cref="ValidateMissionTarget"/>, <see cref="ResolveStops"/> or <see cref="BeachCamp.CheckSite"/> broke (the names match the dispatch ones).</summary>
     private static FieldOrderRejection ToFieldOrderRejection(DispatchRejection rejection) => rejection switch
     {
         DispatchRejection.TargetSettlementRequired => FieldOrderRejection.TargetSettlementRequired,
         DispatchRejection.CannotAttackOwnSettlement => FieldOrderRejection.CannotAttackOwnSettlement,
+        DispatchRejection.CannotAttackFriendlySettlement => FieldOrderRejection.CannotAttackFriendlySettlement,
         DispatchRejection.CannotSupportOwnSettlement => FieldOrderRejection.CannotSupportOwnSettlement,
         DispatchRejection.NoCampAtDestination => FieldOrderRejection.NoCampAtDestination,
         DispatchRejection.HuntRequiresLandUnits => FieldOrderRejection.HuntRequiresLandUnits,
@@ -2520,7 +2952,14 @@ public sealed partial record Army
         DispatchRejection.DestinationNotSea => FieldOrderRejection.DestinationNotSea,
         DispatchRejection.WaypointNotLand => FieldOrderRejection.WaypointNotLand,
         DispatchRejection.WaypointNotSea => FieldOrderRejection.WaypointNotSea,
-        _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule ValidateMissionTarget can break."),
+        DispatchRejection.CampSiteNotSandShore => FieldOrderRejection.CampSiteNotSandShore,
+        DispatchRejection.CampSiteNotFree => FieldOrderRejection.CampSiteNotFree,
+        DispatchRejection.WrongSettlerCount => FieldOrderRejection.WrongSettlerCount,
+        DispatchRejection.WrongCampBuilderCount => FieldOrderRejection.WrongCampBuilderCount,
+        DispatchRejection.RenownOrSettlementSlotRequirementNotMet => FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet,
+        DispatchRejection.TargetHexNotFoundable => FieldOrderRejection.TargetHexNotFoundable,
+        DispatchRejection.TargetGroundNotFoundable => FieldOrderRejection.TargetGroundNotFoundable,
+        _ => throw new ArgumentOutOfRangeException(nameof(rejection), rejection, "Not a rule the mission target or founding and camp checks can break."),
     };
 
     /// <summary>
@@ -2747,8 +3186,8 @@ public sealed record ArmySupportArrivalResult(Army Army, bool Arrived);
 
 /// <param name="Arrived">Whether the outbound leg's arrival instant has been reached — a no-op before then.</param>
 /// <param name="ShouldFound">
-/// True only when the convoy has arrived and the target hex still clears the
-/// spacing rule (see <see cref="Army.PlanFoundingArrival"/>). The caller
+/// True only when the convoy has arrived and the target hex is still a free
+/// hex outside other realms' claims (see <see cref="Army.PlanFoundingArrival"/>). The caller
 /// (<c>ArmyService.ResolveFoundingAsync</c>) creates the new settlement only
 /// when this is true; otherwise it falls back to plain <see cref="Army.SettleTo"/>.
 /// </param>
@@ -2759,8 +3198,8 @@ public sealed record ArmySupportArrivalResult(Army Army, bool Arrived);
 /// every other case.
 /// </param>
 /// <param name="GarrisonForNewSettlement">
-/// Non-settler stacks (any escort, and any ships that carried a sea convoy)
-/// that become the new settlement's starting garrison — empty (and
+/// Everything but the <see cref="Founding.RequiredSettlers"/> used-up settlers (any extra settlers, any escort, and any ships
+/// that carried a sea convoy): the new settlement's starting garrison — empty (and
 /// meaningless) unless <paramref name="ShouldFound"/>.
 /// </param>
 /// <param name="FoundedAt">The target hex — meaningless unless <paramref name="ShouldFound"/>.</param>
@@ -2777,10 +3216,12 @@ public sealed record FoundingArrivalResult(
 /// <param name="ShouldBuild">Due and the site is still free: the camp is set up and the army row goes.</param>
 /// <param name="Site">The camp's hex.</param>
 /// <param name="CompletesAt">When the camp was finished: arrival plus build time.</param>
-/// <param name="GarrisonForCamp">Every stack but the used-up camp builders (troops and ships that came along).</param>
+/// <param name="GarrisonForCamp">Every stack but the two used-up camp builders (extra builders, troops and ships that came along).</param>
 /// <param name="FoodForCamp">The army's leftover provisions at <paramref name="CompletesAt"/>, for the camp's food pile.</param>
+/// <param name="MaterialsForCamp">The army's loot less the one camp cost used up, for the camp's piles.</param>
 public sealed record CampBuildResult(
-    bool Due, bool ShouldBuild, HexCoord Site, DateTimeOffset CompletesAt, IReadOnlyList<UnitStack> GarrisonForCamp, double FoodForCamp);
+    bool Due, bool ShouldBuild, HexCoord Site, DateTimeOffset CompletesAt, IReadOnlyList<UnitStack> GarrisonForCamp, double FoodForCamp,
+    ResourceAmounts MaterialsForCamp = default);
 
 /// <summary>Why <see cref="Army.RetargetFounding"/> was refused.</summary>
 public enum RetargetFoundingRejection
@@ -2793,6 +3234,12 @@ public enum RetargetFoundingRejection
 
     TargetNotReachable,
     InsufficientProvisionsForRoundTrip,
+
+    /// <summary>The new target is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
+    TargetGroundNotFoundable,
+
+    /// <summary>The new target lies in another realm's claim, is not free, or lies in a giant or on a river (<see cref="Founding.IsHexFoundable"/>).</summary>
+    TargetHexNotFoundable,
 }
 
 /// <summary>The outcome of asking to redirect a founding convoy — mirrors <see cref="DispatchDecision"/>.</summary>
@@ -2820,7 +3267,7 @@ public enum FieldOrderRejection
     /// </summary>
     MissionNotFieldOrderable,
 
-    /// <summary>The order's mission is <see cref="ArmyMission.Found"/>; founding from the field is a retarget, not a field order.</summary>
+    /// <summary>The order's mission is none a field order can carry.</summary>
     MissionNotAllowed,
 
     /// <summary>A <see cref="ArmyMission.Move"/> or <see cref="ArmyMission.Hunt"/> order named no destination.</summary>
@@ -2834,6 +3281,9 @@ public enum FieldOrderRejection
 
     /// <summary>An army cannot attack or raid its own home settlement.</summary>
     CannotAttackOwnSettlement,
+
+    /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the army's own owner, a guildmate or a guild at peace.</summary>
+    CannotAttackFriendlySettlement,
 
     /// <summary>An army cannot support its own home settlement.</summary>
     CannotSupportOwnSettlement,
@@ -2893,6 +3343,36 @@ public enum FieldOrderRejection
 
     /// <summary>The order carries more waypoints than <see cref="Army.MaxWaypointsFor"/> allows.</summary>
     TooManyWaypoints,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's leaving units hold fewer than <see cref="Founding.RequiredSettlers"/> settlers.</summary>
+    WrongSettlerCount,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's player has not the renown (or the free settlement slot) for another settlement.</summary>
+    RenownOrSettlementSlotRequirementNotMet,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex lies in another realm's claim, is not free, or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
+    TargetHexNotFoundable,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
+    TargetGroundNotFoundable,
+
+    /// <summary>A <see cref="ArmyMission.Found"/> order was given to an army without a home settlement: it has no settlement to found for.</summary>
+    FoundingRequiresHome,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's leaving units hold fewer than <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
+    WrongCampBuilderCount,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's leaving part does not carry one full <see cref="BeachCamp.Cost"/> in its loot.</summary>
+    CampCostNotCarried,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's target hex is not a sand hex on the shoreline.</summary>
+    CampSiteNotSandShore,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order's target hex holds a building, a settlement centre, a wildlife camp or a giant.</summary>
+    CampSiteNotFree,
+
+    /// <summary>A <see cref="ArmyMission.SetUpCamp"/> order was given to an army without a home settlement: it has no realm for the camp to belong to.</summary>
+    CampRequiresHome,
 }
 
 /// <summary>The outcome of asking to send an already-fielded army onward — mirrors <see cref="RetargetFoundingResult"/>.</summary>
@@ -2901,11 +3381,12 @@ public enum FieldOrderRejection
 /// <param name="Remainder">
 /// For a split, the part that stays where it is (same id as the army that was ordered); <see langword="null"/> when the whole army was ordered.
 /// </param>
-public sealed record FieldOrderResult(FieldOrderRejection Rejection, Army? Army = null, Army? Remainder = null)
+public sealed record FieldOrderResult(FieldOrderRejection Rejection, Army? Army = null, Army? Remainder = null, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == FieldOrderRejection.None && Army is not null;
 
-    public static FieldOrderResult Rejected(FieldOrderRejection reason) => new(reason);
+    /// <param name="routeProgress">For <see cref="FieldOrderRejection.RouteTooLong"/>: how far the failing leg's search got (<see cref="PathSearch.Progress"/>).</param>
+    public static FieldOrderResult Rejected(FieldOrderRejection reason, double routeProgress = 0) => new(reason, RouteProgress: routeProgress);
 
     public static FieldOrderResult Accept(Army army, Army? remainder = null) => new(FieldOrderRejection.None, army, remainder);
 }
@@ -2932,6 +3413,9 @@ public enum DispatchRejection
 
     /// <summary>An army cannot be sent to attack the settlement it was dispatched from.</summary>
     CannotAttackOwnSettlement,
+
+    /// <summary>An Attack or Raid cannot target a settlement of a friend: one of the sender's own, a guildmate's or a peace partner's.</summary>
+    CannotAttackFriendlySettlement,
 
     /// <summary>A <see cref="ArmyMission.Move"/> dispatch named no destination.</summary>
     DestinationRequired,
@@ -2992,10 +3476,15 @@ public enum DispatchRejection
 
     /// <summary>
     /// An <see cref="ArmyMission.Found"/> dispatch's target hex fails the
-    /// minimum-spacing rule (issue #55 §4) against some already-claimed
-    /// settlement — see <see cref="Founding.IsHexFoundable"/>.
+    /// placement rule (issue #55 §4): another realm's claim, a building on it, a giant or a river — see <see cref="Founding.IsHexFoundable"/>.
     /// </summary>
     TargetHexNotFoundable,
+
+    /// <summary>
+    /// An <see cref="ArmyMission.Found"/> dispatch's target hex is ground a settlement cannot stand on: grass or sand by land,
+    /// sand only by sea — see <see cref="Founding.GroundAllows"/>.
+    /// </summary>
+    TargetGroundNotFoundable,
 
     /// <summary>A <see cref="ArmyMission.Hunt"/> dispatch's destination hex holds no wildlife camp.</summary>
     NoCampAtDestination,
@@ -3015,7 +3504,7 @@ public enum DispatchRejection
     /// <summary>The order carries more waypoints than <see cref="Army.MaxWaypointsFor"/> allows.</summary>
     TooManyWaypoints,
 
-    /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch did not name exactly <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
+    /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch from home did not name exactly <see cref="BeachCamp.RequiredBuilders"/> camp builders.</summary>
     WrongCampBuilderCount,
 
     /// <summary>An <see cref="ArmyMission.SetUpCamp"/> dispatch's target hex is not a sand hex on the shoreline.</summary>
@@ -3032,14 +3521,21 @@ public enum DispatchRejection
 
     /// <summary>The garrison spot a <see cref="ArmyMission.Support"/> dispatch named is none of the target's, or cannot hold the army's units.</summary>
     SupportSpotCannotHold,
+
+    /// <summary>
+    /// The camp materials the army's camp builders take along (<see cref="BeachCamp.CostFor"/>) do not fit its loot capacity
+    /// (<see cref="Army.LootCapacity"/>: on a fleet, the ships' storage).
+    /// </summary>
+    InsufficientLootCapacityForCampCost,
 }
 
 /// <summary>The outcome of asking to dispatch an army — mirrors <see cref="BuildDecision"/>.</summary>
-public sealed record DispatchDecision(DispatchRejection Rejection, Settlement? Settlement = null, Army? Army = null)
+public sealed record DispatchDecision(DispatchRejection Rejection, Settlement? Settlement = null, Army? Army = null, double RouteProgress = 0)
 {
     public bool Accepted => Rejection == DispatchRejection.None && Settlement is not null && Army is not null;
 
-    public static DispatchDecision Rejected(DispatchRejection reason) => new(reason);
+    /// <param name="routeProgress">For <see cref="DispatchRejection.RouteTooLong"/>: how far the failing leg's search got (<see cref="PathSearch.Progress"/>).</param>
+    public static DispatchDecision Rejected(DispatchRejection reason, double routeProgress = 0) => new(reason, RouteProgress: routeProgress);
 
     public static DispatchDecision Accept(Settlement settlement, Army army) => new(DispatchRejection.None, settlement, army);
 }

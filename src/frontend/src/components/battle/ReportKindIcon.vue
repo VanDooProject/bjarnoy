@@ -9,7 +9,6 @@ import {
   CAMP_TOE_RADIUS,
   CROSSED_SWORDS_PATHS,
   FIELD_BATTLE_PATHS,
-  LETTER_DOT,
   LETTER_PATHS,
   TRADE_PATHS,
 } from '../../lib/hud/iconPaths';
@@ -45,7 +44,6 @@ const PATHS = {
     </template>
     <template v-else>
       <path v-for="d in PATHS[kind]" :key="d" :d="d" />
-      <circle v-if="kind === 'letter'" :cx="LETTER_DOT.cx" :cy="LETTER_DOT.cy" :r="LETTER_DOT.r" fill="currentColor" />
     </template>
   </svg>
 </template>

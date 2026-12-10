@@ -348,8 +348,7 @@ public sealed record Settlement
     /// same defensive clamp <c>SettlementEntity.ToDomain</c> applies). Level 0 is a settlement whose Longhouse was destroyed
     /// (every settlement is founded with a level-1 Longhouse, so there is no other level-0 state): it has no claim, so this
     /// reads 0. A radius of 0 is <em>not</em> a disc — <see cref="LonghouseDisc"/> is the one place that decides whether
-    /// there is a centre disc at all; this number is for callers that only measure distance from the centre (founding's
-    /// spacing, <c>SettlementService.GetClaimedSettlementsAsync</c>). Public so callers with only a raw longhouse level on
+    /// there is a centre disc at all; this number is for callers that only measure distance from the centre. Public so callers with only a raw longhouse level on
     /// hand (a lightweight DB projection) can compute the same number without a full <see cref="Settlement"/>.
     /// </summary>
     public static int ClaimRadiusForLonghouseLevel(int longhouseLevel) =>
@@ -413,14 +412,14 @@ public sealed record Settlement
     /// </summary>
     public LinkedQueueContext? Linked { get; init; }
 
-    /// <summary>The earliest instant an active (non-waiting) build order or a training batch completes, or <see langword="null"/> when none is running.</summary>
+    /// <summary>The earliest instant an active (non-waiting) build order completes or the next unit of a training batch finishes, or <see langword="null"/> when none is running.</summary>
     public DateTimeOffset? NextCompletionAt
     {
         get
         {
             DateTimeOffset? next = null;
             foreach (var at in Queue.Where(o => !o.IsWaiting && o.CompletesAt is not null).Select(o => o.CompletesAt!.Value)
-                .Concat(TrainingQueue.Select(t => t.CompletesAt)))
+                .Concat(TrainingQueue.Where(t => t.NextUnitAt is not null).Select(t => t.NextUnitAt!.Value)))
             {
                 if (next is null || at < next)
                 {
@@ -713,11 +712,8 @@ public sealed record Settlement
     /// across the actual guest <c>ArmyEntity</c> rows.
     /// </param>
     /// <param name="terrainAt">
-    /// Terrain lookup for a terrain-bound producer's neighbour-adjacency
-    /// boost (<see cref="BuildingCatalogue.BoostMultiplier"/>).
-    /// <see langword="null"/> (the default) settles with no boost applied —
-    /// callers with no terrain source (e.g. tests exercising other rules)
-    /// still get a correct, if unboosted, total.
+    /// Unused by production (terrain no longer boosts production);
+    /// see <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>.
     /// </param>
     public SettleResult SettleTo(
         DateTimeOffset now,
@@ -737,6 +733,7 @@ public sealed record Settlement
         var completedBuilds = new List<BuildOrder>();
         var completedTraining = new List<TrainingOrder>();
         var promotedAny = false;
+        var deliveredAny = false;
 
         // Bounded loop: each iteration applies the single earliest still-due
         // completion (a building or a training batch — merged into one
@@ -747,19 +744,19 @@ public sealed record Settlement
         // an instant is normative: complete -> promote -> (after the loop)
         // starvation, so a promotion's food spend is visible to the
         // starvation pass at that same instant. Terminates because every
-        // iteration removes exactly one order from Queue/TrainingQueue, both
-        // finite.
+        // iteration either removes an order from Queue/TrainingQueue or
+        // delivers at least one more unit of a training order, both finite.
         while (true)
         {
             var dueBuild = queue.Where(o => !o.IsWaiting && o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
-            var dueTrain = trainingQueue.Where(o => o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
+            var dueTrain = trainingQueue.Where(o => o.NextUnitAt <= now).OrderBy(o => o.NextUnitAt).FirstOrDefault();
 
             if (dueBuild is null && dueTrain is null)
             {
                 break;
             }
 
-            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.CompletesAt);
+            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.NextUnitAt!.Value);
 
             DateTimeOffset eventTime;
             if (takeBuild)
@@ -804,19 +801,30 @@ public sealed record Settlement
             else
             {
                 var train = dueTrain!;
-                eventTime = train.CompletesAt;
+                eventTime = train.NextUnitAt!.Value;
 
-                // The whole batch lands in the garrison at once, at the
-                // instant the last unit finishes — see TrainingOrder's
-                // remarks for why a batch is not split as it partially
-                // completes.
+                // Every unit joins the garrison at the instant it finishes (and counts for upkeep from then on).
+                var remaining = train.Count - train.Delivered;
+                var units = train.PerUnitDuration <= TimeSpan.Zero ? remaining : 1;
+
                 // It joins the nearest spot that can hold it, measured from the building that trained it.
-                var batch = new[] { new UnitStack(train.UnitType, train.Count) };
+                var batch = new[] { new UnitStack(train.UnitType, units) };
                 var standing = this with { Buildings = buildings, SpotStacks = spotStacks };
                 var spot = standing.NearestSpotFor(train.BuildingCoord, batch)?.Coord ?? Centre;
                 spotStacks = [.. standing.AddToGarrisonAt(spot, batch).SpotStacks];
-                trainingQueue.Remove(train);
-                completedTraining.Add(train);
+                deliveredAny = true;
+
+                var delivered = train.Delivered + units;
+                var at = trainingQueue.IndexOf(train);
+                if (delivered >= train.Count)
+                {
+                    trainingQueue.RemoveAt(at);
+                    completedTraining.Add(train);
+                }
+                else
+                {
+                    trainingQueue[at] = train with { Delivered = delivered };
+                }
             }
 
             // Each completion changes the rate from its own instant, so a
@@ -924,7 +932,7 @@ public sealed record Settlement
             feast = null;
         }
 
-        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deaths.Count > 0
+        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deliveredAny || deaths.Count > 0
             || guestDeaths.Count > 0 || rateIsStale || promotedAny || droppedAny || feastEnded;
         if (!changed)
         {
@@ -1575,47 +1583,16 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
         }
 
-        // A river hex (any width or shape: stream, widening, spring, confluence, mouth, bend, straight) takes no ordinary building: only the
-        // river buildings (RequiresRiverShape, checked below) and the bridge stand on one. A wall keeps its own, more specific refusal.
-        if (onRiverTile && definition.RequiresRiverShape is null
-            && type is not (BuildingType.Bridge or BuildingType.Palisade or BuildingType.PalisadeGate))
+        if (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is { } riverRefusal)
         {
-            return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-        }
-
-        if (definition.RequiresRiverShape is { } requiredShapes)
-        {
-            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-        }
-
-        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
-        // streams are passable already. A wasted island has no bridges.
-        if (type == BuildingType.Bridge)
-        {
-            if (onWastedIsland)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (!isWideRiverAt)
-            {
-                return BuildDecision.Rejected(BuildRejection.BridgeNeedsWideRiver);
-            }
+            return BuildDecision.Rejected(riverRefusal);
         }
 
         // A new wall hex must keep every wall hex drawable: no branch, a gate only on a straight, no river, the sea end on exactly
         // one land wall (Palisades.PalisadeRules). Raising a standing wall hex a level is never refused for this.
         if (type is BuildingType.Palisade or BuildingType.PalisadeGate && baseLevel == 0)
         {
-            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, riverShapeAt is not null, bogKindAt, palisades);
+            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, onRiverTile || riverShapeAt is not null, bogKindAt, palisades);
             if (wallRefusal is not null)
             {
                 return BuildDecision.Rejected(wallRefusal.Value);
@@ -1852,6 +1829,55 @@ public sealed record Settlement
     }
 
     /// <summary>
+    /// What a river hex means for placing <paramref name="type"/> there, the one rule <see cref="PlanBuild"/> refuses by and
+    /// <see cref="PlaceBuilding"/> warns by (an admin may place anyway): <see langword="null"/> when the river allows it. A river replaces
+    /// the ground it lies on, so the hex is judged as a river, not by the ground stored under it. A river hex (any width or shape: stream,
+    /// widening, spring, confluence, mouth, bend, straight) takes no ordinary building: only the river buildings
+    /// (<see cref="BuildingDefinition.RequiresRiverShape"/>, which need a full-width river of a fitting shape and variant) and the bridge
+    /// stand on one (a bridge only spans a wide river, never on a wasted island); a wall has its own, more specific refusal.
+    /// </summary>
+    private static BuildRejection? RiverRefusal(
+        BuildingDefinition definition, BuildingType type, bool onRiverTile, RiverTileShape? riverShapeAt, RiverVariant riverVariantAt,
+        bool isWideRiverAt, bool onWastedIsland)
+    {
+        if (onRiverTile && definition.RequiresRiverShape is null
+            && type is not (BuildingType.Bridge or BuildingType.Palisade or BuildingType.PalisadeGate))
+        {
+            return BuildRejection.TerrainNotAllowed;
+        }
+
+        if (definition.RequiresRiverShape is { } requiredShapes)
+        {
+            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+        }
+
+        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
+        // streams are passable already. A wasted island has no bridges.
+        if (type == BuildingType.Bridge)
+        {
+            if (onWastedIsland)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (!isWideRiverAt)
+            {
+                return BuildRejection.BridgeNeedsWideRiver;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The placement rule of a new palisade or gate hex against every wall known: the world's (<paramref name="layout"/>) and this
     /// settlement's own standing, foundation and queued ones.
     /// </summary>
@@ -2034,7 +2060,7 @@ public sealed record Settlement
     /// <summary>
     /// Admin god-mode "instant build": rewrites every still-pending order's
     /// <see cref="BuildOrder.CompletesAt"/> (and/or
-    /// <see cref="TrainingOrder.CompletesAt"/>) to <paramref name="now"/>, so
+    /// the remaining units of each <see cref="TrainingOrder"/>) to <paramref name="now"/>, so
     /// the very next <see cref="SettleTo"/> applies them through the ordinary
     /// completion path.
     /// </summary>
@@ -2152,7 +2178,12 @@ public sealed record Settlement
         World.BogTileKind? bogKindAt = null,
         Palisades.PalisadeLayout? palisades = null,
         ConnectedRealm? realm = null,
-        bool isInlandLakeShore = false)
+        bool isInlandLakeShore = false,
+        bool onRiverTile = false,
+        RiverTileShape? riverShapeAt = null,
+        RiverVariant riverVariantAt = RiverVariant.Plain,
+        bool isWideRiverAt = false,
+        bool onWastedIsland = false)
     {
         var giantIndex = giants ?? World.GiantIndex.Empty;
         if (giantIndex.TryGetGiant(coord, out _))
@@ -2200,7 +2231,15 @@ public sealed record Settlement
             buildings.Add(placed);
         }
 
-        return AdminBuildingEditResult.Accept(WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt));
+        // The river is judged by the normal build rules (a wall too: no wall on any river hex). An admin may still place there: it is
+        // a warning, not a refusal.
+        var onRiverAgainstRules = onRiverTile
+            && (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is not null
+                || type is BuildingType.Palisade or BuildingType.PalisadeGate);
+
+        return AdminBuildingEditResult.Accept(
+            WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt),
+            onRiverAgainstRules ? AdminBuildingEditWarning.PlacedOnRiverHex : AdminBuildingEditWarning.None);
     }
 
     /// <summary>
@@ -2456,8 +2495,8 @@ public sealed record Settlement
     }
 
     /// <summary>
-    /// Cancels and refunds in full (cost x count x cost multiplier) every queued training part of the buildings on
-    /// <paramref name="coords"/>: they left the realm, are gone or no longer train.
+    /// Cancels and refunds in full (cost x units not yet delivered) every queued training part of the buildings on
+    /// <paramref name="coords"/>: they left the realm, are gone or no longer train. Units that already joined the garrison stay there and are not refunded.
     /// </summary>
     private Settlement CancelTrainingAt(IReadOnlySet<HexCoord> coords, DateTimeOffset now)
     {
@@ -2467,7 +2506,7 @@ public sealed record Settlement
         {
             if (coords.Contains(order.BuildingCoord))
             {
-                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * order.Count, now);
+                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * (order.Count - order.Delivered), now);
             }
             else
             {
@@ -2713,7 +2752,7 @@ public sealed record Settlement
     /// <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>,
     /// with shrine favour and slotted runes applied as a percentage on top —
     /// the multiplicative layer, evaluated after that method's own
-    /// terrain-adjacency boost.
+    /// radius boosts.
     /// </summary>
     private static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) BoostedTotals(
         IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes, Func<HexCoord, Terrain>? terrainAt)
@@ -2914,7 +2953,7 @@ public sealed record Settlement
             return CancelTrainingResult.Rejected(CancelTrainingRejection.OrderNotFound);
         }
 
-        var done = order.CompletedCount(now);
+        var done = Math.Max(0, order.CompletedCount(now) - order.Delivered);
         var freed = order.CompletesAt - (order.StartedAt > now ? order.StartedAt : now);
         var queue = TrainingQueue
             .Where(o => o.Id != orderId)

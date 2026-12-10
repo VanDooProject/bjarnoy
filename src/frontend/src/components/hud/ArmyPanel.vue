@@ -23,15 +23,17 @@ import {
 } from '../../lib/units/armyDispatch';
 import { useDispatchTargetBuilding } from '../../composables/useDispatchTargetBuilding';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchTargetBuildingPicker from './DispatchTargetBuildingPicker.vue';
 import SendArmyPicker from './SendArmyPicker.vue';
 import DispatchSlots from './DispatchSlots.vue';
 import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { groupArmyRowsByHome, useArmyRows } from '../../composables/useArmyRows';
 import { useArmyRowTap } from '../../composables/useArmyRowTap';
-import { useArmyRecall } from '../../composables/useArmyRecall';
+import { useArmyOrders } from '../../composables/useArmyOrders';
 import ArmyRowItem from './ArmyRowItem.vue';
 import ArmyDetail from './ArmyDetail.vue';
 
@@ -107,7 +109,7 @@ function setMission(mission: 'move' | 'attack' | 'support' | 'hunt') {
 // does (issue #40 phase 4) — same list, same search box.
 const targetSearch = ref('');
 const attackTargets = computed(() => {
-  const all = world.listAttackableSettlements();
+  const all = world.listAttackableSettlements(draft.value?.mission);
   const query = targetSearch.value.trim().toLowerCase();
   const filtered = query
     ? all.filter(
@@ -118,7 +120,7 @@ const attackTargets = computed(() => {
 });
 const selectedTarget = computed(() =>
   draft.value?.targetSettlementId
-    ? world.listAttackableSettlements().find((s) => s.id === draft.value?.targetSettlementId) ?? null
+    ? world.listAttackableSettlements(draft.value?.mission).find((s) => s.id === draft.value?.targetSettlementId) ?? null
     : null,
 );
 function pickTarget(settlementId: string) {
@@ -156,7 +158,7 @@ const armyGroups = computed(() => groupArmyRowsByHome(armyRows.value, t('hud.arm
 // Click selects / deselects the row's army; a double click focuses it on the map.
 const onRowClick = useArmyRowTap((armyId) => emit('focus-army', armyId));
 
-const { isRecalling, recall, refusalFor } = useArmyRecall();
+const { isRecalling, isHalting, isBusy, recall, halt, refusalFor } = useArmyOrders();
 
 // Issue #156 phase 1: field-order composing — a separate, lighter draft from
 // the dispatch one above (no unit picker, just a plotted route against an
@@ -211,10 +213,13 @@ async function confirmFieldOrderClick() {
             :row="row"
             layout="inline"
             :recalling="isRecalling(row.id)"
+            :halting="isHalting(row.id)"
+            :busy="isBusy(row.id)"
             :refusal="refusalFor(row.id)"
             @show-on-map="emit('focus-army', row.id)"
             @field-order="beginFieldOrder(row.id)"
             @recall="recall(row.id)"
+            @halt="halt(row.id)"
           />
         </div>
         </template>
@@ -233,6 +238,7 @@ async function confirmFieldOrderClick() {
     <template v-else-if="fieldDraft">
       <div class="dispatch-form">
         <p v-if="fieldDraft.error" class="status-subtext error-note">{{ fieldDraft.error }}</p>
+        <FieldOrderMissionTabs />
         <p class="status-subtext instructions">
           {{ t('hud.armyPanel.fieldOrderInstructions', {
             count: fieldOrderRouteLength,
@@ -361,7 +367,7 @@ async function confirmFieldOrderClick() {
         <template v-else>
           <p class="status-subtext instructions">
             {{ t('hud.armyPanel.targetInstructions', {
-              mission: draft.mission,
+              mission: missionName(draft.mission),
               count: routeLength,
               waypointWord: t('hud.armyPanel.waypointWord', routeLength),
             }) }}
@@ -376,7 +382,7 @@ async function confirmFieldOrderClick() {
               v-model="targetSearch"
               type="text"
               class="target-search"
-              :placeholder="t('hud.armyPanel.searchSettlements', { mission: draft.mission })"
+              :placeholder="t('hud.armyPanel.searchSettlements', { mission: missionName(draft.mission) })"
             />
             <div v-if="attackTargets.length" class="target-list">
               <button
@@ -453,6 +459,7 @@ async function confirmFieldOrderClick() {
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
         <DispatchProvisionsField />
 

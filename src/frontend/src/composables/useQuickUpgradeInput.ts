@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { stringifyQuery, useRouter } from 'vue-router';
 import { useQuickUpgradeStore } from '../stores/quickUpgrade';
 
 /** Elements marked with this attribute keep the quick upgrade mode on when pressed (the status chip, the build queue). */
@@ -16,9 +16,15 @@ export interface QuickUpgradeInputHost {
   settlementId: () => string | null;
 }
 
+/** The modifier that means "build again": Cmd on a Mac (Ctrl+click is a right click there), Ctrl elsewhere. Worked out once. */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '');
+const CTRL_KEY = IS_MAC ? 'Meta' : 'Control';
+/** Whether the modifier that means "build again" is down on this event (Cmd on a Mac, Ctrl elsewhere). */
+export const ctrlOf = (e: { ctrlKey: boolean; metaKey: boolean }) => (IS_MAC ? e.metaKey : e.ctrlKey);
+
 /**
- * Everything that feeds or ends the quick upgrade mode apart from the map's own long press (which MapView wires to
- * `stop()`): the Shift key for the desktop shortcut, and every way out of the mode. One capture-phase `pointerdown` covers
+ * Everything that feeds or ends the quick modes (quick upgrade and build mode) apart from the map's own long press (which MapView
+ * wires to `stop()`): the Shift key and the Ctrl key (Cmd on a Mac) for the desktop shortcuts, and every way out of the modes. One capture-phase `pointerdown` covers
  * modals, the army box, the ring's bubbles and the rest of the HUD at once: a press anywhere but the map (or an element marked
  * `data-quick-upgrade-keep`) ends it, so no component needs to know about the mode. Esc ends it unless the ring is open (the
  * ring handles its own Esc). Leaving the settlement view, switching the settlement, any route change and unmounting end it too.
@@ -30,18 +36,22 @@ export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key === 'Shift') quick.setShift(true);
-    else if (e.key === 'Escape' && quick.on && !host.ringOpen()) quick.stop();
+    else if (e.key === CTRL_KEY) quick.setCtrl(true);
+    else if (e.key === 'Escape' && quick.modeActive && !host.ringOpen()) quick.stop();
   }
   function onKeyUp(e: KeyboardEvent) {
     if (e.key === 'Shift') quick.setShift(false);
+    else if (e.key === CTRL_KEY) quick.setCtrl(false);
   }
-  function releaseShift() {
+  function releaseModifiers() {
     quick.setShift(false);
+    quick.setCtrl(false);
   }
   function onPointerDown(e: PointerEvent) {
     // The modifier as the press itself reports it: right even if the key-down happened while the window was not listening.
     if (typeof e.shiftKey === 'boolean') quick.setShift(e.shiftKey);
-    if (!quick.on) return;
+    if (typeof e.ctrlKey === 'boolean') quick.setCtrl(ctrlOf(e));
+    if (!quick.modeActive) return;
     const target = e.target;
     if (!(target instanceof Element)) return;
     if (target.closest(`[${QUICK_UPGRADE_KEEP_ATTR}]`)) return;
@@ -50,24 +60,24 @@ export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
     quick.stop();
   }
   function onVisibility() {
-    if (document.visibilityState === 'hidden') releaseShift();
+    if (document.visibilityState === 'hidden') releaseModifiers();
   }
 
   onMounted(() => {
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
-    window.addEventListener('blur', releaseShift);
+    window.addEventListener('blur', releaseModifiers);
     window.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('visibilitychange', onVisibility);
   });
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
-    window.removeEventListener('blur', releaseShift);
+    window.removeEventListener('blur', releaseModifiers);
     window.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('visibilitychange', onVisibility);
     quick.stop();
-    releaseShift();
+    releaseModifiers();
   });
 
   watch(
@@ -78,7 +88,11 @@ export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
   );
   watch(host.settlementId, () => quick.stop());
   watch(
-    () => router.currentRoute.value.fullPath,
+    // Page and query (a window opening), not the hash: the map writes its camera into the hash while the player pans.
+    () => {
+      const { path, query } = router.currentRoute.value;
+      return `${path}?${stringifyQuery(query)}`;
+    },
     () => quick.stop(),
   );
 }

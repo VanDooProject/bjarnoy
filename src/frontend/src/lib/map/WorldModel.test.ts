@@ -12,7 +12,7 @@ import { guardRange, placeCamps } from './campPlacement';
 import { BOG_REACH } from './bogGenerator';
 import { placeLakeProps } from './lakeProps';
 import { FOG_SCOUT_RING, floodFillLandmass, PREVIEW_ISLAND_FLOOD_MAX_RADIUS, PREVIEW_ISLAND_RADIUS, WorldModel } from './WorldModel';
-import { DEFAULT_GENERATION, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
+import { COMPACT_GENERATION, DEFAULT_GENERATION, GENERATION_V1, GENERATION_V2, peakPlanAt, enumerateIslands, soilAt, springMountainShapeAt } from './worldGenerator';
 import type { BogTile, RiverTile, Settlement } from './types';
 import { JOTNAR_OWNER_KEY } from './endgamePlacement';
 import { claimRadiusForLevel } from './shoreline';
@@ -813,6 +813,18 @@ describe('WorldModel.placeBuilding — fishing hut and sawmill', () => {
     expect(model.getTile(grass.q, grass.r).buildingType).toBe('sawmill');
   });
 
+  it.each(['forest', 'sand'] as const)('places a sawmill on a river over %s: the river replaces the ground under it', (ground) => {
+    // Regression: the mills were held to grass under the river, so a river over any other ground refused them.
+    const model = new WorldModel(20260825);
+    const { settlement } = foundLandedSettlement(model);
+    const radius = model.borderRadius(settlement);
+    const hex = findOwnedHex(model, settlement, radius, (c) => model.getTile(c.q, c.r).terrain === ground && model.getTile(c.q, c.r).buildingType === undefined);
+    model.setRiverTiles([riverTile(hex, 'straight')]);
+
+    expect(model.placeBuilding(settlement.id, hex, 'sawmill')).toBe(true);
+    expect(model.getTile(hex.q, hex.r).buildingType).toBe('sawmill');
+  });
+
   it('refuses a sawmill on plain grass with no river at all', () => {
     const model = new WorldModel(20260825);
     const { settlement } = foundLandedSettlement(model);
@@ -911,7 +923,8 @@ describe('WorldModel.riverMouthHexKeys / riverRevision', () => {
 
 describe('WorldModel.islandFootprint', () => {
   it('covers a whole production-size island, so its label clears the real bottom edge', () => {
-    const model = new WorldModel(20260824);
+    // About the footprint, not the mountains: version 1 keeps the scan of twelve production-size islands cheap.
+    const model = new WorldModel(20260824, { ...DEFAULT_GENERATION, generationVersion: GENERATION_V1 });
     const islands = enumerateIslands({ seed: 20260824, generation: model.generation }, model.generation.worldRadius);
     const footprints = islands.slice(0, 12).map((island) => model.islandFootprint(island).length);
     // Islands are 1.5k-40k tiles; a footprint capped at a few hundred would put labels inside them.
@@ -1715,6 +1728,17 @@ describe('WorldModel wildlife camps', () => {
     expect(model.getTile(3, 4).camp?.family).toBe('wolfden');
   });
 
+  it('fords lists the bear rapids camps only, cleared or not', () => {
+    const model = new WorldModel();
+    model.terrainOf = () => 'grass';
+    model.setCamps([
+      { family: 'bearrapids', coord: { q: 3, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'otterslide', coord: { q: 5, r: 4 }, level: 2, orientation: 'SE' },
+      { family: 'wolfden', coord: { q: 7, r: 4 }, level: 2, orientation: 'SE' },
+    ]);
+    expect([...model.fords()]).toEqual(['3,4']);
+  });
+
   it('setCamps gives a whale road (a water camp) no guard range and no start-position exclusion', () => {
     const model = new WorldModel(1);
     model.setCamps([{ family: 'whaleroad', coord: { q: 3, r: 4 }, level: 5, orientation: 'SE' }]);
@@ -1823,6 +1847,20 @@ describe('WorldModel wildlife camps', () => {
       expect(model.getRiverTile(at.q, at.r)).toBeUndefined();
       expect(at).not.toEqual(spot);
     }
+  });
+
+  it('a river neighbour counts as neither forest nor grass for a start spot (mirrors WorldGenerator.FindStartPositions)', () => {
+    const isGoodStart = (model: WorldModel, at: { q: number; r: number }) =>
+      (model as unknown as { isGoodStartCandidate(at: { q: number; r: number }): boolean }).isGoodStartCandidate(at);
+    const spot = new WorldModel(DEMO_SEED).findLandfall({ q: 0, r: 0 })!;
+    const model = new WorldModel(DEMO_SEED);
+    expect(isGoodStart(model, spot)).toBe(true);
+
+    // A river over every forest neighbour replaces the forest: the spot has no forest neighbour left.
+    const forest = neighbors(spot).filter((n) => model.getTile(n.q, n.r).terrain === 'forest');
+    expect(forest.length).toBeGreaterThan(0);
+    model.setRiverTiles(forest.map((n) => ({ q: n.q, r: n.r, shape: 'straight' as const, inDirections: [], outDirection: null, width: 'stream' as const })));
+    expect(isGoodStart(model, spot)).toBe(false);
   });
 
   it('findLandfall keeps out of a strong camp\'s guard range plus the margin, but not a weak camp\'s', () => {
@@ -2069,7 +2107,8 @@ describe('WorldModel bogland', () => {
   });
 
   it('refuses to build on a lake', () => {
-    const model = new WorldModel(DEMO_SEED);
+    // Pinned to version 1: the hex next to the landfall must be buildable land, which a v2 mountain there would not be.
+    const model = new WorldModel(DEMO_SEED, { ...DEFAULT_GENERATION, generationVersion: GENERATION_V1 });
     const at = model.findLandfall({ q: 0, r: 0 })!;
     const settlement = model.foundSettlement('p1', 'Tester', 'Testerhold', at);
     const lake = neighbors(at)[0]!;
@@ -2135,6 +2174,23 @@ describe('WorldModel bogland', () => {
     expect(model.hasPlainBogInReach(exactly)).toBe(true);
     expect(model.hasPlainBogInReach(beyond)).toBe(false);
     if (notPlain) expect(model.hasPlainBogInReach(notPlain)).toBe(false);
+  });
+
+  // `WorldGenerationOptions.Compact` sets BogReach 0: the rule is off, so a landing spot needs no bog (the backend keeps it too).
+  it('keeps a landing spot with no plain bog nearby on a compact world (bogReach 0 switches the rule off)', () => {
+    const compact = new WorldModel(DEMO_SEED, COMPACT_GENERATION);
+    const near = compact.findLandfall({ q: 0, r: 0 })!;
+    compact.placeGiantsForIsland(near, DEMO_SEED);
+    compact.setBogTiles([]);
+    expect(compact.hasPlainBogInReach(near)).toBe(true);
+    expect(compact.findLandfall(near)).not.toBeNull();
+
+    // The same empty bog on a default world has none in reach.
+    const normal = new WorldModel(DEMO_SEED);
+    const at = normal.findLandfall({ q: 0, r: 0 })!;
+    normal.placeGiantsForIsland(at, DEMO_SEED);
+    normal.setBogTiles([]);
+    expect(normal.hasPlainBogInReach(at)).toBe(false);
   });
 
   it('does not apply the bog rule before any island is generated (no bog is known yet)', () => {
@@ -2795,6 +2851,19 @@ describe('WorldModel bridge', () => {
     const standing = model.standingBridges();
     expect([...standing.keys()]).toEqual([`${grass.q},${grass.r}`]);
     expect(standing.get(`${grass.q},${grass.r}`)).toEqual({ level: 3, owner: settlement.ownerId });
+  });
+
+  it('a mill on the river is no bridge: its art shows a small one, but it opens nothing', () => {
+    const { model, settlement, grass } = bridgeSetting();
+    model.applyServerSnapshot(settlement.id, {
+      level: settlement.level,
+      resources: settlement.resources,
+      rates: settlement.rates,
+      capacity: settlement.resources,
+      buildings: [{ q: grass.q, r: grass.r, type: 'sawmill', level: 3 }],
+    });
+
+    expect(model.standingBridges().size).toBe(0);
   });
 
   it('forgets a bridge that is razed', () => {
@@ -3464,5 +3533,64 @@ describe('WorldModel: Naglfar, a camp drawn as a 7-hex giant tile', () => {
     model.setGiants([{ family: 'giantmountain', anchor: { q: 60, r: 60 }, orientation: 'SE' }]);
     expect(model.giantArtLevelAt(model.getTile(60, 60))).toBe(0);
     expect(model.campAt({ q: 60, r: 60 })).toBeUndefined();
+  });
+});
+
+describe('WorldModel mountain style and peak placements', () => {
+  it('starts singleTile and tracks setMountainStyle', () => {
+    const model = new WorldModel();
+    expect(model.getMountainStyle()).toBe('singleTile');
+    model.setMountainStyle('peak');
+    expect(model.getMountainStyle()).toBe('peak');
+  });
+
+  it('answers which piece covers a hex across islands, and nothing elsewhere', () => {
+    const model = new WorldModel();
+    model.addPeakPlacements([{ piece: 'peaksc_pair', anchor: { q: 1, r: 1 }, orientation: 'E', cells: [{ q: 1, r: 1 }, { q: 1, r: 2 }], exits: [] }]);
+    model.addPeakPlacements([{ piece: 'peaksc_end_a', anchor: { q: 9, r: 0 }, orientation: 'W', cells: [{ q: 9, r: 0 }], exits: [] }]);
+    expect(model.peakCoverageAt({ q: 1, r: 2 })).toMatchObject({ placement: { piece: 'peaksc_pair' }, hex: { q: 0, r: 1 } });
+    expect(model.peakCoverageAt({ q: 9, r: 0 })?.placement.piece).toBe('peaksc_end_a');
+    expect(model.peakCoverageAt({ q: 0, r: 0 })).toBeUndefined();
+  });
+});
+
+describe('peak placements of a demo island', () => {
+  const SEED = 20260824;
+
+  it('covers every mountain hex of a version-2 island, and one island only once', () => {
+    const generation = { ...DEFAULT_GENERATION, generationVersion: GENERATION_V2 };
+    const model = new WorldModel(SEED, generation);
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    model.placeGiantsForIsland(near, SEED);
+    const plan = peakPlanAt(near.q, near.r, { seed: SEED, generation })!;
+    expect(plan.pieces.length).toBeGreaterThan(0);
+    for (const piece of plan.pieces) {
+      for (const [q, r] of piece.cells) {
+        expect(model.terrainOf(q, r)).toBe('mountain');
+        expect(model.peakCoverageAt({ q, r }), `${q},${r}`).toBeDefined();
+      }
+    }
+    const before = model.peakCoverageAt({ q: plan.pieces[0]!.anchorQ, r: plan.pieces[0]!.anchorR });
+    model.addPeakPlanAt(near);
+    expect(model.peakCoverageAt({ q: plan.pieces[0]!.anchorQ, r: plan.pieces[0]!.anchorR })).toBe(before);
+  });
+
+  it('builds an island\'s placements on demand once its rivers are in (live mode), the first time a mountain hex is asked for', () => {
+    const generation = { ...DEFAULT_GENERATION, generationVersion: GENERATION_V2 };
+    const model = new WorldModel(SEED, generation);
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    const plan = peakPlanAt(near.q, near.r, { seed: SEED, generation })!;
+    const [q, r] = plan.pieces[0]!.cells[0]!;
+    expect(model.peakCoverageAt({ q, r })).toBeUndefined();
+    model.addPeakPlansOnDemand();
+    expect(model.peakCoverageAt(near)).toBeUndefined();
+    expect(model.peakCoverageAt({ q, r })?.placement.cells).toContainEqual({ q, r });
+  });
+
+  it('has no peak coverage on a version-1 island', () => {
+    const model = new WorldModel(SEED, { ...DEFAULT_GENERATION, generationVersion: GENERATION_V1 });
+    const near = model.findLandfall({ q: 0, r: 0 })!;
+    model.placeGiantsForIsland(near, SEED);
+    for (const c of hexesInRadius(near, 60)) expect(model.peakCoverageAt(c)).toBeUndefined();
   });
 });

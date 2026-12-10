@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using Asp.Versioning;
 using Bjarnoy.Api.Auth;
 using Bjarnoy.Api.Auth.ApiKeys;
+using Bjarnoy.Api.Auth.External;
 using Bjarnoy.Api.Endpoints;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Api.Json;
@@ -52,9 +54,22 @@ builder.Services.AddScoped<FieldBattleReportService>();
 builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
+builder.Services.AddScoped<Bjarnoy.Api.Chat.SharedReportRenderer>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<TwoFactorService>();
+// Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Bjarnoy")
+    .PersistKeysToDbContext<GameDbContext>();
+builder.Services.AddSingleton<ExternalLoginUrls>();
+builder.Services.AddHttpClient<DiscordLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());
+builder.Services.AddHttpClient<SteamLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<SteamLoginProvider>());
+builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
+builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<ProfileService>();
@@ -259,6 +274,15 @@ builder.Services.AddApiVersioning(options =>
     options.ReportApiVersions = true;
 });
 
+// ASP.NET reads the key ring eagerly at host start. Here that would query the database before the migrations ran (and
+// create an empty SQLite file when there is none), so the ring is only read when a secret is first protected.
+foreach (var eagerKeyRing in builder.Services
+             .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "DataProtectionHostedService")
+             .ToList())
+{
+    builder.Services.Remove(eagerKeyRing);
+}
+
 var app = builder.Build();
 
 if (migrationCommand != MigrationCommandKind.None)
@@ -348,8 +372,11 @@ app.UseStatusCodePages();
 // KnownNetworks/KnownProxies are cleared because this deployment's proxy
 // topology isn't fixed; that means both headers are trusted from wherever they
 // arrive. Fine for a generous, non-authoritative cap and for link generation —
-// nothing here grants access, redirects, or sets a Secure-only cookie on the
-// strength of the scheme — but it would not be for anything security-sensitive.
+// nothing here grants access or sets a Secure-only cookie on the strength of
+// the scheme or host. It would not be fine for anything security-sensitive:
+// the external login's callback URL (OAuth redirect_uri, OpenID return_to) is
+// therefore never built from the request, it comes from the configured
+// Auth:External:PublicBaseUrl (ExternalLoginUrls).
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
@@ -399,6 +426,7 @@ app.MapAdminUserEndpoints(versionSet);
 app.MapAdminSettlementEndpoints(versionSet);
 app.MapAdminArmyEndpoints(versionSet);
 app.MapChatEndpoints(versionSet);
+app.MapConversationEndpoints(versionSet);
 app.MapAdminReportEndpoints(versionSet);
 app.MapAdminActivityEndpoints(versionSet);
 app.MapApiKeyEndpoints(versionSet);

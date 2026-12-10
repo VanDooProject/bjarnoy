@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../api/client';
 import type { ProfileResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
+import { messagesLocation, openWindow } from '../lib/modalRoute';
 import { useAuthStore } from '../stores/auth';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import { usePhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -17,11 +19,11 @@ const profile = ref<ProfileResponse | null>(null);
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 
-// The route is /profile/:userName; /profile (no param) is the caller's own
-// profile, which the router only allows when logged in.
-const targetUserName = computed(
-  () => (route.params.userName as string | undefined) || auth.user?.userName || '',
-);
+// `?profile=<userName>`; `?profile` (no name) is the caller's own profile, which the auth guard only allows when logged in.
+const targetUserName = computed(() => {
+  const open = openWindow(route.query);
+  return (open?.kind === 'profile' ? open.userName : null) || auth.user?.userName || '';
+});
 
 const isOwnProfile = computed(
   () =>
@@ -158,7 +160,7 @@ function joinedDate(iso: string): string {
           <p v-if="profile.displayName" class="muted">{{ `@${profile.userName}` }}</p>
         </div>
         <div class="head-actions">
-          <router-link v-if="canReport" class="secondary" :to="`/messages/${profile.id}`">
+          <router-link v-if="canReport" class="secondary" :to="messagesLocation(router, profile.id)">
             {{ $t('profile.message') }}
           </router-link>
           <button v-if="canReport && !reportDone" class="secondary" @click="openReport">

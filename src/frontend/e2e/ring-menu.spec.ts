@@ -4,6 +4,7 @@ import { distanceFrom, rectsOf } from './support/geometry';
 import { longestTask, observeLongTasks } from './support/render';
 import { loginTestUser } from './support/session';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
+import { LONG_PRESS_MS } from '../src/lib/map/longPress';
 import { SettlementPage, type ScreenPoint } from './pages';
 
 // DOM and game state only: water pixels cannot change these results (see `mapLayers` in fixtures.ts).
@@ -499,6 +500,30 @@ test.describe('ring menu availability', () => {
     await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
   });
 
+  test('for a premium account (holdable bubbles) a click builds even when the runner stalls between press and release', { tag: '@g2' }, async ({ page, adminAuth }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    await adminAuth.loginAsPlayer('ring-premium', { isPremium: true });
+    const settlement = await SettlementPage.found(page);
+    const target = await settlement.findHex({ terrain: 'grass' });
+    const before = await settlement.countBuildings();
+
+    await settlement.setResources({ wood: 99_999, stone: 99_999, food: 99_999, iron: 99_999 });
+    await settlement.clickHex(target);
+    await openCategoryOf(settlement, 'Resource');
+    const herder = settlement.ring.child('Reindeer Herder').first();
+    await expect(herder).toHaveClass(/holdable/);
+
+    // A loaded CI runner: should a press ever come back before its release is sent, nothing runs on the test side for longer than a hold takes.
+    const down = page.mouse.down.bind(page.mouse);
+    page.mouse.down = async (options) => {
+      await down(options);
+      const until = Date.now() + LONG_PRESS_MS + 200;
+      while (Date.now() < until);
+    };
+    await settlement.ring.click(herder);
+    await expect.poll(() => settlement.countBuildings(), { timeout: 5_000 }).toBe(before + 1);
+  });
+
   test('a rejected build keeps the ring open and shows why', { tag: '@g2' }, async ({ page }) => {
     // A race the UI cannot see in time: the hex gets built on after the ring
     // offered it. The model refuses the placement; the ring must say so
@@ -539,18 +564,20 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex offers Send settlers and says how many settlers are missing', { tag: '@g2' }, async ({ page }) => {
-    // The bubble used to be locked with "You have no settlers available yet" whatever the garrison held.
+  test('an unclaimed hex outside the realm offers Send settlers, an own hex of the realm offers no founding bubble', { tag: '@g2' }, async ({ page }) => {
+    // Settlers found on a free hex outside other realms' claims: no spacing to the own border, and no bubble at all on a claimed hex.
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
-    const target = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
+    const outside = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
 
-    await settlement.clickHex(target);
-    const send = settlement.ring.action('Send settlers').first();
-    await expect(send).toHaveClass(/disabled/);
-    await expect(send).toHaveAttribute('aria-description', '0 / 5 settlers at home');
-    await settlement.ring.hover(send);
-    await expect(page.getByTestId('ring-hint')).toHaveText('0 / 5 settlers at home');
+    await settlement.clickHex(outside);
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    const inside = await settlement.findHex({ terrain: 'grass', shoreline: false });
+    await settlement.clickHex(inside);
+    await expect(settlement.ring.action('Build').first()).toBeVisible();
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(0);
   });
 });
 

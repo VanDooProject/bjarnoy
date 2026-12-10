@@ -234,6 +234,9 @@ test.describe('landing intro', { tag: '@g3' }, () => {
       const playIntro = page.getByTestId('play-intro');
       await expect(intro(page)).toBeVisible();
       await expect(playIntro).toHaveCount(0);
+      // the replay below expects skip at once, which needs the tiles: wait for them here, while the landing page
+      // still shows the load (closing the intro does not stop the download, but leaves nothing to wait on)
+      await expect(mapButton(page)).toHaveAttribute('data-load-state', 'ready', TILES_LOADED);
 
       await page.keyboard.press('Escape');
       await expect(intro(page)).toHaveCount(0);
@@ -472,7 +475,7 @@ test.describe('landing intro', { tag: '@g3' }, () => {
 
       await expect(landingPage(page)).toBeVisible();
       await expect(landingPage(page).getByRole('heading', { name: 'BJARNØY' })).toBeVisible();
-      await expect(page.getByText('A saga of the north, played together.')).toBeVisible();
+      await expect(page.getByText('A Viking building game in the browser for many players.')).toBeVisible();
       await expect(page.getByTestId('landing-hear')).toBeVisible();
       await expect(page.getByTestId('landing-muted')).toBeVisible();
       await expect(page.getByTestId('intro-login')).toBeVisible();

@@ -5,7 +5,7 @@
   gold number with a full gold ring = max level.
 - When an upgrade's time is up, the dial shows no colour and no number until the new level arrives.
 - Only a maxed Longhouse shows the crown.
-- The time until a short-of-resources upgrade becomes affordable is a premium feature. Free accounts see only that
+- The time until a short-of-resources upgrade becomes affordable is a premium feature, in the box and on the ring card. Free accounts see only that
   resources are short.
 - The dial scales with the map like the construction dial and sits at the same height above its tile. Zoomed out far
   enough that the construction dial drops its time, a countdown in the dial goes too, but the level (or queue place) stays

@@ -86,7 +86,7 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 
 /// <summary>
 /// Sends an army already out in the field onward (issue #156) — "move on" when it is standing at its current
-/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt or raid, against the
+/// destination, "append goal" when it is still travelling there — on a move, attack, support, hunt, raid, found or setupcamp, against the
 /// same targets and with the same checks as a dispatch from home. A standing army can send only part of itself. See
 /// <see cref="Army.PlanFieldOrder"/> for the exact rules, including when waypoints and continuing a march require a premium
 /// account.
@@ -97,8 +97,10 @@ public sealed record RetargetFoundingRequest([property: Required] HexPointReques
 /// <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>, whose destination is always the target settlement's own hex.
 /// </param>
 /// <param name="Mission">
-/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c> or <c>"raid"</c>; <c>"found"</c> is refused
-/// (founding from the field is a retarget).
+/// <c>"move"</c> (the default), <c>"attack"</c>, <c>"support"</c>, <c>"hunt"</c>, <c>"raid"</c>, <c>"found"</c> or <c>"setupcamp"</c>.
+/// A <c>"found"</c> order needs at least five settlers among the units that leave (five are used up, the rest garrison the new
+/// settlement); a <c>"setupcamp"</c> order at least two camp builders and one camp cost in the leaving part's loot (two builders and
+/// one cost are used up). Both use the destination hex as the site.
 /// </param>
 /// <param name="TargetSettlementId">Required for <c>"attack"</c>/<c>"support"</c>/<c>"raid"</c>.</param>
 /// <param name="TargetBuildingCoord">For <c>"attack"</c>/<c>"raid"</c>: required when the army that leaves is a fleet. For <c>"support"</c>: the garrison spot of the target to join (required).</param>
@@ -194,6 +196,10 @@ public sealed record MovementResponse(
 /// When the army's provisions run out and the whole army dies; only set while it cannot get home (<see cref="MovementResponse.IsStranded"/>,
 /// or it has no home).
 /// </param>
+/// <param name="Loot">
+/// What the army carries in its loot: plunder from a won fight, and the camp materials its camp builders took along (one
+/// camp cost per full set of builders). Zero when it carries nothing.
+/// </param>
 /// <param name="Position">
 /// Current hex: the home settlement's centre while <paramref name="AtHome"/>,
 /// the host settlement's centre while <paramref name="Supporting"/>, else the
@@ -214,6 +220,7 @@ public sealed record ArmyResponse(
     IReadOnlyList<ArmyUnitStackResponse> Stacks,
     MovementResponse? Movement,
     DateTimeOffset? StarvesAt,
+    ResourceAmountsResponse Loot,
     Guid? GatheringId = null,
     HexPointResponse? GatherHex = null,
     DateTimeOffset? GatherDepartsAt = null)
@@ -258,6 +265,7 @@ public sealed record ArmyResponse(
             [.. domain.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
             movement is null ? null : MovementResponse.From(movement),
             domain.StarvesAt,
+            ResourceAmountsResponse.From(domain.Loot),
             domain.GatheringId,
             gathering is null ? null : HexPointResponse.From(gathering.Hex),
             gathering?.DepartAt);
@@ -628,15 +636,21 @@ public sealed record ForeignMovementResponse(
 /// A marching army of another player inside the viewer's sight. Deliberately nothing but identity (to colour by: its home, and
 /// <paramref name="Relation"/>, how its owner stands to the viewer, <see cref="SettlementRelations"/>, so an army without a home
 /// wears its owner's colour too; never the owner's ids, an anonymous owner id is that player's credential), kind of marker and where
-/// it is going next: no mission, target, units or provisions.
+/// it is going next, and its exact unit stacks (<paramref name="Stacks"/>, as for the viewer's own armies): no mission, target or provisions.
 /// </summary>
+/// <param name="VisionRadius">
+/// How far the army sees, for the viewer's live fog layer. Only for an army whose owner shares vision with the viewer (a guildmate,
+/// <c>docs/design/map-fog-v2.md</c> §1a); null otherwise, so a rival's radius never leaks.
+/// </param>
 public sealed record ForeignArmyResponse(
     Guid Id,
     Guid? SettlementId,
     string Relation,
     bool IsFleet,
     HexPointResponse Position,
-    ForeignMovementResponse Movement)
+    ForeignMovementResponse Movement,
+    IReadOnlyList<ArmyUnitStackResponse> Stacks,
+    int? VisionRadius = null)
 {
     public static ForeignArmyResponse From(ForeignArmy army, string relation) => new(
         army.Id,
@@ -649,7 +663,9 @@ public sealed record ForeignArmyResponse(
             [.. army.Stretch.Path.Select(HexPointResponse.From)],
             [.. army.Stretch.CumulativeHours],
             [.. army.Stretch.EdgeHours],
-            army.Stretch.ArrivesAt));
+            army.Stretch.ArrivesAt),
+        [.. army.Stacks.Select(s => new ArmyUnitStackResponse(s.Type.ToWireName(), s.Count))],
+        army.SharedVisionRadius);
 }
 
 /// <summary>One unit type's count in an army report.</summary>
@@ -658,10 +674,10 @@ public sealed record ArmyReportUnitLineResponse(string Type, int Count);
 /// <summary>
 /// An army report, as read from the player's inbox (it belongs to the player, not to a settlement).
 /// </summary>
-/// <param name="Kind"><c>"stuck"</c> or <c>"starved"</c>.</param>
+/// <param name="Kind"><c>"stuck"</c>, <c>"starved"</c> or <c>"fleetstuck"</c>.</param>
 /// <param name="Hex">Where the army stood.</param>
 /// <param name="Mission">The army's mission when it happened, as the army responses name it.</param>
-/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c>.</param>
+/// <param name="Units">The troops lost for <c>"starved"</c>, the troops in the army for <c>"stuck"</c> and <c>"fleetstuck"</c>.</param>
 public sealed record ArmyReportResponse(
     Guid Id,
     string Kind,

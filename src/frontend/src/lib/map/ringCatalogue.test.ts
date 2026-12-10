@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildingPrerequisiteResponse } from '../../api/types';
-import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isWaterOnlyBuilding, tileIsBuildable, hexOccupant, soilAllowsBuilding, prerequisitesForSoil, formatBuildTime, formatMissingResources, scaledBuildSeconds, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, shrineLimitLock, greatStorehouseLock, towerLimitLock } from './ringCatalogue';
+import { buildingAllowedOnHex, newPlacementDisabled, isBogBoundBuilding, isWaterOnlyBuilding, tileIsBuildable, hexOccupant, soilAllowsBuilding, prerequisitesForSoil, formatBuildTime, formatMissingResources, scaledBuildSeconds, isWallBuilding, bridgeLock, longhouseLock, palisadeLock, riverBuildingAllowedHere, riverFitLock, shrineLimitLock, greatStorehouseLock, towerLimitLock } from './ringCatalogue';
 
 describe('scaledBuildSeconds', () => {
   it('divides the catalogue time by the world speed factor and applies Odin\'s Wisdom', () => {
@@ -126,11 +126,25 @@ describe('riverBuildingAllowedHere', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight', 'island')).toBe(true);
   });
 
-  it('only allows a crop mill on a straight river hex, unlike the sawmill', () => {
+  it('allows a crop mill on every bend river variant', () => {
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'plain')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'meander')).toBe(true);
+    expect(riverBuildingAllowedHere('cropmill', 'bend', 'island')).toBe(true);
+  });
+
+  it('allows a crop mill on a straight or a bend river hex but not the tight bend, unlike the sawmill', () => {
     expect(riverBuildingAllowedHere('cropmill', 'straight')).toBe(true);
-    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(false);
+    expect(riverBuildingAllowedHere('cropmill', 'bend')).toBe(true);
     expect(riverBuildingAllowedHere('cropmill', 'bend60')).toBe(false);
     expect(riverBuildingAllowedHere('cropmill', undefined)).toBe(false);
+  });
+
+  it('locks a crop mill only on the tight bend, with the too-curved hint', () => {
+    expect(riverFitLock('cropmill', 'straight')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend', 'meander')).toBeUndefined();
+    expect(riverFitLock('cropmill', 'bend60')).toContain('bends too much');
+    expect(riverFitLock('sawmill', 'bend60', 'loop')).toContain('bends too much');
   });
 
   it('is a no-op for every other buildable type', () => {
@@ -251,6 +265,15 @@ describe('shrineLimitLock', () => {
 
 // Mirrors BogBuildingTests.cs in the domain tests: where each bog building may stand (BuildingDefinition.AllowsHex).
 describe('buildingAllowedOnHex', () => {
+  it('asks nothing of the ground under a river building: the river replaces it', () => {
+    // Regression: the mills were held to grass under the river, so a river over forest, sand or mountain never offered them.
+    // The river decides (`riverBuildingAllowedHere`); a hex without a river tile still takes none of them.
+    for (const type of ['sawmill', 'cropmill', 'bridge']) {
+      for (const terrain of ['grass', 'forest', 'sand', 'mountain']) expect(buildingAllowedOnHex(type, { terrain }), `${type} on ${terrain}`).toBe(true);
+      expect(riverBuildingAllowedHere(type, undefined), `${type} without a river`).toBe(false);
+    }
+  });
+
   const ALL_KINDS = ['bog', 'lake', 'inlet', 'shore', 'half', 'mouth', 'creek', 'creekspring'] as const;
   const bogHex = (kind: (typeof ALL_KINDS)[number]) => ({ terrain: kind === 'lake' ? 'lake' : 'bog', bog: { kind } });
 
@@ -392,9 +415,9 @@ describe('the bridge in the ring menu', () => {
     expect(riverBuildingAllowedHere('sawmill', 'bend60', 'loop', 'river')).toBe(false);
   });
 
-  it('stands on grass, forest and sand, never on mountain, bog or water', () => {
-    for (const terrain of ['grass', 'forest', 'sand']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(true);
-    for (const terrain of ['mountain', 'bog', 'lake', 'sea']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(false);
+  it('asks nothing of the land under its river, and never stands on bog or water', () => {
+    for (const terrain of ['grass', 'forest', 'sand', 'mountain']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(true);
+    for (const terrain of ['bog', 'lake', 'sea']) expect(buildingAllowedOnHex('bridge', { terrain })).toBe(false);
   });
 
   it('words the refusals a bridge can get as locks, and nothing when the hex is fine', () => {

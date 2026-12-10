@@ -56,6 +56,7 @@ function row(overrides: Partial<ArmyRow> = {}): ArmyRow {
     etaMs: Date.parse('2026-01-01T01:00:00Z'),
     progress: 0.5,
     canRecall: true,
+    canHalt: false,
     canFieldOrder: true,
     fieldOrderLocked: false,
     fieldOrderLabel: 'Move on',
@@ -209,6 +210,21 @@ describe('useArmyRows', () => {
     expect(r.eta).toBe('camp ready in 5m 0s');
     expect(r.canRecall).toBe(true);
     expect(r.mission).toBe('Set up camp');
+  });
+
+  it('offers Halt only to an army that is on the move', () => {
+    const world = useWorldStore();
+    vi.setSystemTime(new Date('2026-01-01T01:00:00Z'));
+    const outbound = { ...army().movement!, arrivesAt: '2026-01-01T02:00:00Z', turnAroundAt: '2026-01-01T04:00:00Z' };
+    world.armies = [
+      army({ id: 'out', movement: outbound }),
+      army({ id: 'standing', movement: { ...outbound, arrivesAt: '2026-01-01T00:30:00Z' } }),
+      army({ id: 'stranded', movement: { ...outbound, isStranded: true } }),
+    ];
+
+    const rows = mountArmyRows().value;
+
+    expect(rows.map((r) => [r.id, r.canHalt])).toEqual([['out', true], ['standing', false], ['stranded', false]]);
   });
 
   it('reads "Camp ready" for a camp army whose camp is up but which is still listed, never "Arriving"', () => {
@@ -424,6 +440,28 @@ describe('useArmyRows', () => {
     expect(r.fieldOrderLocked).toBe(false);
     expect(r.fieldOrderLabel).toBe('Move on');
     expect(r.canRecall).toBe(false); // already walking home
+  });
+
+  it('marks an army fleeing after a lost field battle as fleeing, not as returning', () => {
+    const world = useWorldStore();
+    const base = army();
+    world.armies = [
+      army({
+        id: 'fleeing',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true, isFleeing: true },
+      }),
+      army({
+        id: 'returning',
+        movement: { ...base.movement!, turnAroundAt: '2026-01-01T00:00:00Z', returnArrivesAt: '2026-01-01T02:00:00Z', isReturning: true },
+      }),
+    ];
+
+    const [fleeing, returning] = mountArmyRows().value;
+
+    expect(fleeing.status).toBe('Fleeing');
+    expect(fleeing.eta).toBe('fleeing, home in 1h 0m');
+    expect(returning.status).toBe('Returning');
+    expect(returning.eta).toBe('home in 1h 0m');
   });
 
   it('reports no ETA/progress and no recall for a supporting army', () => {

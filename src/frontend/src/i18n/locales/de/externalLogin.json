@@ -1,0 +1,52 @@
+{
+  "continueWith": "Mit {provider} fortfahren",
+  "or": "oder mit Passwort",
+  "redirecting": "{provider} wird geöffnet…",
+  "done": {
+    "working": "Du wirst angemeldet…",
+    "nameTitle": "Namen wählen",
+    "nameHint": "Die Anmeldung über {provider} hat geklappt. Wähle den Benutzernamen für dein neues Konto.",
+    "nameSubmit": "Weiter",
+    "nameSubmitting": "Konto wird erstellt…",
+    "back": "← Zurück zur Anmeldung",
+    "backToSettings": "← Zurück zu den Einstellungen",
+    "retry": "Noch einmal versuchen",
+    "cancel": "Abbrechen"
+  },
+  "errors": {
+    "cancelled": "Du hast die Anmeldung abgebrochen.",
+    "invalidState": "Die Anmeldung ist abgelaufen oder wurde doppelt geöffnet. Starte sie neu.",
+    "providerError": "Der Anbieter meldet ein Problem. Versuch es gleich noch einmal.",
+    "invalidCode": "Diese Anmeldung ist abgelaufen. Starte sie neu.",
+    "userNameTaken": "Der Name ist schon vergeben. Wähle einen anderen.",
+    "identityLinkedElsewhere": "Dieses Konto ist schon mit einem anderen Spieler verknüpft.",
+    "providerAlreadyLinked": "Mit deinem Konto ist schon ein Login dieses Anbieters verknüpft.",
+    "accountDisabled": "Dieses Konto ist gesperrt.",
+    "lastLoginMethod": "Das ist dein einziger Zugang. Lege erst ein Passwort fest oder verknüpfe ein anderes Konto.",
+    "invalidPassword": "Das Passwort ist falsch oder zu kurz (mindestens 8 Zeichen).",
+    "network": "Keine Verbindung zum Server. Prüfe dein Internet und versuch es erneut.",
+    "generic": "Etwas ist schiefgelaufen. Versuch es gleich noch einmal.",
+    "invalidUserName": "Der Name braucht 3 bis 50 Zeichen.",
+    "invalidIntent": "Diese Anmeldung ließ sich nicht starten. Versuch es noch einmal.",
+    "authenticationRequired": "Melde dich zuerst an, um ein Konto zu verknüpfen.",
+    "forbidden": "Diese Anmeldung gehört zu einem anderen Konto. Starte sie in den Einstellungen neu."
+  },
+  "linked": {
+    "title": "Verknüpfte Konten",
+    "hint": "Melde dich mit einem verknüpften Konto an, statt mit Benutzername und Passwort.",
+    "empty": "Noch kein Konto verknüpft.",
+    "linkedSince": "verknüpft am {date}",
+    "link": "{provider} verknüpfen",
+    "unlink": "Trennen",
+    "unlinkConfirm": "{provider} trennen?",
+    "unlinkYes": "Trennen",
+    "unlinkNo": "Behalten",
+    "passwordTitle": "Passwort",
+    "passwordNone": "Du hast noch kein Passwort. Lege eines fest, um dich auch mit deinem Benutzernamen anzumelden.",
+    "passwordSet": "Ändere dein Passwort.",
+    "currentPassword": "Aktuelles Passwort",
+    "newPassword": "Neues Passwort",
+    "passwordSubmit": "Passwort speichern",
+    "passwordSaved": "Passwort gespeichert."
+  }
+}

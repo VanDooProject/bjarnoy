@@ -20,7 +20,7 @@ interface Fixture {
     gate: boolean;
     expected: { ok: true } | { reason: string };
   }[];
-  classifyEndCases: { name: string; terrain: Record<string, Terrain>; wideRivers: string[]; coord: string; expected: string }[];
+  classifyEndCases: { name: string; terrain: Record<string, Terrain>; wideRivers: string[]; rivers: string[]; coord: string; expected: string }[];
 }
 const fixture = golden as unknown as Fixture;
 
@@ -41,6 +41,13 @@ describe('palisade golden fixture (backend parity)', () => {
   });
 
   it.each(fixture.classifyEndCases)('end $name', (c) => {
-    expect(classifyEnd(parseKey(c.coord), (h) => c.terrain[coordKey(h)] ?? 'grass', (h) => c.wideRivers.includes(coordKey(h)))).toBe(c.expected);
+    expect(
+      classifyEnd(
+        parseKey(c.coord),
+        (h) => c.terrain[coordKey(h)] ?? 'grass',
+        (h) => c.wideRivers.includes(coordKey(h)),
+        (h) => c.rivers.includes(coordKey(h)),
+      ),
+    ).toBe(c.expected);
   });
 });

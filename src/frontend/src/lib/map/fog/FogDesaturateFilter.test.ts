@@ -38,6 +38,16 @@ describe('FogDesaturateFilter', () => {
     }
   });
 
+  it('uses the desaturate override (the world map passes worldDesaturate) instead of the settlement value', () => {
+    const filter = new FogDesaturateFilter(new FogField());
+
+    filter.setTuning(FOG_DESATURATE_DEFAULTS, FOG_DESATURATE_DEFAULTS.worldDesaturate);
+    expect(tuningUniformsOf(filter).uDesat).toBeCloseTo(0.6);
+
+    filter.setTuning(FOG_DESATURATE_DEFAULTS);
+    expect(tuningUniformsOf(filter).uDesat).toBeCloseTo(0.88);
+  });
+
   // The greying ramp eases only the colour: the dimming must stay on the plain ramp, or raising the ramp would also
   // darken the band past the edge of sight.
   it('applies the ramp to the greying but not to the dimming', () => {

@@ -25,9 +25,11 @@
   "army": {
     "kind": {
       "stuck": "Army stuck",
-      "starved": "Army starved"
+      "starved": "Army starved",
+      "fleetstuck": "Fleet stuck"
     },
     "stuck": "Army stuck: a wall blocks its way. It stopped at {hex}.",
+    "fleetstuck": "Fleet stuck: the wasted lands rose in its way. It stopped at {hex}.",
     "starved": "Army starved at {hex}. Its food ran out and it could not get home.",
     "lost": "Troops lost",
     "inArmy": "Troops in the army"
@@ -44,6 +46,7 @@
   "markRead": "Mark read",
   "allReports": "All reports",
   "panel": {
-    "unread": "{count} unread"
+    "unread": "{count} unread",
+    "open": "Open reports"
   }
 }

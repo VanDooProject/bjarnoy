@@ -38,6 +38,7 @@ public sealed record WorldResponse(
     DateTimeOffset? StartsAt,
     bool EndbossTriggered,
     bool FrozenIslesEnabled,
+    string MountainStyle,
     double SpeedFactor,
     WorldGenerationResponse Generation,
     WorldMovementResponse Movement)
@@ -62,6 +63,7 @@ public sealed record WorldResponse(
             world.StartsAt,
             world.EndbossTriggeredAt is not null,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
             world.SpeedFactor,
             WorldGenerationResponse.From(world.ToGenerationOptions()),
             WorldMovementResponse.Current);
@@ -75,6 +77,7 @@ public sealed record WorldResponse(
 /// data a player picking a world from a list needs, and handing it out would
 /// let a client precompute the whole map before ever landing on it.
 /// </summary>
+/// <param name="Hidden">The world is hidden from players; only admins are sent hidden worlds, so it is only ever true for them.</param>
 /// <param name="FreeSlots"><c>max(0, MaxPlayers - PlayerCount)</c> — what the picker actually needs to show, without making every caller re-derive it.</param>
 public sealed record JoinableWorldResponse(
     Guid Id,
@@ -87,7 +90,8 @@ public sealed record JoinableWorldResponse(
     DateTimeOffset? StartsAt,
     double SpeedFactor,
     DateTimeOffset CreatedAt,
-    string Status)
+    string Status,
+    bool Hidden)
 {
     public static JoinableWorldResponse From(WorldEntity world, int playerCount, DateTimeOffset now)
     {
@@ -106,7 +110,8 @@ public sealed record JoinableWorldResponse(
             world.StartsAt,
             world.SpeedFactor,
             world.CreatedAt,
-            world.Status.ToString().ToLowerInvariant());
+            world.Status.ToString().ToLowerInvariant(),
+            world.Hidden);
     }
 }
 
@@ -192,7 +197,10 @@ public sealed record WorldGenerationResponse(
     double BeachThreshold,
     double MountainThreshold,
     double MountainRockiness,
-    double ForestRockiness)
+    double ForestRockiness,
+    int GenerationVersion,
+    int BogReach,
+    int BogGuaranteeMinTiles)
 {
     public static WorldGenerationResponse From(WorldGenerationOptions options)
     {
@@ -221,7 +229,10 @@ public sealed record WorldGenerationResponse(
             options.BeachThreshold,
             options.MountainThreshold,
             options.MountainRockiness,
-            options.ForestRockiness);
+            options.ForestRockiness,
+            options.GenerationVersion,
+            options.BogReach,
+            options.BogGuaranteeMinTiles);
     }
 }
 

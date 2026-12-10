@@ -409,7 +409,8 @@ hex is explored, otherwise on the nearest visible hex of the realm.
 Troops of other players (and camp beasts) marching inside your sight are shown on the map in their owner's colour, as
 a flag or ship. Sight is your settlements' and towers' visible rings and the vision of your own marching armies. You see
 only a short stretch of their route ahead of them, inside your sight (+1 hex): the marker moves along it, but the route
-itself is not drawn, and you see neither the stretch behind them nor their mission, target or units. Troops standing at
+itself is not drawn, and you see neither the stretch behind them nor their mission or target. You do see their units:
+hovering the marker (desktop) or tapping it (phone) shows the exact unit stacks, as for your own armies. Troops standing at
 home or as a guest garrison are not shown. An army without a home is drawn in its owner's realm colour.
 
 ## 2. Rendering mechanics — inlined (closes the "original plan" gap)
@@ -725,7 +726,7 @@ contour stayed a clean ellipse however ragged the inside was), and the only per-
 **Desaturate filter** (`FogDesaturateFilter.ts`, shader `FOG_DESATURATE_FRAGMENT`). The dark tier is no longer a
 near-black overlay but a Pixi filter on `underFogLayer`, a container holding `world` and the camp paws (everything under
 `markerLayer`). Where the field's `R` is set it pulls bright tones (sand, foam, snow) toward mid grey, desaturates, dims and
-gives a slight cool tint. Defaults: desaturate 0.88, bright pull 0.6, darken 0.50, greying ramp 1.5 (`fogDebugTuning`, live
+gives a slight cool tint. Defaults: desaturate 0.88 in the settlement view and 0.6 on the world map (the world map keeps more colour so out-of-sight land, e.g. grass vs mountain, stays readable), bright pull 0.6, darken 0.50, greying ramp 1.5 (`fogDebugTuning`, live
 sliders in the fog debug panel). The greying (bright pull and desaturation) follows `1 - (1 - R)^ramp` instead of `R`, so it
 reaches full strength sooner past the edge of sight: with the plain ramp the land just outside sight stayed a murky
 half-desaturated green, most visibly on the settlement map's dense forest art. Dimming and tint stay on `R`. The world view's sea is the in-canvas `SeaBackdrop` quad at the bottom of `underFogLayer` (`seaBackdrop.ts`), so the tier greys it like the rest. Where the canvas is transparent (the settlement view's CSS mist backdrop shows through) the old dark tint (`0x0b1116` at alpha 0.6 times

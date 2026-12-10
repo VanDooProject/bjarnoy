@@ -12,8 +12,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>
 /// Player-to-player direct messages, reporting a message to moderation, and
 /// the admin report queue — issue #41. Covers the guild-scoped read-receipt
-/// rule (<see cref="UserEntity.GuildId"/> has no real guild system behind it
-/// yet, so these tests set it directly on the entity to exercise the rule).
+/// rule (both players hold a membership of the same guild).
 /// </summary>
 public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
 {
@@ -59,18 +58,8 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         return (loggedInAuth.AccessToken, auth.User.Id);
     }
 
-    private async Task PutInSameGuildAsync(Guid userIdA, Guid userIdB)
-    {
-        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var guildId = Guid.CreateVersion7();
-        var users = await db.Users.Where(u => u.Id == userIdA || u.Id == userIdB).ToListAsync(Ct);
-        foreach (var user in users)
-        {
-            user.GuildId = guildId;
-        }
-        await db.SaveChangesAsync(Ct);
-    }
+    private async Task PutInSameGuildAsync(Guid userIdA, Guid userIdB) =>
+        await new ConversationTestKit(_fixture.Factory).PutInSameGuildAsync(userIdA, userIdB);
 
     [Fact]
     public async Task Anonymous_caller_is_refused_the_chat_surface()

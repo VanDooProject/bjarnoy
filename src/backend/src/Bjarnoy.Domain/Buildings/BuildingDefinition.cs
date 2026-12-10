@@ -262,5 +262,5 @@ public enum BuildingRingCategory
     Logistics,
     Defense,
     Religion,
-    Water,
+    Ships,
 }

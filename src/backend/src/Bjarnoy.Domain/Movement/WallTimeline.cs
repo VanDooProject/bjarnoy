@@ -96,7 +96,8 @@ public sealed class WallTimeline
 /// now (they carry no history). Pure; the indexes are cached per instant.
 /// </summary>
 public sealed class WallBlocking(
-    WallTimeline timeline, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, Func<Guid, Guid, bool>? areFriends = null)
+    WallTimeline timeline, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, Func<Guid, Guid, bool>? areFriends = null,
+    Func<HexCoord, bool>? isRiver = null)
 {
     private readonly Dictionary<DateTimeOffset, PalisadeIndex> _indexAt = [];
 
@@ -105,7 +106,7 @@ public sealed class WallBlocking(
     {
         if (!_indexAt.TryGetValue(at, out var index))
         {
-            index = new PalisadeIndex(timeline.StandingAt(at), terrainAt, isWideRiver, areFriends);
+            index = new PalisadeIndex(timeline.StandingAt(at), terrainAt, isWideRiver, areFriends, isRiver);
             _indexAt[at] = index;
         }
 
