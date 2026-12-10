@@ -411,6 +411,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         var conversation = await _db.Conversations.FirstAsync(c => c.Id == conversationId, cancellationToken).ConfigureAwait(false);
         conversation.LastMessageId = message.Id;
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await _db.Entry(message).Reference(m => m.Sender).LoadAsync(cancellationToken).ConfigureAwait(false);
 
         return new SendResult(SendOutcome.Success, message);
     }

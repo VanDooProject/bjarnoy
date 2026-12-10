@@ -54,6 +54,7 @@ builder.Services.AddScoped<FieldBattleReportService>();
 builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
+builder.Services.AddScoped<Bjarnoy.Api.Chat.SharedReportRenderer>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<TwoFactorService>();
 // Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
@@ -425,6 +426,7 @@ app.MapAdminUserEndpoints(versionSet);
 app.MapAdminSettlementEndpoints(versionSet);
 app.MapAdminArmyEndpoints(versionSet);
 app.MapChatEndpoints(versionSet);
+app.MapConversationEndpoints(versionSet);
 app.MapAdminReportEndpoints(versionSet);
 app.MapAdminActivityEndpoints(versionSet);
 app.MapApiKeyEndpoints(versionSet);
