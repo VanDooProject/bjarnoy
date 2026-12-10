@@ -3,7 +3,7 @@
 // shared `request()` plumbing (URL/query building, JSON parsing, ApiError on
 // failure) the same way it behaves for every other client method.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, authHooks, isTerrainChunkNotFound } from './client';
+import { api, ApiError, authHooks, isTerrainChunkNotFound, openStream } from './client';
 import { isUpdatePending, resetAppUpdate } from '../lib/appUpdate';
 import { setOwnBuildId } from '../lib/buildId';
 import type {
@@ -347,5 +347,49 @@ describe('X-App-Build detection', () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse([], 200));
     await api.listWorlds();
     expect(isUpdatePending()).toBe(false);
+  });
+});
+
+describe('openStream', () => {
+  const signal = new AbortController().signal;
+
+  it('asks for an event stream with the bearer token and the owner id', async () => {
+    authHooks.getAccessToken = () => 'tok';
+    vi.mocked(fetch).mockResolvedValue(jsonResponse(null));
+    await openStream('/worlds/w1/events', 'owner-1', signal);
+    const [url, init] = vi.mocked(fetch).mock.calls[0]!;
+    expect(String(url)).toContain('/worlds/w1/events');
+    const headers = init!.headers as Record<string, string>;
+    expect(headers.Accept).toBe('text/event-stream');
+    expect(headers.Authorization).toBe('Bearer tok');
+    expect(headers['X-Owner-Id']).toBe('owner-1');
+    expect(init!.signal).toBe(signal);
+  });
+
+  it('refreshes the token once on a 401 and opens the stream again with the new one', async () => {
+    let token = 'old';
+    authHooks.getAccessToken = () => token;
+    authHooks.refreshAccessToken = vi.fn(async () => {
+      token = 'new';
+      return true;
+    });
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({}, 401)).mockResolvedValueOnce(jsonResponse(null));
+    const res = await openStream('/worlds/w1/events', 'owner-1', signal);
+    expect(res.ok).toBe(true);
+    expect(authHooks.refreshAccessToken).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(fetch).mock.calls[1]![1]!.headers as Record<string, string>).Authorization).toBe('Bearer new');
+  });
+
+  it('throws an ApiError when the refresh is not granted or the retry is a 401 again', async () => {
+    authHooks.getAccessToken = () => 'old';
+    authHooks.refreshAccessToken = vi.fn(async () => true);
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({}, 401));
+    await expect(openStream('/worlds/w1/events', undefined, signal)).rejects.toMatchObject({ status: 401 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('throws an ApiError carrying the status for a refusal', async () => {
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'not_owner' }, 403));
+    await expect(openStream('/worlds/w1/events', 'o', signal)).rejects.toBeInstanceOf(ApiError);
   });
 });

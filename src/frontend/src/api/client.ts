@@ -252,6 +252,39 @@ async function request<T>(path: string, init?: RequestInit, allowRefresh = true)
   return (await res.json()) as T;
 }
 
+/**
+ * Opens a long-lived GET (the push event stream) with the same credentials as every other call: the bearer token when
+ * there is one, `X-Owner-Id`, and the one-shot 401 -> refresh -> retry. Resolves with the response once its headers
+ * arrived; the caller reads `body` itself. A non-2xx answer throws {@link ApiError}.
+ */
+export async function openStream(
+  path: string,
+  ownerId: string | undefined,
+  signal: AbortSignal,
+  allowRefresh = true,
+): Promise<Response> {
+  const accessToken = authHooks.getAccessToken();
+  const res = await fetchOrThrow('GET', path, {
+    signal,
+    headers: {
+      Accept: 'text/event-stream',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...ownerHeader(ownerId),
+    },
+  });
+
+  if (res.status === 401 && allowRefresh && accessToken) {
+    const refreshed = await authHooks.refreshAccessToken();
+    if (refreshed) return openStream(path, ownerId, signal, false);
+  }
+
+  if (!res.ok) {
+    const problem = await res.json().catch(() => undefined);
+    throw new ApiError(res.status, problem, 'GET', path);
+  }
+  return res;
+}
+
 /** The inclusive chunk rectangle `GET /worlds/{id}/fog-chunks` takes. */
 export interface FogChunkRect {
   cuMin: number;
