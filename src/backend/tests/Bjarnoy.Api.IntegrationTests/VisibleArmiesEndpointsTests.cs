@@ -223,6 +223,11 @@ public sealed class VisibleArmiesEndpointsTests : IAsyncLifetime
         attack.TargetSettlementId = scene.B;
         await WithDbAsync(async db =>
         {
+            // Hostility is decided by account: both scene owners are unclaimed (the abandoned system account) and so friends,
+            // so the defender needs an account of its own for the attack to fight.
+            var defender = new UserEntity { UserName = "defender", NormalizedUserName = "DEFENDER", PasswordHash = "hash" };
+            db.Users.Add(defender);
+            (await db.Settlements.SingleAsync(s => s.Id == scene.B, Ct)).UserId = defender.Id;
             db.AddArmyRows(attack);
             await db.SaveChangesAsync(Ct);
             return 0;
