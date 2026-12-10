@@ -583,14 +583,15 @@ export interface SettlementSummary {
 /**
  * Mirrors `RivalBuildingResponse` (`GET /worlds/{id}/rival-buildings`): one building of another player's settlement (level 0: under construction) on a
  * hex the caller has explored (every building type, the caller's own settlements left out). `ownerUserId` is null for an anonymous
- * settlement. `GET /worlds/{id}/own-buildings` answers the same shape for the caller's own settlements.
+ * settlement. `GET /worlds/{id}/own-buildings` answers the same shape for the caller's own settlements. A building that belongs to no one
+ * (its settlement ended with its Longhouse) has a null `settlementId` and a null `ownerUserId`.
  */
 export interface RivalBuilding {
   q: number;
   r: number;
   type: string;
   level: number;
-  settlementId: string;
+  settlementId: string | null;
   ownerUserId: string | null;
   /** The building's hex lies outside its owner's realm: a gate there has no function and is open to every army. */
   outsideRealm?: boolean;
@@ -677,9 +678,12 @@ export interface TradeOfferResponse {
 
 export interface ShipmentResponse {
   id: string;
-  offerId: string;
-  fromSettlementId: string;
-  toSettlementId: string;
+  /** Null once the offer is gone (its poster's settlement ended); the carts go on. */
+  offerId: string | null;
+  /** Null once the sending settlement ended. */
+  fromSettlementId: string | null;
+  /** Null once the receiving settlement ended: the carts still arrive and the cargo is lost. */
+  toSettlementId: string | null;
   cargoResource: string;
   cargoAmount: number;
   carts: number;
