@@ -354,6 +354,10 @@
 - if u take screenshots always show the in chat to me too
 - a question that refers to text, a list or a proposal ("as shown", "the text above", "save this") comes after that text in the
   chat: write it out in full first, then ask. Never ask about content the chat doesn't show
+- a question or decision about PRs (which to merge, which to merge `main` into, which to close, which order) never names them
+  by number alone. For each PR give its title or what it does in a few words, say what the question is actually about
+  (e.g. why `main` has to go in, what conflicts or blocks), and give the trade-off of each option (what it costs, what it
+  risks, what it unblocks). Same for branches, sessions and issues: a bare `#772 or #608?` is not a question I can answer
 - for planning u can use a opus or fable subtask/subagent
 - a request for an artifact means UI or other design work: show what it looks like (mockups on real screenshots
   of the game, the variants side by side, how each state and entry point looks on desktop and phone), not a plan
