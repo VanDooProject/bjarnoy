@@ -348,10 +348,12 @@ and publishes the resulting events. It never settles by any rule of its own.
 - An `IDueSource` has `ScanAsync(worldId, ownerId?)` (which items will become due, as `DueItem(kind, key, dueAt)`) and
   `ProcessAsync(worldId, item, gameNow)` (settle it; return a replacement item if the next step is known).
   `SettlementDueSource` covers build, train, feast, starve, linked (pooled food of a linked realm), decay, shipment,
-  offer and camp items; settle paths are `SettlementService.GetGroupAsync` (all realm kinds), `TradeService.SettleDeliveriesAsync`,
+  lostshipment, offer and camp items; settle paths are `SettlementService.GetGroupAsync` (all realm kinds), `TradeService.SettleDeliveriesAsync`,
   `SettleExpiriesAsync`, and a `camps` broadcast for camps.
 - Triggers: a 30 s wake cap, a full rescan every 10 minutes (reconcile) and nudges from the bus (`DueNudges`): an owner event
-  rescans that owner, a broadcast or `resync` rescans the world. Worlds whose clock `FreezesTime` are skipped; Locked worlds run.
+  rescans that owner; a `resync` or a `trade` or `camps` broadcast rescans the world, at most once per 10 s (a
+  `worldSettlements` broadcast and the scheduler's own camp announcement nudge nothing, army events do not nudge the settlement
+  scheduler). Worlds whose clock `FreezesTime` are skipped; Locked worlds run.
 - Per item: its own scope, `ConcurrentWriteExecutor` for the write, `ChangeTracker.Clear`; at most 200 items per world and
   iteration; failing items back off from 5 s to 5 min. Worlds are isolated from each other's failures.
 - `LinkedStore.NextEventAt()` and `CampState.NextChangeAt` are the pure predictions; `LinkedStore.SettleTo` steps by the same
@@ -367,7 +369,8 @@ and publishes the resulting events. It never settles by any rule of its own.
 Adding a due kind: add the item to `SettlementDueSource.ScanAsync` (or a new `IDueSource` registered with
 `AddDueScheduler<T>` for another scheduler such as the army one), settle it in `ProcessAsync` through the existing service
 method, make sure that method publishes through `db.Outbox`, and add a scenario to `DueSchedulerScenarios`. Not covered by
-the settlement source: lost shipments and ownerless-building decay (the 15-minute `RealmStateHostedService` handles them).
+the settlement source: ownerless-building decay (the 15-minute `RealmStateHostedService` handles it). Shipments whose
+destination was deleted are a `lostshipment` item (`TradeService.SettleLostShipmentsAsync` for the sender, due at `ArrivesAt`).
 
 ## API
 

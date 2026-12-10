@@ -34,6 +34,9 @@ public static class SettlementDueKinds
     /// <summary>A cart arrives and delivers its cargo.</summary>
     public const string Shipment = "shipment";
 
+    /// <summary>A cart whose destination no longer exists has walked the whole way: its cargo is lost.</summary>
+    public const string LostShipment = "lostshipment";
+
     /// <summary>An open trade offer expires and its escrow goes back.</summary>
     public const string Offer = "offer";
 
@@ -95,6 +98,11 @@ public sealed class SettlementDueSource(
                     var delivered = await executor.ExecuteAsync(
                         ct => trade.SettleDeliveriesAsync(item.RefId!.Value, ct), cancellationToken).ConfigureAwait(false);
                     return new DueOutcome(delivered > 0);
+
+                case SettlementDueKinds.LostShipment:
+                    var lost = await executor.ExecuteAsync(
+                        ct => trade.SettleLostShipmentsAsync(item.RefId!.Value, ct), cancellationToken).ConfigureAwait(false);
+                    return new DueOutcome(lost > 0);
 
                 case SettlementDueKinds.Offer:
                     var expired = await executor.ExecuteAsync(
@@ -278,6 +286,17 @@ public sealed class SettlementDueSource(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         items.AddRange(shipments.Select(s => new DueItem(
             SettlementDueKinds.Shipment, s.Id.ToString(), s.ArrivesAt, s.OwnerId, s.ReceiverId)));
+
+        // Shipments to a settlement that is gone (the receiver column is set to null) are the sender's to settle.
+        var lost = await (
+            from shipment in dbContext.Shipments.AsNoTracking()
+            join sender in dbContext.Settlements.AsNoTracking() on shipment.FromSettlementId!.Value equals sender.Id
+            where shipment.ToSettlementId == null && shipment.DeliveredAt == null && sender.WorldId == worldId
+                && (ownerId == null || sender.OwnerId == ownerId)
+            select new { shipment.Id, shipment.ArrivesAt, sender.OwnerId, SenderId = sender.Id })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        items.AddRange(lost.Select(s => new DueItem(
+            SettlementDueKinds.LostShipment, s.Id.ToString(), s.ArrivesAt, s.OwnerId, s.SenderId)));
 
         var offers = await (
             from offer in dbContext.TradeOffers.AsNoTracking()

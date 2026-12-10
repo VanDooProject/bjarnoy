@@ -593,6 +593,36 @@ public abstract class DueSchedulerScenarios : IAsyncLifetime
         await AssertSettledForGoodAsync(trade.WorldId);
     }
 
+    [Fact]
+    public async Task A_cart_whose_destination_is_gone_loses_its_cargo_when_it_arrives_without_the_sender_reading()
+    {
+        var trade = await SetUpTradeAsync();
+        await AcceptAsync(trade);
+
+        // The acceptor's settlement is gone: the poster's cart keeps walking to a receiver that is null now.
+        var lost = await WithDbAsync(async db =>
+        {
+            var shipment = await db.Shipments.SingleAsync(s => s.OfferId == trade.Offer.Id && s.ToSettlementId == trade.Acceptor, Ct);
+            shipment.ToSettlementId = null;
+            await db.SaveChangesAsync(Ct);
+            return (shipment.Id, shipment.ArrivesAt);
+        });
+        var world = await WithDbAsync(db => db.Worlds.AsNoTracking().SingleAsync(w => w.Id == trade.WorldId, Ct));
+
+        // Not there yet: nothing happens.
+        Factory.Time.Advance(lost.ArrivesAt - GameNow(world) - TimeSpan.FromMinutes(1));
+        Assert.Equal(0, await ProcessAsync(trade.WorldId));
+        Assert.Null(await DeliveredAtAsync(lost.Id));
+
+        Factory.Time.Advance(TimeSpan.FromMinutes(2));
+        Factory.Events.Clear();
+        Assert.True(await ProcessAsync(trade.WorldId) >= 1);
+
+        Assert.Equal(lost.ArrivesAt, await DeliveredAtAsync(lost.Id));
+        AssertPublished(trade.WorldId, trade.PosterOwner, PushKind.Trade);
+        await AssertSettledForGoodAsync(trade.WorldId);
+    }
+
     private Task<DateTimeOffset?> DeliveredAtAsync(Guid shipmentId) => WithDbAsync(async db =>
         (await db.Shipments.AsNoTracking().SingleAsync(s => s.Id == shipmentId, Ct)).DeliveredAt);
 

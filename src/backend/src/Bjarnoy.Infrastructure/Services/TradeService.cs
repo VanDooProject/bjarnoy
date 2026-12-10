@@ -374,20 +374,21 @@ public sealed class TradeService(
     /// null) as arrived once their carts have walked the whole way: the cargo is lost, nothing is deposited anywhere
     /// (<c>docs/design/economy.md</c>). Their carts still walk home as usual.
     /// </summary>
-    private async Task SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken)
+    /// <returns>How many shipments were marked as arrived.</returns>
+    public async Task<int> SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
         var lost = await _dbContext.Shipments
             .Where(s => s.FromSettlementId == settlementId && s.ToSettlementId == null && s.DeliveredAt == null)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (lost.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         // ArrivesAt is compared client-side, as in SettleDeliveriesAsync.
@@ -399,10 +400,14 @@ public sealed class TradeService(
 
         if (arrived.Count > 0)
         {
+            // The sender's shipments list shows its cargo as arrived.
+            _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
             await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
             _logger.LogInformation(
                 "Settlement {Id}: {Count} shipment(s) arrived at a settlement that no longer exists; their cargo is lost.", settlementId, arrived.Count);
         }
+
+        return arrived.Count;
     }
 
     /// <summary>
