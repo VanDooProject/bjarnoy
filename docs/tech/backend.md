@@ -296,6 +296,32 @@ terms, and production resumes only once the credited time is served. It does
 the last settled stock when asked for an earlier instant, so a player never
 watches resources disappear. Grace is a delay, not a confiscation.
 
+## Push stream
+
+`GET /api/v1/worlds/{worldId}/events` is a server-sent event stream per (world, owner). It carries invalidations only,
+never data: the client refetches through the existing endpoints. The caller is resolved like the report endpoints
+(`X-Owner-Id` or the signed-in account's realm; 400 / 403 / 404 otherwise). It starts with `resync`, sends a `ping` after
+25 s of quiet, ends when the JWT expires, and keeps at most 5 streams per realm (a sixth closes the oldest).
+
+Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`
+and `resync` ("refresh everything", also sent when a subscriber's queue of 64 overflowed). `foreignArmies` has no publisher
+until the foreign-army poll goes away.
+
+How an event gets out:
+
+- `IEventBus` (`InProcessEventBus`, singleton) routes by world and owner; a `null` owner is a world broadcast.
+- Services never publish straight to the bus. They add events to the context's `db.Outbox`. A `PushOutboxInterceptor`
+  (an EF `SaveChangesInterceptor`) hands them over after a successful `SaveChanges`; inside a unit of work they wait for
+  the commit and are dropped on rollback. Row changes that always mean an event (new reports, settlements, trade offers,
+  camp rows) are derived from the change tracker in the same interceptor.
+- `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
+- The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
+  finds nothing to settle must publish nothing, otherwise the client's refetch would trigger itself.
+
+Adding a publisher: call `db.Outbox.Add(worldId, ownerId, PushKind.X)` (or `AddBroadcast`) in the service method that
+writes. Every mutating endpoint needs a test that the event is published: use `RecordingEventBus` (`factory.Events`) in the
+integration tests, see `PushPublishTests`. Metrics are in the `Bjarnoy.Push` meter.
+
 ## API
 
 `/api/v1/…`, with an OpenAPI document and a Scalar UI at `/scalar` in

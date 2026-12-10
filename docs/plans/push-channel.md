@@ -25,7 +25,7 @@ Stays as it is: the fog viewport (driven by panning, answered with 304s) and the
 | Phase | Content |
 |---|---|
 | 0 | Probe endpoint on a PR preview. Hold a stream 10 min through Cloudflare + Traefik; check latency and buffering |
-| 1 | Stream endpoint, auth, bus, fetch client, resync, events from REST writes and the existing hosted services. Reports, trade, world settlements and camps polls removed |
+| 1 | Stream endpoint, auth, bus, fetch client, resync, events from REST writes and the existing hosted services. Reports, trade, world settlements and camps polls removed. **Done** |
 | 2 | `SettlementDueScheduler` + `ArmyDueScheduler` (arrival, battle, return). Settlement, renown and own-army polls removed. AppHost test with two players |
 | 3 | Chunk index plus sight entry in `ArmyDueScheduler`. Foreign-army poll removed. Fog overview invalidated on vision changes |
 | 4 | `pg_notify` bus |
