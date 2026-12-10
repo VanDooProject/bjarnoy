@@ -77,6 +77,7 @@ public sealed record WorldResponse(
 /// data a player picking a world from a list needs, and handing it out would
 /// let a client precompute the whole map before ever landing on it.
 /// </summary>
+/// <param name="Hidden">The world is hidden from players; only admins are sent hidden worlds, so it is only ever true for them.</param>
 /// <param name="FreeSlots"><c>max(0, MaxPlayers - PlayerCount)</c> — what the picker actually needs to show, without making every caller re-derive it.</param>
 public sealed record JoinableWorldResponse(
     Guid Id,
@@ -89,7 +90,8 @@ public sealed record JoinableWorldResponse(
     DateTimeOffset? StartsAt,
     double SpeedFactor,
     DateTimeOffset CreatedAt,
-    string Status)
+    string Status,
+    bool Hidden)
 {
     public static JoinableWorldResponse From(WorldEntity world, int playerCount, DateTimeOffset now)
     {
@@ -108,7 +110,8 @@ public sealed record JoinableWorldResponse(
             world.StartsAt,
             world.SpeedFactor,
             world.CreatedAt,
-            world.Status.ToString().ToLowerInvariant());
+            world.Status.ToString().ToLowerInvariant(),
+            world.Hidden);
     }
 }
 
