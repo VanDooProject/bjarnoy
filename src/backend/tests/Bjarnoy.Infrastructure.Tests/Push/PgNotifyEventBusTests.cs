@@ -45,10 +45,16 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
         GC.SuppressFinalize(this);
     }
 
-    private async Task<Node> StartNodeAsync(TimeProvider? time = null)
+    private Node CreateNode(TimeProvider? time = null)
     {
         var node = new Node(_connectionString, time ?? TimeProvider.System);
         _nodes.Add(node);
+        return node;
+    }
+
+    private async Task<Node> StartNodeAsync(TimeProvider? time = null)
+    {
+        var node = CreateNode(time);
         await node.StartAsync(Ct);
         return node;
     }
@@ -262,6 +268,22 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
 
         a.Bus.Publish(new PushEvent(World, "ulf", PushKind.Settlement));
         await Until(() => onB.Kinds.Contains(PushKind.Settlement), "an event after the reconnect");
+    }
+
+    [Fact]
+    public async Task A_stream_opened_before_the_first_LISTEN_gets_a_resync_and_the_schedulers_rescan_every_world_once_it_succeeds()
+    {
+        var node = CreateNode();
+        using var stream = node.Subscribe(World, "ulf");
+        using var nudges = node.Nudges.Subscribe();
+        Assert.Empty(stream.Events);
+
+        await node.StartAsync(Ct);
+
+        // The nudge is queued before the stream hears the resync, so whoever reacts to the resync finds it.
+        await Until(() => stream.Kinds.Contains(PushKind.Resync), "the resync after the first LISTEN");
+        nudges.Drain(out var allWorlds);
+        Assert.True(allWorlds);
     }
 
     private async Task TerminateListenersAsync()

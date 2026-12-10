@@ -349,8 +349,8 @@ the unit tests; synchronous delivery, `RecordingEventBus` decorates whichever bu
   (PostgreSQL refuses 8,000), split above. An unknown `v` or an unreadable payload is counted, logged and answered with a
   `resync` for the worlds it names (all local worlds when none can be read) and a rescan by the schedulers.
 - Failures: the listener reconnects at once, then with a backoff of 1 s doubling to 30 s; once LISTEN is back after a failure
-  every local stream gets a `resync` and the schedulers rescan every world (`DueNudges.NotifyAllWorlds`, still held to the scan
-  interval). No signal on a first connect that worked at once. When a send fails the sender retries the batch with the same
+  the schedulers rescan every world (`DueNudges.NotifyAllWorlds`, still held to the scan interval) and every local stream gets
+  a `resync`. The first successful LISTEN raises the same signal, because streams can open before it completes. When a send fails the sender retries the batch with the same
   backoff while the queue fills; what overflows is dropped and, after the next successful send, one `resync` broadcast per lost
   world is sent. On shutdown the queue is flushed for up to 2 s. A crash between commit and NOTIFY loses those events; the next
   event, a reconnect `resync` or the 10-minute reconcile covers it.

@@ -59,7 +59,7 @@ public sealed class PgNotifyListener : BackgroundService
         };
 
         var attempt = 0;
-        var gap = false;
+        var connectedBefore = false;
         while (!stoppingToken.IsCancellationRequested)
         {
             var up = false;
@@ -74,18 +74,20 @@ public sealed class PgNotifyListener : BackgroundService
                     await listen.ExecuteNonQueryAsync(stoppingToken).ConfigureAwait(false);
                 }
 
+                // Anything committed before this LISTEN took hold (while the node started, or while the connection was down) was not
+                // heard: streams and schedulers catch up first, the listener counts as connected afterwards.
+                if (connectedBefore)
+                {
+                    PushMetrics.Reconnected();
+                    _logger.LogWarning("Push listener is connected again; resyncing the local streams and schedulers.");
+                }
+
+                connectedBefore = true;
+                SignalGap();
                 up = true;
                 _state.SetConnected(connectionString, true);
                 PushMetrics.ListenerUp();
                 attempt = 0;
-                if (gap)
-                {
-                    gap = false;
-                    PushMetrics.Reconnected();
-                    _logger.LogWarning("Push listener is connected again; resyncing the local streams and schedulers.");
-                    _local.ResyncAll();
-                    _nudges.NotifyAllWorlds();
-                }
 
                 while (!stoppingToken.IsCancellationRequested)
                 {
@@ -98,7 +100,6 @@ public sealed class PgNotifyListener : BackgroundService
             }
             catch (Exception ex)
             {
-                gap = true;
                 _logger.LogWarning(ex, "Push listener lost its connection; reconnecting.");
             }
             finally
@@ -120,6 +121,17 @@ public sealed class PgNotifyListener : BackgroundService
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Events may have been missed: the schedulers rescan every world and every local stream gets a <see cref="PushKind.Resync"/>.
+    /// Nudge first, then resync, the order <see cref="InProcessEventBus.Publish"/> uses for a resync broadcast, so a client that
+    /// reacts to the resync finds the nudge already queued.
+    /// </summary>
+    private void SignalGap()
+    {
+        _nudges.NotifyAllWorlds();
+        _local.ResyncAll();
     }
 
     /// <summary>Runs one received payload through the local bus. Never throws: it runs inside the connection's read loop.</summary>
@@ -154,8 +166,7 @@ public sealed class PgNotifyListener : BackgroundService
         _logger.LogWarning("Rejected an unreadable push payload; resyncing {Scope}.", worlds.Count == 0 ? "all worlds" : "its worlds");
         if (worlds.Count == 0)
         {
-            _local.ResyncAll();
-            _nudges.NotifyAllWorlds();
+            SignalGap();
             return;
         }
 

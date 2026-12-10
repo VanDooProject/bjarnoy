@@ -33,11 +33,12 @@ client gets at most one leading and one trailing event per window however many n
 - `PgNotifyListener : BackgroundService`: dedicated connection (`Pooling=false`, `Application Name=bjarnoy-push-listen`,
   `Keepalive=15`), never in a transaction; `Notification` handler decodes and publishes locally; `LISTEN`; `WaitAsync` loop.
 - On failure: mark disconnected, dispose, back off (immediate, then 1 s doubling to 30 s, jitter, `TimeProvider`),
-  reconnect, LISTEN, and only then raise the gap signal:
-  - `InProcessEventBus.ResyncAll()`: `resync` to every local subscription, unthrottled;
+  reconnect, LISTEN, and only then raise the gap signal, in this order (the one `InProcessEventBus.Publish` uses):
   - `DueNudges.NotifyAllWorlds()`: an `All` flag drained by `DueEngine.IterateAsync`, which full-scans every world (still
-    held to `NudgeScanInterval`).
-- No gap signal on the first connect. Migrator mode never starts hosted services.
+    held to `NudgeScanInterval`);
+  - `InProcessEventBus.ResyncAll()`: `resync` to every local subscription, unthrottled.
+- The gap signal is also raised on the first successful LISTEN: streams can open before it completes, and an event committed
+  in that window would otherwise be lost without a trace. Migrator mode never starts hosted services.
 - PgBouncer: LISTEN needs a direct or session-pooled connection (document it).
 - Send failure: retry with the same backoff while the bounded queue (10,000) fills; on overflow record the world ids and,
   after the next successful send, NOTIFY one `resync` broadcast (with nudge) per lost world. Flush on shutdown (2 s).
