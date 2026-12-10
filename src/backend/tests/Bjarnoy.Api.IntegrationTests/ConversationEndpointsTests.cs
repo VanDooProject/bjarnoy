@@ -635,6 +635,73 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_preview_answers_with_the_same_cards_the_sent_message_shows_and_saves_nothing()
+    {
+        var (worldId, sharer, foe, _, chatId) = await SharingSetupAsync();
+        var battle = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var trade = await _kit.PlantTradeAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var shares = new[] { new ShareReportRequest(worldId, "battle", battle), new ShareReportRequest(worldId, "trade", trade) };
+
+        using var client = _kit.As(sharer);
+        var preview = await client.PostJsonAsync("/api/v1/conversations/report-previews", new PreviewReportsRequest(shares), Ct);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        var cards = await preview.ReadStrictAsync<List<ReportAttachmentSummary>>(Ct);
+        Assert.Empty(await _kit.MessagesAsync(sharer, chatId));
+
+        var sent = await _kit.SendAsync(sharer, chatId, null, shares);
+
+        // One summary builder: the preview is the sent cards in order, bar the ids the attachments get when stored.
+        Assert.Equal(sent.Attachments.Count, cards.Count);
+        for (var i = 0; i < cards.Count; i++)
+        {
+            // Records with lists compare by reference, so compare what goes over the wire.
+            Assert.Equal(
+                JsonSerializer.Serialize(sent.Attachments[i] with { AttachmentId = Guid.Empty }),
+                JsonSerializer.Serialize(cards[i] with { AttachmentId = Guid.Empty }));
+        }
+    }
+
+    [Fact]
+    public async Task A_preview_needs_a_party_to_each_report_a_known_kind_and_at_most_ten_reports()
+    {
+        var (worldId, sharer, foe, _, _) = await SharingSetupAsync();
+        var uninvolved = await _kit.PlayerWithRealmAsync(worldId);
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+
+        using var stranger = _kit.As(uninvolved);
+        Assert.Equal(HttpStatusCode.BadRequest, (await stranger.PostJsonAsync(
+            "/api/v1/conversations/report-previews", new PreviewReportsRequest([new ShareReportRequest(worldId, "battle", report)]), Ct)).StatusCode);
+
+        using var own = _kit.As(sharer);
+        Assert.Equal(HttpStatusCode.BadRequest, (await own.PostJsonAsync(
+            "/api/v1/conversations/report-previews", new PreviewReportsRequest([new ShareReportRequest(worldId, "nonsense", report)]), Ct)).StatusCode);
+        var eleven = Enumerable.Range(0, 11).Select(_ => new ShareReportRequest(worldId, "battle", report)).ToList();
+        Assert.Equal(HttpStatusCode.BadRequest, (await own.PostJsonAsync(
+            "/api/v1/conversations/report-previews", new PreviewReportsRequest(eleven), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_preview_needs_the_reports_own_api_key_feature_like_sharing_does()
+    {
+        var (worldId, sharer, foe, _, _) = await SharingSetupAsync();
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var harness = new ApiKeyHarness(_fixture.Factory);
+        var (admin, _, _) = await harness.CreateAdminAsync();
+        var chatOnly = await harness.CreateKeyAsync(admin, ApiKeyHarness.Features(("chat", ApiKeyAccess.ReadWrite)), ownerUserId: sharer.Id);
+        var withArmies = await harness.CreateKeyAsync(
+            admin, ApiKeyHarness.Features(("chat", ApiKeyAccess.ReadWrite), ("armies", ApiKeyAccess.Read)), ownerUserId: sharer.Id);
+        var body = new PreviewReportsRequest([new ShareReportRequest(worldId, "battle", report)]);
+
+        using (var narrow = harness.KeyClient(chatOnly.Token))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await narrow.PostJsonAsync("/api/v1/conversations/report-previews", body, Ct)).StatusCode);
+        }
+
+        using var wide = harness.KeyClient(withArmies.Token);
+        Assert.Equal(HttpStatusCode.OK, (await wide.PostJsonAsync("/api/v1/conversations/report-previews", body, Ct)).StatusCode);
+    }
+
+    [Fact]
     public async Task A_recipient_who_is_no_party_reads_the_shared_report_from_the_sharers_side()
     {
         var (worldId, sharer, foe, friend, chatId) = await SharingSetupAsync();
@@ -659,6 +726,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var shared = await response.ReadStrictAsync<SharedReportResponse>(Ct);
         Assert.Equal("battle", shared.Kind);
+        // The world the report is from, so a viewer in another world is not sent to its coordinates on their own map.
+        Assert.Equal(worldId, shared.WorldId);
         var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(SqliteApiFixture.StrictJson)!;
         Assert.Equal(report, dto.Id);
         Assert.Equal("attacker", dto.ViewerSide);
@@ -716,6 +785,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
 
         var two = await _kit.SendAsync(sharer, chatId, "both", new ShareReportRequest(worldId, "battle", battle), new ShareReportRequest(worldId, "trade", trade));
         Assert.Equal(["battle", "trade"], two.Attachments.Select(a => a.Kind));
+        // A trade card carries whether it was a guild trade, so it reads like the inbox row.
+        Assert.Equal("trade", two.Attachments[1].Mission);
 
         using var reader = _kit.As(friend);
         var tradeCard = await reader.GetAsync($"/api/v1/conversations/{chatId}/attachments/{two.Attachments[1].AttachmentId}", Ct);

@@ -50,6 +50,11 @@ public static class ConversationEndpoints
             .WithSummary("Creates a named group of up to 20 players, all of the caller's guild or of guilds allied to it (checked now, not later); returns the caller's existing group with exactly these members instead, when there is one.")
             .AddEndpointFilter<ActiveUserEndpointFilter>();
 
+        conversations.MapPost("/report-previews", PreviewReports)
+            .WithName("PreviewSharedReports")
+            .WithSummary("The cards a message with these reports would show, built the way the message list builds them; nothing is sent or saved. The caller must be a party to each report.")
+            .AddEndpointFilter<ActiveUserEndpointFilter>();
+
         conversations.MapGet("/group-candidates", GroupCandidates)
             .WithName("ListGroupCandidates")
             .WithSummary("The players the caller may start a group with: members of their guild and of guilds allied to it. 403 when the caller is in no guild.");
@@ -289,33 +294,13 @@ public static class ConversationEndpoints
             return NoSuchConversation();
         }
 
-        var attachments = new List<NewAttachment>();
-        var sharerByWorld = new Dictionary<Guid, string?>();
-        foreach (var share in shares)
+        var resolved = await ResolveSharesAsync(shares, httpContext, reportReads, realms, cancellationToken);
+        if (resolved.Failure is { } failure)
         {
-            if (!ReportReadService.TryParseKind(share.Kind, out var kind))
-            {
-                return Bad($"Unknown report kind '{share.Kind}'.");
-            }
-
-            if (ReportKeyScope.Refusal(httpContext, kind, share.WorldId) is { } refusal)
-            {
-                return KeyRefused(refusal);
-            }
-
-            if (!sharerByWorld.TryGetValue(share.WorldId, out var ownerId))
-            {
-                ownerId = await ReportInbox.ViewerOwnerIdAsync(httpContext, share.WorldId, realms, cancellationToken);
-                sharerByWorld[share.WorldId] = ownerId;
-            }
-
-            if (ownerId is null || !await reportReads.IsPartyAsync(share.WorldId, ownerId, kind, share.ReportId, cancellationToken))
-            {
-                return Bad("You can only share reports you are a party to.");
-            }
-
-            attachments.Add(new NewAttachment(share.WorldId, kind, share.ReportId, ownerId));
+            return failure.KeyRefused ? KeyRefused(failure.Title) : Bad(failure.Title);
         }
+
+        var attachments = resolved.Attachments!;
 
         var sent = await conversations.SendAsync(userId, conversationId, request.Body, attachments, cancellationToken);
         switch (sent.Outcome)
@@ -332,6 +317,85 @@ public static class ConversationEndpoints
         return TypedResults.Created(
             $"/api/v1/conversations/{conversationId}/messages",
             ToResponse(sent.Message, summaries, readAt: null, readReceiptVisible: false));
+    }
+
+    private sealed record ShareFailure(string Title, bool KeyRefused);
+
+    private sealed record ShareResolution(List<NewAttachment>? Attachments = null, ShareFailure? Failure = null);
+
+    /// <summary>
+    /// Checks the reports a caller wants to share (known kind, the API key's reach, the caller a party to each) and names the
+    /// sharer of each. The one check behind sending a message with reports and previewing them.
+    /// </summary>
+    private static async Task<ShareResolution> ResolveSharesAsync(
+        IReadOnlyList<ShareReportRequest> shares,
+        HttpContext httpContext,
+        ReportReadService reportReads,
+        RealmDirectory realms,
+        CancellationToken cancellationToken)
+    {
+        var attachments = new List<NewAttachment>();
+        var sharerByWorld = new Dictionary<Guid, string?>();
+        foreach (var share in shares)
+        {
+            if (!ReportReadService.TryParseKind(share.Kind, out var kind))
+            {
+                return new ShareResolution(Failure: new ShareFailure($"Unknown report kind '{share.Kind}'.", KeyRefused: false));
+            }
+
+            if (ReportKeyScope.Refusal(httpContext, kind, share.WorldId) is { } refusal)
+            {
+                return new ShareResolution(Failure: new ShareFailure(refusal, KeyRefused: true));
+            }
+
+            if (!sharerByWorld.TryGetValue(share.WorldId, out var ownerId))
+            {
+                ownerId = await ReportInbox.ViewerOwnerIdAsync(httpContext, share.WorldId, realms, cancellationToken);
+                sharerByWorld[share.WorldId] = ownerId;
+            }
+
+            if (ownerId is null || !await reportReads.IsPartyAsync(share.WorldId, ownerId, kind, share.ReportId, cancellationToken))
+            {
+                return new ShareResolution(Failure: new ShareFailure("You can only share reports you are a party to.", KeyRefused: false));
+            }
+
+            attachments.Add(new NewAttachment(share.WorldId, kind, share.ReportId, ownerId));
+        }
+
+        return new ShareResolution(attachments);
+    }
+
+    private static async Task<Results<Ok<IReadOnlyList<ReportAttachmentSummary>>, BadRequest<ProblemDetails>, JsonHttpResult<ProblemDetails>>> PreviewReports(
+        PreviewReportsRequest request,
+        HttpContext httpContext,
+        ReportReadService reportReads,
+        RealmDirectory realms,
+        SharedReportRenderer renderer,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        var shares = request.Reports ?? [];
+        if (shares.Count > ConversationService.MaxAttachments)
+        {
+            return Bad($"A message carries at most {ConversationService.MaxAttachments} reports.");
+        }
+
+        var resolved = await ResolveSharesAsync(shares, httpContext, reportReads, realms, cancellationToken);
+        if (resolved.Failure is { } failure)
+        {
+            return failure.KeyRefused ? KeyRefused(failure.Title) : Bad(failure.Title);
+        }
+
+        // The same attachments a send would store, summarised by the same builder, only never saved.
+        var transient = resolved.Attachments!
+            .Select((a, order) => new MessageAttachmentEntity
+            {
+                Order = order, ReportKind = a.Kind, ReportId = a.ReportId, WorldId = a.WorldId, SharerOwnerId = a.SharerOwnerId,
+            })
+            .ToList();
+        var summaries = await renderer.SummariesAsync(transient, cancellationToken);
+        return TypedResults.Ok<IReadOnlyList<ReportAttachmentSummary>>([.. transient.Select(a => summaries[a.Id])]);
     }
 
     private static async Task<Results<Ok<MarkReadResponse>, NotFound<ProblemDetails>>> MarkRead(

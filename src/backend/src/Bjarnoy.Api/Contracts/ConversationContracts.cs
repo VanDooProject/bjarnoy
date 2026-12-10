@@ -13,6 +13,9 @@ public sealed record CreateGroupConversationRequest(
 /// <param name="Kind"><c>direct</c>, <c>group</c> or <c>guild</c>.</param>
 public sealed record ShareReportRequest([property: Required] Guid WorldId, [property: Required] string Kind, [property: Required] Guid ReportId);
 
+/// <param name="Reports">Reports to preview; the caller must be a party to each (at most 10).</param>
+public sealed record PreviewReportsRequest(IReadOnlyList<ShareReportRequest>? Reports);
+
 /// <param name="Body">May be empty only when <paramref name="Reports"/> has entries.</param>
 /// <param name="Reports">Reports to share; the sender must be a party to each (at most 10).</param>
 public sealed record SendConversationMessageRequest(
@@ -103,8 +106,8 @@ public sealed record ReportTroopSummary(string Type, int? Sent, int Lost);
 /// lacks is null.
 /// </summary>
 /// <param name="Kind"><c>battle</c>, <c>field</c>, <c>camp</c>, <c>army</c> or <c>trade</c>.</param>
-/// <param name="Outcome"><c>victory</c>, <c>defeat</c> or <c>other</c> (a tie, an army report, a trade).</param>
-/// <param name="Mission"><c>attack</c> or <c>raid</c> for a battle, <c>hunt</c>, <c>ambush</c> or <c>tower</c> for a camp fight, the army's mission for an army report.</param>
+/// <param name="Outcome"><c>victory</c>, <c>defeat</c>, <c>tie</c> (a field battle nobody won) or <c>other</c> (an army report, a trade, a battle the sharer was no side of).</param>
+/// <param name="Mission"><c>attack</c> or <c>raid</c> for a battle, <c>hunt</c>, <c>ambush</c> or <c>tower</c> for a camp fight, <c>stuck</c>, <c>starved</c> or <c>fleetstuck</c> for an army report, <c>trade</c> or <c>guildtrade</c> for a trade; none for a field battle.</param>
 public sealed record ReportAttachmentSummary(
     Guid AttachmentId,
     string Kind,
@@ -134,4 +137,4 @@ public sealed record PagedConversationMessagesResponse(
     IReadOnlyList<ConversationMessageResponse> Items, int TotalCount, int Page, int PageSize);
 
 /// <summary>A shared report as the sharer's side sees it: <paramref name="Report"/> is the kind's own response (battle, field, camp, army or trade).</summary>
-public sealed record SharedReportResponse(string Kind, object Report);
+public sealed record SharedReportResponse(string Kind, Guid WorldId, object Report);

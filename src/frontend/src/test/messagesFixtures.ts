@@ -1,4 +1,4 @@
-import type { ConversationItemResponse, ConversationMessageResponse, UserBriefResponse } from '../api/types';
+import type { ConversationItemResponse, ConversationMessageResponse, ReportAttachmentSummary, UserBriefResponse } from '../api/types';
 
 export function userBrief(id: string, over: Partial<UserBriefResponse> = {}): UserBriefResponse {
   return { id, userName: `user-${id}`, displayName: null, ...over };
@@ -34,6 +34,22 @@ export function chatMessage(over: Partial<ConversationMessageResponse> = {}): Co
     attachments: [],
     readAt: null,
     readReceiptVisible: false,
+    ...over,
+  };
+}
+
+export function reportSummary(over: Partial<ReportAttachmentSummary> = {}): ReportAttachmentSummary {
+  return {
+    attachmentId: 'att-1',
+    kind: 'battle',
+    reportId: 'rep-1',
+    worldId: 'w-1',
+    occurredAt: '2026-01-16T12:31:00Z',
+    outcome: 'victory',
+    mission: 'raid',
+    route: { from: 'Ravnsborg', to: 'Skarvnes' },
+    troops: [{ type: 'axemen', sent: 60, lost: 4 }],
+    loot: { wood: 420, stone: 0, food: 180, iron: 0 },
     ...over,
   };
 }

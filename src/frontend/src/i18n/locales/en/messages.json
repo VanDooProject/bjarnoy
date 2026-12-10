@@ -57,5 +57,30 @@
       "other": "Could not start the group.",
       "unknownPlayer": "unknown player"
     }
+  },
+  "reportCard": {
+    "open": "Open report"
+  },
+  "reportGroup": {
+    "title": "{count} report | {count} reports",
+    "victories": "{count} victory | {count} victories",
+    "defeats": "{count} defeat | {count} defeats",
+    "today": "today",
+    "expand": "Show the reports",
+    "collapse": "Hide the reports"
+  },
+  "sharedReport": {
+    "title": "Shared report",
+    "loadError": "Could not load this report.",
+    "notFound": "This report is no longer available."
+  },
+  "share": {
+    "title": "Share to",
+    "noChats": "No chats to share to yet.",
+    "notePlaceholder": "Add a note (optional)",
+    "error": "Could not share the reports.",
+    "previewError": "Could not load the preview.",
+    "pickChat": "Pick a chat to share to.",
+    "loadMore": "Load more"
   }
 }

@@ -26,12 +26,45 @@ const directChat = item({
   id: 'direct-halla', kind: 'direct', otherUser: HALLA, unreadCount: 2, lastMessage: last('d1', 'Halla Rúnsdóttir', 'Peace until the next full moon?', '2026-01-16T12:40:00Z'),
 });
 const existingGroup = item({
-  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('p1', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
+  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('p2', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
 });
 
-function message(id: string, sender: Brief, body: string, sentAt: string, conversationId: string) {
-  return { id, conversationId, senderUserId: sender.id, senderUserName: sender.userName, senderDisplayName: sender.displayName, body, sentAt, attachments: [], readAt: null, readReceiptVisible: false };
+function message(id: string, sender: Brief, body: string, sentAt: string, conversationId: string, attachments: unknown[] = []) {
+  return { id, conversationId, senderUserId: sender.id, senderUserName: sender.userName, senderDisplayName: sender.displayName, body, sentAt, attachments, readAt: null, readReceiptVisible: false };
 }
+
+const raid = (attachmentId: string, outcome: string, lost: number) => ({
+  attachmentId,
+  kind: 'battle',
+  reportId: `rep-${attachmentId}`,
+  worldId: 'world-1',
+  occurredAt: '2026-01-16T12:31:00Z',
+  outcome,
+  mission: 'raid',
+  route: { from: 'Ravnsborg', to: 'Skarvnes' },
+  troops: [{ type: 'axemen', sent: 60, lost }],
+  loot: { wood: 420, stone: 0, food: 180, iron: 0 },
+});
+// The sharer's trade report, as GET /attachments/{id} answers it (the Reports window draws any kind from its own response).
+const sharedTrade = {
+  kind: 'trade',
+  worldId: 'world-1',
+  report: {
+    id: 'trade-1',
+    offerId: 'o1',
+    completedAt: '2026-01-16T12:00:00Z',
+    posterSettlementId: 's1',
+    acceptorSettlementId: 's2',
+    offeredResource: 'wood',
+    offeredAmount: 111,
+    requestedResource: 'iron',
+    requestedAmount: 22,
+    guildTrade: false,
+    travelHours: 1.5,
+    viewerSide: 'poster',
+    read: true,
+  },
+};
 
 /** A stateful stand-in for /api/v1/conversations: the list, one thread per conversation, group create and leave. */
 async function mockConversations(page: Page) {
@@ -47,8 +80,11 @@ async function mockConversations(page: Page) {
       message('g2', SIGRID, 'Muster at Ravnsborg at dusk.', '2026-01-16T12:52:00Z', 'guild-chat'),
       message('g1', ME, '40 archers, leaving now.', '2026-01-16T12:48:00Z', 'guild-chat'),
     ],
+    'group-1': [
+      message('p2', KETIL, 'Both raids, one more here.', '2026-01-16T12:20:00Z', 'group-1', [raid('a1', 'victory', 4), raid('a2', 'defeat', 9), raid('a3', 'victory', 2)]),
+      message('p1', KETIL, 'I can send 300 timber.', '2026-01-16T12:10:00Z', 'group-1', [raid('solo', 'victory', 4)]),
+    ],
     'direct-halla': [message('d1', HALLA, 'Peace until the next full moon?', '2026-01-16T12:40:00Z', 'direct-halla')],
-    'group-1': [message('p1', KETIL, 'I can send 300 timber.', '2026-01-16T12:10:00Z', 'group-1')],
   };
 
   await page.route('**/api/v1/conversations**', async (route) => {
@@ -75,6 +111,7 @@ async function mockConversations(page: Page) {
     }
     const [, id, rest] = path.split('/');
     if (!id) return route.fulfill({ json: { items: all(), page: 1, pageSize: 20 } });
+    if (rest === 'attachments') return route.fulfill({ json: sharedTrade });
     if (rest === 'read') return route.fulfill({ json: { markedRead: 0 } });
     if (rest === 'members' && request.method() === 'DELETE') {
       left.push(id);
@@ -166,6 +203,40 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     expect(api.left).toEqual(['group-new']);
     await expect(dialog.getByTestId('conversation-row')).toHaveCount(3);
     await expect(dialog.getByTestId('messages-pick')).toBeVisible();
+  });
+
+  test('a report shared in a chat is a rich card, several are one collapsed group, and "Open report" shows the sharer\'s report in the Reports window', async ({ page }) => {
+    await mockConversations(page);
+    await page.goto('/settlement?messages=group-1');
+    const dialog = page.getByTestId('messages-modal');
+
+    // One report: the card with outcome, route, troops and loot.
+    const card = dialog.getByTestId('report-card');
+    await expect(card).toHaveCount(1);
+    await expect(card.getByTestId('report-card-title')).toHaveText('Victory · Raid');
+    await expect(card.getByTestId('report-card-where')).toContainText('Ravnsborg → Skarvnes');
+    await expect(card.getByTestId('report-card-troops')).toContainText('60');
+    await expect(card.getByTestId('report-card-loot')).toHaveText('Loot: 420 Wood, 180 Food');
+
+    // Three reports: collapsed, then expanded in place.
+    const group = dialog.getByTestId('report-group');
+    await expect(group).toContainText('3 reports');
+    await expect(group).toContainText('2 victories, 1 defeat');
+    await group.getByTestId('report-group-toggle').click();
+    await expect(group.getByTestId('report-card')).toHaveCount(3);
+    await group.getByTestId('report-group-toggle').click();
+    await expect(group.getByTestId('report-card')).toHaveCount(0);
+
+    // Open report: the Reports window on the sharer's report (not one of the viewer's own), and closing it returns to this chat.
+    await card.getByTestId('report-card-open').click();
+    await expect(page).toHaveURL(/sharedReport=group-1~solo/);
+    const shared = page.getByTestId('shared-report-modal');
+    await expect(shared.getByRole('heading', { name: 'Reports' })).toBeVisible();
+    await expect(shared.getByTestId('shared-report-from')).toHaveText('Shared report');
+    await expect(shared.getByText('111 Wood')).toBeVisible();
+    await shared.locator('.close-button').click();
+    await expect(page).toHaveURL(/messages=group-1/);
+    await expect(page.getByTestId('messages-modal').getByTestId('report-group')).toBeVisible();
   });
 
   // The refused create is a real 400, which the browser logs as a failed resource load.

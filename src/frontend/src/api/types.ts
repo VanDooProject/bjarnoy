@@ -1408,6 +1408,7 @@ export interface ReportAttachmentSummary {
   reportId: string;
   worldId: string;
   occurredAt: string | null;
+  /** `victory`, `defeat`, `tie` (a field battle nobody won) or `other`. */
   outcome: string | null;
   mission: string | null;
   route: { from: string | null; to: string | null } | null;
@@ -1428,6 +1429,15 @@ export interface ConversationMessageResponse {
   readAt: string | null;
   readReceiptVisible: boolean;
 }
+
+/** `kind` is `battle`, `field`, `camp`, `army` or `trade`; `report` is that kind's own response, as the sharer's side sees it; `worldId` the world it is from. */
+export type SharedReportResponse = { worldId: string } & (
+  | { kind: 'battle'; report: BattleReportResponse }
+  | { kind: 'field'; report: FieldBattleReportResponse }
+  | { kind: 'camp'; report: CampReportResponse }
+  | { kind: 'army'; report: ArmyReportResponse }
+  | { kind: 'trade'; report: TradeReportResponse }
+);
 
 export interface PagedConversationMessagesResponse {
   items: ConversationMessageResponse[];

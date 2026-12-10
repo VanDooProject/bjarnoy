@@ -28,6 +28,11 @@ const props = defineProps<{
    * straight through to the page underneath.
    */
   onBack?: () => void;
+  /**
+   * What the ×, Escape and the backdrop do instead of leaving the window for the page underneath (a window opened from another
+   * one returns to it, e.g. a shared report back to its chat).
+   */
+  onClose?: () => void;
   /** `wide` is the two-pane dialog (rail + content, ~980px by ~700px); `default` is the ~720px reading column. */
   size?: 'default' | 'wide';
   /**
@@ -52,7 +57,8 @@ const panelEl = ref<HTMLElement | null>(null);
 
 // Closing is lib/modalRoute.ts's closeWindow: history-back when the entry before is the page underneath, else a replace without the window key.
 function close() {
-  closeWindow(router);
+  if (props.onClose) props.onClose();
+  else closeWindow(router);
 }
 
 defineExpose({ close });
