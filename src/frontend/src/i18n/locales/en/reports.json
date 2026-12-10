@@ -48,5 +48,11 @@
   "panel": {
     "unread": "{count} unread",
     "open": "Open reports"
+  },
+  "share": {
+    "select": "Select report",
+    "action": "Share in a chat",
+    "button": "Share {count}",
+    "selected": "{count} selected"
   }
 }

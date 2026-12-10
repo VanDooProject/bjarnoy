@@ -1415,6 +1415,14 @@ export interface ConversationMessageResponse {
   readReceiptVisible: boolean;
 }
 
+/** `kind` is `battle`, `field`, `camp`, `army` or `trade`; `report` is that kind's own response, as the sharer's side sees it. */
+export type SharedReportResponse =
+  | { kind: 'battle'; report: BattleReportResponse }
+  | { kind: 'field'; report: FieldBattleReportResponse }
+  | { kind: 'camp'; report: CampReportResponse }
+  | { kind: 'army'; report: ArmyReportResponse }
+  | { kind: 'trade'; report: TradeReportResponse };
+
 export interface PagedConversationMessagesResponse {
   items: ConversationMessageResponse[];
   totalCount: number;

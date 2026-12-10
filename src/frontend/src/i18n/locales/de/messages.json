@@ -48,5 +48,32 @@
     "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
     "start": "Gruppe starten · {count} Spieler",
     "error": "Die Gruppe konnte nicht gestartet werden."
+  },
+  "reportCard": {
+    "troops": "Truppen",
+    "sent": "Gesendet",
+    "lost": "Verloren",
+    "loot": "Beute: {items}",
+    "lootNone": "Beute: keine",
+    "open": "Bericht öffnen"
+  },
+  "reportGroup": {
+    "title": "{count} Bericht | {count} Berichte",
+    "victories": "{count} Sieg | {count} Siege",
+    "defeats": "{count} Niederlage | {count} Niederlagen",
+    "today": "heute",
+    "expand": "Berichte anzeigen",
+    "collapse": "Berichte ausblenden"
+  },
+  "sharedReport": {
+    "title": "Geteilter Bericht",
+    "loadError": "Dieser Bericht konnte nicht geladen werden.",
+    "notFound": "Dieser Bericht ist nicht mehr verfügbar."
+  },
+  "share": {
+    "title": "Teilen mit",
+    "noChats": "Noch keine Chats, in denen du teilen kannst.",
+    "notePlaceholder": "Notiz hinzufügen (optional)",
+    "error": "Die Berichte konnten nicht geteilt werden."
   }
 }

@@ -27,7 +27,7 @@ function rowView(overrides: Partial<InboxRowView> = {}): InboxRowView {
   };
 }
 
-function mountRow(row: InboxRowView, props: { expanded?: boolean; summary?: boolean; short?: boolean; tile?: 34 | 40 | 44 } = {}) {
+function mountRow(row: InboxRowView, props: { expanded?: boolean; summary?: boolean; short?: boolean; tile?: 34 | 40 | 44; selectable?: boolean; selected?: boolean; shareable?: boolean } = {}) {
   return mount(ReportInboxRow, {
     props: { tile: 44, row, ...props },
     global: { plugins: [router, createTestI18n({ reports: enReports, common: enCommon })] },
@@ -104,5 +104,21 @@ describe('ReportInboxRow', () => {
     const wrapper = mountRow(rowView(), { short: true, summary: true, tile: 40 });
     const children = Array.from(wrapper.get('.text').element.children).map((c) => c.className);
     expect(children.map((c) => c.split(' ')[0])).toEqual(['title', 'sub', 'when']);
+  });
+
+  it('has no tick box and no share button unless asked for', () => {
+    const wrapper = mountRow(rowView());
+    expect(wrapper.find('[data-testid="report-row-select"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="report-row-share"]').exists()).toBe(false);
+  });
+
+  it('ticks and shares through its own events, not by opening the row', async () => {
+    const wrapper = mountRow(rowView(), { selectable: true, selected: true, shareable: true });
+    expect((wrapper.get('[data-testid="report-row-select"]').element as HTMLInputElement).checked).toBe(true);
+    await wrapper.get('[data-testid="report-row-select"]').trigger('change');
+    await wrapper.get('[data-testid="report-row-share"]').trigger('click');
+    expect(wrapper.emitted('select')).toHaveLength(1);
+    expect(wrapper.emitted('share')).toHaveLength(1);
+    expect(wrapper.emitted('open')).toBeUndefined();
   });
 });

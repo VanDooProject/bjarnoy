@@ -48,5 +48,11 @@
   "panel": {
     "unread": "{count} ungelesen",
     "open": "Berichte öffnen"
+  },
+  "share": {
+    "select": "Bericht auswählen",
+    "action": "In einem Chat teilen",
+    "button": "{count} teilen",
+    "selected": "{count} ausgewählt"
   }
 }

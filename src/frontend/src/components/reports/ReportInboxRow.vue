@@ -21,8 +21,13 @@ const props = withDefaults(defineProps<{
   summary?: boolean;
   /** Set for a row that expands in place: adds aria-expanded and the chevron. Leave undefined for a row that opens elsewhere. */
   expanded?: boolean;
+  /** A tick box in front of the row (the Reports window picks reports to share this way). */
+  selectable?: boolean;
+  selected?: boolean;
+  /** A share button at the top right: shown on hover or focus, always on a device without hover (the docked panel). */
+  shareable?: boolean;
 }>(), { expanded: undefined });
-const emit = defineEmits<{ open: []; navigate: [] }>();
+const emit = defineEmits<{ open: []; navigate: []; select: []; share: [] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const iconSize = props.tile === 44 ? 24 : 22;
@@ -31,7 +36,7 @@ const iconSize = props.tile === 44 ? 24 : 22;
 <template>
   <div
     class="report-inbox-row"
-    :class="[`tone-${row.tone}`, { unread: row.unread, short, 'has-location': !!row.location, 'has-chevron': expanded !== undefined }]"
+    :class="[`tone-${row.tone}`, { unread: row.unread, short, 'has-location': !!row.location, 'has-chevron': expanded !== undefined, 'has-select': selectable }]"
     :data-unread="row.unread"
     :style="{ '--tile': `${tile}px` }"
   >
@@ -56,6 +61,20 @@ const iconSize = props.tile === 44 ? 24 : 22;
       </span>
       <span v-if="!short" class="when">{{ row.when }}</span>
       <span v-if="expanded !== undefined" class="chevron" :class="{ open: expanded }" aria-hidden="true" />
+    </button>
+    <input
+      v-if="selectable"
+      type="checkbox"
+      class="select"
+      :checked="selected"
+      :aria-label="t('reports.share.select')"
+      data-testid="report-row-select"
+      @change="emit('select')"
+    />
+    <button v-if="shareable" type="button" class="share" :aria-label="t('reports.share.action')" :title="t('reports.share.action')" data-testid="report-row-share" @click="emit('share')">
+      <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+        <path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" />
+      </svg>
     </button>
     <ReportLocationLink v-if="row.location" class="location" :coord="row.location" pin @navigate="emit('navigate')" />
   </div>
@@ -194,6 +213,59 @@ const iconSize = props.tile === 44 ? 24 : 22;
   margin-bottom: 0;
   margin-top: 3px;
   transform: rotate(225deg);
+}
+.has-select .main {
+  padding-left: 30px;
+}
+.select {
+  grid-area: 1 / 1;
+  justify-self: start;
+  align-self: center;
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--gold);
+}
+.share {
+  grid-area: 1 / 1;
+  justify-self: end;
+  align-self: start;
+  position: relative;
+  z-index: 1;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  background: rgba(10, 20, 27, 0.92);
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+}
+.share svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.report-inbox-row:hover .share,
+.report-inbox-row:focus-within .share {
+  opacity: 1;
+}
+.share:hover {
+  color: var(--gold);
+}
+/* No hover on touch: the button is always there. */
+@media (hover: none) {
+  .share {
+    opacity: 1;
+  }
 }
 .location {
   grid-area: 1 / 1;
