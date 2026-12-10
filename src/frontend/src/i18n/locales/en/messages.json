@@ -84,6 +84,7 @@
     "title": "Share to",
     "noChats": "No chats to share to yet.",
     "notePlaceholder": "Add a note (optional)",
-    "error": "Could not share the reports."
+    "error": "Could not share the reports.",
+    "previewError": "Could not load the preview."
   }
 }

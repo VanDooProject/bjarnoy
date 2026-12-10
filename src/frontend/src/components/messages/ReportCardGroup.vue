@@ -9,7 +9,7 @@ import { reportGroupCounts, reportGroupKinds } from '../../lib/messages/reportCa
 import ReportKindIcon from '../battle/ReportKindIcon.vue';
 import ReportCard from './ReportCard.vue';
 
-const props = defineProps<{ summaries: ReportAttachmentSummary[]; conversationId: string }>();
+const props = defineProps<{ summaries: ReportAttachmentSummary[]; conversationId?: string; preview?: boolean }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const expanded = ref(false);
@@ -47,7 +47,7 @@ const line = computed(() => [counts.value, when.value].filter(Boolean).join(' ·
       <span class="visually-hidden">{{ expanded ? t('messages.reportGroup.collapse') : t('messages.reportGroup.expand') }}</span>
     </button>
     <div v-if="expanded" class="cards" data-testid="report-group-cards">
-      <ReportCard v-for="summary in summaries" :key="summary.attachmentId" :summary="summary" :conversation-id="conversationId" />
+      <ReportCard v-for="summary in summaries" :key="summary.attachmentId" :summary="summary" :conversation-id="conversationId" :preview="preview" />
     </div>
   </div>
 </template>

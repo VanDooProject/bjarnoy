@@ -13,7 +13,8 @@ import { sharedReportLocation } from '../../lib/modalRoute';
 import type { InboxKind } from '../../lib/units/inbox';
 import ReportKindIcon from '../battle/ReportKindIcon.vue';
 
-const props = defineProps<{ summary: ReportAttachmentSummary; conversationId: string }>();
+/** `preview`: the card as it will look once sent (the share dialog): no "Open report", the report is not in a chat yet. */
+const props = defineProps<{ summary: ReportAttachmentSummary; conversationId?: string; preview?: boolean }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const router = useRouter();
@@ -48,6 +49,7 @@ const loot = computed(() => {
 });
 
 function open() {
+  if (!props.conversationId) return;
   void router.push(sharedReportLocation(router, props.conversationId, props.summary.attachmentId));
 }
 </script>
@@ -79,7 +81,7 @@ function open() {
     </table>
     <div class="foot">
       <span v-if="loot" class="loot" data-testid="report-card-loot">{{ loot }}</span>
-      <button type="button" class="open" data-testid="report-card-open" @click="open">{{ t('messages.reportCard.open') }}</button>
+      <button v-if="!preview" type="button" class="open" data-testid="report-card-open" @click="open">{{ t('messages.reportCard.open') }}</button>
     </div>
   </div>
 </template>

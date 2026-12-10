@@ -71,7 +71,9 @@ import type {
   GroupCandidateResponse,
   PagedConversationItemsResponse,
   PagedConversationMessagesResponse,
+  ReportAttachmentSummary,
   SendConversationMessageRequest,
+  ShareReportRequest,
   SharedReportResponse,
   UnreadCountResponse,
   PagedAdminSettlementsResponse,
@@ -550,6 +552,9 @@ export const api = {
   /** A shared report in full, rendered from the sharer's side (it may be another player's, from another world). */
   getConversationAttachment: (conversationId: string, attachmentId: string) =>
     request<SharedReportResponse>(`/conversations/${conversationId}/attachments/${attachmentId}`),
+  /** The cards a message with these reports would show (built by the same server code as the sent message's); nothing is sent. */
+  previewSharedReports: (reports: ShareReportRequest[]) =>
+    request<ReportAttachmentSummary[]>('/conversations/report-previews', { method: 'POST', body: JSON.stringify({ reports }) }),
   markConversationRead: (conversationId: string) =>
     request<MarkReadResponse>(`/conversations/${conversationId}/read`, { method: 'POST' }),
   reportMessage: (messageId: string, body: ReportMessageRequest) =>

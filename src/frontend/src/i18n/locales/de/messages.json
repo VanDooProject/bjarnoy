@@ -84,6 +84,7 @@
     "title": "Teilen mit",
     "noChats": "Noch keine Chats, in denen du teilen kannst.",
     "notePlaceholder": "Notiz hinzufügen (optional)",
-    "error": "Die Berichte konnten nicht geteilt werden."
+    "error": "Die Berichte konnten nicht geteilt werden.",
+    "previewError": "Die Vorschau konnte nicht geladen werden."
   }
 }
