@@ -237,6 +237,32 @@ function loadCatalogue() {
 
 const CAT = loadCatalogue();
 
+/** Exit directions (sorted, joined) -> the side base whose rock band runs under exactly those edges, and its rotation index. */
+const SIDE_BASES: Map<string, { base: string; rot: number }> = (() => {
+  const m = new Map<string, { base: string; rot: number }>();
+  for (const p of CAT.pieces) {
+    if (p.base === null) continue;
+    for (let rot = 0; rot < 6; rot++) {
+      const key = sideBaseKey(p.exits.map((e) => (e.k + rot) % 6));
+      if (!m.has(key)) m.set(key, { base: p.base, rot: (rot + p.baseRot) % 6 });
+    }
+  }
+  return m;
+})();
+
+function sideBaseKey(dirs: readonly number[]): string {
+  return [...new Set(dirs)].sort((a, b) => a - b).join(',');
+}
+
+/**
+ * The side base a range hex with range exits on edges `dirs` (0-5) draws in place of the grass base: the rock band under
+ * those edges belongs to the base, never to the piece's top sprite (it would draw over the next hex's base). Taken from the
+ * 1-hex pieces' own bases, which cover every exit pattern; `rot` is the rotation index it is drawn at.
+ */
+export function peakSideBase(dirs: readonly number[]): { base: string; rot: number } | undefined {
+  return SIDE_BASES.get(sideBaseKey(dirs));
+}
+
 /** The look's piece name a crossed gorge draws as (catalogue `gorge.look`, e.g. `peakt_gorge1`). */
 export const PEAK_GORGE_LOOK: string = CAT.gorgeLook;
 
