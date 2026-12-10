@@ -22,7 +22,7 @@ public sealed class DueNudgesTests
         Assert.Equal(["a", "b"], owners.Owners.Order());
 
         nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
-        nudges.Notify(new PushEvent(World, null, PushKind.WorldSettlements));
+        nudges.Notify(new PushEvent(World, null, PushKind.Camps));
         nudges.Notify(new PushEvent(World, "c", PushKind.Settlement));
         var full = Assert.Single(subscription.Drain());
         Assert.True(full.FullWorld);
@@ -72,5 +72,47 @@ public sealed class DueNudgesTests
 
         Assert.Empty(subscription.Drain());
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public void A_world_settlements_broadcast_does_not_ask_for_a_scan_and_trade_and_camps_broadcasts_do()
+    {
+        var nudges = new DueNudges();
+        using var subscription = nudges.Subscribe();
+
+        nudges.Notify(new PushEvent(World, null, PushKind.WorldSettlements));
+        Assert.Empty(subscription.Drain());
+
+        nudges.Notify(new PushEvent(World, null, PushKind.Trade));
+        Assert.True(Assert.Single(subscription.Drain()).FullWorld);
+        nudges.Notify(new PushEvent(World, null, PushKind.Camps));
+        Assert.True(Assert.Single(subscription.Drain()).FullWorld);
+    }
+
+    [Fact]
+    public void A_subscription_only_receives_the_kinds_it_accepts()
+    {
+        var nudges = new DueNudges();
+        using var settlements = nudges.Subscribe(kind => kind != PushKind.Armies);
+        using var all = nudges.Subscribe();
+
+        nudges.Notify(new PushEvent(World, "a", PushKind.Armies));
+
+        Assert.Empty(settlements.Drain());
+        Assert.Single(all.Drain());
+    }
+
+    [Fact]
+    public void An_event_a_scheduler_published_itself_does_not_nudge_through_the_bus()
+    {
+        var nudges = new DueNudges();
+        using var subscription = nudges.Subscribe();
+        var bus = new InProcessEventBus(nudges: nudges);
+
+        bus.Publish(new PushEvent(World, null, PushKind.Camps, Nudge: false));
+        Assert.Empty(subscription.Drain());
+
+        bus.Publish(new PushEvent(World, null, PushKind.Camps));
+        Assert.Single(subscription.Drain());
     }
 }

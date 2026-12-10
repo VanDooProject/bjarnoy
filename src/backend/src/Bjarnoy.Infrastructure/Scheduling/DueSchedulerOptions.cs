@@ -14,6 +14,9 @@ public sealed class DueSchedulerOptions
     /// <summary>How often a world's index is rebuilt from the database, whatever was nudged (index hygiene, not a client poll).</summary>
     public TimeSpan ReconcileInterval { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>The shortest time between two full scans of a world that nudges asked for (the reconcile scan is not counted against it).</summary>
+    public TimeSpan NudgeScanInterval { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>The most items of one world processed in one iteration.</summary>
     public int MaxItemsPerWorld { get; set; } = 200;
 

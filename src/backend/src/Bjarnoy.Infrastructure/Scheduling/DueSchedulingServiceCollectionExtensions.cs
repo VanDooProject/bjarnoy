@@ -1,3 +1,4 @@
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,13 +20,13 @@ public static class DueSchedulingServiceCollectionExtensions
 
         services.AddOptions<DueSchedulerOptions>().Bind(configuration.GetSection(DueSchedulerOptions.SectionName));
         services.TryAddScoped<IDueWorlds, DatabaseDueWorlds>();
-        services.AddDueScheduler<SettlementDueSource>("settlement", configuration);
+        services.AddDueScheduler<SettlementDueSource>("settlement", configuration, SettlementDueSource.Nudges);
         services.AddScoped<SettlementDueService>();
         return services;
     }
 
     /// <summary>One due scheduler for <typeparamref name="TSource"/>, tagged <paramref name="name"/> in the metrics.</summary>
-    public static IServiceCollection AddDueScheduler<TSource>(this IServiceCollection services, string name, IConfiguration configuration)
+    public static IServiceCollection AddDueScheduler<TSource>(this IServiceCollection services, string name, IConfiguration configuration, Func<PushKind, bool>? nudgeKinds = null)
         where TSource : class, IDueSource
     {
         services.AddScoped<TSource>();
@@ -35,7 +36,8 @@ public static class DueSchedulingServiceCollectionExtensions
             provider.GetService<TimeProvider>() ?? TimeProvider.System,
             provider.GetRequiredService<IOptions<DueSchedulerOptions>>(),
             provider.GetRequiredService<ILogger<DueEngine<TSource>>>(),
-            name));
+            name,
+            nudgeKinds));
 
         if (configuration.GetValue($"{DueSchedulerOptions.SectionName}:Enabled", true))
         {

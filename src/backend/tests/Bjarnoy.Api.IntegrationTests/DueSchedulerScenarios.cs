@@ -721,6 +721,9 @@ public abstract class DueSchedulerScenarios : IAsyncLifetime
         Assert.Equal(1, (await Engine.IterateAsync(Ct)).Processed);
         Assert.Contains(PushKind.Camps, Factory.Events.BroadcastsIn(world.Id));
 
+        // The scheduler's own announcement does not wake the schedulers: it already holds the camp's replacement.
+        Assert.All(Factory.Events.Published.Where(e => e.WorldId == world.Id && e.Kind == PushKind.Camps), e => Assert.False(e.Nudge));
+
         Factory.Events.Clear();
         Assert.Equal(0, (await Engine.IterateAsync(Ct)).Processed);
         AssertNothingPublished(world.Id);

@@ -57,6 +57,9 @@ public sealed class SettlementDueSource(
     ConcurrentWriteExecutor executor,
     TimeProvider timeProvider) : IDueSource
 {
+    /// <summary>Whether an event of this kind can move a settlement due time. Army events do not: armies have their own scheduler.</summary>
+    public static bool Nudges(PushKind kind) => kind != PushKind.Armies;
+
     public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
     {
         var world = await dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
@@ -305,7 +308,8 @@ public sealed class SettlementDueSource(
     private async Task<DueOutcome> ProcessCampAsync(Guid worldId, DueItem item, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         // Nothing to write: the camp's garrison and calm are a function of time. The event tells the viewers to read them again.
-        dbContext.Outbox.AddBroadcast(worldId, PushKind.Camps);
+        // Not a nudge: this pass returns the camp's replacement itself, a rescan would only find the same.
+        dbContext.Outbox.AddBroadcast(worldId, PushKind.Camps, nudge: false);
         dbContext.Outbox.PublishNow();
 
         var camp = (await camps.LoadCampsAsync(worldId, gameNow, item.RefId, cancellationToken: cancellationToken).ConfigureAwait(false))

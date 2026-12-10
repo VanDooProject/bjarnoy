@@ -86,7 +86,7 @@ public sealed class DueEngineTests
 
         public DueEngine<FakeSource> Engine { get; }
 
-        public Rig()
+        public Rig(Func<PushKind, bool>? nudgeKinds = null)
         {
             var services = new ServiceCollection();
             services.AddSingleton(Source);
@@ -94,7 +94,7 @@ public sealed class DueEngineTests
             var provider = services.BuildServiceProvider();
             Engine = new DueEngine<FakeSource>(
                 provider.GetRequiredService<IServiceScopeFactory>(), Nudges, Time, Microsoft.Extensions.Options.Options.Create(Options),
-                NullLogger<DueEngine<FakeSource>>.Instance, Name);
+                NullLogger<DueEngine<FakeSource>>.Instance, Name, nudgeKinds);
         }
 
         public DueItem Add(string kind, string key, TimeSpan fromNow, string? owner = "a")
@@ -140,9 +140,54 @@ public sealed class DueEngineTests
         Assert.Equal([(World, (string?)"a"), (World, (string?)"b")], rig.Source.Scans.Skip(1).OrderBy(s => s.Owner));
 
         rig.Source.Scans.Clear();
+        rig.Time.Advance(rig.Options.NudgeScanInterval);
         rig.Nudges.Notify(new PushEvent(World, null, PushKind.Camps));
         await rig.Engine.IterateAsync(Ct);
         Assert.Equal([(World, (string?)null)], rig.Source.Scans);
+    }
+
+    [Fact]
+    public async Task Nudged_full_scans_run_at_most_once_per_interval_and_the_held_back_one_runs_when_it_has_passed()
+    {
+        var rig = new Rig();
+        await rig.Engine.IterateAsync(Ct);
+        rig.Source.Scans.Clear();
+
+        rig.Time.Advance(TimeSpan.FromSeconds(3));
+        rig.Nudges.Notify(new PushEvent(World, null, PushKind.Camps));
+        var held = await rig.Engine.IterateAsync(Ct);
+        Assert.Empty(rig.Source.Scans);
+        Assert.Equal(rig.Options.NudgeScanInterval - TimeSpan.FromSeconds(3), held.Delay);
+
+        // More nudges while it is held back fold into the same one.
+        rig.Nudges.Notify(new PushEvent(World, null, PushKind.Trade));
+        rig.Nudges.Notify(new PushEvent(World, "a", PushKind.Resync));
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Empty(rig.Source.Scans);
+
+        rig.Time.Advance(held.Delay);
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Equal([(World, (string?)null)], rig.Source.Scans);
+
+        rig.Time.Advance(rig.Options.NudgeScanInterval);
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Single(rig.Source.Scans);
+    }
+
+    [Fact]
+    public async Task A_scheduler_only_hears_of_the_kinds_it_accepts()
+    {
+        var rig = new Rig(nudgeKinds: kind => kind != PushKind.Armies);
+        await rig.Engine.IterateAsync(Ct);
+        rig.Source.Scans.Clear();
+
+        rig.Nudges.Notify(new PushEvent(World, "a", PushKind.Armies));
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Empty(rig.Source.Scans);
+
+        rig.Nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Equal([(World, (string?)"a")], rig.Source.Scans);
     }
 
     [Fact]

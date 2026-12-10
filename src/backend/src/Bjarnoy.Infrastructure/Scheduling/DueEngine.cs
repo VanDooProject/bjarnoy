@@ -1,5 +1,6 @@
 using Bjarnoy.Domain.Economy;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -37,10 +38,11 @@ public sealed class DueEngine<TSource>
         TimeProvider time,
         IOptions<DueSchedulerOptions> options,
         ILogger<DueEngine<TSource>> logger,
-        string name)
+        string name,
+        Func<PushKind, bool>? nudgeKinds = null)
     {
         _scopes = scopes;
-        _nudges = nudges.Subscribe();
+        _nudges = nudges.Subscribe(nudgeKinds);
         _time = time;
         _options = options.Value;
         _logger = logger;
@@ -81,6 +83,8 @@ public sealed class DueEngine<TSource>
                 state.Apply(nudge);
             }
 
+            state.ReleaseDeferredScan(wall, _options.NudgeScanInterval);
+
             // Game time stands still: nothing becomes due. What was nudged waits in the state for the resume.
             if (world.Clock.FreezesTime)
             {
@@ -96,6 +100,13 @@ public sealed class DueEngine<TSource>
                 {
                     delay = w;
                     reason = DueWakeReason.Due;
+                }
+
+                // A rescan the nudges asked for is held back until the interval since the last full scan has passed.
+                if (state.DeferredScanIn(_time.GetUtcNow(), _options.NudgeScanInterval) is { } held && held < delay)
+                {
+                    delay = held;
+                    reason = DueWakeReason.Nudge;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -286,18 +297,35 @@ internal sealed class DueWorldState
 
     public DateTimeOffset LastFullScan { get; private set; }
 
+    private bool _scanDeferred;
+
     public void Apply(DueNudge nudge)
     {
         if (nudge.FullWorld)
         {
-            NeedsFullScan = true;
-            _ownerScans.Clear();
+            // Held back (and folded into one) while the last full scan is younger than the nudge interval: see ReleaseDeferredScan.
+            _scanDeferred = true;
         }
         else if (!NeedsFullScan)
         {
             _ownerScans.UnionWith(nudge.Owners);
         }
     }
+
+    /// <summary>Turns a nudged full scan into a due one when the last full scan is at least <paramref name="interval"/> old.</summary>
+    public void ReleaseDeferredScan(DateTimeOffset wall, TimeSpan interval)
+    {
+        if (_scanDeferred && wall - LastFullScan >= interval)
+        {
+            _scanDeferred = false;
+            NeedsFullScan = true;
+            _ownerScans.Clear();
+        }
+    }
+
+    /// <summary>How long until a held-back full scan may run, or <see langword="null"/> when none is held back.</summary>
+    public TimeSpan? DeferredScanIn(DateTimeOffset wall, TimeSpan interval) =>
+        _scanDeferred ? TimeSpan.FromTicks(Math.Max(0, (LastFullScan + interval - wall).Ticks)) : null;
 
     public IReadOnlyList<string> TakeOwnerScans()
     {
@@ -313,6 +341,7 @@ internal sealed class DueWorldState
         NeedsFullScan = false;
         LastFullScan = wall;
         _ownerScans.Clear();
+        _scanDeferred = false;
         _backoffs.Keys.Where(k => !Items.ContainsKey(k)).ToList().ForEach(k => _backoffs.Remove(k));
     }
 

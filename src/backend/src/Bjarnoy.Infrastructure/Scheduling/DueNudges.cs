@@ -3,8 +3,8 @@ using Bjarnoy.Infrastructure.Push;
 namespace Bjarnoy.Infrastructure.Scheduling;
 
 /// <summary>
-/// What a due scheduler is told when something it may have indexed changed: <see cref="FullWorld"/> for a world broadcast (or a
-/// resync), otherwise the realms (<see cref="Owners"/>) whose own events were published.
+/// What a due scheduler is told when something it may have indexed changed: <see cref="FullWorld"/> for a resync or a broadcast that
+/// moves what other realms see (trade, camps), otherwise the realms (<see cref="Owners"/>) whose own events were published.
 /// </summary>
 public sealed record DueNudge(Guid WorldId, bool FullWorld, IReadOnlySet<string> Owners);
 
@@ -21,9 +21,15 @@ public sealed class DueNudges
     /// <summary>Whether an event of this kind can change what a scheduler has indexed (the others are about reading, not due times).</summary>
     public static bool Nudges(PushKind kind) => kind is not (PushKind.Reports or PushKind.Renown or PushKind.ForeignArmies);
 
-    public DueNudgeSubscription Subscribe()
+    /// <summary>Whether a broadcast of this kind makes the schedulers rescan the whole world: what it announces is not one realm's.</summary>
+    public static bool NudgesWholeWorld(PushKind kind) => kind is PushKind.Trade or PushKind.Camps or PushKind.Resync;
+
+    /// <param name="accepts">
+    /// Which kinds this scheduler indexes something for (all, when null): the army events say nothing about settlement due times.
+    /// </param>
+    public DueNudgeSubscription Subscribe(Func<PushKind, bool>? accepts = null)
     {
-        var subscription = new DueNudgeSubscription(this);
+        var subscription = new DueNudgeSubscription(this, accepts);
         lock (_gate)
         {
             _subscriptions.Add(subscription);
@@ -32,7 +38,10 @@ public sealed class DueNudges
         return subscription;
     }
 
-    /// <summary>An owner event rescans that owner, a broadcast (or a resync) the whole world.</summary>
+    /// <summary>
+    /// An owner event rescans that owner, a resync or a trade or camps broadcast the whole world. The other broadcasts (a world
+    /// settlements one) say nothing the owner events that go with them do not: they nudge nobody.
+    /// </summary>
     public void Notify(PushEvent pushEvent)
     {
         ArgumentNullException.ThrowIfNull(pushEvent);
@@ -52,10 +61,18 @@ public sealed class DueNudges
             targets = [.. _subscriptions];
         }
 
-        var full = pushEvent.OwnerId is null || pushEvent.Kind == PushKind.Resync;
+        var full = pushEvent.Kind == PushKind.Resync || (pushEvent.OwnerId is null && NudgesWholeWorld(pushEvent.Kind));
+        if (!full && pushEvent.OwnerId is null)
+        {
+            return;
+        }
+
         foreach (var target in targets)
         {
-            target.Offer(pushEvent.WorldId, full ? null : pushEvent.OwnerId);
+            if (target.Accepts(pushEvent.Kind))
+            {
+                target.Offer(pushEvent.WorldId, full ? null : pushEvent.OwnerId);
+            }
         }
     }
 
@@ -76,7 +93,15 @@ public sealed class DueNudgeSubscription : IDisposable
     private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
     private readonly Dictionary<Guid, (bool Full, HashSet<string> Owners)> _pending = [];
 
-    internal DueNudgeSubscription(DueNudges owner) => _owner = owner;
+    private readonly Func<PushKind, bool>? _accepts;
+
+    internal DueNudgeSubscription(DueNudges owner, Func<PushKind, bool>? accepts)
+    {
+        _owner = owner;
+        _accepts = accepts;
+    }
+
+    internal bool Accepts(PushKind kind) => _accepts is null || _accepts(kind);
 
     /// <summary>Completes when something is pending (immediately when it already is).</summary>
     public async Task WaitAsync(CancellationToken cancellationToken)

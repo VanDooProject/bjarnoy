@@ -43,8 +43,11 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     {
         ArgumentNullException.ThrowIfNull(pushEvent);
 
-        // The schedulers hear of every event, throttled or not: what a broadcast announces may have moved a due time.
-        _nudges?.Notify(pushEvent);
+        // The schedulers hear of every event, throttled or not, unless the publisher is a scheduler itself.
+        if (pushEvent.Nudge)
+        {
+            _nudges?.Notify(pushEvent);
+        }
 
         if (pushEvent.OwnerId is null && ThrottleFor(pushEvent.Kind) is { } window)
         {
