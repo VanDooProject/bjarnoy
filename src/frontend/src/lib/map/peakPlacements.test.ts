@@ -6,7 +6,7 @@ import mountainGoldenJson from '../../../../shared/mountain-gen-v2-golden.json';
 import { coordKey } from '../hex/coords';
 import { PEAK_ROTATION_ORIENTATION } from './peakPieces';
 import { peakPlacementsFor } from './peakPlacements';
-import { PEAK_GORGE_LOOK, peakKey, peakSideBase, type PeakPiece, type PeakPlan } from './peakRule';
+import { PEAK_DIRS, PEAK_GORGE_LOOK, peakKey, peakSideBase, type PeakPiece, type PeakPlan } from './peakRule';
 import { emptyRiverStats, generateRiversWithBogs } from './riverGenerator';
 import {
   COMPACT_GENERATION,
@@ -53,14 +53,19 @@ function build(g: GoldenIsland) {
   return { world, plan, rivers, riverAt: (q: number, r: number) => byKey.get(coordKey({ q, r })) };
 }
 
-/** Every exit hex of `piece`, in first-exit order, with the side base of its exits. */
+/** Every hex of `piece` with open edges, in cell order, with the side base of its open edges (computed here, not via openSides). */
 function expectedSideBases(piece: PeakPiece) {
-  const cells: Array<{ q: number; r: number }> = [];
-  for (const e of piece.exits) if (!cells.some((c) => c.q === e.q && c.r === e.r)) cells.push({ q: e.q, r: e.r });
-  return cells.map((cell) => {
-    const side = peakSideBase(piece.exits.filter((e) => e.q === cell.q && e.r === cell.r).map((e) => e.dir))!;
-    return { cell, family: side.base, orientation: PEAK_ROTATION_ORIENTATION[side.rot] };
-  });
+  const out = [];
+  for (const [q, r] of piece.cells) {
+    const dirs = new Set(piece.exits.filter((e) => e.q === q && e.r === r).map((e) => e.dir));
+    PEAK_DIRS.forEach(([dq, dr], k) => {
+      if (piece.cells.some(([cq, cr]) => cq === q + dq && cr === r + dr)) dirs.add(k);
+    });
+    if (dirs.size === 0) continue;
+    const side = peakSideBase([...dirs])!;
+    out.push({ cell: { q, r }, family: side.base, orientation: PEAK_ROTATION_ORIENTATION[side.rot] });
+  }
+  return out;
 }
 
 describe('peakPlacementsFor on version-2 compact islands', () => {
@@ -89,7 +94,7 @@ describe('peakPlacementsFor on version-2 compact islands', () => {
             ]);
           } else {
             expect(p.bases).toEqual(expectedSideBases(piece));
-            if (piece.exits.length > 0) sided++;
+            if (piece.cells.length > 1) sided++;
           }
         }
       });
@@ -173,53 +178,48 @@ describe('peakPlacementsFor at a gorge', () => {
 
 describe('peakSideBase', () => {
   const catalogue = catalogueJson as unknown as {
-    pieces: Array<{ name: string; exits: Array<[number[], number]>; base?: string; baseRot?: number }>;
-    looks: Array<{ name: string; exits: Array<[number[], number]> }>;
+    pieces: Array<{ name: string; cells: number[][]; exits: Array<[number[], number]>; base?: string; baseRot?: number }>;
+    looks: Array<{ name: string; cells: number[][]; exits: Array<[number[], number]> }>;
+    sideBases: Array<{ base: string; edges: number[] }>;
   };
+  const turned = (ks: number[], by: number) => ks.map((k) => (((k + by) % 6) + 6) % 6).sort();
 
-  it('has a side base for every exit hex of every piece and look in the catalogue, in every rotation', () => {
+  it('has one base per set of open edges up to rotation: thirteen, all distinct', () => {
+    expect(catalogue.sideBases).toHaveLength(13);
+    const seen = new Set<string>();
+    for (let mask = 1; mask < 64; mask++) {
+      const dirs = [0, 1, 2, 3, 4, 5].filter((k) => mask & (1 << k));
+      const side = peakSideBase(dirs)!;
+      const edges = catalogue.sideBases.find((b) => b.base === side.base)!.edges;
+      expect(turned(edges, side.rot)).toEqual(dirs);
+      seen.add(side.base);
+    }
+    expect(seen.size).toBe(13);
+  });
+
+  it('has a side base for every hex of every piece and look in the catalogue, in every rotation', () => {
     for (const p of [...catalogue.pieces, ...catalogue.looks]) {
-      const byCell = new Map<string, number[]>();
-      for (const [c, k] of p.exits) byCell.set(c.join(','), [...(byCell.get(c.join(',')) ?? []), k]);
-      for (const ks of byCell.values()) {
-        for (let rot = 0; rot < 6; rot++) expect(peakSideBase(ks.map((k) => (k + rot) % 6)), `${p.name} exits ${ks.join(',')}`).toBeDefined();
+      for (const [q, r] of p.cells) {
+        const ks = p.exits.filter(([c]) => c[0] === q && c[1] === r).map(([, k]) => k);
+        PEAK_DIRS.forEach(([dq, dr], k) => {
+          if (p.cells.some(([cq, cr]) => cq === q! + dq && cr === r! + dr)) ks.push(k);
+        });
+        if (ks.length === 0) continue;
+        for (let rot = 0; rot < 6; rot++) expect(peakSideBase(ks.map((k) => (k + rot) % 6)), `${p.name} ${q},${r}`).toBeDefined();
       }
     }
   });
 
-  it('gives every 1-hex piece, in every rotation, its own base with the band under its exits', () => {
+  it("gives every 1-hex piece, in every rotation, its own base with rock under its exits", () => {
     const own = catalogue.pieces.filter((p) => p.base);
-    expect(own.map((p) => p.base).sort()).toEqual([
-      'peaksc_bend60_base',
-      'peaksc_bend_base',
-      'peaksc_end_base',
-      'peaksc_end_base',
-      'peaksc_fork1_base',
-      'peaksc_link_base',
-    ]);
+    expect(own).toHaveLength(6);
     for (const p of own) {
       for (let rot = 0; rot < 6; rot++) {
         const side = peakSideBase(p.exits.map(([, k]) => (k + rot) % 6))!;
         expect(side.base).toBe(p.base);
-        // the base's band runs under the same edges: its exits turned by its rotation are the piece's
-        const owner = catalogue.pieces.find((x) => x.base === side.base)!;
-        const turned = (ks: number[], by: number) => ks.map((k) => (k + by + 6) % 6).sort();
-        expect(turned(owner.exits.map(([, k]) => k), side.rot - (owner.baseRot ?? 0))).toEqual(turned(p.exits.map(([, k]) => k), rot));
+        const edges = catalogue.sideBases.find((b) => b.base === side.base)!.edges;
+        expect(turned(edges, side.rot)).toEqual(turned(p.exits.map(([, k]) => k), rot));
       }
     }
-  });
-
-  it('turns the end base so its band sits under the single exit', () => {
-    const endExit = catalogue.pieces.find((p) => p.name === 'peaksc_end_a')!.exits[0]![1];
-    for (let dir = 0; dir < 6; dir++) {
-      const side = peakSideBase([dir])!;
-      expect(side.base).toBe('peaksc_end_base');
-      expect((endExit + side.rot) % 6).toBe(dir);
-    }
-  });
-
-  it('gives a two-exit hex 120 degrees apart the bend base', () => {
-    expect(peakSideBase([0, 2])!.base).toBe('peaksc_bend_base');
-    expect(peakSideBase([5, 1])!.base).toBe('peaksc_bend_base');
   });
 });
