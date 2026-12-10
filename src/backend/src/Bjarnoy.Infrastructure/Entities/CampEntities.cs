@@ -44,6 +44,12 @@ public class CampStateEntity
 
     public double LeftoverIron { get; set; }
 
+    /// <summary>
+    /// Optimistic-concurrency token, the same pattern as <see cref="SettlementEntity.Version"/>: changed with every write, so two
+    /// fights at one camp (or a fight and a pickup) cannot both apply to the same snapshot.
+    /// </summary>
+    public Guid Version { get; set; } = Guid.NewGuid();
+
     public CampState ToDomain() => new(
         new CampGarrison(Young, Adult, Alpha),
         SnapshotAt,

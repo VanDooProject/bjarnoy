@@ -92,6 +92,9 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
     /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
     internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
 
+    /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
+    internal const string CampStatePrimaryKey = "PK_camp_states";
+
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
@@ -127,7 +130,7 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey:
                     return true;
             }
         }

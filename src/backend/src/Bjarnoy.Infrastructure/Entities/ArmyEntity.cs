@@ -49,6 +49,13 @@ public class ArmyEntity
     /// <summary>The owning account (<see cref="SettlementEntity.UserId"/>); the army's own column, kept when it loses its home.</summary>
     public Guid UserId { get; set; }
 
+    /// <summary>
+    /// Optimistic-concurrency token, the same pattern as <see cref="SettlementEntity.Version"/>: changed with every write of the army
+    /// or of its unit stacks, so two settles of the same army (a request and the due scheduler, or two requests) cannot both resolve
+    /// its hunt, battle or camp: the loser raises a concurrency exception and is re-run against the settled state.
+    /// </summary>
+    public Guid Version { get; set; } = Guid.NewGuid();
+
     /// <summary>A new row for <paramref name="army"/> of the player who holds <paramref name="owner"/>, with the army's state applied.</summary>
     public static ArmyEntity For(Army army, SettlementEntity owner)
     {

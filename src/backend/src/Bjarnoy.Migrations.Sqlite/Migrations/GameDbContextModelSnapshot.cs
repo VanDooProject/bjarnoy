@@ -394,6 +394,10 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<Guid>("UserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("WorldId")
                         .HasColumnType("TEXT");
 
@@ -912,6 +916,10 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("REAL");
 
                     b.Property<DateTimeOffset>("SnapshotAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Young")
