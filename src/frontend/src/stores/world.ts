@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { openEventStream, type EventStream } from '../api/eventStream';
 import { createRenownProjection } from '../lib/economy/renown';
+import { RerunGate } from '../lib/rerunGate';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
 import { nextTrailCrossingMs, type TrailLeg } from '../lib/map/fog/fogTrail';
 import { useReportsStore } from './reports';
@@ -149,14 +150,14 @@ const fogChunkCache = new FogChunkCache();
 let fogViewportTimer: ReturnType<typeof setTimeout> | null = null;
 // The overview fetch's own `ETag` and in-flight guard — same module-scope reasoning.
 let fogOverviewEtag: string | null = null;
-let fogOverviewInFlight = false;
+const fogOverviewGate = new RerunGate();
 // The timer that refetches the fog window at the next edge crossing of an army of the player's (or a guildmate's) inside it
 // (`armFogTrailTimer`), when it last ran, whether the HUD sync is running (a store used without one arms nothing), and whether a push
 // event arrived while a fetch was in flight (that fetch may have read before the change: it runs once more).
 let fogTrailTimer: ReturnType<typeof setTimeout> | null = null;
 let fogTrailLastAt = 0;
 let fogTrailActive = false;
-let fogMaskRerun = false;
+const fogMaskGate = new RerunGate();
 // What `FogCoverage` is rebuilt from whenever either the chunk window or the overview changes (`applyFogCoverage`): the
 // window's bounds + stitched pixels and the decoded overview. Module scope for the same reason as the chunk cache.
 let fogWindowPixels: { bounds: MaskBounds; pixels: Uint8ClampedArray } | null = null;
@@ -2641,9 +2642,12 @@ export const useWorldStore = defineStore('world', {
       const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
       const refreshArmies = refresh('armies', () => this.refreshArmies());
       const fogOverview = () => void this.fetchFogOverview();
-      // Own armies moving change the overview's trail as well as the window; the foreign armies in sight ride the same read.
+      // Own armies moving change the overview's trail as well as the window; the foreign armies in sight ride the same read. The
+      // trail timer fires on the client clock and can come before the server flips an army's last hex, and nothing re-arms it at a leg's
+      // final crossing, so the event refetches the window too (an unchanged one is a 304).
       const armies = () => {
         refreshArmies();
+        void this.fetchFogMask(true);
         fogOverview();
       };
       const refreshSettlement = refresh('settlement', () => this.refreshLiveSettlement());
@@ -2820,10 +2824,7 @@ export const useWorldStore = defineStore('world', {
       // down once the slow patch passes. A caller that knows something changed
       // (`rerunIfBusy`: a push event, the trail timer) asks for one more run when
       // the one in flight is done, since that one may have read before the change.
-      if (fogPerfStats.maskFetchInFlight) {
-        if (rerunIfBusy) fogMaskRerun = true;
-        return;
-      }
+      if (!fogMaskGate.tryEnter(rerunIfBusy)) return;
 
       fogPerfStats.maskFetchInFlight = true;
       const startedAt = performance.now();
@@ -2894,6 +2895,7 @@ export const useWorldStore = defineStore('world', {
       } finally {
         fogPerfStats.maskFetchMs = performance.now() - startedAt;
         fogPerfStats.maskFetchInFlight = false;
+        fogMaskGate.leave();
       }
 
       // The camera may have left the window while this fetch was in flight
@@ -2908,22 +2910,26 @@ export const useWorldStore = defineStore('world', {
       }
 
       this.armFogTrailTimer();
-      if (fogMaskRerun) {
-        fogMaskRerun = false;
-        await this.fetchFogMask();
-      }
+      if (fogMaskGate.takeRerun()) await this.fetchFogMask();
     },
     /**
      * Fetches the whole-world coarse fog mask the shader blends in past the chunk window (fog-overview endpoint), stashed
      * on `fogOverviewBitmap` + `fogOverviewBounds`. Fetched on `fog`, `armies` and `resync` events (it may lag behind the trail of an
      * army that is still walking); an unchanged overview is a body-less 304. A no-op in demo mode (its mask is the whole world) or before a world/owner is known. Best-effort: a failed
-     * fetch keeps the previous overview.
+     * fetch keeps the previous overview. An event that lands while a fetch is in flight runs it once more (that fetch may have read
+     * before the change), like `fetchFogMask`.
      */
     async fetchFogOverview() {
       if (DEMO_MODE || !this.worldId || !this.ownerId) return;
-      if (fogOverviewInFlight) return;
-      fogOverviewInFlight = true;
-      const { worldId, ownerId } = this;
+      if (!fogOverviewGate.tryEnter(true)) return;
+      try {
+        await this.loadFogOverview(this.worldId, this.ownerId);
+      } finally {
+        fogOverviewGate.leave();
+      }
+      if (fogOverviewGate.takeRerun()) await this.fetchFogOverview();
+    },
+    async loadFogOverview(worldId: string, ownerId: string) {
       try {
         const result = await api.getFogOverview(worldId, ownerId, fogOverviewEtag);
         if (result.notModified) return;
@@ -2950,8 +2956,6 @@ export const useWorldStore = defineStore('world', {
         fogOverviewEtag = result.etag;
       } catch (err) {
         console.warn('poll "fogOverview" failed', err);
-      } finally {
-        fogOverviewInFlight = false;
       }
     },
     /**

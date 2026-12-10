@@ -2291,6 +2291,31 @@ describe('useWorldStore fetchFogOverview', () => {
     expect(store.fogOverviewBounds).toEqual({ minU: -64, minV: -128, maxU: -32, maxV: -80, width: 32, height: 48 });
   });
 
+  it('fetches once more when an event lands while a fetch is in flight', async () => {
+    resetOverviewMocks();
+    let resolveFirst!: (v: unknown) => void;
+    getFogOverview
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ notModified: true });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    const first = store.fetchFogOverview();
+    const during = store.fetchFogOverview(); // the event: the first fetch may have read before it
+    expect(getFogOverview).toHaveBeenCalledTimes(1);
+
+    resolveFirst({ notModified: false, etag: '"o1"', data: OVERVIEW });
+    await Promise.all([first, during]);
+
+    expect(getFogOverview).toHaveBeenCalledTimes(2);
+    expect(getFogOverview).toHaveBeenLastCalledWith('world-1', 'player-1', '"o1"');
+    // Not a latch: a single call afterwards is a single fetch.
+    getFogOverview.mockResolvedValueOnce({ notModified: true });
+    await store.fetchFogOverview();
+    expect(getFogOverview).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the held overview on a 304 and sends the ETag it got', async () => {
     resetOverviewMocks();
     getFogOverview
@@ -5028,15 +5053,18 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('an armies event also refetches the fog overview, a foreignArmies event does not', async () => {
+  it('an armies event also refetches the fog overview and window, a foreignArmies event neither', async () => {
     const { store, options, warn } = await started();
     options.onEvent('foreignArmies');
     await vi.advanceTimersByTimeAsync(500);
     expect(store.fetchFogOverview).not.toHaveBeenCalled();
+    expect(store.fetchFogMask).not.toHaveBeenCalled();
     options.onEvent('armies');
     await vi.advanceTimersByTimeAsync(500);
     expect(store.fetchFogOverview).toHaveBeenCalledTimes(1);
-    expect(store.fetchFogMask).not.toHaveBeenCalled();
+    // The trail timer may have fired before the server flipped the leg's last hex: the event asks again (and reruns when busy).
+    expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+    expect(store.fetchFogMask).toHaveBeenCalledWith(true);
     warn.mockRestore();
   });
 
