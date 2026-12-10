@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace Bjarnoy.Infrastructure.Push;
 /// <summary>
 /// Publishes the <see cref="PushOutbox"/> after a successful save, and adds the events that follow from the rows
 /// themselves, so no writer can forget them: a new report reaches its owners, a settlement that appears, goes or
-/// changes hands reaches the whole world, a camp row that changes reaches the whole world.
+/// changes hands reaches the whole world, a camp row that changes reaches the whole world, a building that appears, goes or
+/// changes level reaches the world list, and a queued or started build order reaches its owner's.
 /// </summary>
 public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesInterceptor
 {
@@ -65,10 +67,22 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
     /// <summary>The events that follow from which rows this save touches (see the class remarks).</summary>
     internal static void StageRowEvents(ChangeTracker tracker, PushOutbox outbox)
     {
+        var settlements = new SettlementLookup(tracker);
         foreach (var entry in tracker.Entries())
         {
             switch (entry.Entity)
             {
+                case PlacedBuildingEntity building when BuildingChangesWorldView(entry):
+                    StageBuildingChange(building, settlements, outbox);
+                    break;
+                case BuildOrderEntity order when BuildOrderChangesWorldView(entry):
+                    // A running order is shown on the settlement in the world list ("building up"), but only to its owner.
+                    if (settlements.Find(order.SettlementId, order.Settlement) is { } owner)
+                    {
+                        outbox.Add(owner.WorldId, owner.OwnerId, PushKind.WorldSettlements);
+                    }
+
+                    break;
                 case BattleReportEntity battle when entry.State == EntityState.Added:
                     outbox.Add(battle.WorldId, battle.AttackerOwnerId, PushKind.Reports);
                     outbox.Add(battle.WorldId, battle.DefenderOwnerId, PushKind.Reports);
@@ -101,6 +115,86 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     outbox.AddBroadcast(campState.WorldId, PushKind.Camps);
                     break;
             }
+        }
+    }
+
+    /// <summary>
+    /// A building that appears, disappears or changes level or type: the world list shows every settlement's buildings to the
+    /// players who may see them, and the owner's own view. A tower or longhouse also moves the realm the camps are judged by.
+    /// </summary>
+    private static void StageBuildingChange(PlacedBuildingEntity building, SettlementLookup settlements, PushOutbox outbox)
+    {
+        var settlement = settlements.Find(building.SettlementId, building.Settlement);
+
+        // A building that belongs to no one has no settlement to read the world from; its island is only known when the
+        // caller loaded it (the ownerless sweep adds its own event, it knows the world).
+        var worldId = settlement?.WorldId ?? settlements.WorldOfIsland(building.IslandId, building.Island);
+        if (worldId is not { } world)
+        {
+            return;
+        }
+
+        outbox.AddBroadcast(world, PushKind.WorldSettlements);
+        if (settlement is { } owner)
+        {
+            outbox.Add(world, owner.OwnerId, PushKind.WorldSettlements);
+        }
+
+        if (building.Type is BuildingType.Tower or BuildingType.Longhouse)
+        {
+            outbox.AddBroadcast(world, PushKind.Camps);
+        }
+    }
+
+    private static bool BuildingChangesWorldView(EntityEntry entry) => entry.State switch
+    {
+        EntityState.Added or EntityState.Deleted => true,
+        EntityState.Modified => entry.Property(nameof(PlacedBuildingEntity.Level)).IsModified
+            || entry.Property(nameof(PlacedBuildingEntity.Type)).IsModified,
+        _ => false,
+    };
+
+    private static bool BuildOrderChangesWorldView(EntityEntry entry) => entry.State switch
+    {
+        EntityState.Added or EntityState.Deleted => true,
+        EntityState.Modified => entry.Property(nameof(BuildOrderEntity.StartedAt)).IsModified,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Finds the world and owner of a settlement from what the context already tracks, without a query: the navigation of the
+    /// row when it is set, else the tracked settlement with that id.
+    /// </summary>
+    private sealed class SettlementLookup(ChangeTracker tracker)
+    {
+        private Dictionary<Guid, (Guid WorldId, string OwnerId)>? _byId;
+        private Dictionary<Guid, Guid>? _worldOfIsland;
+
+        public (Guid WorldId, string OwnerId)? Find(Guid? settlementId, SettlementEntity? navigation)
+        {
+            if (navigation is not null)
+            {
+                return (navigation.WorldId, navigation.OwnerId);
+            }
+
+            if (settlementId is not { } id)
+            {
+                return null;
+            }
+
+            _byId ??= tracker.Entries<SettlementEntity>().ToDictionary(e => e.Entity.Id, e => (e.Entity.WorldId, e.Entity.OwnerId));
+            return _byId.TryGetValue(id, out var found) ? found : null;
+        }
+
+        public Guid? WorldOfIsland(Guid islandId, IslandEntity? navigation)
+        {
+            if (navigation is not null)
+            {
+                return navigation.WorldId;
+            }
+
+            _worldOfIsland ??= tracker.Entries<IslandEntity>().ToDictionary(e => e.Entity.Id, e => e.Entity.WorldId);
+            return _worldOfIsland.TryGetValue(islandId, out var found) ? found : null;
         }
     }
 
