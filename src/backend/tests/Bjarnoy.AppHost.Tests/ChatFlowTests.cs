@@ -64,8 +64,8 @@ public class ChatFlowTests(AppHostFixture fixture)
         var alicePage = await aliceContext.NewPageAsync();
         var aliceConsoleErrors = alicePage.CollectConsoleErrors();
 
-        await LogInAsync(alicePage, frontendUrl, alice.User.UserName, password, $"/messages/{bob.User.Id}",
-            url => new Uri(url).Query == $"?messages={bob.User.Id}");
+        await LogInAsync(alicePage, frontendUrl, alice.User.UserName, password, $"/settlement?profile={bob.User.UserName}",
+            url => new Uri(url).Query == $"?profile={bob.User.UserName}");
 
         // Same regression this repo already guards for founding: a real
         // backend must mean the UI isn't silently running the in-memory
@@ -73,7 +73,8 @@ public class ChatFlowTests(AppHostFixture fixture)
         await Assertions.Expect(alicePage.GetByText("Demo mode")).Not.ToBeVisibleAsync(new() { Timeout = 15_000 });
 
         const string messageBody = "Skål — meet at the longhouse at dawn.";
-        // `/messages/<id>` redirects to the Messages window over the page, with that conversation open.
+        // The profile's "Message" button opens (and first creates) the direct chat, then the Messages window on it.
+        await alicePage.Locator("[data-testid=\"profile-message\"]").ClickAsync();
         var aliceWindow = alicePage.Locator("[data-testid=\"messages-modal\"]");
         await Assertions.Expect(aliceWindow).ToBeVisibleAsync(new() { Timeout = 15_000 });
         await aliceWindow.Locator("[data-testid=\"message-input\"]").FillAsync(messageBody);
@@ -95,7 +96,7 @@ public class ChatFlowTests(AppHostFixture fixture)
         await Assertions.Expect(conversationRow.Locator("[data-testid=\"conversation-unread\"]")).ToHaveTextAsync(new System.Text.RegularExpressions.Regex(@"^1\b"));
 
         await conversationRow.ClickAsync();
-        await bobPage.WaitForURLAsync(url => url.Contains($"messages={alice.User.Id}"), new() { Timeout = 10_000 });
+        await bobPage.WaitForURLAsync(url => new Uri(url).Query.StartsWith("?messages=", StringComparison.Ordinal), new() { Timeout = 10_000 });
         await Assertions.Expect(bobWindow.Locator(".body").First).ToHaveTextAsync(messageBody, new() { Timeout = 10_000 });
 
         await bobWindow.Locator(".report-link").ClickAsync();
@@ -216,7 +217,7 @@ public class ChatFlowTests(AppHostFixture fixture)
         await page.Locator("#password").FillAsync(password);
         await page.GetByRole(AriaRole.Button, new() { Name = "Log in" }).ClickAsync();
 
-        // An old link (`/messages/<id>`) is redirected into the Messages window, so its caller says where it lands.
+        // `/messages` is redirected into the Messages window, so its caller says where it lands.
         if (landedOn is null)
             await page.WaitForURLAsync($"**{redirectPath}", new PageWaitForURLOptions { Timeout = 30_000 });
         else
