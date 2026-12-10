@@ -242,6 +242,7 @@ public sealed class GuildService(
 
         _dbContext.GuildMemberships.Add(membership);
         _dbContext.Outbox.AddBroadcast(guild.WorldId, PushKind.WorldSettlements);
+        await AddForeignArmiesToTreatyPartnersAsync(guildId, cancellationToken).ConfigureAwait(false);
         var channelMember = await GuildConversations.AddMemberAsync(
             _dbContext, guildId, userId, membership.JoinedAt, cancellationToken).ConfigureAwait(false);
 
@@ -297,6 +298,7 @@ public sealed class GuildService(
 
         _dbContext.GuildMemberships.Remove(membership);
         await AddWorldSettlementsEventAsync([guildId], cancellationToken).ConfigureAwait(false);
+        await AddForeignArmiesToTreatyPartnersAsync(guildId, cancellationToken).ConfigureAwait(false);
         await GuildConversations.RemoveMemberAsync(_dbContext, guildId, userId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -335,6 +337,7 @@ public sealed class GuildService(
 
         _dbContext.GuildMemberships.Remove(target);
         await AddWorldSettlementsEventAsync([guildId], cancellationToken).ConfigureAwait(false);
+        await AddForeignArmiesToTreatyPartnersAsync(guildId, cancellationToken).ConfigureAwait(false);
         await GuildConversations.RemoveMemberAsync(_dbContext, guildId, targetUserId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -720,6 +723,26 @@ public sealed class GuildService(
             {
                 _dbContext.Outbox.Add(world, owner, PushKind.ForeignArmies);
             }
+        }
+    }
+
+    /// <summary>
+    /// A member who joins, leaves or is kicked (the last one leaving disbands the guild) changes who a treaty partner's realms see as
+    /// an ally: the relation <c>foreignArmies</c> carries comes from membership and treaties, and the partners' own sight groups do not
+    /// change, so the army scheduler's vision item never reaches them. Every realm of the guilds with an active treaty with
+    /// <paramref name="guildId"/> reads its foreign armies again.
+    /// </summary>
+    private async Task AddForeignArmiesToTreatyPartnersAsync(Guid guildId, CancellationToken cancellationToken)
+    {
+        var treaties = await _dbContext.GuildPeaceTreaties
+            .AsNoTracking()
+            .Where(t => t.Status == PeaceTreatyStatus.Active && (t.ProposerGuildId == guildId || t.TargetGuildId == guildId))
+            .Select(t => new { t.ProposerGuildId, t.TargetGuildId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var partners = treaties.Select(t => t.ProposerGuildId == guildId ? t.TargetGuildId : t.ProposerGuildId).Distinct().ToList();
+        if (partners.Count > 0)
+        {
+            await AddForeignArmiesEventAsync(partners, cancellationToken).ConfigureAwait(false);
         }
     }
 

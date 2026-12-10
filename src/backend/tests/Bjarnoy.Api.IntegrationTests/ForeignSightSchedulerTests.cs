@@ -512,4 +512,57 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         AssertPublished(plant.WorldId, Defender, PushKind.ForeignArmies);
         AssertPublished(plant.WorldId, "second-owner", PushKind.ForeignArmies);
     }
+
+    [Fact]
+    public async Task A_member_who_joins_leaves_is_kicked_or_disbands_the_guild_publishes_foreign_armies_to_the_realms_of_its_treaty_partners()
+    {
+        var plant = await PlantWorldAsync();
+        var userB = new UserEntity { UserName = $"b{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"B{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
+        var userC = new UserEntity { UserName = $"c{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"C{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
+        var userD = new UserEntity { UserName = $"d{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"D{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
+        await SaveAsync(db => db.Users.AddRange(userB, userC, userD));
+        var first = NewSettlement(plant, Defender, new HexCoord(0, 0));
+        var partner = NewSettlement(plant, "partner-owner", new HexCoord(20, 0));
+        partner.UserId = userB.Id;
+        var bystander = NewSettlement(plant, "bystander-owner", new HexCoord(-20, 0));
+        bystander.UserId = userD.Id;
+        var guildA = new GuildEntity { WorldId = plant.WorldId, Name = "A", Tag = "AAA", CreatedAt = plant.Start };
+        guildA.Memberships.Add(new GuildMembershipEntity { GuildId = guildA.Id, UserId = plant.OtherUser, Role = GuildRole.Leader, JoinedAt = plant.Start });
+        var guildB = new GuildEntity { WorldId = plant.WorldId, Name = "B", Tag = "BBB", CreatedAt = plant.Start };
+        guildB.Memberships.Add(new GuildMembershipEntity { GuildId = guildB.Id, UserId = userB.Id, Role = GuildRole.Leader, JoinedAt = plant.Start });
+        var treaty = new GuildPeaceTreatyEntity
+        {
+            ProposerGuildId = guildA.Id, TargetGuildId = guildB.Id, ProposedByUserId = plant.OtherUser, Status = PeaceTreatyStatus.Active, ProposedAt = plant.Start,
+        };
+        await PlantAsync([first, partner, bystander]);
+        await SaveAsync(db =>
+        {
+            db.Guilds.AddRange(guildA, guildB);
+            db.GuildPeaceTreaties.Add(treaty);
+        });
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var guilds = scope.ServiceProvider.GetRequiredService<GuildService>();
+
+        // Guild A gains a member: B's realms see A's armies in a different light, and nobody else is told.
+        Factory.Events.Clear();
+        Assert.True((await guilds.JoinAsync(guildA.Id, userC.Id, Ct)).Accepted);
+        AssertPublished(plant.WorldId, "partner-owner", PushKind.ForeignArmies);
+        Assert.DoesNotContain(PushKind.ForeignArmies, Factory.Events.KindsFor(plant.WorldId, "bystander-owner"));
+
+        Factory.Events.Clear();
+        Assert.True((await guilds.KickAsync(guildA.Id, plant.OtherUser, userC.Id, Ct)).Accepted);
+        AssertPublished(plant.WorldId, "partner-owner", PushKind.ForeignArmies);
+
+        // The other way round: A is told when B's members change, up to B's last one leaving, which disbands it.
+        Assert.True((await guilds.JoinAsync(guildB.Id, userC.Id, Ct)).Accepted);
+        Factory.Events.Clear();
+        Assert.True((await guilds.LeaveAsync(guildB.Id, userC.Id, Ct)).Accepted);
+        AssertPublished(plant.WorldId, Defender, PushKind.ForeignArmies);
+
+        Factory.Events.Clear();
+        Assert.True((await guilds.LeaveAsync(guildB.Id, userB.Id, Ct)).Accepted);
+        AssertPublished(plant.WorldId, Defender, PushKind.ForeignArmies);
+        Assert.DoesNotContain(PushKind.ForeignArmies, Factory.Events.KindsFor(plant.WorldId, "bystander-owner"));
+    }
 }
