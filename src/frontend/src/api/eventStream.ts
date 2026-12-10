@@ -112,8 +112,11 @@ export interface EventStreamOptions {
   onEvent: (kind: PushKind) => void;
   /** The stream is up (headers arrived). */
   onConnected: () => void;
-  /** The stream is down or failed to open; it is retried unless closed. */
-  onDisconnected: (error: unknown) => void;
+  /**
+   * A (re)connect attempt failed: network error, an error status, or a stream that went silent. It is retried unless closed.
+   * Not called when the server ends a stream cleanly; that just reconnects.
+   */
+  onConnectFailed: (error: unknown) => void;
 }
 
 export interface EventStream {
@@ -123,7 +126,7 @@ export interface EventStream {
 /**
  * Opens `GET /worlds/{id}/events` and keeps it open: reconnects with jittered exponential backoff (1 s up to 30 s, started
  * over after a stream held for a minute), treats 45 s without a byte as dead, reconnects at once when the page becomes
- * visible again, and never retries a 400/403/404 faster than the cap. The server starts every stream with `resync`, so a
+ * visible again, and never retries a 400/403/404/429 faster than the cap. The server starts every stream with `resync`, so a
  * reconnect needs no further catch-up.
  */
 export function openEventStream(options: EventStreamOptions): EventStream {
@@ -183,7 +186,8 @@ export function openEventStream(options: EventStreamOptions): EventStream {
       };
       let refused = false;
       let upSince: number | null = null;
-      let failure: unknown = new Error('The event stream ended.');
+      // Null: the server closed the stream cleanly (it does so when the token or API key runs out); not a failure.
+      let failure: unknown = null;
       try {
         touch();
         const res = await openStream(path, options.ownerId, ctl.signal);
@@ -196,14 +200,14 @@ export function openEventStream(options: EventStreamOptions): EventStream {
       } catch (err) {
         if (ctl.signal.aborted && !closed) failure = new Error('The event stream went silent.');
         else failure = err;
-        refused = err instanceof ApiError && (err.status === 400 || err.status === 403 || err.status === 404);
+        refused = err instanceof ApiError && (err.status === 400 || err.status === 403 || err.status === 404 || err.status === 429);
       } finally {
         clearTimeout(idleTimer);
         connected = false;
       }
       if (closed) return;
       if (upSince !== null && Date.now() - upSince >= STABLE_AFTER_MS) attempt = 0;
-      options.onDisconnected(failure);
+      if (failure !== null) options.onConnectFailed(failure);
       await sleep(backoff(refused));
       attempt += 1;
     }

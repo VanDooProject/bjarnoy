@@ -5,6 +5,7 @@ import {
   IDLE_TIMEOUT_MS,
   isPushKind,
   openEventStream,
+  RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,
   SseParser,
   type PushKind,
@@ -85,15 +86,15 @@ describe('openEventStream', () => {
   function open() {
     const events: PushKind[] = [];
     const onConnected = vi.fn();
-    const onDisconnected = vi.fn();
+    const onConnectFailed = vi.fn();
     const stream = openEventStream({
       worldId: 'w 1',
       ownerId: 'o1',
       onEvent: (k) => events.push(k),
       onConnected,
-      onDisconnected,
+      onConnectFailed,
     });
-    return { stream, events, onConnected, onDisconnected };
+    return { stream, events, onConnected, onConnectFailed };
   }
 
   it('connects to the world path with the owner and delivers events, ignoring pings', async () => {
@@ -111,15 +112,28 @@ describe('openEventStream', () => {
     stream.close();
   });
 
-  it('reconnects with a growing, jittered backoff after the stream ends', async () => {
+  it('a stream the server ends cleanly is reconnected without reporting a failure', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(1);
     const first = fakeBody();
-    openStream.mockResolvedValueOnce(first.response).mockRejectedValue(new Error('offline'));
-    const { stream, onDisconnected } = open();
+    const second = fakeBody();
+    openStream.mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
+    const { stream, onConnected, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
     first.end();
+    await vi.advanceTimersByTimeAsync(RECONNECT_BASE_MS);
+    expect(openStream).toHaveBeenCalledTimes(2);
+    expect(onConnected).toHaveBeenCalledTimes(2);
+    expect(onConnectFailed).not.toHaveBeenCalled();
+    stream.close();
+    random.mockRestore();
+  });
+
+  it('reconnects with a growing, jittered backoff after a failed connect', async () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(1);
+    openStream.mockRejectedValue(new Error('offline'));
+    const { stream, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
-    expect(onDisconnected).toHaveBeenCalledTimes(1);
+    expect(onConnectFailed).toHaveBeenCalledTimes(1);
     expect(openStream).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(999);
@@ -153,11 +167,12 @@ describe('openEventStream', () => {
     random.mockRestore();
   });
 
-  it('does not retry a 403 faster than the cap', async () => {
-    openStream.mockRejectedValue(new ApiError(403, undefined));
-    const { stream } = open();
+  it.each([403, 429])('does not retry a %i faster than the cap', async (status) => {
+    openStream.mockRejectedValue(new ApiError(status, undefined));
+    const { stream, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
     expect(openStream).toHaveBeenCalledTimes(1);
+    expect(onConnectFailed).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS - 1);
     expect(openStream).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
@@ -172,13 +187,13 @@ describe('openEventStream', () => {
       return body.response;
     });
     openStream.mockRejectedValue(new Error('offline'));
-    const { stream, onDisconnected } = open();
+    const { stream, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(IDLE_TIMEOUT_MS - 1);
-    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onConnectFailed).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(onDisconnected).toHaveBeenCalledTimes(1);
-    expect(String(onDisconnected.mock.calls[0][0])).toMatch(/silent/);
+    expect(onConnectFailed).toHaveBeenCalledTimes(1);
+    expect(String(onConnectFailed.mock.calls[0][0])).toMatch(/silent/);
     await vi.advanceTimersByTimeAsync(1000);
     expect(openStream.mock.calls.length).toBeGreaterThan(1);
     stream.close();
@@ -187,12 +202,12 @@ describe('openEventStream', () => {
   it('a ping keeps the stream alive past the idle timeout', async () => {
     const body = fakeBody();
     openStream.mockResolvedValueOnce(body.response);
-    const { stream, onDisconnected } = open();
+    const { stream, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(30_000);
     body.send('event: ping\ndata: \n\n');
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onConnectFailed).not.toHaveBeenCalled();
     stream.close();
   });
 
@@ -210,11 +225,11 @@ describe('openEventStream', () => {
   it('close stops reconnecting and ends the open stream', async () => {
     const body = fakeBody();
     openStream.mockResolvedValueOnce(body.response);
-    const { stream, onDisconnected } = open();
+    const { stream, onConnectFailed } = open();
     await vi.advanceTimersByTimeAsync(0);
     stream.close();
     await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS * 2);
     expect(openStream).toHaveBeenCalledTimes(1);
-    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onConnectFailed).not.toHaveBeenCalled();
   });
 });

@@ -4761,7 +4761,7 @@ describe('useWorldStore push stream', () => {
       ownerId: string;
       onEvent: (kind: string) => void;
       onConnected: () => void;
-      onDisconnected: (err: unknown) => void;
+      onConnectFailed: (err: unknown) => void;
     };
     return { store, options, refreshes, reportsRefresh, connection: useConnectionStatusStore(), warn };
   }
@@ -4843,7 +4843,7 @@ describe('useWorldStore push stream', () => {
   it('reports the stream health under the key stream', async () => {
     const { options, connection, warn } = await started();
     const failure = new Error('down');
-    options.onDisconnected(failure);
+    options.onConnectFailed(failure);
     expect(connection.issues.stream?.error).toBe(failure);
     options.onConnected();
     expect(connection.issues.stream).toBeUndefined();
@@ -4852,7 +4852,7 @@ describe('useWorldStore push stream', () => {
 
   it('stopEventStream closes the stream and clears its health', async () => {
     const { store, options, connection, refreshes, warn } = await started();
-    options.onDisconnected(new Error('down'));
+    options.onConnectFailed(new Error('down'));
     store.stopEventStream();
     expect(closeEventStream).toHaveBeenCalledTimes(1);
     expect(connection.issues.stream).toBeUndefined();
@@ -4862,7 +4862,7 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync opens the stream and stopHudSync closes it; the live poll no longer reads trade, world settlements or camps', async () => {
+  it('startHudSync opens the stream and stopHudSync closes it; the live poll still reads trade, world settlements and camps', async () => {
     const { store, refreshes, warn } = await started();
     store.stopEventStream();
     openEventStream.mockClear();
@@ -4871,9 +4871,9 @@ describe('useWorldStore push stream', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(refreshes.settlement).toHaveBeenCalled();
     expect(refreshes.otherRealms).toHaveBeenCalled();
-    expect(refreshes.trade).not.toHaveBeenCalled();
-    expect(refreshes.worldSettlements).not.toHaveBeenCalled();
-    expect(refreshes.camps).not.toHaveBeenCalled();
+    expect(refreshes.trade).toHaveBeenCalled();
+    expect(refreshes.worldSettlements).toHaveBeenCalled();
+    expect(refreshes.camps).toHaveBeenCalled();
     store.stopHudSync();
     expect(closeEventStream).toHaveBeenCalled();
     warn.mockRestore();

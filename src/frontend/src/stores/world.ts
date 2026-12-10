@@ -97,9 +97,9 @@ const LIVE_POLL_MS = 4000;
 // tighter interval than LIVE_POLL_MS — still no sub-second animation (the
 // design doc's own PositionAt is discrete, last-hex-reached; this just keeps
 // that discrete position from ever looking stale for long).
-// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms change
-// slowly and are polled with the live poll. What other players' and the server's own writes change (reports, trade, the
-// world's settlements, the camps) arrives on the push stream instead (`startEventStream`).
+// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms, the
+// world's settlements, the trade board and the camps change slowly and are polled with the live poll. The push stream
+// (`startEventStream`) refreshes them sooner when it names them; only the reports have no poll any more.
 const ARMY_POLL_MS = 2000;
 
 // Keys of the background polls (`trackPoll`) that are still running.
@@ -1873,9 +1873,8 @@ export const useWorldStore = defineStore('world', {
      * armies currently supporting it) from the backend in the same tick — one
      * poll interval (`ARMY_POLL_MS`) covers both rather than a third
      * independent timer, since guests change no more often than the owner's
-     * own army list does. The foreign armies in sight are read in parallel. The camps
-     * (`refreshCampStates`) arrive as push events; the other realms
-     * (`refreshOtherRealms`) stay on `pollLive`.
+     * own army list does. The foreign armies in sight are read in parallel. The other realms
+     * (`refreshOtherRealms`) and the camps (`refreshCampStates`) ride `pollLive`.
      * No-op in demo mode. See `armies`'s own comment for why home garrison never appears here.
      */
     async refreshArmies() {
@@ -2624,7 +2623,8 @@ export const useWorldStore = defineStore('world', {
     },
     /**
      * Opens the push stream of the current world and refreshes what each event names (see `createPushDispatcher` for the
-     * coalescing). Failures of the stream itself are reported under the connection key `stream`. A no-op without a world and
+     * coalescing). A failed (re)connect is reported under the connection key `stream`; a stream the server ended cleanly is
+     * reconnected without a report. A no-op without a world and
      * an owner, and in demo mode (nothing to push).
      */
     startEventStream() {
@@ -2669,7 +2669,7 @@ export const useWorldStore = defineStore('world', {
         ownerId: this.ownerId,
         onEvent: (kind) => dispatcher.push(kind),
         onConnected: () => connection.clear('stream'),
-        onDisconnected: (err) => {
+        onConnectFailed: (err) => {
           console.warn('push stream down', err);
           connection.report('stream', err);
         },
@@ -2691,9 +2691,14 @@ export const useWorldStore = defineStore('world', {
         // in-flight logic and never rejects), the rest go through trackPoll.
         const pollLive = () => {
           void this.trackPoll('settlement', () => this.refreshLiveSettlement());
-          // Slow-changing, so it rides the live poll, not the army poll: the other realms' snapshots. The world's settlements,
-          // the camps and the trade board follow the push stream.
+          // Time and rows that publish no event also change these (trade deliveries and expiry settle on a trade read, the
+          // world's settlements carry rival and own buildings, orders and exploration, camps regrow), so the push stream only
+          // makes them faster, it does not replace the poll. Slow-changing, so they ride the live poll, not the army poll.
+          void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
+          void this.trackPoll('trade', () => this.refreshTradeAsync());
+          // The other realms' snapshots and the camps' live state (hunts, ambushes and regrowth).
           void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
+          void this.trackPoll('camps', () => this.refreshCampStates());
           // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
           void this.trackPoll('renown', () => this.refreshRenown());
           void this.fetchFogMask();
