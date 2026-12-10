@@ -4,7 +4,8 @@
 
 Pieces: the chain pieces (`peaksc_*`, sizes from compose_peakstyle.SIZE) in the asset catalogue's order, then the
 foothills. Looks: every spring source look of the tarn, spring and waterfall catalogues (animated ones left out),
-normalised to cells, exits, outflow cell and edge, readability per rotation. Gorge: the edges peakt_gorge1 crosses.
+normalised to cells, exits, outflow cell and edge, readability per rotation. Side bases: every base with its open
+edges. Gorge: the edges peakt_gorge1 crosses.
 """
 import json
 import os
@@ -62,18 +63,23 @@ for n, e in json.load(open(os.path.join(peak, "waterfalls", "catalogue.json"))).
 looks = [dict(lk, cells=[cell(c) for c in lk["cells"]], exits=[[cell(c), (k + 2) % 6] for c, k in lk["exits"]],
               outflowCell=cell(lk["outflowCell"]), outflowEdge=(lk["outflowEdge"] + 2) % 6) for lk in looks]
 gorge = tarn["peakt_gorge1"]
+# the side bases: one per set of open edges (exits plus seams onto the piece's own hexes) up to rotation; a hex with
+# open edges draws the base whose edges, turned, are its own (3D_assets scripts/peak_bases.py, side_bases.json)
+side_bases = [dict(base=n, edges=sorted((k + 2) % 6 for k in ks))
+              for n, ks in json.load(open(os.path.join(peak, "side_bases.json"))).items()]
 doc = {
     "source": "VanDooProject/3D_assets MapTiles/hextile/peakstyle (catalogue.json, tarns/, springs/, waterfalls/); "
               "built by scripts/mountain-gen-v2/build_catalogue.py",
     "pieces": pieces,
     "looks": looks,
+    "sideBases": side_bases,
     "gorge": {"piece": gorge["base"], "look": "peakt_gorge1", "edges": [(k + 2) % 6 for k in gorge["gorge"]["edges"]],
               "base": gorge["gorge"]["base"], "baseRot": gorge["gorge"]["base_rot"]},
 }
 with open(out, "w") as f:
     f.write("{\n")
     f.write(f'  "source": {json.dumps(doc["source"])},\n')
-    for key in ("pieces", "looks"):
+    for key in ("pieces", "looks", "sideBases"):
         f.write(f'  "{key}": [\n')
         f.write(",\n".join("    " + json.dumps(x, separators=(", ", ": ")) for x in doc[key]))
         f.write("\n  ],\n")

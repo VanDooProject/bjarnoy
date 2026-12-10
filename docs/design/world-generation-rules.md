@@ -206,9 +206,10 @@ them. Foothills are single peaks on a hex touching a range (12% of those hexes),
   as Table or Corrie (hashed, half and half).
 - The placements (`PeakPlan`: pieces with name, anchor, rotation, cells, exits, range and kind, the 1-hex pieces' own bases,
   spring slots, gorges) for the peak renderer (`TerrainSampler.PeakPlanFor/PeakPlanAt`, `peakPlanFor/peakPlanAt`). Every
-  other hex a range exit leaves draws a side base in place of the grass base: the 1-hex base whose exits match that hex's
-  exits up to rotation (`peakSideBase`; one exit is the end base, two 120 degrees apart the bend base). The rock band under
-  an exit is base art, so a piece's top sprite never draws over a neighbour's base.
+  other hex with open edges (its exits and its seams onto the piece's own hexes) draws a side base in place of the grass
+  base: the base with rock on the whole side of exactly those edges, turned to fit (`peakSideBase`, catalogue `sideBases`:
+  one per set of open edges up to rotation, thirteen in all). The rock below the grass is base art, so a piece's top sprite
+  never draws over a neighbour's base, and a hex drawn on its own shows rock down to the block's bottom on every open side.
 - Rivers ([river generation](./river-generation.md#rivers-on-generation-version-2-green-islands)): springs only on the
   pieces' water slots (a look of the slot that reads full or good in the placed rotation, `peakfall_ribbon7` only at full;
   else a plain spring of the shape; else none), picked by the usual K, spacing and farthest-point rule; mountains are closed
