@@ -284,6 +284,8 @@ play.
   that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
   the older settlement takes it.
 - A tower that belongs to no one claims nothing.
+- Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
+  they arrive.
 - **A destroyed longhouse also ends the settlement's centre sight.** The settlement's centre vision disc (explored and
   visible ring, Odin's Ravens included) follows the same decision as its claim (`Settlement.LonghouseDisc`; server
   `FogVisionRadii.ToVisionSource`, client `WorldModel.visionDiscsFor`): without a standing Longhouse there is no disc, so
