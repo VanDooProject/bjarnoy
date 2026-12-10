@@ -109,7 +109,7 @@ public sealed class DueEngine<TSource>
                     reason = DueWakeReason.Nudge;
                 }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 // The index of this world cannot be trusted any more: rebuild it from the database on the next pass.
                 state.NeedsFullScan = true;
@@ -221,7 +221,7 @@ public sealed class DueEngine<TSource>
             _logger.LogInformation(ex, "Due {Kind} {Key} in world {WorldId} lost a write race; will retry.", item.Kind, item.Key, world.Id);
             return false;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             SchedulingMetrics.Failure(Name, item.Kind);
             state.BackOff(item.Id, wall, _options);
@@ -251,7 +251,7 @@ public sealed class DueEngine<TSource>
                 state.ReplaceAll(await ScanAsync(world.Id, null, cancellationToken).ConfigureAwait(false), wall);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             state.NeedsFullScan = true;
             SchedulingMetrics.Failure(Name, item.Kind);

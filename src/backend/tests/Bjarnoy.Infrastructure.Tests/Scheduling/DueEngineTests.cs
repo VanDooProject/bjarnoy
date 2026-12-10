@@ -347,6 +347,53 @@ public sealed class DueEngineTests
     }
 
     [Fact]
+    public async Task A_cancellation_that_is_not_a_shutdown_is_isolated_to_its_item_and_backs_off()
+    {
+        var rig = new Rig();
+        rig.Add("build", "a", TimeSpan.FromSeconds(-3));
+        rig.Add("build", "cancelled", TimeSpan.FromSeconds(-2));
+        rig.Add("build", "z", TimeSpan.FromSeconds(-1));
+        rig.Source.Fault = item => item.Key == "cancelled" ? new OperationCanceledException("a timeout, not a shutdown") : null;
+
+        using var metrics = new MetricsRecorder(rig.Name);
+        var iteration = await rig.Engine.IterateAsync(Ct);
+
+        Assert.Equal(["build:a", "build:cancelled", "build:z"], rig.Source.Processed);
+        Assert.Equal(2, iteration.Processed);
+        Assert.Equal(1, metrics.Count("bjarnoy.due.failures"));
+        Assert.Equal(rig.Options.MinBackoff, iteration.Delay);
+    }
+
+    [Fact]
+    public async Task A_cancellation_inside_a_scan_rebuilds_the_world_on_the_next_pass_instead_of_stopping_the_scheduler()
+    {
+        var rig = new Rig();
+        rig.Source.ScanFault = new OperationCanceledException("a timeout, not a shutdown");
+
+        await rig.Engine.IterateAsync(Ct);
+
+        rig.Source.ScanFault = null;
+        rig.Source.Scans.Clear();
+        await rig.Engine.IterateAsync(Ct);
+        Assert.Equal([(World, (string?)null)], rig.Source.Scans);
+    }
+
+    [Fact]
+    public async Task A_shutdown_still_stops_the_iteration()
+    {
+        var rig = new Rig();
+        rig.Add("build", "a", TimeSpan.FromSeconds(-1));
+        using var shutdown = new CancellationTokenSource();
+        rig.Source.Fault = _ =>
+        {
+            shutdown.Cancel();
+            return new OperationCanceledException(shutdown.Token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => rig.Engine.IterateAsync(shutdown.Token));
+    }
+
+    [Fact]
     public async Task An_item_that_is_still_due_after_it_was_settled_counts_as_stuck_and_backs_off()
     {
         var rig = new Rig();
