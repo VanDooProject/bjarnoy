@@ -3105,23 +3105,36 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
-  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
-  // "Checking your renown…" for anyone who had not opened it.
-  it('startHudSync loads the renown so the founding lock does not stay unknown', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('syncHud grows the shown renown by the reported rate and unlocks the founding once the threshold is reached', async () => {
+    vi.useFakeTimers();
     const { store } = await loadWithConnection();
-    const renown = { total: 400, requiredForNextSettlement: 300, canFoundAnother: true };
     const { useAuthStore } = await import('./auth');
     useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
-    getRenown.mockReset().mockResolvedValue(renown);
+    getRenown.mockReset().mockResolvedValue({
+      total: 100,
+      settlementCount: 1,
+      requiredForNextSettlement: 130,
+      canFoundAnother: false,
+      perHour: 20,
+      pendingFeastRenown: 0,
+    });
     store.worldId = 'world-1';
-    store.ownerId = 'player-1';
+    await store.refreshRenown();
+    expect(store.hud.renown?.total).toBe(100);
 
-    store.startHudSync();
-    await vi.waitFor(() => expect(store.hud.renown).toEqual(renown));
-    expect(getRenown).toHaveBeenCalledWith('world-1');
-    store.stopHudSync();
-    warn.mockRestore();
+    vi.setSystemTime(Date.now());
+    const base = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(base + 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(120);
+    expect(store.hud.renown?.canFoundAnother).toBe(false);
+
+    vi.spyOn(performance, 'now').mockReturnValue(base + 2 * 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(140);
+    expect(store.hud.renown?.canFoundAnother).toBe(true);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('drops a renown answer that lands after the player switched worlds', async () => {
@@ -4828,7 +4841,6 @@ describe('useWorldStore push stream', () => {
   });
 
   it.each([
-    ['settlement', 'settlement'],
     ['armies', 'armies'],
     ['foreignArmies', 'armies'],
     ['renown', 'renown'],
@@ -4843,6 +4855,27 @@ describe('useWorldStore push stream', () => {
       expect(spy, name).toHaveBeenCalledTimes(name === target ? 1 : 0);
     }
     expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
+    const { options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('settlement');
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' ? 1 : 0);
+    }
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
+  // "Checking your renown…" for anyone who had not opened it. The stream's resync on connect loads it now (no poll).
+  it('the stream loads the renown so the founding lock does not stay unknown', async () => {
+    const { options, refreshes, warn } = await started();
+    options.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.renown).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
@@ -4912,7 +4945,7 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync opens the stream and stopHudSync closes it; the live poll still reads trade, world settlements and camps', async () => {
+  it('startHudSync opens the stream and stopHudSync closes it; the live poll keeps the world settlements, camps and other realms but no longer reads trade or renown', async () => {
     const { store, refreshes, warn } = await started();
     store.stopEventStream();
     openEventStream.mockClear();
@@ -4921,9 +4954,10 @@ describe('useWorldStore push stream', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(refreshes.settlement).toHaveBeenCalled();
     expect(refreshes.otherRealms).toHaveBeenCalled();
-    expect(refreshes.trade).toHaveBeenCalled();
     expect(refreshes.worldSettlements).toHaveBeenCalled();
     expect(refreshes.camps).toHaveBeenCalled();
+    expect(refreshes.trade).not.toHaveBeenCalled();
+    expect(refreshes.renown).not.toHaveBeenCalled();
     store.stopHudSync();
     expect(closeEventStream).toHaveBeenCalled();
     warn.mockRestore();
