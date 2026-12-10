@@ -195,7 +195,7 @@ public sealed class SettlementDueSource(
         var peers = await dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId && userIds.Contains(s.UserId))
-            .Select(s => new { s.Id, s.UserId, s.IslandId, s.OwnerId })
+            .Select(s => new { s.Id, s.UserId, s.IslandId, s.OwnerId, s.SettledAt, s.StockFood, s.RateFood, s.CapacityFood })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         string GroupKey(Guid userId, Guid islandId, string ownerId) =>
@@ -208,16 +208,7 @@ public sealed class SettlementDueSource(
             var key = GroupKey(settlement.UserId, settlement.IslandId, settlement.OwnerId);
             if (groupSizes[key] <= 1)
             {
-                var pool = ResourcePool.Create(
-                    new ResourceAmounts(0, 0, settlement.StockFood, 0),
-                    new ResourceAmounts(0, 0, settlement.RateFood, 0),
-                    new ResourceAmounts(0, 0, settlement.CapacityFood, 0),
-                    settlement.SettledAt);
-                if (pool.FoodRunsOutAt is { } at)
-                {
-                    items.Add(new DueItem(SettlementDueKinds.Starve, settlement.Id.ToString(), at, settlement.OwnerId, settlement.Id));
-                }
-
+                AddLoneStarvation(items, settlement.Id, settlement.OwnerId, settlement.StockFood, settlement.RateFood, settlement.CapacityFood, settlement.SettledAt);
                 continue;
             }
 
@@ -226,16 +217,51 @@ public sealed class SettlementDueSource(
                 continue;
             }
 
-            var settledFrom = starving
-                .Where(s => GroupKey(s.UserId, s.IslandId, s.OwnerId) == key)
-                .Min(s => s.SettledAt);
+            // Several settlements of one player on one island are not necessarily linked: the island set is only the candidates.
+            // Loaded at the latest SettledAt of all of them, so no member is still ahead of the cursor (an inactive slot would
+            // make NextEventAt answer with its past JoinedAt, an item that is due again right after it was settled).
+            var members = peers.Where(p => GroupKey(p.UserId, p.IslandId, p.OwnerId) == key).ToList();
+            var settledFrom = members.Max(m => m.SettledAt);
             var session = await groups.LoadAsync(settlement.Id, settleTo: settledFrom, ct: cancellationToken).ConfigureAwait(false);
-            var next = session?.Store.NextEventAt();
-            dbContext.ChangeTracker.Clear();
-            if (next is { } due)
+            if (session is not null)
             {
-                items.Add(new DueItem(SettlementDueKinds.Linked, settlement.Id.ToString(), due, settlement.OwnerId, settlement.Id));
+                var store = session.Store;
+                var linked = false;
+                foreach (var member in members.OrderBy(m => m.Id))
+                {
+                    if (store.ComponentOf(member.Id).Count > 1)
+                    {
+                        linked = true;
+                    }
+                    else
+                    {
+                        // A member of no linked component starves on its own, as a lone settlement does: from its own row, not
+                        // from the loaded store, which already applied a starvation that lies before the latest SettledAt.
+                        AddLoneStarvation(items, member.Id, member.OwnerId, member.StockFood, member.RateFood, member.CapacityFood, member.SettledAt);
+                    }
+                }
+
+                if (linked && store.NextEventAt() is { } due)
+                {
+                    items.Add(new DueItem(SettlementDueKinds.Linked, settlement.Id.ToString(), due, settlement.OwnerId, settlement.Id));
+                }
             }
+
+            dbContext.ChangeTracker.Clear();
+        }
+    }
+
+    private static void AddLoneStarvation(
+        List<DueItem> items, Guid id, string ownerId, double stockFood, double rateFood, double capacityFood, DateTimeOffset settledAt)
+    {
+        var pool = ResourcePool.Create(
+            new ResourceAmounts(0, 0, stockFood, 0),
+            new ResourceAmounts(0, 0, rateFood, 0),
+            new ResourceAmounts(0, 0, capacityFood, 0),
+            settledAt);
+        if (pool.FoodRunsOutAt is { } at)
+        {
+            items.Add(new DueItem(SettlementDueKinds.Starve, id.ToString(), at, ownerId, id));
         }
     }
 

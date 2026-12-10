@@ -354,8 +354,11 @@ and publishes the resulting events. It never settles by any rule of its own.
   rescans that owner, a broadcast or `resync` rescans the world. Worlds whose clock `FreezesTime` are skipped; Locked worlds run.
 - Per item: its own scope, `ConcurrentWriteExecutor` for the write, `ChangeTracker.Clear`; at most 200 items per world and
   iteration; failing items back off from 5 s to 5 min. Worlds are isolated from each other's failures.
-- `LinkedStore.NextEventAt()` and `CampState.NextChangeAt` are the pure predictions; `LinkedStore.SettleTo` uses the same
-  `NextEventAt`, so prediction and settling cannot drift apart.
+- `LinkedStore.NextEventAt()` and `CampState.NextChangeAt` are the pure predictions; `LinkedStore.SettleTo` steps by the same
+  `NextEventAt`. Feast ends, decay and a lone settlement's starvation are predicted from their rows with the same domain
+  functions, and the scan of several settlements on one island is not a link: it loads them at their latest `SettledAt`, adds a
+  `linked` item only for a real component and a `starve` item for each member that is in none. A prediction can still be
+  wrong; an item that is due again right after it was settled backs off and counts in `.stuck`.
 - Config: `DueSchedulers:Enabled` (default true; the API integration test factory sets it false, `DueSchedulersEnabled = true`
   turns it on). Tests call `ProcessWorldAsync(worldId)` of the scoped service or `DueEngine.IterateAsync` with a `FakeTimeProvider`.
 - Metrics, meter `Bjarnoy.Scheduling` (tag `scheduler`): `bjarnoy.due.settled` (kind), `.conflicts`, `.failures`, `.stuck`,

@@ -292,6 +292,81 @@ public abstract class DueSchedulerScenarios : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_settlement_that_shares_its_island_with_an_unlinked_one_still_starves_by_itself()
+    {
+        var scene = await SetUpAsync();
+        var peer = await AddLinkedSettlementAsync(scene, gap: 3);
+        await AssertUnlinkedAsync(scene, peer);
+        await WithDbAsync(async db =>
+        {
+            (await db.Settlements.SingleAsync(s => s.Id == scene.Settlement.Id, Ct)).StockFood = 10;
+            (await db.UnitStacks.SingleAsync(u => u.SettlementId == scene.Settlement.Id, Ct)).Count = 600;
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+
+        (await scene.Client.GetAsync($"/api/v1/settlements/{scene.Settlement.Id}", Ct)).EnsureSuccessStatusCode();
+        Assert.True((await WithDbAsync(db => db.Settlements.AsNoTracking().SingleAsync(s => s.Id == scene.Settlement.Id, Ct))).RateFood < 0);
+        Factory.Time.Advance(TimeSpan.FromHours(3));
+        Factory.Events.Clear();
+
+        Assert.True(await ProcessAsync(scene.WorldId) >= 1);
+
+        Assert.True(await WithDbAsync(db => db.UnitStacks.Where(u => u.SettlementId == scene.Settlement.Id).SumAsync(u => u.Count, Ct)) < 600);
+        AssertPublished(scene.WorldId, OwnerId, PushKind.Settlement);
+        await AssertSettledForGoodAsync(scene.WorldId);
+    }
+
+    [Fact]
+    public async Task A_peer_that_was_settled_later_does_not_leave_an_item_that_is_due_again_right_after_it_was_settled()
+    {
+        var scene = await SetUpAsync();
+        var peer = await AddLinkedSettlementAsync(scene, gap: 3);
+        await AssertUnlinkedAsync(scene, peer);
+        await WithDbAsync(async db =>
+        {
+            (await db.Settlements.SingleAsync(s => s.Id == scene.Settlement.Id, Ct)).StockFood = 10;
+            (await db.UnitStacks.SingleAsync(u => u.SettlementId == scene.Settlement.Id, Ct)).Count = 600;
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        (await scene.Client.GetAsync($"/api/v1/settlements/{scene.Settlement.Id}", Ct)).EnsureSuccessStatusCode();
+
+        // The peer was written 30 minutes after the starving settlement: at the starving one's SettledAt it is not a member yet.
+        await WithDbAsync(async db =>
+        {
+            var starving = await db.Settlements.AsNoTracking().SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            (await db.Settlements.SingleAsync(s => s.Id == peer, Ct)).SettledAt = starving.SettledAt.AddMinutes(30);
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        Factory.Time.Advance(TimeSpan.FromHours(3));
+
+        // Nothing links the two, so no linked item may be indexed, least of all one due at the peer's own SettledAt (the instant
+        // it joins a store loaded at the starving one's SettledAt): that instant is past and settling never moves it.
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var source = scope.ServiceProvider.GetRequiredService<SettlementDueSource>();
+        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, Ct), i => i.Kind == SettlementDueKinds.Linked);
+
+        Assert.True(await ProcessAsync(scene.WorldId) >= 1);
+
+        var world = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == scene.WorldId, Ct);
+        var now = GameNow(world);
+        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, Ct), i => i.DueAt <= now);
+    }
+
+    /// <summary>The two settlements share their island but not a store.</summary>
+    private async Task AssertUnlinkedAsync(Scene scene, Guid peer)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var session = await scope.ServiceProvider.GetRequiredService<LinkedGroupLoader>().LoadAsync(scene.Settlement.Id, ct: Ct);
+        Assert.NotNull(session);
+        Assert.Equal(2, session.Store.MemberIds.Count);
+        Assert.Single(session.Store.ComponentOf(scene.Settlement.Id));
+        Assert.Single(session.Store.ComponentOf(peer));
+    }
+
+    [Fact]
     public async Task A_linked_realm_starves_when_its_pooled_food_runs_out()
     {
         var scene = await SetUpAsync();
@@ -326,7 +401,7 @@ public abstract class DueSchedulerScenarios : IAsyncLifetime
     }
 
     /// <summary>A second settlement of the same player whose longhouse disc touches the first one's: they share one store.</summary>
-    private async Task<Guid> AddLinkedSettlementAsync(Scene scene)
+    private async Task<Guid> AddLinkedSettlementAsync(Scene scene, int gap = 0)
     {
         return await WithDbAsync(async db =>
         {
@@ -339,7 +414,7 @@ public abstract class DueSchedulerScenarios : IAsyncLifetime
             // The first longhouse is level 10 now (the scene's stock needs it); the second one's disc must touch that disc.
             var centre = new HexCoord(first.CentreQ, first.CentreR);
             var reach = Settlement.ClaimRadiusForLonghouseLevel(10);
-            var distance = reach + Settlement.ClaimRadiusForLonghouseLevel(1) + 1;
+            var distance = reach + Settlement.ClaimRadiusForLonghouseLevel(1) + 1 + gap;
             var newestCentre = centre.WithinRadius(distance)
                 .Where(h => centre.DistanceTo(h) == distance && Plain(h))
                 .OrderBy(h => h.Q).ThenBy(h => h.R)
