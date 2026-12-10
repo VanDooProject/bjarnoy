@@ -10,6 +10,7 @@ import { useRouter } from 'vue-router';
 import type { MessageSchema } from '../../i18n/schema';
 import { MESSAGES_PANEL_ROWS, conversationName } from '../../lib/messages/conversation';
 import { messagesLocation } from '../../lib/modalRoute';
+import { useConversationGone } from '../../composables/useConversationGone';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { useMessagesStore } from '../../stores/messages';
 import ConversationRow from '../messages/ConversationRow.vue';
@@ -32,6 +33,8 @@ function open(id: string, name: string) {
 function expand() {
   void router.push(messagesLocation(router, openId.value ?? undefined));
 }
+// A conversation that is gone (left on another device) takes its open thread with it.
+useConversationGone(openId, () => (openId.value = null));
 // Collapsing the panel to its header puts it back on the list.
 watch(
   () => prefs.panels.messages.collapsed,
@@ -55,14 +58,14 @@ watch(
         <HudPanelExpandButton :label="t('messages.panel.open')" data-testid="messages-panel-expand" @click="expand" />
       </span>
     </div>
-    <ConversationPanelThread v-if="openId" :key="openId" :user-id="openId" @name="openName = $event" />
+    <ConversationPanelThread v-if="openId" :key="openId" :conversation-id="openId" @name="openName = $event" />
     <div v-else class="rows">
       <ConversationRow
         v-for="conversation in rows"
-        :key="conversation.otherUserId"
+        :key="conversation.id"
         :conversation="conversation"
         compact
-        @open="open(conversation.otherUserId, conversationName(conversation))"
+        @open="open(conversation.id, conversationName(conversation))"
       />
     </div>
   </section>

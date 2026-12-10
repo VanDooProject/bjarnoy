@@ -318,10 +318,16 @@ development.
 | `GET /api/v1/settlements/{id}` | a settlement as of now, completing what its queue owed; owner only. `realm` lists every settlement of its realm (the owner's settlements on that island, itself first) with the connected claim discs the chain rule gives each (`ConnectedRealm`, economy.md section 5); the live client draws the realm's border from it. For the oldest member of a linked realm the read is the whole realm: pooled stock, summed construction slots, every member's buildings, the merged queue; a newer member's read has its own buildings and garrison, the pooled stock and `realmId` of the oldest (the client redirects to it). `linkedMemberIds` lists the group |
 | `POST /api/v1/settlements/{id}/builds` | queue a building |
 | `GET /api/v1/buildings` | the catalogue: costs, durations, allowed terrain |
-| `POST /api/v1/messages` | send a direct message to another player |
-| `GET /api/v1/messages/conversations` | the caller's conversations, most recently active first |
-| `GET /api/v1/messages/conversations/{userId}` | message history with one other player |
-| `POST /api/v1/messages/conversations/{userId}/read` | mark that player's messages as read |
+| `GET /api/v1/conversations` | the caller's conversations (guild chat, groups, direct chats), newest message first; unread per row |
+| `GET /api/v1/conversations/unread-count` | unread messages over all conversations |
+| `POST /api/v1/conversations/direct` | the direct chat with another player, created on first use |
+| `POST /api/v1/conversations/groups` | start a group (members of the caller's guild and of allied guilds, at most 20 with the caller), or get the existing one for the same members |
+| `GET /api/v1/conversations/{id}` | one conversation, with every member |
+| `DELETE /api/v1/conversations/{id}/members/me` | leave a group |
+| `GET /api/v1/conversations/{id}/messages` | the messages, newest first, with shared report cards |
+| `POST /api/v1/conversations/{id}/messages` | send a message, optionally with shared reports |
+| `POST /api/v1/conversations/{id}/read` | mark the conversation read |
+| `GET /api/v1/conversations/{id}/attachments/{attachmentId}` | a shared report in full, from the sharer's side |
 | `POST /api/v1/messages/{id}/report` | report a message to moderation |
 | `GET /api/v1/admin/reports` | the moderation queue (Admin only) |
 | `POST /api/v1/admin/reports/{id}/resolve` | resolve or dismiss a report (Admin only) |

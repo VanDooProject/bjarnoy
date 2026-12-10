@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Messages as a modal over the current page (`?messages` / `?messages=<userId>`) — see lib/modalRoute.ts and App.vue.
-// RouteModal.vue owns the dialog chrome; ConversationList.vue is the left pane and ConversationThread.vue the right one.
+// Messages as a modal over the current page (`?messages` / `?messages=<conversationId>` / `?messages=new` for the new-group screen) — see lib/modalRoute.ts and App.vue.
+// RouteModal.vue owns the dialog chrome; ConversationList.vue is the left pane and ConversationThread.vue (or NewGroupForm.vue) the
+// right one. "New group" sits in the list pane's header (desktop) or under the list (phone).
 // Desktop shows both panes side by side; on a phone the list comes first and picking a conversation shows its thread, with
 // the header's back chevron stepping from the thread back to the list (and only from the list closing the window).
 import { computed, ref } from 'vue';
@@ -9,9 +10,10 @@ import { useI18n } from 'vue-i18n';
 import RouteModal from '../modal/RouteModal.vue';
 import ConversationList from './ConversationList.vue';
 import ConversationThread from './ConversationThread.vue';
+import NewGroupForm from './NewGroupForm.vue';
 import { useMediaQuery } from '../../composables/useMediaQuery';
 import { MOBILE_MODAL_QUERY } from '../../lib/breakpoints';
-import { messagesLocation, openWindow } from '../../lib/modalRoute';
+import { NEW_GROUP_ID, messagesLocation, newGroupLocation, openWindow } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
 
 const route = useRoute();
@@ -21,18 +23,28 @@ const isMobile = useMediaQuery(MOBILE_MODAL_QUERY);
 
 const modal = ref<InstanceType<typeof RouteModal> | null>(null);
 
-const userId = computed(() => {
+const selected = computed(() => {
   const window = openWindow(route.query);
-  return window?.kind === 'messages' ? window.userId : null;
+  return window?.kind === 'messages' ? window.conversationId : null;
 });
+const creating = computed(() => selected.value === NEW_GROUP_ID);
+const conversationId = computed(() => (creating.value ? null : selected.value));
 
 // Picking a conversation inside the window swaps the key in place rather than stacking history entries.
 function open(id: string) {
   void router.replace(messagesLocation(router, id));
 }
 
+function newGroup() {
+  void router.replace(newGroupLocation(router));
+}
+
+function onLeft() {
+  void router.replace(messagesLocation(router));
+}
+
 function onBack() {
-  if (isMobile.value && userId.value) void router.replace(messagesLocation(router));
+  if (isMobile.value && selected.value) void router.replace(messagesLocation(router));
   else modal.value?.close();
 }
 </script>
@@ -40,12 +52,17 @@ function onBack() {
 <template>
   <RouteModal ref="modal" :title="t('messages.title')" size="wide" :on-back="onBack" testid="messages-modal">
     <div class="messages-window" :class="{ 'is-mobile': isMobile }" data-testid="messages-window">
-      <aside v-show="!(isMobile && userId)" class="list-pane">
-        <h2 v-if="!isMobile" class="title">{{ t('messages.title') }}</h2>
-        <ConversationList :selected-id="userId" @open="open" />
+      <aside v-show="!(isMobile && selected)" class="list-pane">
+        <div v-if="!isMobile" class="list-head">
+          <h2 class="title">{{ t('messages.title') }}</h2>
+          <button type="button" class="new-group" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
+        </div>
+        <ConversationList :selected-id="conversationId" @open="open" />
+        <button v-if="isMobile" type="button" class="new-group wide" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
       </aside>
-      <section v-show="userId || !isMobile" class="thread-pane">
-        <ConversationThread v-if="userId" :key="userId" :user-id="userId" />
+      <section v-show="selected || !isMobile" class="thread-pane">
+        <NewGroupForm v-if="creating" @created="open" />
+        <ConversationThread v-else-if="conversationId" :key="conversationId" :conversation-id="conversationId" @left="onLeft" />
         <p v-else class="pick" data-testid="messages-pick">{{ t('messages.pickConversation') }}</p>
       </section>
     </div>
@@ -66,6 +83,31 @@ function onBack() {
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--panel-border);
+}
+.list-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 10px;
+}
+.new-group {
+  background: none;
+  border: 1px solid rgba(255, 197, 92, 0.5);
+  border-radius: 6px;
+  padding: 5px 10px;
+  color: var(--gold);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.new-group.wide {
+  flex: none;
+  margin: 8px 14px calc(14px + env(safe-area-inset-bottom));
+  padding: 11px;
+  font-size: 14px;
 }
 .title {
   flex: none;

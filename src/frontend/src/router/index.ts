@@ -68,7 +68,7 @@ export const router = createRouter({
     // Messages is a window over the game now (lib/modalRoute.ts); the old pages' links keep working. The auth guard asks for a
     // login on the way (`windowRequiresAuth`).
     { path: '/messages', redirect: { path: '/settlement', query: { messages: null } } },
-    { path: '/messages/:userId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.userId) } }) },
+    { path: '/messages/:conversationId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.conversationId) } }) },
     {
       path: '/impressum',
       name: 'impressum',

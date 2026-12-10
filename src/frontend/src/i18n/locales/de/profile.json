@@ -92,5 +92,6 @@
     "note": "Notiz (optional)",
     "send": "Meldung senden",
     "sendError": "Die Meldung konnte nicht gesendet werden."
-  }
+  },
+  "messageError": "Der Chat konnte nicht geöffnet werden."
 }

@@ -70,7 +70,6 @@ builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
 builder.Services.AddScoped<ConversationService>();
-builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<LeaderboardService>();

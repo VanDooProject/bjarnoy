@@ -6,6 +6,8 @@ import {
   guildLocation,
   leaderboardsLocation,
   messagesLocation,
+  newGroupLocation,
+  NEW_GROUP_ID,
   openWindow,
   profileLocation,
   reportsLocation,
@@ -36,8 +38,8 @@ describe('openWindow', () => {
   it('reads every key, valueless ones as a null value', () => {
     expect(openWindow({ report: 'r1' })).toEqual({ kind: 'report', id: 'r1' });
     expect(openWindow({ reports: null })).toEqual({ kind: 'reports' });
-    expect(openWindow({ messages: null })).toEqual({ kind: 'messages', userId: null });
-    expect(openWindow({ messages: 'u-1' })).toEqual({ kind: 'messages', userId: 'u-1' });
+    expect(openWindow({ messages: null })).toEqual({ kind: 'messages', conversationId: null });
+    expect(openWindow({ messages: 'u-1' })).toEqual({ kind: 'messages', conversationId: 'u-1' });
     expect(openWindow({ profile: null })).toEqual({ kind: 'profile', userName: null });
     expect(openWindow({ profile: 'floki' })).toEqual({ kind: 'profile', userName: 'floki' });
     expect(openWindow({ leaderboards: null })).toEqual({ kind: 'leaderboards' });
@@ -69,6 +71,15 @@ describe('windowRequiresAuth', () => {
     expect(windowRequiresAuth({ profile: 'floki' })).toBe(false);
     expect(windowRequiresAuth({ settings: null })).toBe(false);
     expect(windowRequiresAuth({})).toBe(false);
+  });
+});
+
+describe('newGroupLocation', () => {
+  it('opens the Messages window on the new-group screen, which openWindow reads back as a conversation id of "new"', async () => {
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
+    await router.push('/settlement');
+    expect(newGroupLocation(router)).toMatchObject({ query: { messages: NEW_GROUP_ID } });
+    expect(openWindow({ messages: NEW_GROUP_ID })).toEqual({ kind: 'messages', conversationId: NEW_GROUP_ID });
   });
 });
 

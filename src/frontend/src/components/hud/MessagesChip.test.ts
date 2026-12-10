@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import MessagesChip from './MessagesChip.vue';
 import { __resetPhoneLayersForTest, usePhoneLayer } from '../../composables/usePhoneLayer';
+import { conversationItem } from '../../test/messagesFixtures';
 import { useMessagesStore } from '../../stores/messages';
 import { createTestI18n } from '../../test/i18n';
 import enMessages from '../../i18n/locales/en/messages.json';
@@ -18,9 +19,6 @@ async function mountChip() {
   return { wrapper, router };
 }
 
-const conversation = (id: string, unread: number) =>
-  ({ otherUserId: id, otherUserName: id, otherDisplayName: null, unreadCount: unread, lastMessage: { id: 'm', body: 'hi', sentAt: '2026-01-01T00:00:00Z' } }) as never;
-
 describe('MessagesChip', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
@@ -28,7 +26,8 @@ describe('MessagesChip', () => {
   });
 
   it('shows the unread count in its badge and label, and opens the Messages window on a tap', async () => {
-    useMessagesStore().items = [conversation('a', 2), conversation('b', 1)];
+    useMessagesStore().items = [conversationItem('a', 2), conversationItem('b', 1)];
+    useMessagesStore().unread = 3;
     const { wrapper, router } = await mountChip();
     expect(wrapper.get('[data-testid="messages-chip"]').find('[data-testid="messages-chip-badge"]').text()).toBe('3');
     expect(wrapper.get('[data-testid="messages-chip"]').attributes('aria-label')).toBe('Messages (3)');
