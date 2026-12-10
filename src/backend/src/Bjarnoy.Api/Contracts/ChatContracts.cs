@@ -26,18 +26,17 @@ public sealed record MessageResponse(
     DateTimeOffset? ReadAt,
     bool ReadReceiptVisible)
 {
-    public static MessageResponse From(MessageEntity message, Guid recipientUserId, bool readReceiptVisible)
+    public static MessageResponse From(MessageEntity message, Guid recipientUserId, bool readReceiptVisible, DateTimeOffset? readAt)
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        var recipient = message.Recipients.First(r => r.RecipientUserId == recipientUserId);
         return new MessageResponse(
             message.Id,
             message.SenderUserId,
             recipientUserId,
             message.Body,
             message.SentAt,
-            readReceiptVisible ? recipient.ReadAt : null,
+            readReceiptVisible ? readAt : null,
             readReceiptVisible);
     }
 }
