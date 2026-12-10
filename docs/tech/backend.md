@@ -211,8 +211,11 @@ its `EntityResources` did exactly this — and it buys three things:
 - **Downtime is harmless.** A process that was dead for six hours comes back to
   a world exactly as far along as the clock says. There are no missed ticks to
   reconcile because there were never any ticks.
-- **An idle world costs nothing.** Ten thousand settlements nobody is looking at
-  do no work. Cost scales with reads, not with world size.
+- **An idle world costs very little.** Settling stays a read-time calculation, so
+  a world nobody looks at is never recomputed on a timer. The only standing work
+  is the due scheduler (see "Due schedulers"): one index of the next due instant per
+  world, rescanned every 10 minutes, which wakes the same settle code a read would
+  have run. Cost scales with what is actually due, not with world size.
 - **Offline players are not special-cased.** Someone returning after two days is
   one subtraction away from the right answer.
 
@@ -310,10 +313,12 @@ Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `r
 and `resync` ("refresh everything", also sent when a subscriber's queue of 64 overflowed). `foreignArmies` has no publisher
 until the foreign-army poll goes away.
 
-Phase 1 removed only the reports poll. The trade, world settlements and camps polls stay in `pollLive`: trade deliveries
-and offer expiry settle only on trade reads, the world settlements also carry rival and own buildings, orders and
-exploration, and camps regrow by time, none of which publish yet. Their events make updates faster; the polls go when the
-schedulers cover them (see `docs/plans/push-channel.md`, "Phases"). The reports badge on the `/docs` pages loads on mount
+Phase 1 removed the reports poll, phase 2a the renown and trade polls (trade deliveries and offer expiry are now settled by
+the settlement due scheduler, which publishes `trade`). The world settlements and camps polls stay in `pollLive` until
+phase 3: the world settlements also carry exploration and guild-less visibility, which publish nothing yet. Their events
+make updates faster (see `docs/plans/push-channel.md`, "Phases"). The client projects the renown total from `perHour`
+between refetches. `worldSettlements` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
+world (leading edge immediate, later ones folded into one trailing event); owner events are never throttled. The reports badge on the `/docs` pages loads on mount
 only and is not refreshed by the stream.
 
 How an event gets out:
@@ -332,6 +337,34 @@ How an event gets out:
 Adding a publisher: call `db.Outbox.Add(worldId, ownerId, PushKind.X)` (or `AddBroadcast`) in the service method that
 writes. Every mutating endpoint needs a test that the event is published: use `RecordingEventBus` (`factory.Events`) in the
 integration tests, see `PushPublishTests`. Metrics are in the `Bjarnoy.Push` meter.
+
+### Due schedulers
+
+Lazy settling means nothing happens until somebody reads. To push an event when something becomes due without a client
+reading (a build finishing, a shipment arriving), a `DueScheduler<TSource>` (`BackgroundService`, `Bjarnoy.Infrastructure/Scheduling`)
+keeps an in-memory index of the next due instants per world and, when one passes, runs the same settle code a read would
+and publishes the resulting events. It never settles by any rule of its own.
+
+- An `IDueSource` has `ScanAsync(worldId, ownerId?)` (which items will become due, as `DueItem(kind, key, dueAt)`) and
+  `ProcessAsync(worldId, item, gameNow)` (settle it; return a replacement item if the next step is known).
+  `SettlementDueSource` covers build, train, feast, starve, linked (pooled food of a linked realm), decay, shipment,
+  offer and camp items; settle paths are `SettlementService.GetGroupAsync` (all realm kinds), `TradeService.SettleDeliveriesAsync`,
+  `SettleExpiriesAsync`, and a `camps` broadcast for camps.
+- Triggers: a 30 s wake cap, a full rescan every 10 minutes (reconcile) and nudges from the bus (`DueNudges`): an owner event
+  rescans that owner, a broadcast or `resync` rescans the world. Worlds whose clock `FreezesTime` are skipped; Locked worlds run.
+- Per item: its own scope, `ConcurrentWriteExecutor` for the write, `ChangeTracker.Clear`; at most 200 items per world and
+  iteration; failing items back off from 5 s to 5 min. Worlds are isolated from each other's failures.
+- `LinkedStore.NextEventAt()` and `CampState.NextChangeAt` are the pure predictions; `LinkedStore.SettleTo` uses the same
+  `NextEventAt`, so prediction and settling cannot drift apart.
+- Config: `DueSchedulers:Enabled` (default true; the API integration test factory sets it false, `DueSchedulersEnabled = true`
+  turns it on). Tests call `ProcessWorldAsync(worldId)` of the scoped service or `DueEngine.IterateAsync` with a `FakeTimeProvider`.
+- Metrics, meter `Bjarnoy.Scheduling` (tag `scheduler`): `bjarnoy.due.settled` (kind), `.conflicts`, `.failures`, `.stuck`,
+  `.wakeups` (reason due, cap, nudge), `.lag` (game seconds late), `.scan_duration` (scope full or owner), `.pending` (gauge).
+
+Adding a due kind: add the item to `SettlementDueSource.ScanAsync` (or a new `IDueSource` registered with
+`AddDueScheduler<T>` for another scheduler such as the army one), settle it in `ProcessAsync` through the existing service
+method, make sure that method publishes through `db.Outbox`, and add a scenario to `DueSchedulerScenarios`. Not covered by
+the settlement source: lost shipments and ownerless-building decay (the 15-minute `RealmStateHostedService` handles them).
 
 ## API
 
