@@ -172,9 +172,22 @@ describe('peakPlacementsFor at a gorge', () => {
 });
 
 describe('peakSideBase', () => {
-  const catalogue = catalogueJson as unknown as { pieces: Array<{ name: string; exits: Array<[number[], number]>; base?: string; baseRot?: number }> };
+  const catalogue = catalogueJson as unknown as {
+    pieces: Array<{ name: string; exits: Array<[number[], number]>; base?: string; baseRot?: number }>;
+    looks: Array<{ name: string; exits: Array<[number[], number]> }>;
+  };
 
-  it("gives every 1-hex piece, in every rotation, its own base turned as the piece's own", () => {
+  it('has a side base for every exit hex of every piece and look in the catalogue, in every rotation', () => {
+    for (const p of [...catalogue.pieces, ...catalogue.looks]) {
+      const byCell = new Map<string, number[]>();
+      for (const [c, k] of p.exits) byCell.set(c.join(','), [...(byCell.get(c.join(',')) ?? []), k]);
+      for (const ks of byCell.values()) {
+        for (let rot = 0; rot < 6; rot++) expect(peakSideBase(ks.map((k) => (k + rot) % 6)), `${p.name} exits ${ks.join(',')}`).toBeDefined();
+      }
+    }
+  });
+
+  it('gives every 1-hex piece, in every rotation, its own base with the band under its exits', () => {
     const own = catalogue.pieces.filter((p) => p.base);
     expect(own.map((p) => p.base).sort()).toEqual([
       'peaksc_bend60_base',
