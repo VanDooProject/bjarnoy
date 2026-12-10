@@ -1,0 +1,592 @@
+using System.Net;
+using System.Text.Json;
+using Bjarnoy.Api.Contracts;
+using Bjarnoy.Api.IntegrationTests.Infrastructure;
+
+namespace Bjarnoy.Api.IntegrationTests;
+
+/// <summary>
+/// Direct, group and guild conversations through the real HTTP stack: who may read and write (current members only), the
+/// read cursor, the guild channel's lifecycle and from-joining-on rule, message reports and shared reports.
+/// </summary>
+public sealed class ConversationEndpointsTests : IAsyncLifetime
+{
+    private readonly SqliteApiFixture _fixture = new();
+    private ConversationTestKit _kit = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask InitializeAsync()
+    {
+        await _fixture.InitializeAsync();
+        _kit = new ConversationTestKit(_fixture.Factory);
+    }
+
+    public async ValueTask DisposeAsync() => await _fixture.DisposeAsync();
+
+    // ── Direct ────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Opening_a_direct_chat_creates_it_once_for_the_pair_whoever_opens_it()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+
+        using var clientA = _kit.As(a);
+        var created = await clientA.PostJsonAsync("/api/v1/conversations/direct", new CreateDirectConversationRequest(b.Id), Ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var first = await created.ReadStrictAsync<ConversationItemResponse>(Ct);
+
+        using var clientB = _kit.As(b);
+        var again = await clientB.PostJsonAsync("/api/v1/conversations/direct", new CreateDirectConversationRequest(a.Id), Ct);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        var second = await again.ReadStrictAsync<ConversationItemResponse>(Ct);
+
+        Assert.Equal(first.Id, second.Id);
+        Assert.Equal("direct", first.Kind);
+        Assert.Equal(b.Id, first.OtherUser!.Id);
+        Assert.Equal(a.Id, second.OtherUser!.Id);
+        Assert.Equal(2, first.MemberCount);
+    }
+
+    [Fact]
+    public async Task A_direct_chat_with_yourself_is_refused_and_with_an_unknown_player_is_not_found()
+    {
+        var a = await _kit.PlayerAsync();
+        using var client = _kit.As(a);
+
+        var self = await client.PostJsonAsync("/api/v1/conversations/direct", new CreateDirectConversationRequest(a.Id), Ct);
+        var unknown = await client.PostJsonAsync("/api/v1/conversations/direct", new CreateDirectConversationRequest(Guid.CreateVersion7()), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, self.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_a_current_member_can_read_write_mark_read_or_leave_a_conversation()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var outsider = await _kit.PlayerAsync();
+        var conversation = await _kit.OpenDirectAsync(a, b);
+        var message = await _kit.SendAsync(a, conversation.Id, "hello");
+
+        using var client = _kit.As(outsider);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/conversations/{conversation.Id}", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/conversations/{conversation.Id}/messages", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostJsonAsync(
+            $"/api/v1/conversations/{conversation.Id}/messages", new SendConversationMessageRequest("hi"), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"/api/v1/conversations/{conversation.Id}/read", null, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.DeleteAsync($"/api/v1/conversations/{conversation.Id}/members/me", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(
+            $"/api/v1/conversations/{conversation.Id}/attachments/{Guid.CreateVersion7()}", Ct)).StatusCode);
+        Assert.Empty(await _kit.ListAsync(outsider));
+        Assert.Equal(message.Id, (await _kit.MessagesAsync(b, conversation.Id)).Single().Id);
+    }
+
+    [Fact]
+    public async Task Unread_counts_follow_the_read_cursor_and_never_count_your_own_messages()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var conversation = await _kit.OpenDirectAsync(a, b);
+
+        await _kit.SendAsync(a, conversation.Id, "one");
+        await _kit.SendAsync(a, conversation.Id, "two");
+
+        Assert.Equal(0, await _kit.UnreadAsync(a));
+        Assert.Equal(2, await _kit.UnreadAsync(b));
+        var item = Assert.Single(await _kit.ListAsync(b));
+        Assert.Equal(2, item.UnreadCount);
+        Assert.Equal("two", item.LastMessage!.BodyPreview);
+        Assert.Equal(0, Assert.Single(await _kit.ListAsync(a)).UnreadCount);
+
+        Assert.Equal(2, await _kit.MarkReadAsync(b, conversation.Id));
+        Assert.Equal(0, await _kit.UnreadAsync(b));
+        Assert.Equal(0, await _kit.MarkReadAsync(b, conversation.Id));
+
+        await _kit.SendAsync(a, conversation.Id, "three");
+        Assert.Equal(1, await _kit.UnreadAsync(b));
+        Assert.Equal(["three", "two", "one"], (await _kit.MessagesAsync(b, conversation.Id)).Select(m => m.Body));
+    }
+
+    [Fact]
+    public async Task The_list_puts_the_conversation_with_the_newest_message_first()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+        var withB = await _kit.OpenDirectAsync(a, b);
+        var withC = await _kit.OpenDirectAsync(a, c);
+        await _kit.SendAsync(a, withB.Id, "to b");
+        await _kit.SendAsync(a, withC.Id, "to c");
+
+        Assert.Equal([withC.Id, withB.Id], (await _kit.ListAsync(a)).Select(i => i.Id));
+
+        await _kit.SendAsync(b, withB.Id, "reply");
+        Assert.Equal([withB.Id, withC.Id], (await _kit.ListAsync(a)).Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task A_message_needs_text_or_a_report()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var conversation = await _kit.OpenDirectAsync(a, b);
+
+        using var client = _kit.As(a);
+        var empty = await client.PostJsonAsync(
+            $"/api/v1/conversations/{conversation.Id}/messages", new SendConversationMessageRequest(string.Empty), Ct);
+        var tooLong = await client.PostJsonAsync(
+            $"/api/v1/conversations/{conversation.Id}/messages", new SendConversationMessageRequest(new string('x', 2001)), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+    }
+
+    // ── Read receipts ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_direct_read_receipt_is_visible_to_the_sender_only_when_both_are_in_the_same_guild()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+        var inGuild = await _kit.OpenDirectAsync(a, b);
+        var apart = await _kit.OpenDirectAsync(a, c);
+        await _kit.PutInSameGuildStubAsync(a.Id, b.Id);
+        await _kit.SendAsync(a, inGuild.Id, "hi b");
+        await _kit.SendAsync(a, apart.Id, "hi c");
+
+        var before = Assert.Single(await _kit.MessagesAsync(a, inGuild.Id));
+        Assert.True(before.ReadReceiptVisible);
+        Assert.Null(before.ReadAt);
+
+        await _kit.MarkReadAsync(b, inGuild.Id);
+        await _kit.MarkReadAsync(c, apart.Id);
+
+        var visible = Assert.Single(await _kit.MessagesAsync(a, inGuild.Id));
+        Assert.True(visible.ReadReceiptVisible);
+        Assert.NotNull(visible.ReadAt);
+
+        var hidden = Assert.Single(await _kit.MessagesAsync(a, apart.Id));
+        Assert.False(hidden.ReadReceiptVisible);
+        Assert.Null(hidden.ReadAt);
+
+        // The reader's own copy never shows a read time.
+        var theirs = Assert.Single(await _kit.MessagesAsync(b, inGuild.Id));
+        Assert.False(theirs.ReadReceiptVisible);
+        Assert.Null(theirs.ReadAt);
+    }
+
+    // ── Groups ────────────────────────────────────────────────────────────────
+
+    private async Task<(HttpResponseMessage Response, ConversationItemResponse? Group)> CreateGroupAsync(
+        ChatPlayer creator, string name, params Guid[] members)
+    {
+        using var client = _kit.As(creator);
+        var response = await client.PostJsonAsync("/api/v1/conversations/groups", new CreateGroupConversationRequest(name, members), Ct);
+        return (response, response.IsSuccessStatusCode ? await response.ReadStrictAsync<ConversationItemResponse>(Ct) : null);
+    }
+
+    [Fact]
+    public async Task A_group_has_a_name_and_the_creator_as_a_member()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+
+        var (response, group) = await CreateGroupAsync(a, "  Raiders  ", b.Id, c.Id);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal("group", group!.Kind);
+        Assert.Equal("Raiders", group.Name);
+        Assert.Equal(3, group.MemberCount);
+        Assert.Equal(new[] { a.Id, b.Id, c.Id }.Order(), group.Members!.Select(m => m.Id).Order());
+        Assert.Equal(2, group.MembersPreview.Count);
+        Assert.DoesNotContain(group.MembersPreview, m => m.Id == a.Id);
+        Assert.Contains(group.Id, (await _kit.ListAsync(c)).Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task Creating_a_group_with_the_member_set_of_one_the_creator_is_in_returns_that_group()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+        var (_, original) = await CreateGroupAsync(a, "First", b.Id, c.Id);
+
+        // Another order, a duplicate, the creator listed again and another name: still the same set.
+        var (response, again) = await CreateGroupAsync(a, "Second", c.Id, b.Id, c.Id, a.Id);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(original!.Id, again!.Id);
+        Assert.Equal("First", again.Name);
+
+        // Any member creating it gets the same group; another set is a new group.
+        var (_, fromB) = await CreateGroupAsync(b, "Third", a.Id, c.Id);
+        var (_, smaller) = await CreateGroupAsync(a, "First", b.Id);
+        var d = await _kit.PlayerAsync();
+        var (_, withOutsider) = await CreateGroupAsync(d, "First", a.Id, b.Id, c.Id);
+        Assert.Equal(original.Id, fromB!.Id);
+        Assert.NotEqual(original.Id, smaller!.Id);
+        Assert.NotEqual(original.Id, withOutsider!.Id);
+    }
+
+    [Fact]
+    public async Task A_group_holds_at_most_twenty_players_and_needs_one_other()
+    {
+        var creator = await _kit.PlayerAsync();
+        var others = new List<Guid>();
+        for (var i = 0; i < 20; i++)
+        {
+            others.Add((await _kit.PlayerAsync()).Id);
+        }
+
+        var (nineteen, group) = await CreateGroupAsync(creator, "Twenty", [.. others.Take(19)]);
+        Assert.Equal(HttpStatusCode.Created, nineteen.StatusCode);
+        Assert.Equal(20, group!.MemberCount);
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "TwentyOne", [.. others])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "Alone")).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "Self", creator.Id)).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "   ", others[0])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, new string('x', 41), others[0])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await CreateGroupAsync(creator, "Ghost", Guid.CreateVersion7())).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_member_can_leave_a_group_and_then_loses_all_access_while_the_others_keep_it()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+        var (_, group) = await CreateGroupAsync(a, "Crew", b.Id, c.Id);
+        await _kit.SendAsync(a, group!.Id, "before");
+
+        using (var client = _kit.As(b))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/conversations/{group.Id}/members/me", Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, await _kit.StatusOfGetAsync(b, $"/api/v1/conversations/{group.Id}/messages"));
+        Assert.Empty(await _kit.ListAsync(b));
+        Assert.Equal(0, await _kit.UnreadAsync(b));
+        Assert.Equal(2, (await _kit.ListAsync(c)).Single().MemberCount);
+
+        // The leaver is no longer "currently in" the group, so the same set makes a new one.
+        var (response, fresh) = await CreateGroupAsync(a, "Crew", b.Id, c.Id);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.NotEqual(group.Id, fresh!.Id);
+    }
+
+    [Fact]
+    public async Task A_group_everyone_has_left_stays_invisible_and_direct_chats_cannot_be_left()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var (_, group) = await CreateGroupAsync(a, "Pair", b.Id);
+        var direct = await _kit.OpenDirectAsync(a, b);
+
+        foreach (var player in new[] { a, b })
+        {
+            using var client = _kit.As(player);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/conversations/{group!.Id}/members/me", Ct)).StatusCode);
+        }
+
+        Assert.Equal([direct.Id], (await _kit.ListAsync(a)).Select(i => i.Id));
+
+        using var leaver = _kit.As(a);
+        Assert.Equal(HttpStatusCode.BadRequest, (await leaver.DeleteAsync($"/api/v1/conversations/{direct.Id}/members/me", Ct)).StatusCode);
+    }
+
+    // ── Guild channel ─────────────────────────────────────────────────────────
+
+    private async Task<(Guid WorldId, ChatPlayer Leader, GuildResponse Guild, Guid ChannelId)> GuildWithChannelAsync()
+    {
+        var worldId = await _kit.NewWorldAsync();
+        var leader = await _kit.PlayerWithRealmAsync(worldId);
+        var guild = await _kit.FoundGuildAsync(leader, worldId);
+        var item = Assert.Single(await _kit.ListAsync(leader));
+        return (worldId, leader, guild, item.Id);
+    }
+
+    [Fact]
+    public async Task Founding_a_guild_creates_its_channel_with_the_founder_as_the_only_member()
+    {
+        var (_, leader, guild, channelId) = await GuildWithChannelAsync();
+
+        using var client = _kit.As(leader);
+        var channel = await (await client.GetAsync($"/api/v1/conversations/{channelId}", Ct)).ReadStrictAsync<ConversationItemResponse>(Ct);
+
+        Assert.Equal("guild", channel.Kind);
+        Assert.Equal(guild.Id, channel.Guild!.Id);
+        Assert.Equal(guild.Name, channel.Guild.Name);
+        Assert.Equal(guild.Tag, channel.Guild.Tag);
+        Assert.Equal(1, channel.MemberCount);
+        Assert.Null(channel.Name);
+    }
+
+    [Fact]
+    public async Task A_guild_member_sees_only_the_messages_sent_from_joining_on()
+    {
+        var (worldId, leader, guild, channelId) = await GuildWithChannelAsync();
+        await _kit.SendAsync(leader, channelId, "old news");
+
+        var joiner = await _kit.PlayerWithRealmAsync(worldId);
+        await _kit.JoinGuildAsync(joiner, guild.Id);
+
+        var item = Assert.Single(await _kit.ListAsync(joiner));
+        Assert.Equal(channelId, item.Id);
+        Assert.Equal(2, item.MemberCount);
+        Assert.Null(item.LastMessage);
+        Assert.Equal(0, item.UnreadCount);
+        Assert.Empty(await _kit.MessagesAsync(joiner, channelId));
+        Assert.Equal(0, await _kit.UnreadAsync(joiner));
+        Assert.Equal(0, await _kit.MarkReadAsync(joiner, channelId));
+
+        await _kit.SendAsync(leader, channelId, "welcome");
+        await _kit.SendAsync(joiner, channelId, "thanks");
+
+        Assert.Equal(["thanks", "welcome"], (await _kit.MessagesAsync(joiner, channelId)).Select(m => m.Body));
+        Assert.Equal(["thanks", "welcome", "old news"], (await _kit.MessagesAsync(leader, channelId)).Select(m => m.Body));
+        Assert.Equal(1, await _kit.UnreadAsync(joiner));
+        Assert.Equal("thanks", Assert.Single(await _kit.ListAsync(joiner)).LastMessage!.BodyPreview);
+    }
+
+    [Fact]
+    public async Task Leaving_or_being_kicked_from_the_guild_ends_all_access_and_a_rejoin_starts_afresh()
+    {
+        var (worldId, leader, guild, channelId) = await GuildWithChannelAsync();
+        var leaving = await _kit.PlayerWithRealmAsync(worldId);
+        var kicked = await _kit.PlayerWithRealmAsync(worldId);
+        await _kit.JoinGuildAsync(leaving, guild.Id);
+        await _kit.JoinGuildAsync(kicked, guild.Id);
+        await _kit.SendAsync(leader, channelId, "while you were here");
+
+        using (var client = _kit.As(leaving))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/leave", new { }, Ct)).StatusCode);
+        }
+
+        using (var client = _kit.As(leader))
+        {
+            Assert.Equal(HttpStatusCode.OK, (await client.PostJsonAsync(
+                $"/api/v1/guilds/{guild.Id}/members/{kicked.Id}/kick", new { }, Ct)).StatusCode);
+        }
+
+        foreach (var gone in new[] { leaving, kicked })
+        {
+            Assert.Empty(await _kit.ListAsync(gone));
+            Assert.Equal(HttpStatusCode.NotFound, await _kit.StatusOfGetAsync(gone, $"/api/v1/conversations/{channelId}/messages"));
+            Assert.Equal(0, await _kit.UnreadAsync(gone));
+        }
+
+        Assert.Equal(1, (await _kit.ListAsync(leader)).Single().MemberCount);
+
+        await _kit.JoinGuildAsync(leaving, guild.Id);
+        Assert.Empty(await _kit.MessagesAsync(leaving, channelId));
+    }
+
+    [Fact]
+    public async Task Disbanding_the_guild_removes_the_last_member_from_the_channel_and_a_channel_cannot_be_left()
+    {
+        var (_, leader, guild, channelId) = await GuildWithChannelAsync();
+
+        using var client = _kit.As(leader);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.DeleteAsync($"/api/v1/conversations/{channelId}/members/me", Ct)).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await client.PostJsonAsync($"/api/v1/guilds/{guild.Id}/leave", new { }, Ct)).StatusCode);
+
+        Assert.Empty(await _kit.ListAsync(leader));
+        Assert.Equal(HttpStatusCode.NotFound, await _kit.StatusOfGetAsync(leader, $"/api/v1/conversations/{channelId}"));
+    }
+
+    [Fact]
+    public async Task Every_guild_has_its_own_channel()
+    {
+        var (_, _, _, first) = await GuildWithChannelAsync();
+        var (_, other, _, second) = await GuildWithChannelAsync();
+
+        Assert.NotEqual(first, second);
+        Assert.Equal(HttpStatusCode.NotFound, await _kit.StatusOfGetAsync(other, $"/api/v1/conversations/{first}"));
+    }
+
+    // ── Reporting a message ───────────────────────────────────────────────────
+
+    private async Task<HttpStatusCode> ReportAsync(ChatPlayer who, Guid messageId)
+    {
+        using var client = _kit.As(who);
+        return (await client.PostJsonAsync($"/api/v1/messages/{messageId}/report", new ReportMessageRequest("rude"), Ct)).StatusCode;
+    }
+
+    [Fact]
+    public async Task A_message_can_be_reported_by_current_members_of_its_conversation_only()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var c = await _kit.PlayerAsync();
+        var outsider = await _kit.PlayerAsync();
+        var (_, group) = await CreateGroupAsync(a, "Crew", b.Id, c.Id);
+        var message = await _kit.SendAsync(a, group!.Id, "insult");
+
+        Assert.Equal(HttpStatusCode.Created, await ReportAsync(b, message.Id));
+        Assert.Equal(HttpStatusCode.OK, await ReportAsync(b, message.Id));
+        Assert.Equal(HttpStatusCode.NotFound, await ReportAsync(outsider, message.Id));
+
+        using (var client = _kit.As(c))
+        {
+            await client.DeleteAsync($"/api/v1/conversations/{group.Id}/members/me", Ct);
+        }
+
+        Assert.Equal(HttpStatusCode.NotFound, await ReportAsync(c, message.Id));
+        Assert.Equal(HttpStatusCode.NotFound, await ReportAsync(a, Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public async Task A_guild_member_cannot_report_a_message_sent_before_joining()
+    {
+        var (worldId, leader, guild, channelId) = await GuildWithChannelAsync();
+        var before = await _kit.SendAsync(leader, channelId, "before");
+        var joiner = await _kit.PlayerWithRealmAsync(worldId);
+        await _kit.JoinGuildAsync(joiner, guild.Id);
+        var after = await _kit.SendAsync(leader, channelId, "after");
+
+        Assert.Equal(HttpStatusCode.NotFound, await ReportAsync(joiner, before.Id));
+        Assert.Equal(HttpStatusCode.Created, await ReportAsync(joiner, after.Id));
+    }
+
+    // ── Shared reports ────────────────────────────────────────────────────────
+
+    private async Task<(Guid WorldId, ChatPlayer Sharer, ChatPlayer Foe, ChatPlayer Friend, Guid ChatId)> SharingSetupAsync()
+    {
+        var worldId = await _kit.NewWorldAsync();
+        var sharer = await _kit.PlayerWithRealmAsync(worldId);
+        var foe = await _kit.PlayerWithRealmAsync(worldId);
+        var friend = await _kit.PlayerAsync();
+        var chat = await _kit.OpenDirectAsync(sharer, friend);
+        return (worldId, sharer, foe, friend, chat.Id);
+    }
+
+    [Fact]
+    public async Task A_player_can_only_share_a_report_they_are_a_party_to()
+    {
+        var (worldId, sharer, foe, _, chatId) = await SharingSetupAsync();
+        var uninvolved = await _kit.PlayerWithRealmAsync(worldId);
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+
+        using var client = _kit.As(uninvolved);
+        var chatWithSomeone = await _kit.OpenDirectAsync(uninvolved, sharer);
+        var refused = await client.PostJsonAsync(
+            $"/api/v1/conversations/{chatWithSomeone.Id}/messages",
+            new SendConversationMessageRequest(null, [new ShareReportRequest(worldId, "battle", report)]), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+
+        // Wrong kind or wrong world is not the same report.
+        using var own = _kit.As(sharer);
+        foreach (var share in new[]
+        {
+            new ShareReportRequest(worldId, "trade", report),
+            new ShareReportRequest(worldId, "nonsense", report),
+            new ShareReportRequest(Guid.CreateVersion7(), "battle", report),
+            new ShareReportRequest(worldId, "battle", Guid.CreateVersion7()),
+        })
+        {
+            var response = await own.PostJsonAsync(
+                $"/api/v1/conversations/{chatId}/messages", new SendConversationMessageRequest("look", [share]), Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        Assert.Empty(await _kit.MessagesAsync(sharer, chatId));
+    }
+
+    [Fact]
+    public async Task A_recipient_who_is_no_party_reads_the_shared_report_from_the_sharers_side()
+    {
+        var (worldId, sharer, foe, friend, chatId) = await SharingSetupAsync();
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+
+        var sent = await _kit.SendAsync(sharer, chatId, null, new ShareReportRequest(worldId, "battle", report));
+        Assert.Equal(string.Empty, sent.Body);
+        var card = Assert.Single(sent.Attachments);
+        Assert.Equal("battle", card.Kind);
+        Assert.Equal(report, card.ReportId);
+        Assert.Equal(worldId, card.WorldId);
+        Assert.Equal("victory", card.Outcome);
+        Assert.Equal("attack", card.Mission);
+
+        var listed = Assert.Single(await _kit.MessagesAsync(friend, chatId));
+        Assert.Equal(card.AttachmentId, Assert.Single(listed.Attachments).AttachmentId);
+        Assert.Equal(1, Assert.Single(await _kit.ListAsync(friend)).LastMessage!.AttachmentCount);
+
+        // The recipient has no realm in the report's world side at all, yet reads it, with the sharer as "you".
+        using var client = _kit.As(friend);
+        var response = await client.GetAsync($"/api/v1/conversations/{chatId}/attachments/{card.AttachmentId}", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var shared = await response.ReadStrictAsync<SharedReportResponse>(Ct);
+        Assert.Equal("battle", shared.Kind);
+        var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(SqliteApiFixture.StrictJson)!;
+        Assert.Equal(report, dto.Id);
+        Assert.Equal("attacker", dto.ViewerSide);
+
+        // The defender's chat shows it from the defender's side only when the defender shares it.
+        var foeFriend = await _kit.PlayerAsync();
+        var foeChat = await _kit.OpenDirectAsync(foe, foeFriend);
+        var foeCard = Assert.Single((await _kit.SendAsync(
+            foe, foeChat.Id, "they hit me", new ShareReportRequest(worldId, "battle", report))).Attachments);
+        Assert.Equal("defeat", foeCard.Outcome);
+    }
+
+    [Fact]
+    public async Task Only_members_of_the_conversation_can_read_its_shared_reports()
+    {
+        var (worldId, sharer, foe, _, chatId) = await SharingSetupAsync();
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var card = Assert.Single((await _kit.SendAsync(sharer, chatId, "x", new ShareReportRequest(worldId, "battle", report))).Attachments);
+
+        // The foe is a party to the report but not in this conversation.
+        Assert.Equal(HttpStatusCode.NotFound,
+            await _kit.StatusOfGetAsync(foe, $"/api/v1/conversations/{chatId}/attachments/{card.AttachmentId}"));
+        // An attachment of another conversation is not found under this one.
+        var other = await _kit.OpenDirectAsync(sharer, foe);
+        Assert.Equal(HttpStatusCode.NotFound,
+            await _kit.StatusOfGetAsync(sharer, $"/api/v1/conversations/{other.Id}/attachments/{card.AttachmentId}"));
+    }
+
+    [Fact]
+    public async Task A_guild_member_cannot_open_a_report_shared_before_they_joined()
+    {
+        var (worldId, leader, guild, channelId) = await GuildWithChannelAsync();
+        var foe = await _kit.PlayerWithRealmAsync(worldId);
+        var report = await _kit.PlantBattleAsync(worldId, leader.OwnerId!, foe.OwnerId!);
+        var shared = await _kit.SendAsync(leader, channelId, "see", new ShareReportRequest(worldId, "battle", report));
+        var joiner = await _kit.PlayerWithRealmAsync(worldId);
+        await _kit.JoinGuildAsync(joiner, guild.Id);
+
+        var attachmentId = shared.Attachments.Single().AttachmentId;
+        Assert.Equal(HttpStatusCode.NotFound, await _kit.StatusOfGetAsync(joiner, $"/api/v1/conversations/{channelId}/attachments/{attachmentId}"));
+        Assert.Equal(HttpStatusCode.OK, await _kit.StatusOfGetAsync(leader, $"/api/v1/conversations/{channelId}/attachments/{attachmentId}"));
+    }
+
+    [Fact]
+    public async Task A_message_carries_at_most_ten_reports_and_a_trade_report_shares_too()
+    {
+        var (worldId, sharer, foe, friend, chatId) = await SharingSetupAsync();
+        var battle = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var trade = await _kit.PlantTradeAsync(worldId, foe.OwnerId!, sharer.OwnerId!);
+
+        using var client = _kit.As(sharer);
+        var eleven = Enumerable.Range(0, 11).Select(_ => new ShareReportRequest(worldId, "battle", battle)).ToList();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostJsonAsync(
+            $"/api/v1/conversations/{chatId}/messages", new SendConversationMessageRequest("many", eleven), Ct)).StatusCode);
+
+        var two = await _kit.SendAsync(sharer, chatId, "both", new ShareReportRequest(worldId, "battle", battle), new ShareReportRequest(worldId, "trade", trade));
+        Assert.Equal(["battle", "trade"], two.Attachments.Select(a => a.Kind));
+
+        using var reader = _kit.As(friend);
+        var tradeCard = await reader.GetAsync($"/api/v1/conversations/{chatId}/attachments/{two.Attachments[1].AttachmentId}", Ct);
+        var dto = ((JsonElement)(await tradeCard.ReadStrictAsync<SharedReportResponse>(Ct)).Report)
+            .Deserialize<TradeReportResponse>(SqliteApiFixture.StrictJson)!;
+        Assert.Equal("acceptor", dto.ViewerSide);
+    }
+}
