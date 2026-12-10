@@ -47,8 +47,8 @@ public enum ExploreReveal
     Settlements = 2,
 }
 
-/// <summary>The next instant an army reveals something (<see cref="ArmySight.NextExplore"/>) and what.</summary>
-public readonly record struct ExploreDueAt(DateTimeOffset At, ExploreReveal Reveal);
+/// <summary>The next instant an army reveals something (<see cref="ArmySight.NextExplore"/>), what, and the chunks of unseen islands its disc newly reaches then.</summary>
+public readonly record struct ExploreDueAt(DateTimeOffset At, ExploreReveal Reveal, IReadOnlyList<FogChunkCoord> IslandChunks);
 
 /// <summary>
 /// When a foreign army enters, crosses and leaves a viewer's sight (<c>docs/plans/push-channel-phase3.md</c>, 3a). Every predicate is the
@@ -153,9 +153,16 @@ public static class ArmySight
 
     /// <summary>What happens to the viewers of <paramref name="target"/> at the instant <paramref name="at"/>, compared with one tick before.</summary>
     public static Change ChangeAt(
-        Movement.Movement target, DateTimeOffset at, IReadOnlyCollection<SightViewer> candidates, string ownerGroup, bool ownerGroupSees)
+        Movement.Movement target, DateTimeOffset at, IReadOnlyCollection<SightViewer> candidates, string ownerGroup, bool ownerGroupSees) =>
+        ChangeBetween(target, at - TimeSpan.FromTicks(1), at, candidates, ownerGroup, ownerGroupSees);
+
+    /// <summary>
+    /// What happened to the viewers of <paramref name="target"/> between <paramref name="before"/> and <paramref name="at"/>: what
+    /// <see cref="ChangeAt"/> says when a scheduler settles an instant late and the sight moved on in between.
+    /// </summary>
+    public static Change ChangeBetween(
+        Movement.Movement target, DateTimeOffset before, DateTimeOffset at, IReadOnlyCollection<SightViewer> candidates, string ownerGroup, bool ownerGroupSees)
     {
-        var before = at - TimeSpan.FromTicks(1);
         var viewersBefore = ViewersAt(target, before, candidates, ownerGroup, ownerGroupSees);
         var viewersNow = ViewersAt(target, at, candidates, ownerGroup, ownerGroupSees);
         var moved = target.PositionAt(before) != target.PositionAt(at);
@@ -250,11 +257,12 @@ public static class ArmySight
 
         var touchedChunks = new HashSet<FogChunkCoord>();
         var nearZones = new HashSet<int>();
-        var revealAt = new Dictionary<int, ExploreReveal>();
+        var revealAt = new Dictionary<int, (ExploreReveal Reveal, List<FogChunkCoord> Chunks)>();
         var maxIndex = movement.Path.Count - 1;
         for (var index = 0; index <= maxIndex; index++)
         {
             var reveal = ExploreReveal.None;
+            var reached = new List<FogChunkCoord>();
             var hex = movement.Path[index];
             if (islandChunks.Count > 0)
             {
@@ -263,6 +271,7 @@ public static class ArmySight
                     if (touchedChunks.Add(chunk) && islandChunks.Contains(chunk))
                     {
                         reveal |= ExploreReveal.Camps;
+                        reached.Add(chunk);
                     }
                 }
             }
@@ -278,7 +287,7 @@ public static class ArmySight
 
             if (index > 0 && reveal != ExploreReveal.None)
             {
-                revealAt[index] = reveal;
+                revealAt[index] = (reveal, reached);
             }
         }
 
@@ -286,15 +295,20 @@ public static class ArmySight
         {
             // A crossing may stand for several indices at once: everything up to the reached one counts.
             var reveal = ExploreReveal.None;
+            var chunks = new List<FogChunkCoord>();
             var from = movement.ReachedIndexAt(crossing.At - TimeSpan.FromTicks(1)) + 1;
             for (var i = from; i <= crossing.Index; i++)
             {
-                reveal |= revealAt.GetValueOrDefault(i);
+                if (revealAt.TryGetValue(i, out var found))
+                {
+                    reveal |= found.Reveal;
+                    chunks.AddRange(found.Chunks);
+                }
             }
 
             if (reveal != ExploreReveal.None)
             {
-                return new ExploreDueAt(crossing.At, reveal);
+                return new ExploreDueAt(crossing.At, reveal, chunks);
             }
         }
 

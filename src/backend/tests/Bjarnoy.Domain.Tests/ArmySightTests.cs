@@ -253,7 +253,9 @@ public sealed class ArmySightTests
         }
 
         Assert.NotNull(expectedAt);
-        Assert.Equal(new ExploreDueAt(expectedAt.Value, expected), next);
+        Assert.Equal(expectedAt.Value, next!.Value.At);
+        Assert.Equal(expected, next.Value.Reveal);
+        Assert.Equal(chunk, Assert.Single(next.Value.IslandChunks));
         Assert.True(next!.Value.Reveal.HasFlag(ExploreReveal.Camps));
 
         // After that crossing the next one is the zone's, and after both nothing is left on this leg.
