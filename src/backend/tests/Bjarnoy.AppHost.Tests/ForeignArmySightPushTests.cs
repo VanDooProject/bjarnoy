@@ -144,19 +144,22 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
         Assert.Equal(System.Net.HttpStatusCode.Created, dispatch.StatusCode);
         var army = (await dispatch.Content.ReadFromJsonAsync<ArmyResponse>(cancellationToken))!;
 
-        // Landing 0.3 game minutes (eighteen seconds) from now: the army reaches the defender's sight on the way, while the stream listens.
+        // Landing at 35 % of the way's own duration from now puts the army 65 % along it: still outside the defender's sight (a Longhouse
+        // sees a few hexes of a way of eighteen or more), and about a minute from stepping into it.
+        var journey = army.Movement!.ArrivesAt - army.Movement.DepartedAt;
+        var remaining = journey * 0.35;
         (await adminHttpClient.PatchAsJsonAsync(
             $"/api/v1/admin/armies/{army.Id}",
-            new AdminEditArmyRequest(ArriveInMinutes: 0.3),
+            new AdminEditArmyRequest(ArriveInMinutes: remaining.TotalMinutes),
             cancellationToken)).EnsureSuccessStatusCode();
 
-        // The dispatch and the edit are the army's only Version changes, and its start is further from the defender than its sight reaches:
-        // the army is in nobody's sight now, so neither change can have told the defender anything (a `seen` item has no audience). What
-        // the stream names from here on is the army stepping into sight. (The one read here is the proof, made after both changes.)
+        // The dispatch and the edit are the army's only Version changes. It stands outside everybody's sight after both (the one read here
+        // is the proof), so neither can have told the defender anything: a `seen` item has no audience. What the stream names from here on
+        // is the army stepping into sight.
         var inSightNow = await rivalHttpClient.GetFromJsonAsync<ForeignArmyResponse[]>($"/api/v1/worlds/{world.Id}/foreign-armies", cancellationToken);
         Assert.Empty(inSightNow!);
         defenderStream.Clear();
 
-        await defenderStream.WaitForAsync(["foreignArmies"], PushDeadline, cancellationToken);
+        await defenderStream.WaitForAsync(["foreignArmies"], remaining + PushDeadline, cancellationToken);
     }
 }
