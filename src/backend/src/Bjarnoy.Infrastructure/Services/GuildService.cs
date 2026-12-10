@@ -596,6 +596,7 @@ public sealed class GuildService(
 
         // An accepted treaty makes the two guilds' settlements allies of each other in the world list.
         await AddWorldSettlementsEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
+        await AddForeignArmiesEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new GuildTreatyResult(GuildRejection.None, treaty);
     }
@@ -630,6 +631,7 @@ public sealed class GuildService(
         treaty.RespondedByUserId = actingUserId;
 
         await AddWorldSettlementsEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
+        await AddForeignArmiesEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Treaty {TreatyId} broken by {ActingUserId}.", treatyId, actingUserId);
@@ -686,6 +688,39 @@ public sealed class GuildService(
         foreach (var world in worlds)
         {
             _dbContext.Outbox.AddBroadcast(world, PushKind.WorldSettlements);
+        }
+    }
+
+    /// <summary>
+    /// A treaty makes the armies of the two guilds allies of each other: <c>foreignArmies</c> carries the relation of each army in sight,
+    /// so every realm of every member of both guilds reads them again (the army scheduler's items only announce movement).
+    /// </summary>
+    private async Task AddForeignArmiesEventAsync(IReadOnlyList<Guid> guildIds, CancellationToken cancellationToken)
+    {
+        var members = await _dbContext.GuildMemberships
+            .AsNoTracking()
+            .Where(m => guildIds.Contains(m.GuildId))
+            .Select(m => new { m.UserId, m.Guild!.WorldId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var world in members.Select(m => m.WorldId).Distinct())
+        {
+            var userIds = members.Where(m => m.WorldId == world).Select(m => m.UserId).ToList();
+            var fromSettlements = await _dbContext.Settlements
+                .AsNoTracking()
+                .Where(s => s.WorldId == world && userIds.Contains(s.UserId))
+                .Select(s => s.OwnerId)
+                .Distinct()
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            var fromArmies = await _dbContext.Armies
+                .AsNoTracking()
+                .Where(a => a.WorldId == world && userIds.Contains(a.UserId))
+                .Select(a => a.OwnerId)
+                .Distinct()
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var owner in fromSettlements.Concat(fromArmies).Distinct())
+            {
+                _dbContext.Outbox.Add(world, owner, PushKind.ForeignArmies);
+            }
         }
     }
 
