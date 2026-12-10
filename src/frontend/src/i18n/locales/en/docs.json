@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
-        "realm": "A new settlement keeps its distance from your claim, towers included."
+        "realm": "Settlers found on a free spot outside every realm."
       },
       "beachCamp": {
         "founding": "Camp builders are trained at the same Cart Workshop as settlers.",

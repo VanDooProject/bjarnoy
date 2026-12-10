@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
         "wildlifeCamps": "Starke Reviere können Siedler unterwegs überfallen.",
-        "realm": "Eine neue Siedlung hält Abstand zu deinem Reich, Wachtürme eingerechnet."
+        "realm": "Siedler gründen auf einem freien Feld außerhalb jedes Reichs."
       },
       "beachCamp": {
         "founding": "Lagerbauer bildest du in derselben Wagnerei aus wie Siedler.",
