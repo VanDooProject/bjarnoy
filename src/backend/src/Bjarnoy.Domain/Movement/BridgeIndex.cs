@@ -48,8 +48,8 @@ public sealed record TimedBridge(HexCoord Coord, Guid OwnerKey, bool OutsideReal
 /// <remarks>
 /// A wide river is impassable to land armies; a bridge on it opens it (<c>docs/design/economy.md</c> section 5). By level: 1 (causeway) costs
 /// <c>1.0 + <see cref="HexPathfinder.CausewayCrossingCost"/></c>, 2 (footbridge) <c>1.0 + <see cref="HexPathfinder.FootbridgeCrossingCost"/></c>,
-/// 3 (king's bridge) the land terrain's own cost, all for every army, the owner's included; 4 (guarded bridge) the terrain's cost for the
-/// owner's armies and their friends (the same guild, or guilds at peace, like a palisade gate) and impassable for everyone else. Fleets are unaffected.
+/// 3 (king's bridge) <c>1.0 + <see cref="HexPathfinder.KingsBridgeCrossingCost"/></c>, all for every army, the owner's included; 4 (guarded
+/// bridge) the king's bridge price for the owner's armies and their friends (the same guild, or guilds at peace, like a palisade gate) and impassable for everyone else. Fleets are unaffected.
 /// A ford (a bear rapids hex, <c>docs/design/troop-movement-range.md</c> section 5) opens its wide river at the stream price <c>1.0 + <see cref="HexPathfinder.RiverCrossingCost"/></c>
 /// for every army; a standing bridge on the ford hex wins over it (its own price, a guarded one's refusal included).
 /// </remarks>

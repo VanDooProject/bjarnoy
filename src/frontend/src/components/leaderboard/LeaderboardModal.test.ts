@@ -59,10 +59,9 @@ describe('LeaderboardModal on a phone', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/settlement', component: { template: '<div />' } },
-        { path: '/leaderboards', component: { template: '<div />' } },
       ],
     });
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
     const wrapper = mount(LeaderboardModal, {
       global: { plugins: [router, createTestI18n({ leaderboard: enLeaderboard, profile: enProfile })] },
@@ -81,7 +80,7 @@ describe('LeaderboardModal on a phone', () => {
     // First back: from the board to the list; the modal stays open.
     await wrapper.get('.back-button').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/leaderboards');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?leaderboards');
     expect(wrapper.get('.mobile-title').text()).toBe('Leaderboards');
     expect(wrapper.find('.picker').exists()).toBe(true);
 

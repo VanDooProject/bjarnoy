@@ -1,25 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { updateNavigationGuard } from '../lib/appUpdate';
 import { resolveAuthGuard } from './authGuard';
+import { resolveFoundingGuard } from './foundingGuard';
 import { awaitShowcaseManifests, startAtlasManifestLoad } from './atlasGuard';
 import { useAuthStore } from '../stores/auth';
 import { usePlayerStore } from '../stores/player';
-// Not lazy-loaded like the other views below: App.vue's ProfileModal.vue
-// statically imports this same component (the profile routes render as a
-// modal over the background route now, not through <router-view> — see
-// App.vue's own comment), so it's always in the main bundle regardless of
-// what this router route does. Pointing the route at the same static import
-// avoids Vite's "ineffective dynamic import" warning for no benefit.
-import ProfileView from '../views/ProfileView.vue';
-// Same reasoning as ProfileView above: LeaderboardModal.vue/GuildModal.vue
-// (App.vue's modal-route pattern) statically import these same components,
-// so pointing the routes at the same static imports avoids Vite's
-// "ineffective dynamic import" warning for no benefit.
-import LeaderboardView from '../views/LeaderboardView.vue';
-import GuildView from '../views/GuildView.vue';
-import ReportsView from '../views/ReportsView.vue';
-import DeviceSettings from '../components/settings/DeviceSettings.vue';
-
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
@@ -66,48 +51,6 @@ export const router = createRouter({
       component: () => import('../views/MapView.vue'),
     },
     {
-      // Own profile — needs a logged-in user to know whose it is.
-      path: '/profile',
-      name: 'own-profile',
-      component: ProfileView,
-      meta: { requiresAuth: true },
-    },
-    {
-      // Another player's public profile, by username.
-      path: '/profile/:userName',
-      name: 'profile',
-      component: ProfileView,
-    },
-    {
-      // Per-device settings (HUD, ring size, graphics) — no account needed.
-      path: '/settings',
-      name: 'settings',
-      component: DeviceSettings,
-    },
-    {
-      path: '/leaderboards',
-      name: 'leaderboards',
-      component: LeaderboardView,
-    },
-    {
-      path: '/guild',
-      name: 'guild',
-      component: GuildView,
-    },
-    {
-      // Issue #40 phase 3: battle-reports inbox, and the same view's detail
-      // mode when a report id is in the URL (so a report can be deep-linked/
-      // shared, e.g. from a future notification) — see ReportsView.vue.
-      path: '/reports',
-      name: 'reports',
-      component: ReportsView,
-    },
-    {
-      path: '/reports/:reportId',
-      name: 'report-detail',
-      component: ReportsView,
-    },
-    {
       // Issue #40 phase 7: the premium fight simulator — the one endpoint in
       // this game that actually requires login (every other troop endpoint
       // works anonymously), so it needs `requiresAuth` even though most
@@ -122,18 +65,10 @@ export const router = createRouter({
       component: () => import('../views/SimulatorView.vue'),
       meta: { requiresAuth: true },
     },
-    {
-      path: '/messages',
-      name: 'messages',
-      component: () => import('../views/MessagesView.vue'),
-      meta: { requiresAuth: true },
-    },
-    {
-      path: '/messages/:userId',
-      name: 'conversation',
-      component: () => import('../views/ConversationView.vue'),
-      meta: { requiresAuth: true },
-    },
+    // Messages is a window over the game now (lib/modalRoute.ts); the old pages' links keep working. The auth guard asks for a
+    // login on the way (`windowRequiresAuth`).
+    { path: '/messages', redirect: { path: '/settlement', query: { messages: null } } },
+    { path: '/messages/:userId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.userId) } }) },
     {
       path: '/impressum',
       name: 'impressum',
@@ -391,17 +326,5 @@ router.beforeEach(async (to) => {
   const authRedirect = resolveAuthGuard(to, auth);
   if (authRedirect !== true) return authRedirect;
 
-  const player = usePlayerStore();
-  // zip 6a: founding (and the guided build-2-more-buildings onboarding that
-  // follows it) only ever happens on the landing page now — the world map
-  // never founds a settlement. So `/settlement` (world mode included) requires an
-  // already-founded settlement, and `/` itself is done being the founding
-  // surface once onboarding is complete.
-  if (to.name === 'landing' && player.hasFoundedSettlement && player.onboardingComplete) {
-    return { name: 'settlement' };
-  }
-  if (to.name === 'settlement' && !player.hasFoundedSettlement) {
-    return { name: 'landing' };
-  }
-  return true;
+  return resolveFoundingGuard(to, usePlayerStore());
 });

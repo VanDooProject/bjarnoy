@@ -82,7 +82,7 @@ function contextFor(fixture: GoldenFixture, army: 'friendly' | 'friend' | 'enemy
     rules: RULES,
     hexesPerHour: 1,
     restrictions: {
-      ...palisadeRestrictions(walls, terrainAt, isWideRiver, walker, friends),
+      ...palisadeRestrictions(walls, terrainAt, isWideRiver, walker, friends, (c) => riverByKey.has(coordKey(c))),
       ...bridgeRestrictions(bridges, walker, friends, { hexes: new Set(fixture.fords.map(coordKey)), riverCrossingCost: RULES.riverCrossingCost }),
     },
   };

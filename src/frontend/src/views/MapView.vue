@@ -2,13 +2,13 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
-import { buildingName, terrainName } from '../i18n/catalogueNames';
-import { useRouter } from 'vue-router';
+import { buildingName, groundName } from '../i18n/catalogueNames';
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
-import { useDisplayedRoute } from '../composables/useDisplayedRoute';
 import { useMapFocus } from '../composables/useMapFocus';
-import { isModalRouteName } from '../lib/modalRoute';
+import { lowestOnScreen } from '../composables/useMapAnchor';
+import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
 import BuildingHudLayer from '../components/hud/BuildingHudLayer.vue';
@@ -23,6 +23,7 @@ import HudPanelColumn from '../components/hud/HudPanelColumn.vue';
 import HudPanelDock from '../components/hud/HudPanelDock.vue';
 import QuestTray from '../components/onboarding/QuestTray.vue';
 import QueueDrawer from '../components/hud/QueueDrawer.vue';
+import MessagesChip from '../components/hud/MessagesChip.vue';
 import ReportsChip from '../components/hud/ReportsChip.vue';
 import ReportsSheet from '../components/hud/ReportsSheet.vue';
 import ArmyPanel from '../components/hud/ArmyPanel.vue';
@@ -41,9 +42,7 @@ import RingMenuHost from '../components/hud/RingMenuHost.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
-  foundingLock,
   isCampSite,
-  isShorelineHex,
 } from '../lib/founding';
 import RingMenu, { type RingAction, type RingBuilding, type RingCategory } from '../components/hud/RingMenu.vue';
 import FogDebugPanel from '../components/hud/FogDebugPanel.vue';
@@ -61,7 +60,7 @@ import { useQuickUpgradeInput } from '../composables/useQuickUpgradeInput';
 import { useArmyFoundingOffers } from '../composables/useArmyFoundingOffers';
 import { realmToSwitchTo } from '../lib/realmTap';
 import { quickBuildFit, type QuickBuildFit } from '../lib/map/quickBuild';
-import { appendPaintHex, computeWallLine, type WallLine } from '../lib/map/wallPaintLine';
+import { computeWallLine, nearestDirection, wallPaintPath, type WallLine } from '../lib/map/wallPaintLine';
 import { motionPreferences } from '../lib/perf/motionPreferences';
 import { apiErrorMessage } from '../i18n/apiErrors';
 import { usePlayerStore } from '../stores/player';
@@ -85,19 +84,19 @@ import { useIsMobile } from '../composables/useIsMobile';
 import { useHasActiveDraft, useHudPanelContent } from '../composables/useHudPanelContent';
 import { reportsSheetOpen } from '../composables/useReportsSheet';
 import { useEscapeCancelsPlanning } from '../composables/useEscapeCancelsPlanning';
-import { parseKey, type AxialCoord } from '../lib/hex/coords';
+import { coordKey, parseKey, type AxialCoord } from '../lib/hex/coords';
 import { buildingArt } from '../lib/map/buildingArt';
 import { buildingStatsAt, buildingUpgradeCost, scaleOutput, upgradeRateGain } from '../lib/map/buildingEconomy';
 import { razeBlock, razeRefund, razeSeconds } from '../lib/map/raze';
 import { formatBuildTime, formatMissingResources, longhouseLock, scaledBuildSeconds } from '../lib/map/ringCatalogue';
 import { boundsClearOfDock, ringDockFor } from '../lib/map/ringDock';
 import { ringShapes } from '../lib/map/ringLayout';
-import { buildingEntryId, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
+import { buildingEntryId, cancelLabelKey, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
 import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
 import type { ArmyClickHit, ArmyOverlayData, ArmyOverlayMarker, HoverInfo, RenderMode } from '../lib/map/HexMapRenderer';
-import { isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
+import { isAttackableSettlement, isHostileWallTile, siegeAttackOptions } from '../lib/map/siegeRules';
 import {
   breachesWalls,
   classifyUnitSelection,
@@ -111,7 +110,7 @@ import { routeProgressAt } from '../lib/units/armyProgress';
 import { foreignArmyLiveCoord } from '../lib/map/armyOverlay';
 import { isGarrisonSpotTile } from '../lib/units/garrisonSpots';
 import { isHomeSourceId } from '../lib/units/sendSources';
-import { campLockAcross, foundingArmiesStandingAt, isFoundingMission, settlersForFoundingLock } from '../lib/units/foundingSources';
+import { campLockAcross, foundingArmiesStandingAt, isFoundingMission } from '../lib/units/foundingSources';
 import { useSendBlockText, useSendPickerRows, useSendSources } from '../composables/useSendSources';
 import { motionEnabled } from '../lib/motion';
 import { armyStacksAreFleet } from '../lib/units/armyDispatch';
@@ -146,8 +145,7 @@ const hudInsetBottomPx = computed(() => (hudBarAtBottom.value ? hudBarHeightPx.v
 const unitCatalogue = useUnitCatalogueStore();
 const guild = useGuildStore();
 const buildingCatalogue = useBuildingCatalogueStore();
-// The route this view renders, not the URL: under a modal route (App.vue) the URL is the modal's.
-const route = useDisplayedRoute();
+const route = useRoute();
 const router = useRouter();
 
 // One view/one persistent renderer serves both the settlement and the world
@@ -159,7 +157,7 @@ const router = useRouter();
 // from the route rather than tracked as separate local state, so a zoom
 // crossing, a nav click, browser back/forward, or a direct URL load all agree with the
 // renderer on what to show.
-const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world' : 'settlement'));
+const mode = computed<RenderMode>(() => (isWorldHash(route.hash) ? 'world' : 'settlement'));
 // Set right before a zoom-driven crossing pushes the route, and consumed by
 // the very next `mode` watcher run — distinguishes "the renderer already
 // switched mode itself, mid-gesture, camera untouched" from every other way
@@ -169,7 +167,7 @@ const mode = computed<RenderMode>(() => (isWorldHash(route.value.hash) ? 'world'
 let zoomDrivenTransition = false;
 function onZoomModeChange(next: RenderMode) {
   zoomDrivenTransition = true;
-  router.push({ path: '/settlement', hash: next === 'world' ? WORLD_HASH : '' });
+  router.push({ path: '/settlement', query: route.query, hash: next === 'world' ? WORLD_HASH : '' });
 }
 
 // ?debug=1 surfaces FogDebugPanel — same idea as window.__fogDebug (main.ts)
@@ -190,22 +188,39 @@ const canvasRef = ref<InstanceType<typeof SettlementCanvas> | null>(null);
 // Both modes keep their camera in the URL hash (lib/mapCameraHash.ts), so a reload or a shared link
 // lands on the same spot. Read once, before the first camera change rewrites the hash; a missing or
 // invalid hash leaves the default framing.
-const initialCameraView = parseCameraHash(route.value.hash);
+const initialCameraView = parseCameraHash(route.hash);
 const CAMERA_HASH_DEBOUNCE_MS = 300;
 let cameraHashTimer: ReturnType<typeof setTimeout> | undefined;
+// Set while a navigation away from the map is under way (its guards or its lazy page chunk can take a while): a camera write
+// then would be a newer navigation and cancel it. Cleared once any navigation settles, so an aborted leave writes again.
+let leaving = false;
 function onCameraChange() {
   clearTimeout(cameraHashTimer);
+  if (leaving) return;
   cameraHashTimer = setTimeout(writeCameraHash, CAMERA_HASH_DEBOUNCE_MS);
 }
+// The camera hash this view itself last wrote: the hash watcher below must not take it for a navigation to restore.
+let lastWrittenHash: string | null = null;
 function writeCameraHash() {
   const renderer = canvasRef.value?.renderer;
-  // The real URL, not `route`: under a modal route it is the modal's, and must not get a camera hash.
-  if (!renderer || router.currentRoute.value.path !== '/settlement') return;
-  // Not router.replace: that would run the route watchers; vue-router keeps its own state in history.state.
+  if (!renderer || route.path !== '/settlement') return;
   const hash = serializeCameraHash(renderer.cameraView, mode.value === 'world');
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${hash}`);
+  lastWrittenHash = hash;
+  // Through the router, keeping the query: a window open over the map stays in the URL next to the camera.
+  void router.replace({ path: route.path, query: route.query, hash });
 }
 onUnmounted(() => clearTimeout(cameraHashTimer));
+// A write still pending when the player navigates away would run mid-navigation and replace it with a write to this page.
+onBeforeRouteLeave(() => {
+  leaving = true;
+  clearTimeout(cameraHashTimer);
+});
+const settleLeave = () => {
+  leaving = false;
+};
+onUnmounted(router.afterEach(settleLeave));
+// A navigation that throws (a guard error, a page chunk that fails to load) never reaches afterEach.
+onUnmounted(router.onError(settleLeave));
 // Once the renderer has mounted and framed the settlement itself, the hash's view wins over that default.
 if (initialCameraView) {
   const stopRestore = watch(
@@ -412,8 +427,17 @@ watch(mode, (m) => {
 // fresh mount; this covers the map already being mounted. `flush: 'post'` runs it after the `mode` watcher above has
 // switched the renderer's mode.
 watch(
-  () => route.value.hash,
-  (hash) => {
+  [() => route.hash, () => JSON.stringify(openWindow(route.query))],
+  ([hash, shownWindow], [, previousWindow]) => {
+    // The hash this view wrote itself is the camera already on screen.
+    if (hash === lastWrittenHash) return;
+    // Leaving a window (closing it, or switching to another) is no camera navigation. One opened within the write debounce after
+    // a pan sits over an entry that still holds the hash from before that pan: keep the camera, and put its hash back into the
+    // URL. A link that opens a window does carry a camera and is restored below.
+    if (shownWindow !== previousWindow && previousWindow !== 'null') {
+      writeCameraHash();
+      return;
+    }
     const view = parseCameraHash(hash);
     if (view) canvasRef.value?.renderer?.restoreCameraView(view.coord, view.zoom);
   },
@@ -421,14 +445,14 @@ watch(
 );
 
 // "Show on map" requests (a report's location link, composables/useMapFocus.ts): centre and flash the hex, keeping the mode and
-// zoom the map is in. Applied only once the modal is closed and after the hash watcher above (`flush: 'post'`, defined later):
-// closing a modal pops history back to the entry whose URL still holds the camera from before it opened, and that restore must
+// zoom the map is in. Applied only once the window is closed and after the hash watcher above (`flush: 'post'`, defined later):
+// closing a window can pop history back to the entry whose URL holds the camera from before it opened, and that restore must
 // not undo this pan. Also fulfilled when the renderer only appears after the request was raised.
 const mapFocus = useMapFocus();
 watch(
-  [mapFocus.pending, () => canvasRef.value?.renderer, () => isModalRouteName(router.currentRoute.value.name)],
-  ([request, renderer, modalOpen]) => {
-    if (!request || !renderer || modalOpen) return;
+  [mapFocus.pending, () => canvasRef.value?.renderer, () => openWindow(router.currentRoute.value.query) !== null],
+  ([request, renderer, windowOpen]) => {
+    if (!request || !renderer || windowOpen) return;
     onQueueSelect(request.coord);
     mapFocus.clear();
   },
@@ -864,7 +888,7 @@ onUnmounted(() => stageObserver?.disconnect());
 // the panels' widths:
 //   columns         full height: top:76 (TopBar .hud-bar height 64, plus a 12px gap), bottom:16, left/right 16
 //   icon rail       left 16, or right of the left panel columns when they reach down to it (HudPanelColumn)
-//   panel widths    Construction 240, Garrison 240, Armies 260, Quests 280, Reports 280
+//   panel widths    Construction 240, Garrison 240, Armies 260, Quests 280, Reports 280, Messages 280
 // The left edge stays at the default Construction column (left 16 + 240 + 12 -> 268). The right edge is set by the widest
 // panel that can sit in the ring's way: Armies (260 wide, runs down to the bottom bound) beats Garrison (240) ->
 // right = stage width - (16 + 260 + 16), floored at 420. These are constants, not the live layout: every panel is treated
@@ -933,6 +957,8 @@ const hasActiveDraft = useHasActiveDraft();
 // The phone's Reports chip: in the settlement view, with reports to list and no order being composed. Without it the sheet closes too.
 const panelContent = useHudPanelContent();
 const showReportsChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.reports.value);
+// The phone's Messages chip: the same places and rule as the Reports chip (only while there are conversations to list).
+const showMessagesChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.messages.value);
 watch(showReportsChip, (shown) => {
   if (!shown) reportsSheetOpen.value = false;
 });
@@ -1017,7 +1043,7 @@ const isMineTile = computed(
 );
 
 // Issue: mobile army dispatch. Every tile's ring gets a "send army" bubble —
-// what it's called depends on who (if anyone) owns the tile: another player's
+// what it's called depends on who (if anyone) owns the tile: a hostile player's
 // settlement reads "Attack" and targets it directly; anything else (any hex of
 // the player's own realms, unclaimed ground, open water) reads "Send army here"
 // and opens the picker with the hex as a plain Move target. On a hex of one of
@@ -1030,8 +1056,9 @@ const isMineTile = computed(
 // pre-fills ArmyPanel's existing dispatch form, same as picking a mission tab
 // and a target there by hand.
 function sendMissionAt(tile: Tile): 'move' | 'attack' {
-  if (!tile.ownerId) return 'move';
-  return ownRealmAt(tile) ? 'move' : 'attack';
+  if (!tile.ownerId || ownRealmAt(tile)) return 'move';
+  // Only a hostile player's settlement is attacked: an own, a guildmate's or a peace partner's hex gets a plain "Send army here".
+  return isAttackableSettlement(world.model.getSettlement(tile.ownerId)) ? 'attack' : 'move';
 }
 /** The player's realm that owns `tile` (the open realm for its own or a linked member's hex), else null. */
 function ownRealmAt(tile: Tile): string | null {
@@ -1263,12 +1290,18 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
-const { foundingLockHint } = useArmyFoundingOffers();
+/** The Cancel bubble for the newest order still queued on the hex (build, upgrade or raze), or `undefined` when it has none. */
+function cancelActionFor(tile: Tile): RingAction | undefined {
+  const order = cancellableOrder(world.hud.queue, tile);
+  return order ? { id: 'cancel-build', label: t(cancelLabelKey(order)) } : undefined;
+}
+
+const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
 // the missing requirement (camp builders at home, the camp's cost), like a founding; the card shows the cost and the build time.
 function campActions(tile: Tile): RingAction[] {
-  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c))) return [];
+  if (DEMO_MODE || !isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), (c) => world.model.getRiverTile(c.q, c.r))) return [];
   // Unlocked while any realm's garrison or own army out in the field can set one up; else the open realm's shortfall shows.
   const lock = campLockAcross(world.sendRealms, unitCatalogue.byType);
   const missing = formatMissingResources(BEACH_CAMP_COST, world.hud.available);
@@ -1311,20 +1344,11 @@ function rootActionList(): RingAction[] {
     return [...siegeActions(tile), ...campActions(tile), sendArmyAction(tile)];
   }
   if (isUnclaimedTile.value) {
-    const onCoast = isShorelineHex(tile, world.model.terrainOf);
-    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
-    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, unitCatalogue.byType), world.hud.renown);
-    // An own army standing right here settles on the spot (on a shore the bubble stays "Land here").
+    // An own army standing right here settles on the spot.
     const settlesHere = foundingArmiesStandingAt('found', world.sendRealms, tile, Date.now()).length > 0;
+    const founding = foundingBubbleAt(tile, settlesHere);
     return [
-      {
-        id: onCoast ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-        label: onCoast
-          ? t('hud.ringMenu.actions.landHere')
-          : t(settlesHere ? 'hud.ringMenu.actions.settleHere' : 'hud.ringMenu.actions.sendSettlers'),
-        disabled: lock !== null,
-        hint: lock ? foundingLockHint(lock) : undefined,
-      },
+      ...(founding ? [founding] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1345,22 +1369,7 @@ function rootActionList(): RingAction[] {
     // used for Raze/Train/Attack above, not a new affordance.
     // An order still in the queue (under construction or waiting for a slot) takes Upgrade's place: the hex takes no further
     // order then (one per hex), and Cancel takes it back.
-    const cancellable = cancellableOrder(world.hud.queue, tile);
-    const actions: RingAction[] = [
-      cancellable
-        ? {
-            id: 'cancel-build',
-            label: t(
-              cancellable.kind === 'raze'
-                ? 'hud.ringMenu.actions.cancelRaze'
-                : cancellable.targetLevel <= 1
-                  ? 'hud.ringMenu.actions.cancelBuild'
-                  : 'hud.ringMenu.actions.cancelUpgrade',
-            ),
-          }
-        : upgradeActionFor(tile),
-      razeActionFor(tile),
-    ];
+    const actions: RingAction[] = [cancelActionFor(tile) ?? upgradeActionFor(tile), razeActionFor(tile)];
     // Training belongs to a building: every building any UnitDefinition.RequiredBuildingType
     // points at offers the action, which opens that building's own TrainingModal; a finished Town Square
     // offers Feasts, which opens its BuildingModal (the feast lives there). The longhouse trains no unit.
@@ -1375,8 +1384,11 @@ function rootActionList(): RingAction[] {
     // A hex that offers no category at all (bog shore, mouth or spring, a mountain while quarries are off, a lake, open water)
     // has no Build action — nothing in the ring that could only fail (docs/design/ui-guidelines.md, rule 1). A giant, a guarded
     // camp or an endgame site keeps Build, locked with the reason (useBuildRing's buildAction, shared with the onboarding ring).
+    // A new building still in the queue (waiting for a slot or under construction, not standing yet) takes Build's place the
+    // same way: the hex takes no second order, and Cancel takes the queued one back.
+    const primary = cancelActionFor(tile) ?? buildAction.value;
     return [
-      ...(buildAction.value ? [buildAction.value] : []),
+      ...(primary ? [primary] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1396,8 +1408,7 @@ const ringTerrainLabel = computed(() => {
   const coord = selectedCoord.value;
   if (!tile) return '';
   if (tile.buildingType) return buildingName(tile.buildingType);
-  if (coord && world.model.getRiverTile(coord.q, coord.r)) return t('hud.hoverTooltip.river');
-  return terrainName(tile.terrain);
+  return groundName(tile.terrain, !!coord && !!world.model.getRiverTile(coord.q, coord.r));
 });
 const ringCoordLabel = computed(() => {
   const coord = selectedCoord.value;
@@ -1834,6 +1845,9 @@ const WALL_PAINT_TYPE: BuildableType = 'palisade';
 /** The line being painted (`dragging`) or waiting for the answer (`confirm`), with the ring's card of the Palisade for the order. */
 interface WallPaint {
   phase: 'dragging' | 'confirm';
+  /** The hex the drag started on, and the grid direction it first moved in (none while the pointer is still on the start hex). */
+  start: AxialCoord;
+  firstDirection: number | undefined;
   path: readonly AxialCoord[];
   line: WallLine;
   entry: RingBuilding | undefined;
@@ -1861,6 +1875,7 @@ function fitOf(type: BuildableType): QuickBuildFit | null {
   return quickBuildFit({
     type,
     ownGround: isOwnBareGround(at.tile),
+    hexBusy: !!cancellableOrder(world.hud.queue, at.coord),
     buildAction: probeRing.buildAction.value,
     categories: probeRing.categories.value,
     stock: world.hud.available,
@@ -1931,7 +1946,7 @@ function quickBuildAt(coord: AxialCoord, tile: Tile): boolean {
 }
 
 // Wall painting (premium, docs/design/quick-build.md). With the Palisade in hand and Ctrl held, a drag on the map lays a line of wall
-// ghosts instead of panning (the renderer reports the hexes the pointer passes, `onPaintDrag`); letting go asks for confirmation, and
+// ghosts instead of panning (the renderer reports the hex under the pointer, `onPaintDrag`; the line runs from the start hex to it in straights); letting go asks for confirmation, and
 // a confirm orders every green hex through `orderBuild`, one after the other.
 
 
@@ -1975,19 +1990,25 @@ function judgeWallLine(path: readonly AxialCoord[]): { line: WallLine; entry: Ri
 }
 
 function onPaintDrag(phase: 'start' | 'enter' | 'end', coord: AxialCoord) {
-  if (phase === 'start') wallPaint.value = { phase: 'dragging', path: [], line: { hexes: [], stoppedAt: null, cost: {}, count: 0 }, entry: undefined };
+  if (phase === 'start') {
+    wallPaint.value = { phase: 'dragging', start: coord, firstDirection: undefined, path: [coord], ...judgeWallLine([coord]) };
+    return;
+  }
   const current = wallPaint.value;
   if (!current || current.phase !== 'dragging') return;
   if (phase === 'end') {
     // Letting go: a line with no green hex shows nothing and orders nothing, otherwise the dialog asks.
     const { line, entry } = judgeWallLine(current.path);
-    wallPaint.value = line.count > 0 ? { phase: 'confirm', path: current.path, line, entry } : null;
+    wallPaint.value = line.count > 0 ? { ...current, phase: 'confirm', line, entry } : null;
     return;
   }
-  // The line stops growing at its stopping hex.
-  if (current.line.stoppedAt !== null) return;
-  const path = appendPaintHex(current.path, coord);
-  if (path !== current.path) wallPaint.value = { phase: 'dragging', path, ...judgeWallLine(path) };
+  // The line runs from the start hex to the hex under the pointer, in straights (`wallPaintPath`); its first straight follows the
+  // drag's first move, which is forgotten when the pointer comes back to the start hex.
+  const { start } = current;
+  const back = coordKey(coord) === coordKey(start);
+  const firstDirection = back ? undefined : (current.firstDirection ?? nearestDirection({ q: coord.q - start.q, r: coord.r - start.r }));
+  const path = wallPaintPath(start, coord, firstDirection);
+  wallPaint.value = { ...current, firstDirection, path, ...judgeWallLine(path) };
 }
 
 function cancelWallPaint() {
@@ -2020,11 +2041,11 @@ watch([mode, () => world.selectedSettlementId], cancelWallPaint);
 const wallPaintRequest = computed(() => {
   const paint = wallPaint.value;
   if (paint?.phase !== 'confirm' || !paint.line.hexes.length) return null;
-  const renderer = canvasRef.value?.renderer;
-  const lowest = paint.line.hexes.reduce((low, h) =>
-    renderer && renderer.hexCenterScreen(h.coord).y > renderer.hexCenterScreen(low.coord).y ? h : low,
-  );
-  return { coord: lowest.coord, count: paint.line.count, cost: paint.line.cost };
+  const lowest = lowestOnScreen(
+    paint.line.hexes.map((h) => h.coord),
+    canvasRef.value?.renderer,
+  )!;
+  return { coord: lowest, count: paint.line.count, cost: paint.line.cost };
 });
 
 const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));
@@ -2111,6 +2132,7 @@ useQuickUpgradeInput({
       <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
+          <MessagesChip v-if="showMessagesChip" />
         </template>
       </BuildingHudLayer>
       <template v-if="isMobile">

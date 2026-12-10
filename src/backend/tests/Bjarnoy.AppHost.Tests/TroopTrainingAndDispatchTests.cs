@@ -138,38 +138,56 @@ public class TroopTrainingAndDispatchTests(AppHostFixture fixture)
         // still opens the Longhouse's ring below, same as before — it just
         // needs a Barracks to exist somewhere first.
         //
-        // The Barracks hex and the later Move destination are picked as a
-        // pair: a land army leaves from the building that trained it
-        // (Army.TrainingSite), so the dispatch route starts at the Barracks,
-        // not at the centre. The world seed is random per run, so a
-        // destination chosen relative to the centre could sit behind a
-        // mountain or a wide river from the Barracks and get refused as
-        // UnreachableLeg. A destination one step from the Barracks, with
-        // neither hex a river nor a mountain, is a route that cannot cross
-        // anything.
+        // The Barracks hex and the later Move destination are picked independently, and the destination
+        // is picked relative to the Longhouse: a trained unit joins the nearest garrison spot (Longhouse,
+        // Tower or Dock; Settlement.NearestSpotFor), and a Barracks is none of those, so the thrall stands
+        // at the Longhouse and the dispatch route starts at the centre, not at the Barracks. The world
+        // seed is random per run, so a destination that merely looks near can sit behind a mountain or a
+        // wide river from the centre and get refused as UnreachableLeg ("No land route"). A destination
+        // joined to the centre by a chain of plain-land hexes (neither a river nor a mountain) is a route
+        // the pathfinder always finds.
         var layout = await adminHttpClient.GetFromJsonAsync<AdminSettlementLayoutResponse>(
             $"/api/v1/admin/settlements/{settlementId}/layout", cancellationToken);
         var islands = await apiClient.GetFullIslandsAsync(world.Id, cancellationToken);
         var riverHexes = islands!.SelectMany(i => i.RiverTiles).Select(t => (t.Q, t.R)).ToHashSet();
-        var plainLand = layout!.Hexes
+        var centreHex = layout!.Hexes.Single(h => h.IsCentre);
+        var plainLand = layout.Hexes
             .Where(h => !h.IsCentre
                 && h.Terrain is "grass" or "sand" or "forest" or "bog"
                 && !riverHexes.Contains((h.Q, h.R)))
-            .ToList();
+            .ToDictionary(h => (h.Q, h.R));
+        // Plain land the army can walk to from the centre, one neighbour step at a time.
+        var walkable = new HashSet<(int Q, int R)>();
+        var frontier = new Queue<(int Q, int R)>();
+        frontier.Enqueue((centreHex.Q, centreHex.R));
+        while (frontier.Count > 0)
+        {
+            var (q, r) = frontier.Dequeue();
+            foreach (var (dq, dr) in new[] { (1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1) })
+            {
+                var next = (Q: q + dq, R: r + dr);
+                if (plainLand.ContainsKey(next) && walkable.Add(next))
+                {
+                    frontier.Enqueue(next);
+                }
+            }
+        }
+
         // Nearest to the centre first: the camera centres on the Longhouse,
-        // so the destination stays well inside the canvas for the click below.
-        var centreHex = layout.Hexes.Single(h => h.IsCentre);
-        var dispatchPair = plainLand
+        // so the Barracks and the destination stay well inside the canvas for the clicks below.
+        var barracksHex = plainLand.Values
             .Where(h => h.Building is null && h.Terrain is "grass" or "sand")
             .OrderBy(h => HexDistance(h.Q, h.R, centreHex.Q, centreHex.R))
-            .SelectMany(barracks => plainLand
-                .Where(h => h != barracks && HexDistance(h.Q, h.R, barracks.Q, barracks.R) == 1)
-                .Select(destination => (Barracks: barracks, Destination: destination)))
             .FirstOrDefault();
-        Assert.True(dispatchPair != default, "No free building hex with a plain land neighbour to dispatch to.");
-        var (barracksHex, destinationHex) = dispatchPair;
+        Assert.True(barracksHex is not null, "No free grass or sand hex to place the Barracks on.");
+        var destinationHex = walkable
+            .Select(c => plainLand[c])
+            .Where(h => h != barracksHex)
+            .OrderBy(h => HexDistance(h.Q, h.R, centreHex.Q, centreHex.R))
+            .FirstOrDefault();
+        Assert.True(destinationHex is not null, "No plain land hex connected to the Longhouse to dispatch to.");
         var placeBarracksResponse = await adminHttpClient.PutAsJsonAsync(
-            $"/api/v1/admin/settlements/{settlementId}/buildings/{barracksHex.Q}/{barracksHex.R}",
+            $"/api/v1/admin/settlements/{settlementId}/buildings/{barracksHex!.Q}/{barracksHex.R}",
             new PlaceBuildingRequest("barracks", 1),
             cancellationToken);
         placeBarracksResponse.EnsureSuccessStatusCode();
@@ -196,7 +214,7 @@ public class TroopTrainingAndDispatchTests(AppHostFixture fixture)
             {
                 // ClickHexAsync itself waits for the renderer and for the map to take the click; a ring that has not
                 // opened within the expect below is clicked again.
-                await LiveFrontendTestHelpers.ClickHexAsync(page, barracksHex.Q, barracksHex.R);
+                await LiveFrontendTestHelpers.ClickHexAsync(page, barracksHex!.Q, barracksHex.R);
                 await Assertions.Expect(trainUnitsBubble).ToBeVisibleAsync(new() { Timeout = 2_000 });
                 ringOpened = true;
             }
@@ -272,13 +290,13 @@ public class TroopTrainingAndDispatchTests(AppHostFixture fixture)
         // (Army.PlanDispatch) and which leaves the draft open forever.
         var clickPoint = await page.EvaluateAsync<double[]?>(
             "([q, r]) => { const p = window.__settlementRenderer?.()?.hexCenterScreen({ q, r }); return p ? [p.x, p.y] : null; }",
-            new[] { destinationHex.Q, destinationHex.R });
+            new[] { destinationHex!.Q, destinationHex.R });
         Assert.True(clickPoint is not null, "The settlement renderer hook was not available to resolve the click point.");
         var canvasBox = await canvas.BoundingBoxAsync()
             ?? throw new InvalidOperationException("Settlement canvas never rendered a bounding box.");
         await page.Mouse.ClickAsync(canvasBox.X + (float)clickPoint![0], canvasBox.Y + (float)clickPoint[1]);
         await Assertions.Expect(page.Locator(".waypoint-row"))
-            .ToContainTextAsync($"({destinationHex.Q}, {destinationHex.R})", new() { Timeout = 5_000 });
+            .ToContainTextAsync($"({destinationHex!.Q}, {destinationHex.R})", new() { Timeout = 5_000 });
 
         var confirmButton = page.GetByRole(AriaRole.Button, new() { Name = "Confirm dispatch" });
         await Assertions.Expect(confirmButton).ToBeEnabledAsync(new() { Timeout = 5_000 });

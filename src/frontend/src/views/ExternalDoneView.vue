@@ -12,7 +12,6 @@ import { useLoginFlowStore } from '../stores/loginFlow';
 import { useLoginForm } from '../composables/useLoginForm';
 import { useLoginRestoreOverlay } from '../composables/useLoginRestoreOverlay';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
-import { settingsLocation } from '../lib/modalRoute';
 import { externalErrorKey } from '../lib/externalLoginErrors';
 import { clearExternalNonce, readExternalOrigin } from '../lib/externalNonce';
 import { localPath } from '../lib/externalReturnUrl';
@@ -22,6 +21,9 @@ import LocaleSwitcher from '../components/LocaleSwitcher.vue';
 import UserNameField from '../components/auth/UserNameField.vue';
 import AuthPrimaryButton from '../components/auth/AuthPrimaryButton.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
+
+// A finished account link (or a way back from a failed one) lands on the settings window over the settlement.
+const SETTINGS_LOCATION = { path: '/settlement', query: { settings: null } };
 
 const auth = useAuthStore();
 const flow = useLoginFlowStore();
@@ -66,7 +68,7 @@ async function complete(name?: string) {
       if (userName.value === '') userName.value = result.suggestedUserName;
       step.value = 'name';
     } else if (result.status === 'linked') {
-      await router.replace(settingsLocation(router));
+      await router.replace(SETTINGS_LOCATION);
     } else {
       // Where the login was started from: a linked world is joined, anything else is a path inside the app. A login
       // started on the landing page's returning-login panel ends like that panel's own (`origin.gate`).
@@ -137,7 +139,7 @@ onMounted(async () => {
           {{ t('externalLogin.done.retry') }}
         </button>
         <!-- A signed-in player got here from settings (a failed link): back there, never to the login. -->
-        <button v-if="auth.isAuthenticated" class="back" type="button" data-testid="external-done-back" @click="router.replace(settingsLocation(router))">
+        <button v-if="auth.isAuthenticated" class="back" type="button" data-testid="external-done-back" @click="router.replace(SETTINGS_LOCATION)">
           {{ t('externalLogin.done.backToSettings') }}
         </button>
         <button v-else class="back" type="button" data-testid="external-done-back" @click="router.replace('/login')">

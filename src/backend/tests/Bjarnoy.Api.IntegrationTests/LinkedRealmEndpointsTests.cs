@@ -5,11 +5,13 @@ using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Movement;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Bjarnoy.TestSupport;
@@ -61,11 +63,11 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
 
         var reach = Settlement.ClaimRadiusForLonghouseLevel(1);
         var oldestCentre = new HexCoord(plot.Q, plot.R);
-        var newestCentre = new HexCoord(plot.Q + (2 * reach) + 1, plot.R);
         var otherPlot = islands[1].StartPositions[0];
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var newestCentre = await FindNewestCentreAsync(db, world.Id, new HexCoord(plot.Q, plot.R), reach);
         var first = await db.Settlements.AsNoTracking().FirstAsync(s => s.Id == oldest.Id, Ct);
         var speed = (await db.Worlds.AsNoTracking().FirstAsync(w => w.Id == world.Id, Ct)).SpeedFactor;
         var (production, capacity) = BuildingCatalogue.Totals([(BuildingType.Longhouse, 1)]);
@@ -105,6 +107,33 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
             .Where(h => h != newestCentre && oldestCentre.DistanceTo(h) > reach)
             .ToList();
         return new Scene(world.Id, oldest.Id, newest.Id, unlinked.Id, newestCentre, oldestCentre, reach, newestOnly);
+    }
+
+    /// <summary>
+    /// A centre for the newest member whose disc just touches the oldest's (centres 2 * reach + 1 apart), on walkable plain land (not
+    /// a mountain or the sea, which the terrain decides) with a hex in its own disc that a land army can walk to from it. The first
+    /// such hex in a fixed order, so the scene is the same on every run of the same world.
+    /// </summary>
+    private async Task<HexCoord> FindNewestCentreAsync(GameDbContext db, Guid worldId, HexCoord oldestCentre, int reach)
+    {
+        var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        bool Plain(HexCoord c) => sampler.TerrainAt(c) is Terrain.Grass or Terrain.Sand or Terrain.Forest && !rivers.IsRiver(c);
+
+        var distance = (2 * reach) + 1;
+        foreach (var centre in oldestCentre.WithinRadius(distance)
+                     .Where(h => oldestCentre.DistanceTo(h) == distance && Plain(h))
+                     .OrderBy(h => h.Q).ThenBy(h => h.R))
+        {
+            if (centre.WithinRadius(reach).Any(h => h != centre && oldestCentre.DistanceTo(h) > reach && Plain(h)
+                    && HexPathfinder.FindPath(centre, h, sampler.TerrainAt, true, rivers.IsRiver, rivers.IsWide) is not null))
+            {
+                return centre;
+            }
+        }
+
+        throw new InvalidOperationException("No plain land hex touching the oldest member's claim with a walkable hex of its own was found.");
     }
 
     private async Task<SettlementEntity> ReadAsync(Guid id)

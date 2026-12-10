@@ -52,8 +52,6 @@ describe('ReportsSheet', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/settlement', component: { template: '<div />' } },
-        { path: '/reports', component: { template: '<div />' } },
-        { path: '/reports/:reportId', component: { template: '<div />' } },
       ],
     });
     await router.push('/settlement');
@@ -96,11 +94,11 @@ describe('ReportsSheet', () => {
     const wrapper = mountSheet();
     await wrapper.findAll('[data-testid="report-row"]')[0]!.trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/reports/camp-3');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?report=camp-3');
     await router.push('/settlement');
     await wrapper.get('[data-testid="reports-sheet-all"]').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/reports');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?reports');
     wrapper.unmount();
   });
 

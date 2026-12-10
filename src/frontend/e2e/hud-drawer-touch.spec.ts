@@ -122,10 +122,10 @@ test.describe('mobile HUD drawer, touch', () => {
     await touchDrag(page, bar.x + bar.width / 2, bar.y + bar.height / 2, bar.y + bar.height + 260);
     await expectDrawerOpen(page);
     await page
-      .getByRole('link', { name: /Reports/ })
+      .getByRole('link', { name: /Guild/ })
       .first()
       .tap();
-    await expect(page).toHaveURL(/\/reports/);
+    await expect(page).toHaveURL(/\?guild/);
   });
 
   test('a link tapped straight after flicking the drawer open still navigates', async ({ page }) => {
@@ -138,11 +138,11 @@ test.describe('mobile HUD drawer, touch', () => {
     await loginTestUser(page);
     await SettlementPage.found(page);
 
-    // Where Reports sits in the open drawer, measured up front so nothing
+    // Where Guild sits in the open drawer, measured up front so nothing
     // has to round-trip to the page between the flick and the tap.
     await page.locator('.hud-grip').tap();
     await expectDrawerOpen(page);
-    const link = (await page.getByRole('link', { name: /Reports/ }).first().boundingBox())!;
+    const link = (await page.getByRole('link', { name: /Guild/ }).first().boundingBox())!;
     await page.locator('.hud-grip').tap();
     await expectDrawerClosed(page);
 
@@ -164,7 +164,7 @@ test.describe('mobile HUD drawer, touch', () => {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: at(200) });
     await cdp.detach();
 
-    await expect(page).toHaveURL(/\/reports/);
+    await expect(page).toHaveURL(/\?guild/);
   });
 
   test('bottom-docked: a touch drag up opens the drawer, a touch drag down closes it', async ({ page }) => {

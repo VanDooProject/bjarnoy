@@ -1,15 +1,15 @@
 <script setup lang="ts">
 // Issue #40 phase 3: battle-reports inbox — rendered inside
 // components/reports/ReportsModal.vue's shared dialog chrome as a modal over
-// whatever page was showing before (see lib/modalRoute.ts and App.vue's own
-// comment), rather than a full page of its own. This component keeps all of
+// the current page (`?reports` / `?report=<id>`, see lib/modalRoute.ts and App.vue),
+// rather than a full page of its own. This component keeps all of
 // the actual reports logic (data loading, the kind filter, which rows are
 // open); ReportsModal.vue is only the chrome around it — mirroring how
 // ProfileModal.vue wraps ProfileView.vue.
 //
 // Every row is collapsible and expands in place into its full report, any
 // number at once, so reports can be read side by side with no detail page
-// to go back from. `/reports/:reportId` is only a deep link: that row starts
+// to go back from. `?report=<id>` is only a deep link: that row starts
 // expanded (and is scrolled into view); opening and closing rows never
 // touches the URL.
 //
@@ -23,6 +23,7 @@
 // exact same markup as a real report, rather than duplicating it.
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import { openWindow } from '../lib/modalRoute';
 import { usePlayerStore } from '../stores/player';
 import { useReportsStore } from '../stores/reports';
 import { useWorldStore } from '../stores/world';
@@ -45,7 +46,10 @@ const player = usePlayerStore();
 const reports = useReportsStore();
 const world = useWorldStore();
 
-const reportId = computed(() => (typeof route.params.reportId === 'string' ? route.params.reportId : null));
+const reportId = computed(() => {
+  const open = openWindow(route.query);
+  return open?.kind === 'report' ? open.id : null;
+});
 const kindFilter = ref<InboxKindFilter>('all');
 const tabs = ['all', ...INBOX_KINDS] as const;
 
@@ -54,7 +58,24 @@ async function load() {
   await reports.load(world.worldId, player.id);
 }
 
-onMounted(load);
+// This window can be the first thing a page load shows (a deep link to a report, a reload): then nothing has resolved the
+// world yet. The map behind it does that as well, but only once its own, much larger code has loaded, so resolve it here too
+// (the store runs one bootstrap for both callers); the watch below loads the reports once the world is known. Until then
+// the list is still loading, not empty.
+const resolvingWorld = ref(!DEMO_MODE && !world.worldId);
+onMounted(async () => {
+  if (world.worldId) {
+    await load();
+    return;
+  }
+  try {
+    await world.bootstrapLiveWorld();
+  } catch {
+    // The map behind this window runs the same bootstrap and shows its failure; the list then stays empty.
+  } finally {
+    resolvingWorld.value = false;
+  }
+});
 watch(() => world.worldId, load);
 
 // Rows currently expanded. Local state, not the URL: any number can be open at once.
@@ -93,7 +114,7 @@ const sections = computed(() => [
 ]);
 const rowCount = computed(() => unread.value.length + earlier.value.length);
 
-// A deep link (`/reports/:reportId`) opens that report's row (once, when the list has it) and brings it into view.
+// A deep link (`?report=<id>`) opens that report's row (once, when the list has it) and brings it into view.
 let deepLinked: string | null = null;
 watch(
   [reportId, () => reports.inboxItems],
@@ -153,7 +174,7 @@ function tabLabel(tab: (typeof tabs)[number]): string {
         </button>
       </div>
 
-      <p v-if="reports.loading && !rowCount">{{ $t('common.states.loading') }}</p>
+      <p v-if="(reports.loading || resolvingWorld) && !rowCount">{{ $t('common.states.loading') }}</p>
       <p v-else-if="reports.error" class="hint error">{{ reports.error }}</p>
       <p v-else-if="!rowCount" class="hint">{{ $t('reports.noReports') }}</p>
 

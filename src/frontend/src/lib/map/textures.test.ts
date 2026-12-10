@@ -1741,6 +1741,28 @@ describe('wildlife camps', () => {
       expect(baseTextureFor(textures, drawn, art.riverArt)).toBe('base-SE-1');
       expect(topTextureFor(textures, drawn, art.riverArt)).toBe('bearrapids-SE-guarded');
     });
+
+    it('draws the cleared river base under the cleared top once the camp is empty', () => {
+      const textures = emptyTileTextures();
+      withCamp(textures, 'otterslide', ['E', 'NE', 'SE']);
+      // Like the shipped art: a cleared base in every rotation, a guarded one only in the guarded rotations.
+      const bases = Object.fromEntries(
+        ORIENTATIONS.map((o) => [o, ['E', 'NE', 'SE'].includes(o!) ? [`base-${o}-0`, `base-${o}-1`] : [`base-${o}-0`]]),
+      );
+      (textures.baseIndexed as Record<string, unknown>).otterslide = bases;
+      const guarded = campTile('otterslide', 'E');
+      const tile = { ...guarded, camp: { ...guarded.camp!, empty: true } };
+      for (const flow of [
+        ['E', 'W'],
+        ['NE', 'SW'],
+        ['NW', 'SE'],
+      ] as const) {
+        const art = campArtFor(textures, tile, straight(flow[0], flow[1]))!;
+        const drawn = { ...tile, orientation: art.orientation };
+        expect(baseTextureFor(textures, drawn, art.riverArt), flow.join('-')).toBe(`base-${art.orientation}-0`);
+        expect(topTextureFor(textures, drawn, art.riverArt), flow.join('-')).toBe(`otterslide-${art.orientation}-cleared`);
+      }
+    });
   });
 });
 

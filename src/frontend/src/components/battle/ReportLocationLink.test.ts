@@ -1,20 +1,21 @@
 // @vitest-environment jsdom
 //
 // ReportLocationLink.vue: the one link every report card uses for a location. It asks the map to centre on the hex and
-// leaves the report: back to the page the modal was opened over when that is the map (or there is none), else to the map.
+// leaves the report window: back to the page it was opened over when that is the map, else to the map.
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { describe, expect, it, vi } from 'vitest';
+import { createRouter, createWebHistory } from 'vue-router';
 import ReportLocationLink from './ReportLocationLink.vue';
 import { useMapFocus } from '../../composables/useMapFocus';
+import { reportsLocation } from '../../lib/modalRoute';
 import { createTestI18n } from '../../test/i18n';
 
 const router = createRouter({
-  history: createMemoryHistory(),
+  // A web history (jsdom's): only it keeps the `state.back` the close logic reads.
+  history: createWebHistory(),
   routes: [
     { path: '/settlement', component: { template: '<div />' } },
     { path: '/docs', component: { template: '<div />' } },
-    { path: '/reports/:reportId', name: 'report-detail', component: { template: '<div />' } },
   ],
 });
 
@@ -36,7 +37,7 @@ describe('ReportLocationLink', () => {
     const map = useMapFocus();
     map.clear();
     await router.push('/settlement#world&q=1&r=2&z=0.30');
-    await router.push({ path: '/reports/r1', state: { backgroundView: '/settlement#world&q=1&r=2&z=0.30' } });
+    await router.push(reportsLocation(router, 'r1'));
     const wrapper = mountLink({ coord: { q: 12, r: -4 } });
 
     await wrapper.get('[data-testid="report-location-link"]').trigger('click');
@@ -44,7 +45,7 @@ describe('ReportLocationLink', () => {
 
     expect(map.pending.value?.coord).toEqual({ q: 12, r: -4 });
     // Back in history to the page the modal was opened over: the link picks no mode or zoom of its own.
-    expect(router.currentRoute.value.fullPath).toBe('/settlement#world&q=1&r=2&z=0.30');
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/settlement#world&q=1&r=2&z=0.30'));
     map.clear();
     wrapper.unmount();
   });
@@ -53,7 +54,7 @@ describe('ReportLocationLink', () => {
     const map = useMapFocus();
     map.clear();
     await router.push('/docs');
-    await router.push({ path: '/reports/r1', state: { backgroundView: '/docs' } });
+    await router.push(reportsLocation(router, 'r1'));
     const wrapper = mountLink({ coord: { q: 12, r: -4 } });
 
     await wrapper.get('[data-testid="report-location-link"]').trigger('click');
@@ -65,7 +66,7 @@ describe('ReportLocationLink', () => {
     wrapper.unmount();
   });
 
-  it('outside a modal route (the HUD panel on the map) only asks the map to centre and emits navigate', async () => {
+  it('outside a report window (the HUD panel on the map) only asks the map to centre and emits navigate', async () => {
     const map = useMapFocus();
     map.clear();
     await router.push('/settlement');

@@ -102,7 +102,7 @@ function openIntro(playNow: boolean) {
   mountLandingIntro({ playNow });
 }
 
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   close();
   router.push(settingsLocation(router));
@@ -141,8 +141,6 @@ function goToSettings() {
            LandingView.vue's `.signup-facts-sep`. -->
       <span class="caret" aria-hidden="true"></span>
       <span v-if="nudging" class="nudge-dot" aria-hidden="true" />
-      <!-- Caller-provided corner badge (HudNav: the unread reports count). -->
-      <slot name="trigger-badge" />
     </button>
     <Teleport to="body">
     <div
@@ -206,7 +204,7 @@ function goToSettings() {
       </HudNavLink>
       <div class="divider" role="separator" />
       <HudMenuLocaleRow />
-      <WorldList compact />
+      <WorldList compact @joined="close" />
     </div>
     </Teleport>
     <slot name="nudge" />

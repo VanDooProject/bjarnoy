@@ -1,7 +1,7 @@
 // Peak-style mountain pieces: multi-hex mountain art of any footprint (1 to 19 hexes) for worlds whose
 // `mountainStyle` is `peak`.
 //
-// The world generator (mountainGenVersion 2, the peak rule) places pieces per island and hands the renderer a
+// The world generator (generationVersion 2, the peak rule) places pieces per island and hands the renderer a
 // `PeakPlacement` list. The art comes from the `peak` atlas pack (`peak-terrain`, `peak-buildings-anim`): every part frame
 // carries `bjarnoy.giant = {part, axial, hex, offset}` (VanDooProject/3D_assets README, "Giant parts of any footprint"),
 // where `hex` is the map axial offset from the piece's anchor to the hex the frame is drawn on, already turned for the
@@ -33,7 +33,7 @@ export interface PeakBase {
 }
 
 /**
- * One placed peak piece, as the peak rule (mountainGenVersion 2) produces it per island — the interface between the
+ * One placed peak piece, as the peak rule (generationVersion 2) produces it per island — the interface between the
  * generator and this renderer. A water look (spring, tarn, waterfall) is a piece of its own: it replaces the plain piece
  * with the same cells and exits, so `piece` is the look's name and `outflow`/`bases` say where its stream leaves.
  */

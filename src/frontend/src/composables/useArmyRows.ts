@@ -132,7 +132,7 @@ export function useArmyRows() {
             : waiting
               ? countdown('hud.armyStatus.movesOnIn', etaIso, 'hud.armyStatus.movingOn')
               : headingHome
-                ? countdown('hud.armyStatus.homeIn', etaIso, 'hud.armyStatus.atHome')
+                ? countdown(army.movement?.isFleeing ? 'hud.armyStatus.fleeingHomeIn' : 'hud.armyStatus.homeIn', etaIso, 'hud.armyStatus.atHome')
                 : standing
                   ? countdown('hud.armyStatus.headsHomeIn', etaIso, 'hud.armyStatus.returning')
                   : countdown('hud.armyStatus.arrivesIn', etaIso)

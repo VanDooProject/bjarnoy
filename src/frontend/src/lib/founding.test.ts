@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, isCampSite, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
+import { BEACH_CAMP_COST, campCostFor, campLock, CAMP_BUILDERS_PER_CAMP, foundingLock, foundingGroundAllows, foundingOfferAt, isCampSite, isHexClaimed, isHexFree, isShorelineHex, SETTLERS_PER_FOUNDING } from './founding';
 import type { Terrain } from './map/types';
 
 const renown = (canFoundAnother: boolean) => ({ total: 120.7, requiredForNextSettlement: 300.2, canFoundAnother });
@@ -47,6 +47,99 @@ describe('isShorelineHex', () => {
   });
 });
 
+describe('foundingGroundAllows', () => {
+  it('takes grass and sand by land, and only sand by sea', () => {
+    expect(foundingGroundAllows('grass', false)).toBe(true);
+    expect(foundingGroundAllows('sand', false)).toBe(true);
+    expect(foundingGroundAllows('grass', true)).toBe(false);
+    expect(foundingGroundAllows('sand', true)).toBe(true);
+  });
+
+  it('refuses forest, mountain, bog and water either way', () => {
+    for (const terrain of ['forest', 'mountain', 'bog', 'sea', 'lake', 'inlandlake'] as const) {
+      expect(foundingGroundAllows(terrain, false)).toBe(false);
+      expect(foundingGroundAllows(terrain, true)).toBe(false);
+    }
+  });
+});
+
+describe('isHexClaimed', () => {
+  const disc = { q: 0, r: 0, radius: 3 };
+
+  it('is true on the disc border and inside it, false right beyond', () => {
+    expect(isHexClaimed({ q: 3, r: 0 }, [disc])).toBe(true);
+    expect(isHexClaimed({ q: 0, r: 0 }, [disc])).toBe(true);
+    expect(isHexClaimed({ q: 4, r: 0 }, [disc])).toBe(false);
+  });
+
+  it('counts every disc, a tower disc the Longhouse disc alone would clear included', () => {
+    const tower = { q: 6, r: 0, radius: 2 };
+    expect(isHexClaimed({ q: 7, r: 0 }, [disc])).toBe(false);
+    expect(isHexClaimed({ q: 7, r: 0 }, [disc, tower])).toBe(true);
+  });
+
+  it('counts a radius-0 disc (a settlement centre, a ruin) as its own hex only', () => {
+    expect(isHexClaimed({ q: 5, r: 5 }, [{ q: 5, r: 5, radius: 0 }])).toBe(true);
+    expect(isHexClaimed({ q: 6, r: 5 }, [{ q: 5, r: 5, radius: 0 }])).toBe(false);
+  });
+
+  it('is false with no discs at all', () => {
+    expect(isHexClaimed({ q: 0, r: 0 }, [])).toBe(false);
+  });
+});
+
+describe('isHexFree', () => {
+  it('is false under a building or a standing wildlife camp, true on bare ground or a removed camp', () => {
+    expect(isHexFree({})).toBe(true);
+    expect(isHexFree({ buildingType: 'tower' })).toBe(false);
+    expect(isHexFree({ camp: {} })).toBe(false);
+    expect(isHexFree({ camp: { removed: true } })).toBe(true);
+  });
+});
+
+describe('foundingOfferAt', () => {
+  const grassWithSeaEast = (q: number, r: number): Terrain => (q === 1 && r === 0 ? 'sea' : 'grass');
+  const noRiver = () => undefined;
+  const noGiant = () => undefined;
+  const at = { q: 0, r: 0 };
+
+  it('offers nothing on ground other than grass or sand', () => {
+    for (const terrain of ['forest', 'mountain', 'bog'] as const) {
+      expect(foundingOfferAt(at, () => terrain, noRiver, noGiant, [], false)).toBeNull();
+    }
+  });
+
+  it('offers nothing on a river hex or a giant', () => {
+    expect(foundingOfferAt(at, () => 'grass', () => ({}), noGiant, [], false)).toBeNull();
+    expect(foundingOfferAt(at, () => 'grass', noRiver, () => ({}), [], false)).toBeNull();
+  });
+
+  it('offers "Land here" on a sand shore only; a grass shore is founded by land', () => {
+    const sandShore = (q: number, r: number): Terrain => (q === 0 && r === 0 ? 'sand' : q === 1 && r === 0 ? 'sea' : 'grass');
+    expect(foundingOfferAt(at, sandShore, noRiver, noGiant, [], false)).toBe('land-here');
+    expect(foundingOfferAt(at, grassWithSeaEast, noRiver, noGiant, [], false)).toBe('send-settlers');
+    expect(foundingOfferAt(at, grassWithSeaEast, noRiver, noGiant, [], true)).toBe('settle-here');
+  });
+
+  it('offers inland grass and sand as send-settlers, or settle-here under an own army', () => {
+    expect(foundingOfferAt(at, () => 'sand', noRiver, noGiant, [], false)).toBe('send-settlers');
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, [], true)).toBe('settle-here');
+  });
+
+  it('offers nothing on a hex any claim disc covers, the own realm\'s included', () => {
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, [{ q: 2, r: 0, radius: 2 }], false)).toBeNull();
+  });
+
+  it('offers a bubble right beyond a claim border', () => {
+    expect(foundingOfferAt(at, () => 'grass', noRiver, noGiant, [{ q: 3, r: 0, radius: 2 }], false)).toBe('send-settlers');
+  });
+
+  it('offers nothing on a hex with a building or a wildlife camp on it', () => {
+    expect(foundingOfferAt({ ...at, buildingType: 'tower' }, () => 'grass', noRiver, noGiant, [], false)).toBeNull();
+    expect(foundingOfferAt({ ...at, camp: {} }, () => 'grass', noRiver, noGiant, [], false)).toBeNull();
+  });
+});
+
 describe('campLock', () => {
   const stock = (wood: number, stone: number) => ({ wood, stone, food: 0, iron: 0 });
 
@@ -67,24 +160,30 @@ describe('campLock', () => {
 
 describe('isCampSite', () => {
   const noGiant = () => null;
+  const noRiver = () => undefined;
   // (0,0) is the subject, the sea lies east of it.
   const terrainOf = (q: number, r: number): Terrain => (q === 1 && r === 0 ? 'sea' : 'grass');
   const sand = { q: 0, r: 0, terrain: 'sand' as Terrain };
 
   it('takes a free sand hex on the shore', () => {
-    expect(isCampSite(sand, terrainOf, noGiant)).toBe(true);
+    expect(isCampSite(sand, terrainOf, noGiant, noRiver)).toBe(true);
   });
 
   it('refuses non-sand ground and sand away from the sea', () => {
-    expect(isCampSite({ ...sand, terrain: 'grass' }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite(sand, () => 'grass', noGiant)).toBe(false);
+    expect(isCampSite({ ...sand, terrain: 'grass' }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite(sand, () => 'grass', noGiant, noRiver)).toBe(false);
+  });
+
+  it('refuses a river hex of any width, even on shoreline sand', () => {
+    expect(isCampSite(sand, terrainOf, noGiant, () => ({ width: 'stream' }))).toBe(false);
+    expect(isCampSite(sand, terrainOf, noGiant, (c) => (c.q === 5 ? {} : undefined))).toBe(true);
   });
 
   it('refuses a hex with a building, a standing wildlife camp or a giant, but takes one whose camp is gone', () => {
-    expect(isCampSite({ ...sand, buildingType: 'tower' }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite({ ...sand, camp: { removed: false } }, terrainOf, noGiant)).toBe(false);
-    expect(isCampSite({ ...sand, camp: { removed: true } }, terrainOf, noGiant)).toBe(true);
-    expect(isCampSite(sand, terrainOf, () => ({ q: 0, r: 0 }))).toBe(false);
+    expect(isCampSite({ ...sand, buildingType: 'tower' }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite({ ...sand, camp: { removed: false } }, terrainOf, noGiant, noRiver)).toBe(false);
+    expect(isCampSite({ ...sand, camp: { removed: true } }, terrainOf, noGiant, noRiver)).toBe(true);
+    expect(isCampSite(sand, terrainOf, () => ({ q: 0, r: 0 }), noRiver)).toBe(false);
   });
 });
 

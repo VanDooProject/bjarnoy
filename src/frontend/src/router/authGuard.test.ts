@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { RouteLocationNormalized } from 'vue-router';
+import type { LocationQuery, RouteLocationNormalized } from 'vue-router';
 import { resolveAuthGuard } from './authGuard';
 
-function routeTo(meta: RouteLocationNormalized['meta'], fullPath = '/some/path'): RouteLocationNormalized {
-  return { meta, fullPath } as RouteLocationNormalized;
+function routeTo(meta: RouteLocationNormalized['meta'], fullPath = '/some/path', query: LocationQuery = {}): RouteLocationNormalized {
+  return { meta, fullPath, query } as RouteLocationNormalized;
 }
 
 describe('resolveAuthGuard', () => {
@@ -46,5 +46,25 @@ describe('resolveAuthGuard', () => {
   it('lets no navigation through once a rejected refresh token ended the session', () => {
     const result = resolveAuthGuard(routeTo({}, '/settlement'), { isAuthenticated: false, isAdmin: false, sessionEnded: true });
     expect(result).toBe(false);
+  });
+
+  it('sends an unauthenticated visitor to /login for an own-profile window, back to the same URL afterwards', () => {
+    const result = resolveAuthGuard(routeTo({}, '/settlement?profile#q=1&r=2&z=0.40', { profile: null }), {
+      isAuthenticated: false,
+      isAdmin: false,
+      sessionEnded: false,
+    });
+    expect(result).toEqual({ path: '/login', query: { redirect: '/settlement?profile#q=1&r=2&z=0.40' } });
+  });
+
+  it("lets an unauthenticated visitor open someone else's profile or the settings window", () => {
+    const anonymous = { isAuthenticated: false, isAdmin: false, sessionEnded: false };
+    expect(resolveAuthGuard(routeTo({}, '/settlement?profile=floki', { profile: 'floki' }), anonymous)).toBe(true);
+    expect(resolveAuthGuard(routeTo({}, '/settlement?settings', { settings: null }), anonymous)).toBe(true);
+  });
+
+  it('lets an authenticated visitor open the own-profile window', () => {
+    const result = resolveAuthGuard(routeTo({}, '/settlement?profile', { profile: null }), { isAuthenticated: true, isAdmin: false, sessionEnded: false });
+    expect(result).toBe(true);
   });
 });

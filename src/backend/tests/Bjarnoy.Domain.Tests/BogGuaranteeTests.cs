@@ -22,7 +22,8 @@ public class BogGuaranteeTests
             foreach (var island in world.Islands.Where(i => !i.IsWasted))
             {
                 var land = BogTerrain.Overlay(island.Tiles.ToDictionary(t => t, sampler.TerrainAt), island.BogTiles);
-                var candidates = WorldGenerator.FindStartPositions(island.Tiles, land, island.Giants, island.Camps, new HashSet<HexCoord>(), 0);
+                var rivers = island.RiverTiles.Select(r => r.Coord).ToHashSet();
+                var candidates = WorldGenerator.FindStartPositions(island.Tiles, land, island.Giants, island.Camps, new HashSet<HexCoord>(), 0, rivers);
                 yield return new Row(seed, sampler, island, candidates.Count);
             }
         }

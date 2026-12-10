@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
 import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { DEMO_MODE } from '../config';
-import { foundingLock, isCampSite, isShorelineHex, type FoundingLock } from '../lib/founding';
+import { foundingLock, foundingOfferAt, isCampSite, type FoundingLock, type FoundingOfferKind } from '../lib/founding';
 import { armyStandingHex, foundingArmiesStandingAt, settlersForFoundingLock, type FoundingMission } from '../lib/units/foundingSources';
 import type { AxialCoord } from '../lib/hex/coords';
 import type { MessageSchema } from '../i18n/schema';
@@ -37,6 +37,38 @@ export function useArmyFoundingOffers() {
     }
   }
 
+  /**
+   * The founding bubble a hex gets, for the tile ring and the army ring alike (the one decision lives in `foundingOfferAt`):
+   * `null` where founding is never possible (a claimed or occupied hex included), otherwise its label, disabled with a hint
+   * when the settlers / renown lock holds. `settlesHere`: an own army stands on the hex.
+   */
+  function foundingBubbleAt(
+    coord: AxialCoord,
+    settlesHere: boolean,
+  ): { id: FoundingOfferKind; label: string; disabled: boolean; hint?: string } | null {
+    const tile = world.model.getTile(coord.q, coord.r);
+    if (!tile) return null;
+    const kind = foundingOfferAt(
+      tile,
+      world.model.terrainOf,
+      (c) => world.model.getRiverTile(c.q, c.r),
+      (c) => world.model.giantAnchorAt(c),
+      world.model.allClaimDiscs(),
+      settlesHere,
+    );
+    if (!kind) return null;
+    // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
+    const lock = foundingLock(settlersForFoundingLock(world.sendRealms, catalogue.byType), world.hud.renown);
+    const label = t(
+      kind === 'land-here'
+        ? 'hud.ringMenu.actions.landHere'
+        : kind === 'settle-here'
+          ? 'hud.ringMenu.actions.settleHere'
+          : 'hud.ringMenu.actions.sendSettlers',
+    );
+    return { id: kind, label, disabled: lock !== null, hint: lock ? foundingLockHint(lock) : undefined };
+  }
+
   /** The founding offers of one own army; empty unless it stands (not marching) on a hex where it can found or set up a camp. */
   function offersFor(armyId: string): ArmyFoundingOffer[] {
     void world.hud.tick; // an army that arrives stops being mid-march: the offer appears with the next tick
@@ -46,21 +78,15 @@ export function useArmyFoundingOffers() {
     const standsHere = (mission: FoundingMission) =>
       foundingArmiesStandingAt(mission, world.sendRealms, coord, Date.now()).some((a) => a.id === armyId);
     const tile = world.model.getTile(coord.q, coord.r);
+    const riverAt = (c: { q: number; r: number }) => world.model.getRiverTile(c.q, c.r);
     const offers: ArmyFoundingOffer[] = [];
-    // A realm is founded on unclaimed land only, as the tile ring offers it.
-    if (tile && !tile.ownerId && standsHere('found')) {
-      const lock = foundingLock(settlersForFoundingLock(world.sendRealms, catalogue.byType), world.hud.renown);
-      const onCoast = isShorelineHex(coord, world.model.terrainOf);
-      offers.push({
-        id: 'found',
-        mission: 'found',
-        label: t(onCoast ? 'hud.ringMenu.actions.landHere' : 'hud.ringMenu.actions.settleHere'),
-        disabled: lock !== null,
-        hint: lock ? foundingLockHint(lock) : undefined,
-        coord,
-      });
+    if (tile && standsHere('found')) {
+      const bubble = foundingBubbleAt(coord, true);
+      if (bubble) {
+        offers.push({ id: 'found', mission: 'found', label: bubble.label, disabled: bubble.disabled, hint: bubble.hint, coord });
+      }
     }
-    if (tile && !DEMO_MODE && isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c)) && standsHere('setupcamp')) {
+    if (tile && !DEMO_MODE && isCampSite(tile, world.model.terrainOf, (c) => world.model.giantAnchorAt(c), riverAt) && standsHere('setupcamp')) {
       offers.push({ id: 'setupcamp', mission: 'setupcamp', label: t('hud.ringMenu.actions.setUpCamp'), disabled: false, coord });
     }
     return offers;
@@ -71,5 +97,5 @@ export function useArmyFoundingOffers() {
     world.startFoundingAt(offer.coord, offer.mission);
   }
 
-  return { offersFor, startOffer, foundingLockHint };
+  return { offersFor, startOffer, foundingLockHint, foundingBubbleAt };
 }

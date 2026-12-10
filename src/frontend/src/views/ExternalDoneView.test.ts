@@ -34,7 +34,7 @@ function testRouter() {
   const page = { template: '<div />' };
   return createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/login', '/register', '/profile', '/settings', '/settlement'].map((path) => ({
+    routes: ['/', '/login', '/register', '/docs', '/settlement'].map((path) => ({
       path,
       name: path === '/' ? 'landing' : path.slice(1),
       component: page,
@@ -69,12 +69,12 @@ describe('ExternalDoneView', () => {
 
   it('strips the code from the address bar, completes with it and lands on the return route', async () => {
     const { auth } = mockStores();
-    auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+    auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/docs'));
 
     const { router } = await mountDone({ code: 'c1' });
 
     expect(auth.completeExternal).toHaveBeenCalledWith('c1', undefined);
-    expect(router.currentRoute.value.path).toBe('/profile');
+    expect(router.currentRoute.value.path).toBe('/docs');
     expect(router.currentRoute.value.query.code).toBeUndefined();
   });
 
@@ -113,11 +113,11 @@ describe('ExternalDoneView', () => {
     const { auth } = mockStores();
     auth.completeExternal = vi
       .fn()
-      .mockResolvedValue({ status: 'linked', provider: 'steam', returnUrl: '/settings' } satisfies ExternalCompleteResponse);
+      .mockResolvedValue({ status: 'linked', provider: 'steam', returnUrl: '/settlement?settings' } satisfies ExternalCompleteResponse);
 
     const { router } = await mountDone({ code: 'c1' });
 
-    expect(router.currentRoute.value.path).toBe('/settings');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?settings');
   });
 
   describe('ending a login like the screen it started from', () => {
@@ -152,7 +152,7 @@ describe('ExternalDoneView', () => {
       world.worldId = 'w9';
       world.joinWorld = vi.fn().mockRejectedValueOnce(new Error('boom')).mockResolvedValue(undefined);
       auth.user = user;
-      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/docs'));
       vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { wrapper, router } = await mountDone({ code: 'c1' });
@@ -167,7 +167,7 @@ describe('ExternalDoneView', () => {
       await flushPromises();
 
       expect(world.joinWorld).toHaveBeenCalledTimes(2);
-      expect(router.currentRoute.value.path).toBe('/profile');
+      expect(router.currentRoute.value.path).toBe('/docs');
       expect(flow.phase).toBe('idle');
     });
 
@@ -175,7 +175,7 @@ describe('ExternalDoneView', () => {
       const { auth, world } = mockStores();
       world.worldId = 'w9';
       world.joinWorld = vi.fn().mockRejectedValue(new Error('boom'));
-      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/profile'));
+      auth.completeExternal = vi.fn().mockResolvedValue(signedIn('/docs'));
       vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { wrapper } = await mountDone({ code: 'c1' });
@@ -214,7 +214,7 @@ describe('ExternalDoneView', () => {
         .fn()
         .mockResolvedValueOnce(nameRequired)
         .mockRejectedValueOnce(new ApiError(503, undefined))
-        .mockResolvedValueOnce(signedIn('/profile'));
+        .mockResolvedValueOnce(signedIn('/docs'));
       const { wrapper, router } = await mountDone({ code: 'c1' });
 
       await wrapper.find('#externalUserName').setValue('Ragnar the Red');
@@ -227,24 +227,24 @@ describe('ExternalDoneView', () => {
       await flushPromises();
 
       expect(auth.completeExternal).toHaveBeenLastCalledWith('c1', 'Ragnar the Red');
-      expect(router.currentRoute.value.path).toBe('/profile');
+      expect(router.currentRoute.value.path).toBe('/docs');
     });
 
     it('cancels back to the screen the flow started from', async () => {
       const { auth } = mockStores();
-      storeExternalOrigin({ gate: false, from: '/login?redirect=%2Fprofile' });
+      storeExternalOrigin({ gate: false, from: '/login?redirect=%2Fdocs' });
       auth.completeExternal = vi.fn().mockResolvedValue(nameRequired);
       const { wrapper, router } = await mountDone({ code: 'c1' });
 
       await wrapper.find('[data-testid=external-done-cancel]').trigger('click');
       await flushPromises();
 
-      expect(router.currentRoute.value.fullPath).toBe('/login?redirect=/profile');
+      expect(router.currentRoute.value.fullPath).toBe('/login?redirect=/docs');
     });
 
     it('trims the name and refuses a whitespace-only one with the normal invalid-name message', async () => {
       const { auth } = mockStores();
-      auth.completeExternal = vi.fn().mockResolvedValueOnce(nameRequired).mockResolvedValue(signedIn('/profile'));
+      auth.completeExternal = vi.fn().mockResolvedValueOnce(nameRequired).mockResolvedValue(signedIn('/docs'));
       const { wrapper } = await mountDone({ code: 'c1' });
 
       await wrapper.find('#externalUserName').setValue('     ');
@@ -285,7 +285,7 @@ describe('ExternalDoneView', () => {
 
       await wrapper.find('form').trigger('submit.prevent');
       await wrapper.find('form').trigger('submit.prevent');
-      resolve(signedIn('/profile'));
+      resolve(signedIn('/docs'));
       await flushPromises();
 
       expect(auth.completeExternal).toHaveBeenCalledTimes(2);
@@ -305,7 +305,7 @@ describe('ExternalDoneView', () => {
       expect(wrapper.text()).not.toContain('Back to log in');
       await wrapper.find('[data-testid=external-done-back]').trigger('click');
       await flushPromises();
-      expect(router.currentRoute.value.path).toBe('/settings');
+      expect(router.currentRoute.value.fullPath).toBe('/settlement?settings');
     });
 
     it('offers the login to a player who is not signed in', async () => {
@@ -323,7 +323,7 @@ describe('ExternalDoneView', () => {
       auth.completeExternal = vi
         .fn()
         .mockRejectedValueOnce(new ApiError(0, undefined))
-        .mockResolvedValueOnce(signedIn('/profile'));
+        .mockResolvedValueOnce(signedIn('/docs'));
 
       const { wrapper, router } = await mountDone({ code: 'c1' });
       expect(wrapper.find('[data-testid=external-done-error]').text()).toContain('No connection');
@@ -332,7 +332,7 @@ describe('ExternalDoneView', () => {
       await flushPromises();
 
       expect(auth.completeExternal).toHaveBeenNthCalledWith(2, 'c1', undefined);
-      expect(router.currentRoute.value.path).toBe('/profile');
+      expect(router.currentRoute.value.path).toBe('/docs');
     });
 
     it('shows the callback error and drops the nonce when the provider sent no code', async () => {

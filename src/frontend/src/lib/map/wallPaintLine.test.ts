@@ -1,23 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { appendPaintHex, computeWallLine } from './wallPaintLine';
+import { computeWallLine, nearestDirection, wallPaintPath } from './wallPaintLine';
 import type { AxialCoord } from '../hex/coords';
 
 const stock = { wood: 100, stone: 100, food: 100, iron: 100 };
 const row = (n: number): AxialCoord[] => Array.from({ length: n }, (_, i) => ({ q: i, r: 0 }));
 const cost = { wood: 10, stone: 5 };
 
-describe('appendPaintHex', () => {
-  it('starts the path with the first hex', () => {
-    expect(appendPaintHex([], { q: 2, r: 1 })).toEqual([{ q: 2, r: 1 }]);
+describe('wallPaintPath', () => {
+  it('is one straight when start and end lie on a straight line of the grid', () => {
+    expect(wallPaintPath({ q: 0, r: 0 }, { q: 3, r: 0 })).toEqual(row(4));
+    expect(wallPaintPath({ q: 0, r: 0 }, { q: 0, r: -2 })).toEqual([{ q: 0, r: 0 }, { q: 0, r: -1 }, { q: 0, r: -2 }]);
+    expect(wallPaintPath({ q: 2, r: 1 }, { q: 2, r: 1 })).toEqual([{ q: 2, r: 1 }]);
   });
-  it('fills in the hexes the pointer skipped along the straight hex line', () => {
-    expect(appendPaintHex([{ q: 0, r: 0 }], { q: 3, r: 0 })).toEqual(row(4));
+
+  it('is two straights joined by one wide bend when the end is off every straight line', () => {
+    // (3, 1) = 3 steps east (1, 0) + 1 step south-east (0, 1): neighbouring directions, so one bend.
+    const path = wallPaintPath({ q: 0, r: 0 }, { q: 3, r: 1 });
+    expect(path).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 3, r: 1 }]);
+    const steps = path.slice(1).map((c, i) => ({ q: c.q - path[i]!.q, r: c.r - path[i]!.r }));
+    const turns = steps.slice(1).filter((s, i) => s.q !== steps[i]!.q || s.r !== steps[i]!.r);
+    expect(turns).toHaveLength(1);
   });
-  it('does not add a hex twice and returns the same path when nothing is new', () => {
-    const path = row(3);
-    expect(appendPaintHex(path, { q: 1, r: 0 })).toBe(path);
-    expect(appendPaintHex(path, { q: 2, r: 0 })).toBe(path);
-    expect(appendPaintHex(path, { q: 4, r: 0 })).toEqual(row(5));
+
+  it('runs the first straight in the direction the drag first moved, which moves the corner', () => {
+    const end = { q: 3, r: 1 };
+    // First move south-east (0, 1): that straight comes first.
+    expect(wallPaintPath({ q: 0, r: 0 }, end, nearestDirection({ q: 0, r: 1 }))).toEqual([
+      { q: 0, r: 0 }, { q: 0, r: 1 }, { q: 1, r: 1 }, { q: 2, r: 1 }, { q: 3, r: 1 },
+    ]);
+    // First move east (1, 0): east first.
+    expect(wallPaintPath({ q: 0, r: 0 }, end, nearestDirection({ q: 1, r: 0 }))[1]).toEqual({ q: 1, r: 0 });
+  });
+
+  it('takes the nearer of the two directions when the first move was in neither', () => {
+    // First move north-east (1, -1); the line to (3, 1) runs east and south-east: east is the nearer one.
+    expect(wallPaintPath({ q: 0, r: 0 }, { q: 3, r: 1 }, nearestDirection({ q: 1, r: -1 }))[1]).toEqual({ q: 1, r: 0 });
+  });
+
+  it('every step goes to a neighbouring hex', () => {
+    for (const end of [{ q: -4, r: 2 }, { q: 2, r: -5 }, { q: -1, r: -3 }, { q: 5, r: 5 }]) {
+      const path = wallPaintPath({ q: 0, r: 0 }, end);
+      expect(path.at(-1)).toEqual(end);
+      for (let i = 1; i < path.length; i++) {
+        const d = { q: path[i]!.q - path[i - 1]!.q, r: path[i]!.r - path[i - 1]!.r };
+        expect(Math.max(Math.abs(d.q), Math.abs(d.r), Math.abs(d.q + d.r))).toBe(1);
+      }
+    }
   });
 });
 

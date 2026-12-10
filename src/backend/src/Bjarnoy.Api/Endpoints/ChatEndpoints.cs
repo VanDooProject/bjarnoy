@@ -80,6 +80,12 @@ public static class ChatEndpoints
                     Title = "You cannot message yourself.",
                     Status = StatusCodes.Status400BadRequest,
                 });
+            case SendMessageOutcome.EmptyMessage:
+                return TypedResults.BadRequest(new ProblemDetails
+                {
+                    Title = "A message needs text.",
+                    Status = StatusCodes.Status400BadRequest,
+                });
             case SendMessageOutcome.RecipientNotFound:
                 return TypedResults.NotFound(new ProblemDetails
                 {
@@ -88,7 +94,7 @@ public static class ChatEndpoints
                 });
         }
 
-        var response = MessageResponse.From(message!, request.RecipientUserId, readReceiptVisible: false);
+        var response = MessageResponse.From(message!, request.RecipientUserId, readReceiptVisible: false, readAt: null);
         return TypedResults.Created($"/api/v1/messages/conversations/{request.RecipientUserId}", response);
     }
 
@@ -112,7 +118,7 @@ public static class ChatEndpoints
                 c.OtherUser.Id,
                 c.OtherUser.UserName,
                 c.OtherUser.DisplayName,
-                MessageResponse.From(c.LastMessage, recipientOfLastMessage, c.LastMessageReadReceiptVisible),
+                MessageResponse.From(c.LastMessage, recipientOfLastMessage, c.LastMessageReadReceiptVisible, c.LastMessageReadAt),
                 c.UnreadCount);
         }).ToList();
 
@@ -132,13 +138,11 @@ public static class ChatEndpoints
         var effectivePageSize = pageSize is > 0 and <= 100 ? pageSize.Value : 20;
 
         var result = await chat.GetConversationAsync(userId, otherUserId, effectivePage, effectivePageSize, cancellationToken);
-        var readReceiptVisible = await chat.CanSeeReadReceiptAsync(userId, otherUserId, cancellationToken);
 
         var items = result.Messages.Select(m =>
         {
-            var recipientOfMessage = m.SenderUserId == userId ? otherUserId : userId;
-            var visible = m.SenderUserId == userId && readReceiptVisible;
-            return MessageResponse.From(m, recipientOfMessage, visible);
+            var recipientOfMessage = m.Message.SenderUserId == userId ? otherUserId : userId;
+            return MessageResponse.From(m.Message, recipientOfMessage, m.ReadReceiptVisible, m.ReadAt);
         }).ToList();
 
         return TypedResults.Ok(new PagedMessagesResponse(items, result.TotalCount, effectivePage, effectivePageSize));

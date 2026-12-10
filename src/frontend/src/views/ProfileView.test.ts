@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises, mount } from '@vue/test-utils';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProfileView from './ProfileView.vue';
 import type { ProfileResponse } from '../api/types';
@@ -8,11 +9,14 @@ import { useAuthStore } from '../stores/auth';
 import { createTestI18n } from '../test/i18n';
 import enProfile from '../i18n/locales/en/profile.json';
 
+// The "Message" link resolves against a real (memory-history) router, as it does in the app.
+const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
+
 function mountProfileView(options: { attachTo?: HTMLElement } = {}) {
   return mount(ProfileView, {
     ...options,
     // The report dialog is teleported to body; stubbed, it renders in place so the wrapper can reach it.
-    global: { plugins: [createTestI18n({ profile: enProfile })], stubs: { teleport: true } },
+    global: { plugins: [router, createTestI18n({ profile: enProfile })], stubs: { teleport: true } },
   });
 }
 
@@ -30,13 +34,14 @@ vi.mock('../api/client', async (importOriginal) => {
   };
 });
 
-const routeParams: { userName?: string } = {};
+// The window's query: `?profile=<userName>`.
+const routeQuery: { profile?: string | null } = {};
 
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>();
   return {
     ...actual,
-    useRoute: () => ({ params: routeParams }),
+    useRoute: () => ({ query: routeQuery }),
   };
 });
 
@@ -54,10 +59,11 @@ function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
-  routeParams.userName = 'ragnar';
+  routeQuery.profile = 'ragnar';
+  await router.push('/settlement?profile=ragnar');
 });
 
 function ownProfileAuth() {
@@ -75,6 +81,25 @@ function ownProfileAuth() {
 }
 
 describe('ProfileView', () => {
+  it("links another player's profile to a conversation with them in the Messages window", async () => {
+    routeQuery.profile = 'floki';
+    getProfileByName.mockResolvedValue(profile({ id: 'user-2', userName: 'floki' }));
+    useAuthStore().user = {
+      id: 'user-1',
+      userName: 'ragnar',
+      role: 'player',
+      status: 'active',
+      displayName: null,
+      isPremium: false,
+      preferredLocale: null,
+    };
+
+    const wrapper = mountProfileView();
+    await flushPromises();
+
+    expect(wrapper.get('a.secondary').attributes('href')).toBe('/settlement?messages=user-2');
+  });
+
   it('renders the bio verbatim in a pre block, with joined date and settlement count', async () => {
     getProfileByName.mockResolvedValue(profile());
 

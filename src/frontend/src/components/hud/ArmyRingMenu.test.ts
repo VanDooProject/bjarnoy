@@ -221,14 +221,16 @@ describe('ArmyRingMenu', () => {
         movement: { ...ownArmy().movement!, path: [{ q: 0, r: 0 }, HERE], arrivesAt: '2025-12-31T00:00:00Z', turnAroundAt: '2026-06-01T00:00:00Z', returnArrivesAt: '2026-06-02T00:00:00Z' },
         ...overrides,
       });
-    function world(terrain: 'grass' | 'sand', owned = false) {
+    function world(terrain: 'grass' | 'sand' | 'forest', river = false, discs: { q: number; r: number; radius: number }[] = []) {
       const coast = terrain === 'sand';
       const w = useWorldStore();
       w.selectedSettlementId = 'home-1';
       w.model = {
-        getTile: (q: number, r: number) => ({ q, r, terrain, ownerId: owned ? 'someone' : undefined }),
+        getTile: (q: number, r: number) => ({ q, r, terrain }),
         terrainOf: (q: number, r: number) => (coast && q === 5 && r === 0 ? 'sea' : terrain),
         giantAnchorAt: () => null,
+        allClaimDiscs: () => discs,
+        getRiverTile: () => (river ? { shape: 'straight', width: 'stream' } : undefined),
         getSettlement: () => undefined,
       } as never;
       w.hud.renown = { total: 99, requiredForNextSettlement: 10, canFoundAnother: true } as never;
@@ -268,8 +270,43 @@ describe('ArmyRingMenu', () => {
       w.armies = [standing({ stacks: [{ unit: 'settler', count: 4 }] })];
       expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
 
-      world('grass', true).armies = [standing()];
+      world('grass', false, [{ q: HERE.q - 1, r: HERE.r, radius: 2 }]).armies = [standing()];
       expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
+    });
+
+    it('is offered right beyond a claim border, with no spacing to it', () => {
+      const w = world('grass', false, [{ q: HERE.q - 3, r: HERE.r, radius: 2 }]);
+      w.armies = [standing()];
+
+      expect(labels(mountRing(['own-1']))).toContain('Settle here');
+    });
+
+    it('is not offered on a hex with a building on it', () => {
+      const w = world('grass');
+      const tile = w.model.getTile(HERE.q, HERE.r)!;
+      w.model.getTile = (q: number, r: number) => ({ ...tile, q, r, buildingType: 'tower' }) as never;
+      w.armies = [standing()];
+
+      expect(labels(mountRing(['own-1']))).not.toContain('Settle here');
+    });
+
+    it('offers neither Settle here, Land here nor Set up camp on a river hex: the river replaces the ground', () => {
+      const w = world('sand', true);
+      w.armies = [standing({ stacks: [{ unit: 'settler', count: 5 }, ...FIELD_BUILDERS] })];
+
+      const shown = labels(mountRing(['own-1']));
+      expect(shown).not.toContain('Land here');
+      expect(shown).not.toContain('Settle here');
+      expect(shown).not.toContain('Set up camp');
+    });
+
+    it('offers no founding on forest, even for an army standing on it', () => {
+      const w = world('forest');
+      w.armies = [standing()];
+
+      const shown = labels(mountRing(['own-1']));
+      expect(shown).not.toContain('Settle here');
+      expect(shown).not.toContain('Land here');
     });
 
     it('Set up camp is not offered without the camp cost in the army\'s loot or with a single builder', () => {

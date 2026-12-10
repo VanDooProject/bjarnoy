@@ -5,6 +5,8 @@ Part of [Skirmish](README.md). The base for landing from the sea (see [Conquest 
 - Camp builders set up the camp. They are trained like settlers (e.g. at the Cart Workshop) and ride on the fleet.
 - Building a camp costs resources and takes build time, clearly less than a Longhouse.
 - A camp can only go on a sand hex on the shore with no building on it. The buildings next to it don't matter.
+- A camp never goes on a river hex, of any width or shape: the river replaces the ground under it, so the sand under a river
+  is not a camp site.
 - While the camp is built, the troops wait on the camp's hex and the ships wait one hex out on the water.
 - Two camp builders are used up setting up the camp. Extra builders stay in the camp as garrison, like every other unit that came
   along.

@@ -1,5 +1,5 @@
 import { onBeforeUnmount, onMounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { stringifyQuery, useRouter } from 'vue-router';
 import { useQuickUpgradeStore } from '../stores/quickUpgrade';
 
 /** Elements marked with this attribute keep the quick upgrade mode on when pressed (the status chip, the build queue). */
@@ -88,7 +88,11 @@ export function useQuickUpgradeInput(host: QuickUpgradeInputHost) {
   );
   watch(host.settlementId, () => quick.stop());
   watch(
-    () => router.currentRoute.value.fullPath,
+    // Page and query (a window opening), not the hash: the map writes its camera into the hash while the player pans.
+    () => {
+      const { path, query } = router.currentRoute.value;
+      return `${path}?${stringifyQuery(query)}`;
+    },
     () => quick.stop(),
   );
 }

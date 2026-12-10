@@ -213,6 +213,78 @@ public sealed class AdminGodModeTests
     }
 
     [Fact]
+    public void Placing_an_ordinary_building_on_a_river_hex_succeeds_with_a_warning()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        // The ground under a stream is grass, but the river replaces it: the normal rules refuse an ordinary building here.
+        var onRiver = settlement.PlaceBuilding(
+            coord, BuildingType.ReindeerHerder, level: 3, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+        var onLand = settlement.PlaceBuilding(
+            coord, BuildingType.ReindeerHerder, level: 3, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass);
+
+        Assert.True(onRiver.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, onRiver.Warning);
+        Assert.Contains(onRiver.Settlement!.Buildings, b => b.Coord == coord && b.Type == BuildingType.ReindeerHerder);
+        Assert.Equal(AdminBuildingEditWarning.None, onLand.Warning);
+    }
+
+    [Theory]
+    [InlineData(BuildingType.Palisade)]
+    [InlineData(BuildingType.PalisadeGate)]
+    public void Placing_a_wall_on_a_river_hex_succeeds_with_a_warning(BuildingType wall)
+    {
+        var result = NewSettlement().PlaceBuilding(
+            new HexCoord(1, 0), wall, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+
+        Assert.True(result.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, result.Warning);
+    }
+
+    [Fact]
+    public void A_river_building_warns_only_when_the_river_does_not_fit_it()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        var fits = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight);
+        // A stream or widening reports no shape (only a full-width river does): the sawmill has no art there.
+        var stream = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+        var spring = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Spring);
+
+        Assert.Equal(AdminBuildingEditWarning.None, fits.Warning);
+        Assert.True(fits.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, stream.Warning);
+        Assert.True(stream.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, spring.Warning);
+        Assert.True(spring.Accepted);
+    }
+
+    [Fact]
+    public void A_bridge_on_a_river_that_is_not_wide_succeeds_with_a_warning()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        var narrow = settlement.PlaceBuilding(
+            coord, BuildingType.Bridge, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight, isWideRiverAt: false);
+        var wide = settlement.PlaceBuilding(
+            coord, BuildingType.Bridge, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight, isWideRiverAt: true);
+
+        Assert.True(narrow.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, narrow.Warning);
+        Assert.Equal(AdminBuildingEditWarning.None, wide.Warning);
+    }
+
+    [Fact]
     public void Admin_placement_is_refused_on_a_giant_hex_even_inside_the_claim()
     {
         var settlement = NewSettlement();

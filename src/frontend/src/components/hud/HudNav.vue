@@ -5,27 +5,32 @@
 // both real features now. The avatar carries the player's nickname initials
 // (or the game's own initials as a fallback), replacing the plain nickname
 // pill TopBar used to show.
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
 import { usePlayerStore } from '../../stores/player';
+import { useMessagesStore } from '../../stores/messages';
 import { useReportsStore } from '../../stores/reports';
 import { useWorldStore } from '../../stores/world';
-import { useHudNavEntries, type HudNavEntry } from '../../composables/useHudNavEntries';
+import { useHudNavEntries, type HudNavEntry, type HudNavEntryId } from '../../composables/useHudNavEntries';
+import { useAccountIdentity } from '../../composables/useAccountIdentity';
+import { useAccountWorldView } from '../../composables/useAccountWorldView';
 import { useLogout } from '../../composables/useLogout';
 import { isHudDrawerOpen } from '../../composables/hudDrawerOpenState';
 import { useIsMobile } from '../../composables/useIsMobile';
 import { barMenuHorizontal, useAnchoredMenu } from '../../composables/useAnchoredMenu';
 import { vPhoneHidden } from '../../composables/usePhoneLayer';
 import { fadeChip } from '../../lib/hud/chipMotion';
-import { profileLocation } from '../../lib/profileRoute';
-import { settingsLocation } from '../../lib/modalRoute';
+import { profileLocation, settingsLocation } from '../../lib/modalRoute';
 import { DEMO_MODE } from '../../config';
+import AccountWorldPanel from './AccountWorldPanel.vue';
+import HudMenuIcon from './HudMenuIcon.vue';
 import HudMenuLocaleRow from './HudMenuLocaleRow.vue';
 import ProfileNudge from '../onboarding/ProfileNudge.vue';
 import ReturningPlayerMenu from './ReturningPlayerMenu.vue';
 import HudNavLink from './HudNavLink.vue';
+import type { MenuIconName } from '../../lib/hud/iconPaths';
 import type { MessageSchema } from '../../i18n/schema';
 
 // Finding #8: the hide-links-on-mobile rule below only makes sense where a
@@ -72,35 +77,36 @@ const router = useRouter();
 const auth = useAuthStore();
 const player = usePlayerStore();
 const reports = useReportsStore();
+const messages = useMessagesStore();
 const world = useWorldStore();
 const { logout } = useLogout();
 const { primary, secondary } = useHudNavEntries();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-// Issue #40 phase 3: a lightweight "new reports" badge. HudNav is mounted
-// for as long as TopBar is (settlement/world map views), so its own
-// mount/unmount is a reasonable lifetime for the reports store's poll —
-// see stores/reports.ts's own comment on why this isn't folded into
-// stores/world.ts's poll loop.
+// Issue #40 phase 3: the unread counts of the Reports and Messages icons (panel column, phone chips). HudNav is mounted for
+// as long as TopBar is (settlement/world map views), so its own mount/unmount is a reasonable lifetime for both polls — see
+// stores/reports.ts's own comment on why this isn't folded into stores/world.ts's poll loop. The one place that starts them.
 function syncPolling() {
   if (!DEMO_MODE && world.worldId) {
     reports.startPolling(world.worldId, player.id);
   } else {
     reports.stopPolling();
   }
+  // Messages need an account, not a world.
+  if (!DEMO_MODE && auth.isAuthenticated) {
+    messages.startPolling();
+  } else {
+    messages.reset();
+  }
 }
 onMounted(syncPolling);
-onUnmounted(() => reports.stopPolling());
-watch(() => world.worldId, syncPolling);
-
-const initials = computed(() => {
-  if (!player.nickname) return 'BJ';
-  const parts = player.nickname.trim().split(/\s+/);
-  return parts
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('');
+onUnmounted(() => {
+  reports.stopPolling();
+  messages.stopPolling();
 });
+watch(() => [world.worldId, auth.isAuthenticated], syncPolling);
+
+const { initials } = useAccountIdentity();
 
 // Design handoff "2a" frame 5: the profile-mark nudge that replaces the old
 // forced end-of-flow nickname modal — shown once onboarding is actually
@@ -145,6 +151,8 @@ function onChipLeave(el: Element, done: () => void) {
 const accountMenuRoot = ref<HTMLDivElement | null>(null);
 const accountTrigger = ref<HTMLButtonElement | null>(null);
 const accountPanel = ref<HTMLElement | null>(null);
+// The panel is 272px wide on the main rows and 340px on the world list; it starts on the main rows each time it opens.
+const { view: accountView } = useAccountWorldView();
 // The panel is teleported (the bar hides under a phone layer, see usePhoneLayer) and hangs from the avatar.
 const {
   open: accountMenuOpen,
@@ -152,6 +160,7 @@ const {
   style: accountPanelStyle,
   side: accountSide,
   isMobile: accountIsMobile,
+  place: placeAccountMenu,
   toggle: toggleAccountMenu,
   close: closeAccountMenu,
 } = useAnchoredMenu({
@@ -159,20 +168,27 @@ const {
   root: accountMenuRoot,
   panel: accountPanel,
   gap: 10,
-  horizontal: barMenuHorizontal(160),
+  horizontal: (anchor, trigger, isMobile) => barMenuHorizontal(accountView.value === 'worlds' ? 340 : 272)(anchor, trigger, isMobile),
 });
-// The Reports unread count stays visible on the closed menu's trigger.
-const unreadBadge = computed(() => secondary.value.find((e) => e.id === 'reports')?.badge ?? 0);
+watch(accountMenuOpen, (open) => {
+  if (!open) accountView.value = 'main';
+});
+watch(accountView, async () => {
+  await nextTick();
+  placeAccountMenu();
+});
+const ENTRY_ICONS: Partial<Record<HudNavEntryId, MenuIconName>> = { leaderboards: 'trophy', guild: 'guild', docs: 'docs' };
+const entryIcon = (entry: HudNavEntry): MenuIconName | undefined => ENTRY_ICONS[entry.id];
 function onMenuEntryClick(entry: HudNavEntry, close: () => void) {
   close();
   entry.go();
 }
-const profileHref = computed(() => router.resolve('/profile').href);
+const profileHref = computed(() => router.resolve(profileLocation(router)).href);
 function goToProfile() {
   closeAccountMenu();
   router.push(profileLocation(router));
 }
-const settingsHref = computed(() => router.resolve('/settings').href);
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
 function goToSettings() {
   closeAccountMenu();
   router.push(settingsLocation(router));
@@ -220,7 +236,6 @@ async function onLogoutClick() {
         @click="toggleAccountMenu"
       >
         {{ initials }}
-        <span v-if="unreadBadge > 0" class="badge avatar-badge" data-testid="account-menu-badge">{{ unreadBadge }}</span>
       </button>
       <Teleport to="body">
       <div
@@ -233,35 +248,39 @@ async function onLogoutClick() {
         :style="accountPanelStyle"
       >
         <div v-if="accountSide === 'below' && !accountIsMobile" class="notch" />
-        <!-- These entries live in the avatar menu for now and will be
-             refactored to a place of their own later, like the onboarding
-             quests were. -->
-        <div v-if="secondary.length" class="menu-entries">
-          <HudNavLink
-            v-for="entry in secondary"
-            :key="entry.id"
-            :href="entry.href"
-            role="menuitem"
-            class="row row-entry"
-            :class="{ active: entry.active }"
-            :data-testid="`menu-entry-${entry.id}`"
-            @navigate="onMenuEntryClick(entry, closeAccountMenu)"
-          >
-            {{ t(entry.labelKey) }}
-            <span v-if="entry.badge > 0" class="badge">{{ entry.badge }}</span>
+        <AccountWorldPanel v-model:view="accountView" @close="closeAccountMenu">
+          <div v-if="secondary.length" class="menu-entries">
+            <div class="hud-menu-divider" role="separator" />
+            <HudNavLink
+              v-for="entry in secondary"
+              :key="entry.id"
+              :href="entry.href"
+              role="menuitem"
+              class="hud-menu-row"
+              :class="{ active: entry.active }"
+              :data-testid="`menu-entry-${entry.id}`"
+              @navigate="onMenuEntryClick(entry, closeAccountMenu)"
+            >
+              <HudMenuIcon v-if="entryIcon(entry)" :name="entryIcon(entry)!" />
+              <span class="hud-menu-row__label">{{ t(entry.labelKey) }}</span>
+            </HudNavLink>
+          </div>
+          <div class="hud-menu-divider" role="separator" />
+          <HudMenuLocaleRow with-icon />
+          <HudNavLink :href="profileHref" role="menuitem" class="hud-menu-row" data-testid="account-menu-profile" @navigate="goToProfile">
+            <HudMenuIcon name="profile" />
+            <span class="hud-menu-row__label">{{ t('hud.accountMenu.profile') }}</span>
           </HudNavLink>
-          <div class="divider" role="separator" />
-        </div>
-        <HudMenuLocaleRow />
-        <HudNavLink :href="profileHref" role="menuitem" class="row" data-testid="account-menu-profile" @navigate="goToProfile">
-          {{ t('hud.accountMenu.profile') }}
-        </HudNavLink>
-        <HudNavLink :href="settingsHref" role="menuitem" class="row" data-testid="account-menu-settings" @navigate="goToSettings">
-          {{ t('hud.accountMenu.settings') }}
-        </HudNavLink>
-        <button type="button" role="menuitem" class="row" data-testid="account-menu-logout" @click="onLogoutClick">
-          {{ t('hud.accountMenu.logout') }}
-        </button>
+          <HudNavLink :href="settingsHref" role="menuitem" class="hud-menu-row" data-testid="account-menu-settings" @navigate="goToSettings">
+            <HudMenuIcon name="settings" />
+            <span class="hud-menu-row__label">{{ t('hud.accountMenu.settings') }}</span>
+          </HudNavLink>
+          <div class="hud-menu-divider" role="separator" />
+          <button type="button" role="menuitem" class="hud-menu-row" data-testid="account-menu-logout" @click="onLogoutClick">
+            <HudMenuIcon name="logout" />
+            <span class="hud-menu-row__label">{{ t('hud.accountMenu.logout') }}</span>
+          </button>
+        </AccountWorldPanel>
       </div>
       </Teleport>
     </div>
@@ -272,27 +291,20 @@ async function onLogoutClick() {
         :unclaimed-realm="unclaimedRealm"
         :chip="floating || hasResourceBar"
       >
-        <template #trigger-badge>
-          <span v-if="unreadBadge > 0" class="badge avatar-badge" data-testid="returning-player-badge">{{ unreadBadge }}</span>
-        </template>
         <template #entries="{ close }">
-          <!-- These entries live in the avatar menu for now and will be
-               refactored to a place of their own later, like the onboarding
-               quests were. -->
           <div v-if="secondary.length" class="menu-entries">
-            <div class="divider" role="separator" />
+            <div class="hud-menu-divider" role="separator" />
             <HudNavLink
               v-for="entry in secondary"
               :key="entry.id"
               :href="entry.href"
               role="menuitem"
-              class="row row-entry"
+              class="hud-menu-row"
               :class="{ active: entry.active }"
               :data-testid="`menu-entry-${entry.id}`"
               @navigate="onMenuEntryClick(entry, close)"
             >
-              {{ t(entry.labelKey) }}
-              <span v-if="entry.badge > 0" class="badge">{{ entry.badge }}</span>
+              <span class="hud-menu-row__label">{{ t(entry.labelKey) }}</span>
             </HudNavLink>
           </div>
         </template>
@@ -384,29 +396,6 @@ async function onLogoutClick() {
     display: none;
   }
 }
-.badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: #e08a8a;
-  color: #20160a;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0;
-  text-transform: none;
-}
-/* The unread-reports count on the closed menu's trigger (avatar circle or
-   returning-player button): a corner badge, same look as the row's. */
-.avatar-badge {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  pointer-events: none;
-}
 .avatar-button {
   border: none;
   padding: 0;
@@ -461,42 +450,9 @@ async function onLogoutClick() {
   border-top: 1px solid var(--panel-border);
   transform: rotate(45deg);
 }
-.row {
-  display: block;
-  text-decoration: none;
-  background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--text);
-  padding: 9px 10px;
-  text-align: left;
-  cursor: pointer;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-.row:hover {
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--gold);
-}
 .menu-entries {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.row-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.row-entry.active {
-  color: var(--gold);
-}
-.divider {
-  height: 1px;
-  margin: 4px 2px;
-  background: var(--panel-border);
-  flex: none;
 }
 </style>

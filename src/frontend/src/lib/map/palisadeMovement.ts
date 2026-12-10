@@ -4,7 +4,7 @@
 //
 // Every wall hex blocks every army, the owner's included, with two exceptions (docs/design/economy.md section 5): a gate is passable
 // for its owner's armies only (open to everyone while it lies outside its owner's realm), and a land end (a plain palisade hex with exactly one wall neighbour) is half open, passable for every
-// army at the ground cost plus HALF_OPEN_END_COST, unless it touches a mountain or a wide river (a sealed end, which blocks like any wall hex). The sea end
+// army at the ground cost plus HALF_OPEN_END_COST, unless it touches a mountain without a river on it or a wide river (a sealed end, which blocks like any wall hex). The sea end
 // stands on a sea hex a land army never enters anyway. Fleets are unaffected.
 import { coordKey, neighbors, type AxialCoord } from '../hex/coords';
 import { classifyEnd } from './palisadeTiles';
@@ -33,6 +33,8 @@ export function palisadeRestrictions(
   ownerKey: string,
   /** The other owners whose gates also open for this army (same guild, or a guild at peace); an owner is always its own friend. */
   friendOwners: ReadonlySet<string> = new Set(),
+  /** Which hexes carry a river tile of any width: a mountain with a river on it does not seal a wall end. Default: none. */
+  isRiver: (c: AxialCoord) => boolean = () => false,
 ): Pick<PathRestrictions, 'blocked' | 'friendlyGate' | 'halfOpen'> | undefined {
   if (walls.size === 0) return undefined;
   const halfOpenMemo = new Map<string, boolean>();
@@ -51,7 +53,7 @@ export function palisadeRestrictions(
         open =
           terrainAt(c) !== 'sea' &&
           neighbors(c).filter((n) => walls.has(coordKey(n))).length === 1 &&
-          classifyEnd(c, terrainAt, isWideRiver) === 'halfOpen';
+          classifyEnd(c, terrainAt, isWideRiver, isRiver) === 'halfOpen';
         halfOpenMemo.set(key, open);
       }
       return open;

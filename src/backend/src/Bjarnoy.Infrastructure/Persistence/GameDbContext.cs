@@ -109,7 +109,11 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<MessageEntity> Messages => Set<MessageEntity>();
 
-    public DbSet<MessageRecipientEntity> MessageRecipients => Set<MessageRecipientEntity>();
+    public DbSet<ConversationEntity> Conversations => Set<ConversationEntity>();
+
+    public DbSet<ConversationMemberEntity> ConversationMembers => Set<ConversationMemberEntity>();
+
+    public DbSet<MessageAttachmentEntity> MessageAttachments => Set<MessageAttachmentEntity>();
 
     public DbSet<ReportEntity> Reports => Set<ReportEntity>();
 
@@ -1290,6 +1294,47 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             report.HasIndex(r => new { r.WorldId, r.AcceptorOwnerId });
         });
 
+        modelBuilder.Entity<ConversationEntity>(conversation =>
+        {
+            conversation.ToTable("conversations");
+            conversation.HasKey(c => c.Id);
+            conversation.Property(c => c.Id).ValueGeneratedNever();
+            conversation.Property(c => c.Kind).HasConversion<int>();
+            conversation.Property(c => c.Name).HasMaxLength(40);
+            conversation.Property(c => c.DirectKey).HasMaxLength(65);
+
+            // One channel per guild, one direct chat per pair — decided by the database, not only the service.
+            conversation.HasIndex(c => c.GuildId).IsUnique();
+            conversation.HasIndex(c => c.DirectKey).IsUnique();
+
+            conversation.HasMany(c => c.Members)
+                .WithOne(m => m.Conversation!)
+                .HasForeignKey(m => m.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            conversation.HasMany(c => c.Messages)
+                .WithOne(m => m.Conversation!)
+                .HasForeignKey(m => m.ConversationId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<ConversationMemberEntity>(member =>
+        {
+            member.ToTable("conversation_members");
+            member.HasKey(m => m.Id);
+            member.Property(m => m.Id).ValueGeneratedNever();
+
+            member.HasOne(m => m.User)
+                .WithMany()
+                .HasForeignKey(m => m.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            member.HasIndex(m => new { m.ConversationId, m.UserId }).IsUnique();
+
+            // "My conversations".
+            member.HasIndex(m => m.UserId);
+        });
+
         modelBuilder.Entity<MessageEntity>(message =>
         {
             message.ToTable("messages");
@@ -1304,31 +1349,23 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
             message.HasIndex(m => m.SenderUserId);
 
-            message.HasMany(m => m.Recipients)
-                .WithOne(r => r.Message!)
-                .HasForeignKey(r => r.MessageId)
+            // A conversation's history, newest first, and the unread counts.
+            message.HasIndex(m => new { m.ConversationId, m.Id });
+
+            message.HasMany(m => m.Attachments)
+                .WithOne(a => a.Message!)
+                .HasForeignKey(a => a.MessageId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<MessageRecipientEntity>(recipient =>
+        modelBuilder.Entity<MessageAttachmentEntity>(attachment =>
         {
-            recipient.ToTable("message_recipients");
-            recipient.HasKey(r => r.Id);
-            recipient.Property(r => r.Id).ValueGeneratedNever();
-
-            recipient.HasOne(r => r.Recipient)
-                .WithMany()
-                .HasForeignKey(r => r.RecipientUserId)
-                .OnDelete(DeleteBehavior.Restrict);
-
-            // One delivery per recipient per message.
-            recipient.HasIndex(r => new { r.MessageId, r.RecipientUserId }).IsUnique();
-
-            // Inbox paging: a recipient's messages, newest first.
-            recipient.HasIndex(r => new { r.RecipientUserId, r.MessageId });
-
-            // Unread counts: ReadAt is null.
-            recipient.HasIndex(r => new { r.RecipientUserId, r.ReadAt });
+            attachment.ToTable("message_attachments");
+            attachment.HasKey(a => a.Id);
+            attachment.Property(a => a.Id).ValueGeneratedNever();
+            attachment.Property(a => a.ReportKind).HasConversion<int>();
+            attachment.Property(a => a.SharerOwnerId).HasMaxLength(200).IsRequired();
+            attachment.HasIndex(a => new { a.MessageId, a.Order }).IsUnique();
         });
 
         // A generic moderation report — issue #41 (chat) unified with issue

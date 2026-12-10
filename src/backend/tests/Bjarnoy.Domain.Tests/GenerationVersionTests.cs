@@ -2,20 +2,20 @@ using Bjarnoy.Domain.World;
 
 namespace Bjarnoy.Domain.Tests;
 
-public class MountainGenVersionTests
+public class GenerationVersionTests
 {
     [Fact]
     public void Default_options_use_the_new_world_default_version()
     {
-        Assert.Equal(MountainGenVersions.NewWorldDefault, WorldGenerationOptions.ForSeed(1).MountainGenVersion);
+        Assert.Equal(GenerationVersions.NewWorldDefault, WorldGenerationOptions.ForSeed(1).GenerationVersion);
     }
 
     [Theory]
     [InlineData(0)]
-    [InlineData(MountainGenVersions.Latest + 1)]
+    [InlineData(GenerationVersions.Latest + 1)]
     public void Validate_rejects_a_version_this_build_does_not_generate(int version)
     {
-        var options = WorldGenerationOptions.ForSeed(1) with { MountainGenVersion = version };
+        var options = WorldGenerationOptions.ForSeed(1) with { GenerationVersion = version };
 
         Assert.Throws<ArgumentOutOfRangeException>(options.Validate);
     }
@@ -24,7 +24,7 @@ public class MountainGenVersionTests
     public void Validate_accepts_version_1()
     {
         WorldGenerationOptions.ForSeed(1).Validate();
-        (WorldGenerationOptions.ForSeed(1) with { MountainGenVersion = MountainGenVersions.V1 }).Validate();
+        (WorldGenerationOptions.ForSeed(1) with { GenerationVersion = GenerationVersions.V1 }).Validate();
     }
 
     [Theory]

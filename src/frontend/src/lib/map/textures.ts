@@ -43,7 +43,7 @@ import {
   type AtlasPageProgress,
   type LoadedAtlas,
 } from './atlas';
-import type { CampFamily } from './campPlacement';
+import { CAMP_FAMILIES, type CampFamily } from './campPlacement';
 import {
   classifyGiantClips,
   giantClipLevel,
@@ -2080,7 +2080,8 @@ export function baseTextureFor(textures: TileTextures, tile: Tile, riverArt?: Ri
     if (arr.length > 0) return arr[bogVariantIn(key, tile, arr)]!;
   }
   if (indexed && !BOG_TEXTURE_KEYS.has(key)) {
-    const picked = pickIndexed(indexed[orientation], (tile.buildingLevel ?? 1));
+    // A river camp's hex has no building level: its base follows the camp's art level, like its top.
+    const picked = pickIndexed(indexed[orientation], riverCampArtLevel(tile, riverArt) ?? tile.buildingLevel ?? 1);
     if (picked !== undefined) return picked;
   }
   // A building with no art of its own in the pack (e.g. Lumberjack/Quarry —
@@ -2118,12 +2119,19 @@ export function campArtLevel(camp: NonNullable<Tile['camp']>): number {
   return camp.empty ? CAMP_CLEARED_LEVEL : CAMP_GUARDED_LEVEL;
 }
 
+/** The art level of a river camp drawn with its own river art (`campArtFor`), the same for its base and its top; else `undefined`. */
+function riverCampArtLevel(tile: Tile, riverArt?: RiverArt): number | undefined {
+  const camp = drawnCampOf(tile);
+  return camp && riverArt?.key === camp.family ? campArtLevel(camp) : undefined;
+}
+
 /** The texture key and art-level index a tile's top layer resolves to: a camp's own family (guarded or cleared level), a building's level, or a terrain variant. */
 function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt): { key: TextureKey; index: number } {
   const camp = drawnCampOf(tile);
   if (camp && !riverArt) return { key: camp.family as CampFamily, index: campArtLevel(camp) };
   const key = artKeyFor(textures, tile, riverArt);
-  if (camp && riverArt?.key === camp.family) return { key, index: campArtLevel(camp) };
+  const riverCampLevel = riverCampArtLevel(tile, riverArt);
+  if (riverCampLevel !== undefined) return { key, index: riverCampLevel };
   // An endgame site draws at its level (carried in buildingLevel, `endgameDrawTile`).
   if (riverArt && ENDGAME_KEYS.has(riverArt.key)) return { key, index: tile.buildingLevel ?? 2 };
   // A lake decoration is one frame per rotation (index 0); a building is its level; terrain its hashed variant.
@@ -2138,8 +2146,8 @@ function topKeyAndIndex(textures: TileTextures, tile: Tile, riverArt?: RiverArt)
   return { key, index: variant };
 }
 
-/** Camps that stand on a straight river tile and bring their own river base per level: the bears and the otters. */
-const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set<CampFamily>(['bearrapids', 'otterslide']);
+/** Camps that stand on a straight river tile and bring their own river base per level (the bears and the otters): `CAMP_FAMILIES`' `riverStraight` ground. */
+const RIVER_CAMPS: ReadonlySet<CampFamily> = new Set(CAMP_FAMILIES.filter((f) => f.ground === 'riverStraight').map((f) => f.family));
 
 /**
  * Which art rotation a camp renders with, and (river camps only) its river art override.

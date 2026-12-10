@@ -675,29 +675,29 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
 
         var before = await client.GetFromJsonAsync<WorldResponse>(
             $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
-        Assert.Equal("singleTile", before!.MountainStyle);
-        Assert.Equal(MountainGenVersions.V1, before.Generation.MountainGenVersion);
+        Assert.Equal("peak", before!.MountainStyle);
+        Assert.Equal(GenerationVersions.NewWorldDefault, before.Generation.GenerationVersion);
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var response = await client.PatchJsonAsync(
             $"/api/v1/admin/worlds/{world.Id}/settings",
-            new UpdateWorldSettingsRequest { MountainStyle = "peak" },
+            new UpdateWorldSettingsRequest { MountainStyle = "singleTile" },
             Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
-        Assert.Equal("peak", updated.MountainStyle);
-        Assert.Equal(MountainGenVersions.V1, updated.Generation.MountainGenVersion);
+        Assert.Equal("singleTile", updated.MountainStyle);
+        Assert.Equal(GenerationVersions.NewWorldDefault, updated.Generation.GenerationVersion);
 
         // Omitted from the next PATCH: left as it was.
         var second = await client.PatchJsonAsync(
             $"/api/v1/admin/worlds/{world.Id}/settings", new UpdateWorldSettingsRequest { SpeedFactor = 2.0 }, Ct);
         var afterSecond = await second.ReadStrictAsync<AdminWorldResponse>(Ct);
-        Assert.Equal("peak", afterSecond.MountainStyle);
+        Assert.Equal("singleTile", afterSecond.MountainStyle);
 
         client.DefaultRequestHeaders.Authorization = null;
         var after = await client.GetFromJsonAsync<WorldResponse>(
             $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
-        Assert.Equal("peak", after!.MountainStyle);
+        Assert.Equal("singleTile", after!.MountainStyle);
     }
 
     [Fact]
@@ -726,10 +726,28 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
             $"/api/v1/admin/worlds/{world.Id}/preview-seed",
             new PreviewWorldSeedRequest(
                 Seed: 1,
-                Generation: new WorldGenerationSettingsOverrides(MountainGenVersion: MountainGenVersions.Latest + 1)),
+                Generation: new WorldGenerationSettingsOverrides(GenerationVersion: GenerationVersions.Latest + 1)),
             Ct);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Mountain_generation_versions_1_and_2_are_accepted()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        foreach (var version in new[] { GenerationVersions.V1, GenerationVersions.V2 })
+        {
+            var response = await client.PostJsonAsync(
+                $"/api/v1/admin/worlds/{world.Id}/preview-seed",
+                new PreviewWorldSeedRequest(Seed: 1, Generation: new WorldGenerationSettingsOverrides(GenerationVersion: version)),
+                Ct);
+
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
     }
 
     // ---- Seed preview and reseed (issue #133) ----

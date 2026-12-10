@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Desktop settlement view: the five HUD panels dock into full-height columns on the left and right of the map area (model
+// Desktop settlement view: the six HUD panels dock into full-height columns on the left and right of the map area (model
 // and geometry in lib/hud/hudPanelDock.ts). Each side holds columns, outermost first; a column stacks its top-aligned
 // panels from the top and its bottom-aligned ones from the bottom, and they only shrink (their panels scroll) when the two
 // groups do not fit together. A panel is shown when it is open (stores/hudPrefs.ts, toggled from HudPanelColumn) and has
@@ -27,6 +27,7 @@ import {
 import ArmyPanel from './ArmyPanel.vue';
 import BuildQueuePanel from './BuildQueuePanel.vue';
 import HudPanelCollapseButton from './HudPanelCollapseButton.vue';
+import MessagesPanel from './MessagesPanel.vue';
 import ReportsPanel from './ReportsPanel.vue';
 import TrainingQueuePanel from './TrainingQueuePanel.vue';
 import QuestTray from '../onboarding/QuestTray.vue';
@@ -53,6 +54,7 @@ const panelComponents: Record<HudPanelId, Component> = {
   armies: ArmyPanel,
   quests: QuestTray,
   reports: ReportsPanel,
+  messages: MessagesPanel,
 };
 
 // Each panel's own events, passed up; a panel only gets the listeners it declares (an undeclared `select` would land on its
@@ -63,6 +65,7 @@ const listeners: Record<HudPanelId, Record<string, unknown>> = {
   armies: { onFocusArmy: (armyId: string) => emit('focus-army', armyId) },
   quests: {},
   reports: {},
+  messages: {},
 };
 
 const shown = (id: HudPanelId) => panelShown[id].value;

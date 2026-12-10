@@ -243,7 +243,7 @@ public static class AdminSettlementEndpoints
             BuildingCatalogue.HighestMaxLevel));
     }
 
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> PlaceBuilding(
+    private static async Task<Results<Ok<AdminPlaceBuildingResponse>, NotFound, ValidationProblem>> PlaceBuilding(
         Guid settlementId,
         int q,
         int r,
@@ -266,7 +266,12 @@ public static class AdminSettlementEndpoints
         var result = await settlements.PlaceBuildingAsync(
             settlementId, new HexCoord(q, r), type, request.Level, cancellationToken);
 
-        return await BuildingEditResult(result, request.Level, db, time, cancellationToken);
+        return await BuildingEditResult(
+            result, request.Level, db, time,
+            settlement => new AdminPlaceBuildingResponse(
+                settlement,
+                result.Warning == AdminBuildingEditWarning.PlacedOnRiverHex ? ["placedOnRiverHex"] : []),
+            cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> RazeBuilding(
@@ -280,7 +285,7 @@ public static class AdminSettlementEndpoints
     {
         var result = await settlements.RazeBuildingAsync(settlementId, new HexCoord(q, r), cancellationToken);
 
-        return await BuildingEditResult(result, level: null, db, time, cancellationToken);
+        return await BuildingEditResult(result, level: null, db, time, settlement => settlement, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> AdjustGarrison(
@@ -329,8 +334,9 @@ public static class AdminSettlementEndpoints
     }
 
     /// <summary>Shared shaping of a <see cref="AdminBuildingEditServiceResult"/> into the two rejection HTTP shapes and the happy one.</summary>
-    private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> BuildingEditResult(
-        AdminBuildingEditServiceResult result, int? level, GameDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<Results<Ok<T>, NotFound, ValidationProblem>> BuildingEditResult<T>(
+        AdminBuildingEditServiceResult result, int? level, GameDbContext db, TimeProvider time, Func<SettlementResponse, T> shape,
+        CancellationToken cancellationToken)
     {
         switch (result.Outcome)
         {
@@ -360,8 +366,8 @@ public static class AdminSettlementEndpoints
         }
 
         var clock = result.Clock!.Value;
-        return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(shape(
+            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
     }
 
     /// <summary>Wire name (or enum name) to <see cref="BuildingType"/> — same lookup <see cref="SettlementEndpoints"/> uses for a player's build.</summary>

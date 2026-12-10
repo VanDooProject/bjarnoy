@@ -463,7 +463,7 @@ public static class AdminWorldEndpoints
         MinimumIslandTiles = generation?.MinimumIslandTiles ?? current.MinimumIslandTiles,
         IslandMaxReach = generation?.IslandMaxReach ?? current.IslandMaxReach,
         IslandMinGap = generation?.IslandMinGap ?? current.IslandMinGap,
-        MountainGenVersion = generation?.MountainGenVersion ?? current.MountainGenVersion,
+        GenerationVersion = generation?.GenerationVersion ?? current.GenerationVersion,
     };
 
     /// <summary>

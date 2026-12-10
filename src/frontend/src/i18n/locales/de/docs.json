@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
         "wildlifeCamps": "Starke Reviere können Siedler unterwegs überfallen.",
-        "realm": "Eine neue Siedlung hält Abstand zu deinem Reich, Wachtürme eingerechnet."
+        "realm": "Siedler gründen auf einem freien Feld außerhalb jedes Reichs."
       },
       "beachCamp": {
         "founding": "Lagerbauer bildest du in derselben Wagnerei aus wie Siedler.",
@@ -78,7 +78,7 @@
         "realm": "Ein Lager beansprucht ein Feld und schließt sich deinem Reich an, wenn es es berührt."
       },
       "realm": {
-        "founding": "Wo eine neue Siedlung landen darf, wird von jeder Reichsgrenze aus gemessen, Wachtürme eingerechnet.",
+        "founding": "Siedler gründen auf einem freien Feld.",
         "walls": "Auch Mauern stehen innerhalb deines Reichs und brauchen einen Wachturm der Stufe 5.",
         "wildlifeCamps": "Starke Reviere greifen Wachtürme an."
       },
@@ -282,6 +282,7 @@
     "terrain": "Gelände:",
     "terrainCoastal": "Flaches (Küsten-)Wasser",
     "terrainAny": "Jedes bebaubare Land",
+    "terrainRiver": "Fluss",
     "needsFirst": "Vorher nötig: {prerequisites}",
     "graphEyebrow": "Docs · Techbaum",
     "imageSize": {
@@ -381,7 +382,6 @@
     "buildings": "Gebäude:",
     "none": "keine",
     "riverVariants": "Form:",
-    "riverSawmillNote": "Die Sägemühle ist das einzige Gebäude, das direkt auf einem Flussfeld steht – und nur auf einem geraden oder gebogenen.",
     "riverLookLabel": "Aussehen:",
     "riverLooks": {
       "plain": "Schlicht",
@@ -477,12 +477,12 @@
       "mountain": {
         "title": "Gebirge",
         "lore": "Der felsigste Boden einer Insel.",
-        "generation": "Beschränkt sich auf das Innere einer Insel (innerhalb von 40 % ihres Radius), damit sich an der Küste nie Grate bilden."
+        "generation": "Grüne Inseln, Generierungsversion 1: Ketten entlang des Inselrückgrats, mit Pässen zwischen den Massiven und kurzen Seitenarmen. Version 2 (neue Welten): Gebirgszüge aus mehrfeldrigen Gipfelstücken entlang des Rückgrats. Jeder Zug wächst aus einem großen Kernstück. Zwischen zwei Zügen und zwischen einem Zug und dem Inselrand bleibt ein Feld frei, und kein Zug teilt die Insel in zwei Hälften. Ödinseln: felsiger Boden innerhalb von 40 % des Inselradius, damit sich an der Küste nie Grate bilden."
       },
       "river": {
         "title": "Fluss",
         "lore": "Wasser, das sich selbst einen Weg durch das Land gräbt, von einer Bergquelle hinunter zum Meer. Die Grafik eines Flussfelds ersetzt das Landgelände, über das er fließt, vollständig.",
-        "generation": "Der Fluss verläuft von einer Quelle auf einem geeigneten Gebirgscluster (mindestens 2 zusammenhängende Gebirgsfelder) bergab bis zur Küste und mäandert dabei. Kreuzen sich zwei Flüsse, verschmelzen sie zu einem Zusammenfluss. Alles, was kürzer als 2 Felder ist, wird verworfen."
+        "generation": "Version 1: Der Fluss verläuft von einer Quelle auf einem geeigneten Gebirgscluster (mindestens 2 zusammenhängende Gebirgsfelder) bergab bis zur Küste. Version 2: Die Quellen liegen an den Wasserstellen der Gipfelstücke (eine Karsee-, Quell- oder Wasserfall-Variante, die in der Drehung des Stücks gut lesbar ist) und verlassen sie über deren Kante. Ein Fluss quert nie einen Gebirgszug, außer gerade durch eine einfeldrige Biegung (eine Schlucht). In beiden Versionen mäandert er dabei. Kreuzen sich zwei Flüsse, verschmelzen sie zu einem Zusammenfluss. Alles, was kürzer als 2 Felder ist, wird verworfen."
       }
     }
   },
@@ -1404,13 +1404,25 @@
         "bog": "Moorboden"
       }
     },
+    "painting": {
+      "heading": "Eine Mauer in einem Zug",
+      "body": "Mit Premium baust du eine ganze Mauer in einem Zug statt Feld für Feld. Dafür muss die Palisade dein zuletzt gebautes Gebäude sein, oder du wählst sie im Ringmenü aus: Halte Strg (am Mac Cmd) oder Umschalt gedrückt und klick auf die Palisaden-Blase. Dieser Klick baut nichts und schließt das Ringmenü. Dann hältst du Strg gedrückt und ziehst vom Anfang der Mauer bis zu ihrem Ende.",
+      "rules": {
+        "line": "Die Mauer verläuft gerade oder in zwei geraden Stücken mit einem weiten Knick dazwischen. Das erste Stück zeigt in die Richtung, in die du zuerst gezogen hast.",
+        "ghosts": "Auf jedem Feld der Linie siehst du die Palisade blass: grün, wo sie stehen kann, rot, wo nicht. Rote Felder bleiben frei, die Linie läuft dahinter weiter.",
+        "stock": "Die Linie endet dort, wo deine Rohstoffe oder die Warteschlange nicht mehr reichen.",
+        "confirm": "Lässt du los, zeigt eine Karte, wie viele Mauerfelder es sind und was sie zusammen kosten. Bestätige, dann werden alle gebaut, oder brich ab."
+      },
+      "desktop": "Dafür brauchst du Maus und Tastatur. Die anderen Abkürzungen beim Bauen findest du unter {premium}.",
+      "premiumLink": "Premium"
+    },
     "movement": {
       "heading": "Bewegung",
       "body": "Mauern wirken nur auf Landarmeen. Flotten sind nicht betroffen.",
       "rules": {
         "block": "Ein Mauerfeld sperrt jede Landarmee, auch deine eigene. Es zählen nur fertige Felder: Eine Baustelle sperrt nicht.",
         "gate": "Ein Tor lässt die Armeen seines Besitzers durch, ebenso die seiner Gilde und die von Gilden, die mit ihr im Frieden sind, und zwar so schnell wie den Boden darunter. Alle anderen werden aufgehalten. Liegt ein Tor außerhalb des Reichs seines Besitzers, hat es keine Wirkung und lässt jede Armee durch.",
-        "end": "Ein Landende ist halb offen: Jede Armee kann es überqueren, doch der Schritt kostet 3 mehr als der Boden darunter. Armeen nehmen es also nur, wenn es keinen offenen Weg außen herum gibt. Berührt es einen Berg oder einen breiten Fluss, ist es ein verschlossenes Ende und sperrt wie jedes andere Mauerfeld.",
+        "end": "Ein Landende ist halb offen: Jede Armee kann es überqueren, doch der Schritt kostet 3 mehr als der Boden darunter. Armeen nehmen es also nur, wenn es keinen offenen Weg außen herum gibt. Berührt es einen Berg oder einen breiten Fluss, ist es ein verschlossenes Ende und sperrt wie jedes andere Mauerfeld. Ein Berg mit einem Fluss darüber zählt nicht: Der Fluss ersetzt den Boden, und einen Bach kannst du durchwaten.",
         "sea": "Eine Mauer, die in einem Seeende ausläuft, schließt an der Küste ab. Hört eine Mauer an Land neben offenem Meer einfach auf, ist das anders: Ihr halb offenes Ende ist dann der Weg hindurch.",
         "natural": "Berge können Landarmeen gar nicht überqueren, breite Flüsse nur über eine Brücke. Reicht eine Mauer bis an einen von beiden heran, ist sie dort verschlossen, mit oder ohne Brücke.",
         "rivers": "Flüsse: Ein breiter Fluss ist für Landarmeen kein Weg, es sei denn, eine Brücke führt darüber, doch eine Mauer, die an einem endet, ist dort in jedem Fall verschlossen. Ein Bach ist seicht genug zum Durchwaten, und in fließendem Wasser lässt sich keine Mauer bauen. Ein Bach ist also immer ein Weg hindurch: langsam, aber offen. Eine Mauer, die an einem Bach endet, ist dort nicht verschlossen. Auf keinem von beiden kann eine Mauer stehen.",
@@ -1551,11 +1563,11 @@
     },
     "queue": {
       "heading": "Warteschlangen und Tempo",
-      "own": "Jedes Ausbildungsgebäude hat eine eigene Warteschlange mit bis zu {max} Aufträgen. Es arbeitet sie nacheinander ab, ein neuer Auftrag reiht sich hinter den bisherigen ein.",
+      "own": "Jedes Ausbildungsgebäude hat eine eigene Warteschlange mit bis zu {max} Aufträgen. Es arbeitet sie nacheinander ab, ein neuer Auftrag reiht sich hinter den bisherigen ein. Jede Einheit kommt in deine Garnison, sobald sie fertig ausgebildet ist – nicht erst, wenn der ganze Auftrag fertig ist.",
       "parallel": "Verschiedene Gebäude bilden gleichzeitig aus. Ein zweites Gebäude derselben Art verdoppelt also, was du auf einmal ausbilden kannst.",
       "speed": "Mit jeder Gebäudestufe geht die Ausbildung {percent} % schneller, auf Stufe {level} sind es {max} %. Die Dauer steht fest, sobald du den Auftrag erteilst. Baust du das Gebäude danach aus, ändert sie sich nicht mehr.",
       "pay": "Den ganzen Auftrag bezahlst du sofort.",
-      "cancel": "Verlässt ein Gebäude dein {realm} oder wird es zerstört, werden seine Aufträge abgebrochen und du bekommst alles zurück. Die Aufträge in deinen anderen Gebäuden laufen weiter.",
+      "cancel": "Verlässt ein Gebäude dein {realm} oder wird es zerstört, werden seine Aufträge abgebrochen. Für die Einheiten, die noch nicht fertig sind, bekommst du die vollen Kosten zurück, fertige Einheiten bleiben dir. Die Aufträge in deinen anderen Gebäuden laufen weiter.",
       "realmLink": "Reich",
       "cancelOrder": "Du kannst jeden Auftrag in der Warteschlange eines Gebäudes abbrechen, auch den laufenden. Einheiten, die noch nicht fertig sind, bringen die Hälfte ihrer Kosten zurück. Einheiten des laufenden Auftrags, die schon fertig sind, bleiben bei dir."
     },
@@ -1658,7 +1670,7 @@
         "minutes": "{n} Min."
       },
       "order": "Die Kosten sind {resources}.",
-      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an der Küste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen.",
+      "send": "Zum Losschicken tippst du auf ein freies Feld und wählst „Siedler entsenden“, an einer Sandküste „Hier landen“. Dann suchst du aus, wer losgeht: die Besatzung eines Reichs mit fünf Siedlern oder eine Armee von dir, die schon draußen ist und fünf oder mehr Siedler dabeihat. Eine Armee, die auf einem freien Feld steht, kann sich gleich dort niederlassen. Siedeln kannst du nur auf Gras- und Sandfeldern, nie auf Wald, Berg, Moor oder einem Flussfeld.",
       "escorts": "Du kannst den Siedlern Begleitschutz mitgeben. Er bleibt als Besatzung in der neuen Siedlung.",
       "provisions": "Jeder Siedler trägt {food} Nahrung, alle fünf zusammen {total}. Nimm genug für Hin- und Rückweg mit.",
       "ambush": "Unterwegs können starke Reviere deine Siedler überfallen (siehe {camps}). Wie schnell sie über das jeweilige Gelände kommen, steht auf der Seite {movement}.",
@@ -1667,7 +1679,7 @@
     },
     "sea": {
       "heading": "Gründen über das Meer",
-      "body": "Gib den fünf Siedlern Schiffe aus deiner Heimatbesatzung mit, dann segelt der Zug los. Er startet an deinem {harbour} und landet auf dem Feld, das du gewählt hast: einem Sandfeld direkt am Meer. Tipp dazu auf der Karte ein freies Feld an der Küste an und wähle „Hier landen“.",
+      "body": "Gib den fünf Siedlern Schiffe aus deiner Heimatbesatzung mit, dann segelt der Zug los. Er startet an deinem {harbour} und landet auf dem Feld, das du gewählt hast: einem Sandfeld direkt am Meer. Tipp dazu auf der Karte ein freies Sandfeld an der Küste an und wähle „Hier landen“.",
       "slots": "Jeder Siedler belegt an Bord einen Platz. Eine Karve nimmt also alle fünf auf und hat noch Platz für Begleitschutz. Brauchen die Truppen mehr Plätze, als die Schiffe haben, kann der Zug nicht aufbrechen. Wie viele Plätze jede Einheit braucht, steht auf der Seite {ships}.",
       "speed": "Auf See ist der Zug so schnell wie sein langsamstes Schiff. Die Siedler bremsen ihn nicht.",
       "camps": "Reviere an Land überfallen einen Zug auf See nie. Der Walweg schon (siehe {camps}).",
@@ -1694,9 +1706,9 @@
     },
     "where": {
       "heading": "Wo eine Siedlung landen kann",
-      "land": "Auf jedem Landfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen.",
-      "sea": "Über das Meer auf einem Landfeld direkt am Meer.",
-      "spacing": "Mindestens {hexes} Felder jenseits der Reichsgrenze jeder Siedlung der Welt, egal ob deiner eigenen oder der anderer Spieler.",
+      "land": "Auf einem Gras- oder Sandfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen oder einem Flussfeld.",
+      "sea": "Über das Meer auf einem Sandfeld direkt am Meer.",
+      "spacing": "Auf einem freien Feld.",
       "twice": "Das wird beim Aufbruch geprüft und noch einmal bei der Ankunft.",
       "taken": "Hat inzwischen jemand anderes den Platz besetzt, warten die Siedler dort. Du kannst sie weiterschicken oder zurückrufen, und sie kehren von allein heim, wenn ihnen die Nahrung ausgeht."
     },
@@ -1707,7 +1719,7 @@
       "loot": "Was die Armee als Beute bei sich trägt, wandert in den Vorrat der neuen Siedlung, soweit ihr Lager es fasst."
     },
     "adminNote": {
-      "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Landfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline), das die Route mit dem letzten Schritt erreicht."
+      "sea": "Ein Zug mit mindestens einem Schiff ist eine Flotte (Army.IsFleet): Er startet an Hafen oder Werft (Army.FleetAnchor), nutzt für Rückruf und Rückzug die Seerouten und fährt mit dem Tempo seines langsamsten Schiffs (ShipCargo.Pace). Das Landefeld ist ein Sandfeld mit einem Meer-Nachbarn (Shoreline.IsShoreline, Founding.GroundAllows), das die Route mit dem letzten Schritt erreicht."
     }
   },
   "beachCamp": {
@@ -1728,7 +1740,7 @@
       "heading": "Ein Lager errichten",
       "body": "Du brauchst {count} {builders} aus der {workshop}. Je {count} Lagerbauer, die aufbrechen, tragen {cost} aus dem Vorrat des Reichs als Beute bei sich, die Armee braucht dafür also freien Platz. Jeder Lagerbauer trägt {carry}, zwei Lagerbauer allein genügen an Land also. Schiffe und Truppen kannst du dazunehmen. {minutes} Minuten nach der Ankunft der Armee steht das Lager. Tipp auf der Karte ein freies Sandfeld am Ufer an, wähle „Strandlager errichten“ und such dann aus, wer losgeht: die Besatzung eines Reichs mit Lagerbauern und genug Vorrat oder eine Armee von dir, die draußen ist und Lagerbauer samt Lagerkosten dabeihat.",
       "rules": {
-        "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht.",
+        "site": "Du kannst es nur auf einem Sandfeld am Ufer errichten, auf dem noch nichts steht – nie auf einem Flussfeld.",
         "field": "Auch eine Armee, die schon draußen ist und Lagerbauer samt Lagerkosten in der Beute hat, kann ein Lager errichten.",
         "plundered": "Wurden die Lagerkosten unterwegs geplündert, können die Lagerbauer das Lager nicht bauen.",
         "inside": "Es darf auch im Reich eines anderen Spielers stehen, selbst im Reich eines Feindes.",
@@ -1910,7 +1922,7 @@
     "sendOut": {
       "heading": "Eine Armee losschicken, die schon unterwegs ist",
       "spots": "Deine Truppen stehen in deinem Langhaus, in deinen Wachtürmen, in deinen Häfen und in deinen Werften. Schiffe liegen in Häfen und Werften, im Langhaus nur dann, wenn es am Meer auf Sand steht. Neue Einheiten ziehen an den nächstgelegenen Ort, der sie aufnehmen kann, und eine Armee kehrt dorthin zurück, wo sie losgezogen ist. Hast du sie aus mehreren Orten zusammengestellt, kehrt sie an den Ort zurück, der dem Treffpunkt ihrer Gruppen am nächsten liegt. Willst du Truppen in ein anderes deiner Reiche schicken, tippst du auf eines seiner Felder: Sie verstärken dort als Unterstützung die Besatzung, auf dem Feld, das du angetippt hast, oder im Langhaus.",
-      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Hat sie Siedler oder Lagerbauer dabei, kann sie außerdem eine Siedlung gründen oder ein Strandlager errichten: Bei „Weiterziehen“ gibt es dann für jedes einen Reiter. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
+      "orders": "Tippe auf einem Feld auf „Armee hierher entsenden“, „Angreifen“ oder „Jagen“ und wähle die Armee, die losziehen soll: die Garnison eines deiner Reiche oder eine Armee von dir, die schon draußen ist. Jede Zeile nennt das Reich und was seine Truppen dort tun würden: Auf einem Feld deines eigenen Reichs ziehen sie hin, Truppen deiner anderen Reiche unterstützen es. Eine stehende Armee kann ziehen, angreifen, unterstützen oder jagen. Hat sie Siedler oder Lagerbauer dabei, kann sie außerdem eine Siedlung gründen oder ein Strandlager errichten: Bei „Weiterziehen“ gibt es dann für jedes einen Reiter. Einer marschierenden Armee kannst du mit Premium ein weiteres Ziel geben: Sie zieht erst zu ihrem bisherigen Ziel und von dort weiter. Willst du lieber woandershin, tippst du währenddessen einfach auf ein anderes Feld. Angreifen kannst du nur die Siedlung eines anderen Spielers, der weder in deiner Gilde noch in einer Gilde ist, die mit deiner Frieden hat. Auf jeder anderen Siedlung bietet das Feld „Armee hierher entsenden“. Greifst du eine Siedlung an, greifst du ein Gebäude in ihrem Reich an. Hat das Gebäude eine Besatzung, verteidigt sie es. Unterstützt du eine Siedlung, verstärkst du eine ihrer Besatzungen.",
       "split": "Von einer stehenden Armee kannst du nur einen Teil losschicken. Der Rest bleibt, wo er steht. Eine marschierende Armee zieht immer komplett los.",
       "reach": "Eine Armee zieht nur los, wenn sie das Ziel erreicht und danach noch genug Proviant für den Rückweg hat. Alle anderen siehst du ausgegraut in der Liste, zusammen mit dem Grund.",
       "support": "Eine Armee, die eine andere Siedlung unterstützt, musst du erst zurückrufen.",
@@ -2133,7 +2145,8 @@
       "cardFreeCaption": "Die Karte nennt, was fehlt.",
       "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
       "shortLabel": "Rohstoffe fehlen",
-      "shiftLabel": "Umschalt gedrückt"
+      "shiftLabel": "Umschalt gedrückt",
+      "sceneCaption": "Halte Umschalt gedrückt: Ein Gebäude, das du jetzt ausbauen kannst, zeigt einen goldenen Pfeil, eines, das du dir noch nicht leisten kannst, eine Uhr. Klick es an, um es auszubauen."
     },
     "quickBuild": {
       "heading": "Schnellbau",
@@ -2143,9 +2156,12 @@
       "modeLabel": "Baumodus",
       "mode": "Halte die Schaltfläche eines Gebäudes im Ringmenü gedrückt, bis sich ihr Ring schließt. Danach baut jeder Tipp auf ein Feld dieses Gebäude. Mit ✕ beendest du den Modus.",
       "wallsLabel": "Palisaden",
-      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude, halte Strg gedrückt (am Mac Cmd) und zieh über die Felder, um eine ganze Mauer zu planen. Lass los und bestätige, dann wird sie gebaut.",
+      "walls": "Ist die Palisade dein zuletzt gebautes Gebäude oder hast du sie im Ringmenü mit Strg+Klick oder Umschalt+Klick auf ihre Blase ausgewählt, halte Strg gedrückt (am Mac Cmd) und zieh vom Anfang der Mauer bis zu ihrem Ende. Sie verläuft gerade oder mit einem Knick. Lass los und bestätige, dann wird sie gebaut.",
       "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
-      "free": "Ohne Premium baust du über das Ringmenü."
+      "free": "Ohne Premium baust du über das Ringmenü.",
+      "againCaption": "Halte Strg gedrückt: Der Bauernhof, den du zuletzt gebaut hast, folgt deiner Maus – grün, wo er passt, rot auf dem Berg. Ein Klick gibt ihn in Auftrag.",
+      "modeCaption": "Baumodus für den Bauernhof: Jeder Tipp gibt einen in Auftrag.",
+      "wallsCaption": "Halte Strg gedrückt und zieh: Auf jedem Feld der Mauer erscheint eine Palisade, grün, wo sie stehen kann, rot, wo nicht. Rote Felder bleiben frei. Lass los und bestätige den Auftrag."
     },
     "army": {
       "heading": "Armeebefehle",
@@ -2186,6 +2202,12 @@
       "premiumCaption": "Eine Pfote auf jedem bestehenden Revier.",
       "loading": "Karte wird geladen…",
       "techNote": "Die Pfoten zeichnet der Weltkarten-Renderer unter dem Nebel. Die Lagerdaten erreichen den Client nur für Inseln, die der Spieler gesehen hat."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Strg",
+        "shift": "Umschalt"
+      }
     }
   },
   "historyNotes": {

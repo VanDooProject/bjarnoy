@@ -182,9 +182,8 @@ public sealed record RuneInstanceResponse(
     Guid Id, string Type, string Rarity, int? SlottedAtQ, int? SlottedAtR);
 
 /// <param name="CompletedCount">
-/// How many units of the batch are done so far — display only; they land in
-/// the garrison all at once when the whole batch completes (see
-/// <c>TrainingOrder</c>'s remarks).
+/// How many units of the batch are done so far. Each finished unit has
+/// already joined the garrison (see <c>TrainingOrder</c>'s remarks).
 /// </param>
 /// <param name="CompletesInSeconds">
 /// Remaining game time until the last unit in the batch finishes. Null while

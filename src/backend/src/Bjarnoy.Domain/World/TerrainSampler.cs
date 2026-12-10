@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using Bjarnoy.Domain.World.Peaks;
 
 namespace Bjarnoy.Domain.World;
 
@@ -767,8 +768,7 @@ public sealed class TerrainSampler
             return Terrain.Sand;
         }
 
-        var spine = depth > MountainMaxDepth ? null : SpineAt(island, qx, qy);
-        if (MountainAt(coord.Q, coord.R, depth, spine))
+        if (MountainAt(coord, island, depth, qx, qy))
         {
             return Terrain.Mountain;
         }
@@ -1004,11 +1004,139 @@ public sealed class TerrainSampler
         return (off, half * endFade * scale);
     }
 
-    private bool MountainAt(int q, int r, double t, Spine? spine) => _options.MountainGenVersion switch
+    // Green islands only: wasted islands never dispatch on GenerationVersion.
+    private bool MountainAt(HexCoord coord, IslandShape island, double t, double qx, double qy) => _options.GenerationVersion switch
     {
-        MountainGenVersions.V1 => MountainV1At(q, r, t, spine),
-        var v => throw new NotSupportedException($"Mountain generation version {v} is not implemented."),
+        GenerationVersions.V1 => MountainV1At(coord.Q, coord.R, t, t > MountainMaxDepth ? null : SpineAt(island, qx, qy)),
+        GenerationVersions.V2 => PeakPlanOf(island)!.Mountains.Contains(coord),
+        var v => throw new NotSupportedException($"Generation version {v} is not implemented."),
     };
+
+    // One peak plan per green island, built on first use. Building one reads only ClosestIsland/SpineAt (never
+    // TerrainAt), so there is no recursion.
+    private readonly ConcurrentDictionary<(int Col, int Row), Lazy<PeakPlan>> _peakPlans = new();
+
+    private PeakPlan? PeakPlanOf(IslandShape island) =>
+        _options.GenerationVersion < GenerationVersions.V2
+            ? null
+            : _peakPlans.GetOrAdd(
+                (island.CellCol, island.CellRow),
+                _ => new Lazy<PeakPlan>(() => PeakRule.Plan(_options.Seed, PeakIslandInput(island)))).Value;
+
+    /// <summary>The world seed the peak rule hashes with.</summary>
+    internal int PeakSeed => _options.Seed;
+
+    /// <summary>
+    /// The peak plan (generation version 2) of green island <paramref name="island"/>; <see langword="null"/>
+    /// on a version-1 world. Mirrors <c>peakPlanFor</c> in <c>worldGenerator.ts</c>.
+    /// </summary>
+    public PeakPlan? PeakPlanFor(IslandShape island)
+    {
+        ArgumentNullException.ThrowIfNull(island);
+        return PeakPlanOf(island);
+    }
+
+    /// <summary>
+    /// The peak plan of the green island that owns <paramref name="coord"/>; <see langword="null"/> at sea, on wasted
+    /// land and on a version-1 world. Mirrors <c>peakPlanAt</c> in <c>worldGenerator.ts</c>.
+    /// </summary>
+    public PeakPlan? PeakPlanAt(HexCoord coord) =>
+        _options.GenerationVersion >= GenerationVersions.V2 && ClosestIsland(coord, wasted: false) is { } c
+            ? PeakPlanOf(c.Island)
+            : null;
+
+    // The hex axes as offset-space (col, row) vectors: game directions 0 (1, 0.5), 1 (1, -0.5) and 2 (0, -1) (and
+    // their opposites); a step in q moves the row by half a hex on average.
+    private static readonly double[] PeakAxisCol = [1, 1, 0];
+    private static readonly double[] PeakAxisRow = [0.5, -0.5, -1];
+
+    /// <summary>
+    /// The hex axis (a: game directions a and a + 3) most along the spine segment nearest (<paramref name="qx"/>,
+    /// <paramref name="qy"/>), the segment <see cref="SpineAt"/> picks. Mirrors <c>spineAxisAt</c> in <c>worldGenerator.ts</c>.
+    /// </summary>
+    public static int SpineAxisAt(IslandShape island, double qx, double qy)
+    {
+        var sx = island.SpineXArray;
+        var sy = island.SpineYArray;
+        var w = island.WidthArray;
+        var n = sx.Length;
+        var bestV = double.PositiveInfinity;
+        double bdx = 0;
+        double bdy = 0;
+        for (var k = 0; k < n - 1; k++)
+        {
+            var x0 = sx[k];
+            var y0 = sy[k];
+            var dx = sx[k + 1] - x0;
+            var dy = sy[k + 1] - y0;
+            var l2 = (dx * dx) + (dy * dy);
+            var t = l2 > 0 ? (((qx - x0) * dx) + ((qy - y0) * dy)) / l2 : 0.0;
+            t = t < 0 ? 0 : t > 1 ? 1 : t;
+            var ex = qx - (x0 + (t * dx));
+            var ey = qy - (y0 + (t * dy));
+            var wk = w[k] + ((w[k + 1] - w[k]) * t);
+            var v = Math.Sqrt((ex * ex) + (ey * ey)) / wk;
+            if (v < bestV)
+            {
+                bestV = v;
+                bdx = dx;
+                bdy = dy;
+            }
+        }
+
+        var best = 0;
+        double bestScore = -1;
+        for (var a = 0; a < 3; a++)
+        {
+            var dot = (bdx * PeakAxisCol[a]) + (bdy * PeakAxisRow[a]);
+            var score = dot * dot / ((PeakAxisCol[a] * PeakAxisCol[a]) + (PeakAxisRow[a] * PeakAxisRow[a]));
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = a;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>
+    /// What the peak rule reads of green island <paramref name="island"/>: its land (every hex whose closest island it
+    /// is) and the hexes where a mountain may stand, both sorted by (q, r). Mirrors <c>peakIslandInput</c> in
+    /// <c>worldGenerator.ts</c>.
+    /// </summary>
+    public PeakIslandInput PeakIslandInput(IslandShape island)
+    {
+        ArgumentNullException.ThrowIfNull(island);
+        var land = new List<HexCoord>();
+        var eligible = new List<PeakEligibleCell>();
+        double len = 0;
+        for (var col = island.MinCol; col <= island.MaxCol; col++)
+        {
+            for (var row = island.MinRow; row <= island.MaxRow; row++)
+            {
+                var coord = HexCoord.FromOddQ(new OffsetCoord(col, row));
+                if (ClosestIsland(coord, wasted: false) is not { } c
+                    || c.Island.CellCol != island.CellCol || c.Island.CellRow != island.CellRow)
+                {
+                    continue;
+                }
+
+                land.Add(coord);
+                if (c.Depth > MountainMaxDepth || SpineAt(island, c.Qx, c.Qy) is not { } sp)
+                {
+                    continue;
+                }
+
+                len = sp.Len;
+                eligible.Add(new PeakEligibleCell(coord.Q, coord.R, sp.S, sp.D, sp.W, SpineAxisAt(island, c.Qx, c.Qy)));
+            }
+        }
+
+        land.Sort((a, b) => a.Q != b.Q ? a.Q.CompareTo(b.Q) : a.R.CompareTo(b.R));
+        eligible.Sort((a, b) => a.Q != b.Q ? a.Q.CompareTo(b.Q) : a.R.CompareTo(b.R));
+        return new PeakIslandInput(island.CellCol, island.CellRow, len, land, eligible);
+    }
 
     /// <summary>
     /// Whether green-island hex (<paramref name="q"/>, <paramref name="r"/>) at depth <paramref name="t"/> is
@@ -1139,7 +1267,7 @@ public sealed class TerrainSampler
     /// <see cref="WithWastedRevealed"/> then answers this layer from
     /// <see cref="TerrainAt"/> itself.
     /// </summary>
-    // Wasted islands never dispatch on MountainGenVersion: they always use their own noise rule.
+    // Wasted islands never dispatch on GenerationVersion: they always use their own noise rule.
     public Terrain WastedTerrainAt(HexCoord coord)
     {
         // Never on a green island: this guarantees wasted land can never fuse
@@ -1504,6 +1632,12 @@ public sealed class TerrainSampler
 
         if (terrain == Terrain.Mountain)
         {
+            // Version 2: the shape comes from the cell's role in its island's peak plan.
+            if (PeakPlanAt(coord)?.ShapeAt(coord) is { } peakShape)
+            {
+                return (int)peakShape;
+            }
+
             return WeightedIndex(hash, MountainShapeWeights);
         }
 
