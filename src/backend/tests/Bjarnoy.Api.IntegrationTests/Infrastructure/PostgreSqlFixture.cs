@@ -1,4 +1,5 @@
 using DotNet.Testcontainers.Builders;
+using Npgsql;
 using Testcontainers.PostgreSql;
 
 namespace Bjarnoy.Api.IntegrationTests.Infrastructure;
@@ -29,6 +30,24 @@ public sealed class PostgreSqlFixture : IAsyncLifetime
     public string ConnectionString =>
         _container?.GetConnectionString()
         ?? throw new InvalidOperationException($"PostgreSQL is unavailable: {SkipReason}");
+
+    /// <summary>
+    /// A connection string to a new, empty database in the container, for a test that must not see the worlds other tests of the
+    /// class left behind (a scheduler pass covers every world of its database).
+    /// </summary>
+    public string CreateIsolatedDatabase()
+    {
+        var name = $"test_{Guid.CreateVersion7():N}";
+        using (var admin = new NpgsqlConnection(ConnectionString))
+        {
+            admin.Open();
+            using var create = admin.CreateCommand();
+            create.CommandText = $"CREATE DATABASE \"{name}\"";
+            create.ExecuteNonQuery();
+        }
+
+        return new NpgsqlConnectionStringBuilder(ConnectionString) { Database = name }.ConnectionString;
+    }
 
     public async ValueTask InitializeAsync()
     {
