@@ -11,7 +11,7 @@ namespace Bjarnoy.Infrastructure.Push;
 /// Publishes the <see cref="PushOutbox"/> after a successful save, and adds the events that follow from the rows
 /// themselves, so no writer can forget them: a new report reaches its owners, a settlement that appears, goes or
 /// changes hands reaches the whole world, a camp row that changes reaches the whole world, a building that appears, goes or
-/// changes level reaches the world list, and a queued or started build order reaches its owner's.
+/// changes level reaches the world list (a longhouse also the trade board, its radius is the level), and a queued or started build order reaches its owner's.
 /// </summary>
 public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesInterceptor
 {
@@ -150,6 +150,12 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
         if (building.Type is BuildingType.Tower or BuildingType.Longhouse)
         {
             outbox.AddBroadcast(world, PushKind.Camps);
+        }
+
+        // The trade radius is 3 + the longhouse level (TradeRange): the board lists the offers in range of the viewer.
+        if (building.Type == BuildingType.Longhouse)
+        {
+            outbox.AddBroadcast(world, PushKind.Trade);
         }
     }
 

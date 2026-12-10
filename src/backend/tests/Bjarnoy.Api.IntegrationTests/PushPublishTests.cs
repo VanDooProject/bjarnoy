@@ -389,6 +389,29 @@ public sealed class PushPublishTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_longhouse_that_changes_level_moves_the_trade_radius_and_tells_the_world_about_the_trade_board()
+    {
+        var scene = await SetUpAsync();
+        _factory.Events.Clear();
+
+        await WithDbAsync(async db =>
+        {
+            var settlement = await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            settlement.Buildings.Single(b => b.Type == BuildingType.Longhouse).Level = 9;
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        Assert.Contains(PushKind.Trade, _factory.Events.BroadcastsIn(scene.WorldId));
+
+        // Another building does not move it.
+        var hex = scene.Grass[0];
+        await PlaceAsync(scene, hex, BuildingType.Farm, 1);
+        _factory.Events.Clear();
+        await ChangeBuildingAsync(scene, hex, b => b.Level = 2);
+        Assert.DoesNotContain(PushKind.Trade, _factory.Events.BroadcastsIn(scene.WorldId));
+    }
+
+    [Fact]
     public async Task A_build_order_that_appears_starts_or_goes_tells_its_owner_about_the_world_list()
     {
         var scene = await SetUpAsync();
