@@ -19,6 +19,12 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
     internal IEventBus Bus => _bus;
 
+    /// <remarks>
+    /// The synchronous save cannot look up the world of a row whose settlement or island the context does not track (the lookup is
+    /// a query, <see cref="SettlementLookup.ResolveMissingAsync"/>): such a row publishes nothing here, it never throws. No writer
+    /// in <c>src</c> saves synchronously (every service and hosted service awaits <c>SaveChangesAsync</c>); a new one must
+    /// track the settlement or save asynchronously.
+    /// </remarks>
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         Stage(eventData.Context);
