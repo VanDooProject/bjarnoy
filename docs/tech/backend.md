@@ -301,18 +301,29 @@ watches resources disappear. Grace is a delay, not a confiscation.
 `GET /api/v1/worlds/{worldId}/events` is a server-sent event stream per (world, owner). It carries invalidations only,
 never data: the client refetches through the existing endpoints. The caller is resolved like the report endpoints
 (`X-Owner-Id` or the signed-in account's realm; 400 / 403 / 404 otherwise). It starts with `resync`, sends a `ping` after
-25 s of quiet, ends when the JWT expires, and keeps at most 5 streams per realm (a sixth closes the oldest).
+25 s of quiet, and ends when the JWT or the API key it was opened with expires (a request whose JWT has already run out
+gets a 401 before streaming; the client refreshes the token once and reconnects). Limits: 5 streams per realm and 32 per
+client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
+revoked while its stream is open is not noticed; the stream ends at the key's expiry.
 
 Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`
 and `resync` ("refresh everything", also sent when a subscriber's queue of 64 overflowed). `foreignArmies` has no publisher
 until the foreign-army poll goes away.
+
+Phase 1 removed only the reports poll. The trade, world settlements and camps polls stay in `pollLive`: trade deliveries
+and offer expiry settle only on trade reads, the world settlements also carry rival and own buildings, orders and
+exploration, and camps regrow by time, none of which publish yet. Their events make updates faster; the polls go when the
+schedulers cover them (see `docs/plans/push-channel.md`, "Phases"). The reports badge on the `/docs` pages loads on mount
+only and is not refreshed by the stream.
 
 How an event gets out:
 
 - `IEventBus` (`InProcessEventBus`, singleton) routes by world and owner; a `null` owner is a world broadcast.
 - Services never publish straight to the bus. They add events to the context's `db.Outbox`. A `PushOutboxInterceptor`
   (an EF `SaveChangesInterceptor`) hands them over after a successful `SaveChanges`; inside a unit of work they wait for
-  the commit and are dropped on rollback. Row changes that always mean an event (new reports, settlements, trade offers,
+  the commit and are dropped on rollback; a failed save keeps them for the save that follows (a caller may catch the
+  failure and save again), and a context disposed with events waiting takes them along. After a commit they are published
+  before the after-commit actions run. Row changes that always mean an event (new reports, settlements, trade offers,
   camp rows) are derived from the change tracker in the same interceptor.
 - `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
 - The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
