@@ -39,6 +39,7 @@ public sealed class ConcurrencyRetryPolicyTests
         "POST /api/v1/worlds/{worldId:guid}/settlements",
         "POST /api/v1/worlds/{worldId:guid}/guilds",
         "POST /api/v1/auth/register",
+        "POST /api/v1/auth/external/complete",
     ];
 
     /// <summary>GET endpoints that settle lazily and save.</summary>
