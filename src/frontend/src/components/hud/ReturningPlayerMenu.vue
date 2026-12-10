@@ -204,7 +204,7 @@ function goToSettings() {
       </HudNavLink>
       <div class="divider" role="separator" />
       <HudMenuLocaleRow />
-      <WorldList compact />
+      <WorldList compact @joined="close" />
     </div>
     </Teleport>
     <slot name="nudge" />
