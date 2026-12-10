@@ -68,6 +68,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { usePreviewPoll } from '../composables/usePreviewPoll';
+import { useLiveWorldChange } from '../composables/useLiveWorldChange';
 import { hudBarHeightPx, hudRailWidthPx } from '../composables/hudBarHeight';
 import { isHudBarAtBottom, isHudRail } from '../composables/hudSettlementBubbleState';
 import { HUD_COMPACT_QUERY, TOUCH_QUERY } from '../lib/breakpoints';
@@ -261,6 +262,17 @@ const {
 });
 
 onMounted(loadLanding);
+// Switching worlds from the world list while on this page navigates to `/` again, which keeps this view mounted:
+// load the new world's preview instead of leaving the old world's plot over the new world's model. A player with a
+// realm in the new world is sent to /settlement by the world list instead, so only the founding preview loads here.
+useLiveWorldChange(() => {
+  if (player.hasFoundedSettlement) return;
+  world.stopHudSync();
+  previewCoord.value = null;
+  nearbyStartCoords.value = [];
+  noPlotAvailable.value = false;
+  void loadLanding();
+});
 // The ring's costs, build times and prerequisites come from the building catalogue, like on the map.
 onMounted(() => void useBuildingCatalogueStore().load());
 
