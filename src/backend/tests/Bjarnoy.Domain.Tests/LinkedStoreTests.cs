@@ -508,4 +508,56 @@ public sealed class LinkedStoreTests
         var rate = store.Outcome(a.Id).Settlement.Resources.RatePerHour + store.Outcome(b.Id).Settlement.Resources.RatePerHour;
         AssertNear((Rate(a) + Rate(b)) * 2, rate);
     }
+
+    // ------------------------------------------------------------------ next event
+
+    [Fact]
+    public void Next_event_is_null_when_nothing_is_scheduled()
+    {
+        var store = Store(Member(CentreA, ResourceAmounts.Uniform(100)), Member(CentreB, ResourceAmounts.Uniform(100)));
+
+        Assert.Null(store.NextEventAt());
+    }
+
+    [Fact]
+    public void Next_event_is_the_first_completion_and_settling_one_tick_short_changes_nothing()
+    {
+        var a = Member(CentreA, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(1, 0), minutes: 20)]);
+        var b = Member(CentreB, ResourceAmounts.Uniform(1000), queue: [Order(BuildingType.Farm, new HexCoord(5, 0), minutes: 10)]);
+
+        var early = Store(a, b);
+        var at = early.NextEventAt();
+        Assert.Equal(T0.AddMinutes(10), at);
+
+        early.SettleTo(at!.Value.AddTicks(-1));
+        Assert.Empty(early.Outcome(a.Id).Completed);
+        Assert.Empty(early.Outcome(b.Id).Completed);
+
+        var onTime = Store(a, b);
+        onTime.SettleTo(at.Value);
+        Assert.Single(onTime.Outcome(b.Id).Completed);
+        Assert.Empty(onTime.Outcome(a.Id).Completed);
+    }
+
+    [Fact]
+    public void Next_event_of_a_linked_realm_is_the_pooled_food_crossing_and_nobody_starves_before_it()
+    {
+        var a = Member(CentreA, new ResourceAmounts(0, 0, 10, 0), garrison: [new UnitStack(UnitType.Thrall, 80)]);
+        var b = Member(CentreB, new ResourceAmounts(0, 0, 10, 0), garrison: [new UnitStack(UnitType.Catapult, 20)]);
+
+        var probe = Store(a, b);
+        var crossing = probe.NextEventAt();
+        Assert.NotNull(crossing);
+        Assert.True(crossing > T0);
+
+        var before = Store(a, b);
+        // A second short, not a tick: the store treats a pooled stock within 1e-4 of zero as already empty.
+        before.SettleTo(crossing!.Value.AddSeconds(-1));
+        Assert.Empty(before.Outcome(a.Id).Deaths);
+        Assert.Empty(before.Outcome(b.Id).Deaths);
+
+        var atCrossing = Store(a, b);
+        atCrossing.SettleTo(crossing.Value);
+        Assert.NotEmpty(atCrossing.Outcome(a.Id).Deaths.Concat(atCrossing.Outcome(b.Id).Deaths));
+    }
 }

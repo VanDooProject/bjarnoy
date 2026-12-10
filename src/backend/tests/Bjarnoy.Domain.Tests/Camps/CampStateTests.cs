@@ -168,4 +168,70 @@ public class CampStateTests
         Assert.Equal(cleared.CalmUntil, after.CalmUntil);
         Assert.Equal(cleared.Snapshot, after.Snapshot);
     }
+
+    // ------------------------------------------------------------------ next change
+
+    [Fact]
+    public void A_pristine_camp_has_no_change_ahead()
+    {
+        var camp = Strong();
+
+        Assert.Null(CampState.Pristine(camp, T0).NextChangeAt(camp, T0, insideRealm: false));
+    }
+
+    [Fact]
+    public void Next_change_is_the_calm_end_once_regrown()
+    {
+        var camp = Strong();
+        var state = CampState.Pristine(camp, T0).AfterFight(camp, T0, CampGarrison.Full(camp, 1));
+
+        Assert.Equal(T0 + CampRules.CalmDuration, state.NextChangeAt(camp, T0, false));
+        Assert.Null(state.NextChangeAt(camp, T0 + CampRules.CalmDuration, false));
+    }
+
+    [Theory]
+    [InlineData(true, 5)]
+    [InlineData(false, 3)]
+    public void Next_change_is_exactly_the_next_regrowth_step_for_every_step_until_full(bool strong, int level)
+    {
+        var camp = strong ? Strong(level: level) : Weak(level: level);
+        var state = CampState.Pristine(camp, T0).AfterFight(camp, T0, new CampGarrison(0, 1, 0));
+        var full = CampGarrison.Full(camp, level);
+
+        var after = T0;
+        var steps = 0;
+        while (state.NextChangeAt(camp, after, false) is { } at && at < state.CalmUntil)
+        {
+            Assert.NotEqual(state.GarrisonAt(camp, after, false), state.GarrisonAt(camp, at, false));
+            Assert.Equal(state.GarrisonAt(camp, after, false), state.GarrisonAt(camp, at.AddTicks(-1), false));
+            after = at;
+            steps++;
+            Assert.True(steps < 1000);
+        }
+
+        Assert.Equal(full, state.GarrisonAt(camp, after, false));
+        Assert.True(steps > 0);
+    }
+
+    [Fact]
+    public void A_cleared_camp_inside_a_realm_does_not_regrow_so_only_the_calm_end_is_left()
+    {
+        var camp = Strong();
+        var state = CampState.Pristine(camp, T0).AfterFight(camp, T0, CampGarrison.Empty);
+
+        Assert.Equal(T0 + CampRules.CalmDuration, state.NextChangeAt(camp, T0, insideRealm: true));
+        Assert.True(state.NextChangeAt(camp, T0, insideRealm: false) < T0 + CampRules.CalmDuration);
+    }
+
+    [Fact]
+    public void An_endgame_camp_cleared_changes_at_the_end_of_its_grace()
+    {
+        var camp = new Camp(new HexCoord(10, 0), CampFamilies.Naglfar, 1, TileOrientation.E);
+        var state = CampState.Pristine(camp, T0).AfterFight(camp, T0, CampGarrison.Empty);
+
+        var first = state.NextChangeAt(camp, T0, insideRealm: false);
+
+        Assert.True(first <= T0 + EndgameRules.TakenGrace);
+        Assert.Equal(CampGarrison.Empty, state.GarrisonAt(camp, T0 + EndgameRules.TakenGrace, false));
+    }
 }
