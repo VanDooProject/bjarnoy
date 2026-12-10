@@ -20,6 +20,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bjarnoy.Api\Bjarnoy.Api.csproj" />
+
+    <!-- One recording bus for the unit and the integration tests. -->
+    <Compile Include="..\Bjarnoy.Infrastructure.Tests\Push\RecordingEventBus.cs" Link="Infrastructure\RecordingEventBus.cs" />
   </ItemGroup>
 
 </Project>

@@ -15,6 +15,8 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 {
     private readonly IEventBus _bus = bus;
 
+    internal IEventBus Bus => _bus;
+
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
     {
         Stage(eventData.Context);

@@ -138,4 +138,52 @@ public sealed class PushOutboxTests : IDisposable
 
         Assert.Contains(PushKind.Reports, _bus.KindsFor(World, "mine"));
     }
+
+    private async Task<SettlementEntity> SeedSettlementAsync()
+    {
+        var world = new WorldEntity { Id = World, Name = "w", MaxPlayers = 10, CreatedAt = DateTimeOffset.UnixEpoch };
+        var island = new IslandEntity { WorldId = World, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var settlement = new SettlementEntity
+        {
+            WorldId = World, IslandId = island.Id, Name = "Bjornstad", OwnerName = "Ulf", OwnerId = "mine",
+            UserId = SystemUserIds.Abandoned, FoundedAt = DateTimeOffset.UnixEpoch,
+        };
+        _db.Worlds.Add(world);
+        _db.Islands.Add(island);
+        _db.Settlements.Add(settlement);
+        await _db.SaveChangesAsync(Ct);
+        _bus.Clear();
+        return settlement;
+    }
+
+    [Fact]
+    public async Task A_new_settlement_is_announced_to_the_world_and_its_owner()
+    {
+        _ = await SeedSettlementAsync();
+        _db.Settlements.Add(new SettlementEntity
+        {
+            WorldId = World, IslandId = _db.Islands.Single().Id, Name = "Nyborg", OwnerName = "Bera", OwnerId = "other", CentreQ = 10,
+            UserId = SystemUserIds.Abandoned, FoundedAt = DateTimeOffset.UnixEpoch,
+        });
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "other"));
+    }
+
+    [Fact]
+    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_the_world_but_a_stock_update_is_not()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        settlement.StockWood += 50;
+        await _db.SaveChangesAsync(Ct);
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+
+        settlement.Name = "Nyborg";
+        await _db.SaveChangesAsync(Ct);
+        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "mine"));
+    }
 }

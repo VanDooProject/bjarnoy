@@ -16,9 +16,18 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <see cref="DatabaseServiceCollectionExtensions"/>. Nothing here may use a
 /// provider-only construct, or the other provider's migrations stop building.
 /// </remarks>
-public class GameDbContext(DbContextOptions<GameDbContext> options)
-    : DbContext(options), Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
+public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
+    public GameDbContext(DbContextOptions<GameDbContext> options)
+        : base(options)
+    {
+        // Writes that bypass SaveChanges (ExecuteUpdate) publish through the bus the interceptor was registered with.
+        Outbox.Bus = options.Extensions.OfType<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
+            .SelectMany(e => e.Interceptors ?? [])
+            .OfType<PushOutboxInterceptor>()
+            .FirstOrDefault()?.Bus;
+    }
+
     public DbSet<WorldEntity> Worlds => Set<WorldEntity>();
 
     public DbSet<IslandEntity> Islands => Set<IslandEntity>();

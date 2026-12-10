@@ -11,6 +11,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
@@ -695,6 +696,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         // rather than guessing at a coordinate.
         var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
 
+        _factory.Events.Clear();
         var dispatch = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
             new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
@@ -707,6 +709,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
         var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal("found", army.Mission);
+        Assert.Contains(PushKind.Armies, _factory.Events.KindsFor(worldId, await OwnerIdOfAsync(settlement.Id)));
 
         // Fast-forward well past arrival, then read the army to resolve it —
         // same lazy-resolve-on-read contract as an Attack mission's battle.
@@ -714,6 +717,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, afterRenownWait.RefreshToken);
         var armyAfter = await client.GetAsync($"/api/v1/armies/{army.Id}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(worldId));
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
             $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
@@ -721,6 +725,40 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(2, mine!.Count);
         Assert.Contains(mine, s => s.Q == target.Q && s.R == target.R);
     }
+    private async Task<string> OwnerIdOfAsync(Guid settlementId)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        return await db.Settlements.AsNoTracking().Where(s => s.Id == settlementId).Select(s => s.OwnerId).SingleAsync(Ct);
+    }
+
+    [Fact]
+    public async Task Retargeting_a_founding_convoy_tells_the_owner()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        var tokens = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        _factory.Time.Advance(TimeSpan.FromHours(100));
+        await RefreshAsync(client, tokens.RefreshToken);
+        await client.GetFromJsonAsync<RenownResponse>($"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+        var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var army = await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                new HexPointRequest(target.Q, target.R), 200, "found"), Ct)).ReadStrictAsync<ArmyResponse>(Ct);
+        var ownerId = await OwnerIdOfAsync(settlement.Id);
+        _factory.Events.Clear();
+
+        // The same hex again: the convoy is re-planned from where it stands, which is a write either way.
+        var response = await client.PostJsonAsync(
+            $"/api/v1/armies/{army.Id}/retarget-founding", new RetargetFoundingRequest(new HexPointRequest(target.Q, target.R)), Ct);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(Ct));
+        Assert.Contains(PushKind.Armies, _factory.Events.KindsFor(worldId, ownerId));
+    }
+
     [Fact]
     public async Task A_founding_dispatch_on_forest_is_refused_for_the_ground()
     {
