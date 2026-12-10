@@ -51,5 +51,20 @@
     {"name": "peakfall_saddle3", "cells": [[0, 0], [0, -1], [1, -1]], "exits": [[[0, 0], 5], [[0, -1], 3]], "outflowCell": [1, -1], "outflowEdge": 1, "readability": ["partial", "none", "none", "none", "full", "full"], "base": "peakfall_saddle3_pool"},
     {"name": "peakfall_steps3", "cells": [[0, 0], [0, -1], [-1, 0]], "exits": [[[0, -1], 2], [[-1, 0], 4]], "outflowCell": [0, 0], "outflowEdge": 0, "readability": ["good", "none", "none", "none", "partial", "full"], "base": "peakfall_steps3_pool"}
   ],
+  "sideBases": [
+    {"base": "peaksc_end_base", "edges": [5]},
+    {"base": "peaksc_link_base", "edges": [2, 5]},
+    {"base": "peaksc_bend_base", "edges": [2, 4]},
+    {"base": "peaksc_bend60_base", "edges": [2, 3]},
+    {"base": "peaksc_fork1_base", "edges": [0, 2, 4]},
+    {"base": "peaksc_side012_base", "edges": [2, 3, 4]},
+    {"base": "peaksc_side013_base", "edges": [2, 3, 5]},
+    {"base": "peaksc_side014_base", "edges": [0, 2, 3]},
+    {"base": "peaksc_side2345_base", "edges": [0, 1, 4, 5]},
+    {"base": "peaksc_side1345_base", "edges": [0, 1, 3, 5]},
+    {"base": "peaksc_side1245_base", "edges": [0, 1, 3, 4]},
+    {"base": "peaksc_side12345_base", "edges": [0, 1, 3, 4, 5]},
+    {"base": "peaksc_side012345_base", "edges": [0, 1, 2, 3, 4, 5]}
+  ],
   "gorge": {"piece": "peaksc_bend", "look": "peakt_gorge1", "edges": [3, 0], "base": "peakt_gorge1_base", "baseRot": 0}
 }

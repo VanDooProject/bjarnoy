@@ -239,6 +239,50 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     }
 
     /// <summary>
+    /// A building a settlement dropped from its list (razed, decayed, cancelled) is gone: with the settlement link now optional, EF would
+    /// only clear the link and keep the row, so every row that lost its settlement without
+    /// <see cref="PlacedBuildingEntity.ReleaseToNoOne"/> is deleted here.
+    /// </summary>
+    private void DeleteSeveredBuildings()
+    {
+        foreach (var entry in ChangeTracker.Entries<PlacedBuildingEntity>().ToList())
+        {
+            if (entry.State == EntityState.Modified
+                && entry.Entity.SettlementId is null
+                && !entry.Entity.IsReleasedToNoOne
+                && entry.Property(b => b.SettlementId).OriginalValue is not null)
+            {
+                entry.State = EntityState.Deleted;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A building row always carries the island it stands on (<see cref="PlacedBuildingEntity.IslandId"/>): a new one of a settlement that
+    /// does not name it yet gets its settlement's island, so a row added through the context directly cannot end up on no island.
+    /// </summary>
+    private void FillBuildingIslands()
+    {
+        var added = ChangeTracker.Entries<PlacedBuildingEntity>()
+            .Where(e => e.State == EntityState.Added && e.Entity.IslandId == Guid.Empty && e.Entity.SettlementId is not null)
+            .Select(e => e.Entity)
+            .ToList();
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        var tracked = ChangeTracker.Entries<SettlementEntity>().ToDictionary(e => e.Entity.Id, e => e.Entity.IslandId);
+        foreach (var building in added)
+        {
+            var settlementId = building.SettlementId!.Value;
+            building.IslandId = tracked.TryGetValue(settlementId, out var islandId)
+                ? islandId
+                : Settlements.AsNoTracking().Where(s => s.Id == settlementId).Select(s => s.IslandId).First();
+        }
+    }
+
+    /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
     /// is a child row (building, queue order, garrison stack, training order,
@@ -248,6 +292,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     private void BumpConcurrencyTokens()
     {
         ChangeTracker.DetectChanges();
+        FillBuildingIslands();
+        DeleteSeveredBuildings();
 
         var touched = new HashSet<Guid>();
         foreach (var entry in ChangeTracker.Entries())
@@ -268,8 +314,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
-                case PlacedBuildingEntity child:
-                    touched.Add(child.SettlementId);
+                case PlacedBuildingEntity { SettlementId: { } owner }:
+                    touched.Add(owner);
                     break;
                 case BuildOrderEntity child:
                     touched.Add(child.SettlementId);
@@ -280,8 +326,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 case TrainingOrderEntity child:
                     touched.Add(child.SettlementId);
                     break;
-                case RuneInstanceEntity child:
-                    touched.Add(child.SettlementId);
+                case RuneInstanceEntity { SettlementId: { } owner }:
+                    touched.Add(owner);
                     break;
             }
         }
@@ -471,8 +517,16 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             building.Property(b => b.Id).ValueGeneratedNever();
             building.Property(b => b.Type).HasConversion<int>();
 
-            // A hex holds one building.
+            // A hex holds one building. A building that belongs to no one has no settlement (SettlementId null), so the index does not
+            // constrain it: the island is what it hangs on.
             building.HasIndex(b => new { b.SettlementId, b.Q, b.R }).IsUnique();
+
+            building.Ignore(b => b.IsReleasedToNoOne);
+
+            building.HasOne(b => b.Island)
+                .WithMany()
+                .HasForeignKey(b => b.IslandId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<BuildOrderEntity>(order =>
@@ -521,6 +575,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             rune.Property(r => r.Rarity).HasConversion<int>();
 
             rune.HasIndex(r => r.SettlementId);
+
+            // An ownerless rune stays slotted in the building that belongs to no one; it goes with the building.
+            rune.HasOne(r => r.Building)
+                .WithMany()
+                .HasForeignKey(r => r.BuildingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ArmyEntity>(army =>
@@ -553,7 +613,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 .HasConversion(new DoubleListConverter())
                 .Metadata.SetValueComparer(DoubleListConverter.Comparer);
 
-            // Restrict rather than SetNull: the one place that deletes a settlement (a destroyed beach camp, ArmyService) first gives
+            // Restrict rather than SetNull: the one place that deletes a settlement (a settlement that ended with its Longhouse or camp, ArmyService.RemoveSettlementAsync) first gives
             // every army homed there the nearest garrison spot it can reach, and only the rest lose their home (and so start to
             // starve). A delete anywhere else must make the same choice, not silently leave armies homeless.
             army.HasOne(a => a.Settlement)
@@ -573,9 +633,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
             army.HasIndex(a => new { a.WorldId, a.OwnerId });
 
-            // Same Restrict posture as the SettlementId FK above — an attack
-            // or support target/host settlement is never expected to vanish
-            // out from under a still-relevant army row.
+            // Same Restrict posture as the SettlementId FK above — an attack or support target/host settlement that ends
+            // (RemoveSettlementAsync) first redirects or recalls every army pointed at it.
             army.HasOne(a => a.TargetSettlement)
                 .WithMany()
                 .HasForeignKey(a => a.TargetSettlementId)
@@ -1257,17 +1316,22 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             shipment.Property(s => s.Id).ValueGeneratedNever();
             shipment.Property(s => s.CargoResource).HasConversion<int>();
 
+            // A trade goes on when one end disappears (a destroyed Longhouse ends its settlement and deletes its offers): the carts keep
+            // travelling, so a shipment outlives its offer and either settlement; the ends just become null.
             shipment.HasOne<TradeOfferEntity>().WithMany()
                 .HasForeignKey(s => s.OfferId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasOne<SettlementEntity>().WithMany()
                 .HasForeignKey(s => s.FromSettlementId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasOne<SettlementEntity>().WithMany()
                 .HasForeignKey(s => s.ToSettlementId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasIndex(s => s.OfferId);
             shipment.HasIndex(s => new { s.ToSettlementId, s.DeliveredAt, s.ArrivesAt });

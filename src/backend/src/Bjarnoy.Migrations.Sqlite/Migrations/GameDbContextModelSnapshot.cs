@@ -1718,6 +1718,9 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Level")
                         .HasColumnType("INTEGER");
 
@@ -1730,7 +1733,7 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("R")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset?>("StandingSince")
@@ -1740,6 +1743,8 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IslandId");
 
                     b.HasIndex("SettlementId", "Q", "R")
                         .IsUnique();
@@ -1873,10 +1878,13 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("BuildingId")
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("Rarity")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("SlottedAtQ")
@@ -1889,6 +1897,8 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BuildingId");
 
                     b.HasIndex("SettlementId");
 
@@ -2040,10 +2050,10 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("FromR")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("FromSettlementId")
+                    b.Property<Guid?>("FromSettlementId")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("OfferId")
+                    b.Property<Guid?>("OfferId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("ReturnArrivesAtGameTime")
@@ -2055,7 +2065,7 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.Property<int>("ToR")
                         .HasColumnType("INTEGER");
 
-                    b.Property<Guid>("ToSettlementId")
+                    b.Property<Guid?>("ToSettlementId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
@@ -3119,11 +3129,18 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", b =>
                 {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.IslandEntity", "Island")
+                        .WithMany()
+                        .HasForeignKey("IslandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany("Buildings")
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Island");
 
                     b.Navigation("Settlement");
                 });
@@ -3178,11 +3195,17 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
                 {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", "Building")
+                        .WithMany()
+                        .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany("Runes")
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Building");
 
                     b.Navigation("Settlement");
                 });
@@ -3219,20 +3242,17 @@ namespace Bjarnoy.Migrations.Sqlite.Migrations
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", null)
                         .WithMany()
                         .HasForeignKey("FromSettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.TradeOfferEntity", null)
                         .WithMany()
                         .HasForeignKey("OfferId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", null)
                         .WithMany()
                         .HasForeignKey("ToSettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TradeOfferEntity", b =>

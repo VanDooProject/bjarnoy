@@ -279,17 +279,15 @@ play.
   does not count against the tower limit while cut off; once it is connected
   again it counts, even if that puts you over the limit (you then can't build
   more towers).
-- **A destroyed longhouse ends the settlement's claim.** A settlement whose
-  Longhouse is destroyed claims nothing at all, not even its centre hex (it
-  contributes no disc to the chain). Its towers stay connected only if they
-  stand within the claim of another Longhouse of yours, directly or through
-  a chain of connected towers; otherwise they are cut off like any other
-  cut-off tower.
-- **A destroyed longhouse also ends the settlement's centre sight.** The settlement's centre vision disc (explored and
-  visible ring, Odin's Ravens included) follows the same decision as its claim (`Settlement.LonghouseDisc`; server
-  `FogVisionRadii.ToVisionSource`, client `WorldModel.visionDiscsFor`): without a standing Longhouse there is no disc, so
-  nothing around the centre is seen or newly explored. Towers still chained to another Longhouse of yours keep their own
-  sight and Ravens rings; armies' own sight is unaffected. Ground explored earlier stays explored.
+- A destroyed Longhouse ends its settlement. Its spot is free again, like any hex without a building.
+- The settlement's other buildings, towers included, belong to no one and decay like any building outside a realm. A realm
+  that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
+  the older settlement takes it.
+- A tower that belongs to no one claims nothing.
+- A rune slotted in such a building stays in it and goes to the realm that takes the building over. The settlement's other
+  runes are lost.
+- Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
+  they arrive.
 - **How a tower claims:** a tower claims every hex within its level of
   itself (level 1 its neighbours, level 2 two rings, …), centred on the
   tower. It has to be built inside the realm, which includes ground another

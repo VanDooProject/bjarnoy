@@ -128,6 +128,27 @@ public sealed class WorldJoinEndpointsTests(SqliteApiFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task A_hidden_world_is_listed_as_hidden_for_admins()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync();
+        var shown = await CreateWorldAsync();
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var patched = await client.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { Hidden = true },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+
+        var response = await client.GetAsync("/api/v1/worlds/joinable", Ct);
+        var worlds = await response.ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+
+        Assert.True(Assert.Single(worlds, w => w.Id == world.Id).Hidden);
+        Assert.False(Assert.Single(worlds, w => w.Id == shown.Id).Hidden);
+    }
+
+    [Fact]
     public async Task Founding_a_settlement_shrinks_the_worlds_free_slots()
     {
         using var client = _fixture.CreateClient();
