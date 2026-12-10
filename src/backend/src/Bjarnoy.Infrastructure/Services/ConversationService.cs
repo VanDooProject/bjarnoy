@@ -600,20 +600,20 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
     }
 
     /// <summary>
-    /// Whether <paramref name="senderId"/> may see when <paramref name="recipientId"/> read a message: only when both are in
-    /// the same guild.
+    /// Whether <paramref name="senderId"/> may see when <paramref name="recipientId"/> read a message: only when both are
+    /// members of the same guild.
     /// </summary>
     internal async Task<bool> IsReadReceiptVisibleAsync(Guid senderId, Guid recipientId, CancellationToken cancellationToken)
     {
-        var guildIds = await _db.Users
+        var guilds = await _db.GuildMemberships
             .AsNoTracking()
-            .Where(u => u.Id == senderId || u.Id == recipientId)
-            .Select(u => new { u.Id, u.GuildId })
+            .Where(m => m.UserId == senderId || m.UserId == recipientId)
+            .Select(m => new { m.UserId, m.GuildId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var senderGuild = guildIds.FirstOrDefault(u => u.Id == senderId)?.GuildId;
-        var recipientGuild = guildIds.FirstOrDefault(u => u.Id == recipientId)?.GuildId;
+        var senderGuild = guilds.FirstOrDefault(m => m.UserId == senderId)?.GuildId;
+        var recipientGuild = guilds.FirstOrDefault(m => m.UserId == recipientId)?.GuildId;
         return senderGuild is not null && senderGuild == recipientGuild;
     }
 

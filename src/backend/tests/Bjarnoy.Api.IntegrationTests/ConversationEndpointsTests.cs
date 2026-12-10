@@ -157,7 +157,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         var c = await _kit.PlayerAsync();
         var inGuild = await _kit.OpenDirectAsync(a, b);
         var apart = await _kit.OpenDirectAsync(a, c);
-        await _kit.PutInSameGuildStubAsync(a.Id, b.Id);
+        await _kit.PutInSameGuildAsync(a.Id, b.Id);
+        await _kit.PutInSameGuildAsync(c.Id);
         await _kit.SendAsync(a, inGuild.Id, "hi b");
         await _kit.SendAsync(a, apart.Id, "hi c");
 
@@ -171,6 +172,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         var visible = Assert.Single(await _kit.MessagesAsync(a, inGuild.Id));
         Assert.True(visible.ReadReceiptVisible);
         Assert.NotNull(visible.ReadAt);
+        // c is in a guild too, just not the same one.
 
         var hidden = Assert.Single(await _kit.MessagesAsync(a, apart.Id));
         Assert.False(hidden.ReadReceiptVisible);

@@ -231,15 +231,18 @@ public sealed class ConversationTestKit(BjarnoyApiFactory factory)
         return report.Id;
     }
 
-    /// <summary>Makes two users count as being in the same guild for the read-receipt rule (the stub <see cref="UserEntity.GuildId"/>).</summary>
-    public async Task PutInSameGuildStubAsync(Guid userIdA, Guid userIdB)
+    /// <summary>Puts the users into one new guild (real membership rows, for the read-receipt rule).</summary>
+    public async Task PutInSameGuildAsync(params Guid[] userIds)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var guildId = Guid.CreateVersion7();
-        foreach (var user in await db.Users.Where(u => u.Id == userIdA || u.Id == userIdB).ToListAsync(Ct))
+        var world = new WorldEntity { Name = Unique("w") };
+        var guild = new GuildEntity { WorldId = world.Id, Name = Unique("g"), Tag = Unique("t")[..4], CreatedAt = DateTimeOffset.UnixEpoch };
+        db.Worlds.Add(world);
+        db.Guilds.Add(guild);
+        foreach (var id in userIds)
         {
-            user.GuildId = guildId;
+            db.GuildMemberships.Add(new GuildMembershipEntity { GuildId = guild.Id, UserId = id, Role = GuildRole.Member, JoinedAt = DateTimeOffset.UnixEpoch });
         }
 
         await db.SaveChangesAsync(Ct);
