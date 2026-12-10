@@ -1,4 +1,5 @@
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -134,6 +135,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     /// </summary>
     internal bool UnitOfWorkActive { get; set; }
 
+    /// <summary>
+    /// The push events this context's writes want to publish; see <see cref="PushOutbox"/>. Published by
+    /// <see cref="PushOutboxInterceptor"/> after a successful save, or after the unit of work's commit.
+    /// </summary>
+    public PushOutbox Outbox { get; } = new();
+
     /// <summary>The transaction this context began for the unit of work, if any.</summary>
     private IDbContextTransaction? _unitOfWorkTransaction;
 
@@ -186,12 +193,15 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
         {
             action();
         }
+
+        Outbox.OnCommitted();
     }
 
     /// <summary>Rolls back (by disposing) the unit of work's transaction, if this context began one, and drops the <see cref="OnCommitted"/> actions.</summary>
     internal async Task RollbackUnitOfWorkAsync()
     {
         _afterCommit.Clear();
+        Outbox.OnRolledBack();
         var transaction = _unitOfWorkTransaction;
         _unitOfWorkTransaction = null;
         if (transaction is not null)

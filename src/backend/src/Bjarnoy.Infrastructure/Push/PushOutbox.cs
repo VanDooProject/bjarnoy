@@ -1,0 +1,112 @@
+namespace Bjarnoy.Infrastructure.Push;
+
+/// <summary>
+/// The events a unit of work wants to publish, held back until what they announce is committed.
+/// </summary>
+/// <remarks>
+/// <para>
+/// One per <see cref="Persistence.GameDbContext"/>, reached as <c>db.Outbox</c>, so a service adds its events next to
+/// the change that causes them and nothing needs injecting (hosted services create their own scopes and get the same
+/// behaviour). <see cref="PushOutboxInterceptor"/> moves the events along: <see cref="Add"/>ed events become
+/// "saved" once the save that follows succeeded, and are published straight away, or after the unit of work's
+/// commit when the request runs inside <see cref="Persistence.ConcurrentWriteExecutor"/>. A failed save or a rolled
+/// back attempt drops them.
+/// </para>
+/// <para>
+/// Call <see cref="Add"/> before the <c>SaveChanges</c> that persists the change. Over-publishing is harmless (an
+/// invalidation costs the client a refetch); a missing event is the bug. The one thing never to publish for is a read
+/// that only advances accumulation timestamps: the client refetches on the event, and that refetch would publish again.
+/// </para>
+/// </remarks>
+public sealed class PushOutbox
+{
+    private readonly Lock _gate = new();
+    private readonly HashSet<PushEvent> _pending = [];
+    private readonly HashSet<PushEvent> _saved = [];
+
+    /// <summary>Where published events go; set by <see cref="PushOutboxInterceptor"/>. Without a bus events are dropped.</summary>
+    internal IEventBus? Bus { get; set; }
+
+    /// <summary>Queues an invalidation for <paramref name="ownerId"/>, or for everyone in the world when it is null.</summary>
+    public void Add(Guid worldId, string? ownerId, PushKind kind)
+    {
+        if (ownerId is { Length: 0 })
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            _pending.Add(new PushEvent(worldId, ownerId, kind));
+        }
+    }
+
+    /// <summary>Queues an invalidation for the world's every subscriber.</summary>
+    public void AddBroadcast(Guid worldId, PushKind kind) => Add(worldId, null, kind);
+
+    /// <summary>A save succeeded: what was added is now saved. Publishes it unless a commit is still to come.</summary>
+    internal void OnSaved(bool commitPending)
+    {
+        PushEvent[] toPublish;
+        lock (_gate)
+        {
+            _saved.UnionWith(_pending);
+            _pending.Clear();
+            if (commitPending)
+            {
+                return;
+            }
+
+            toPublish = [.. _saved];
+            _saved.Clear();
+        }
+
+        Publish(toPublish);
+    }
+
+    /// <summary>The unit of work committed: publishes what its saves collected.</summary>
+    internal void OnCommitted()
+    {
+        PushEvent[] toPublish;
+        lock (_gate)
+        {
+            toPublish = [.. _saved];
+            _saved.Clear();
+        }
+
+        Publish(toPublish);
+    }
+
+    /// <summary>A save failed: drops what was added for it. Events of earlier saves of the open unit of work stay.</summary>
+    internal void OnSaveFailed()
+    {
+        lock (_gate)
+        {
+            _pending.Clear();
+        }
+    }
+
+    /// <summary>The unit of work was rolled back: drops everything.</summary>
+    internal void OnRolledBack()
+    {
+        lock (_gate)
+        {
+            _pending.Clear();
+            _saved.Clear();
+        }
+    }
+
+    private void Publish(PushEvent[] events)
+    {
+        var bus = Bus;
+        if (bus is null)
+        {
+            return;
+        }
+
+        foreach (var pushEvent in events)
+        {
+            bus.Publish(pushEvent);
+        }
+    }
+}

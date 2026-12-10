@@ -1,7 +1,9 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Bjarnoy.Infrastructure.Persistence;
@@ -36,8 +38,14 @@ public static class DatabaseServiceCollectionExtensions
         var connectionString = ResolveConnectionString(configuration, options);
         ValidateConnectionString(options.Provider, connectionString);
 
-        services.AddDbContext<GameDbContext>(builder =>
+        // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it.
+        services.TryAddSingleton<IEventBus, InProcessEventBus>();
+        services.TryAddSingleton<PushOutboxInterceptor>();
+
+        services.AddDbContext<GameDbContext>((provider, builder) =>
         {
+            builder.AddInterceptors(provider.GetRequiredService<PushOutboxInterceptor>());
+
             switch (options.Provider)
             {
                 case DatabaseProvider.PostgreSql:
