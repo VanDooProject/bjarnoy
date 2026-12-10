@@ -261,6 +261,7 @@ describe('ArmyPanel rows', () => {
   it('a Move on draft of an army with five settlers offers a Settle tab that keeps the route', async () => {
     const world = useWorldStore();
     world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.ownArmies = world.armies;
     world.startFieldOrder('army-1');
     world.addFieldOrderWaypoint({ q: 3, r: 3 });
     const wrapper = mountPanel();
@@ -275,6 +276,7 @@ describe('ArmyPanel rows', () => {
   it('shows no mission tabs on an attack order, even for an army that could found', async () => {
     const world = useWorldStore();
     world.armies = [army({ id: 'army-1', stacks: [{ unit: 'settler', count: 5 }] })];
+    world.ownArmies = world.armies;
     world.startFieldOrder('army-1');
     world.fieldOrderDraft!.mission = 'attack';
     world.fieldOrderDraft!.targetSettlementId = 'rival';

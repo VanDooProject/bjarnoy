@@ -323,6 +323,24 @@ public sealed record GuestArmySummary(
     }
 }
 
+/// <summary>A guest army with the host settlement it stands at, for a caller who owns several hosts.</summary>
+public sealed record GuestArmyAtResponse(
+    Guid HostSettlementId, Guid ArmyId, Guid? OwnerSettlementId, double TotalUpkeepPerHour, IReadOnlyList<ArmyUnitStackResponse> Stacks)
+{
+    public static GuestArmyAtResponse From(ArmyEntity entity)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+
+        var summary = GuestArmySummary.From(entity);
+        return new GuestArmyAtResponse(
+            entity.TargetSettlementId!.Value, summary.ArmyId, summary.OwnerSettlementId, summary.TotalUpkeepPerHour, summary.Stacks);
+    }
+}
+
+/// <summary>Everything the caller sees of armies in one world: all their own, the guests at their settlements, and foreign armies in sight.</summary>
+public sealed record VisibleArmiesResponse(
+    IReadOnlyList<ArmyResponse> Own, IReadOnlyList<GuestArmyAtResponse> Guests, IReadOnlyList<ForeignArmyResponse> Foreign);
+
 public sealed record ResourceAmountsResponse(double Wood, double Stone, double Food, double Iron)
 {
     public static ResourceAmountsResponse From(ResourceAmounts amounts) =>

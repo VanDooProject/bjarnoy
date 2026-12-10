@@ -654,6 +654,69 @@ public sealed class ArmyService(
     }
 
     /// <summary>
+    /// Every army of <paramref name="ownerId"/> in the world as of now, each settled exactly like <see cref="GetAsync"/> settles one
+    /// (field battles, ambushes, gatherings, arrivals, fold-home), loaded with one query. Armies folded home or merged away by an
+    /// earlier settle in the loop are left out. Null when the world does not exist.
+    /// </summary>
+    public async Task<(List<ArmyEntity> Armies, GameClock Clock)?> GetSettledForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default)
+    {
+        var world = await _dbContext.Worlds.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return null;
+        }
+
+        var clock = world.ToClock();
+        var now = clock.ToGameTime(_timeProvider.GetUtcNow());
+
+        var armies = await ArmiesForSettle()
+            .Where(a => a.WorldId == worldId && a.OwnerId == ownerId)
+            .OrderBy(a => a.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var kept = new List<ArmyEntity>(armies.Count);
+        foreach (var army in armies)
+        {
+            if (IsGone(army))
+            {
+                continue;
+            }
+
+            var outcome = await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false);
+            if (outcome != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome != ArmySettleOutcome.FoldedHome)
+            {
+                kept.Add(army);
+            }
+        }
+
+        kept.RemoveAll(IsGone);
+        return (kept, clock);
+    }
+
+    /// <summary>
+    /// Guest (<see cref="ArmyMission.Support"/>) armies stationed at any settlement <paramref name="ownerId"/> owns in the world, ordered by
+    /// host then id — the many-hosts version of <see cref="GetGuestArmiesAsync"/>. Not settled; call after <see cref="GetSettledForOwnerAsync"/>.
+    /// </summary>
+    public Task<List<ArmyEntity>> GetGuestArmiesForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default) =>
+        _dbContext.Armies
+            .AsNoTracking()
+            .Include(a => a.Stacks)
+            .Include(a => a.Gathering)
+            .AsSplitQuery()
+            .Where(a => a.IsSupporting && a.TargetSettlementId != null
+                && _dbContext.Settlements.Any(s => s.Id == a.TargetSettlementId && s.WorldId == worldId && s.OwnerId == ownerId))
+            .OrderBy(a => a.TargetSettlementId).ThenBy(a => a.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
     /// Armies belonging to a settlement — in transit, and currently supporting elsewhere — and the armies of its owner in its world
     /// that have no home (<c>docs/design/troop-movement-range.md</c> §2a: they show in every realm's army list of that player). Not
     /// settled on read; see <see cref="SettlementService.GetForWorldAsync"/> for the same reasoning.

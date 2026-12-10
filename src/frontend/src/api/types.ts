@@ -1939,7 +1939,7 @@ export interface ArmySummary {
  * guest home, via `sendGuestHome`; its owner recalls it from their own
  * settlement's `armies`). `ownerSettlementId`
  * is the guest's home, not its current location (which is always the
- * settlement `getSettlementGuests` was asked about).
+ * settlement it stands at).
  */
 export interface GuestArmySummary {
   armyId: string;
@@ -1947,6 +1947,21 @@ export interface GuestArmySummary {
   ownerSettlementId: string | null;
   totalUpkeepPerHour: number;
   stacks: ArmyUnitStackResponse[];
+}
+
+/** Mirrors `GuestArmyAtResponse`: a guest army with the host settlement it stands at. */
+export interface GuestArmyAtResponse extends GuestArmySummary {
+  hostSettlementId: string;
+}
+
+/** Mirrors `VisibleArmiesResponse` (`GET /worlds/{id}/armies`): everything the caller sees of armies in one world. */
+export interface VisibleArmiesResponse {
+  /** Every army of the caller in the world, any realm and the ones without a home. */
+  own: ArmyResponse[];
+  /** The guests stationed at any of the caller's settlements. */
+  guests: GuestArmyAtResponse[];
+  /** Other players' armies inside the caller's sight. */
+  foreign: ForeignArmyResponse[];
 }
 
 // Issue #40 phase 3 (frontend): battle reports. Mirrors

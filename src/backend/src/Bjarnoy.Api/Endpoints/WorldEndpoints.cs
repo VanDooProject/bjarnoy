@@ -456,13 +456,7 @@ public static class WorldEndpoints
         }
 
         var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
-        var seen = await foreignArmies.GetAsync(worldId, realm.OwnerId!, now, cancellationToken);
-        var callerIdClaim = httpContext.User.Identity?.IsAuthenticated == true
-            ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
-            : null;
-        var callerUserId = Guid.TryParse(callerIdClaim, out var parsedCallerId) ? parsedCallerId : (Guid?)null;
-        var relationOf = await SettlementRelations.OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
-        return TypedResults.Ok<IReadOnlyList<ForeignArmyResponse>>([.. seen.Select(a => ForeignArmyResponse.From(a, relationOf(a.UserId)))]);
+        return TypedResults.Ok(await ForeignArmyReads.ForCallerAsync(httpContext, worldId, realm.OwnerId!, now, foreignArmies, db, cancellationToken));
     }
 
     /// <summary>
@@ -980,7 +974,7 @@ public static class WorldEndpoints
     /// drop the stale id instead of retrying it forever — see
     /// `stores/world.ts`'s `recoverFromMissingWorld`.
     /// </summary>
-    private static ProblemDetails WorldNotFoundProblem()
+    internal static ProblemDetails WorldNotFoundProblem()
     {
         var problem = new ProblemDetails
         {
