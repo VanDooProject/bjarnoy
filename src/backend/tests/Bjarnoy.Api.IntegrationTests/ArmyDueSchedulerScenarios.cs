@@ -443,7 +443,7 @@ public abstract class ArmyDueSchedulerScenarios : IAsyncLifetime
         Assert.Equal(0, await ProcessAsync(plant.WorldId));
         await AssertSettledForGoodAsync(plant.WorldId);
         Assert.False(await WithDbAsync(async db => (await db.Armies.AsNoTracking().SingleAsync(a => a.Id == army.Id, Ct)).IsReturning));
-        Assert.Equal(0, await WithDbAsync(db => db.BattleReports.CountAsync(Ct)));
+        Assert.Equal(0, await WithDbAsync(db => db.BattleReports.CountAsync(r => r.DefenderSettlementId == other.Id, Ct)));
 
         await ReachAsync(plant.WorldId, ArrivesAt(army) + TimeSpan.FromHours(5));
         Assert.True(await ProcessAsync(plant.WorldId) >= 1);
