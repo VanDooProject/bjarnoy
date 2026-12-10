@@ -19,9 +19,9 @@ import {
   foundingStock,
   renownRequired,
 } from '../lib/docs/foundingDocs';
-import { MINIMUM_SPACING, SETTLERS_PER_FOUNDING } from '../lib/founding';
+import { SETTLERS_PER_FOUNDING } from '../lib/founding';
 
-// The founding page: your first settlement, the settlers, renown and spacing that gate the next ones, and what a new
+// The founding page: your first settlement, the settlers, renown and placement that gate the next ones, and what a new
 // settlement starts with. Unit and building figures come from the catalogues; the settler rules are mirrored in
 // foundingDocs.ts.
 
@@ -215,7 +215,7 @@ const tocLinks = computed(() =>
       <ul class="rules">
         <li>{{ $t('docs.founding.where.land') }}</li>
         <li>{{ $t('docs.founding.where.sea') }}</li>
-        <li>{{ $t('docs.founding.where.spacing', { hexes: MINIMUM_SPACING }) }}</li>
+        <li>{{ $t('docs.founding.where.spacing') }}</li>
         <li>{{ $t('docs.founding.where.twice') }}</li>
         <li>{{ $t('docs.founding.where.taken') }}</li>
       </ul>

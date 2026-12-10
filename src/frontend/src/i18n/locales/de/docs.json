@@ -78,7 +78,7 @@
         "realm": "Ein Lager beansprucht ein Feld und schließt sich deinem Reich an, wenn es es berührt."
       },
       "realm": {
-        "founding": "Wo eine neue Siedlung landen darf, wird von jeder Reichsgrenze aus gemessen, Wachtürme eingerechnet.",
+        "founding": "Siedler gründen auf einem freien Feld.",
         "walls": "Auch Mauern stehen innerhalb deines Reichs und brauchen einen Wachturm der Stufe 5.",
         "wildlifeCamps": "Starke Reviere greifen Wachtürme an."
       },
@@ -1708,7 +1708,7 @@
       "heading": "Wo eine Siedlung landen kann",
       "land": "Auf einem Gras- oder Sandfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen oder einem Flussfeld.",
       "sea": "Über das Meer auf einem Sandfeld direkt am Meer.",
-      "spacing": "Mindestens {hexes} Felder jenseits jeder Reichsgrenze der Welt, Wachtürme eingerechnet, egal ob deiner eigenen oder der anderer Spieler.",
+      "spacing": "Auf einem freien Feld.",
       "twice": "Das wird beim Aufbruch geprüft und noch einmal bei der Ankunft.",
       "taken": "Hat inzwischen jemand anderes den Platz besetzt, warten die Siedler dort. Du kannst sie weiterschicken oder zurückrufen, und sie kehren von allein heim, wenn ihnen die Nahrung ausgeht."
     },
