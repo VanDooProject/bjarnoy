@@ -358,7 +358,7 @@ public sealed class ArmyService(
         var renownAndSlotAllowed = true;
         if (mission == ArmyMission.Found)
         {
-            var foundingRules = await ResolveFoundingRulesAsync(settlement, now, dispatchGiantIndex, cancellationToken).ConfigureAwait(false);
+            var foundingRules = await ResolveFoundingRulesAsync(settlement, effectiveDestination, now, dispatchGiantIndex, cancellationToken).ConfigureAwait(false);
             if (foundingRules.OwnerAbandoned)
             {
                 await SaveIfChangedAsync(session, cancellationToken).ConfigureAwait(false);
@@ -482,9 +482,11 @@ public sealed class ArmyService(
     /// <summary>
     /// The one place the renown/slot rule and the hex-foundable lookup of a founding are resolved, for a dispatch from home and for a
     /// field order alike. <paramref name="settlement"/> is the settlement the founding is for: the dispatching one, or the army's home.
+    /// <paramref name="target"/> is the hex the settlers are ordered to: the hex lookup answers for it alone (what stands on it is read
+    /// once, from the database), against the discs of every realm but the settlement owner's own.
     /// </summary>
     private async Task<FoundingRules> ResolveFoundingRulesAsync(
-        SettlementEntity settlement, DateTimeOffset now, IGiantIndex giants, CancellationToken cancellationToken)
+        SettlementEntity settlement, HexCoord target, DateTimeOffset now, IGiantIndex giants, CancellationToken cancellationToken)
     {
         if (settlement.UserId == SystemUserIds.Abandoned)
         {
@@ -503,32 +505,34 @@ public sealed class ArmyService(
             .AccrueAsync(settlement.UserId, settlement.WorldId, now, cancellationToken)
             .ConfigureAwait(false);
 
-        var claimDiscs = await _settlementService
-            .GetClaimDiscsAsync(settlement.WorldId, cancellationToken)
+        var foreignDiscs = await _settlementService
+            .GetForeignClaimDiscsAsync(settlement.WorldId, settlement.UserId, settlement.OwnerId, cancellationToken)
             .ConfigureAwait(false);
+        var occupied = await IsHexOccupiedAsync(settlement.WorldId, target, now, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
         return new FoundingRules(
             OwnerAbandoned: false,
             RenownAndSlotAllowed: RenownThresholds.AllowsAnotherSettlement(existingSettlementCount, renownTotal),
-            IsHexFoundable: target => Founding.IsHexFoundable(target, claimDiscs, SettlementService.MinimumSpacing, giants, rivers.IsRiver));
+            IsHexFoundable: hex => Founding.IsHexFoundable(hex, foreignDiscs, h => occupied && h == target, giants, rivers.IsRiver));
     }
 
     /// <summary>
     /// The <c>isCampSiteOccupied</c> lookup <see cref="Army.PlanDispatch"/> and <see cref="Army.PlanFieldOrder"/> take for a
-    /// <see cref="ArmyMission.SetUpCamp"/> order at <paramref name="site"/>: resolved once from the database (<see cref="IsCampSiteOccupiedAsync"/>).
+    /// <see cref="ArmyMission.SetUpCamp"/> order at <paramref name="site"/>: resolved once from the database (<see cref="IsHexOccupiedAsync"/>).
     /// </summary>
     private async Task<Func<HexCoord, bool>> CampSiteLookupAsync(Guid worldId, HexCoord site, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var occupied = await IsCampSiteOccupiedAsync(worldId, site, now, cancellationToken).ConfigureAwait(false);
+        var occupied = await IsHexOccupiedAsync(worldId, site, now, cancellationToken).ConfigureAwait(false);
         return hex => occupied && hex == site;
     }
 
     /// <summary>
     /// Whether anything but bare ground stands on <paramref name="hex"/>: a building of any player (a level-0 foundation
-    /// included), a settlement centre or a wildlife camp. Giants are the map's, checked by <see cref="BeachCamp.CheckSite"/>
-    /// through the giant index. The one fact a beach camp site needs from the database, at dispatch and again when the camp is due.
+    /// included), a settlement centre (a ruin's too) or a wildlife camp. Giants are the map's, checked through the giant index.
+    /// The one occupancy fact a beach camp site (<see cref="BeachCamp.CheckSite"/>) and a founding hex
+    /// (<see cref="Founding.IsHexFoundable"/>) need from the database, at dispatch and again on arrival.
     /// </summary>
-    private async Task<bool> IsCampSiteOccupiedAsync(Guid worldId, HexCoord hex, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<bool> IsHexOccupiedAsync(Guid worldId, HexCoord hex, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (await _dbContext.PlacedBuildings.AsNoTracking()
                 .AnyAsync(b => b.Settlement!.WorldId == worldId && b.Q == hex.Q && b.R == hex.R, cancellationToken).ConfigureAwait(false)
@@ -899,7 +903,7 @@ public sealed class ArmyService(
         if (army.Settlement is { } foundingHome)
         {
             var giants = await LoadGiantIndexAsync(army.WorldId, cancellationToken).ConfigureAwait(false);
-            isHexFoundable = (await ResolveFoundingRulesAsync(foundingHome, now, giants, cancellationToken).ConfigureAwait(false)).IsHexFoundable;
+            isHexFoundable = (await ResolveFoundingRulesAsync(foundingHome, newTarget, now, giants, cancellationToken).ConfigureAwait(false)).IsHexFoundable;
         }
 
         var result = Army.RetargetFounding(
@@ -1096,7 +1100,7 @@ public sealed class ArmyService(
         FoundingRules? foundingRules = null;
         if (mission == ArmyMission.Found && army.Settlement is { } foundingHome)
         {
-            foundingRules = await ResolveFoundingRulesAsync(foundingHome, now, giants, cancellationToken).ConfigureAwait(false);
+            foundingRules = await ResolveFoundingRulesAsync(foundingHome, effectiveDestination, now, giants, cancellationToken).ConfigureAwait(false);
         }
 
         var isCampSiteOccupied = mission == ArmyMission.SetUpCamp
@@ -2595,15 +2599,16 @@ public sealed class ArmyService(
         var targetHex = movement.Path[^1];
         var originSettlement = armyEntity.Settlement!;
 
-        var claimDiscs = await _settlementService
-            .GetClaimDiscsAsync(originSettlement.WorldId, cancellationToken)
+        var foreignDiscs = await _settlementService
+            .GetForeignClaimDiscsAsync(originSettlement.WorldId, originSettlement.UserId, originSettlement.OwnerId, cancellationToken)
             .ConfigureAwait(false);
+        var targetOccupied = await IsHexOccupiedAsync(originSettlement.WorldId, targetHex, now, cancellationToken).ConfigureAwait(false);
         var arrivalGiants = await LoadGiantIndexAsync(originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var arrivalRivers = await WorldRivers.IndexAsync(_dbContext, originSettlement.WorldId, cancellationToken).ConfigureAwait(false);
         var arrivalSampler = await WorldTerrain.SamplerAsync(_dbContext, originSettlement.World!, cancellationToken).ConfigureAwait(false);
         var targetStillFoundable =
             Founding.GroundAllows(arrivalSampler.TerrainAt(targetHex), domain.IsFleet)
-            && Founding.IsHexFoundable(targetHex, claimDiscs, SettlementService.MinimumSpacing, arrivalGiants, arrivalRivers.IsRiver);
+            && Founding.IsHexFoundable(targetHex, foreignDiscs, _ => targetOccupied, arrivalGiants, arrivalRivers.IsRiver);
 
         var arrival = Army.PlanFoundingArrival(domain, now, targetStillFoundable);
 

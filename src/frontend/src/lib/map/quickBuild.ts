@@ -21,6 +21,8 @@ export interface QuickBuildInput {
   type: string;
   /** The hex is bare ground of the realm that is run now: the only ground whose ring offers Build. */
   ownGround: boolean;
+  /** An order is still queued on the hex (a new building waiting for a slot leaves it bare): the hex takes no second order. */
+  hexBusy: boolean;
   /** The hex's ring Build action (`useBuildRing.buildAction`); undefined where the ground takes nothing. */
   buildAction: RingAction | undefined;
   /** The hex's build categories (`useBuildRing.categories`). */
@@ -47,9 +49,10 @@ function blockedReason(b: RingBuilding, stock: ResourceLine, t: StatsTranslate):
  * action, or a type the hex's categories do not list) is "can't be built here"; a locked Build action or a listed but blocked
  * building (the ring's disabled bubble) carries that bubble's reason; a listed, actionable building fits.
  */
-export function quickBuildFit({ type, ownGround, buildAction, categories, stock, t }: QuickBuildInput): QuickBuildFit {
+export function quickBuildFit({ type, ownGround, hexBusy, buildAction, categories, stock, t }: QuickBuildInput): QuickBuildFit {
   const cannot = t('hud.quickBuild.cannotBuildHere');
   if (!ownGround || !buildAction) return { fits: false, reason: cannot };
+  if (hexBusy) return { fits: false, reason: t('hud.ringMenu.actions.hexBusy') };
   if (buildAction.disabled) return { fits: false, reason: buildAction.hint ?? cannot };
   const building = categories.flatMap((c) => c.buildings).find((b) => b.id === type);
   if (!building) return { fits: false, reason: cannot };

@@ -91,7 +91,7 @@ import { razeBlock, razeRefund, razeSeconds } from '../lib/map/raze';
 import { formatBuildTime, formatMissingResources, longhouseLock, scaledBuildSeconds } from '../lib/map/ringCatalogue';
 import { boundsClearOfDock, ringDockFor } from '../lib/map/ringDock';
 import { ringShapes } from '../lib/map/ringLayout';
-import { buildingEntryId, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
+import { buildingEntryId, cancelLabelKey, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
 import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
@@ -1290,6 +1290,12 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
+/** The Cancel bubble for the newest order still queued on the hex (build, upgrade or raze), or `undefined` when it has none. */
+function cancelActionFor(tile: Tile): RingAction | undefined {
+  const order = cancellableOrder(world.hud.queue, tile);
+  return order ? { id: 'cancel-build', label: t(cancelLabelKey(order)) } : undefined;
+}
+
 const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
@@ -1363,22 +1369,7 @@ function rootActionList(): RingAction[] {
     // used for Raze/Train/Attack above, not a new affordance.
     // An order still in the queue (under construction or waiting for a slot) takes Upgrade's place: the hex takes no further
     // order then (one per hex), and Cancel takes it back.
-    const cancellable = cancellableOrder(world.hud.queue, tile);
-    const actions: RingAction[] = [
-      cancellable
-        ? {
-            id: 'cancel-build',
-            label: t(
-              cancellable.kind === 'raze'
-                ? 'hud.ringMenu.actions.cancelRaze'
-                : cancellable.targetLevel <= 1
-                  ? 'hud.ringMenu.actions.cancelBuild'
-                  : 'hud.ringMenu.actions.cancelUpgrade',
-            ),
-          }
-        : upgradeActionFor(tile),
-      razeActionFor(tile),
-    ];
+    const actions: RingAction[] = [cancelActionFor(tile) ?? upgradeActionFor(tile), razeActionFor(tile)];
     // Training belongs to a building: every building any UnitDefinition.RequiredBuildingType
     // points at offers the action, which opens that building's own TrainingModal; a finished Town Square
     // offers Feasts, which opens its BuildingModal (the feast lives there). The longhouse trains no unit.
@@ -1393,8 +1384,11 @@ function rootActionList(): RingAction[] {
     // A hex that offers no category at all (bog shore, mouth or spring, a mountain while quarries are off, a lake, open water)
     // has no Build action — nothing in the ring that could only fail (docs/design/ui-guidelines.md, rule 1). A giant, a guarded
     // camp or an endgame site keeps Build, locked with the reason (useBuildRing's buildAction, shared with the onboarding ring).
+    // A new building still in the queue (waiting for a slot or under construction, not standing yet) takes Build's place the
+    // same way: the hex takes no second order, and Cancel takes the queued one back.
+    const primary = cancelActionFor(tile) ?? buildAction.value;
     return [
-      ...(buildAction.value ? [buildAction.value] : []),
+      ...(primary ? [primary] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1881,6 +1875,7 @@ function fitOf(type: BuildableType): QuickBuildFit | null {
   return quickBuildFit({
     type,
     ownGround: isOwnBareGround(at.tile),
+    hexBusy: !!cancellableOrder(world.hud.queue, at.coord),
     buildAction: probeRing.buildAction.value,
     categories: probeRing.categories.value,
     stock: world.hud.available,

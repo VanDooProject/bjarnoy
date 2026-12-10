@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
-        "realm": "A new settlement keeps its distance from your claim, towers included."
+        "realm": "Settlers found on a free spot outside every realm."
       },
       "beachCamp": {
         "founding": "Camp builders are trained at the same Cart Workshop as settlers.",
@@ -78,7 +78,7 @@
         "realm": "A camp claims one hex and joins your realm when it touches it."
       },
       "realm": {
-        "founding": "Where a new settlement may land is measured from every claim border, towers included.",
+        "founding": "Settlers found on a free spot.",
         "walls": "Walls stand inside your realm too, and need a level-5 Tower.",
         "wildlifeCamps": "Strong camps attack towers."
       },
@@ -1708,7 +1708,7 @@
       "heading": "Where a settlement can land",
       "land": "On a grass or sand hex your settlers can reach, except a giant's or a river hex.",
       "sea": "By sea, on a sand hex next to the sea.",
-      "spacing": "At least {hexes} hexes beyond every claim border in the world, towers included, yours and other players'.",
+      "spacing": "On a free spot.",
       "twice": "This is checked when the settlers set out and again when they arrive.",
       "taken": "If someone else took the spot meanwhile, the settlers wait there. You can send them on or recall them, and they head home on their own when their food runs low."
     },

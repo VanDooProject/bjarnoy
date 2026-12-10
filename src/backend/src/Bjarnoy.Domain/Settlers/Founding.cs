@@ -6,7 +6,7 @@ using Bjarnoy.Domain.World;
 namespace Bjarnoy.Domain.Settlers;
 
 /// <summary>
-/// Settlement expansion (issue #55): the settler unit, the minimum-spacing rule a new settlement's hex must clear,
+/// Settlement expansion (issue #55): the settler unit, the placement rule a new settlement's hex must clear,
 /// and the pure "how many settlers does founding need" constant every
 /// other piece of this feature (dispatch validation, arrival resolution)
 /// shares.
@@ -31,18 +31,20 @@ public static class Founding
         terrain == Terrain.Sand || (!byFleet && terrain == Terrain.Grass);
 
     /// <summary>
-    /// Whether <paramref name="target"/> clears the minimum-spacing rule
-    /// (issue #55 §4) against every claim disc in the world — of every realm,
-    /// yours or another player's, Longhouse discs and tower discs alike: at least
-    /// <paramref name="minimumSpacing"/> hexes clear of each disc's border,
-    /// not merely clear of its centre. Also false when <paramref name="target"/>
-    /// falls inside any disc outright (spacing distance would be negative). The caller passes every settlement's centre as a
-    /// radius-0 disc too, so a ruin (no Longhouse, no disc) still blocks its own centre hex and the spacing around it.
+    /// Whether settlers may found a settlement on <paramref name="target"/> (issue #55 §4): the hex is free
+    /// (<paramref name="isOccupied"/>: no building of any player, no settlement centre, ruins included, no wildlife camp) and
+    /// lies outside every claim disc of <paramref name="foreignClaimDiscs"/>, the discs of every realm but the founding
+    /// player's own (Longhouse discs and connected tower discs alike, allies included). A free hex inside the founding player's own
+    /// claim is fine. There is no spacing to a border: a settlement may be founded right next to another realm's claim. Start plots
+    /// keep their own spacing (<c>SettlementService.MinimumSpacing</c>).
     /// </summary>
+    /// <param name="foreignClaimDiscs">The claim discs of every realm other than the founding player's.</param>
+    /// <param name="isOccupied">
+    /// Whether anything but bare ground stands on a hex (see <see cref="BeachCamp.CheckSite"/>, which takes the same lookup), or
+    /// <see langword="null"/> when nothing stands anywhere.
+    /// </param>
     /// <param name="giants">
-    /// This world's giant index (the territory rule), or
-    /// <see langword="null"/> for none on hand. A giant hex is never
-    /// foundable, full stop — checked first, independently of spacing.
+    /// This world's giant index (the territory rule), or <see langword="null"/> for none on hand. A giant hex is never foundable.
     /// </param>
     /// <param name="isRiver">
     /// The world's river lookup (<see cref="RiverIndex.IsRiver"/>), or <see langword="null"/> for none on hand. A river hex of
@@ -50,19 +52,14 @@ public static class Founding
     /// </param>
     public static bool IsHexFoundable(
         HexCoord target,
-        IEnumerable<(HexCoord Centre, int Radius)> claimDiscs,
-        int minimumSpacing,
+        IEnumerable<(HexCoord Centre, int Radius)> foreignClaimDiscs,
+        Func<HexCoord, bool>? isOccupied = null,
         IGiantIndex? giants = null,
         Func<HexCoord, bool>? isRiver = null)
     {
-        ArgumentNullException.ThrowIfNull(claimDiscs);
+        ArgumentNullException.ThrowIfNull(foreignClaimDiscs);
 
-        if (isRiver?.Invoke(target) == true)
-        {
-            return false;
-        }
-
-        if (isRiver?.Invoke(target) == true)
+        if (isRiver?.Invoke(target) == true || isOccupied?.Invoke(target) == true)
         {
             return false;
         }
@@ -72,15 +69,7 @@ public static class Founding
             return false;
         }
 
-        foreach (var (centre, radius) in claimDiscs)
-        {
-            if (target.DistanceTo(centre) - radius < minimumSpacing)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return foreignClaimDiscs.All(disc => target.DistanceTo(disc.Centre) > disc.Radius);
     }
 
     /// <summary>

@@ -128,11 +128,12 @@ may walk outward indefinitely as long as it can still afford the way home.
   "Land here" only on a sand hex next to the sea (a grass shore hex gets Send settlers, by land). A founding order for other
   ground is refused (`TargetGroundNotFoundable`), at dispatch and again on arrival, where a convoy that finds the ground wrong
   stands like a Move army.
-- Spacing: a founding hex must lie at least 15 hexes beyond the border of every claim disc of every realm in the world,
-  the player's own and other players' alike, Longhouse discs and connected tower discs both. The ring shows the bubble
-  disabled with a hint on a hex that is too close.
+- Placement: settlers found on a free hex (no building on it) outside other realms' claims. A founding order for a hex
+  another realm claims is refused, at dispatch and again on arrival. The ring offers no founding bubble on a hex any realm
+  claims, your own included. Where the new settlement's claim reaches into another realm, the hex belongs to the older
+  settlement ([combat.md](combat.md)). Start plots keep their own spacing (`SettlementService.MinimumSpacing`).
 - A field order can also found a settlement if the units that leave include at least five settlers. Same rules as a founding
-  sent from home: renown and settlement slot are checked when the order is given, the hex's spacing when it is given and again
+  sent from home: renown and settlement slot are checked when the order is given, the hex when it is given and again
   on arrival. Five settlers are used up; every other unit that leaves, extra settlers included, becomes the new settlement's
   garrison. What the army carries in its loot goes into the new settlement's stock on top of the founding stock, capped at
   its storage limits (the excess is wasted); the provisions do not. An army without a home can't found.

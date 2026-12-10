@@ -5380,7 +5380,12 @@ export class HexMapRenderer {
   private terrainArtPlanAt(c: AxialCoord, tile: Tile, river: RiverTile | undefined, ghostLineWalls?: ReadonlySet<string>): TerrainArtPlan {
     const { worldModel } = this.options;
     const textures = this.textures!;
-    if (tile.giant) return { kind: 'giant', tile };
+    if (tile.giant) {
+      // On a peak-style world the mountain giant stands on a range core (the peak rule's giant slot): the core's own peak
+      // piece draws it, so the range stays one landform instead of the single-tile giant art cutting into it.
+      const peak = tile.giant.family === 'giantmountain' ? this.peakPlanAt(c, tile) : undefined;
+      return peak ?? { kind: 'giant', tile };
+    }
     if (drawnCampOf(tile)) {
       const campArt = campArtFor(textures, tile, river);
       if (campArt) return { kind: 'art', tile: { ...tile, orientation: campArt.orientation }, art: campArt.riverArt, animated: true };

@@ -5,9 +5,6 @@ import type { Terrain } from './map/types';
 /** Settlers that found a settlement together — mirrors `Founding.RequiredSettlers` in the backend. */
 export const SETTLERS_PER_FOUNDING = 5;
 
-/** Hexes a new settlement needs beyond every claim border — mirrors `SettlementService.MinimumSpacing` in the backend. */
-export const MINIMUM_SPACING = 15;
-
 /** Camp builders that set a beach camp up together (and are used up doing it) — mirrors `BeachCamp.RequiredBuilders` in the backend. */
 export const CAMP_BUILDERS_PER_CAMP = 2;
 
@@ -91,45 +88,48 @@ export function foundingGroundAllows(terrain: Terrain, byFleet: boolean): boolea
   return terrain === 'sand' || (!byFleet && terrain === 'grass');
 }
 
-/**
- * Whether a hex clears the settlers' founding spacing: at least `minimumSpacing` hexes beyond the border of every claim disc (every
- * realm's Longhouse and tower discs). Mirrors the spacing part of `Founding.IsHexFoundable`.
- */
-export function foundingSpacingOk(
-  coord: { q: number; r: number },
-  discs: Iterable<{ q: number; r: number; radius: number }>,
-  minimumSpacing: number = MINIMUM_SPACING,
-): boolean {
-  for (const disc of discs) {
-    if (hexDistance(coord, disc) - disc.radius < minimumSpacing) return false;
-  }
-  return true;
-}
-
-/** What the ring offers on an unclaimed hex: "Land here" (a sand shore, by sea or land), "Settle here" (an own army stands on it) or "Send settlers". */
+/** What the ring offers on a free, unclaimed hex: "Land here" (a sand shore, by sea or land), "Settle here" (an own army stands on it) or "Send settlers". */
 export type FoundingOfferKind = 'land-here' | 'settle-here' | 'send-settlers';
 
 /**
+ * Whether a hex lies inside any claim disc (every realm's Longhouse and tower discs, the player's own included; a settlement
+ * centre counts as a radius-0 disc, so a ruin's centre is inside one too).
+ */
+export function isHexClaimed(coord: { q: number; r: number }, discs: Iterable<{ q: number; r: number; radius: number }>): boolean {
+  for (const disc of discs) {
+    if (hexDistance(coord, disc) <= disc.radius) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether nothing stands on a hex: no building of any player (a settlement centre is one), no wildlife camp. The occupancy part of
+ * `BeachCamp.CheckSite` and `Founding.IsHexFoundable` in the backend, shared by `isCampSite` and `foundingOfferAt`.
+ */
+export function isHexFree(tile: { buildingType?: string; camp?: { removed?: boolean } }): boolean {
+  if (tile.buildingType) return false;
+  return !(tile.camp && !tile.camp.removed);
+}
+
+/**
  * The one decision "what founding bubble does this hex get", shared by the tile ring and the army ring. `null`: none, because
- * founding is never possible there (a river hex, a giant, ground other than grass or sand). Otherwise the kind and whether the
- * spacing blocks it (`tooClose`: the bubble shows disabled with a hint). "Land here" is only for a sand shore hex; a grass shore
- * hex is founded by land like any other grass.
+ * settlers cannot found there: a hex any realm claims (the player's own included), a hex with something on it, a river hex, a
+ * giant, ground other than grass or sand. Otherwise the kind. "Land here" is only for a sand shore hex; a grass shore hex is founded
+ * by land like any other grass. The server decides a hex inside a claim the client does not know about.
  */
 export function foundingOfferAt(
-  coord: { q: number; r: number },
+  tile: { q: number; r: number; buildingType?: string; camp?: { removed?: boolean } },
   terrainOf: (q: number, r: number) => Terrain,
   riverAt: (coord: { q: number; r: number }) => unknown,
   giantAt: (coord: { q: number; r: number }) => unknown,
   claimDiscs: Iterable<{ q: number; r: number; radius: number }>,
   settlesHere: boolean,
-): { kind: FoundingOfferKind; tooClose: boolean } | null {
-  const terrain = terrainOf(coord.q, coord.r);
-  if (riverAt(coord) || giantAt(coord) || !foundingGroundAllows(terrain, false)) return null;
-  const landHere = terrain === 'sand' && isShorelineHex(coord, terrainOf);
-  return {
-    kind: landHere ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers',
-    tooClose: !foundingSpacingOk(coord, claimDiscs),
-  };
+): FoundingOfferKind | null {
+  const terrain = terrainOf(tile.q, tile.r);
+  if (riverAt(tile) || giantAt(tile) || !foundingGroundAllows(terrain, false)) return null;
+  if (!isHexFree(tile) || isHexClaimed(tile, claimDiscs)) return null;
+  const landHere = terrain === 'sand' && isShorelineHex(tile, terrainOf);
+  return landHere ? 'land-here' : settlesHere ? 'settle-here' : 'send-settlers';
 }
 
 /**
@@ -144,7 +144,5 @@ export function isCampSite(
   riverAt: (coord: { q: number; r: number }) => unknown,
 ): boolean {
   if (riverAt(tile) || tile.terrain !== 'sand' || !isShorelineHex(tile, terrainOf)) return false;
-  if (tile.buildingType) return false;
-  if (tile.camp && !tile.camp.removed) return false;
-  return !giantAnchorAt(tile);
+  return isHexFree(tile) && !giantAnchorAt(tile);
 }
