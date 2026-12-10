@@ -322,8 +322,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 case TrainingOrderEntity child:
                     touched.Add(child.SettlementId);
                     break;
-                case RuneInstanceEntity child:
-                    touched.Add(child.SettlementId);
+                case RuneInstanceEntity { SettlementId: { } owner }:
+                    touched.Add(owner);
                     break;
             }
         }
@@ -571,6 +571,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             rune.Property(r => r.Rarity).HasConversion<int>();
 
             rune.HasIndex(r => r.SettlementId);
+
+            // An ownerless rune stays slotted in the building that belongs to no one; it goes with the building.
+            rune.HasOne(r => r.Building)
+                .WithMany()
+                .HasForeignKey(r => r.BuildingId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ArmyEntity>(army =>

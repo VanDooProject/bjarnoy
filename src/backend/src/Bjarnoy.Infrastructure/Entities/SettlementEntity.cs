@@ -645,9 +645,22 @@ public class RuneInstanceEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement that holds the rune; null while the rune is ownerless: it was slotted in a building that belongs to no one
+    /// (<see cref="BuildingId"/>) when its settlement ended, and goes to the realm that takes the building over
+    /// (<c>docs/design/economy.md</c>).
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The building an ownerless rune stays slotted in; set only while <see cref="SettlementId"/> is null. The rune goes with the
+    /// building when it decays away or is deleted.
+    /// </summary>
+    public Guid? BuildingId { get; set; }
+
+    public PlacedBuildingEntity? Building { get; set; }
 
     public RuneType Type { get; set; }
 

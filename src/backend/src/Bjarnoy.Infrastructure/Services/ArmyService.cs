@@ -2518,7 +2518,7 @@ public sealed class ArmyService(
 
     /// <summary>
     /// Takes every building of <paramref name="settlement"/> but the one on its centre out of it, owned by no one
-    /// (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>); the centre's own building (the Longhouse or beach camp) is deleted, so the hex is free.
+    /// (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>), with the runes slotted in it; the centre's own building (the Longhouse or beach camp) is deleted, so the hex is free.
     /// </summary>
     private void ReleaseBuildings(SettlementEntity settlement, HexCoord centre, DateTimeOffset at)
     {
@@ -2530,6 +2530,17 @@ public sealed class ArmyService(
             }
             else
             {
+                // A rune slotted in it stays in it, ownerless, and goes to the realm that takes the building over; the settlement's
+                // other runes are deleted with it. The rune leaves the settlement so its delete does not cascade to it.
+                foreach (var rune in settlement.Runes.Where(r => r.SlottedAtQ == building.Q && r.SlottedAtR == building.R).ToList())
+                {
+                    settlement.Runes.Remove(rune);
+                    rune.Settlement = null;
+                    rune.SettlementId = null;
+                    rune.Building = building;
+                    rune.BuildingId = building.Id;
+                }
+
                 building.ReleaseToNoOne(at);
             }
         }
