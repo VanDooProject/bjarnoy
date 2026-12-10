@@ -9,8 +9,10 @@ import { api } from '../../api/client';
 import type { JoinableWorldResponse } from '../../api/types';
 import { usePlayerStore } from '../../stores/player';
 import { useWorldStore } from '../../stores/world';
+import { useAuthStore } from '../../stores/auth';
 import { createTestI18n } from '../../test/i18n';
 import enWorlds from '../../i18n/locales/en/worlds.json';
+import enLanding from '../../i18n/locales/en/landing.json';
 
 function joinable(id: string, name: string): JoinableWorldResponse {
   return {
@@ -25,7 +27,8 @@ function joinable(id: string, name: string): JoinableWorldResponse {
     speedFactor: 1,
     createdAt: '2026-01-01T00:00:00Z',
     status: 'active',
-  } as JoinableWorldResponse;
+    hidden: false,
+  };
 }
 
 async function mountOnLanding() {
@@ -41,7 +44,7 @@ async function mountOnLanding() {
   await router.isReady();
   const wrapper = mount(WorldList, {
     props: { compact: true },
-    global: { plugins: [router, createTestI18n({ worlds: enWorlds })] },
+    global: { plugins: [router, createTestI18n({ worlds: enWorlds, landing: enLanding })] },
   });
   await flushPromises();
   return { wrapper, router };
@@ -87,5 +90,44 @@ describe('WorldList join', () => {
 
     expect(router.currentRoute.value.name).toBe('landing');
     expect(wrapper.emitted('joined')).toHaveLength(1);
+  });
+});
+
+// Admins are also sent hidden worlds and worlds closed to new players: the row says why it can't be joined on a line of
+// its own, and marks a hidden world as one players don't see.
+describe('WorldList rows', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    useWorldStore().worldId = 'world-a';
+    vi.spyOn(api, 'listJoinableWorlds').mockResolvedValue([
+      joinable('world-a', 'A'),
+      { ...joinable('world-b', 'B'), joinable: false, joinableReason: 'joinsclosed', hidden: true },
+    ]);
+    vi.spyOn(api, 'getWorldMembership').mockResolvedValue({ settlementId: null } as never);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('puts the reason a world takes no new players under its name, not beside a button', async () => {
+    const { wrapper } = await mountOnLanding();
+    const rows = wrapper.findAll('[data-testid="world-picker-row"]');
+
+    expect(rows[1].get('.info [data-testid="world-picker-blocked"]').text()).toBe(enLanding.joinBlocked.joinsClosed);
+    expect(rows[1].find('[data-testid="world-picker-join"]').exists()).toBe(false);
+    expect(rows[0].find('[data-testid="world-picker-blocked"]').exists()).toBe(false);
+  });
+
+  it('marks a hidden world for an admin', async () => {
+    useAuthStore().user = { role: 'admin' } as never;
+    const { wrapper } = await mountOnLanding();
+    const rows = wrapper.findAll('[data-testid="world-picker-row"]');
+
+    expect(rows[1].get('[data-testid="world-picker-hidden"]').text()).toBe(enWorlds.hiddenAdmin);
+    expect(rows[0].find('[data-testid="world-picker-hidden"]').exists()).toBe(false);
+  });
+
+  it('shows no hidden mark to a player', async () => {
+    const { wrapper } = await mountOnLanding();
+
+    expect(wrapper.find('[data-testid="world-picker-hidden"]').exists()).toBe(false);
   });
 });

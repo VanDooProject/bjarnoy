@@ -13,6 +13,7 @@ import { api, ApiError } from '../../api/client';
 import type { JoinableWorldResponse } from '../../api/types';
 import { useWorldStore } from '../../stores/world';
 import { usePlayerStore } from '../../stores/player';
+import { useAuthStore } from '../../stores/auth';
 import type { MessageSchema } from '../../i18n/schema';
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
@@ -24,6 +25,7 @@ const joinBlockedLabel = useJoinBlockedLabel();
 const router = useRouter();
 const world = useWorldStore();
 const player = usePlayerStore();
+const auth = useAuthStore();
 
 const worlds = ref<JoinableWorldResponse[]>([]);
 const loading = ref(true);
@@ -112,6 +114,12 @@ async function joinOrReturn(w: JoinableWorldResponse) {
           {{ t('worlds.players', { count: w.playerCount, max: w.maxPlayers }) }}
           · {{ t('worlds.speed', { factor: w.speedFactor }) }}
         </span>
+        <span v-if="!isCurrent(w) && !hasRealm(w) && !w.joinable" class="blocked" data-testid="world-picker-blocked">
+          {{ blockedLabel(w) }}
+        </span>
+        <span v-if="auth.isAdmin && w.hidden" class="admin-note" data-testid="world-picker-hidden">
+          {{ t('worlds.hiddenAdmin') }}
+        </span>
       </div>
       <div class="state">
         <span v-if="isCurrent(w)" class="tag">{{ t('worlds.youAreHere') }}</span>
@@ -138,7 +146,6 @@ async function joinOrReturn(w: JoinableWorldResponse) {
             {{ joiningWorldId === w.id ? t('worlds.joining') : t('worlds.join') }}
           </button>
         </template>
-        <span v-else class="tag blocked" :title="blockedLabel(w)">{{ blockedLabel(w) }}</span>
       </div>
     </li>
   </ul>
@@ -173,12 +180,6 @@ async function joinOrReturn(w: JoinableWorldResponse) {
   justify-content: space-between;
   gap: 16px;
   padding: 14px 12px;
-  /* Was `wrap`: with a long blocked-reason string, that let the whole
-     `.state` block drop to a second line under the name/meta instead of
-     truncating in place — the reason should read inline with its world,
-     never on a row of its own. `.info` and `.tag.blocked` below shrink
-     with an ellipsis (full text still in a `title` tooltip) so this stays
-     one line even in the narrow compact popover. */
   flex-wrap: nowrap;
 }
 .row + .row {
@@ -220,12 +221,16 @@ async function joinOrReturn(w: JoinableWorldResponse) {
   color: var(--muted);
   white-space: nowrap;
 }
-.tag.blocked {
+/* The reason a world takes no new players gets its own line under the meta, in full. */
+.blocked {
+  font-size: 12px;
+  font-weight: 600;
   color: var(--rival);
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: right;
+}
+.admin-note {
+  font-size: 12px;
+  font-style: italic;
+  color: var(--muted);
 }
 .action {
   background: var(--gold);
@@ -259,8 +264,9 @@ async function joinOrReturn(w: JoinableWorldResponse) {
 .rows.compact .tag {
   font-size: 11px;
 }
-.rows.compact .tag.blocked {
-  max-width: 140px;
+.rows.compact .blocked,
+.rows.compact .admin-note {
+  font-size: 11px;
 }
 .rows.compact .action {
   padding: 5px 10px;

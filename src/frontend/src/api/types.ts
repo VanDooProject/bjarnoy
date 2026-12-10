@@ -321,6 +321,8 @@ export interface JoinableWorldResponse {
   speedFactor: number;
   createdAt: string;
   status: string;
+  /** Hidden from players: only admins are sent hidden worlds. */
+  hidden: boolean;
 }
 
 /** Mirrors `WorldMembershipResponse` — whether `X-Owner-Id` already has a realm in this world (`GET /worlds/{worldId}/membership`). */
