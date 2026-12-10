@@ -13,7 +13,7 @@ public sealed class RoutePlanningRateLimitTests : IAsyncLifetime
 {
     private const int Limit = 30;
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -49,8 +49,8 @@ public enum ApiKeyStatus
 /// <see cref="KeyId"/> stays one indexed read. The token is shown exactly once, when the key is created.
 /// </para>
 /// <para>
-/// Timestamps are <see cref="DateTimeOffset"/> like every other entity here; because SQLite cannot compare or order
-/// those in SQL, the status (<see cref="GetStatus"/>) and every expiry test is evaluated in memory.
+/// Timestamps are <see cref="DateTimeOffset"/> like every other entity here; the status (<see cref="GetStatus"/>)
+/// and every expiry test is evaluated in memory (a leftover from SQLite support; can move into SQL).
 /// </para>
 /// </remarks>
 public class ApiKeyEntity

@@ -4,7 +4,6 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -113,8 +112,8 @@ public sealed class ExternalLoginService(
     /// <summary>
     /// Opportunistic cleanup so abandoned round trips don't pile up. Bounded: looks at the oldest
     /// <see cref="PruneBatchSize"/> rows per table only (ids are time-ordered UUIDv7 and the lifetime is fixed, so the
-    /// oldest rows are the first to expire). The expiry is compared in memory because SQLite cannot compare a
-    /// <see cref="DateTimeOffset"/> column in SQL; the delete itself is one set-based statement keyed on ids.
+    /// oldest rows are the first to expire). The expiry is compared in memory (a leftover from SQLite support; can
+    /// move into SQL); the delete itself is one set-based statement keyed on ids.
     /// </summary>
     private async Task PruneExpiredAsync(DateTimeOffset now, CancellationToken ct)
     {
@@ -261,16 +260,14 @@ public sealed class ExternalLoginService(
         }
     }
 
-    /// <summary>PostgreSQL 23505, or SQLite's UNIQUE / PRIMARY KEY constraint codes (extended 2067 / 1555 under result code 19).</summary>
+    /// <summary>PostgreSQL 23505 (unique violation).</summary>
     private static bool IsUniqueViolation(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
-            switch (ex)
+            if (ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
-                case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }:
-                case SqliteException { SqliteErrorCode: 19, SqliteExtendedErrorCode: 2067 or 1555 }:
-                    return true;
+                return true;
             }
         }
 
@@ -281,11 +278,10 @@ public sealed class ExternalLoginService(
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
-            switch (ex)
+            if (ex is PostgresException { ConstraintName: { } constraint }
+                && constraint.Contains("NormalizedUserName", StringComparison.Ordinal))
             {
-                case PostgresException { ConstraintName: { } constraint } when constraint.Contains("NormalizedUserName", StringComparison.Ordinal):
-                case SqliteException when ex.Message.Contains("users.NormalizedUserName", StringComparison.Ordinal):
-                    return true;
+                return true;
             }
         }
 
@@ -394,8 +390,7 @@ public sealed class ExternalLoginService(
     {
         // The "last login method" check and the delete must not interleave with another unlink of the same account:
         // two parallel unlinks would each see the other link and remove both. The first statement of the transaction
-        // writes the user row (a no-op update), which serialises concurrent unlinks per account (a row lock on
-        // PostgreSQL, the database write lock on SQLite); the reads below then see what the winner committed.
+        // writes the user row (a no-op update), which serialises concurrent unlinks per account (a row lock); the reads below then see what the winner committed.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (await db.Users.Where(u => u.Id == userId).ExecuteUpdateAsync(s => s.SetProperty(u => u.UserName, u => u.UserName), ct) == 0)
         {

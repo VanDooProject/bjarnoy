@@ -6,7 +6,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Combat;
@@ -14,22 +14,23 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// <summary>A battle report with a ship fight survives storage: the line rows of every fight come back where they belong.</summary>
 public sealed class BattleReportEntityTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public BattleReportEntityTests()
+    public BattleReportEntityTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _dbContext.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private static BattleReport TwoFightReport(Guid attackerSettlementId, Guid defenderSettlementId) => new()

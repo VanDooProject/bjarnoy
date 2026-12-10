@@ -27,7 +27,7 @@ public sealed class WallRerouteEndpointsTests : IAsyncLifetime
     private static readonly HexCoord Home = new(-6, 0);
     private static readonly HexCoord Target = new(6, 0);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -204,10 +204,10 @@ public sealed class WallRerouteEndpointsTests : IAsyncLifetime
     }
 
     private async Task<ArmyResponse> ArmyAsync(HttpClient client, Guid armyId) =>
-        (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct))!;
 
     private async Task<List<ArmyReportResponse>> ReportsAsync(HttpClient client, Guid worldId) =>
-        (await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", ApiFixture.StrictJson, Ct))!;
 
     private static HexPointResponse P(int q, int r) => new(q, r);
 
@@ -347,7 +347,7 @@ public sealed class WallRerouteEndpointsTests : IAsyncLifetime
         var name = $"m{Guid.CreateVersion7():N}"[..16];
         var response = await client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest(name, Password, null), Ct);
         response.EnsureSuccessStatusCode();
-        var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>(SqliteApiFixture.StrictJson, Ct))!;
+        var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>(ApiFixture.StrictJson, Ct))!;
         return (auth.User.Id, name);
     }
 
@@ -357,7 +357,7 @@ public sealed class WallRerouteEndpointsTests : IAsyncLifetime
         client.DefaultRequestHeaders.Authorization = null;
         var response = await client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(name, Password), Ct);
         response.EnsureSuccessStatusCode();
-        var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>(SqliteApiFixture.StrictJson, Ct))!;
+        var auth = (await response.Content.ReadFromJsonAsync<AuthResponse>(ApiFixture.StrictJson, Ct))!;
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth.AccessToken);
     }
 
@@ -448,7 +448,7 @@ public sealed class WallRerouteEndpointsTests : IAsyncLifetime
         (await client.GetAsync($"/api/v1/armies/{scene.ArmyId}", Ct)).Dispose();
 
         var reports = (await client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/camp-reports", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{scene.WorldId}/camp-reports", ApiFixture.StrictJson, Ct))!;
         var ambush = Assert.Single(reports);
         Assert.Equal("ambush", ambush.Kind);
         Assert.Equal(scene.ArmyId, ambush.ArmyId);

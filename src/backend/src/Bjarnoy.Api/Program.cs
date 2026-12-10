@@ -275,7 +275,7 @@ builder.Services.AddApiVersioning(options =>
 });
 
 // ASP.NET reads the key ring eagerly at host start. Here that would query the database before the migrations ran (and
-// create an empty SQLite file when there is none), so the ring is only read when a secret is first protected.
+// fail when the database is not there yet), so the ring is only read when a secret is first protected.
 foreach (var eagerKeyRing in builder.Services
              .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "DataProtectionHostedService")
              .ToList())

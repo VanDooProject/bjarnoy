@@ -1,7 +1,7 @@
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Reports;
@@ -13,18 +13,19 @@ public sealed class ReportReadServiceTests : IDisposable
     private static readonly Guid WorldId = Guid.NewGuid();
     private static readonly Guid OtherWorldId = Guid.NewGuid();
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _db;
     private readonly TestTimeProvider _clock = new(T0);
     private readonly ReportReadService _service;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public ReportReadServiceTests()
+    public ReportReadServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _db.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
         _db.Worlds.AddRange(
             new WorldEntity { Id = WorldId, Name = "w1" },
             new WorldEntity { Id = OtherWorldId, Name = "w2" });
@@ -35,7 +36,7 @@ public sealed class ReportReadServiceTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private async Task<BattleReportEntity> AddBattleAsync(string attacker, string defender, Guid? world = null)

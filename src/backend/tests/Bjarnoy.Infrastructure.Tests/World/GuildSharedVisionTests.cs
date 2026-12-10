@@ -6,7 +6,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.World;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -26,7 +26,8 @@ public class GuildSharedVisionTests : IDisposable
 
     private static readonly HexCoord MateHome = new(150, 0);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
     private readonly Guid _worldId = Guid.NewGuid();
@@ -34,11 +35,11 @@ public class GuildSharedVisionTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public GuildSharedVisionTests()
+    public GuildSharedVisionTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _dbContext.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
         _dbContext.Worlds.Add(new WorldEntity { Id = _worldId, Name = "Test", Radius = Radius });
         _dbContext.Islands.Add(new IslandEntity { Id = _worldId, WorldId = _worldId, Name = "Isle", FogChunks = [FogChunkLayout.ChunkOf(MateHome)] });
     }
@@ -46,7 +47,7 @@ public class GuildSharedVisionTests : IDisposable
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
         _cache.Dispose();
     }
 

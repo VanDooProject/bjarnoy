@@ -26,7 +26,7 @@ public sealed class BridgeRouteTimingEndpointsTests : IAsyncLifetime
     private static readonly HexCoord Target = new(6, 0);
     private static readonly HexCoord BridgeHex = new(5, 0);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -137,7 +137,7 @@ public sealed class BridgeRouteTimingEndpointsTests : IAsyncLifetime
         var dispatched = await DispatchAsync(client, homeId);
 
         Assert.True(dispatched.IsSuccessStatusCode, await dispatched.Content.ReadAsStringAsync(Ct));
-        var army = await dispatched.Content.ReadFromJsonAsync<ArmyResponse>(SqliteApiFixture.StrictJson, Ct);
+        var army = await dispatched.Content.ReadFromJsonAsync<ArmyResponse>(ApiFixture.StrictJson, Ct);
         Assert.Contains(new HexPointResponse(BridgeHex.Q, BridgeHex.R), army!.Movement!.Path);
     }
 
@@ -154,7 +154,7 @@ public sealed class BridgeRouteTimingEndpointsTests : IAsyncLifetime
         var refused = await DispatchAsync(client, homeId);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.Equal("UnreachableLeg", problem!.Extensions["rejection"]?.ToString());
     }
 }

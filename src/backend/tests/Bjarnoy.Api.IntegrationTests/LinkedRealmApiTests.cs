@@ -31,7 +31,7 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
     private static readonly BuildingType[] Level1Types =
         [BuildingType.StorageHouse, BuildingType.Lumberjack, BuildingType.ClayBrickworks, BuildingType.ReindeerHerder];
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -185,7 +185,7 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
     }
 
     private static async Task<T> GetAsync<T>(HttpClient client, string url) =>
-        (await client.GetFromJsonAsync<T>(url, SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<T>(url, ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task The_oldest_members_read_is_the_whole_realm()

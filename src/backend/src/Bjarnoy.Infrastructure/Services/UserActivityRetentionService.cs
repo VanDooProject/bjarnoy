@@ -34,10 +34,7 @@ public sealed class UserActivityRetentionService(
     {
         var cutoff = _timeProvider.GetUtcNow() - TimeSpan.FromDays(_options.RetentionDays);
 
-        // EF Core's SQLite provider cannot translate a relational comparison
-        // on a DateTimeOffset column (see UserActivityQueryService's remarks
-        // for where this was verified) — including inside ExecuteDeleteAsync's
-        // WHERE clause. So the cutoff comparison happens in memory, over just
+        // The cutoff comparison happens in memory, over just
         // the two columns needed to decide it, and the actual delete is one
         // set-based DELETE keyed on the resulting id list (an equality/`IN`
         // predicate, which does translate on both providers) rather than a

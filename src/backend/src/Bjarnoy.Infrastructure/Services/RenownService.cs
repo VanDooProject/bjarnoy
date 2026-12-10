@@ -146,8 +146,8 @@ public sealed class RenownService(GameDbContext dbContext, TimeProvider timeProv
     private async Task<double> CollectFeastRenownAsync(
         Guid userId, Guid worldId, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // The end instant is compared here, not in the query: SQLite cannot
-        // order a DateTimeOffset column.
+        // The end instant is compared here, not in the query (a leftover
+        // from SQLite support; can move into SQL).
         var owed = await _dbContext.Settlements
             .Where(s => s.UserId == userId && s.WorldId == worldId
                 && (s.PendingFeastRenown > 0 || s.FeastEndsAt != null))

@@ -288,9 +288,8 @@ public sealed class TradeService(
         var now = settlement.World.ToClock().ToGameTime(_timeProvider.GetUtcNow());
         var domainSettlement = settlement.ToDomain();
 
-        // SQLite's EF provider cannot translate a DateTimeOffset comparison
-        // server-side (see WorldService's due-endboss check for the same
-        // workaround), so ExpiresAt is filtered client-side after fetching
+        // ExpiresAt is filtered client-side (a leftover from SQLite
+        // support; can move into SQL) after fetching
         // everything else that's cheap to express in SQL.
         var openOffers = (await _dbContext.TradeOffers
             .Where(o => o.WorldId == settlement.WorldId
@@ -330,9 +329,7 @@ public sealed class TradeService(
         await SettleDeliveriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
         await SettleExpiriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
 
-        // Ordered client-side: SQLite's EF provider doesn't support
-        // DateTimeOffset in ORDER BY at all (a stricter limitation than the
-        // WHERE-clause one noted elsewhere in this file).
+        // Ordered client-side (a leftover from SQLite support; can move into SQL).
         var offers = await _dbContext.TradeOffers
             .Where(o => o.PosterSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -343,8 +340,7 @@ public sealed class TradeService(
     public async Task<IReadOnlyList<TradeReportEntity>> ListReportsForOwnerAsync(
         Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
-        // Ordered client-side: SQLite's EF provider doesn't support
-        // DateTimeOffset in ORDER BY — same workaround as ListMineAsync above.
+        // Ordered client-side — same as ListMineAsync above.
         var reports = await _dbContext.TradeReports
             .Where(r => r.WorldId == worldId && (r.PosterOwnerId == ownerId || r.AcceptorOwnerId == ownerId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);

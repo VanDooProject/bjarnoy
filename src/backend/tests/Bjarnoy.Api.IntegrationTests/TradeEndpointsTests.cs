@@ -18,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class TradeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -93,7 +93,7 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
     {
         SetOwner(client, ownerId);
         return await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
     }
 
     /// <summary>
@@ -304,7 +304,7 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
 
         SetOwner(client, posterOwnerId);
         var mine = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
-            $"/api/v1/settlements/{poster.Id}/trade-offers/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{poster.Id}/trade-offers/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal("open", Assert.Single(mine!).State);
     }
 
@@ -349,12 +349,12 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
             Ct);
 
         var board = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
-            $"/api/v1/settlements/{settlement.Id}/trade-offers/board", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}/trade-offers/board", ApiFixture.StrictJson, Ct);
 
         Assert.Empty(board!);
 
         var mine = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
-            $"/api/v1/settlements/{settlement.Id}/trade-offers/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}/trade-offers/mine", ApiFixture.StrictJson, Ct);
         Assert.Single(mine!);
     }
 
@@ -438,7 +438,7 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
 
         SetOwner(client, acceptorOwnerId);
         var board = await client.GetFromJsonAsync<List<TradeOfferResponse>>(
-            $"/api/v1/settlements/{acceptor.Id}/trade-offers/board", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{acceptor.Id}/trade-offers/board", ApiFixture.StrictJson, Ct);
         Assert.Contains(board!, o => o.Id == posted.Id);
 
         var acceptResponse = await client.PostJsonAsync(
@@ -461,12 +461,12 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
 
         SetOwner(client, acceptorOwnerId);
         var acceptorShipments = await client.GetFromJsonAsync<List<ShipmentResponse>>(
-            $"/api/v1/settlements/{acceptor.Id}/shipments", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{acceptor.Id}/shipments", ApiFixture.StrictJson, Ct);
         Assert.Contains(acceptorShipments!, s => s.Id == accepted.ToAcceptor.Id && s.Delivered);
 
         SetOwner(client, posterOwnerId);
         var posterShipments = await client.GetFromJsonAsync<List<ShipmentResponse>>(
-            $"/api/v1/settlements/{poster.Id}/shipments", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{poster.Id}/shipments", ApiFixture.StrictJson, Ct);
         Assert.Contains(posterShipments!, s => s.Id == accepted.ToPoster.Id && s.Delivered);
 
         var acceptorAfter = await GetSettlementAsync(client, acceptor.Id, acceptorOwnerId);
@@ -511,16 +511,16 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
         // TryCompleteOfferAsync has written the report before we ask for it.
         SetOwner(client, acceptorOwnerId);
         await client.GetFromJsonAsync<List<ShipmentResponse>>(
-            $"/api/v1/settlements/{acceptor.Id}/shipments", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{acceptor.Id}/shipments", ApiFixture.StrictJson, Ct);
         SetOwner(client, posterOwnerId);
         await client.GetFromJsonAsync<List<ShipmentResponse>>(
-            $"/api/v1/settlements/{poster.Id}/shipments", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{poster.Id}/shipments", ApiFixture.StrictJson, Ct);
 
         var posterReports = await client.GetFromJsonAsync<List<TradeReportResponse>>(
-            $"/api/v1/worlds/{worldId}/trade-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/trade-reports", ApiFixture.StrictJson, Ct);
         SetOwner(client, acceptorOwnerId);
         var acceptorReports = await client.GetFromJsonAsync<List<TradeReportResponse>>(
-            $"/api/v1/worlds/{worldId}/trade-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/trade-reports", ApiFixture.StrictJson, Ct);
 
         var posterReport = Assert.Single(posterReports!, r => r.OfferId == posted.Id);
         var acceptorReport = Assert.Single(acceptorReports!, r => r.OfferId == posted.Id);

@@ -16,9 +16,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// session/detail endpoint (with 404), and the 403 matrix for a non-admin
 /// caller.
 /// </summary>
-public sealed class AdminActivityEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class AdminActivityEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

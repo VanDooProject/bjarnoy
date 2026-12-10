@@ -1,5 +1,4 @@
 using Bjarnoy.Infrastructure.Entities;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -107,8 +106,8 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
 
     /// <summary>
     /// A lost optimistic-concurrency race, or the database refusing a
-    /// transaction that a concurrent one made impossible: SQLite
-    /// BUSY/LOCKED, PostgreSQL serialization failure or deadlock. Provider
+    /// transaction that a concurrent one made impossible: a
+    /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
     /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
@@ -121,8 +120,6 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             switch (ex)
             {
                 case DbUpdateConcurrencyException:
-                    return true;
-                case SqliteException { SqliteErrorCode: 5 or 6 }:
                     return true;
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
