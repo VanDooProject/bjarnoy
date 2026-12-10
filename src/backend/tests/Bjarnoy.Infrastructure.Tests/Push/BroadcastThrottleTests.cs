@@ -1,0 +1,101 @@
+using Bjarnoy.Infrastructure.Push;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Bjarnoy.Infrastructure.Tests.Push;
+
+/// <summary>The bus folds the broadcasts that clients answer with a large refetch (world settlements, camps) per world.</summary>
+public sealed class BroadcastThrottleTests
+{
+    private static readonly Guid World = Guid.CreateVersion7();
+    private static readonly Guid OtherWorld = Guid.CreateVersion7();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<List<PushEvent>> DrainAsync(IEventSubscription subscription)
+    {
+        subscription.Close();
+        var taken = new List<PushEvent>();
+        await foreach (var e in subscription.ReadAllAsync(Ct))
+        {
+            taken.Add(e);
+        }
+
+        return taken;
+    }
+
+    [Fact]
+    public async Task The_first_broadcast_goes_out_at_once_and_a_burst_inside_the_window_becomes_one_trailing_broadcast()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var subscription = bus.Subscribe(World, "a");
+
+        for (var i = 0; i < 5; i++)
+        {
+            bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
+            time.Advance(TimeSpan.FromSeconds(0.5));
+        }
+
+        time.Advance(InProcessEventBus.WorldSettlementsWindow);
+
+        var received = await DrainAsync(subscription);
+        Assert.Equal([PushKind.WorldSettlements, PushKind.WorldSettlements], received.Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task A_lone_broadcast_is_not_repeated_and_the_next_window_starts_after_the_trailing_one()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var subscription = bus.Subscribe(World, "a");
+
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
+        time.Advance(InProcessEventBus.WorldSettlementsWindow);
+        time.Advance(InProcessEventBus.WorldSettlementsWindow);
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
+
+        Assert.Equal(2, (await DrainAsync(subscription)).Count);
+    }
+
+    [Fact]
+    public async Task Camps_are_throttled_to_one_per_thirty_seconds_and_worlds_and_kinds_do_not_share_a_window()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var here = bus.Subscribe(World, "a");
+        using var elsewhere = bus.Subscribe(OtherWorld, "a");
+        using var probe = bus.Subscribe(World, "probe");
+
+        bus.Publish(new PushEvent(World, null, PushKind.Camps));
+        bus.Publish(new PushEvent(World, null, PushKind.Camps));
+        bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements));
+        bus.Publish(new PushEvent(OtherWorld, null, PushKind.Camps));
+        time.Advance(TimeSpan.FromSeconds(29));
+
+        // Still held back: the trailing camps broadcast is due at 30 s.
+        Assert.Equal([PushKind.Camps, PushKind.WorldSettlements], (await DrainAsync(probe)).Select(e => e.Kind));
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        var received = await DrainAsync(here);
+        Assert.Equal(
+            [PushKind.Camps, PushKind.WorldSettlements, PushKind.Camps],
+            received.Select(e => e.Kind));
+        Assert.Single(await DrainAsync(elsewhere));
+    }
+
+    [Fact]
+    public async Task Owner_events_and_other_broadcasts_are_never_throttled()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var subscription = bus.Subscribe(World, "a");
+
+        for (var i = 0; i < 3; i++)
+        {
+            bus.Publish(new PushEvent(World, "a", PushKind.WorldSettlements));
+            bus.Publish(new PushEvent(World, null, PushKind.Trade));
+        }
+
+        Assert.Equal(6, (await DrainAsync(subscription)).Count);
+    }
+}
