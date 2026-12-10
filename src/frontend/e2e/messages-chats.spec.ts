@@ -20,13 +20,13 @@ const last = (id: string, senderName: string, text: string, sentAt: string) => (
 
 const guildChat = item({
   id: 'guild-chat', kind: 'guild', guild: { id: 'g1', name: 'Iron Oath', tag: 'IRN' }, memberCount: 12, unreadCount: 5,
-  membersPreview: [SIGRID, HALLA], lastMessage: last('m3', 'Sigrid Gull', 'Muster at Ravnsborg at dusk.', '2026-01-16T12:52:00Z'),
+  membersPreview: [SIGRID, HALLA], lastMessage: last('g2', 'Sigrid Gull', 'Muster at Ravnsborg at dusk.', '2026-01-16T12:52:00Z'),
 });
 const directChat = item({
-  id: 'direct-halla', kind: 'direct', otherUser: HALLA, unreadCount: 2, lastMessage: last('m2', 'Halla Rúnsdóttir', 'Peace until the next full moon?', '2026-01-16T12:40:00Z'),
+  id: 'direct-halla', kind: 'direct', otherUser: HALLA, unreadCount: 2, lastMessage: last('d1', 'Halla Rúnsdóttir', 'Peace until the next full moon?', '2026-01-16T12:40:00Z'),
 });
 const existingGroup = item({
-  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('m1', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
+  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('p1', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
 });
 
 function message(id: string, sender: Brief, body: string, sentAt: string, conversationId: string, attachments: unknown[] = []) {
@@ -121,7 +121,10 @@ async function mockConversations(page: Page) {
     if (rest === 'messages' && request.method() === 'POST') {
       sent.push({ conversationId: id, body: request.postDataJSON() });
       const text = (request.postDataJSON() as { body: string }).body;
-      return route.fulfill({ status: 201, json: message(`new-${sent.length}`, ME, text, '2026-01-16T13:00:00Z', id) });
+      // The thread keeps what was sent, as the server's would: a refresh must not take it away.
+      const created = message(`new-${sent.length}`, ME, text, '2026-01-16T13:00:00Z', id);
+      threads[id] = [created, ...(threads[id] ?? [])];
+      return route.fulfill({ status: 201, json: created });
     }
     if (rest === 'messages') return route.fulfill({ json: { items: threads[id] ?? [], totalCount: (threads[id] ?? []).length, page: 1, pageSize: 50 } });
     if (id === 'guild-chat') return route.fulfill({ json: { ...guildChat, members: [ME, SIGRID, HALLA, KETIL] } });
