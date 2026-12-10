@@ -29,7 +29,9 @@ Verified against feat/push-channel-stream at b9fc6fb89 plus PR 871 (perf/visible
 Finding due items: in-memory due index per world. Full scan at startup, on broadcast nudge, on slow reconcile timer (10 min, server-side index hygiene, not a client poll). Projection queries with translatable predicates (build orders with CompletesAt != null via Settlement.WorldId; training orders; settlements with FeastEndsAt != null || RateFood < 0; buildings with OutsideRealmSince != null; shipments DeliveredAt == null joined to receiver's WorldId; offers WorldId==w && State==Open; camp states). Carry SettlementEntity.Version. Owner-scoped rescan via settlements(WorldId, OwnerId) index. Add pure LinkedStore.NextEventAt() factored from LinkedStore.cs:110-131, cache by (settlementId, Version). No due-time index/migration for this.
 
 ## 1b. Armies (ArmyDueScheduler)
-Columns in Entities/ArmyEntity.cs (39-194); no concurrency token on armies.
+**Implemented (phase 2b):** `ArmyDueSource` (Infrastructure/Scheduling) on the shared engine, `Bjarnoy.Domain.Armies.ArmyDue.NextAt`, `ArmyService.SettleDueAsync` / `SettleDueGatheringsAsync`, `Version` tokens on armies and camp states (migration `AddArmyAndCampStateVersions`), the field-battle pair cache (`ArmyDueCache`, keyed by army Version, with a route bounding-box and time-window prefilter), and the nudges (Armies owner events rescan the owner; Resync, Camps and WorldSettlements rescan the world). All kinds in the table below are covered, each with an integration scenario on SQLite and PostgreSQL (`ArmyDueSchedulerScenarios`) and the AppHost test `ArmyDuePushTests`.
+
+Columns in Entities/ArmyEntity.cs (39-194); before 2b there was no concurrency token on armies.
 | Kind | Due instant | Settled by |
 |---|---|---|
 | Attack/Raid arrival → battle | outbound ArrivesAt (ArmyService.cs:1931-1936) | SettleAndFoldAsync (1333-1371) → SettleStepAsync (1881) → ResolveBattleAsync (2198) |
@@ -74,6 +76,8 @@ Add in phase 2:
 - GuildService publishes nothing today: guild join/leave/treaty → worldSettlements for affected owners (relation field) — add.
 
 ## 4. Frontend polls after phase 2
+**Implemented (2a and 2b):** the settlement, otherRealms, renown and trade polls are gone; `pollLive` polls worldSettlements, armies, camps and the fog mask.
+
 Remove: settlement, otherRealms (map `settlement` event to settlement + otherRealms refresh), renown (projection), trade (cart positions interpolate client-side).
 Keep until phase 3: worldSettlements (exploration-dependent visibility; may slow to 30 s), camps (seen-island filter grows with exploration), armies (foreign armies in same response), fogMask, fogOverview.
 Update docs/plans/push-channel.md phase table and docs/tech/backend.md (incl. "An idle world costs nothing" at :214).
