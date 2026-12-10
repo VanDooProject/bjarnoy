@@ -64,6 +64,9 @@ public sealed class PushOutbox
         Publish(toPublish);
     }
 
+    /// <summary>For writes that bypass <c>SaveChanges</c> (<c>ExecuteUpdate</c>): publishes what was added, now.</summary>
+    internal void PublishNow() => OnSaved(commitPending: false);
+
     /// <summary>The unit of work committed: publishes what its saves collected.</summary>
     internal void OnCommitted()
     {

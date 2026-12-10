@@ -99,6 +99,13 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     break;
                 case SettlementEntity settlement when SettlementChangesWorldView(entry):
                     outbox.AddBroadcast(settlement.WorldId, PushKind.WorldSettlements);
+                    outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Settlement);
+                    outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Renown);
+                    break;
+                case TradeOfferEntity offer when TradeOfferChangesBoard(entry):
+                    // The board lists open offers of every poster in range, so a post, a withdrawal or an accept reaches
+                    // the whole world; the two parties' own lists are added by TradeService, which knows them.
+                    outbox.AddBroadcast(offer.WorldId, PushKind.Trade);
                     break;
                 case CampStateEntity campState when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
                     outbox.AddBroadcast(campState.WorldId, PushKind.Camps);
@@ -106,6 +113,14 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
             }
         }
     }
+
+    /// <summary>A new offer, or one whose state moved (withdrawn, accepted, expired, delivered); not the version touch of a delivery.</summary>
+    private static bool TradeOfferChangesBoard(EntityEntry entry) => entry.State switch
+    {
+        EntityState.Added or EntityState.Deleted => true,
+        EntityState.Modified => entry.Property(nameof(TradeOfferEntity.State)).IsModified,
+        _ => false,
+    };
 
     /// <summary>
     /// A settlement that appears or disappears, or whose owner, name or position another player sees changes. A

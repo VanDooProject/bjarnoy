@@ -6,6 +6,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -1563,6 +1564,7 @@ public sealed class SettlementService(
         }
 
         settlement.Name = name;
+        _dbContext.Outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Settlement);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1661,6 +1663,8 @@ public sealed class SettlementService(
         var after = before.TransitionTo(state, _timeProvider.GetUtcNow(), grace);
         world.ApplyClock(after);
 
+        // Pausing or resuming moves every countdown of the world.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(

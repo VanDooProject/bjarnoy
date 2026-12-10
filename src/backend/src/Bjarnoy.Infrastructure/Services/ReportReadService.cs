@@ -1,4 +1,5 @@
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -77,6 +78,13 @@ public sealed class ReportReadService(GameDbContext db, TimeProvider time)
                 return false;
         }
 
+        if (matched > 0)
+        {
+            // The player's other tabs and devices show the unread count too.
+            db.Outbox.Add(worldId, ownerId, PushKind.Reports);
+            db.Outbox.PublishNow();
+        }
+
         return matched > 0;
     }
 
@@ -109,6 +117,12 @@ public sealed class ReportReadService(GameDbContext db, TimeProvider time)
         n += await db.ArmyReports
             .Where(r => r.WorldId == worldId && r.OwnerId == ownerId && r.ReadAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(r => r.ReadAt, now), ct);
+        if (n > 0)
+        {
+            db.Outbox.Add(worldId, ownerId, PushKind.Reports);
+            db.Outbox.PublishNow();
+        }
+
         return n;
     }
 }
