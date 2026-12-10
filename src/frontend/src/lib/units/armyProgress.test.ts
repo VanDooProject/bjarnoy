@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerpPoint, routeProgressAt } from './armyProgress';
+import { edgeCrossingTimesMs, lerpPoint, routeProgressAt } from './armyProgress';
 
 const PATH = [
   { q: 0, r: 0 },
@@ -164,5 +164,25 @@ describe('routeProgressAt with an edge schedule (a step is billed half and half)
 describe('lerpPoint', () => {
   it('interpolates between two points', () => {
     expect(lerpPoint({ x: 0, y: 10 }, { x: 10, y: 30 }, 0.25)).toEqual({ x: 2.5, y: 15 });
+  });
+});
+
+describe('edgeCrossingTimesMs', () => {
+  it('agrees with routeProgressAt on when each hex is entered', () => {
+    const path = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }];
+    const cumulative = [0, 1, 3, 4];
+    const edges = [0, 0.4, 2, 3.5];
+    const t0 = Date.parse('2026-01-01T00:00:00Z');
+    const end = t0 + 4 * 3_600_000;
+    const times = edgeCrossingTimesMs(path, cumulative, edges, t0, end);
+    expect(times[0]).toBe(t0);
+    for (let i = 1; i < path.length; i++) {
+      const before = routeProgressAt(path, cumulative, edges, t0, end, times[i] - 5)!;
+      const after = routeProgressAt(path, cumulative, edges, t0, end, times[i] + 5)!;
+      expect(before.legIndex).toBe(i - 1);
+      expect(before.t).toBeLessThan(0.5);
+      expect(after.legIndex).toBe(i - 1);
+      expect(after.t).toBeGreaterThan(0.5);
+    }
   });
 });

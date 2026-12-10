@@ -786,9 +786,9 @@ watch(
 // player happened to pan far enough by coincidence.
 //
 // Watched by *content*, not by array identity. `refreshLiveSettlement`
-// reassigns `world.hud.buildings` to a fresh array every LIVE_POLL_MS
+// reassigns `world.hud.buildings` to a fresh array on every live settlement refresh
 // whether or not anything changed, so watching the array itself fired a
-// `forceRebuild()` every four seconds with the camera sitting perfectly
+// `forceRebuild()` on every refresh with the camera sitting perfectly
 // still — and `forceRebuild` deliberately drops the water mask (a forced
 // rebuild is the one place the "terrain never changes" assumption can be
 // wrong), so each of those also paid for a whole fresh mask bake. At a

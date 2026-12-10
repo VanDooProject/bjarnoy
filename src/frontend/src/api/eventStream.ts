@@ -10,6 +10,7 @@ export type PushKind =
   | 'trade'
   | 'worldSettlements'
   | 'camps'
+  | 'fog'
   | 'resync';
 
 const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
@@ -21,6 +22,7 @@ const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
   'trade',
   'worldSettlements',
   'camps',
+  'fog',
   'resync',
 ]);
 
