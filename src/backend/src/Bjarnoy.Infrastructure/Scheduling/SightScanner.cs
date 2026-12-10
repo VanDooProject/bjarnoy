@@ -468,11 +468,17 @@ public sealed class SightScanner(GameDbContext dbContext, SightIndex index, IEve
             return [];
         }
 
-        if (ExploreAfter(sight, entry, item.DueAt - Tick) is { } due && due.At <= gameNow)
+        // Everything revealed up to now, not only the first: a pass that comes late finds several reveals behind it, and the item that
+        // follows is computed after now, so a reveal left unannounced here would never be.
+        var camps = false;
+        var settlements = false;
+        var after = item.DueAt - Tick;
+        while (ExploreAfter(sight, entry, after) is { } due && due.At <= gameNow)
         {
+            after = due.At;
             if (due.Reveal.HasFlag(ExploreReveal.Camps))
             {
-                events.AddRange(group.Members.Select(owner => (owner, PushKind.Camps)));
+                camps = true;
                 var reached = sight.Islands.Where(i => i.Chunks.Any(due.IslandChunks.Contains)).Select(i => i.Id).ToHashSet();
                 var seen = new HashSet<Guid>(group.SeenIslands);
                 seen.UnionWith(reached);
@@ -481,10 +487,17 @@ public sealed class SightScanner(GameDbContext dbContext, SightIndex index, IEve
                 sight.Groups[group.Key] = group;
             }
 
-            if (due.Reveal.HasFlag(ExploreReveal.Settlements))
-            {
-                events.AddRange(group.Members.Select(owner => (owner, PushKind.WorldSettlements)));
-            }
+            settlements |= due.Reveal.HasFlag(ExploreReveal.Settlements);
+        }
+
+        if (camps)
+        {
+            events.AddRange(group.Members.Select(owner => (owner, PushKind.Camps)));
+        }
+
+        if (settlements)
+        {
+            events.AddRange(group.Members.Select(owner => (owner, PushKind.WorldSettlements)));
         }
 
         return ExploreItem(sight, entry, gameNow) is { } next ? [next] : [];

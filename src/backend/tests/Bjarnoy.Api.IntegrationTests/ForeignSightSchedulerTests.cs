@@ -390,6 +390,38 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         Assert.DoesNotContain(PushKind.Camps, Factory.Events.KindsFor(plant.WorldId, Marcher));
     }
 
+    [Fact]
+    public async Task A_pass_that_comes_late_announces_every_reveal_behind_it_and_not_only_the_first()
+    {
+        var plant = await PlantWorldAsync();
+        var island = new HexCoord(70, 0);
+        var islandChunk = FogChunkLayout.ChunkOf(island);
+        await SaveAsync(db => db.Islands.Single(i => i.Id == plant.IslandId).FogChunks = [islandChunk]);
+        var home = NewSettlement(plant, Marcher, new HexCoord(30, 6));
+        var rival = NewSettlement(plant, Defender, new HexCoord(110, 3));
+        var path = Line(31, 140);
+        var army = NewArmy(home, path, [(UnitType.Axeman, 15)]);
+        await PlantAsync([home, rival], army);
+
+        // The scheduler has indexed the world, then does not run until the army has walked past the island and up to the rival.
+        Assert.Equal(0, await ProcessAsync(plant.WorldId));
+        var radius = Radius(UnitType.Axeman);
+        var claims = await WithDbAsync(async db => RivalClaims.ClaimDiscs(
+            await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == rival.Id, Ct)));
+        var rivalAt = path.Select((p, i) => (p, i))
+            .First(x => claims.Any(c => HexCoord.EuclideanDistance(new HexCoord(x.p.Q, x.p.R), c.Disc.Centre)
+                <= c.Disc.Radius + radius + FogVisionRadii.ArmyMistOpaqueMargin + FogVisionRadii.ReachEpsilon)).i;
+        var islandAt = path.Select((p, i) => (p, i)).First(x => x.i > 0 && ChunksAround(new HexCoord(x.p.Q, x.p.R), radius).Contains(islandChunk)).i;
+        Assert.True(islandAt + 1 < rivalAt);
+
+        Factory.Time.Advance(Hours(plant, rivalAt + 0.5) - Factory.Time.GetUtcNow());
+        Factory.Events.Clear();
+        Assert.True(await ProcessAsync(plant.WorldId) >= 1);
+
+        AssertPublished(plant.WorldId, Marcher, PushKind.Camps);
+        AssertPublished(plant.WorldId, Marcher, PushKind.WorldSettlements);
+    }
+
     // ---------------------------------------------------------------------------------------------------- 7 nothing to say
 
     [Fact]
