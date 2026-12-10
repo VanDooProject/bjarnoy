@@ -26,7 +26,7 @@ const directChat = item({
   id: 'direct-halla', kind: 'direct', otherUser: HALLA, unreadCount: 2, lastMessage: last('d1', 'Halla Rúnsdóttir', 'Peace until the next full moon?', '2026-01-16T12:40:00Z'),
 });
 const existingGroup = item({
-  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('p1', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
+  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('p2', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
 });
 
 function message(id: string, sender: Brief, body: string, sentAt: string, conversationId: string, attachments: unknown[] = []) {
