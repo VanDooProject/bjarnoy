@@ -76,7 +76,7 @@ internal static class RivalVisibility
         for (var i = 0; i < rivals.Count; i++)
         {
             var centre = new HexCoord(rivals[i].CentreQ, rivals[i].CentreR);
-            var claims = ClaimDiscs(rivals[i]);
+            var claims = RivalClaims.ClaimDiscs(rivals[i]);
             foreach (var (building, disc) in claims)
             {
                 discGroups.Add((i, building, groups.Count));
@@ -151,31 +151,6 @@ internal static class RivalVisibility
 
         var visible = await exploredArea.VisibleAmongAsync(area, ownerless.Select(b => new HexCoord(b.Q, b.R)), cancellationToken).ConfigureAwait(false);
         return [.. ownerless.Where(b => visible.Contains(new HexCoord(b.Q, b.R))).OrderBy(b => b.Q).ThenBy(b => b.R)];
-    }
-
-    /// <summary>
-    /// The claim discs of a rival, read from the catalogue through <see cref="Settlement"/>: the Longhouse's disc around the centre and
-    /// one per standing tower, each with the building it belongs to. No chain rule: a cut-off tower still claims what it shows.
-    /// </summary>
-    private static List<(PlacedBuildingEntity Building, (HexCoord Centre, int Radius) Disc)> ClaimDiscs(SettlementEntity settlement)
-    {
-        var discs = new List<(PlacedBuildingEntity, (HexCoord, int))>();
-        foreach (var building in settlement.Buildings.Where(b => b.Level >= 1))
-        {
-            if (building.Type is BuildingType.Longhouse or BuildingType.BeachCamp
-                && Settlement.CentreDisc(
-                    new HexCoord(settlement.CentreQ, settlement.CentreR), building.Type == BuildingType.Longhouse ? building.Level : 0,
-                    building.Type == BuildingType.BeachCamp) is { } centreDisc)
-            {
-                discs.Add((building, centreDisc));
-            }
-            else if (building.Type == BuildingType.Tower)
-            {
-                discs.Add((building, (new HexCoord(building.Q, building.R), Settlement.TowerClaimRadius(building.Level))));
-            }
-        }
-
-        return discs;
     }
 
     private static List<HexCoord> Ordered(IEnumerable<HexCoord> hexes, HexCoord from) =>
