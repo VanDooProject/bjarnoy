@@ -136,4 +136,43 @@ public sealed class DueNudgesTests
         nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
         await waiting.WaitAsync(TimeSpan.FromSeconds(5), Ct);
     }
+
+    [Fact]
+    public void The_army_scheduler_rescans_an_owner_for_the_armies_events_and_the_whole_world_for_what_may_move_a_wall_or_a_camp()
+    {
+        var nudges = new DueNudges();
+        using var army = nudges.Subscribe(ArmyDueSource.Nudges, ArmyDueSource.NudgesWholeWorld);
+
+        nudges.Notify(new PushEvent(World, "a", PushKind.Armies));
+        nudges.Notify(new PushEvent(World, "b", PushKind.Armies));
+        var owners = Assert.Single(army.Drain());
+        Assert.False(owners.FullWorld);
+        Assert.Equal(["a", "b"], owners.Owners.Order());
+
+        // What the settlement scheduler lives on says nothing about armies: owner events of other kinds and the trade board wake nobody.
+        nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
+        nudges.Notify(new PushEvent(World, null, PushKind.Trade));
+        Assert.Empty(army.Drain());
+
+        // A world settlements broadcast (a building that may be a wall) and a camps broadcast rescan the whole world, so does a resync.
+        nudges.Notify(new PushEvent(World, null, PushKind.WorldSettlements));
+        Assert.True(Assert.Single(army.Drain()).FullWorld);
+        nudges.Notify(new PushEvent(World, null, PushKind.Camps));
+        Assert.True(Assert.Single(army.Drain()).FullWorld);
+        nudges.Notify(new PushEvent(World, "a", PushKind.Resync));
+        Assert.True(Assert.Single(army.Drain()).FullWorld);
+    }
+
+    [Fact]
+    public void The_settlement_scheduler_still_ignores_the_world_settlements_broadcast_the_army_scheduler_rescans_for()
+    {
+        var nudges = new DueNudges();
+        using var settlements = nudges.Subscribe(SettlementDueSource.Nudges);
+        using var army = nudges.Subscribe(ArmyDueSource.Nudges, ArmyDueSource.NudgesWholeWorld);
+
+        nudges.Notify(new PushEvent(World, null, PushKind.WorldSettlements));
+
+        Assert.Empty(settlements.Drain());
+        Assert.True(Assert.Single(army.Drain()).FullWorld);
+    }
 }
