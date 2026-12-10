@@ -150,6 +150,13 @@ public class ForeignArmySightPushTests(AppHostFixture fixture)
             new AdminEditArmyRequest(ArriveInMinutes: 0.3),
             cancellationToken)).EnsureSuccessStatusCode();
 
+        // The dispatch and the edit are the army's only Version changes, and its start is further from the defender than its sight reaches:
+        // the army is in nobody's sight now, so neither change can have told the defender anything (a `seen` item has no audience). What
+        // the stream names from here on is the army stepping into sight. (The one read here is the proof, made after both changes.)
+        var inSightNow = await rivalHttpClient.GetFromJsonAsync<ForeignArmyResponse[]>($"/api/v1/worlds/{world.Id}/foreign-armies", cancellationToken);
+        Assert.Empty(inSightNow!);
+        defenderStream.Clear();
+
         await defenderStream.WaitForAsync(["foreignArmies"], PushDeadline, cancellationToken);
     }
 }
