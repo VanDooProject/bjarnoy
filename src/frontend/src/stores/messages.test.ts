@@ -166,4 +166,17 @@ describe('messages store', () => {
     expect(api.getConversation).toHaveBeenCalledTimes(1);
     expect(api.getConversation).toHaveBeenCalledWith('slid');
   });
+
+  it('checks a row that slid off the newest page once, not on every poll', async () => {
+    const store = useMessagesStore();
+    store.items = [conversation('a'), conversation('slid')];
+    api.listConversations.mockResolvedValue({ items: [conversation('a')], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    api.getConversation.mockResolvedValue(conversation('slid'));
+    await store.load();
+    await store.load();
+    await store.load();
+    expect(api.getConversation).toHaveBeenCalledTimes(1);
+    expect(store.items.map((c) => c.id).sort()).toEqual(['a', 'slid']);
+    expect(store.olderIds).toEqual(['slid']);
+  });
 });
