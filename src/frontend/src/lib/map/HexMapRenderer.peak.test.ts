@@ -114,6 +114,19 @@ describe('HexMapRenderer peak pieces', () => {
     expect(plan(2, 2).kind).toBe('river');
   });
 
+  it('draws a giant mountain on a covered hex with the peak part, not the 7-hex giant art', () => {
+    const giantOn = (style: 'peak' | 'singleTile', family: NonNullable<Tile['giant']>['family']) => {
+      const { model, renderer } = setup(style);
+      const tile = { ...model.getTile(0, 0), giant: { family, anchor: { q: 0, r: 0 }, part: 'C', orientation: 'E' } } as Tile;
+      return renderer.terrainArtPlanAt({ q: 0, r: 0 }, tile, undefined);
+    };
+    const peak = giantOn('peak', 'giantmountain');
+    expect(peak.kind).toBe('peak');
+    expect(label(peak.top)).toBe('peaksc_pair_E_level000_part_q0_r0');
+    expect(giantOn('singleTile', 'giantmountain').kind).toBe('giant');
+    expect(giantOn('peak', 'giantshrine').kind).toBe('giant');
+  });
+
   it('loads the peak pack on a peak world only', () => {
     setup('singleTile').renderer.maybeLoadPeakPack();
     expect(loadPackAtlases).not.toHaveBeenCalled();

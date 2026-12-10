@@ -211,7 +211,7 @@ them. Foothills are single peaks on a hex touching a range (12% of those hexes),
   else a plain spring of the shape; else none), picked by the usual K, spacing and farthest-point rule; mountains are closed
   to water except a 1-hex bend crossed straight as a gorge (`peakt_gorge1`); valleys are not carved.
 - The mountain giant: a range core of at least 7 hexes is its slot (footprint inside the core, off rivers), largest first; no
-  separate `giantmountain` search.
+  separate `giantmountain` search. On a `peak`-style world its hexes draw the core piece's peak parts, not the 7-hex giant art.
 - The eagle eyrie and start positions read the terrain as before.
 
 **Golden.** `src/shared/mountain-gen-v2-golden.json` (`scripts/mountain-gen-v2/regen-golden.sh`: island inputs from
