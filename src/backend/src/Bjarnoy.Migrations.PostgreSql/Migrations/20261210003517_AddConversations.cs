@@ -124,7 +124,9 @@ WHERE p.""MessageId"" = messages.""Id"";");
             // Every guild that exists gets its channel, with its members.
             migrationBuilder.Sql(@"
 INSERT INTO conversations (""Id"", ""Kind"", ""Name"", ""GuildId"", ""DirectKey"", ""CreatedByUserId"", ""CreatedAt"", ""LastMessageId"")
-SELECT gen_random_uuid(), 2, NULL, g.""Id"", NULL,
+-- A UUIDv7-shaped id from the guild's creation time, so an empty channel sorts by when it was made.
+SELECT (lpad(to_hex((extract(epoch from g.""CreatedAt"") * 1000)::bigint), 12, '0') || '7' || substr(md5(random()::text), 1, 3)
+           || '8' || substr(md5(random()::text), 1, 15))::uuid, 2, NULL, g.""Id"", NULL,
        COALESCE((SELECT gm.""UserId"" FROM guild_memberships gm WHERE gm.""GuildId"" = g.""Id"" AND gm.""Role"" = 0 LIMIT 1),
                 (SELECT gm.""UserId"" FROM guild_memberships gm WHERE gm.""GuildId"" = g.""Id"" LIMIT 1)),
        g.""CreatedAt"", NULL

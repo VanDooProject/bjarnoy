@@ -92,6 +92,10 @@ public static class ConversationEndpoints
         Status = StatusCodes.Status404NotFound,
     });
 
+    private static JsonHttpResult<ProblemDetails> KeyRefused(string reason) => TypedResults.Json(
+        new ProblemDetails { Title = reason, Status = StatusCodes.Status403Forbidden },
+        statusCode: StatusCodes.Status403Forbidden);
+
     private static BadRequest<ProblemDetails> Bad(string title) => TypedResults.BadRequest(new ProblemDetails
     {
         Title = title,
@@ -242,7 +246,7 @@ public static class ConversationEndpoints
             readAt,
             readReceiptVisible);
 
-    private static async Task<Results<Created<ConversationMessageResponse>, BadRequest<ProblemDetails>, NotFound<ProblemDetails>>> Send(
+    private static async Task<Results<Created<ConversationMessageResponse>, BadRequest<ProblemDetails>, NotFound<ProblemDetails>, JsonHttpResult<ProblemDetails>>> Send(
         Guid conversationId,
         SendConversationMessageRequest request,
         HttpContext httpContext,
@@ -275,6 +279,11 @@ public static class ConversationEndpoints
             if (!ReportReadService.TryParseKind(share.Kind, out var kind))
             {
                 return Bad($"Unknown report kind '{share.Kind}'.");
+            }
+
+            if (ReportKeyScope.Refusal(httpContext, kind, share.WorldId) is { } refusal)
+            {
+                return KeyRefused(refusal);
             }
 
             if (!sharerByWorld.TryGetValue(share.WorldId, out var ownerId))
@@ -318,15 +327,22 @@ public static class ConversationEndpoints
         return marked is null ? NoSuchConversation() : TypedResults.Ok(new MarkReadResponse(marked.Value));
     }
 
-    private static async Task<Results<Ok<SharedReportResponse>, NotFound<ProblemDetails>>> GetAttachment(
+    private static async Task<Results<Ok<SharedReportResponse>, NotFound<ProblemDetails>, JsonHttpResult<ProblemDetails>>> GetAttachment(
         Guid conversationId,
         Guid attachmentId,
+        HttpContext httpContext,
         ClaimsPrincipal principal,
         ConversationService conversations,
         SharedReportRenderer renderer,
         CancellationToken cancellationToken)
     {
         var attachment = await conversations.GetAttachmentAsync(CallerId(principal), conversationId, attachmentId, cancellationToken);
+        if (attachment is not null
+            && ReportKeyScope.Refusal(httpContext, attachment.ReportKind, attachment.WorldId) is { } refusal)
+        {
+            return KeyRefused(refusal);
+        }
+
         var report = attachment is null ? null : await renderer.RenderAsync(attachment, cancellationToken);
         return report is null
             ? TypedResults.NotFound(new ProblemDetails { Title = "No such attachment.", Status = StatusCodes.Status404NotFound })

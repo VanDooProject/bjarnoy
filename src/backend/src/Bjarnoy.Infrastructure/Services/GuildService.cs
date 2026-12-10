@@ -133,6 +133,11 @@ public sealed class GuildService(
             // founded twice from two requests. The unique indexes are what
             // actually decided it, so re-read to see which before reporting.
             _dbContext.Entry(guild).State = EntityState.Detached;
+            foreach (var channelMember in channel.Members)
+            {
+                _dbContext.Entry(channelMember).State = EntityState.Detached;
+            }
+
             _dbContext.Entry(channel).State = EntityState.Detached;
 
             if (await _dbContext.Guilds.AnyAsync(
@@ -245,6 +250,11 @@ public sealed class GuildService(
         catch (DbUpdateException ex) when (!ConcurrentWriteExecutor.IsRetryable(ex))
         {
             _dbContext.Entry(membership).State = EntityState.Detached;
+            if (channelMember.Conversation is { } newChannel && _dbContext.Entry(newChannel).State == EntityState.Added)
+            {
+                _dbContext.Entry(newChannel).State = EntityState.Detached;
+            }
+
             _dbContext.Entry(channelMember).State = EntityState.Detached;
             return new GuildMembershipResult(GuildRejection.AlreadyInAGuild);
         }

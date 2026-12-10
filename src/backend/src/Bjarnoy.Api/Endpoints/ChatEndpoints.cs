@@ -80,6 +80,12 @@ public static class ChatEndpoints
                     Title = "You cannot message yourself.",
                     Status = StatusCodes.Status400BadRequest,
                 });
+            case SendMessageOutcome.EmptyMessage:
+                return TypedResults.BadRequest(new ProblemDetails
+                {
+                    Title = "A message needs text.",
+                    Status = StatusCodes.Status400BadRequest,
+                });
             case SendMessageOutcome.RecipientNotFound:
                 return TypedResults.NotFound(new ProblemDetails
                 {

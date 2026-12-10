@@ -157,7 +157,9 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         }
         catch (DbUpdateException ex) when (!ConcurrentWriteExecutor.IsRetryable(ex))
         {
-            // Both sides opened the chat at once; the unique key decided, so return the winner's.
+            // Both sides opened the chat at once; the unique key decided, so return the winner's. This re-reads on the same
+            // connection, so it must never run inside an explicit transaction: PostgreSQL aborts the transaction on the
+            // unique violation and the re-read would fail.
             _db.ChangeTracker.Clear();
             var winner = await _db.Conversations
                 .FirstOrDefaultAsync(c => c.DirectKey == key, cancellationToken).ConfigureAwait(false);
@@ -219,28 +221,6 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
         var wanted = new HashSet<Guid>(others) { creatorId };
 
-        var mine = await _db.ConversationMembers
-            .Where(m => m.UserId == creatorId && m.Conversation!.Kind == ConversationKind.Group)
-            .Select(m => m.ConversationId)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (mine.Count > 0)
-        {
-            var sets = (await _db.ConversationMembers
-                    .Where(m => mine.Contains(m.ConversationId))
-                    .Select(m => new { m.ConversationId, m.UserId })
-                    .ToListAsync(cancellationToken).ConfigureAwait(false))
-                .GroupBy(m => m.ConversationId);
-            foreach (var set in sets)
-            {
-                if (set.Count() == wanted.Count && set.All(m => wanted.Contains(m.UserId)))
-                {
-                    var existing = await _db.Conversations
-                        .FirstAsync(c => c.Id == set.Key, cancellationToken).ConfigureAwait(false);
-                    return new GroupResult(GroupOutcome.Existing, existing);
-                }
-            }
-        }
-
         var creatorGuild = await _db.GuildMemberships.AsNoTracking()
             .Where(m => m.UserId == creatorId)
             .Select(m => (Guid?)m.GuildId)
@@ -266,6 +246,30 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         if (notAllowed.Count > 0)
         {
             return new GroupResult(GroupOutcome.MembersNotAllowed, NotAllowedUserIds: notAllowed);
+        }
+
+        // Two creators racing on the same member set can both get past this and make two groups; that is accepted.
+
+        var mine = await _db.ConversationMembers
+            .Where(m => m.UserId == creatorId && m.Conversation!.Kind == ConversationKind.Group)
+            .Select(m => m.ConversationId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (mine.Count > 0)
+        {
+            var sets = (await _db.ConversationMembers
+                    .Where(m => mine.Contains(m.ConversationId))
+                    .Select(m => new { m.ConversationId, m.UserId })
+                    .ToListAsync(cancellationToken).ConfigureAwait(false))
+                .GroupBy(m => m.ConversationId);
+            foreach (var set in sets)
+            {
+                if (set.Count() == wanted.Count && set.All(m => wanted.Contains(m.UserId)))
+                {
+                    var existing = await _db.Conversations
+                        .FirstAsync(c => c.Id == set.Key, cancellationToken).ConfigureAwait(false);
+                    return new GroupResult(GroupOutcome.Existing, existing);
+                }
+            }
         }
 
         var now = _time.GetUtcNow();
@@ -309,21 +313,17 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         Guid userId, int page, int pageSize, ConversationKind? kind = null, bool onlyWithMessages = false,
         CancellationToken cancellationToken = default)
     {
-        var memberships = await _db.ConversationMembers
+        // Newest activity first: the last message, or for a chat nobody has written in the conversation's own (UUIDv7) id.
+        var ordered = await _db.ConversationMembers
             .AsNoTracking()
             .Include(m => m.Conversation)
             .Where(m => m.UserId == userId
                 && (kind == null || m.Conversation!.Kind == kind)
                 && (!onlyWithMessages || m.Conversation!.LastMessageId != null))
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        // Newest activity first: the last message, or for a chat nobody has written in the conversation's own (UUIDv7) id. Sorted
-        // in memory — SQLite cannot ORDER BY DateTimeOffset — on the canonical hex form, which orders like the UUID's bytes.
-        var ordered = memberships
-            .OrderByDescending(m => (m.Conversation!.LastMessageId ?? m.Conversation.Id).ToString("N"), StringComparer.Ordinal)
+            .OrderByDescending(m => m.Conversation!.LastMessageId ?? m.Conversation.Id)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
-            .ToList();
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return await BuildViewsAsync(userId, ordered, includeAllMembers: false, cancellationToken).ConfigureAwait(false);
     }
@@ -445,9 +445,14 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         };
 
         _db.Messages.Add(message);
-        var conversation = await _db.Conversations.FirstAsync(c => c.Id == conversationId, cancellationToken).ConfigureAwait(false);
-        conversation.LastMessageId = message.Id;
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        // Only ever forward: sends that commit out of order must not move the newest message back.
+        var newestId = message.Id;
+        await _db.Conversations
+            .Where(c => c.Id == conversationId && (c.LastMessageId == null || c.LastMessageId.Value.CompareTo(newestId) < 0))
+            .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastMessageId, newestId), cancellationToken)
+            .ConfigureAwait(false);
         await _db.Entry(message).Reference(m => m.Sender).LoadAsync(cancellationToken).ConfigureAwait(false);
 
         return new SendResult(SendOutcome.Success, message);
@@ -456,7 +461,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
     /// <summary>Moves the caller's read cursor to the newest message. Returns how many messages that marked read; null when not a member.</summary>
     public async Task<int?> MarkReadAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
     {
-        var member = await FindMemberAsync(userId, conversationId, cancellationToken).ConfigureAwait(false);
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken, track: false).ConfigureAwait(false);
         if (member is null)
         {
             return null;
@@ -465,7 +470,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         var visible = VisibleMessages(member);
         var newest = await visible.OrderByDescending(m => m.Id).Select(m => (Guid?)m.Id)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (newest is null)
+        if (newest is not { } newestId)
         {
             return 0;
         }
@@ -475,12 +480,14 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             : visible.Where(m => m.SenderUserId != userId);
         var marked = await unread.CountAsync(cancellationToken).ConfigureAwait(false);
 
-        if (member.LastReadMessageId != newest)
-        {
-            member.LastReadMessageId = newest;
-            member.LastReadAt = _time.GetUtcNow();
-            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
+        // Only ever forward: a slower, older mark-read must not move the cursor back.
+        var now = _time.GetUtcNow();
+        await _db.ConversationMembers
+            .Where(m => m.Id == member.Id && (m.LastReadMessageId == null || m.LastReadMessageId.Value.CompareTo(newestId) < 0))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(m => m.LastReadMessageId, newestId).SetProperty(m => m.LastReadAt, (DateTimeOffset?)now),
+                cancellationToken)
+            .ConfigureAwait(false);
 
         return marked;
     }
@@ -566,6 +573,8 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         return await rows.ToDictionaryAsync(r => r.ConversationId, r => r.Count, cancellationToken).ConfigureAwait(false);
     }
 
+    private sealed record MemberRow(Guid Id, Guid ConversationId, UserBrief User, Guid? Cursor, DateTimeOffset? ReadAt);
+
     private sealed record DirectReceipt(bool Visible, Guid? OtherCursor, DateTimeOffset? OtherReadAt);
 
     /// <summary>For a direct chat: what the viewer may see of the other member's read state. Null for the other kinds.</summary>
@@ -636,10 +645,12 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
         var allMembers = (await _db.ConversationMembers.AsNoTracking()
                 .Where(m => ids.Contains(m.ConversationId))
-                .Select(m => new { m.Id, m.ConversationId, User = new UserBrief(m.User!.Id, m.User.UserName, m.User.DisplayName) })
+                .Select(m => new MemberRow(
+                    m.Id, m.ConversationId, new UserBrief(m.User!.Id, m.User.UserName, m.User.DisplayName),
+                    m.LastReadMessageId, m.LastReadAt))
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
             .GroupBy(m => m.ConversationId)
-            .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal).Select(m => m.User).ToList());
+            .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal).ToList());
 
         var lastIds = memberships
             .Select(m => m.Conversation!.LastMessageId)
@@ -655,11 +666,28 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
         var unread = await UnreadCountsAsync(userId, ids, cancellationToken).ConfigureAwait(false);
 
+        // Read receipts of the direct chats whose last message the viewer sent: every guild membership in one query.
+        var receiptPartners = memberships
+            .Where(m => m.Conversation!.Kind == ConversationKind.Direct
+                && m.Conversation.LastMessageId is { } lastId
+                && lastMessages.TryGetValue(lastId, out var lastMessage)
+                && lastMessage.SenderUserId == userId)
+            .SelectMany(m => allMembers.GetValueOrDefault(m.ConversationId) ?? [])
+            .Select(m => m.User.Id)
+            .Distinct()
+            .ToList();
+        var guildOf = receiptPartners.Count == 0
+            ? new Dictionary<Guid, Guid>()
+            : await _db.GuildMemberships.AsNoTracking()
+                .Where(g => receiptPartners.Contains(g.UserId))
+                .ToDictionaryAsync(g => g.UserId, g => g.GuildId, cancellationToken).ConfigureAwait(false);
+
         var views = new List<ConversationView>();
         foreach (var membership in memberships)
         {
             var conversation = membership.Conversation!;
-            var members = allMembers.GetValueOrDefault(conversation.Id) ?? [];
+            var memberRows = allMembers.GetValueOrDefault(conversation.Id) ?? [];
+            var members = memberRows.Select(r => r.User).ToList();
             var others = members.Where(u => u.Id != userId).ToList();
 
             MessageEntity? last = null;
@@ -672,12 +700,13 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
             DateTimeOffset? lastReadAt = null;
             var receiptVisible = false;
-            if (conversation.Kind == ConversationKind.Direct && last is not null && last.SenderUserId == userId)
+            if (conversation.Kind == ConversationKind.Direct && last is not null && last.SenderUserId == userId
+                && memberRows.FirstOrDefault(r => r.User.Id != userId) is { } other)
             {
-                var receipt = await DirectReceiptAsync(membership, cancellationToken).ConfigureAwait(false);
-                var view = ViewOf(last, userId, receipt);
-                lastReadAt = view.ReadAt;
-                receiptVisible = view.ReadReceiptVisible;
+                receiptVisible = guildOf.TryGetValue(userId, out var mine)
+                    && guildOf.TryGetValue(other.User.Id, out var theirs) && mine == theirs;
+                var read = receiptVisible && other.Cursor is { } cursor && last.Id.CompareTo(cursor) <= 0;
+                lastReadAt = read ? other.ReadAt : null;
             }
 
             views.Add(new ConversationView(

@@ -142,7 +142,10 @@ WHERE Id IN (SELECT MessageId FROM _cm_pairs);");
             // Every guild that exists gets its channel, with its members.
             migrationBuilder.Sql(@"
 CREATE TEMP TABLE _cm_guilds AS
-SELECT g.Id AS GuildId, g.CreatedAt AS CreatedAt, hex(randomblob(16)) AS H,
+-- A UUIDv7-shaped id from the guild's creation time, so an empty channel sorts by when it was made.
+SELECT g.Id AS GuildId, g.CreatedAt AS CreatedAt,
+       printf('%012x', CAST(strftime('%s', g.CreatedAt) AS INTEGER) * 1000) || '7' || substr(lower(hex(randomblob(2))), 1, 3)
+           || '8' || substr(lower(hex(randomblob(8))), 1, 15) AS H,
        COALESCE((SELECT gm.UserId FROM guild_memberships gm WHERE gm.GuildId = g.Id AND gm.Role = 0 LIMIT 1),
                 (SELECT gm.UserId FROM guild_memberships gm WHERE gm.GuildId = g.Id LIMIT 1)) AS CreatedBy
 FROM guilds g WHERE g.DisbandedAt IS NULL;");

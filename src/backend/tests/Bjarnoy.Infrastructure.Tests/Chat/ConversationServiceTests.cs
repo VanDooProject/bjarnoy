@@ -233,4 +233,70 @@ public sealed class ConversationServiceTests : IDisposable
         Assert.Null(await _service.GetMessagesAsync(joiner, channel.Id, 1, 20, Ct));
         Assert.Equal(0, await _service.UnreadCountAsync(joiner, Ct));
     }
+
+    private async Task<(GuildEntity Guild, ConversationEntity Channel)> GuildChannelAsync(Guid leader)
+    {
+        var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}" };
+        _db.Worlds.Add(world);
+        var guild = new GuildEntity { WorldId = world.Id, Name = "Hird", Tag = "HRD", CreatedAt = T0 };
+        _db.Guilds.Add(guild);
+        var channel = GuildConversations.AddChannel(_db, guild, leader, T0);
+        await _db.SaveChangesAsync(Ct);
+        return (guild, channel);
+    }
+
+    [Fact]
+    public async Task A_joiner_never_sees_messages_even_when_the_channels_last_message_id_lags()
+    {
+        var leader = await UserAsync("leader");
+        var joiner = await UserAsync("joiner");
+        var (guild, channel) = await GuildChannelAsync(leader);
+        await SendAsync(leader, channel.Id, "old");
+
+        // Sends that commit out of order can leave LastMessageId behind the newest message.
+        await _db.Conversations.Where(c => c.Id == channel.Id).ExecuteUpdateAsync(s => s.SetProperty(c => c.LastMessageId, (Guid?)null), Ct);
+        await GuildConversations.AddMemberAsync(_db, guild.Id, joiner, T0, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Empty((await _service.GetMessagesAsync(joiner, channel.Id, 1, 20, Ct))!.Messages);
+        Assert.Equal(0, await _service.UnreadCountAsync(joiner, Ct));
+    }
+
+    [Fact]
+    public async Task The_last_message_id_and_the_read_cursor_only_move_forward()
+    {
+        var a = await UserAsync("a");
+        var b = await UserAsync("b");
+        var id = await DirectAsync(a, b);
+        var sent = (await SendAsync(a, id, "one")).Message!;
+        var future = Guid.CreateVersion7(T0.AddYears(5));
+
+        await _db.Conversations.Where(c => c.Id == id).ExecuteUpdateAsync(s => s.SetProperty(c => c.LastMessageId, (Guid?)future), Ct);
+        await SendAsync(a, id, "two");
+        Assert.Equal(future, (await _db.Conversations.AsNoTracking().SingleAsync(c => c.Id == id, Ct)).LastMessageId);
+
+        await _db.ConversationMembers.Where(m => m.ConversationId == id && m.UserId == b)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.LastReadMessageId, (Guid?)future), Ct);
+        await _service.MarkReadAsync(b, id, Ct);
+        Assert.Equal(future, (await _db.ConversationMembers.AsNoTracking().SingleAsync(m => m.ConversationId == id && m.UserId == b, Ct)).LastReadMessageId);
+        Assert.NotEqual(sent.Id, future);
+    }
+
+    [Fact]
+    public async Task Adding_a_member_to_a_guild_without_a_channel_creates_the_channel()
+    {
+        var leader = await UserAsync("leader");
+        var world = new WorldEntity { Name = "w" };
+        _db.Worlds.Add(world);
+        var guild = new GuildEntity { WorldId = world.Id, Name = "Hird", Tag = "HRD", CreatedAt = T0 };
+        _db.Guilds.Add(guild);
+        await _db.SaveChangesAsync(Ct);
+
+        await GuildConversations.AddMemberAsync(_db, guild.Id, leader, T0, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        var channel = await _db.Conversations.Include(c => c.Members).SingleAsync(c => c.GuildId == guild.Id, Ct);
+        Assert.Equal(ConversationKind.Guild, channel.Kind);
+        Assert.Equal(leader, Assert.Single(channel.Members).UserId);
+    }
 }

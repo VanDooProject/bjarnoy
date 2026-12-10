@@ -7,6 +7,7 @@ public enum SendMessageOutcome
     Success,
     RecipientNotFound,
     MessageToSelf,
+    EmptyMessage,
 }
 
 /// <param name="LastMessageReadAt">When the other player read the caller's last message; null when unread or the caller may not see it.</param>
@@ -27,6 +28,11 @@ public sealed class ChatService(ConversationService conversations)
     public async Task<(SendMessageOutcome Outcome, MessageEntity? Message)> SendAsync(
         Guid senderId, Guid recipientId, string body, CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return (SendMessageOutcome.EmptyMessage, null);
+        }
+
         var (direct, conversation) = await _conversations
             .GetOrCreateDirectAsync(senderId, recipientId, cancellationToken).ConfigureAwait(false);
         switch (direct)
@@ -39,7 +45,9 @@ public sealed class ChatService(ConversationService conversations)
 
         var sent = await _conversations
             .SendAsync(senderId, conversation!.Id, body, [], cancellationToken).ConfigureAwait(false);
-        return (SendMessageOutcome.Success, sent.Message);
+        return sent.Outcome == SendOutcome.Success
+            ? (SendMessageOutcome.Success, sent.Message)
+            : (SendMessageOutcome.EmptyMessage, null);
     }
 
     /// <summary>One row per counterparty with messages, most recently active conversation first.</summary>

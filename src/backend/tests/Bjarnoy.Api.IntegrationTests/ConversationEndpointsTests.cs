@@ -1,7 +1,9 @@
 using System.Net;
 using System.Text.Json;
 using Bjarnoy.Api.Contracts;
+using Bjarnoy.Api.IntegrationTests.ApiKeys;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
+using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.Extensions.DependencyInjection;
@@ -672,5 +674,97 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         var dto = ((JsonElement)(await tradeCard.ReadStrictAsync<SharedReportResponse>(Ct)).Report)
             .Deserialize<TradeReportResponse>(SqliteApiFixture.StrictJson)!;
         Assert.Equal("acceptor", dto.ViewerSide);
+    }
+
+    // ── Review follow-ups ─────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task The_old_message_route_refuses_a_blank_body_and_opens_no_conversation()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+
+        using var client = _kit.As(a);
+        var blank = await client.PostJsonAsync("/api/v1/messages", new SendMessageRequest(b.Id, "   "), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
+        Assert.Empty(await _kit.ListAsync(a));
+        Assert.Empty(await _kit.ListAsync(b));
+    }
+
+    [Fact]
+    public async Task The_conversation_list_pages_in_newest_first_order()
+    {
+        var a = await _kit.PlayerAsync();
+        var chats = new List<ConversationItemResponse>();
+        for (var i = 0; i < 3; i++)
+        {
+            var other = await _kit.PlayerAsync();
+            var chat = await _kit.OpenDirectAsync(a, other);
+            await _kit.SendAsync(a, chat.Id, $"to {i}");
+            chats.Add(chat);
+        }
+
+        using var client = _kit.As(a);
+        var second = await (await client.GetAsync("/api/v1/conversations?page=2&pageSize=1", Ct))
+            .ReadStrictAsync<PagedConversationItemsResponse>(Ct);
+
+        Assert.Equal([chats[1].Id], second.Items.Select(i => i.Id));
+        Assert.Equal([chats[2].Id, chats[1].Id, chats[0].Id], (await _kit.ListAsync(a)).Select(i => i.Id));
+    }
+
+    [Fact]
+    public async Task A_player_who_left_their_guild_cannot_start_a_group_even_with_a_set_they_already_have()
+    {
+        var (creator, _, members) = await _kit.GuildCircleAsync(1);
+        var (_, group) = await CreateGroupAsync(creator, "Crew", members[0].Id);
+        Assert.NotNull(group);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.GuildMemberships.RemoveRange(db.GuildMemberships.Where(m => m.UserId == creator.Id));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var (response, _) = await CreateGroupAsync(creator, "Crew", members[0].Id);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Sharing_and_opening_a_report_need_the_reports_own_api_key_feature()
+    {
+        var (worldId, sharer, foe, friend, chatId) = await SharingSetupAsync();
+        var report = await _kit.PlantBattleAsync(worldId, sharer.OwnerId!, foe.OwnerId!);
+        var harness = new ApiKeyHarness(_fixture.Factory);
+        var (admin, _, _) = await harness.CreateAdminAsync();
+        var chatOnly = await harness.CreateKeyAsync(
+            admin, ApiKeyHarness.Features(("chat", ApiKeyAccess.ReadWrite)), ownerUserId: sharer.Id);
+        var withArmies = await harness.CreateKeyAsync(
+            admin, ApiKeyHarness.Features(("chat", ApiKeyAccess.ReadWrite), ("armies", ApiKeyAccess.Read)), ownerUserId: sharer.Id);
+        var share = new SendConversationMessageRequest("see", [new ShareReportRequest(worldId, "battle", report)]);
+
+        using (var narrow = harness.KeyClient(chatOnly.Token))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await narrow.PostJsonAsync($"/api/v1/conversations/{chatId}/messages", share, Ct)).StatusCode);
+            // Plain text needs nothing more than chat.
+            Assert.Equal(HttpStatusCode.Created, (await narrow.PostJsonAsync(
+                $"/api/v1/conversations/{chatId}/messages", new SendConversationMessageRequest("hello"), Ct)).StatusCode);
+        }
+
+        using var wide = harness.KeyClient(withArmies.Token);
+        var sent = await wide.PostJsonAsync($"/api/v1/conversations/{chatId}/messages", share, Ct);
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+        var attachment = (await sent.ReadStrictAsync<ConversationMessageResponse>(Ct)).Attachments.Single().AttachmentId;
+
+        var url = $"/api/v1/conversations/{chatId}/attachments/{attachment}";
+        using (var narrow = harness.KeyClient(chatOnly.Token))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await narrow.GetAsync(url, Ct)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await wide.GetAsync(url, Ct)).StatusCode);
+        // The member's own login is not a key and needs nothing extra.
+        Assert.Equal(HttpStatusCode.OK, await _kit.StatusOfGetAsync(friend, url));
     }
 }

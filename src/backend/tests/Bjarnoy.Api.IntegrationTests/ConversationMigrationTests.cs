@@ -81,7 +81,7 @@ public sealed class ConversationMigrationTests(PostgreSqlFixture postgres) : ICl
             var db = new RawSeeder(context, isPostgres);
             foreach (var (id, name) in new[] { (a, "anna"), (b, "bjorn"), (c, "cora"), (d, "dag") })
             {
-                await db.InsertAsync("users", ("Id", Id(id)), ("UserName", Str(name)), ("NormalizedUserName", Str(name.ToUpperInvariant())));
+                await db.InsertAsync("users", ("Id", Id(id)), ("UserName", Str(name)), ("NormalizedUserName", Str(name.ToUpperInvariant())), ("CreatedAt", Ts(At(-1000), isPostgres)));
             }
 
             // a↔b: a→b read by b, b→a unread, a→b unread. a↔c: c→a read by a, a→c unread. The last message has no recipient.
@@ -141,6 +141,12 @@ public sealed class ConversationMigrationTests(PostgreSqlFixture postgres) : ICl
         Assert.Null(channel.DirectKey);
         Assert.Equal(d, channel.CreatedByUserId);
         Assert.Equal(At(-100), channel.CreatedAt);
+
+        // The channel's id is a UUIDv7 from the guild's creation time, so empty it sorts by that, below a chat with newer messages.
+        Assert.Equal(At(-100).ToUnixTimeMilliseconds().ToString("x12"), channel.Id.ToString("N")[..12]);
+        Assert.Equal('7', channel.Id.ToString("N")[12]);
+        var listed = await new ConversationService(after, TimeProvider.System, null!).ListAsync(b, 1, 20, cancellationToken: Ct);
+        Assert.Equal([ab.Id, channel.Id], listed.Select(v => v.Conversation.Id));
         Assert.Equal(new[] { b, d }.Order(), channel.Members.Select(m => m.UserId).Order());
         Assert.Equal(At(-50), channel.Members.Single(m => m.UserId == b).JoinedAt);
         Assert.All(channel.Members, m => Assert.Null(m.HistoryStartMessageId));
@@ -192,7 +198,7 @@ public sealed class ConversationMigrationTests(PostgreSqlFixture postgres) : ICl
             var literals = new List<string>();
             foreach (var (name, type) in await RequiredColumnsAsync(connection, table))
             {
-                if (given.Remove(name, out var literal) || (literal = DefaultFor(type)) is not null)
+                if (given.Remove(name, out var literal) || (literal = !isPostgres && name.EndsWith("At", StringComparison.Ordinal) ? "'2026-01-01T00:00:00.0000000+00:00'" : DefaultFor(type)) is not null)
                 {
                     columns.Add($"\"{name}\"");
                     literals.Add(literal!);

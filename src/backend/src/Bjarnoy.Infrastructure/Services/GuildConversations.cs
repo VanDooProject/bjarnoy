@@ -27,22 +27,43 @@ internal static class GuildConversations
         return channel;
     }
 
-    /// <summary>Stages a member row; the member sees only the messages sent from now on.</summary>
+    /// <summary>
+    /// Stages a member row; the member sees only the messages sent from now on. The cut is a UUIDv7 made now, not the channel's
+    /// last message id: that can lag behind when sends commit out of order, which would let the joiner see older messages.
+    /// A guild that has no channel yet gets one here.
+    /// </summary>
     public static async Task<ConversationMemberEntity> AddMemberAsync(
         GameDbContext db, Guid guildId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var channel = await db.Conversations
-            .FirstAsync(c => c.GuildId == guildId, cancellationToken).ConfigureAwait(false);
+            .FirstOrDefaultAsync(c => c.GuildId == guildId, cancellationToken).ConfigureAwait(false);
 
         var member = new ConversationMemberEntity
         {
-            ConversationId = channel.Id,
             UserId = userId,
             JoinedAt = now,
-            HistoryStartMessageId = channel.LastMessageId,
+            HistoryStartMessageId = Guid.CreateVersion7(),
         };
 
-        db.ConversationMembers.Add(member);
+        if (channel is null)
+        {
+            channel = new ConversationEntity
+            {
+                Kind = ConversationKind.Guild,
+                GuildId = guildId,
+                CreatedByUserId = userId,
+                CreatedAt = now,
+                Members = [member],
+            };
+            member.HistoryStartMessageId = null;
+            db.Conversations.Add(channel);
+        }
+        else
+        {
+            member.ConversationId = channel.Id;
+            db.ConversationMembers.Add(member);
+        }
+
         return member;
     }
 
