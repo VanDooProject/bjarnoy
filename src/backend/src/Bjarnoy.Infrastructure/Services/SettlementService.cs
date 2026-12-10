@@ -642,26 +642,25 @@ public sealed class SettlementService(
             cancellationToken);
 
     /// <summary>
-    /// Every claim disc of every realm in <paramref name="worldId"/> — yours or another player's, Longhouse discs and tower discs
-    /// alike (connected towers, as <see cref="PlayerRealms"/> resolves them) — as (centre, radius) pairs, for
-    /// <c>Settlers.Founding.IsHexFoundable</c>'s spacing check (issue #55 §4). Every settlement's centre also counts as a
-    /// (centre, 0) entry: a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken, so it still blocks founding.
+    /// Every claim disc in <paramref name="worldId"/> that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
+    /// another player's, allies included: Longhouse discs and tower discs alike (connected towers, as <see cref="PlayerRealms"/>
+    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). The founding
+    /// player's own discs are left out: settlers may found on a free hex inside their own claim.
     /// </summary>
-    public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetClaimDiscsAsync(
-        Guid worldId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
+        Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
     {
         var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var centres = await _dbContext.Settlements
+        // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
+        var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
+        var owners = await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.CentreQ, s.CentreR })
+            .Select(s => new { s.Id, s.UserId, s.OwnerId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return
-        [
-            .. realms.SelectMany(r => r.Value.DiscsOf(r.Key)),
-            .. centres.Select(c => (new HexCoord(c.CentreQ, c.CentreR), 0)),
-        ];
+        var own = owners.Where(o => PlayerRealms.PlayerKey(o.UserId, o.OwnerId) == founder).Select(o => o.Id).ToHashSet();
+        return [.. realms.Where(r => !own.Contains(r.Key)).SelectMany(r => r.Value.DiscsOf(r.Key))];
     }
 
     /// <summary>

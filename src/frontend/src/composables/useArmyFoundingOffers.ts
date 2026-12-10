@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../stores/world';
 import { useUnitCatalogueStore } from '../stores/unitCatalogue';
 import { DEMO_MODE } from '../config';
-import { foundingLock, foundingOfferAt, isCampSite, MINIMUM_SPACING, type FoundingLock, type FoundingOfferKind } from '../lib/founding';
+import { foundingLock, foundingOfferAt, isCampSite, type FoundingLock, type FoundingOfferKind } from '../lib/founding';
 import { armyStandingHex, foundingArmiesStandingAt, settlersForFoundingLock, type FoundingMission } from '../lib/units/foundingSources';
 import type { AxialCoord } from '../lib/hex/coords';
 import type { MessageSchema } from '../i18n/schema';
@@ -39,35 +39,34 @@ export function useArmyFoundingOffers() {
 
   /**
    * The founding bubble a hex gets, for the tile ring and the army ring alike (the one decision lives in `foundingOfferAt`):
-   * `null` where founding is never possible, otherwise its label, and disabled with a hint when the hex is too close to a realm
-   * (checked first, it is about the hex) or the settlers / renown lock holds. `settlesHere`: an own army stands on the hex.
+   * `null` where founding is never possible (a claimed or occupied hex included), otherwise its label, disabled with a hint
+   * when the settlers / renown lock holds. `settlesHere`: an own army stands on the hex.
    */
   function foundingBubbleAt(
     coord: AxialCoord,
     settlesHere: boolean,
   ): { id: FoundingOfferKind; label: string; disabled: boolean; hint?: string } | null {
-    const offer = foundingOfferAt(
-      coord,
+    const tile = world.model.getTile(coord.q, coord.r);
+    if (!tile) return null;
+    const kind = foundingOfferAt(
+      tile,
       world.model.terrainOf,
       (c) => world.model.getRiverTile(c.q, c.r),
       (c) => world.model.giantAnchorAt(c),
       world.model.allClaimDiscs(),
       settlesHere,
     );
-    if (!offer) return null;
+    if (!kind) return null;
     // Any realm's garrison or own army out in the field with a full convoy unlocks it, not only the open realm's.
     const lock = foundingLock(settlersForFoundingLock(world.sendRealms, catalogue.byType), world.hud.renown);
     const label = t(
-      offer.kind === 'land-here'
+      kind === 'land-here'
         ? 'hud.ringMenu.actions.landHere'
-        : offer.kind === 'settle-here'
+        : kind === 'settle-here'
           ? 'hud.ringMenu.actions.settleHere'
           : 'hud.ringMenu.actions.sendSettlers',
     );
-    if (offer.tooClose) {
-      return { id: offer.kind, label, disabled: true, hint: t('hud.ringMenu.actions.foundTooClose', { hexes: MINIMUM_SPACING }) };
-    }
-    return { id: offer.kind, label, disabled: lock !== null, hint: lock ? foundingLockHint(lock) : undefined };
+    return { id: kind, label, disabled: lock !== null, hint: lock ? foundingLockHint(lock) : undefined };
   }
 
   /** The founding offers of one own army; empty unless it stands (not marching) on a hex where it can found or set up a camp. */
@@ -81,8 +80,7 @@ export function useArmyFoundingOffers() {
     const tile = world.model.getTile(coord.q, coord.r);
     const riverAt = (c: { q: number; r: number }) => world.model.getRiverTile(c.q, c.r);
     const offers: ArmyFoundingOffer[] = [];
-    // A realm is founded on unclaimed land only, as the tile ring offers it.
-    if (tile && !tile.ownerId && standsHere('found')) {
+    if (tile && standsHere('found')) {
       const bubble = foundingBubbleAt(coord, true);
       if (bubble) {
         offers.push({ id: 'found', mission: 'found', label: bubble.label, disabled: bubble.disabled, hint: bubble.hint, coord });

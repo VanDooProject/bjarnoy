@@ -1649,8 +1649,8 @@ export class WorldModel {
   }
 
   /**
-   * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What the settlers' founding
-   * spacing is measured against, mirroring the backend's all-realm discs. Every settlement's centre also counts as a radius-0 disc:
+   * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What a founding hex must lie
+   * outside of (`isHexClaimed`); the server holds the same rule against the discs of the other realms. Every settlement's centre also counts as a radius-0 disc:
    * a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken and still blocks founding.
    */
   allClaimDiscs(): ClaimDisc[] {

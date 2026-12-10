@@ -65,10 +65,10 @@ describe('FoundingView', () => {
     wrapper.unmount();
   });
 
-  it('states the spacing, the starting stock and the claim radius of a new settlement', async () => {
+  it('states the placement, the starting stock and the claim radius of a new settlement', async () => {
     const wrapper = await mountPage();
 
-    expect(wrapper.get('#where').text()).toContain('At least 15 hexes beyond every claim border');
+    expect(wrapper.get('#where').text()).toContain('On a free spot.');
     const fresh = wrapper.get('#new').text();
     expect(fresh).toContain('Its claim reaches 2 hexes, 3 from level 2');
     expect(fresh).toContain('hold 700 each of wood, brick and food, and no iron');
