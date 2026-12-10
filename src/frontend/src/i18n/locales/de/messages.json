@@ -12,7 +12,6 @@
   },
   "conversation": {
     "loadError": "Diese Unterhaltung konnte nicht geladen werden.",
-    "noSuchPlayer": "Diesen Spieler gibt es nicht.",
     "read": "Gelesen {date}",
     "unread": "Ungelesen",
     "report": "Melden",
@@ -29,6 +28,25 @@
       "reasonRequired": "Ein Grund ist erforderlich.",
       "send": "Meldung senden",
       "sendError": "Die Meldung konnte nicht gesendet werden."
-    }
+    },
+    "noSuchConversation": "Diese Unterhaltung gibt es nicht.",
+    "leave": "Gruppe verlassen",
+    "leaveConfirm": "Gruppe wirklich verlassen?",
+    "leaveError": "Die Gruppe konnte nicht verlassen werden."
+  },
+  "attachmentsPreview": "{count} Bericht | {count} Berichte",
+  "previewFrom": "{name}: {text}",
+  "players": "{count} Spieler | {count} Spieler",
+  "members": "{count} Mitglied | {count} Mitglieder",
+  "newGroup": {
+    "button": "Neue Gruppe",
+    "title": "Neue Gruppe",
+    "name": "Name",
+    "players": "Spieler",
+    "search": "Spieler suchen",
+    "loadError": "Die Spieler konnten nicht geladen werden.",
+    "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
+    "start": "Gruppe starten · {count} Spieler",
+    "error": "Die Gruppe konnte nicht gestartet werden."
   }
 }

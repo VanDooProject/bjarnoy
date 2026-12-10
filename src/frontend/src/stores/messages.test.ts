@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConversationResponse } from '../api/types';
+import { conversationItem } from '../test/messagesFixtures';
 import { CONVERSATIONS_PAGE_SIZE, useMessagesStore } from './messages';
 
 const api = vi.hoisted(() => ({
   listConversations: vi.fn(),
+  getConversationsUnreadCount: vi.fn(),
   markConversationRead: vi.fn(),
 }));
 vi.mock('../api/client', async (importOriginal) => {
@@ -13,27 +14,22 @@ vi.mock('../api/client', async (importOriginal) => {
   return { ...actual, api };
 });
 
-function conversation(id: string, unread = 0, sentAt = '2026-01-01T00:00:00Z'): ConversationResponse {
-  return {
-    otherUserId: id,
-    otherUserName: id,
-    otherDisplayName: null,
-    unreadCount: unread,
-    lastMessage: { id: `m-${id}`, senderUserId: id, recipientUserId: 'me', body: 'hi', sentAt, readAt: null, readReceiptVisible: false },
-  };
-}
+const conversation = (id: string, unread = 0, sentAt = '2026-01-01T00:00:00Z') =>
+  conversationItem(id, unread, { lastMessage: { id: `m-${id}`, senderUserId: id, senderName: id, bodyPreview: 'hi', attachmentCount: 0, sentAt } });
 
 describe('messages store', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
     vi.resetAllMocks();
+    api.getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
   });
 
-  it('sums the unread counts of the loaded conversations', async () => {
+  it('takes the unread total from the server, not from the loaded rows', async () => {
+    api.getConversationsUnreadCount.mockResolvedValue({ unread: 7 });
     api.listConversations.mockResolvedValue({ items: [conversation('a', 2), conversation('b', 0), conversation('c', 1)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     const store = useMessagesStore();
     await store.load();
-    expect(store.unreadCount).toBe(3);
+    expect(store.unreadCount).toBe(7);
     expect(store.loaded).toBe(true);
     expect(store.hasMore).toBe(false);
   });
@@ -46,8 +42,8 @@ describe('messages store', () => {
     expect(store.hasMore).toBe(true);
     api.listConversations.mockResolvedValueOnce({ items: [conversation('u0'), conversation('old')], page: 2, pageSize: CONVERSATIONS_PAGE_SIZE });
     await store.loadMore();
-    expect(store.items.map((c) => c.otherUserId).filter((id) => id === 'u0')).toHaveLength(1);
-    expect(store.items.at(-1)?.otherUserId).toBe('old');
+    expect(store.items.map((c) => c.id).filter((id) => id === 'u0')).toHaveLength(1);
+    expect(store.items.at(-1)?.id).toBe('old');
     expect(store.hasMore).toBe(false);
   });
 
@@ -58,13 +54,15 @@ describe('messages store', () => {
     await store.load();
     api.listConversations.mockResolvedValueOnce({ items: [conversation('old')], page: 2, pageSize: CONVERSATIONS_PAGE_SIZE });
     await store.loadMore();
+    api.getConversationsUnreadCount.mockResolvedValueOnce({ unread: CONVERSATIONS_PAGE_SIZE });
     api.listConversations.mockResolvedValueOnce({ items: first.map((c) => ({ ...c, unreadCount: 1 })), page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     await store.load();
-    expect(store.items.some((c) => c.otherUserId === 'old')).toBe(true);
+    expect(store.items.some((c) => c.id === 'old')).toBe(true);
     expect(store.unreadCount).toBe(CONVERSATIONS_PAGE_SIZE);
   });
 
   it('marking a conversation read drops its count at once and refreshes the list', async () => {
+    api.getConversationsUnreadCount.mockResolvedValueOnce({ unread: 3 });
     api.listConversations.mockResolvedValueOnce({ items: [conversation('a', 3)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     const store = useMessagesStore();
     await store.load();
@@ -96,7 +94,7 @@ describe('messages store', () => {
     api.listConversations.mockResolvedValueOnce({ items: [conversation('new', 0)], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     await store.markRead('new');
     expect(api.listConversations).toHaveBeenCalledTimes(1);
-    expect(store.items.map((c) => c.otherUserId)).toEqual(['new']);
+    expect(store.items.map((c) => c.id)).toEqual(['new']);
   });
 
   it('flags a failed fetch and clears the flag on the next success', async () => {
@@ -117,5 +115,30 @@ describe('messages store', () => {
     store.reset();
     expect(store.pollHandle).toBeNull();
     expect(store.items).toEqual([]);
+  });
+
+  it('sorts guild chats, groups and direct chats into one list by newest message', async () => {
+    api.listConversations.mockResolvedValue({
+      items: [
+        conversation('direct-old', 0, '2026-01-01T10:00:00Z'),
+        conversationItem('guild', 0, { kind: 'guild', lastMessage: { ...conversation('x').lastMessage!, sentAt: '2026-01-03T10:00:00Z' } }),
+        conversationItem('group', 0, { kind: 'group', lastMessage: { ...conversation('x').lastMessage!, sentAt: '2026-01-02T10:00:00Z' } }),
+        conversationItem('quiet', 0, { lastMessage: null, createdAt: '2026-01-04T10:00:00Z' }),
+      ],
+      page: 1,
+      pageSize: CONVERSATIONS_PAGE_SIZE,
+    });
+    const store = useMessagesStore();
+    await store.load();
+    expect(store.items.map((c) => c.id)).toEqual(['quiet', 'guild', 'group', 'direct-old']);
+  });
+
+  it('puts a new conversation first and drops a left one', () => {
+    const store = useMessagesStore();
+    store.items = [conversation('a', 0, '2026-01-01T00:00:00Z')];
+    store.upsert(conversationItem('g', 0, { kind: 'group', lastMessage: null, createdAt: '2026-02-01T00:00:00Z' }));
+    expect(store.items.map((c) => c.id)).toEqual(['g', 'a']);
+    store.remove('g');
+    expect(store.items.map((c) => c.id)).toEqual(['a']);
   });
 });

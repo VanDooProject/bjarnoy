@@ -55,14 +55,14 @@ watch(
         <HudPanelExpandButton :label="t('messages.panel.open')" data-testid="messages-panel-expand" @click="expand" />
       </span>
     </div>
-    <ConversationPanelThread v-if="openId" :key="openId" :user-id="openId" @name="openName = $event" />
+    <ConversationPanelThread v-if="openId" :key="openId" :conversation-id="openId" @name="openName = $event" />
     <div v-else class="rows">
       <ConversationRow
         v-for="conversation in rows"
-        :key="conversation.otherUserId"
+        :key="conversation.id"
         :conversation="conversation"
         compact
-        @open="open(conversation.otherUserId, conversationName(conversation))"
+        @open="open(conversation.id, conversationName(conversation))"
       />
     </div>
   </section>

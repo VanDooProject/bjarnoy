@@ -4,167 +4,175 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ConversationThread from './ConversationThread.vue';
-import type { MessageResponse, ProfileResponse } from '../../api/types';
+import type { ConversationItemResponse } from '../../api/types';
 import { ApiError } from '../../api/client';
 import { useAuthStore } from '../../stores/auth';
 import { useMessagesStore } from '../../stores/messages';
+import { chatMessage as message, conversationItem } from '../../test/messagesFixtures';
 import { createTestI18n } from '../../test/i18n';
 import enMessages from '../../i18n/locales/en/messages.json';
 
-const { getProfile, getConversation, markConversationRead, sendMessage, reportMessage, listConversations } = vi.hoisted(() => ({
-  getProfile: vi.fn(),
-  getConversation: vi.fn(),
-  markConversationRead: vi.fn(),
-  sendMessage: vi.fn(),
-  reportMessage: vi.fn(),
-  listConversations: vi.fn(),
-}));
+const { getConversation, getConversationMessages, markConversationRead, sendConversationMessage, reportMessage, listConversations, getConversationsUnreadCount, leaveConversation } =
+  vi.hoisted(() => ({
+    getConversation: vi.fn(),
+    getConversationMessages: vi.fn(),
+    markConversationRead: vi.fn(),
+    sendConversationMessage: vi.fn(),
+    reportMessage: vi.fn(),
+    listConversations: vi.fn(),
+    getConversationsUnreadCount: vi.fn(),
+    leaveConversation: vi.fn(),
+  }));
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { getProfile, getConversation, markConversationRead, sendMessage, reportMessage, listConversations },
+    api: { getConversation, getConversationMessages, markConversationRead, sendConversationMessage, reportMessage, listConversations, getConversationsUnreadCount, leaveConversation },
   };
 });
 
 // The thread renders <router-link> for the other player's profile: a real (memory-history) router resolves it to an <a href>.
-async function mountThread(userId = 'other-1') {
+async function mountThread(conversationId = 'other-1') {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
   await router.push('/settlement');
   return mount(ConversationThread, {
-    props: { userId },
+    props: { conversationId },
     global: { plugins: [router, createTestI18n({ messages: enMessages })], stubs: { teleport: true } },
   });
 }
 
-function profile(overrides: Partial<ProfileResponse> = {}): ProfileResponse {
-  return { id: 'other-1', userName: 'floki', displayName: null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1, ...overrides };
-}
-
-function message(overrides: Partial<MessageResponse> = {}): MessageResponse {
-  return {
-    id: 'msg-1',
-    senderUserId: 'other-1',
-    recipientUserId: 'user-1',
-    body: 'hey there',
-    sentAt: '2026-01-16T12:00:00Z',
-    readAt: null,
-    readReceiptVisible: false,
-    ...overrides,
-  };
-}
+const direct = (over: Partial<ConversationItemResponse> = {}) =>
+  conversationItem('other-1', 0, { otherUser: { id: 'other-1', userName: 'floki', displayName: null }, ...over });
+const emptyPage = { items: [], totalCount: 0, page: 1, pageSize: 50 };
 
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
   markConversationRead.mockResolvedValue({ markedRead: 0 });
   listConversations.mockResolvedValue({ items: [], page: 1, pageSize: 20 });
+  getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
+  getConversation.mockResolvedValue(direct());
   useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
 });
 
 describe('ConversationThread', () => {
   it('loads the thread oldest-first and marks it read', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({
+    getConversationMessages.mockResolvedValue({
       items: [message({ id: 'msg-2', body: 'second', sentAt: '2026-01-16T12:05:00Z' }), message({ id: 'msg-1', body: 'first' })],
       totalCount: 2,
       page: 1,
       pageSize: 50,
     });
-
     const wrapper = await mountThread();
     await flushPromises();
-
     expect(wrapper.findAll('.body').map((b) => b.text())).toEqual(['first', 'second']);
+    expect(getConversationMessages).toHaveBeenCalledWith('other-1', { page: 1, pageSize: 50 });
     expect(markConversationRead).toHaveBeenCalledWith('other-1');
   });
 
   it('drops the unread count of the conversation in the store once it is open', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({ items: [message()], totalCount: 1, page: 1, pageSize: 50 });
+    getConversationMessages.mockResolvedValue({ items: [message()], totalCount: 1, page: 1, pageSize: 50 });
     const store = useMessagesStore();
-    store.items = [{ otherUserId: 'other-1', otherUserName: 'floki', otherDisplayName: null, lastMessage: message(), unreadCount: 2 }];
-    mountThread();
+    store.items = [direct({ unreadCount: 2 })];
+    store.unread = 2;
+    await mountThread();
     await flushPromises();
     expect(store.unreadCount).toBe(0);
   });
 
   it('shows a reply that arrives while the thread is open and marks it read', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({ items: [message({ id: 'msg-1', body: 'first' })], totalCount: 1, page: 1, pageSize: 50 });
+    getConversationMessages.mockResolvedValue({ items: [message({ id: 'msg-1', body: 'first' })], totalCount: 1, page: 1, pageSize: 50 });
     const store = useMessagesStore();
-    const row = { otherUserId: 'other-1', otherUserName: 'floki', otherDisplayName: null };
-    store.items = [{ ...row, lastMessage: message({ id: 'msg-1' }), unreadCount: 0 }];
+    store.items = [direct()];
     const wrapper = await mountThread();
     await flushPromises();
     expect(markConversationRead).toHaveBeenCalledTimes(1);
 
     // The store's poll brings the other player's new message into this conversation's row.
-    const reply = message({ id: 'msg-2', body: 'a reply', sentAt: '2026-01-16T12:30:00Z' });
-    getConversation.mockResolvedValue({ items: [reply, message({ id: 'msg-1', body: 'first' })], totalCount: 2, page: 1, pageSize: 50 });
-    store.items = [{ ...row, lastMessage: reply, unreadCount: 1 }];
+    getConversationMessages.mockResolvedValue({
+      items: [message({ id: 'msg-2', body: 'a reply', sentAt: '2026-01-16T12:30:00Z' }), message({ id: 'msg-1', body: 'first' })],
+      totalCount: 2,
+      page: 1,
+      pageSize: 50,
+    });
+    store.items = [direct({ unreadCount: 1, lastMessage: { id: 'msg-2', senderUserId: 'other-1', senderName: 'floki', bodyPreview: 'a reply', attachmentCount: 0, sentAt: '2026-01-16T12:30:00Z' } })];
     await flushPromises();
 
     expect(wrapper.findAll('.body').map((b) => b.text())).toEqual(['first', 'a reply']);
     expect(markConversationRead).toHaveBeenCalledTimes(2);
   });
 
-  it('names the other player and links to their profile window', async () => {
-    getProfile.mockResolvedValue(profile({ displayName: 'Floki Vilgerdarson' }));
-    getConversation.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+  it('names the other player in a direct chat and links to their profile window, without sender names on the bubbles', async () => {
+    getConversation.mockResolvedValue(direct({ otherUser: { id: 'other-1', userName: 'floki', displayName: 'Floki Vilgerdarson' } }));
+    getConversationMessages.mockResolvedValue({ items: [message()], totalCount: 1, page: 1, pageSize: 50 });
     const wrapper = await mountThread();
     await flushPromises();
     const who = wrapper.get('.who');
     expect(who.text()).toBe('Floki Vilgerdarson');
     expect(who.attributes('href')).toBe('/settlement?profile=floki');
+    expect(wrapper.find('[data-testid="message-sender"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="leave-group"]').exists()).toBe(false);
   });
 
-  it('sends a message, appends it to the thread and refreshes the list', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
-    sendMessage.mockResolvedValue(message({ id: 'msg-new', senderUserId: 'user-1', body: 'hello!' }));
+  it('shows the guild name and tag, and the sender name above other players\' messages only', async () => {
+    getConversation.mockResolvedValue(conversationItem('gc', 0, { kind: 'guild', memberCount: 12 }));
+    getConversationMessages.mockResolvedValue({
+      items: [
+        message({ id: 'b', senderUserId: 'user-1', senderUserName: 'ragnar', body: 'mine' }),
+        message({ id: 'a', senderUserId: 's', senderUserName: 'sigrid', senderDisplayName: 'Sigrid Gull', body: 'theirs', sentAt: '2026-01-16T11:00:00Z' }),
+      ],
+      totalCount: 2,
+      page: 1,
+      pageSize: 50,
+    });
+    const wrapper = await mountThread('gc');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="conversation-title"]').text()).toBe('Guild gc');
+    expect(wrapper.text()).toContain('[IRN] · 12 members');
+    const senders = wrapper.findAll('[data-testid="message-sender"]');
+    expect(senders.map((s) => s.text())).toEqual(['Sigrid Gull']);
+    expect(wrapper.find('[data-testid="leave-group"]').exists()).toBe(false);
+  });
 
+  it('sends a message to the conversation, appends it to the thread and refreshes the list', async () => {
+    getConversationMessages.mockResolvedValue(emptyPage);
+    sendConversationMessage.mockResolvedValue(message({ id: 'msg-new', senderUserId: 'user-1', body: 'hello!' }));
     const wrapper = await mountThread();
     await flushPromises();
     await wrapper.find('textarea').setValue('hello!');
     await wrapper.get('.send').trigger('click');
     await flushPromises();
-
-    expect(sendMessage).toHaveBeenCalledWith({ recipientUserId: 'other-1', body: 'hello!' });
+    expect(sendConversationMessage).toHaveBeenCalledWith('other-1', { body: 'hello!' });
     expect(wrapper.find('.body').text()).toBe('hello!');
     expect(listConversations).toHaveBeenCalled();
   });
 
   it('caps the composer at 2000 characters', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+    getConversationMessages.mockResolvedValue(emptyPage);
     const wrapper = await mountThread();
     await flushPromises();
     expect(wrapper.get('textarea').attributes('maxlength')).toBe('2000');
   });
 
-  it('lets the recipient report a message, then hides the report link for it', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({ items: [message()], totalCount: 1, page: 1, pageSize: 50 });
+  it('lets a player report a message in a group chat too, then hides the report link for it', async () => {
+    getConversation.mockResolvedValue(conversationItem('grp', 0, { kind: 'group' }));
+    getConversationMessages.mockResolvedValue({ items: [message()], totalCount: 1, page: 1, pageSize: 50 });
     reportMessage.mockResolvedValue({});
-
-    const wrapper = await mountThread();
+    const wrapper = await mountThread('grp');
     await flushPromises();
     await wrapper.find('.report-link').trigger('click');
     await wrapper.find('.report-dialog input').setValue('harassment');
     await wrapper.findAll('button').find((b) => b.text() === 'Send report')!.trigger('click');
     await flushPromises();
-
     expect(reportMessage).toHaveBeenCalledWith('msg-1', { reason: 'harassment' });
     expect(wrapper.find('.report-link').exists()).toBe(false);
     expect(wrapper.text()).toContain('Reported');
   });
 
   it('shows a read receipt only when the backend marks it visible', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({
-      items: [message({ senderUserId: 'user-1', recipientUserId: 'other-1', readAt: '2026-01-16T13:00:00Z', readReceiptVisible: true })],
+    getConversationMessages.mockResolvedValue({
+      items: [message({ senderUserId: 'user-1', readAt: '2026-01-16T13:00:00Z', readReceiptVisible: true })],
       totalCount: 1,
       page: 1,
       pageSize: 50,
@@ -175,8 +183,7 @@ describe('ConversationThread', () => {
   });
 
   it('aligns the own messages to the right', async () => {
-    getProfile.mockResolvedValue(profile());
-    getConversation.mockResolvedValue({
+    getConversationMessages.mockResolvedValue({
       items: [message({ id: 'b', senderUserId: 'user-1', body: 'mine' }), message({ id: 'a', body: 'theirs', sentAt: '2026-01-16T11:00:00Z' })],
       totalCount: 2,
       page: 1,
@@ -189,20 +196,60 @@ describe('ConversationThread', () => {
     expect(rows[1]!.classes()).toContain('mine');
   });
 
-  it('says there is no such player on a 404, with no composer', async () => {
-    getProfile.mockRejectedValue(new ApiError(404, undefined));
+  it('says there is no such conversation on a 404, with no composer', async () => {
     getConversation.mockRejectedValue(new ApiError(404, undefined));
+    getConversationMessages.mockRejectedValue(new ApiError(404, undefined));
     const wrapper = await mountThread('nobody');
     await flushPromises();
-    expect(wrapper.get('[data-testid="conversation-error"]').text()).toBe('No such player.');
+    expect(wrapper.get('[data-testid="conversation-error"]').text()).toBe('No such conversation.');
     expect(wrapper.find('textarea').exists()).toBe(false);
   });
 
   it('shows a load error for any other failure', async () => {
-    getProfile.mockRejectedValue(new Error('boom'));
-    getConversation.mockResolvedValue({ items: [], totalCount: 0, page: 1, pageSize: 50 });
+    getConversation.mockRejectedValue(new Error('boom'));
+    getConversationMessages.mockResolvedValue(emptyPage);
     const wrapper = await mountThread();
     await flushPromises();
     expect(wrapper.get('[data-testid="conversation-error"]').text()).toBe('Could not load this conversation.');
+  });
+});
+
+describe('ConversationThread in a group', () => {
+  beforeEach(() => {
+    getConversation.mockResolvedValue(conversationItem('grp', 0, { kind: 'group', name: 'Skarvnes pact', memberCount: 3 }));
+    getConversationMessages.mockResolvedValue(emptyPage);
+  });
+
+  it('shows the group name and player count', async () => {
+    const wrapper = await mountThread('grp');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="conversation-title"]').text()).toBe('Skarvnes pact');
+    expect(wrapper.text()).toContain('3 players');
+  });
+
+  it('asks before leaving, leaves, drops the group from the list and tells the window', async () => {
+    leaveConversation.mockResolvedValue(undefined);
+    const store = useMessagesStore();
+    store.items = [conversationItem('grp', 0, { kind: 'group' })];
+    const wrapper = await mountThread('grp');
+    await flushPromises();
+    await wrapper.get('[data-testid="leave-group"]').trigger('click');
+    expect(leaveConversation).not.toHaveBeenCalled();
+    await wrapper.get('[data-testid="leave-confirm"]').trigger('click');
+    await flushPromises();
+    expect(leaveConversation).toHaveBeenCalledWith('grp');
+    expect(store.items).toEqual([]);
+    expect(wrapper.emitted('left')).toHaveLength(1);
+  });
+
+  it('keeps the thread and shows the error when leaving fails', async () => {
+    leaveConversation.mockRejectedValue(new ApiError(400, { title: 'Only a group can be left.' }));
+    const wrapper = await mountThread('grp');
+    await flushPromises();
+    await wrapper.get('[data-testid="leave-group"]').trigger('click');
+    await wrapper.get('[data-testid="leave-confirm"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('left')).toBeUndefined();
+    expect(wrapper.text()).toContain('Only a group can be left.');
   });
 });

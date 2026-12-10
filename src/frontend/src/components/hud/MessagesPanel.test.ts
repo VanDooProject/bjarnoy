@@ -5,7 +5,7 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import MessagesPanel from './MessagesPanel.vue';
-import type { ConversationResponse } from '../../api/types';
+import { chatMessage, conversationItem } from '../../test/messagesFixtures';
 import { MESSAGES_PANEL_ROWS } from '../../lib/messages/conversation';
 import { useAuthStore } from '../../stores/auth';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
@@ -13,26 +13,24 @@ import { useMessagesStore } from '../../stores/messages';
 import { createTestI18n } from '../../test/i18n';
 import enMessages from '../../i18n/locales/en/messages.json';
 
-const { getProfile, getConversation, markConversationRead, sendMessage, listConversations } = vi.hoisted(() => ({
-  getProfile: vi.fn(),
+const { getConversation, getConversationMessages, markConversationRead, sendConversationMessage, listConversations, getConversationsUnreadCount } = vi.hoisted(() => ({
   getConversation: vi.fn(),
+  getConversationMessages: vi.fn(),
   markConversationRead: vi.fn(),
-  sendMessage: vi.fn(),
+  sendConversationMessage: vi.fn(),
   listConversations: vi.fn(),
+  getConversationsUnreadCount: vi.fn(),
 }));
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { getProfile, getConversation, markConversationRead, sendMessage, listConversations } };
+  return { ...actual, api: { getConversation, getConversationMessages, markConversationRead, sendConversationMessage, listConversations, getConversationsUnreadCount } };
 });
 
-function conversation(n: number, unread: number): ConversationResponse {
-  return {
-    otherUserId: `u-${n}`,
-    otherUserName: `user${n}`,
-    otherDisplayName: n === 1 ? 'Floki Vilgerdarson' : null,
-    unreadCount: unread,
-    lastMessage: { id: `m-${n}`, senderUserId: `u-${n}`, recipientUserId: 'me', body: `message ${n}`, sentAt: '2026-01-10T12:00:00Z', readAt: null, readReceiptVisible: false },
-  };
+function conversation(n: number, unread: number) {
+  return conversationItem(`u-${n}`, unread, {
+    otherUser: { id: `u-${n}`, userName: `user${n}`, displayName: n === 1 ? 'Floki Vilgerdarson' : null },
+    lastMessage: { id: `m-${n}`, senderUserId: `u-${n}`, senderName: `user${n}`, bodyPreview: `message ${n}`, attachmentCount: 0, sentAt: '2026-01-10T12:00:00Z' },
+  });
 }
 
 function mountPanel(router: Router) {
@@ -46,16 +44,17 @@ describe('MessagesPanel', () => {
     router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
     await router.push('/settlement');
     vi.clearAllMocks();
-    getProfile.mockImplementation((id: string) => Promise.resolve({ id, userName: `user${id.slice(2)}`, displayName: id === 'u-1' ? 'Floki Vilgerdarson' : null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1 }));
-    getConversation.mockResolvedValue({
+    getConversation.mockImplementation((id: string) => Promise.resolve(conversation(Number(id.slice(2)), 0)));
+    getConversationMessages.mockResolvedValue({
       items: [
-        { id: 'b', senderUserId: 'me', recipientUserId: 'u-2', body: 'mine', sentAt: '2026-01-10T12:05:00Z', readAt: null, readReceiptVisible: false },
-        { id: 'a', senderUserId: 'u-2', recipientUserId: 'me', body: 'theirs', sentAt: '2026-01-10T12:00:00Z', readAt: null, readReceiptVisible: false },
+        chatMessage({ id: 'b', senderUserId: 'me', senderUserName: 'ragnar', body: 'mine', sentAt: '2026-01-10T12:05:00Z' }),
+        chatMessage({ id: 'a', senderUserId: 'u-2', senderUserName: 'user2', body: 'theirs', sentAt: '2026-01-10T12:00:00Z' }),
       ],
       totalCount: 2,
       page: 1,
       pageSize: 50,
     });
+    getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
     markConversationRead.mockResolvedValue({ markedRead: 1 });
     listConversations.mockResolvedValue({ items: [], page: 1, pageSize: 20 });
     useAuthStore().user = { id: 'me', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
@@ -63,6 +62,7 @@ describe('MessagesPanel', () => {
 
   it('lists only the newest conversations with name, last message and unread pill, and the unread total in the header', () => {
     useMessagesStore().items = [1, 2, 3, 4, 5, 6, 7].map((n) => conversation(n, n === 1 ? 2 : n === 2 ? 1 : 0));
+    useMessagesStore().unread = 3;
     const wrapper = mountPanel(router);
     const rows = wrapper.findAll('[data-testid="conversation-row"]');
     expect(rows).toHaveLength(MESSAGES_PANEL_ROWS);
@@ -111,14 +111,14 @@ describe('MessagesPanel', () => {
 
   it('sends a reply from the panel', async () => {
     useMessagesStore().items = [conversation(2, 0)];
-    sendMessage.mockResolvedValue({ id: 'new', senderUserId: 'me', recipientUserId: 'u-2', body: 'ok!', sentAt: '2026-01-10T13:00:00Z', readAt: null, readReceiptVisible: false });
+    sendConversationMessage.mockResolvedValue(chatMessage({ id: 'new', senderUserId: 'me', body: 'ok!', sentAt: '2026-01-10T13:00:00Z' }));
     const wrapper = mountPanel(router);
     await wrapper.get('[data-testid="conversation-row"]').trigger('click');
     await flushPromises();
     await wrapper.get('[data-testid="message-input"]').setValue('ok!');
     await wrapper.get('[data-testid="message-send"]').trigger('click');
     await flushPromises();
-    expect(sendMessage).toHaveBeenCalledWith({ recipientUserId: 'u-2', body: 'ok!' });
+    expect(sendConversationMessage).toHaveBeenCalledWith('u-2', { body: 'ok!' });
     expect(wrapper.findAll('.body').map((b) => b.text()).at(-1)).toBe('ok!');
     expect((wrapper.get('[data-testid="message-input"]').element as HTMLInputElement).value).toBe('');
   });

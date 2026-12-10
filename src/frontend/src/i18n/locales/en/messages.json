@@ -12,7 +12,6 @@
   },
   "conversation": {
     "loadError": "Could not load this conversation.",
-    "noSuchPlayer": "No such player.",
     "read": "Read {date}",
     "unread": "Unread",
     "report": "Report",
@@ -29,6 +28,25 @@
       "reasonRequired": "A reason is required.",
       "send": "Send report",
       "sendError": "Could not send the report."
-    }
+    },
+    "noSuchConversation": "No such conversation.",
+    "leave": "Leave group",
+    "leaveConfirm": "Leave this group?",
+    "leaveError": "Could not leave the group."
+  },
+  "attachmentsPreview": "{count} report | {count} reports",
+  "previewFrom": "{name}: {text}",
+  "players": "{count} player | {count} players",
+  "members": "{count} member | {count} members",
+  "newGroup": {
+    "button": "New group",
+    "title": "New group",
+    "name": "Name",
+    "players": "Players",
+    "search": "Search players",
+    "loadError": "Could not load the players.",
+    "empty": "No players to add. Groups are for members of your guild and of allied guilds.",
+    "start": "Start group · {count} players",
+    "error": "Could not start the group."
   }
 }

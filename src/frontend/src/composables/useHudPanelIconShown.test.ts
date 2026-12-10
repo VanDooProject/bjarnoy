@@ -6,7 +6,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 import { mount } from '@vue/test-utils';
-import type { ConversationResponse } from '../api/types';
+import { conversationItem } from '../test/messagesFixtures';
 import { useHudPanelContent, useHudPanelCounts, useHudPanelIconShown } from './useHudPanelContent';
 import { useAuthStore } from '../stores/auth';
 import { useMessagesStore } from '../stores/messages';
@@ -41,15 +41,7 @@ function setup() {
   return result;
 }
 
-function conversation(id: string, unread: number): ConversationResponse {
-  return {
-    otherUserId: id,
-    otherUserName: id,
-    otherDisplayName: null,
-    unreadCount: unread,
-    lastMessage: { id: `m-${id}`, senderUserId: id, recipientUserId: 'me', body: 'hi', sentAt: '2026-01-01T00:00:00Z', readAt: null, readReceiptVisible: false },
-  };
-}
+const conversation = (id: string, unread: number) => conversationItem(id, unread);
 
 describe('Reports and Messages icons', () => {
   beforeEach(() => {
@@ -82,6 +74,7 @@ describe('Reports and Messages icons', () => {
     const { content, counts } = setup();
     expect(content.messages.value).toBe(false);
     useMessagesStore().items = [conversation('a', 2), conversation('b', 0), conversation('c', 1)];
+    useMessagesStore().unread = 3;
     expect(content.messages.value).toBe(true);
     expect(counts.messages.value).toBe(3);
   });

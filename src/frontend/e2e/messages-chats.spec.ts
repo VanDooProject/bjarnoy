@@ -1,0 +1,155 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+// The Messages window against a mocked conversations API (the real two-player wiring is backend/tests/Bjarnoy.AppHost.Tests'
+// ChatFlowTests and the API's ConversationEndpointsTests): one mixed list of guild chat, group and direct chat, sender names
+// in guild/group threads, starting a group and leaving it.
+
+type Brief = { id: string; userName: string; displayName: string | null };
+const ME: Brief = { id: 'user-1', userName: 'e2e-player', displayName: 'e2e-player' };
+const SIGRID: Brief = { id: 'sigrid', userName: 'sigrid', displayName: 'Sigrid Gull' };
+const HALLA: Brief = { id: 'halla', userName: 'halla', displayName: 'Halla Rúnsdóttir' };
+const KETIL: Brief = { id: 'ketil', userName: 'ketil', displayName: null };
+
+type Conversation = { id: string; kind: string; name: string | null } & Record<string, unknown>;
+function item(over: Record<string, unknown> & { id: string; kind: string }): Conversation {
+  return { name: null, guild: null, otherUser: null, membersPreview: [], memberCount: 2, lastMessage: null, unreadCount: 0, createdAt: '2026-01-01T00:00:00Z', ...over };
+}
+const last = (id: string, senderName: string, text: string, sentAt: string) => ({ id, senderUserId: 'x', senderName, bodyPreview: text, attachmentCount: 0, sentAt });
+
+const guildChat = item({
+  id: 'guild-chat', kind: 'guild', guild: { id: 'g1', name: 'Iron Oath', tag: 'IRN' }, memberCount: 12, unreadCount: 5,
+  membersPreview: [SIGRID, HALLA], lastMessage: last('m3', 'Sigrid Gull', 'Muster at Ravnsborg at dusk.', '2026-01-16T12:52:00Z'),
+});
+const directChat = item({
+  id: 'direct-halla', kind: 'direct', otherUser: HALLA, unreadCount: 2, lastMessage: last('m2', 'Halla Rúnsdóttir', 'Peace until the next full moon?', '2026-01-16T12:40:00Z'),
+});
+const existingGroup = item({
+  id: 'group-1', kind: 'group', name: 'Skarvnes pact', memberCount: 3, membersPreview: [HALLA, KETIL], lastMessage: last('m1', 'ketil', 'I can send 300 timber.', '2026-01-16T12:10:00Z'),
+});
+
+function message(id: string, sender: Brief, body: string, sentAt: string, conversationId: string) {
+  return { id, conversationId, senderUserId: sender.id, senderUserName: sender.userName, senderDisplayName: sender.displayName, body, sentAt, attachments: [], readAt: null, readReceiptVisible: false };
+}
+
+/** A stateful stand-in for /api/v1/conversations: the list, one thread per conversation, group create and leave. */
+async function mockConversations(page: Page) {
+  const groups = [existingGroup];
+  const sent: { conversationId: string; body: unknown }[] = [];
+  const created: unknown[] = [];
+  const left: string[] = [];
+  const all = () => [guildChat, directChat, ...groups];
+  const threads: Record<string, ReturnType<typeof message>[]> = {
+    'guild-chat': [
+      message('g2', SIGRID, 'Muster at Ravnsborg at dusk.', '2026-01-16T12:52:00Z', 'guild-chat'),
+      message('g1', ME, '40 archers, leaving now.', '2026-01-16T12:48:00Z', 'guild-chat'),
+    ],
+    'direct-halla': [message('d1', HALLA, 'Peace until the next full moon?', '2026-01-16T12:40:00Z', 'direct-halla')],
+    'group-1': [message('p1', KETIL, 'I can send 300 timber.', '2026-01-16T12:10:00Z', 'group-1')],
+  };
+
+  await page.route('**/api/v1/conversations**', async (route) => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    const path = pathname.replace('/api/v1/conversations', '');
+    if (path === '/unread-count') return route.fulfill({ json: { unread: 7 } });
+    if (path === '/groups' && request.method() === 'POST') {
+      const body = request.postDataJSON() as { name: string; memberUserIds: string[] };
+      created.push(body);
+      const group = item({ id: 'group-new', kind: 'group', name: body.name, memberCount: body.memberUserIds.length + 1, membersPreview: [HALLA, KETIL], createdAt: '2026-01-17T00:00:00Z' });
+      groups.unshift(group);
+      threads['group-new'] = [];
+      return route.fulfill({ status: 201, json: group });
+    }
+    const [, id, rest] = path.split('/');
+    if (!id) return route.fulfill({ json: { items: all(), page: 1, pageSize: 20 } });
+    if (rest === 'read') return route.fulfill({ json: { markedRead: 0 } });
+    if (rest === 'members' && request.method() === 'DELETE') {
+      left.push(id);
+      groups.splice(0, groups.length, ...groups.filter((g) => g.id !== id));
+      return route.fulfill({ status: 204 });
+    }
+    if (rest === 'messages' && request.method() === 'POST') {
+      sent.push({ conversationId: id, body: request.postDataJSON() });
+      const text = (request.postDataJSON() as { body: string }).body;
+      return route.fulfill({ status: 201, json: message(`new-${sent.length}`, ME, text, '2026-01-16T13:00:00Z', id) });
+    }
+    if (rest === 'messages') return route.fulfill({ json: { items: threads[id] ?? [], totalCount: (threads[id] ?? []).length, page: 1, pageSize: 50 } });
+    if (id === 'guild-chat') return route.fulfill({ json: { ...guildChat, members: [ME, SIGRID, HALLA, KETIL] } });
+    return route.fulfill({ json: all().find((c) => c.id === id) });
+  });
+  // The player picker reads the guild's allies; there are none here.
+  await page.route('**/api/v1/guilds/g1/treaties', (route) => route.fulfill({ json: [] }));
+  return { sent, created, left };
+}
+
+test.describe('messages window with guild chat and groups', { tag: '@g2' }, () => {
+  test.beforeEach(async ({ page, adminAuth }) => {
+    await adminAuth.loginAsPlayer('e2e-player');
+    await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
+  });
+
+  test('one list holds all kinds, newest message first, and the guild thread names the sender above each bubble', async ({ page }) => {
+    const api = await mockConversations(page);
+    await page.goto('/settlement?messages');
+    const dialog = page.getByTestId('messages-modal');
+    const rows = dialog.getByTestId('conversation-row');
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0).getByTestId('conversation-avatar')).toHaveAttribute('data-kind', 'guild');
+    await expect(rows.nth(0)).toContainText('Iron Oath');
+    await expect(rows.nth(0).getByTestId('conversation-tag')).toHaveText('[IRN]');
+    await expect(rows.nth(0).getByTestId('conversation-unread')).toContainText('5');
+    await expect(rows.nth(1).getByTestId('conversation-avatar')).toHaveAttribute('data-kind', 'direct');
+    await expect(rows.nth(2).getByTestId('conversation-avatar')).toHaveAttribute('data-kind', 'group');
+    await expect(rows.nth(2).getByTestId('conversation-members')).toHaveText('3 players');
+
+    await rows.nth(0).click();
+    await expect(page).toHaveURL(/messages=guild-chat/);
+    await expect(dialog.getByTestId('message-sender')).toHaveText(['Sigrid Gull']);
+    await dialog.locator('textarea').fill('Then we hold the ford.');
+    await dialog.getByTestId('message-send').click();
+    await expect(dialog.locator('.body').last()).toHaveText('Then we hold the ford.');
+    expect(api.sent).toEqual([{ conversationId: 'guild-chat', body: { body: 'Then we hold the ford.' } }]);
+
+    // A direct chat has no sender names.
+    await rows.nth(1).click();
+    await expect(dialog.getByTestId('conversation-title')).toHaveCount(0);
+    await expect(dialog.locator('.body')).toHaveText(['Peace until the next full moon?']);
+    await expect(dialog.getByTestId('message-sender')).toHaveCount(0);
+  });
+
+  test('starts a group from the players of the guild, opens it, and leaves it again', async ({ page }) => {
+    const api = await mockConversations(page);
+    await page.goto('/settlement?messages');
+    const dialog = page.getByTestId('messages-modal');
+    await dialog.getByTestId('new-group-button').click();
+    await expect(page).toHaveURL(/messages=new/);
+
+    const players = dialog.getByTestId('new-group-player');
+    await expect(players).toHaveText(['HRHalla Rúnsdóttir', 'Kketil', 'SGSigrid Gull']);
+    const start = dialog.getByTestId('new-group-start');
+    await expect(start).toBeDisabled();
+    await dialog.getByTestId('new-group-name').fill('Ford watch');
+    await dialog.getByTestId('new-group-search').fill('halla');
+    await expect(players).toHaveCount(1);
+    await players.first().locator('input').check();
+    await dialog.getByTestId('new-group-search').fill('');
+    await players.nth(2).locator('input').check();
+    await expect(start).toHaveText('Start group · 3 players');
+    await start.click();
+
+    await expect(page).toHaveURL(/messages=group-new/);
+    expect(api.created).toEqual([{ name: 'Ford watch', memberUserIds: ['halla', 'sigrid'] }]);
+    await expect(dialog.getByTestId('conversation-title')).toHaveText('Ford watch');
+    await expect(dialog.getByTestId('conversation-row').first()).toContainText('Ford watch');
+
+    await dialog.getByTestId('leave-group').click();
+    await expect(dialog.getByTestId('leave-confirm')).toBeVisible();
+    expect(api.left).toEqual([]);
+    await dialog.getByTestId('leave-confirm').click();
+    await expect(page).toHaveURL(/\?messages(#.*)?$/);
+    expect(api.left).toEqual(['group-new']);
+    await expect(dialog.getByTestId('conversation-row')).toHaveCount(3);
+    await expect(dialog.getByTestId('messages-pick')).toBeVisible();
+  });
+});

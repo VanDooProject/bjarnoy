@@ -204,12 +204,18 @@ test.describe('account pages on a phone', { tag: '@g2' }, () => {
 test.describe('messages on a phone', { tag: '@g2' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
+  const message = { id: 'm1', conversationId: 'someone-else', senderUserId: 'someone-else', senderUserName: 'floki', senderDisplayName: null, body: 'hey there', sentAt: '2026-01-16T12:00:00Z', attachments: [], readAt: null, readReceiptVisible: false };
   const conversation = {
-    otherUserId: 'someone-else',
-    otherUserName: 'floki',
-    otherDisplayName: null,
+    id: 'someone-else',
+    kind: 'direct',
+    name: null,
+    guild: null,
+    otherUser: { id: 'someone-else', userName: 'floki', displayName: null },
+    membersPreview: [],
+    memberCount: 2,
     unreadCount: 0,
-    lastMessage: { id: 'm1', senderUserId: 'someone-else', recipientUserId: 'user-1', body: 'hey there', sentAt: '2026-01-16T12:00:00Z', readAt: null, readReceiptVisible: false },
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'm1', senderUserId: 'someone-else', senderName: 'floki', bodyPreview: 'hey there', attachmentCount: 0, sentAt: '2026-01-16T12:00:00Z' },
   };
 
   // Messages is a window over the game (`?messages`): on a phone it shows the list first, a picked conversation replaces it, and
@@ -219,14 +225,14 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
     await adminAuth.loginAsPlayer('e2e-player');
     // A selected world, as the leaderboards spec seeds it. Nothing is founded, so the window opens over the landing page.
     await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
-    await page.route('**/api/v1/messages/conversations?*', (route) => route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } }));
-    await page.route('**/api/v1/messages/conversations/someone-else**', (route) => {
-      if (route.request().method() === 'POST') return route.fulfill({ json: { markedRead: 0 } });
-      return route.fulfill({ json: { items: [conversation.lastMessage], totalCount: 1, page: 1, pageSize: 50 } });
+    await page.route('**/api/v1/conversations**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith('/unread-count')) return route.fulfill({ json: { unread: 0 } });
+      if (pathname.endsWith('/read')) return route.fulfill({ json: { markedRead: 0 } });
+      if (pathname.endsWith('/messages')) return route.fulfill({ json: { items: [message], totalCount: 1, page: 1, pageSize: 50 } });
+      if (pathname.endsWith('/someone-else')) return route.fulfill({ json: conversation });
+      return route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } });
     });
-    await page.route('**/api/v1/profiles/someone-else', (route) =>
-      route.fulfill({ json: { id: 'someone-else', userName: 'floki', displayName: null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1 } }),
-    );
     // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
     await page.goto('/messages');
     await expect(page).toHaveURL(/\/\?messages$/);
@@ -234,6 +240,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
     const dialog = page.getByTestId('messages-modal');
     await expect(dialog.getByTestId('conversation-row')).toBeVisible();
     await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
+    await expectFullyInViewport(page, dialog.getByTestId('new-group-button'), 'new group button');
 
     await dialog.getByTestId('conversation-row').click();
     await expect(page).toHaveURL(/\/\?messages=someone-else$/);

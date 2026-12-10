@@ -1,11 +1,11 @@
-// One conversation with another player: the profile, the messages (loaded, sent, marked read). The one implementation behind
+// One conversation (guild chat, group or direct chat): the conversation itself, the messages (loaded, sent, marked read). The one implementation behind
 // the Messages window's thread (components/messages/ConversationThread.vue) and the docked Messages panel's thread
 // (components/hud/MessagesPanel.vue). Opening a conversation marks it read through stores/messages.ts, which refreshes the
 // unread count; sending refreshes the list's last-message preview.
 import { computed, nextTick, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../api/client';
-import type { MessageResponse, ProfileResponse } from '../api/types';
+import type { ConversationItemResponse, ConversationMessageResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
 import { useAuthStore } from '../stores/auth';
 import { useMessagesStore } from '../stores/messages';
@@ -15,13 +15,13 @@ import { useUnsavedInput } from './useUnsavedInput';
 export const MESSAGE_BODY_MAX = 2000;
 
 /** `scrollEl` is the thread's scroll container (a template ref of the caller): kept at the newest message. */
-export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<HTMLElement | null>) {
+export function useConversation(conversationId: MaybeRefOrGetter<string>, scrollEl: Ref<HTMLElement | null>) {
   const auth = useAuthStore();
   const messagesStore = useMessagesStore();
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-  const profile = ref<ProfileResponse | null>(null);
-  const messages = ref<MessageResponse[]>([]);
+  const conversation = ref<ConversationItemResponse | null>(null);
+  const messages = ref<ConversationMessageResponse[]>([]);
   const loading = ref(true);
   const loadError = ref<string | null>(null);
 
@@ -31,22 +31,22 @@ export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<
   async function load() {
     loading.value = true;
     loadError.value = null;
-    profile.value = null;
+    conversation.value = null;
     messages.value = [];
-    const id = toValue(userId);
+    const id = toValue(conversationId);
     try {
-      const [other, page] = await Promise.all([api.getProfile(id), api.getConversation(id, { page: 1, pageSize: 50 })]);
-      profile.value = other;
+      const [item, page] = await Promise.all([api.getConversation(id), api.getConversationMessages(id, { page: 1, pageSize: 50 })]);
+      conversation.value = item;
       messages.value = page.items;
       void messagesStore.markRead(id);
     } catch (err) {
       loadError.value =
-        err instanceof ApiError && err.status === 404 ? t('messages.conversation.noSuchPlayer') : t('messages.conversation.loadError');
+        err instanceof ApiError && err.status === 404 ? t('messages.conversation.noSuchConversation') : t('messages.conversation.loadError');
     } finally {
       loading.value = false;
     }
   }
-  watch(() => toValue(userId), load, { immediate: true });
+  watch(() => toValue(conversationId), load, { immediate: true });
 
   // The newest page again, without clearing the thread: the other player wrote while it is open (the messages store's poll
   // brings their message into this conversation's row), so the reply shows up and is marked read.
@@ -54,10 +54,10 @@ export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<
   async function refresh() {
     if (refreshing) return;
     refreshing = true;
-    const id = toValue(userId);
+    const id = toValue(conversationId);
     try {
-      const page = await api.getConversation(id, { page: 1, pageSize: 50 });
-      if (id === toValue(userId)) {
+      const page = await api.getConversationMessages(id, { page: 1, pageSize: 50 });
+      if (id === toValue(conversationId)) {
         messages.value = page.items;
         void messagesStore.markRead(id);
       }
@@ -67,7 +67,7 @@ export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<
       refreshing = false;
     }
   }
-  const row = computed(() => messagesStore.items.find((c) => c.otherUserId === toValue(userId)));
+  const row = computed(() => messagesStore.items.find((c) => c.id === toValue(conversationId)));
   watch(
     () => [row.value?.lastMessage?.id, row.value?.unreadCount],
     () => {
@@ -102,7 +102,7 @@ export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<
     sending.value = true;
     sendError.value = null;
     try {
-      const message = await api.sendMessage({ recipientUserId: toValue(userId), body });
+      const message = await api.sendConversationMessage(toValue(conversationId), { body });
       messages.value = [message, ...messages.value];
       draft.value = '';
       void messagesStore.load();
@@ -115,7 +115,7 @@ export function useConversation(userId: MaybeRefOrGetter<string>, scrollEl: Ref<
     }
   }
 
-  const isMine = (message: MessageResponse) => message.senderUserId === auth.user?.id;
+  const isMine = (message: ConversationMessageResponse) => message.senderUserId === auth.user?.id;
 
-  return { profile, messages, ordered, loading, loadError, draft, sending, sendError, load, send, isMine };
+  return { conversation, messages, ordered, loading, loadError, draft, sending, sendError, load, send, isMine };
 }

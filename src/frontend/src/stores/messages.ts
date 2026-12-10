@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { api } from '../api/client';
-import type { ConversationResponse } from '../api/types';
+import type { ConversationItemResponse } from '../api/types';
+import { sortConversations } from '../lib/messages/conversation';
 
 // How often the unread count and the conversation list re-poll while the HUD is mounted: other players write at unpredictable
 // times, so this is a light poll like stores/reports.ts's.
@@ -9,13 +10,16 @@ const MESSAGE_POLL_MS = 15000;
 export const CONVERSATIONS_PAGE_SIZE = 20;
 
 /**
- * The signed-in player's conversations, newest first: the first page, polled while the HUD is mounted (HudNav.vue starts and
- * stops it next to the reports store's), and any older pages the Messages window loaded on top. `unreadCount` is the sum over
- * the loaded conversations and drives the Messages icon's badge and the phone chip's.
+ * The signed-in player's conversations (guild chat, groups and direct chats in one list), newest message first: the first page,
+ * polled while the HUD is mounted (HudNav.vue starts and stops it next to the reports store's), and any older pages the Messages
+ * window loaded on top. `unreadCount` is the server's count over every conversation (not just the loaded rows) and drives the
+ * Messages icon's badge and the phone chip's.
  */
 export const useMessagesStore = defineStore('messages', {
   state: () => ({
-    items: [] as ConversationResponse[],
+    items: [] as ConversationItemResponse[],
+    /** The server's unread total over every conversation. */
+    unread: 0,
     /** The newest page was fetched at least once (the empty list is then a real answer, not a pending one). */
     loaded: false,
     /** The last page fetched held a full page, so an older one may exist. */
@@ -31,21 +35,25 @@ export const useMessagesStore = defineStore('messages', {
     pollHandle: null as ReturnType<typeof setInterval> | null,
   }),
   getters: {
-    unreadCount: (state): number => state.items.reduce((sum, c) => sum + c.unreadCount, 0),
+    unreadCount: (state): number => state.unread,
   },
   actions: {
     /**
-     * Fetches the newest page and merges it over the older pages already loaded (a conversation keeps one row, the newest data
-     * wins). Only the newest call counts: a response that arrives after a later call started is dropped.
+     * Fetches the newest page and the unread total, and merges the page over the older pages already loaded (a conversation keeps
+     * one row, the newest data wins). Only the newest call counts: a response that arrives after a later call started is dropped.
      */
     async load() {
       const seq = ++this.loadSeq;
       this.loading = true;
       try {
-        const result = await api.listConversations({ page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+        const [result, unread] = await Promise.all([
+          api.listConversations({ page: 1, pageSize: CONVERSATIONS_PAGE_SIZE }),
+          api.getConversationsUnreadCount(),
+        ]);
         if (seq !== this.loadSeq) return;
-        const fresh = new Set(result.items.map((c) => c.otherUserId));
-        this.items = [...result.items, ...this.items.filter((c) => !fresh.has(c.otherUserId))];
+        const fresh = new Set(result.items.map((c) => c.id));
+        this.items = sortConversations([...result.items, ...this.items.filter((c) => !fresh.has(c.id))]);
+        this.unread = unread.unread;
         if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
         this.failed = false;
         this.loaded = true;
@@ -62,8 +70,8 @@ export const useMessagesStore = defineStore('messages', {
       try {
         const next = this.page + 1;
         const result = await api.listConversations({ page: next, pageSize: CONVERSATIONS_PAGE_SIZE });
-        const known = new Set(this.items.map((c) => c.otherUserId));
-        this.items = [...this.items, ...result.items.filter((c) => !known.has(c.otherUserId))];
+        const known = new Set(this.items.map((c) => c.id));
+        this.items = sortConversations([...this.items, ...result.items.filter((c) => !known.has(c.id))]);
         this.page = next;
         this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
       } catch {
@@ -72,12 +80,23 @@ export const useMessagesStore = defineStore('messages', {
         this.loadingMore = false;
       }
     },
+    /** Puts a conversation the list may not hold yet (a new group, a first direct chat) into it. */
+    upsert(conversation: ConversationItemResponse) {
+      this.items = sortConversations([conversation, ...this.items.filter((c) => c.id !== conversation.id)]);
+    },
+    /** Drops a conversation (a group the player left). */
+    remove(conversationId: string) {
+      this.items = this.items.filter((c) => c.id !== conversationId);
+    },
     /** Marks one conversation read: the count drops at once, then the list is refreshed from the server. */
-    async markRead(otherUserId: string) {
-      const row = this.items.find((c) => c.otherUserId === otherUserId);
-      if (row) row.unreadCount = 0;
+    async markRead(conversationId: string) {
+      const row = this.items.find((c) => c.id === conversationId);
+      if (row) {
+        this.unread = Math.max(0, this.unread - row.unreadCount);
+        row.unreadCount = 0;
+      }
       try {
-        await api.markConversationRead(otherUserId);
+        await api.markConversationRead(conversationId);
       } catch {
         // The next poll brings the real count back.
       }

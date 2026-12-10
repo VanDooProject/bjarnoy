@@ -107,6 +107,21 @@ const reportDone = ref(false);
 
 const canReport = computed(() => auth.isAuthenticated && !isOwnProfile.value);
 
+// "Message" opens (or first creates) the direct chat with this player, then the Messages window on it.
+const openingChat = ref(false);
+async function openChat() {
+  if (!profile.value || openingChat.value) return;
+  openingChat.value = true;
+  try {
+    const conversation = await api.openDirectConversation(profile.value.id);
+    await router.push(messagesLocation(router, conversation.id));
+  } catch {
+    // Stays on the profile; the button works again.
+  } finally {
+    openingChat.value = false;
+  }
+}
+
 // Focused on open so an Escape press reaches this dialog's own keydown
 // handler (below, in the template) rather than the profile modal's — see
 // ProfileModal.vue's own comment on why that ordering closes only the
@@ -160,9 +175,9 @@ function joinedDate(iso: string): string {
           <p v-if="profile.displayName" class="muted">{{ `@${profile.userName}` }}</p>
         </div>
         <div class="head-actions">
-          <router-link v-if="canReport" class="secondary" :to="messagesLocation(router, profile.id)">
+          <button v-if="canReport" class="secondary" type="button" :disabled="openingChat" data-testid="profile-message" @click="openChat">
             {{ $t('profile.message') }}
-          </router-link>
+          </button>
           <button v-if="canReport && !reportDone" class="secondary" @click="openReport">
             {{ $t('profile.report') }}
           </button>

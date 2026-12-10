@@ -1318,42 +1318,106 @@ export interface AdminArmyResponse {
   loot: ResourceLine;
 }
 
-// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ChatContracts.cs.
+// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ConversationContracts.cs.
 
-export interface SendMessageRequest {
-  recipientUserId: string;
-  body: string;
+export type ConversationKind = 'direct' | 'group' | 'guild';
+
+export interface UserBriefResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
 }
 
-export interface MessageResponse {
+export interface GuildBriefResponse {
+  id: string;
+  name: string;
+  tag: string;
+}
+
+export interface ConversationLastMessageResponse {
   id: string;
   senderUserId: string;
-  recipientUserId: string;
-  body: string;
+  senderName: string;
+  bodyPreview: string;
+  attachmentCount: number;
   sentAt: string;
-  /** Only ever populated when `readReceiptVisible` is true. */
-  readAt: string | null;
-  /** Whether the sender is allowed to see `readAt` (sender and recipient in the same guild). */
-  readReceiptVisible: boolean;
 }
 
-export interface ConversationResponse {
-  otherUserId: string;
-  otherUserName: string;
-  otherDisplayName: string | null;
-  lastMessage: MessageResponse;
+export interface ConversationItemResponse {
+  id: string;
+  kind: ConversationKind;
+  /** The group's name; null for the other kinds. */
+  name: string | null;
+  guild: GuildBriefResponse | null;
+  /** A direct chat's other player. */
+  otherUser: UserBriefResponse | null;
+  /** The first two members besides the caller. */
+  membersPreview: UserBriefResponse[];
+  memberCount: number;
+  lastMessage: ConversationLastMessageResponse | null;
   unreadCount: number;
+  createdAt: string;
+  /** Every member; only on the single-conversation read. */
+  members?: UserBriefResponse[] | null;
 }
 
-export interface PagedMessagesResponse {
-  items: MessageResponse[];
-  totalCount: number;
+export interface PagedConversationItemsResponse {
+  items: ConversationItemResponse[];
   page: number;
   pageSize: number;
 }
 
-export interface PagedConversationsResponse {
-  items: ConversationResponse[];
+export interface UnreadCountResponse {
+  unread: number;
+}
+
+export interface CreateGroupRequest {
+  name: string;
+  memberUserIds: string[];
+}
+
+export interface ShareReportRequest {
+  worldId: string;
+  kind: string;
+  reportId: string;
+}
+
+export interface SendConversationMessageRequest {
+  body?: string;
+  reports?: ShareReportRequest[];
+}
+
+/** The report card a message attachment carries; PR C renders it. Every field the report kind lacks is null. */
+export interface ReportAttachmentSummary {
+  attachmentId: string;
+  kind: string;
+  reportId: string;
+  worldId: string;
+  occurredAt: string | null;
+  outcome: string | null;
+  mission: string | null;
+  route: { from: string | null; to: string | null } | null;
+  troops: { type: string; sent: number | null; lost: number }[] | null;
+  loot: ResourceLine | null;
+}
+
+export interface ConversationMessageResponse {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderUserName: string;
+  senderDisplayName: string | null;
+  body: string;
+  sentAt: string;
+  attachments: ReportAttachmentSummary[];
+  /** Only on the caller's own direct-chat messages, when the other player read it and the caller may see that. */
+  readAt: string | null;
+  readReceiptVisible: boolean;
+}
+
+export interface PagedConversationMessagesResponse {
+  items: ConversationMessageResponse[];
+  totalCount: number;
   page: number;
   pageSize: number;
 }

@@ -65,7 +65,13 @@ import type {
   LeaderboardScope,
   WeeklyStatsPageResponse,
   MarkReadResponse,
-  MessageResponse,
+  ConversationItemResponse,
+  ConversationMessageResponse,
+  CreateGroupRequest,
+  PagedConversationItemsResponse,
+  PagedConversationMessagesResponse,
+  SendConversationMessageRequest,
+  UnreadCountResponse,
   PagedAdminSettlementsResponse,
   PagedAdminUsersResponse,
   PreviewWorldSeedRequest,
@@ -74,8 +80,6 @@ import type {
   WorldSeedPreviewResponse,
   ReviewWorldSeedsRequest,
   WorldSeedReviewResponse,
-  PagedConversationsResponse,
-  PagedMessagesResponse,
   PagedReportsResponse,
   PlaceBuildingRequest,
   AdminPlaceBuildingResponse,
@@ -92,7 +96,6 @@ import type {
   ReportResponse,
   ResolveReportRequest,
   RetargetFoundingRequest,
-  SendMessageRequest,
   SetBuildingLevelRequest,
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
@@ -512,24 +515,36 @@ export const api = {
       body: JSON.stringify({}),
       headers: ownerHeader(ownerId),
     }),
-  sendMessage: (body: SendMessageRequest) =>
-    request<MessageResponse>('/messages', { method: 'POST', body: JSON.stringify(body) }),
   listConversations: (params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedConversationsResponse>(`/messages/conversations${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationItemsResponse>(`/conversations${qs ? `?${qs}` : ''}`);
   },
-  getConversation: (otherUserId: string, params?: { page?: number; pageSize?: number }) => {
+  getConversationsUnreadCount: () => request<UnreadCountResponse>('/conversations/unread-count'),
+  openDirectConversation: (userId: string) =>
+    request<ConversationItemResponse>('/conversations/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
+  /** A new group, or the existing one when the same members already have a group (the server answers 200 then): either way it is the one to open. */
+  createGroupConversation: (body: CreateGroupRequest) =>
+    request<ConversationItemResponse>('/conversations/groups', { method: 'POST', body: JSON.stringify(body) }),
+  getConversation: (conversationId: string) => request<ConversationItemResponse>(`/conversations/${conversationId}`),
+  leaveConversation: (conversationId: string) =>
+    request<void>(`/conversations/${conversationId}/members/me`, { method: 'DELETE' }),
+  getConversationMessages: (conversationId: string, params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedMessagesResponse>(`/messages/conversations/${otherUserId}${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationMessagesResponse>(`/conversations/${conversationId}/messages${qs ? `?${qs}` : ''}`);
   },
-  markConversationRead: (otherUserId: string) =>
-    request<MarkReadResponse>(`/messages/conversations/${otherUserId}/read`, { method: 'POST' }),
+  sendConversationMessage: (conversationId: string, body: SendConversationMessageRequest) =>
+    request<ConversationMessageResponse>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  markConversationRead: (conversationId: string) =>
+    request<MarkReadResponse>(`/conversations/${conversationId}/read`, { method: 'POST' }),
   reportMessage: (messageId: string, body: ReportMessageRequest) =>
     request<ReportResponse>(`/messages/${messageId}/report`, {
       method: 'POST',

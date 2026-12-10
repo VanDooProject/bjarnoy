@@ -20,17 +20,18 @@ function mountProfileView(options: { attachTo?: HTMLElement } = {}) {
   });
 }
 
-const { getProfileByName, updateMyBio, reportProfile } = vi.hoisted(() => ({
+const { getProfileByName, updateMyBio, reportProfile, openDirectConversation } = vi.hoisted(() => ({
   getProfileByName: vi.fn(),
   updateMyBio: vi.fn(),
   reportProfile: vi.fn(),
+  openDirectConversation: vi.fn(),
 }));
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>();
   return {
     ...actual,
-    api: { getProfileByName, updateMyBio, reportProfile },
+    api: { getProfileByName, updateMyBio, reportProfile, openDirectConversation },
   };
 });
 
@@ -81,7 +82,8 @@ function ownProfileAuth() {
 }
 
 describe('ProfileView', () => {
-  it("links another player's profile to a conversation with them in the Messages window", async () => {
+  it("opens the direct chat with another player in the Messages window, by the conversation's id", async () => {
+    openDirectConversation.mockResolvedValue({ id: 'conv-9' });
     routeQuery.profile = 'floki';
     getProfileByName.mockResolvedValue(profile({ id: 'user-2', userName: 'floki' }));
     useAuthStore().user = {
@@ -97,7 +99,10 @@ describe('ProfileView', () => {
     const wrapper = mountProfileView();
     await flushPromises();
 
-    expect(wrapper.get('a.secondary').attributes('href')).toBe('/settlement?messages=user-2');
+    await wrapper.get('[data-testid="profile-message"]').trigger('click');
+    await flushPromises();
+    expect(openDirectConversation).toHaveBeenCalledWith('user-2');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=conv-9');
   });
 
   it('renders the bio verbatim in a pre block, with joined date and settlement count', async () => {
