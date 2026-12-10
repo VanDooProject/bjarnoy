@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Siedlung",
     "leaderboards": "Ranglisten",
-    "messages": "Nachrichten",
-    "reports": "Berichte",
     "alliance": "Gilde",
     "docs": "Docs",
     "landing": "Startseite",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profil",
     "settings": "Einstellungen",
-    "logout": "Abmelden"
+    "logout": "Abmelden",
+    "switchWorld": "Welt wechseln",
+    "worldLine": "{world} · @:worlds.speed",
+    "worldKeepsSettlement": "Deine Siedlung in {world} bleibt, wie sie ist."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
@@ -743,7 +744,9 @@
     "constructionEmpty": "Gerade wird nichts gebaut",
     "withCount": "{panel} ({count})",
     "collapse": "{panel} einklappen",
-    "expand": "{panel} ausklappen"
+    "expand": "{panel} ausklappen",
+    "reportsEmpty": "Noch keine Berichte",
+    "messagesEmpty": "Noch keine Nachrichten"
   },
   "quickUpgrade": {
     "chipTitle": "Schnellausbau",

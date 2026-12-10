@@ -93,8 +93,8 @@ test('a window opened over the map keeps the live camera in the URL and leaves t
   const hash = new URL(page.url()).hash;
   const camera = await rawCamera(page);
 
-  await clickHudMenuEntry(page, 'Reports');
-  await page.waitForURL('**/settlement?reports#q=*');
+  await clickHudMenuEntry(page, 'Guild');
+  await page.waitForURL('**/settlement?guild#q=*');
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   expect(new URL(page.url()).hash).toBe(hash);
@@ -117,8 +117,8 @@ test('a window opened right after a pan leaves the camera where the pan ended', 
   await panMap(page, -230, -110);
   const camera = await rawCamera(page);
 
-  await clickHudMenuEntry(page, 'Reports');
-  await page.waitForURL('**/settlement?reports*');
+  await clickHudMenuEntry(page, 'Guild');
+  await page.waitForURL('**/settlement?guild*');
   await expect(page.getByRole('dialog')).toBeVisible();
   expect(await rawCamera(page)).toEqual(camera);
   await expect

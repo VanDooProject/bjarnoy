@@ -86,6 +86,7 @@ describe('MapView army markers', () => {
           QueueDrawer: QueueDrawerStub,
           ReportsSheet: true,
           ReportsChip: true,
+          MessagesChip: true,
           ArmyPanel: true,
           BuildingModal: true,
           TrainingModal: true,

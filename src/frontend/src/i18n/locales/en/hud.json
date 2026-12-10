@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Settlement",
     "leaderboards": "Leaderboards",
-    "messages": "Messages",
-    "reports": "Reports",
     "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profile",
     "settings": "Settings",
-    "logout": "Log out"
+    "logout": "Log out",
+    "switchWorld": "Switch world",
+    "worldLine": "{world} · @:worlds.speed",
+    "worldKeepsSettlement": "Your settlement in {world} stays as it is."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
@@ -743,7 +744,9 @@
     "constructionEmpty": "Nothing under construction",
     "withCount": "{panel} ({count})",
     "collapse": "Collapse {panel}",
-    "expand": "Expand {panel}"
+    "expand": "Expand {panel}",
+    "reportsEmpty": "No reports yet",
+    "messagesEmpty": "No messages yet"
   },
   "quickUpgrade": {
     "chipTitle": "Quick upgrade",

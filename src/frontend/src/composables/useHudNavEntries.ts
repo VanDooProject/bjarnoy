@@ -1,14 +1,13 @@
-// The one list of HUD navigation destinations (Settlement, Leaderboards, Messages, Reports, Guild, Docs, Landing) with their
-// visibility rules, active-route checks, navigation targets and the Reports
-// unread badge. HudNav.vue (desktop top bar) and MobileHudDrawer.vue (phone
+// The one list of HUD navigation destinations (Settlement, Leaderboards, Guild, Docs, Landing) with their
+// visibility rules, active-route checks and navigation targets. Messages and Reports are not here: they live in the
+// panel column (desktop) and as chips (phone). HudNav.vue (desktop top bar) and MobileHudDrawer.vue (phone
 // drawer) both render from it, so an entry or a rule added here shows up on
 // every surface and can never drift between them.
 import { computed, type ComputedRef } from 'vue';
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { usePlayerStore } from '../stores/player';
-import { useReportsStore } from '../stores/reports';
-import { guildLocation, leaderboardsLocation, openWindow, reportsLocation } from '../lib/modalRoute';
+import { guildLocation, leaderboardsLocation, openWindow } from '../lib/modalRoute';
 import { showsLandingLink } from './useLandingLink';
 import { useMediaQuery } from './useMediaQuery';
 import { HUD_NAV_ROOMY_QUERY } from '../lib/breakpoints';
@@ -16,8 +15,6 @@ import { HUD_NAV_ROOMY_QUERY } from '../lib/breakpoints';
 export type HudNavEntryId =
   | 'settlement'
   | 'leaderboards'
-  | 'messages'
-  | 'reports'
   | 'guild'
   | 'docs'
   | 'landing';
@@ -28,8 +25,6 @@ export interface HudNavEntry {
   labelKey: string;
   /** The current route, or the window open over it, belongs to this entry. */
   active: boolean;
-  /** Unread count shown as a badge (Reports only); 0 or absent shows none. */
-  badge: number;
   /** The destination's URL, for the link's `href` (Ctrl/Cmd click opens it in a new tab). */
   href: string;
   /** Navigates to the entry's destination in-app. */
@@ -53,12 +48,11 @@ export function useHudNavEntries(): {
   const router = useRouter();
   const auth = useAuthStore();
   const player = usePlayerStore();
-  const reports = useReportsStore();
 
   const routeName = () => String(route.name);
   const href = (path: string) => router.resolve(path).href;
   const locationHref = (location: RouteLocationRaw) => router.resolve(location).href;
-  // The modal window open over the current page, if any: the Leaderboards/Reports/Guild entries are active while theirs is.
+  // The modal window open over the current page, if any: the Leaderboards/Guild entries are active while theirs is.
   const windowKind = computed(() => openWindow(route.query)?.kind ?? null);
 
   const entries = computed<HudNavEntry[]>(() => {
@@ -70,7 +64,6 @@ export function useHudNavEntries(): {
         // World mode is the same route with a `#world` hash (MapView.vue), so
         // this stays active there too; the link zooms back to the settlement.
         active: route.name === 'settlement' && windowKind.value === null,
-        badge: 0,
         href: href('/settlement'),
         go: () => void router.push('/settlement'),
       },
@@ -79,34 +72,14 @@ export function useHudNavEntries(): {
         labelKey: 'hud.nav.leaderboards',
         visible: auth.isAuthenticated,
         active: windowKind.value === 'leaderboards',
-        badge: 0,
         href: locationHref(leaderboardsLocation(router)),
         go: () => void router.push(leaderboardsLocation(router)),
-      },
-      {
-        id: 'messages',
-        labelKey: 'hud.nav.messages',
-        visible: auth.isAuthenticated,
-        active: ['messages', 'conversation'].includes(routeName()),
-        badge: 0,
-        href: href('/messages'),
-        go: () => void router.push('/messages'),
-      },
-      {
-        id: 'reports',
-        labelKey: 'hud.nav.reports',
-        visible: true,
-        active: windowKind.value === 'reports' || windowKind.value === 'report',
-        badge: reports.unreadCount,
-        href: locationHref(reportsLocation(router)),
-        go: () => void router.push(reportsLocation(router)),
       },
       {
         id: 'guild',
         labelKey: 'hud.nav.alliance',
         visible: true,
         active: windowKind.value === 'guild',
-        badge: 0,
         href: locationHref(guildLocation(router)),
         go: () => void router.push(guildLocation(router)),
       },
@@ -115,7 +88,6 @@ export function useHudNavEntries(): {
         labelKey: 'hud.nav.docs',
         visible: true,
         active: ['docs', 'tech-tree', 'tile-docs'].includes(routeName()),
-        badge: 0,
         href: href('/docs'),
         go: () => void router.push('/docs'),
       },
@@ -127,7 +99,6 @@ export function useHudNavEntries(): {
         labelKey: 'hud.nav.landing',
         visible: showsLandingLink(route.name, player.hasFoundedSettlement),
         active: false,
-        badge: 0,
         href: href('/'),
         go: () => void router.push('/'),
       },

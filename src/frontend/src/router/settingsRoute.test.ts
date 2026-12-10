@@ -30,3 +30,21 @@ describe('modal windows are not routes', () => {
     expect(resolveAuthGuard(other, ANONYMOUS)).toBe(true);
   });
 });
+
+describe('the old Messages pages redirect to the Messages window', () => {
+  it('/messages opens the window with no conversation', () => {
+    expect(router.getRoutes().find((r) => r.path === '/messages')?.redirect).toEqual({ path: '/settlement', query: { messages: null } });
+  });
+
+  it('/messages/:userId opens the window on that conversation', () => {
+    const record = router.getRoutes().find((r) => r.path === '/messages/:userId');
+    const redirect = record?.redirect as (to: { params: { userId: string } }) => unknown;
+    expect(redirect({ params: { userId: 'u-1' } })).toEqual({ path: '/settlement', query: { messages: 'u-1' } });
+  });
+
+  it('a Messages window needs an account', () => {
+    const window = router.resolve('/settlement?messages=u-1') as Parameters<typeof resolveAuthGuard>[0];
+    expect(resolveAuthGuard(window, ANONYMOUS)).toEqual({ path: '/login', query: { redirect: window.fullPath } });
+    expect(resolveAuthGuard(window, { ...ANONYMOUS, isAuthenticated: true })).toBe(true);
+  });
+});

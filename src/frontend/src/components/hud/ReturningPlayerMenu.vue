@@ -141,8 +141,6 @@ function goToSettings() {
            LandingView.vue's `.signup-facts-sep`. -->
       <span class="caret" aria-hidden="true"></span>
       <span v-if="nudging" class="nudge-dot" aria-hidden="true" />
-      <!-- Caller-provided corner badge (HudNav: the unread reports count). -->
-      <slot name="trigger-badge" />
     </button>
     <Teleport to="body">
     <div

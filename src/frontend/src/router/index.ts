@@ -64,18 +64,10 @@ export const router = createRouter({
       component: () => import('../views/SimulatorView.vue'),
       meta: { requiresAuth: true },
     },
-    {
-      path: '/messages',
-      name: 'messages',
-      component: () => import('../views/MessagesView.vue'),
-      meta: { requiresAuth: true },
-    },
-    {
-      path: '/messages/:userId',
-      name: 'conversation',
-      component: () => import('../views/ConversationView.vue'),
-      meta: { requiresAuth: true },
-    },
+    // Messages is a window over the game now (lib/modalRoute.ts); the old pages' links keep working. The auth guard asks for a
+    // login on the way (`windowRequiresAuth`).
+    { path: '/messages', redirect: { path: '/settlement', query: { messages: null } } },
+    { path: '/messages/:userId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.userId) } }) },
     {
       path: '/impressum',
       name: 'impressum',
