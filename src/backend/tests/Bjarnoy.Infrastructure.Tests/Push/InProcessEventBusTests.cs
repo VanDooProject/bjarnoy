@@ -1,3 +1,4 @@
+using System.Diagnostics.Metrics;
 using Bjarnoy.Infrastructure.Push;
 
 namespace Bjarnoy.Infrastructure.Tests.Push;
@@ -22,6 +23,46 @@ public sealed class InProcessEventBusTests
         }
 
         return taken;
+    }
+
+    /// <summary>Counts <c>events_delivered</c> measurements made on the calling thread (delivery is synchronous, other tests run in parallel).</summary>
+    private static int DeliveredOnThisThread(Action act)
+    {
+        var thread = Environment.CurrentManagedThreadId;
+        var count = 0;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, l) =>
+        {
+            if (instrument.Meter.Name == PushMetrics.MeterName && instrument.Name == "bjarnoy.push.events_delivered")
+            {
+                l.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, value, _, _) =>
+        {
+            if (Environment.CurrentManagedThreadId == thread)
+            {
+                count += (int)value;
+            }
+        });
+        listener.Start();
+        act();
+        return count;
+    }
+
+    [Fact]
+    public void An_event_is_counted_as_delivered_only_when_a_local_subscription_receives_it()
+    {
+        var bus = new InProcessEventBus();
+        using var ulf = bus.Subscribe(World, "ulf");
+
+        var nobodyInWorld = DeliveredOnThisThread(() => bus.Publish(new PushEvent(OtherWorld, null, PushKind.Camps)));
+        var otherOwner = DeliveredOnThisThread(() => bus.Publish(new PushEvent(World, "sigrid", PushKind.Settlement)));
+        var received = DeliveredOnThisThread(() => bus.Publish(new PushEvent(World, "ulf", PushKind.Settlement)));
+
+        Assert.Equal(0, nobodyInWorld);
+        Assert.Equal(0, otherOwner);
+        Assert.Equal(1, received);
     }
 
     [Fact]

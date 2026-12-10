@@ -146,7 +146,6 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
 
     private void Deliver(PushEvent pushEvent)
     {
-        PushMetrics.EventDelivered(pushEvent.Kind);
         Subscription[] targets;
         lock (_gate)
         {
@@ -157,6 +156,13 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
 
             targets = [.. list.Where(s => pushEvent.OwnerId is null || string.Equals(s.OwnerId, pushEvent.OwnerId, StringComparison.Ordinal))];
         }
+
+        if (targets.Length == 0)
+        {
+            return;
+        }
+
+        PushMetrics.EventDelivered(pushEvent.Kind);
 
         foreach (var target in targets)
         {

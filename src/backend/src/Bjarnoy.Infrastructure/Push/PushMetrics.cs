@@ -20,7 +20,7 @@ public static class PushMetrics
         Meter.CreateCounter<long>("bjarnoy.push.events_dropped", description: "Events replaced by a resync because a subscriber fell behind.");
 
     private static readonly Counter<long> Delivered =
-        Meter.CreateCounter<long>("bjarnoy.push.events_delivered", description: "Events this node's bus handed to its local subscriptions (after the throttle).");
+        Meter.CreateCounter<long>("bjarnoy.push.events_delivered", description: "Events this node's bus handed to at least one local subscription (after the throttle); an event nobody here listens for is not counted.");
 
     private static readonly Counter<long> NotifySent =
         Meter.CreateCounter<long>("bjarnoy.push.notify_sent", description: "NOTIFY payloads sent.");
