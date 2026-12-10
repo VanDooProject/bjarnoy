@@ -679,20 +679,6 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     // ── Review follow-ups ─────────────────────────────────────────────────────
 
     [Fact]
-    public async Task The_old_message_route_refuses_a_blank_body_and_opens_no_conversation()
-    {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
-
-        using var client = _kit.As(a);
-        var blank = await client.PostJsonAsync("/api/v1/messages", new SendMessageRequest(b.Id, "   "), Ct);
-
-        Assert.Equal(HttpStatusCode.BadRequest, blank.StatusCode);
-        Assert.Empty(await _kit.ListAsync(a));
-        Assert.Empty(await _kit.ListAsync(b));
-    }
-
-    [Fact]
     public async Task The_conversation_list_pages_in_newest_first_order()
     {
         var a = await _kit.PlayerAsync();

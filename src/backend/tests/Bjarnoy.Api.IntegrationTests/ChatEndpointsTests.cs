@@ -10,9 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
-/// Player-to-player direct messages, reporting a message to moderation, and
-/// the admin report queue — issue #41. Covers the guild-scoped read-receipt
-/// rule (both players hold a membership of the same guild).
+/// Reporting a chat message to moderation and the admin report queue —
+/// issue #41. Sending and reading are covered by <see cref="ConversationEndpointsTests"/>.
 /// </summary>
 public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
 {
@@ -58,115 +57,24 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         return (loggedInAuth.AccessToken, auth.User.Id);
     }
 
-    private async Task PutInSameGuildAsync(Guid userIdA, Guid userIdB) =>
-        await new ConversationTestKit(_fixture.Factory).PutInSameGuildAsync(userIdA, userIdB);
+    /// <summary>Opens the direct chat with <paramref name="recipientId"/> and writes <paramref name="body"/> into it.</summary>
+    private async Task<ConversationMessageResponse> SendDirectAsync(HttpClient client, Guid recipientId, string body)
+    {
+        var opened = await client.PostJsonAsync("/api/v1/conversations/direct", new CreateDirectConversationRequest(recipientId), Ct);
+        var conversation = await opened.ReadStrictAsync<ConversationItemResponse>(Ct);
+        var sent = await client.PostJsonAsync(
+            $"/api/v1/conversations/{conversation.Id}/messages", new SendConversationMessageRequest(body), Ct);
+        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
+        return await sent.ReadStrictAsync<ConversationMessageResponse>(Ct);
+    }
 
     [Fact]
     public async Task Anonymous_caller_is_refused_the_chat_surface()
     {
         using var client = _fixture.CreateClient();
-        var response = await client.GetAsync("/api/v1/messages/conversations", Ct);
+        var response = await client.PostJsonAsync(
+            $"/api/v1/messages/{Guid.NewGuid()}/report", new ReportMessageRequest("anonymous"), Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task A_player_can_send_a_message_and_the_recipient_can_read_it()
-    {
-        using var senderClient = _fixture.CreateClient();
-        using var recipientClient = _fixture.CreateClient();
-        var (_, senderToken, senderId) = await CreatePlayerAsync(senderClient);
-        var (_, recipientToken, recipientId) = await CreatePlayerAsync(recipientClient);
-        Authorize(senderClient, senderToken);
-        Authorize(recipientClient, recipientToken);
-
-        var sent = await senderClient.PostJsonAsync(
-            "/api/v1/messages", new SendMessageRequest(recipientId, "Skål!"), Ct);
-        Assert.Equal(HttpStatusCode.Created, sent.StatusCode);
-        var message = await sent.ReadStrictAsync<MessageResponse>(Ct);
-        Assert.Equal("Skål!", message.Body);
-        Assert.Equal(senderId, message.SenderUserId);
-        Assert.False(message.ReadReceiptVisible);
-
-        var conversation = await recipientClient.GetAsync($"/api/v1/messages/conversations/{senderId}", Ct);
-        Assert.Equal(HttpStatusCode.OK, conversation.StatusCode);
-        var page = await conversation.ReadStrictAsync<PagedMessagesResponse>(Ct);
-        Assert.Single(page.Items);
-        Assert.Equal("Skål!", page.Items[0].Body);
-
-        var conversations = await recipientClient.GetAsync("/api/v1/messages/conversations", Ct);
-        Assert.Equal(HttpStatusCode.OK, conversations.StatusCode);
-        var list = await conversations.ReadStrictAsync<PagedConversationsResponse>(Ct);
-        Assert.Single(list.Items, c => c.OtherUserId == senderId && c.UnreadCount == 1);
-    }
-
-    [Fact]
-    public async Task Messaging_yourself_is_rejected_and_a_missing_recipient_is_not_found()
-    {
-        using var client = _fixture.CreateClient();
-        var (_, token, userId) = await CreatePlayerAsync(client);
-        Authorize(client, token);
-
-        var toSelf = await client.PostJsonAsync("/api/v1/messages", new SendMessageRequest(userId, "hi me"), Ct);
-        Assert.Equal(HttpStatusCode.BadRequest, toSelf.StatusCode);
-
-        var toMissing = await client.PostJsonAsync(
-            "/api/v1/messages", new SendMessageRequest(Guid.CreateVersion7(), "hi?"), Ct);
-        Assert.Equal(HttpStatusCode.NotFound, toMissing.StatusCode);
-    }
-
-    [Fact]
-    public async Task Marking_a_conversation_read_clears_unread_count_and_records_read_at()
-    {
-        using var senderClient = _fixture.CreateClient();
-        using var recipientClient = _fixture.CreateClient();
-        var (_, senderToken, senderId) = await CreatePlayerAsync(senderClient);
-        var (_, recipientToken, recipientId) = await CreatePlayerAsync(recipientClient);
-        Authorize(senderClient, senderToken);
-        Authorize(recipientClient, recipientToken);
-
-        await senderClient.PostJsonAsync("/api/v1/messages", new SendMessageRequest(recipientId, "one"), Ct);
-        await senderClient.PostJsonAsync("/api/v1/messages", new SendMessageRequest(recipientId, "two"), Ct);
-
-        var markRead = await recipientClient.PostAsync($"/api/v1/messages/conversations/{senderId}/read", null, Ct);
-        Assert.Equal(HttpStatusCode.OK, markRead.StatusCode);
-        var marked = await markRead.ReadStrictAsync<MarkReadResponse>(Ct);
-        Assert.Equal(2, marked.MarkedRead);
-
-        var conversations = await recipientClient.GetAsync("/api/v1/messages/conversations", Ct);
-        var list = await conversations.ReadStrictAsync<PagedConversationsResponse>(Ct);
-        Assert.Single(list.Items, c => c.OtherUserId == senderId && c.UnreadCount == 0);
-    }
-
-    [Fact]
-    public async Task Read_receipt_is_only_visible_to_the_sender_when_both_are_in_the_same_guild()
-    {
-        using var senderClient = _fixture.CreateClient();
-        using var recipientClient = _fixture.CreateClient();
-        var (_, senderToken, senderId) = await CreatePlayerAsync(senderClient);
-        var (_, recipientToken, recipientId) = await CreatePlayerAsync(recipientClient);
-        Authorize(senderClient, senderToken);
-        Authorize(recipientClient, recipientToken);
-
-        await senderClient.PostJsonAsync("/api/v1/messages", new SendMessageRequest(recipientId, "hey"), Ct);
-        await recipientClient.PostAsync($"/api/v1/messages/conversations/{senderId}/read", null, Ct);
-
-        // Not in a guild together: the sender never sees ReadAt.
-        var beforeGuild = await senderClient.GetAsync($"/api/v1/messages/conversations/{recipientId}", Ct);
-        var beforePage = await beforeGuild.ReadStrictAsync<PagedMessagesResponse>(Ct);
-        Assert.False(beforePage.Items[0].ReadReceiptVisible);
-        Assert.Null(beforePage.Items[0].ReadAt);
-
-        await PutInSameGuildAsync(senderId, recipientId);
-
-        var afterGuild = await senderClient.GetAsync($"/api/v1/messages/conversations/{recipientId}", Ct);
-        var afterPage = await afterGuild.ReadStrictAsync<PagedMessagesResponse>(Ct);
-        Assert.True(afterPage.Items[0].ReadReceiptVisible);
-        Assert.NotNull(afterPage.Items[0].ReadAt);
-
-        // The recipient's own copy never carries the sender-only receipt flag.
-        var recipientView = await recipientClient.GetAsync($"/api/v1/messages/conversations/{senderId}", Ct);
-        var recipientPage = await recipientView.ReadStrictAsync<PagedMessagesResponse>(Ct);
-        Assert.False(recipientPage.Items[0].ReadReceiptVisible);
     }
 
     [Fact]
@@ -180,9 +88,7 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         Authorize(senderClient, senderToken);
         Authorize(recipientClient, recipientToken);
 
-        var sent = await senderClient.PostJsonAsync(
-            "/api/v1/messages", new SendMessageRequest(recipientId, "insult"), Ct);
-        var message = await sent.ReadStrictAsync<MessageResponse>(Ct);
+        var message = await SendDirectAsync(senderClient, recipientId, "insult");
 
         var reported = await recipientClient.PostJsonAsync(
             $"/api/v1/messages/{message.Id}/report", new ReportMessageRequest("was rude"), Ct);
@@ -230,9 +136,7 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         Authorize(senderClient, senderToken);
         Authorize(outsiderClient, outsiderToken);
 
-        var sent = await senderClient.PostJsonAsync(
-            "/api/v1/messages", new SendMessageRequest(recipientId, "private"), Ct);
-        var message = await sent.ReadStrictAsync<MessageResponse>(Ct);
+        var message = await SendDirectAsync(senderClient, recipientId, "private");
 
         var response = await outsiderClient.PostJsonAsync(
             $"/api/v1/messages/{message.Id}/report", new ReportMessageRequest("nosy"), Ct);
@@ -246,11 +150,10 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         using var otherClient = _fixture.CreateClient();
         using var adminClient = _fixture.CreateClient();
         var (_, playerToken, userId) = await CreatePlayerAsync(playerClient);
-        var (_, otherToken, otherId) = await CreatePlayerAsync(otherClient);
+        var (_, otherToken, _) = await CreatePlayerAsync(otherClient);
         Authorize(otherClient, otherToken);
 
-        var sent = await otherClient.PostJsonAsync("/api/v1/messages", new SendMessageRequest(userId, "hi"), Ct);
-        var message = await sent.ReadStrictAsync<MessageResponse>(Ct);
+        var message = await SendDirectAsync(otherClient, userId, "hi");
 
         var (adminToken, _) = await CreateAdminAsync(adminClient);
         Authorize(adminClient, adminToken);
@@ -263,11 +166,11 @@ public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture
         // see AdminUserEndpointsTests.A_locked_user_can_still_log_in_but_a_mutating_game_action_is_refused.
         Authorize(playerClient, playerToken);
 
-        var readInbox = await playerClient.GetAsync("/api/v1/messages/conversations", Ct);
+        var readInbox = await playerClient.GetAsync("/api/v1/conversations", Ct);
         Assert.Equal(HttpStatusCode.OK, readInbox.StatusCode);
 
         var sendAttempt = await playerClient.PostJsonAsync(
-            "/api/v1/messages", new SendMessageRequest(otherId, "can't send this"), Ct);
+            $"/api/v1/conversations/{message.ConversationId}/messages", new SendConversationMessageRequest("can't send this"), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, sendAttempt.StatusCode);
 
         var reportAttempt = await playerClient.PostJsonAsync(
