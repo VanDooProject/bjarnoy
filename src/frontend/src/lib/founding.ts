@@ -92,8 +92,7 @@ export function foundingGroundAllows(terrain: Terrain, byFleet: boolean): boolea
 export type FoundingOfferKind = 'land-here' | 'settle-here' | 'send-settlers';
 
 /**
- * Whether a hex lies inside any claim disc (every realm's Longhouse and tower discs, the player's own included; a settlement
- * centre counts as a radius-0 disc, so a ruin's centre is inside one too).
+ * Whether a hex lies inside any claim disc (every realm's Longhouse and tower discs, the player's own included).
  */
 export function isHexClaimed(coord: { q: number; r: number }, discs: Iterable<{ q: number; r: number; radius: number }>): boolean {
   for (const disc of discs) {

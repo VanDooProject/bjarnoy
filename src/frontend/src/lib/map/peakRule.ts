@@ -177,6 +177,7 @@ interface RawCatalogue {
     readability: string[];
     base: string;
   }>;
+  sideBases: Array<{ base: string; edges: number[] }>;
   gorge: { piece: string; look: string; edges: number[]; base: string; baseRot: number };
 }
 
@@ -232,10 +233,36 @@ function loadCatalogue() {
       base: lk.base,
     });
   }
-  return { pieces, byName, looks, gorgeEdges: raw.gorge.edges, gorgeBase: raw.gorge.base, gorgeBaseRot: raw.gorge.baseRot, gorgeLook: raw.gorge.look };
+  return { pieces, byName, looks, sideBases: raw.sideBases, gorgeEdges: raw.gorge.edges, gorgeBase: raw.gorge.base, gorgeBaseRot: raw.gorge.baseRot, gorgeLook: raw.gorge.look };
 }
 
 const CAT = loadCatalogue();
+
+/** Open edges (sorted, joined) -> the side base with rock on exactly those sides, and its rotation index. */
+const SIDE_BASES: Map<string, { base: string; rot: number }> = (() => {
+  const m = new Map<string, { base: string; rot: number }>();
+  for (const b of CAT.sideBases) {
+    for (let rot = 0; rot < 6; rot++) {
+      const key = sideBaseKey(b.edges.map((k) => (k + rot) % 6));
+      if (!m.has(key)) m.set(key, { base: b.base, rot });
+    }
+  }
+  return m;
+})();
+
+function sideBaseKey(dirs: readonly number[]): string {
+  return [...new Set(dirs)].sort((a, b) => a - b).join(',');
+}
+
+/**
+ * The side base a range hex with open edges `dirs` (0-5) draws in place of the grass base: rock on the whole side of each
+ * open edge, down to the block's bottom. A hex's open edges are its exits and its seams onto the piece's own hexes; the rock
+ * under them belongs to the base, never to the piece's top sprite (it would draw over the next hex's base). One base per
+ * pattern up to rotation (catalogue `sideBases`); `rot` is the rotation index it is drawn at.
+ */
+export function peakSideBase(dirs: readonly number[]): { base: string; rot: number } | undefined {
+  return SIDE_BASES.get(sideBaseKey(dirs));
+}
 
 /** The look's piece name a crossed gorge draws as (catalogue `gorge.look`, e.g. `peakt_gorge1`). */
 export const PEAK_GORGE_LOOK: string = CAT.gorgeLook;

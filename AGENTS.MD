@@ -334,6 +334,9 @@
   `.waterEnabled`, `.lakesEnabled`, `.fogEnabled`, or `animationPreference.effective` for buildings), never the raw device
   flag or a direct `matchMedia('(prefers-reduced-motion: reduce)')` / CSS `@media (prefers-reduced-motion)`. New motion that
   fits no existing kind gets its own row in that settings screen first, so the player can override it there
+- reduced motion is for big motions (things that travel across the screen, spin, zoom or move the view), not for small
+  animations and eye candy (a box changing its size in place, a short fade, a number ticking). Those stay the same under
+  reduced motion; don't add a separate reduced variant for them
 
 # interaction between u (AI) and user (me)
 

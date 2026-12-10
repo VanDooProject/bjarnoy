@@ -527,17 +527,16 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// Whether anything but bare ground stands on <paramref name="hex"/>: a building of any player (a level-0 foundation
-    /// included), a settlement centre (a ruin's too) or a wildlife camp. Giants are the map's, checked through the giant index.
+    /// Whether anything but bare ground stands on <paramref name="hex"/>: a building (of any player, or of no one; a level-0 foundation
+    /// included; a settlement's centre always holds its Longhouse or beach camp) or a wildlife camp. Giants are the map's, checked through
+    /// the giant index.
     /// The one occupancy fact a beach camp site (<see cref="BeachCamp.CheckSite"/>) and a founding hex
     /// (<see cref="Founding.IsHexFoundable"/>) need from the database, at dispatch and again on arrival.
     /// </summary>
     private async Task<bool> IsHexOccupiedAsync(Guid worldId, HexCoord hex, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (await _dbContext.PlacedBuildings.AsNoTracking()
-                .AnyAsync(b => b.Settlement!.WorldId == worldId && b.Q == hex.Q && b.R == hex.R, cancellationToken).ConfigureAwait(false)
-            || await _dbContext.Settlements.AsNoTracking()
-                .AnyAsync(s => s.WorldId == worldId && s.CentreQ == hex.Q && s.CentreR == hex.R, cancellationToken).ConfigureAwait(false))
+                .AnyAsync(b => b.Island!.WorldId == worldId && b.Q == hex.Q && b.R == hex.R, cancellationToken).ConfigureAwait(false))
         {
             return true;
         }
@@ -653,6 +652,69 @@ public sealed class ArmyService(
 
         return outcome == ArmySettleOutcome.FoldedHome ? (null, clock) : (army, clock);
     }
+
+    /// <summary>
+    /// Every army of <paramref name="ownerId"/> in the world as of now, each settled exactly like <see cref="GetAsync"/> settles one
+    /// (field battles, ambushes, gatherings, arrivals, fold-home), loaded with one query. Armies folded home or merged away by an
+    /// earlier settle in the loop are left out. Null when the world does not exist.
+    /// </summary>
+    public async Task<(List<ArmyEntity> Armies, GameClock Clock)?> GetSettledForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default)
+    {
+        var world = await _dbContext.Worlds.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return null;
+        }
+
+        var clock = world.ToClock();
+        var now = clock.ToGameTime(_timeProvider.GetUtcNow());
+
+        var armies = await ArmiesForSettle()
+            .Where(a => a.WorldId == worldId && a.OwnerId == ownerId)
+            .OrderBy(a => a.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var kept = new List<ArmyEntity>(armies.Count);
+        foreach (var army in armies)
+        {
+            if (IsGone(army))
+            {
+                continue;
+            }
+
+            var outcome = await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false);
+            if (outcome != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome != ArmySettleOutcome.FoldedHome)
+            {
+                kept.Add(army);
+            }
+        }
+
+        kept.RemoveAll(IsGone);
+        return (kept, clock);
+    }
+
+    /// <summary>
+    /// Guest (<see cref="ArmyMission.Support"/>) armies stationed at any settlement <paramref name="ownerId"/> owns in the world, ordered by
+    /// host then id — the many-hosts version of <see cref="GetGuestArmiesAsync"/>. Not settled; call after <see cref="GetSettledForOwnerAsync"/>.
+    /// </summary>
+    public Task<List<ArmyEntity>> GetGuestArmiesForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default) =>
+        _dbContext.Armies
+            .AsNoTracking()
+            .Include(a => a.Stacks)
+            .Include(a => a.Gathering)
+            .AsSplitQuery()
+            .Where(a => a.IsSupporting && a.TargetSettlementId != null
+                && _dbContext.Settlements.Any(s => s.Id == a.TargetSettlementId && s.WorldId == worldId && s.OwnerId == ownerId))
+            .OrderBy(a => a.TargetSettlementId).ThenBy(a => a.Id)
+            .ToListAsync(cancellationToken);
 
     /// <summary>
     /// Armies belonging to a settlement — in transit, and currently supporting elsewhere — and the armies of its owner in its world
@@ -1353,7 +1415,8 @@ public sealed class ArmyService(
             // A destroyed camp's cached realm lookups are stale once its delete commits: flushed after the commit, not now, or a read
             // racing the commit would cache the camp again (as AuthService does for claimed settlements). A failed or retried
             // attempt drops the callback.
-            foreach (var worldId in _destroyedInWorlds)
+            var destroyedWorlds = _destroyedInWorlds.ToList();
+            foreach (var worldId in destroyedWorlds)
             {
                 _dbContext.OnCommitted(() => RealmDirectory.InvalidateWorld(worldId));
             }
@@ -1362,6 +1425,16 @@ public sealed class ArmyService(
             foreach (var settlementId in dirty)
             {
                 await _settlementService.ReconcileRealmAsync(settlementId, cancellationToken).ConfigureAwait(false);
+            }
+
+            // The buildings the ended settlement left owned by no one go to any realm that reaches them now, whoever its player is
+            // (the owner's own survivors were handled by the reconcile above).
+            foreach (var worldId in destroyedWorlds)
+            {
+                foreach (var taker in await _settlementService.TakeOverOwnerlessBuildingsAsync(worldId, cancellationToken).ConfigureAwait(false))
+                {
+                    await _settlementService.ReconcileRealmAsync(taker, cancellationToken).ConfigureAwait(false);
+                }
             }
         }
 
@@ -2227,10 +2300,10 @@ public sealed class ArmyService(
 
         if (session is null)
         {
-            // The target settlement no longer exists — settlements are never
-            // deleted today, so this is defensive rather than an expected
-            // case. Nothing to fight: send the army straight home rather than
-            // leaving it stuck forever waiting to attack a place that is gone.
+            // The target settlement no longer exists (it ended with its Longhouse
+            // or its camp fell, and the army's target is cleared when that happens,
+            // so this is only a race). Nothing to fight: send the army straight home
+            // rather than leaving it stuck forever waiting to attack a place that is gone.
             _logger.LogWarning(
                 "Army {ArmyId}'s attack target {TargetId} no longer exists; recalling home without a battle.",
                 armyEntity.Id, targetId);
@@ -2303,6 +2376,10 @@ public sealed class ArmyService(
             arrival.DefenderSettlement, domain.Mission, arrival.Army?.Stacks ?? [],
             [.. arrival.DefenderGarrisonAtBattle, .. session.GuestStacksOf(targetId)]);
 
+        // A Longhouse the catapults (or the fire) brought down ends its settlement (docs/design/economy.md section 5): the same removal as a
+        // fallen camp, with the settlement's other buildings left behind owned by no one.
+        var settlementEnds = campFalls || arrival.Siege is { SettlementRazed: true } || fireSiege.SettlementRazed;
+
         // The loot left the pool at the battle instant; settle the group on from there to now and write every member back. A camp
         // that fell is taken out of its group first: it is not written back, its own piles are lost.
         session.Apply(targetId, arrival.DefenderSettlement);
@@ -2312,7 +2389,8 @@ public sealed class ArmyService(
         }
 
         var campEntity = session.EntityOf(targetId);
-        if (campFalls)
+        var endedState = session.Store.Outcome(targetId).Settlement;
+        if (settlementEnds)
         {
             session.Drop(targetId);
         }
@@ -2365,56 +2443,73 @@ public sealed class ArmyService(
             outcome = await ApplyArmyOutcomeAsync(armyEntity, arrival.Army, now, cancellationToken).ConfigureAwait(false);
         }
 
-        if (campFalls)
+        if (settlementEnds)
         {
-            await DestroyCampAsync(campEntity, session, battleInstant, cancellationToken).ConfigureAwait(false);
+            await RemoveSettlementAsync(campEntity, endedState, session, battleInstant, cancellationToken).ConfigureAwait(false);
         }
 
         return outcome;
     }
 
     /// <summary>
-    /// Ends a beach camp that fell at <paramref name="at"/> (<c>docs/design/skirmish/beach-camp.md</c>): its troops out in the field get
-    /// the nearest garrison spot of their owner they can reach as their new home, or, reaching none, lose their home and stay where
-    /// they are until their food runs out (<c>docs/design/troop-movement-range.md</c> §2a); armies on their way to the camp go on to
-    /// its hex and stay there, as after a move order; guests standing in it are sent home; then the camp's row (and with it its
-    /// buildings, garrison and piles) is deleted. Its reports stay: they belong to the players. <paramref name="session"/> is the
-    /// camp's group, already written back without it. Does not save.
+    /// Ends the settlement <paramref name="settlement"/> at <paramref name="at"/>: a beach camp that fell
+    /// (<c>docs/design/skirmish/beach-camp.md</c>) or a settlement whose Longhouse was destroyed (<c>docs/design/economy.md</c> section 5),
+    /// <paramref name="state"/> being the state it ended in. Its row is deleted, and with it its build and training orders, garrison piles
+    /// and runes; its reports stay (they belong to the players). Before that:
+    /// <list type="bullet">
+    /// <item>its buildings but the centre one are released to no one (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>) and decay until a
+    /// realm takes them over (<see cref="OwnerlessBuildingSweep"/>); the centre becomes a free hex;</item>
+    /// <item>the units standing in its other garrison spots, and the guests there, leave them and stand on that building's hex as an army
+    /// (the owner's units are homed like any army that lost its home);</item>
+    /// <item>its troops out in the field get the nearest garrison spot of their owner they can reach as their new home, or, reaching none,
+    /// lose their home and stay where they are until their food runs out (<c>docs/design/troop-movement-range.md</c> section 2a); armies on
+    /// their way to it go on to its hex and stay there, as after a move order; guests standing in its centre are sent home;</item>
+    /// <item>its trade offers are deleted; carts on their way to or from it keep travelling, their cargo to it is lost
+    /// (<see cref="TradeService"/>), and a trade of another poster that lost a party is closed.</item>
+    /// </list>
+    /// <paramref name="session"/> is the settlement's group, already written back without it. Does not save.
     /// </summary>
-    private async Task DestroyCampAsync(SettlementEntity camp, LinkedGroupSession session, DateTimeOffset at, CancellationToken cancellationToken)
+    private async Task RemoveSettlementAsync(
+        SettlementEntity settlement, Settlement state, LinkedGroupSession session, DateTimeOffset at, CancellationToken cancellationToken)
     {
-        var campId = camp.Id;
-        var campHex = new HexCoord(camp.CentreQ, camp.CentreR);
+        var settlementId = settlement.Id;
+        var centre = new HexCoord(settlement.CentreQ, settlement.CentreR);
 
-        // Before the row goes: the rehome reads the camp and the owner's other spots.
-        await RehomeArmiesAsync(campId, null, at, cancellationToken).ConfigureAwait(false);
+        // The rows as the settlement ended: levels after the siege and the settle, the garrison after the battle.
+        settlement.ApplyDomain(state);
 
-        // Every row that still points at the camp, as stored or as changed in this request (the rehome above, the battle), must let
+        ReleaseBuildings(settlement, centre, at);
+        StandDownGarrison(settlement, state, centre, at);
+
+        // Before the row goes: the rehome reads the settlement and the owner's other spots (and the armies just stood down).
+        await RehomeArmiesAsync(settlementId, null, at, cancellationToken).ConfigureAwait(false);
+
+        // Every row that still points at the settlement, as stored or as changed in this request (the rehome above, the battle), must let
         // go of it before the row is deleted: the foreign keys restrict.
         var stored = await _dbContext.Armies
             .Include(a => a.Stacks)
             .Include(a => a.World)
-            .Where(a => a.SettlementId == campId || a.TargetSettlementId == campId)
+            .Where(a => a.SettlementId == settlementId || a.TargetSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var affected = stored
-            .Union(_dbContext.Armies.Local.Where(a => a.SettlementId == campId || a.TargetSettlementId == campId))
+            .Union(_dbContext.Armies.Local.Where(a => a.SettlementId == settlementId || a.TargetSettlementId == settlementId))
             .ToList();
 
         foreach (var army in affected.Where(a => !IsGone(a)))
         {
             var domain = army.ToDomain();
 
-            // An army given an order after the camp fell (the attack is settled lazily) changes from that order on, not from the fall.
+            // An army given an order after the settlement fell (the attack is settled lazily) changes from that order on, not from the fall.
             var armyAt = domain.NotBeforeItsOrder(at);
 
-            if (army.SettlementId == campId)
+            if (army.SettlementId == settlementId)
             {
-                // Could reach none of its owner's spots: it has no home now and stays where it is at the instant the camp fell.
+                // Could reach none of its owner's spots: it has no home now and stays where it is at the instant the settlement fell.
                 var standsOn = domain.Location switch
                 {
                     ArmyLocation.InTransit { Movement: var m } => m.PositionAt(armyAt),
                     ArmyLocation.Supporting supporting => supporting.Spot,
-                    _ => campHex,
+                    _ => centre,
                 };
                 var homeless = (domain with { SettlementId = null }).LeaveGathering();
                 domain = domain.Location is ArmyLocation.InTransit { Movement.IsStranded: true }
@@ -2422,19 +2517,23 @@ public sealed class ArmyService(
                     : homeless.Strand(armyAt, standsOn);
             }
 
-            if (domain.TargetSettlementId == campId)
+            if (domain.TargetSettlementId == settlementId)
             {
                 domain = domain.Location switch
                 {
-                    // A guest standing in the camp is sent home (or, with no way home, stays on the camp's hex); either way the camp is
-                    // no longer its target.
+                    // A guest standing in one of its other garrison spots stays on that building's hex as an army of its own, keeping
+                    // its home.
+                    ArmyLocation.Supporting supporting when supporting.Spot != centre =>
+                        domain.Strand(armyAt, supporting.Spot) with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null },
+                    // A guest standing in the centre is sent home (or, with no way home, stays on the centre's hex); either way the
+                    // settlement is no longer its target.
                     ArmyLocation.Supporting supporting =>
                         (await PlanRecallAsync(army, domain, armyAt, supporting.Spot, cancellationToken).ConfigureAwait(false)
                             ?? domain.Strand(armyAt, supporting.Spot)) with { TargetSettlementId = null, TargetBuildingCoord = null },
-                    // On its way there: it goes on to the camp's hex and stays there, as after a move order.
+                    // On its way there: it goes on to the settlement's hex and stays there, as after a move order.
                     ArmyLocation.InTransit { Movement: { IsReturning: false, IsStranded: false } } =>
                         domain with { Mission = ArmyMission.Move, TargetSettlementId = null, TargetBuildingCoord = null },
-                    // On its way back from it, or stranded: the camp is only no longer its target.
+                    // On its way back from it, or stranded: it is only no longer its target.
                     _ => domain with { TargetSettlementId = null, TargetBuildingCoord = null },
                 };
             }
@@ -2442,14 +2541,14 @@ public sealed class ArmyService(
             army.ApplyDomain(domain);
         }
 
-        // Gatherings of the camp's own armies are called off (their groups left them above); a gathering of another player's
-        // army sent at the camp goes on to its hex as a move order.
+        // Gatherings of the settlement's own armies are called off (their groups left them above); a gathering of another player's
+        // army sent at it goes on to its hex as a move order.
         var gatherings = await _dbContext.Gatherings
-            .Where(g => g.SettlementId == campId || g.TargetSettlementId == campId)
+            .Where(g => g.SettlementId == settlementId || g.TargetSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         foreach (var gathering in gatherings)
         {
-            if (gathering.SettlementId == campId)
+            if (gathering.SettlementId == settlementId)
             {
                 _dbContext.Gatherings.Remove(gathering);
             }
@@ -2462,20 +2561,91 @@ public sealed class ArmyService(
             }
         }
 
-        _dbContext.Settlements.Remove(camp);
+        await EndTradesAsync(settlementId, cancellationToken).ConfigureAwait(false);
 
-        // The camp's claim and vision are gone from its owner's realm; the rest of the group is reconciled once this is saved.
-        _realmDirty.Remove(campId);
+        _dbContext.Settlements.Remove(settlement);
+
+        // Its claim and vision are gone from its owner's realm; the rest of the group is reconciled once this is saved.
+        _realmDirty.Remove(settlementId);
         if (session.Members.FirstOrDefault() is { } survivor)
         {
             _realmDirty.Add(survivor.Id);
         }
 
-        _destroyedInWorlds.Add(camp.WorldId);
+        _destroyedInWorlds.Add(settlement.WorldId);
 
         _logger.LogInformation(
-            "Beach camp {CampId} at {Hex} fell at {At} and is gone; {Armies} army row(s) that pointed at it were rehomed, left without a home or redirected.",
-            campId, campHex, at, affected.Count);
+            "Settlement {SettlementId} at {Hex} ended at {At} and is gone; {Armies} army row(s) that pointed at it were rehomed, left without a home or redirected.",
+            settlementId, centre, at, affected.Count);
+    }
+
+    /// <summary>
+    /// Takes every building of <paramref name="settlement"/> but the one on its centre out of it, owned by no one
+    /// (<see cref="PlacedBuildingEntity.ReleaseToNoOne"/>), with the runes slotted in it; the centre's own building (the Longhouse or beach camp) is deleted, so the hex is free.
+    /// </summary>
+    private void ReleaseBuildings(SettlementEntity settlement, HexCoord centre, DateTimeOffset at)
+    {
+        foreach (var building in settlement.Buildings.ToList())
+        {
+            if (building.Q == centre.Q && building.R == centre.R)
+            {
+                _dbContext.PlacedBuildings.Remove(building);
+            }
+            else
+            {
+                // A rune slotted in it stays in it, ownerless, and goes to the realm that takes the building over; the settlement's
+                // other runes are deleted with it. The rune leaves the settlement so its delete does not cascade to it.
+                foreach (var rune in settlement.Runes.Where(r => r.SlottedAtQ == building.Q && r.SlottedAtR == building.R).ToList())
+                {
+                    settlement.Runes.Remove(rune);
+                    rune.Settlement = null;
+                    rune.SettlementId = null;
+                    rune.Building = building;
+                    rune.BuildingId = building.Id;
+                }
+
+                building.ReleaseToNoOne(at);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The units standing in the other garrison spots of the settlement leave them and stand on that spot's hex as an army of the owner
+    /// (<see cref="GarrisonStandDown"/>); <see cref="RehomeArmiesAsync"/> gives them a new home.
+    /// </summary>
+    private void StandDownGarrison(SettlementEntity settlement, Settlement state, HexCoord centre, DateTimeOffset at)
+    {
+        foreach (var army in GarrisonStandDown.Armies(settlement.Id, state, centre, at))
+        {
+            _dbContext.Armies.Add(ArmyEntity.For(army, settlement));
+        }
+    }
+
+    /// <summary>
+    /// What a trade does when <paramref name="settlementId"/> ends: the offers it posted are deleted (their carts go on, the shipment rows
+    /// outlive them), and an accepted offer of another poster whose other party it was is closed as delivered: it has no report,
+    /// because there is no settlement left to report to.
+    /// </summary>
+    private async Task EndTradesAsync(Guid settlementId, CancellationToken cancellationToken)
+    {
+        var offers = await _dbContext.TradeOffers
+            .Where(o => o.PosterSettlementId == settlementId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        _dbContext.TradeOffers.RemoveRange(offers);
+
+        var posted = offers.Select(o => o.Id).ToHashSet();
+        var otherOffers = await _dbContext.Shipments
+            .Where(s => s.OfferId != null && (s.FromSettlementId == settlementId || s.ToSettlementId == settlementId))
+            .Select(s => s.OfferId!.Value)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var accepted = await _dbContext.TradeOffers
+            .Where(o => otherOffers.Contains(o.Id) && o.State == Bjarnoy.Domain.Trade.TradeOfferState.Accepted)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var offer in accepted.Where(o => !posted.Contains(o.Id)))
+        {
+            offer.State = Bjarnoy.Domain.Trade.TradeOfferState.Delivered;
+        }
     }
 
     /// <summary>

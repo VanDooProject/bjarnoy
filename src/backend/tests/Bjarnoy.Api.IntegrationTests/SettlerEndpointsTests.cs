@@ -850,7 +850,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     private async Task<HashSet<HexCoord>> OccupiedHexesAsync(Guid worldId) =>
         await WithDbAsync(async db =>
         {
-            var buildings = await db.PlacedBuildings.AsNoTracking().Where(b => b.Settlement!.WorldId == worldId)
+            var buildings = await db.PlacedBuildings.AsNoTracking().Where(b => b.Island!.WorldId == worldId)
                 .Select(b => new HexCoord(b.Q, b.R)).ToListAsync(Ct);
             var centres = await db.Settlements.AsNoTracking().Where(x => x.WorldId == worldId)
                 .Select(x => new HexCoord(x.CentreQ, x.CentreR)).ToListAsync(Ct);
@@ -869,28 +869,34 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_found_dispatch_on_a_ruins_centre_is_refused_not_a_server_error()
+    public async Task A_found_dispatch_on_the_centre_of_a_settlement_is_refused_and_accepted_once_that_settlement_has_ended()
     {
         using var client = Client();
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
         await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
-        var ruinSpot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
-        var ruinCentre = new HexCoord(ruinSpot.Q, ruinSpot.R);
+        var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var centre = new HexCoord(spot.Q, spot.R);
 
-        // A ruin: a settlement whose Longhouse is destroyed (level 0), so it claims no disc at all, yet its centre hex stays taken.
-        await AddForeignRealmAsync(settlement.Id, ruinCentre, longhouseLevel: 0);
-        await using (var scope = _factory.Services.CreateAsyncScope())
+        // A settlement with its Longhouse on the hex: not free.
+        await AddForeignRealmAsync(settlement.Id, centre, longhouseLevel: 1);
+        var refused = await DispatchFoundingAsync(client, settlement, centre);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await refused.RejectionAsync(Ct));
+
+        // Its Longhouse is destroyed: the settlement and its centre building are gone and the hex is an ordinary free hex again.
+        await WithDbAsync(async db =>
         {
-            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, Ct);
-            Assert.DoesNotContain(discs, d => d.Centre == ruinCentre);
-        }
+            var ended = await db.Settlements.SingleAsync(x => x.WorldId == worldId && x.CentreQ == centre.Q && x.CentreR == centre.R, Ct);
+            db.Settlements.Remove(ended);
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        Assert.DoesNotContain(centre, await OccupiedHexesAsync(worldId));
 
-        var dispatch = await DispatchFoundingAsync(client, settlement, ruinCentre);
-
-        Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
-        Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
+        var accepted = await DispatchFoundingAsync(client, settlement, centre);
+        Assert.True(accepted.IsSuccessStatusCode, $"dispatch onto the free former centre was refused: {await accepted.Content.ReadAsStringAsync(Ct)}");
     }
 
     /// <summary>

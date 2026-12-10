@@ -352,11 +352,48 @@ public sealed class TradeService(
         Guid settlementId, CancellationToken cancellationToken = default)
     {
         await SettleDeliveriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
+        await SettleLostShipmentsAsync(settlementId, cancellationToken).ConfigureAwait(false);
 
         var shipments = await _dbContext.Shipments
             .Where(s => s.FromSettlementId == settlementId || s.ToSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. shipments.OrderByDescending(s => s.DepartedAt)];
+    }
+
+    /// <summary>
+    /// Marks the shipments of <paramref name="settlementId"/> whose receiving settlement no longer exists (<see cref="ShipmentEntity.ToSettlementId"/>
+    /// null) as arrived once their carts have walked the whole way: the cargo is lost, nothing is deposited anywhere
+    /// (<c>docs/design/economy.md</c>). Their carts still walk home as usual.
+    /// </summary>
+    private async Task SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken)
+    {
+        var lost = await _dbContext.Shipments
+            .Where(s => s.FromSettlementId == settlementId && s.ToSettlementId == null && s.DeliveredAt == null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (lost.Count == 0)
+        {
+            return;
+        }
+
+        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
+        if (session is null)
+        {
+            return;
+        }
+
+        // ArrivesAt is compared client-side, as in SettleDeliveriesAsync.
+        var arrived = lost.Where(s => s.ArrivesAt <= session.Now).ToList();
+        foreach (var shipment in arrived)
+        {
+            shipment.DeliveredAt = shipment.ArrivesAt;
+        }
+
+        if (arrived.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Settlement {Id}: {Count} shipment(s) arrived at a settlement that no longer exists; their cargo is lost.", settlementId, arrived.Count);
+        }
     }
 
     /// <summary>
@@ -415,7 +452,7 @@ public sealed class TradeService(
         // offer row makes the second writer wait on the row lock, fail its
         // version check and be retried by ConcurrentWriteExecutor, this time
         // seeing both deliveries.
-        var offerIds = due.Select(s => s.OfferId).Distinct().ToList();
+        var offerIds = due.Where(s => s.OfferId is not null).Select(s => s.OfferId!.Value).Distinct().ToList();
         var offers = await _dbContext.TradeOffers
             .Where(o => offerIds.Contains(o.Id))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -453,6 +490,12 @@ public sealed class TradeService(
             .Where(s => s.OfferId == offerId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (shipments.Count < 2 || shipments.Any(s => s.DeliveredAt is null))
+        {
+            return;
+        }
+
+        // A trade that lost an end (a settlement's Longhouse was destroyed) completes without a report: there is no settlement to report to.
+        if (shipments.Any(s => s.FromSettlementId is null || s.ToSettlementId is null))
         {
             return;
         }

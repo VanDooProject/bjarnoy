@@ -87,17 +87,10 @@ import { isPendingOrder, makePendingOrder, nextUpgradeLevel } from '../lib/hud/p
 // How often live mode re-polls a settlement to pick up build-queue
 // completions and rate changes it didn't cause itself (see
 // `applyServerSnapshot`). Kept well below build/production timescales.
+// Every army the player can see rides this poll too (`refreshArmies`, one read of the whole world's armies): armies keep moving
+// between polls, but the client interpolates their positions from the movement legs (`lib/units/armyProgress.ts`), so no tighter
+// interval is needed.
 const LIVE_POLL_MS = 4000;
-
-// Issue #40 phase 2: armies keep moving between polls (unlike buildings,
-// which only change on a queue completion), so they're refetched on a
-// tighter interval than LIVE_POLL_MS — still no sub-second animation (the
-// design doc's own PositionAt is discrete, last-hex-reached; this just keeps
-// that discrete position from ever looking stale for long) rather than a
-// full websocket/animation loop, which the design doc explicitly defers.
-// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms and the
-// camps change slowly and are polled with the live poll.
-const ARMY_POLL_MS = 2000;
 
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
@@ -112,7 +105,7 @@ const FOG_OVERVIEW_POLL_MS = 30_000;
 
 /**
  * What the send picker needs of one of the player's realms other than the open one: its home garrison (and the spots it stands at),
- * the food a dispatch from it can load, its buildings (where a land army leaves from) and the armies it has out in the field.
+ * the food a dispatch from it can load and its buildings (where a land army leaves from). Its armies out in the field are in `ownArmies`.
  */
 export interface SendPickerTarget {
   mission?: 'attack' | 'hunt' | 'found' | 'setupcamp';
@@ -132,7 +125,6 @@ export interface OtherRealmSnapshot {
   availableFood: number;
   /** What the realm has free to spend (a beach camp's cost is loaded from it). */
   available: ResourceLine;
-  armies: ArmyResponse[];
 }
 
 // How long the camera has to sit still before a viewport that left the loaded
@@ -373,17 +365,18 @@ export const useWorldStore = defineStore('world', {
     // `hud.garrison`/`hud.trainingQueue` above.
     armies: [] as ArmyResponse[],
     armiesFetchedAt: 0,
-    // The player's other realms (live mode, one row per realm besides the open one): the garrison and field armies the send picker
-    // offers as sources. Refetched on the same tick as `armies`; always empty in demo mode (one settlement).
+    // Every army of the player in this world, any realm and the ones without a home (`GET /worlds/{id}/armies`); `armies` is the
+    // open realm's share of it. The other realms' armies in the send picker come from here. Always empty in demo mode.
+    ownArmies: [] as ArmyResponse[],
+    // The player's other realms (live mode, one row per realm besides the open one): the garrison the send picker
+    // offers as a source. Refetched on the live poll; always empty in demo mode (one settlement).
     otherRealms: [] as OtherRealmSnapshot[],
     // Issue #40 phase 4: guest (Support) armies currently stationed at this
-    // settlement — the host's read-only view (`GET /settlements/{id}/guests`).
-    // Refetched on the same tick as `armies` (see `refreshArmies` below)
-    // rather than a third independent poll timer — guests change no more
-    // often than the owner's own army list does. Always empty in demo mode.
+    // settlement — the host's read-only view, cut from `GET /worlds/{id}/armies`
+    // and refetched with `armies` (see `refreshArmies` below). Always empty in demo mode.
     guestArmies: [] as GuestArmySummary[],
     guestArmiesFetchedAt: 0,
-    // Other players' marching armies inside our sight (`GET /worlds/{id}/foreign-armies`), refetched with `armies`. Drawn as
+    // Other players' marching armies inside our sight (from `GET /worlds/{id}/armies`), refetched with `armies`. Drawn as
     // markers in their owner's colour, never selectable; always empty in demo mode.
     foreignArmies: [] as ForeignArmyResponse[],
     // The army currently shown selected in ArmyPanel.vue — its live route is
@@ -478,7 +471,6 @@ export const useWorldStore = defineStore('world', {
     // longer exists) — ArmyPanel falls back to "no preference" copy rather
     // than a picker when this is set.
     dispatchTargetBuildingsError: false,
-    armyPollHandle: null as ReturnType<typeof setInterval> | null,
     syncHandle: null as ReturnType<typeof setInterval> | null,
     livePollHandle: null as ReturnType<typeof setInterval> | null,
     demoFogPollHandle: null as ReturnType<typeof setInterval> | null,
@@ -624,7 +616,14 @@ export const useWorldStore = defineStore('world', {
         },
       ];
       for (const other of state.otherRealms) {
-        realms.push({ realmId: other.realmId, name: other.name, current: false, garrison: other.garrison, available: other.available, armies: other.armies });
+        realms.push({
+          realmId: other.realmId,
+          name: other.name,
+          current: false,
+          garrison: other.garrison,
+          available: other.available,
+          armies: state.ownArmies.filter((a) => a.settlementId === other.realmId),
+        });
       }
       return realms;
     },
@@ -1291,7 +1290,7 @@ export const useWorldStore = defineStore('world', {
           // start resolving again (e.g. its world got reseeded out from
           // under it) — recover instead of leaving every poll on
           // startHudSync's interval throwing an uncaught rejection forever.
-          this.recoverFromMissingSettlement();
+          await this.recoverFromMissingSettlement(this.selectedSettlementId);
           return;
         }
         throw err;
@@ -1495,7 +1494,7 @@ export const useWorldStore = defineStore('world', {
           // (stores/player.ts's bjarnoy.settlementId) is gone by the time
           // this reload actually asks for it — recover instead of leaving
           // the settlement route's mount throw uncaught.
-          this.recoverFromMissingSettlement();
+          await this.recoverFromMissingSettlement(settlementId);
           return;
         }
         throw err;
@@ -1592,6 +1591,7 @@ export const useWorldStore = defineStore('world', {
       this.plotSuggestion = null;
       this.islands = [];
       this.armies = [];
+      this.ownArmies = [];
       this.armiesFetchedAt = 0;
       this.otherRealms = [];
       this.guestArmies = [];
@@ -1660,19 +1660,39 @@ export const useWorldStore = defineStore('world', {
     /**
      * Settlement counterpart to `recoverFromMissingWorld` — the backend's
      * `settlement_not_found` signal (see
-     * `SettlementEndpoints.SettlementNotFoundProblem`). Deselects the dead
-     * id and, via `player.enterWorld`, drops the persisted
-     * `bjarnoy.settlementId` and flips onboarding back to "not founded yet"
-     * for this world — the same state a brand-new player in a world they've
-     * never settled sees, so the UI falls back to letting them found a new
-     * settlement instead of being stuck polling one that will never come
-     * back.
+     * `SettlementEndpoints.SettlementNotFoundProblem`). A settlement ends when
+     * its Longhouse is destroyed, so the player may well own another one: it
+     * switches to that one (`api.listMySettlements`, the settlement that just
+     * vanished left out). Only a player with nothing left drops the dead id
+     * and, via `player.enterWorld`, the persisted `bjarnoy.settlementId`, and
+     * flips onboarding back to "not founded yet" for this world — the same
+     * state a brand-new player in a world they've never settled sees, so the
+     * UI falls back to letting them found a new settlement instead of being
+     * stuck polling one that will never come back.
      */
-    recoverFromMissingSettlement() {
+    async recoverFromMissingSettlement(goneId?: string | null) {
       if (DEMO_MODE) return;
+      const gone = goneId ?? this.selectedSettlementId;
+      const worldId = this.worldId;
       this.selectedSettlementId = null;
       this.linkedMemberIds = [];
-      if (this.worldId) usePlayerStore().enterWorld(this.worldId, null);
+      if (!worldId) return;
+
+      let next: SettlementSummary | undefined;
+      if (useAuthStore().isAuthenticated) {
+        try {
+          next = (await api.listMySettlements(worldId)).find((s) => s.id !== gone);
+        } catch {
+          // Nothing to switch to that we know of: fall back to onboarding below.
+        }
+      }
+
+      if (next) {
+        await this.switchToSettlement(next.id);
+        return;
+      }
+
+      usePlayerStore().enterWorld(worldId, null);
     },
     /**
      * Registers a batch of `SettlementSummary` rows into the local
@@ -1848,48 +1868,23 @@ export const useWorldStore = defineStore('world', {
       }
     },
     /**
-     * Live mode: fetches the other players' armies marching inside our sight (`GET /worlds/{id}/foreign-armies`). Never throws: a failed
-     * fetch leaves the previous list. A no-op in demo mode.
-     */
-    async refreshForeignArmies() {
-      if (DEMO_MODE || !this.worldId) return;
-      try {
-        this.foreignArmies = await api.getForeignArmies(this.worldId, this.callerOwnerId());
-      } catch (err) {
-        console.warn('foreign armies refresh failed', err);
-      }
-    },
-    /**
-     * Pulls this settlement's armies (and, issue #40 phase 4, the guest
-     * armies currently supporting it) from the backend in the same tick — one
-     * poll interval (`ARMY_POLL_MS`) covers both rather than a third
-     * independent timer, since guests change no more often than the owner's
-     * own army list does. The foreign armies in sight are read in parallel. The other realms
-     * (`refreshOtherRealms`) and the camps (`refreshCampStates`) have their own, slower poll in `startHudSync`.
-     * No-op in demo mode. See `armies`'s own comment for why home garrison never appears here.
+     * Live mode: reads every army the player can see in the world in one request (`GET /worlds/{id}/armies`, which also settles each
+     * of the player's own armies, as reading one used to): all their own, the guests at their settlements and the foreign armies in
+     * their sight. `armies` and `guestArmies` are the open realm's share of it (an army without a home shows in every realm's list);
+     * the other realms' armies are in `ownArmies` for the send picker. No-op in demo mode. See `armies`'s own comment for why home
+     * garrison never appears here.
      */
     async refreshArmies() {
       const id = this.selectedSettlementId;
-      if (DEMO_MODE || !id) return;
-      const [[summaries, guests]] = await Promise.all([
-        Promise.all([
-          api.getSettlementArmies(id, this.ownerId ?? undefined),
-          api.getSettlementGuests(id, this.ownerId ?? undefined),
-        ]),
-        this.refreshForeignArmies(),
-      ]);
+      if (DEMO_MODE || !this.worldId || !id) return;
+      const visible = await api.getVisibleArmies(this.worldId, this.callerOwnerId());
       if (this.selectedSettlementId !== id) return;
-      // ArmySummary (the list endpoint) omits unit composition/movement/
-      // provisions — ArmyPanel needs those, so fetch each army's full detail.
-      // Settlements realistically hold a handful of dispatched armies at
-      // once, so N+1 here is a non-issue compared to a purpose-built bulk
-      // endpoint the backend doesn't expose.
-      const details = await Promise.all(summaries.map((s) => api.getArmy(s.id, this.ownerId ?? undefined)));
-      if (this.selectedSettlementId !== id) return;
-      this.armies = details;
+      this.ownArmies = visible.own;
+      this.armies = visible.own.filter((a) => a.settlementId === id || a.settlementId === null);
       this.armiesFetchedAt = Date.now();
-      this.guestArmies = guests;
+      this.guestArmies = visible.guests.filter((g) => g.hostSettlementId === id);
       this.guestArmiesFetchedAt = Date.now();
+      this.foreignArmies = visible.foreign;
       // An army that arrived home (and was folded back/deleted — see the
       // `armies` state comment) simply stops appearing in the list; drop a
       // selection that's no longer valid rather than leaving the map overlay
@@ -1899,7 +1894,7 @@ export const useWorldStore = defineStore('world', {
       }
     },
     /**
-     * Live mode: reads the garrison and field armies of each of the player's realms other than the open one (the send picker lists
+     * Live mode: reads the garrison of each of the player's realms other than the open one (the send picker lists
      * them as sources), on the live poll. A realm whose read fails keeps its last snapshot; one that is gone drops out.
      */
     async refreshOtherRealms() {
@@ -1913,9 +1908,7 @@ export const useWorldStore = defineStore('world', {
       const snapshots = await Promise.all(
         realms.map(async ({ id: realmId, name }): Promise<OtherRealmSnapshot | null> => {
           try {
-            const [settlement, summaries] = await Promise.all([api.getSettlement(realmId, owner), api.getSettlementArmies(realmId, owner)]);
-            // The armies without a home are in every realm's list; the open realm's already carries them, so they are not read again.
-            const armies = await Promise.all(summaries.filter((s) => s.settlementId !== null).map((s) => api.getArmy(s.id, owner)));
+            const settlement = await api.getSettlement(realmId, owner);
             return {
               realmId,
               name,
@@ -1924,7 +1917,6 @@ export const useWorldStore = defineStore('world', {
               buildings: settlement.buildings,
               availableFood: settlement.resources.available.food,
               available: settlement.resources.available,
-              armies,
             };
           } catch (err) {
             console.warn('realm refresh failed', realmId, err);
@@ -1938,7 +1930,7 @@ export const useWorldStore = defineStore('world', {
     },
     /** A field army of any of the player's realms (the open one's, or an other realm's the send picker lists). */
     armyById(armyId: string): ArmyResponse | undefined {
-      return this.armies.find((a) => a.id === armyId) ?? this.otherRealms.flatMap((r) => r.armies).find((a) => a.id === armyId);
+      return this.ownArmies.find((a) => a.id === armyId);
     },
     selectArmy(armyId: string) {
       this.selectedArmyId = armyId;
@@ -1949,8 +1941,8 @@ export const useWorldStore = defineStore('world', {
     /** Live mode: recalls an in-transit army, then refreshes so its turned-around state shows immediately. Throws `ApiError` on rejection (e.g. it's already heading home). */
     async recallArmyLive(armyId: string) {
       await api.recallArmy(armyId, this.ownerId ?? undefined);
-      // The army may belong to another realm (the send picker lists those), whose snapshot holds it.
-      await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
+      // The army may belong to another realm (the send picker lists those); the one read covers every realm's armies.
+      await this.refreshArmies();
     },
     /** Live mode: halts an army on the move, then refreshes so it shows standing on its hex. Throws `ApiError` on rejection (`NothingToHalt`). */
     async haltArmyLive(armyId: string) {
@@ -2244,7 +2236,7 @@ export const useWorldStore = defineStore('world', {
         await api.fieldOrderArmy(draft.armyId, request, this.ownerId ?? undefined);
         this.fieldOrderDraft = null;
         this.sendPicker = null;
-        await Promise.all([this.refreshArmies(), this.refreshOtherRealms()]);
+        await this.refreshArmies();
       } catch (err) {
         draft.error = apiErrorMessage(err, i18n.global.t('common.errors.fieldOrderFailed'));
       } finally {
@@ -2618,8 +2610,9 @@ export const useWorldStore = defineStore('world', {
           void this.trackPoll('settlement', () => this.refreshLiveSettlement());
           void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
           void this.trackPoll('trade', () => this.refreshTradeAsync());
-          // Slow-changing, so they ride the live poll, not the army poll: the other realms' snapshots and the camps' live state
-          // (hunts, ambushes and regrowth).
+          // Every army the player can see: one read, settling each of their own as it goes.
+          void this.trackPoll('armies', () => this.refreshArmies());
+          // Slow-changing: the other realms' snapshots and the camps' live state (hunts, ambushes and regrowth).
           void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
           void this.trackPoll('camps', () => this.refreshCampStates());
           // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
@@ -2629,12 +2622,7 @@ export const useWorldStore = defineStore('world', {
         pollLive();
         void this.fetchFogOverview();
         this.fogOverviewPollHandle = setInterval(() => void this.fetchFogOverview(), FOG_OVERVIEW_POLL_MS);
-        void this.trackPoll('armies', () => this.refreshArmies());
         this.livePollHandle = setInterval(pollLive, LIVE_POLL_MS);
-        // Separate, tighter interval than LIVE_POLL_MS — see ARMY_POLL_MS's
-        // own comment for why armies need to be polled more often than
-        // buildings/queues.
-        this.armyPollHandle = setInterval(() => void this.trackPoll('armies', () => this.refreshArmies()), ARMY_POLL_MS);
       } else {
         void this.refreshDemoFogMask();
         this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), LIVE_POLL_MS);
@@ -2645,8 +2633,6 @@ export const useWorldStore = defineStore('world', {
       this.syncHandle = null;
       if (this.livePollHandle) clearInterval(this.livePollHandle);
       this.livePollHandle = null;
-      if (this.armyPollHandle) clearInterval(this.armyPollHandle);
-      this.armyPollHandle = null;
       if (this.demoFogPollHandle) clearInterval(this.demoFogPollHandle);
       this.demoFogPollHandle = null;
       if (this.fogOverviewPollHandle) clearInterval(this.fogOverviewPollHandle);
