@@ -603,7 +603,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 .HasConversion(new DoubleListConverter())
                 .Metadata.SetValueComparer(DoubleListConverter.Comparer);
 
-            // Restrict rather than SetNull: the one place that deletes a settlement (a destroyed beach camp, ArmyService) first gives
+            // Restrict rather than SetNull: the one place that deletes a settlement (a settlement that ended with its Longhouse or camp, ArmyService.RemoveSettlementAsync) first gives
             // every army homed there the nearest garrison spot it can reach, and only the rest lose their home (and so start to
             // starve). A delete anywhere else must make the same choice, not silently leave armies homeless.
             army.HasOne(a => a.Settlement)
@@ -623,9 +623,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 .OnDelete(DeleteBehavior.Cascade);
             army.HasIndex(a => new { a.WorldId, a.OwnerId });
 
-            // Same Restrict posture as the SettlementId FK above — an attack
-            // or support target/host settlement is never expected to vanish
-            // out from under a still-relevant army row.
+            // Same Restrict posture as the SettlementId FK above — an attack or support target/host settlement that ends
+            // (RemoveSettlementAsync) first redirects or recalls every army pointed at it.
             army.HasOne(a => a.TargetSettlement)
                 .WithMany()
                 .HasForeignKey(a => a.TargetSettlementId)
