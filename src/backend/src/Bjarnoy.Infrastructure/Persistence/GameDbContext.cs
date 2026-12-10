@@ -303,6 +303,21 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
     }
 
     /// <summary>
+    /// The armies whose unit stacks (the child rows) are added, changed or removed: an army changes with its stacks even when its own
+    /// row does not, so both its version token and what is published about it (<see cref="Push.PushCapture"/>) follow them.
+    /// </summary>
+    internal HashSet<Guid> ArmiesWithChangedStacks()
+    {
+        ChangeTracker.DetectChanges();
+        return
+        [
+            .. ChangeTracker.Entries<ArmyUnitStackEntity>()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .Select(e => e.Entity.ArmyId),
+        ];
+    }
+
+    /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
     /// is a child row (building, queue order, garrison stack, training order,
@@ -316,7 +331,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
         DeleteSeveredBuildings();
 
         var touched = new HashSet<Guid>();
-        var touchedArmies = new HashSet<Guid>();
+        var touchedArmies = ArmiesWithChangedStacks();
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -334,9 +349,6 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
                     break;
                 case CampStateEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(CampStateEntity.Version)).CurrentValue = Guid.NewGuid();
-                    break;
-                case ArmyUnitStackEntity child:
-                    touchedArmies.Add(child.ArmyId);
                     break;
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();

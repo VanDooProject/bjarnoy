@@ -330,6 +330,25 @@ public abstract class ArmyDueSchedulerScenarios : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_ambush_the_army_wins_with_only_stack_losses_still_tells_its_owner_about_its_armies()
+    {
+        var camp = new CampRecord(0, 2, CampFamilies.Wolfden, 1, 0);
+        var plant = await PlantWorldAsync(camp);
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var army = NewArmy(home, Line(-10, 10), [(UnitType.Axeman, 12)]);
+        await PlantAsync([home], army);
+
+        await ReachAsync(plant.WorldId, army.DepartedAt + TimeSpan.FromHours(9));
+        Assert.True(await ProcessAsync(plant.WorldId) >= 1);
+
+        // The army won and carries on with fewer men: its row is as it was, only its stacks changed.
+        var survivors = await WithDbAsync(db => db.ArmyUnitStacks.AsNoTracking().Where(s => s.ArmyId == army.Id).SumAsync(s => s.Count, Ct));
+        Assert.InRange(survivors, 1, 11);
+        AssertPublished(plant.WorldId, Marcher, PushKind.Reports, PushKind.Armies);
+        await AssertSettledForGoodAsync(plant.WorldId);
+    }
+
+    [Fact]
     public async Task A_founding_convoy_founds_its_settlement_on_arrival_without_a_read()
     {
         var plant = await PlantWorldAsync();
