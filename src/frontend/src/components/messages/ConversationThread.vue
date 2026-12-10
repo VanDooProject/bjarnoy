@@ -7,9 +7,10 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { api, ApiError } from '../../api/client';
+import { api } from '../../api/client';
 import type { ConversationMessageResponse } from '../../api/types';
 import { useConversation } from '../../composables/useConversation';
+import { useConversationGone } from '../../composables/useConversationGone';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import { conversationName } from '../../lib/messages/conversation';
@@ -17,6 +18,8 @@ import { profileLocation } from '../../lib/modalRoute';
 import { useMessagesStore } from '../../stores/messages';
 import type { MessageSchema } from '../../i18n/schema';
 import ConversationAvatar from './ConversationAvatar.vue';
+import ConversationSubtitle from './ConversationSubtitle.vue';
+import LoadOlder from './LoadOlder.vue';
 import MessageBubble from './MessageBubble.vue';
 import MessageComposer from './MessageComposer.vue';
 
@@ -27,7 +30,12 @@ const router = useRouter();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const threadEl = ref<HTMLElement | null>(null);
 const messagesStore = useMessagesStore();
-const { conversation, ordered: orderedMessages, loading, loadError, draft, sending, sendError, send, isMine } = useConversation(() => props.conversationId, threadEl);
+const { conversation, showSenders, hasOlder, loadingOlder, loadOlder, ordered: orderedMessages, loading, loadError, draft, sending, sendError, send, isMine } = useConversation(
+  () => props.conversationId,
+  threadEl,
+);
+// Left here or on another device: back to the list.
+useConversationGone(() => props.conversationId, () => emit('left'));
 
 const title = computed(() => (conversation.value ? conversationName(conversation.value) : ''));
 // Opens the other player's profile as a window over this one — see lib/modalRoute.ts.
@@ -35,7 +43,6 @@ const otherProfileLink = computed(() => {
   const other = conversation.value?.kind === 'direct' ? conversation.value.otherUser : null;
   return other ? profileLocation(router, other.userName) : null;
 });
-const showSenders = computed(() => conversation.value !== null && conversation.value.kind !== 'direct');
 
 // --- Leaving a group ---
 
@@ -49,11 +56,11 @@ async function leave() {
   leaveError.value = null;
   try {
     await api.leaveConversation(props.conversationId);
+    // Removing it from the store is what closes the thread (useConversationGone above).
     messagesStore.remove(props.conversationId);
     void messagesStore.load();
-    emit('left');
   } catch (err) {
-    leaveError.value = err instanceof ApiError ? err.message : t('messages.conversation.leaveError');
+    leaveError.value = t('messages.conversation.leaveError');
     confirmingLeave.value = false;
   } finally {
     leaving.value = false;
@@ -90,7 +97,7 @@ async function sendReport() {
     reportedIds.value.add(reportingId.value);
     reportingId.value = null;
   } catch (err) {
-    reportError.value = err instanceof ApiError ? err.message : t('messages.conversation.reportDialog.sendError');
+    reportError.value = t('messages.conversation.reportDialog.sendError');
   } finally {
     reportSending.value = false;
   }
@@ -116,10 +123,7 @@ function readStatus(message: ConversationMessageResponse): string | null {
         <div class="titles">
           <router-link v-if="otherProfileLink" class="who" :to="otherProfileLink">{{ title }}</router-link>
           <span v-else class="who static" data-testid="conversation-title">{{ title }}</span>
-          <span v-if="conversation.kind === 'guild' && conversation.guild" class="sub">
-            [{{ conversation.guild.tag }}] · {{ t('messages.members', { count: conversation.memberCount }) }}
-          </span>
-          <span v-else-if="conversation.kind === 'group'" class="sub">{{ t('messages.players', { count: conversation.memberCount }) }}</span>
+          <ConversationSubtitle :conversation="conversation" detailed class="sub" />
         </div>
         <template v-if="conversation.kind === 'group'">
           <span v-if="confirmingLeave" class="confirm" role="group" :aria-label="t('messages.conversation.leaveConfirm')">
@@ -133,6 +137,7 @@ function readStatus(message: ConversationMessageResponse): string | null {
       <p v-if="leaveError" class="note error">{{ leaveError }}</p>
 
       <ul ref="threadEl" class="thread">
+        <LoadOlder v-if="hasOlder" :loading="loadingOlder" @load="loadOlder" />
         <MessageBubble v-for="message in orderedMessages" :key="message.id" :message="message" :mine="isMine(message)" :show-sender="showSenders">
           <span v-if="readStatus(message)">· {{ readStatus(message) }}</span>
           <button v-if="!reportedIds.has(message.id)" class="report-link" type="button" @click="openReport(message.id)">

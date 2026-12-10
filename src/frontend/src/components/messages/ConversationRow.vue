@@ -7,6 +7,7 @@ import { useI18n } from 'vue-i18n';
 import type { ConversationItemResponse } from '../../api/types';
 import { conversationName } from '../../lib/messages/conversation';
 import ConversationAvatar from './ConversationAvatar.vue';
+import ConversationSubtitle from './ConversationSubtitle.vue';
 import type { MessageSchema } from '../../i18n/schema';
 
 const props = defineProps<{ conversation: ConversationItemResponse; compact?: boolean; selected?: boolean }>();
@@ -37,8 +38,7 @@ const preview = computed(() => {
     <span class="text">
       <span class="name-line">
         <span class="name">{{ name }}</span>
-        <span v-if="conversation.kind === 'guild' && conversation.guild" class="sub" data-testid="conversation-tag">[{{ conversation.guild.tag }}]</span>
-        <span v-else-if="conversation.kind === 'group'" class="sub" data-testid="conversation-members">{{ t('messages.players', { count: conversation.memberCount }) }}</span>
+        <ConversationSubtitle :conversation="conversation" />
       </span>
       <span class="preview">{{ preview }}</span>
     </span>
@@ -86,12 +86,6 @@ const preview = computed(() => {
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-}
-.sub {
-  flex: none;
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
 }
 .name {
   min-width: 0;

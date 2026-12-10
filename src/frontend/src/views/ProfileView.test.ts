@@ -105,6 +105,18 @@ describe('ProfileView', () => {
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=conv-9');
   });
 
+  it('says so on the profile when the chat cannot be opened', async () => {
+    routeQuery.profile = 'floki';
+    getProfileByName.mockResolvedValue(profile({ id: 'user-2', userName: 'floki' }));
+    openDirectConversation.mockRejectedValue(new Error('offline'));
+    useAuthStore().user = { id: 'user-1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    const wrapper = mountProfileView();
+    await flushPromises();
+    await wrapper.get('[data-testid="profile-message"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="profile-message-error"]').text()).toBe('Could not open the chat.');
+  });
+
   it('renders the bio verbatim in a pre block, with joined date and settlement count', async () => {
     getProfileByName.mockResolvedValue(profile());
 

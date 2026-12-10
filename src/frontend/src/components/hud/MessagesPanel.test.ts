@@ -56,7 +56,8 @@ describe('MessagesPanel', () => {
     });
     getConversationsUnreadCount.mockResolvedValue({ unread: 0 });
     markConversationRead.mockResolvedValue({ markedRead: 1 });
-    listConversations.mockResolvedValue({ items: [], page: 1, pageSize: 20 });
+    // The server's list is whatever the store holds: a poll must not make rows disappear.
+    listConversations.mockImplementation(() => Promise.resolve({ items: [...useMessagesStore().items], page: 1, pageSize: 20 }));
     useAuthStore().user = { id: 'me', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
   });
 
@@ -142,5 +143,16 @@ describe('MessagesPanel', () => {
     await wrapper.get('[data-testid="messages-panel-expand"]').trigger('click');
     await new Promise((resolve) => setTimeout(resolve));
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages');
+  });
+
+  it('closes an open thread when its conversation is gone, e.g. a group left on another device', async () => {
+    useMessagesStore().items = [conversation(2, 0)];
+    const wrapper = mountPanel(router);
+    await wrapper.get('[data-testid="conversation-row"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="messages-panel-thread"]').exists()).toBe(true);
+    useMessagesStore().remove('u-2');
+    await flushPromises();
+    expect(wrapper.find('[data-testid="messages-panel-thread"]').exists()).toBe(false);
   });
 });

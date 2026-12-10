@@ -299,7 +299,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.ReadStrictAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
-        Assert.Equal(strangers[0].Id.ToString(), problem.Detail);
+        Assert.Equal([strangers[0].Id], ((JsonElement)problem.Extensions["userIds"]!).EnumerateArray().Select(e => e.GetGuid()));
         Assert.Empty(await _kit.ListAsync(strangers[0]));
     }
 
@@ -314,11 +314,59 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var problem = await response.ReadStrictAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
-        Assert.Contains(strangers[0].Id.ToString(), problem.Detail);
-        Assert.Contains(guildless.Id.ToString(), problem.Detail);
-        Assert.DoesNotContain(ownGuild[0].Id.ToString(), problem.Detail);
+        // The ids are in the extension for the client to name them, not in the text a person might read.
+        Assert.Null(problem.Detail);
         var ids = ((JsonElement)problem.Extensions["userIds"]!).EnumerateArray().Select(e => e.GetGuid()).Order();
         Assert.Equal(new[] { strangers[0].Id, guildless.Id }.Order(), ids);
+    }
+
+    [Fact]
+    public async Task Group_candidates_are_the_players_of_the_own_and_the_allied_guilds_with_their_guild_tag_and_not_the_caller()
+    {
+        var (creator, guild, ownGuild) = await _kit.GuildCircleAsync(1);
+        var (_, allied, alliedMembers) = await _kit.GuildCircleAsync(1);
+        var (_, broken, brokenMembers) = await _kit.GuildCircleAsync(1);
+        var (_, _, strangers) = await _kit.GuildCircleAsync(1);
+        await _kit.AddTreatyAsync(allied.Id, guild.Id, PeaceTreatyStatus.Active);
+        await _kit.AddTreatyAsync(guild.Id, broken.Id, PeaceTreatyStatus.Broken);
+
+        using var client = _kit.As(creator);
+        var response = await client.GetAsync("/api/v1/conversations/group-candidates", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var candidates = await response.ReadStrictAsync<List<GroupCandidateResponse>>(Ct);
+        var ids = candidates.Select(c => c.Id).ToHashSet();
+        Assert.Contains(ownGuild[0].Id, ids);
+        Assert.Contains(alliedMembers[0].Id, ids);
+        Assert.DoesNotContain(brokenMembers[0].Id, ids);
+        Assert.DoesNotContain(strangers[0].Id, ids);
+        Assert.DoesNotContain(creator.Id, ids);
+        Assert.Equal(guild.Tag, candidates.Single(c => c.Id == ownGuild[0].Id).GuildTag);
+        Assert.Equal(allied.Tag, candidates.Single(c => c.Id == alliedMembers[0].Id).GuildTag);
+    }
+
+    [Fact]
+    public async Task Group_candidates_are_refused_with_403_for_a_player_in_no_guild()
+    {
+        var loner = await _kit.PlayerAsync();
+        using var client = _kit.As(loner);
+        var response = await client.GetAsync("/api/v1/conversations/group-candidates", Ct);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_direct_chat_nobody_has_written_in_is_listed_for_its_creator_only_until_the_first_message()
+    {
+        var a = await _kit.PlayerAsync();
+        var b = await _kit.PlayerAsync();
+        var chat = await _kit.OpenDirectAsync(a, b);
+
+        Assert.Contains(await _kit.ListAsync(a), c => c.Id == chat.Id);
+        Assert.DoesNotContain(await _kit.ListAsync(b), c => c.Id == chat.Id);
+
+        await _kit.SendAsync(a, chat.Id, "hi");
+
+        Assert.Contains(await _kit.ListAsync(b), c => c.Id == chat.Id);
     }
 
     [Fact]

@@ -11,20 +11,19 @@ import { createTestI18n } from '../../test/i18n';
 import enMessages from '../../i18n/locales/en/messages.json';
 import enProfile from '../../i18n/locales/en/profile.json';
 
-const { listConversations, getProfile, getConversation, getConversationMessages, getConversationsUnreadCount, markConversationRead, listGuildTreaties, getGuild, createGroupConversation } = vi.hoisted(() => ({
+const { listConversations, getProfile, getConversation, getConversationMessages, getConversationsUnreadCount, markConversationRead, getGroupCandidates, createGroupConversation } = vi.hoisted(() => ({
   listConversations: vi.fn(),
   getProfile: vi.fn(),
   getConversation: vi.fn(),
   getConversationMessages: vi.fn(),
   getConversationsUnreadCount: vi.fn(),
   markConversationRead: vi.fn(),
-  listGuildTreaties: vi.fn(),
-  getGuild: vi.fn(),
+  getGroupCandidates: vi.fn(),
   createGroupConversation: vi.fn(),
 }));
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { listConversations, getProfile, getConversation, getConversationMessages, getConversationsUnreadCount, markConversationRead, listGuildTreaties, getGuild, createGroupConversation } };
+  return { ...actual, api: { listConversations, getProfile, getConversation, getConversationMessages, getConversationsUnreadCount, markConversationRead, getGroupCandidates, createGroupConversation } };
 });
 
 const mobile = vi.hoisted(() => ({ value: false }));
@@ -119,19 +118,20 @@ describe('MessagesModal mixed list and new group', () => {
     expect(wrapper.find('h3').exists()).toBe(false);
   });
 
-  it('opens the new-group screen from the header button, lists the guild\'s players and starts the group', async () => {
+  const cand = (id: string, userName: string, displayName: string | null, guildTag = 'IRN') => ({ id, userName, displayName, guildTag });
+
+  it('opens the new-group screen from the header button, lists the candidates and starts the group', async () => {
     listConversations.mockResolvedValue({ items: [guild], page: 1, pageSize: 20 });
-    getConversation.mockImplementation((id: string) =>
-      Promise.resolve(id === 'gc' ? { ...guild, members: [{ id: 'me', userName: 'ragnar', displayName: null }, { id: 'h', userName: 'halla', displayName: 'Halla Rúnsdóttir' }, { id: 'k', userName: 'ketil', displayName: null }] } : conversation(id)),
-    );
-    listGuildTreaties.mockResolvedValue([]);
+    getGroupCandidates.mockResolvedValue([cand('h', 'halla', 'Halla Rúnsdóttir'), cand('k', 'ketil', null, 'ALY')]);
     createGroupConversation.mockResolvedValue({ ...group, id: 'new-grp' });
     const { wrapper, router } = await mountModal('/settlement?messages');
     await wrapper.get('[data-testid="new-group-button"]').trigger('click');
     await flushPromises();
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=new');
     const players = wrapper.findAll('[data-testid="new-group-player"]');
-    expect(players.map((p) => p.text())).toEqual(['HRHalla Rúnsdóttir', 'Kketil']);
+    expect(players).toHaveLength(2);
+    expect(players[0]!.text()).toContain('Halla Rúnsdóttir');
+    expect(players[1]!.text()).toContain('[ALY]');
     expect(wrapper.get('[data-testid="new-group-start"]').attributes('disabled')).toBeDefined();
     await wrapper.get('[data-testid="new-group-name"]').setValue('Skarvnes pact');
     await players[0]!.get('input').setValue(true);
@@ -142,36 +142,47 @@ describe('MessagesModal mixed list and new group', () => {
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=new-grp');
   });
 
-  it('adds the members of allied guilds, looked up by profile', async () => {
-    listConversations.mockResolvedValue({ items: [guild], page: 1, pageSize: 20 });
-    getConversation.mockImplementation((id: string) =>
-      Promise.resolve(id === 'gc' ? { ...guild, members: [{ id: 'me', userName: 'ragnar', displayName: null }] } : conversation(id)),
-    );
-    listGuildTreaties.mockResolvedValue([
-      { id: 't1', proposerGuildId: 'g-gc', targetGuildId: 'ally', status: 'active', proposedAt: '', respondedAt: null },
-      { id: 't2', proposerGuildId: 'g-gc', targetGuildId: 'foe', status: 'broken', proposedAt: '', respondedAt: null },
-    ]);
-    getGuild.mockResolvedValue({ id: 'ally', worldId: 'w', name: 'Allies', tag: 'ALY', description: null, memberCount: 1, createdAt: '', members: [{ userId: 'o', role: 'member', joinedAt: '' }] });
-    const { wrapper } = await mountModal('/settlement?messages=new');
-    expect(getGuild).toHaveBeenCalledTimes(1);
-    expect(getGuild).toHaveBeenCalledWith('ally');
-    expect(wrapper.findAll('[data-testid="new-group-player"]').map((p) => p.text())).toEqual(['Uuser-o']);
-  });
-
-  it('shows the backend\'s refusal and stays on the form', async () => {
-    listConversations.mockResolvedValue({ items: [guild], page: 1, pageSize: 20 });
-    getConversation.mockImplementation((id: string) =>
-      Promise.resolve(id === 'gc' ? { ...guild, members: [{ id: 'h', userName: 'halla', displayName: null }] } : conversation(id)),
-    );
-    listGuildTreaties.mockResolvedValue([]);
-    createGroupConversation.mockRejectedValue(new ApiError(400, { title: 'You can only start a group with members of your guild and of guilds allied to it.' }));
+  it('words each refusal itself: the refused players by name, no guild, and never the server text', async () => {
+    getGroupCandidates.mockResolvedValue([cand('h', 'halla', 'Halla Rúnsdóttir')]);
+    createGroupConversation.mockRejectedValueOnce(new ApiError(400, { title: 'You can only start a group with members of your guild and of guilds allied to it.', userIds: ['h', 'gone'] } as never));
     const { wrapper } = await mountModal('/settlement?messages=new');
     await wrapper.get('[data-testid="new-group-name"]').setValue('x');
     await wrapper.get('[data-testid="new-group-player"] input').setValue(true);
     await wrapper.get('[data-testid="new-group"]').trigger('submit');
     await flushPromises();
-    expect(wrapper.get('[data-testid="new-group-error"]').text()).toContain('only start a group');
+    const error = wrapper.get('[data-testid="new-group-error"]').text();
+    expect(error).toContain('Halla Rúnsdóttir, unknown player');
+    expect(error).not.toContain('You can only start a group with members of your guild and of guilds allied to it.');
     expect(wrapper.find('[data-testid="new-group"]').exists()).toBe(true);
+
+    createGroupConversation.mockRejectedValueOnce(new ApiError(403, { title: 'You need to be in a guild to start a group.' }));
+    await wrapper.get('[data-testid="new-group"]').trigger('submit');
+    await flushPromises();
+    expect(wrapper.get('[data-testid="new-group-error"]').text()).toBe('You need to be in a guild to start a group.');
+  });
+
+  it('says so when the player is in no guild, and offers a retry when the candidates fail to load', async () => {
+    getGroupCandidates.mockRejectedValueOnce(new ApiError(403, { title: 'x' }));
+    const noGuild = await mountModal('/settlement?messages=new');
+    expect(noGuild.wrapper.get('[data-testid="new-group-no-guild"]').text()).toBe('You need to be in a guild to start a group.');
+
+    getGroupCandidates.mockRejectedValueOnce(new Error('offline'));
+    const failed = await mountModal('/settlement?messages=new');
+    expect(failed.wrapper.find('[data-testid="new-group-player"]').exists()).toBe(false);
+    getGroupCandidates.mockResolvedValueOnce([cand('h', 'halla', null)]);
+    await failed.wrapper.get('[data-testid="new-group-retry"]').trigger('click');
+    await flushPromises();
+    expect(failed.wrapper.findAll('[data-testid="new-group-player"]')).toHaveLength(1);
+  });
+
+  it('stops adding players at the cap of 20, you included, and says why', async () => {
+    getGroupCandidates.mockResolvedValue(Array.from({ length: 22 }, (_, i) => cand(`p${i}`, `p${i}`, `Player ${String(i).padStart(2, '0')}`)));
+    const { wrapper } = await mountModal('/settlement?messages=new');
+    const boxes = () => wrapper.findAll('[data-testid="new-group-player"] input');
+    for (const box of boxes().slice(0, 19)) await box.setValue(true);
+    expect(wrapper.get('[data-testid="new-group-full"]').text()).toBe('A group holds at most 20 players, you included.');
+    expect(boxes()[19]!.attributes('disabled')).toBeDefined();
+    expect(boxes()[0]!.attributes('disabled')).toBeUndefined();
   });
 
   it('goes back to the list after leaving a group', async () => {

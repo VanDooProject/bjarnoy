@@ -1,6 +1,6 @@
 {
   "title": "Nachrichten",
-  "empty": "Noch keine Unterhaltungen — besuche das Profil eines Spielers, um ihm eine Nachricht zu senden.",
+  "empty": "Noch keine Unterhaltungen. Schreibe einem Spieler über sein Profil oder starte mit „Neue Gruppe\" eine Gruppe.",
   "loadError": "Deine Nachrichten konnten nicht geladen werden.",
   "loadMore": "Weitere laden",
   "unread": "ungelesen",
@@ -32,7 +32,8 @@
     "noSuchConversation": "Diese Unterhaltung gibt es nicht.",
     "leave": "Gruppe verlassen",
     "leaveConfirm": "Gruppe wirklich verlassen?",
-    "leaveError": "Die Gruppe konnte nicht verlassen werden."
+    "leaveError": "Die Gruppe konnte nicht verlassen werden.",
+    "loadOlder": "Ältere Nachrichten laden"
   },
   "attachmentsPreview": "{count} Bericht | {count} Berichte",
   "previewFrom": "{name}: {text}",
@@ -47,7 +48,16 @@
     "loadError": "Die Spieler konnten nicht geladen werden.",
     "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
     "start": "Gruppe starten · {count} Spieler",
-    "error": "Die Gruppe konnte nicht gestartet werden."
+    "error": "Die Gruppe konnte nicht gestartet werden.",
+    "retry": "Erneut versuchen",
+    "full": "Eine Gruppe hat höchstens {count} Spieler, dich eingeschlossen.",
+    "errors": {
+      "noGuild": "Du musst in einer Gilde sein, um eine Gruppe zu starten.",
+      "notAllowed": "Diese Spieler können nicht hinzugefügt werden: {names}. Eine Gruppe gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
+      "invalid": "Die Gruppe konnte nicht gestartet werden. Prüfe Name und Spieler.",
+      "other": "Die Gruppe konnte nicht gestartet werden.",
+      "unknownPlayer": "unbekannter Spieler"
+    }
   },
   "reportCard": {
     "troops": "Truppen",

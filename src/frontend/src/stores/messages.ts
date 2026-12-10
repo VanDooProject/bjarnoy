@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { ConversationItemResponse } from '../api/types';
 import { sortConversations } from '../lib/messages/conversation';
 
@@ -18,6 +18,10 @@ export const CONVERSATIONS_PAGE_SIZE = 20;
 export const useMessagesStore = defineStore('messages', {
   state: () => ({
     items: [] as ConversationItemResponse[],
+    /** Ids of the rows the Messages window paged in below the newest page (`loadMore`); the poll keeps those. */
+    olderIds: [] as string[],
+    /** Conversations that were in the newest page and are not any more (a group left on another device): open threads close. */
+    goneIds: [] as string[],
     /** The server's unread total over every conversation. */
     unread: 0,
     /** The newest page was fetched at least once (the empty list is then a real answer, not a pending one). */
@@ -52,7 +56,26 @@ export const useMessagesStore = defineStore('messages', {
         ]);
         if (seq !== this.loadSeq) return;
         const fresh = new Set(result.items.map((c) => c.id));
-        this.items = sortConversations([...result.items, ...this.items.filter((c) => !fresh.has(c.id))]);
+        // A row that is on neither the fresh newest page nor among the older pages the window paged in has either slid past the
+        // newest page (busy chats above it) or is not the player's any more (a group left on another device): ask the server.
+        const older = new Set(this.olderIds);
+        const kept = this.items.filter((c) => !fresh.has(c.id) && older.has(c.id));
+        const missing = this.items.filter((c) => !fresh.has(c.id) && !older.has(c.id));
+        const checked = await Promise.all(
+          missing.map(async (c) => {
+            try {
+              return { id: c.id, item: await api.getConversation(c.id), gone: false };
+            } catch (err) {
+              return { id: c.id, item: c, gone: err instanceof ApiError && err.status === 404 };
+            }
+          }),
+        );
+        if (seq !== this.loadSeq) return;
+        const gone = checked.filter((c) => c.gone).map((c) => c.id);
+        if (gone.length) this.goneIds = [...new Set([...this.goneIds, ...gone])];
+        const slid = checked.filter((c) => !c.gone);
+        this.olderIds = [...this.olderIds, ...slid.map((c) => c.id)];
+        this.items = sortConversations([...result.items, ...kept, ...slid.map((c) => c.item)]);
         this.unread = unread.unread;
         if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
         this.failed = false;
@@ -71,7 +94,9 @@ export const useMessagesStore = defineStore('messages', {
         const next = this.page + 1;
         const result = await api.listConversations({ page: next, pageSize: CONVERSATIONS_PAGE_SIZE });
         const known = new Set(this.items.map((c) => c.id));
-        this.items = sortConversations([...this.items, ...result.items.filter((c) => !known.has(c.id))]);
+        const added = result.items.filter((c) => !known.has(c.id));
+        this.olderIds = [...this.olderIds, ...added.map((c) => c.id)];
+        this.items = sortConversations([...this.items, ...added]);
         this.page = next;
         this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
       } catch {
@@ -82,11 +107,14 @@ export const useMessagesStore = defineStore('messages', {
     },
     /** Puts a conversation the list may not hold yet (a new group, a first direct chat) into it. */
     upsert(conversation: ConversationItemResponse) {
+      this.goneIds = this.goneIds.filter((id) => id !== conversation.id);
       this.items = sortConversations([conversation, ...this.items.filter((c) => c.id !== conversation.id)]);
     },
     /** Drops a conversation (a group the player left). */
     remove(conversationId: string) {
       this.items = this.items.filter((c) => c.id !== conversationId);
+      this.olderIds = this.olderIds.filter((id) => id !== conversationId);
+      this.goneIds = [...new Set([...this.goneIds, conversationId])];
     },
     /** Marks one conversation read: the count drops at once, then the list is refreshed from the server. */
     async markRead(conversationId: string) {

@@ -1,6 +1,6 @@
 {
   "title": "Messages",
-  "empty": "No conversations yet — visit a player's profile to send them a message.",
+  "empty": "No conversations yet. Write to a player from their profile, or start a group with “New group”.",
   "loadError": "Could not load your messages.",
   "loadMore": "Load more",
   "unread": "unread",
@@ -32,7 +32,8 @@
     "noSuchConversation": "No such conversation.",
     "leave": "Leave group",
     "leaveConfirm": "Leave this group?",
-    "leaveError": "Could not leave the group."
+    "leaveError": "Could not leave the group.",
+    "loadOlder": "Load older messages"
   },
   "attachmentsPreview": "{count} report | {count} reports",
   "previewFrom": "{name}: {text}",
@@ -47,7 +48,16 @@
     "loadError": "Could not load the players.",
     "empty": "No players to add. Groups are for members of your guild and of allied guilds.",
     "start": "Start group · {count} players",
-    "error": "Could not start the group."
+    "error": "Could not start the group.",
+    "retry": "Try again",
+    "full": "A group holds at most {count} players, you included.",
+    "errors": {
+      "noGuild": "You need to be in a guild to start a group.",
+      "notAllowed": "These players cannot be added: {names}. A group is for members of your guild and of allied guilds.",
+      "invalid": "The group could not be started. Check the name and the players.",
+      "other": "Could not start the group.",
+      "unknownPlayer": "unknown player"
+    }
   },
   "reportCard": {
     "troops": "Troops",

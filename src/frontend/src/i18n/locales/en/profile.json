@@ -92,5 +92,6 @@
     "note": "Note (optional)",
     "send": "Send report",
     "sendError": "Could not send the report."
-  }
+  },
+  "messageError": "Could not open the chat."
 }

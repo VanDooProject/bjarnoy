@@ -50,6 +50,10 @@ public static class ConversationEndpoints
             .WithSummary("Creates a named group of up to 20 players, all of the caller's guild or of guilds allied to it (checked now, not later); returns the caller's existing group with exactly these members instead, when there is one.")
             .AddEndpointFilter<ActiveUserEndpointFilter>();
 
+        conversations.MapGet("/group-candidates", GroupCandidates)
+            .WithName("ListGroupCandidates")
+            .WithSummary("The players the caller may start a group with: members of their guild and of guilds allied to it. 403 when the caller is in no guild.");
+
         conversations.MapGet("/{conversationId:guid}", Get)
             .WithName("GetChatConversation")
             .WithSummary("One conversation with its members.");
@@ -172,7 +176,6 @@ public static class ConversationEndpoints
                 var problem = new ProblemDetails
                 {
                     Title = "You can only start a group with members of your guild and of guilds allied to it.",
-                    Detail = string.Join(", ", notAllowed!),
                     Status = StatusCodes.Status400BadRequest,
                 };
                 problem.Extensions["userIds"] = notAllowed;
@@ -184,6 +187,20 @@ public static class ConversationEndpoints
         return outcome == GroupOutcome.Created
             ? TypedResults.Created($"/api/v1/conversations/{conversation.Id}", response)
             : TypedResults.Ok(response);
+    }
+
+    private static async Task<Results<Ok<IReadOnlyList<GroupCandidateResponse>>, JsonHttpResult<ProblemDetails>>> GroupCandidates(
+        ClaimsPrincipal principal, ConversationService conversations, CancellationToken cancellationToken)
+    {
+        var candidates = await conversations.GroupCandidatesAsync(CallerId(principal), cancellationToken);
+        if (candidates is null)
+        {
+            return TypedResults.Json(
+                new ProblemDetails { Title = "You need to be in a guild to start a group.", Status = StatusCodes.Status403Forbidden },
+                statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        return TypedResults.Ok<IReadOnlyList<GroupCandidateResponse>>([.. candidates.Select(GroupCandidateResponse.From)]);
     }
 
     private static async Task<Results<Ok<ConversationItemResponse>, NotFound<ProblemDetails>>> Get(

@@ -10,6 +10,7 @@ const ME: Brief = { id: 'user-1', userName: 'e2e-player', displayName: 'e2e-play
 const SIGRID: Brief = { id: 'sigrid', userName: 'sigrid', displayName: 'Sigrid Gull' };
 const HALLA: Brief = { id: 'halla', userName: 'halla', displayName: 'Halla Rúnsdóttir' };
 const KETIL: Brief = { id: 'ketil', userName: 'ketil', displayName: null };
+const OLAF: Brief = { id: 'olaf', userName: 'olaf', displayName: 'Olaf Ally' };
 
 type Conversation = { id: string; kind: string; name: string | null } & Record<string, unknown>;
 function item(over: Record<string, unknown> & { id: string; kind: string }): Conversation {
@@ -70,6 +71,8 @@ async function mockConversations(page: Page) {
   const sent: { conversationId: string; body: unknown }[] = [];
   const created: unknown[] = [];
   const left: string[] = [];
+  // Set to the ids the next group create is refused with (400, as the server answers a player outside the guilds).
+  const state: { refuse: string[] | null } = { refuse: null };
   const all = () => [guildChat, directChat, ...groups];
   const threads: Record<string, ReturnType<typeof message>[]> = {
     'guild-chat': [
@@ -88,6 +91,15 @@ async function mockConversations(page: Page) {
     const { pathname } = new URL(request.url());
     const path = pathname.replace('/api/v1/conversations', '');
     if (path === '/unread-count') return route.fulfill({ json: { unread: 7 } });
+    // The players a group may be started with: the own guild's members and an allied guild's, each with their guild's tag.
+    if (path === '/group-candidates') {
+      return route.fulfill({ json: [HALLA, KETIL, SIGRID].map((u) => ({ ...u, guildTag: 'IRN' })).concat([{ ...OLAF, guildTag: 'ALY' }]) });
+    }
+    if (path === '/groups' && request.method() === 'POST' && state.refuse) {
+      const userIds = state.refuse;
+      state.refuse = null;
+      return route.fulfill({ status: 400, json: { title: 'You can only start a group with members of your guild and of guilds allied to it.', status: 400, userIds } });
+    }
     if (path === '/groups' && request.method() === 'POST') {
       const body = request.postDataJSON() as { name: string; memberUserIds: string[] };
       created.push(body);
@@ -114,9 +126,7 @@ async function mockConversations(page: Page) {
     if (id === 'guild-chat') return route.fulfill({ json: { ...guildChat, members: [ME, SIGRID, HALLA, KETIL] } });
     return route.fulfill({ json: all().find((c) => c.id === id) });
   });
-  // The player picker reads the guild's allies; there are none here.
-  await page.route('**/api/v1/guilds/g1/treaties', (route) => route.fulfill({ json: [] }));
-  return { sent, created, left };
+  return { sent, created, left, state };
 }
 
 test.describe('messages window with guild chat and groups', { tag: '@g2' }, () => {
@@ -162,7 +172,9 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await expect(page).toHaveURL(/messages=new/);
 
     const players = dialog.getByTestId('new-group-player');
-    await expect(players).toHaveText(['HRHalla Rúnsdóttir', 'Kketil', 'SGSigrid Gull']);
+    await expect(players).toHaveCount(4);
+    await expect(players.nth(0)).toContainText('Halla Rúnsdóttir');
+    await expect(players.filter({ hasText: 'Olaf Ally' })).toContainText('[ALY]');
     const start = dialog.getByTestId('new-group-start');
     await expect(start).toBeDisabled();
     await dialog.getByTestId('new-group-name').fill('Ford watch');
@@ -170,7 +182,7 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await expect(players).toHaveCount(1);
     await players.first().locator('input').check();
     await dialog.getByTestId('new-group-search').fill('');
-    await players.nth(2).locator('input').check();
+    await players.filter({ hasText: 'Sigrid Gull' }).locator('input').check();
     await expect(start).toHaveText('Start group · 3 players');
     await start.click();
 
@@ -217,5 +229,22 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     const shared = page.getByTestId('shared-report-modal');
     await expect(shared.getByText('Shared report', { exact: true }).first()).toBeVisible();
     await expect(shared.getByText('111 wood')).toBeVisible();
+  });
+
+  // The refused create is a real 400, which the browser logs as a failed resource load.
+  test.use({ expectedConsoleErrors: /Failed to load resource: the server responded with a status of 400/ });
+
+  test('words a refused group itself, naming the players the server refused', async ({ page }) => {
+    const api = await mockConversations(page);
+    api.state.refuse = ['olaf'];
+    await page.goto('/settlement?messages=new');
+    const dialog = page.getByTestId('messages-modal');
+    await dialog.getByTestId('new-group-name').fill('Ford watch');
+    await dialog.getByTestId('new-group-player').filter({ hasText: 'Olaf Ally' }).locator('input').check();
+    await dialog.getByTestId('new-group-start').click();
+    const error = dialog.getByTestId('new-group-error');
+    await expect(error).toContainText('Olaf Ally');
+    await expect(error).not.toContainText('You can only start a group with members of your guild');
+    await expect(dialog.getByTestId('new-group')).toBeVisible();
   });
 });

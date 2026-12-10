@@ -4,11 +4,12 @@
 // group, or the existing one when the same players already have a group; either way that conversation opens.
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { api, ApiError } from '../../api/client';
+import { api } from '../../api/client';
 import { useGroupCandidates } from '../../composables/useGroupCandidates';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { initialsOf } from '../../lib/initials';
 import { userLabel } from '../../lib/messages/conversation';
+import { groupErrorKind, refusedUserIds } from '../../lib/messages/errors';
 import { useMessagesStore } from '../../stores/messages';
 import type { MessageSchema } from '../../i18n/schema';
 
@@ -16,7 +17,7 @@ const emit = defineEmits<{ created: [conversationId: string] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const messages = useMessagesStore();
-const { candidates, loading, failed } = useGroupCandidates();
+const { candidates, loading, problem, reload } = useGroupCandidates();
 
 /** Mirrors ConversationService.MaxGroupNameLength / MaxGroupMembers on the backend. */
 const NAME_MAX = 40;
@@ -35,12 +36,27 @@ const shown = computed(() => {
 });
 // The player counts too.
 const players = computed(() => selected.value.size + 1);
+// At the player cap the unticked players cannot be added any more.
+const full = computed(() => players.value >= MEMBERS_MAX);
 const canStart = computed(() => !sending.value && name.value.trim() !== '' && selected.value.size > 0 && players.value <= MEMBERS_MAX);
 
 function toggle(id: string) {
   const next = new Set(selected.value);
   if (!next.delete(id)) next.add(id);
   selected.value = next;
+}
+
+// The server's refusals, worded here: it names the players it would not add by id, the names come from the candidates.
+function refusalText(err: unknown): string {
+  const kind = groupErrorKind(err);
+  if (kind === 'notAllowed') {
+    const names = refusedUserIds(err).map((id) => {
+      const user = candidates.value.find((u) => u.id === id);
+      return user ? userLabel(user) : t('messages.newGroup.errors.unknownPlayer');
+    });
+    return t('messages.newGroup.errors.notAllowed', { names: names.join(', ') });
+  }
+  return t(`messages.newGroup.errors.${kind}`);
 }
 
 async function start() {
@@ -53,7 +69,7 @@ async function start() {
     void messages.load();
     emit('created', conversation.id);
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : t('messages.newGroup.error');
+    error.value = refusalText(err);
   } finally {
     sending.value = false;
   }
@@ -72,17 +88,23 @@ async function start() {
       <input v-model="filter" type="search" :placeholder="t('messages.newGroup.search')" :aria-label="t('messages.newGroup.search')" data-testid="new-group-search" />
     </label>
     <p v-if="loading" class="note">{{ t('common.states.loading') }}</p>
-    <p v-else-if="failed" class="note error">{{ t('messages.newGroup.loadError') }}</p>
+    <p v-else-if="problem === 'noGuild'" class="note" data-testid="new-group-no-guild">{{ t('messages.newGroup.errors.noGuild') }}</p>
+    <div v-else-if="problem === 'failed'" class="note error">
+      <p>{{ t('messages.newGroup.loadError') }}</p>
+      <button type="button" class="retry" data-testid="new-group-retry" @click="reload">{{ t('messages.newGroup.retry') }}</button>
+    </div>
     <p v-else-if="candidates.length === 0" class="note" data-testid="new-group-empty">{{ t('messages.newGroup.empty') }}</p>
     <ul v-else class="players">
       <li v-for="user in shown" :key="user.id">
         <label class="player" :class="{ on: selected.has(user.id) }" data-testid="new-group-player">
-          <input type="checkbox" class="check" :checked="selected.has(user.id)" @change="toggle(user.id)" />
+          <input type="checkbox" class="check" :checked="selected.has(user.id)" :disabled="full && !selected.has(user.id)" @change="toggle(user.id)" />
           <span class="initials" aria-hidden="true">{{ initialsOf(userLabel(user)) }}</span>
           <span class="who">{{ userLabel(user) }}</span>
+          <span class="tag">[{{ user.guildTag }}]</span>
         </label>
       </li>
     </ul>
+    <p v-if="full" class="note" data-testid="new-group-full">{{ t('messages.newGroup.full', { count: MEMBERS_MAX }) }}</p>
     <p v-if="error" class="note error" data-testid="new-group-error">{{ error }}</p>
     <button type="submit" class="start" :disabled="!canStart" data-testid="new-group-start">
       {{ t('messages.newGroup.start', { count: players }) }}
@@ -171,6 +193,19 @@ async function start() {
 .player.on .initials {
   background: var(--gold);
   color: #20160a;
+}
+.tag {
+  color: var(--muted);
+  font-size: 11px;
+}
+.retry {
+  background: none;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
 }
 .note {
   margin: 0;
