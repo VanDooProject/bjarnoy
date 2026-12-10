@@ -15,6 +15,9 @@ public class ArmyDuePushTests(AppHostFixture fixture)
     /// <summary>How long after landing the defender's stream may take to name every change (scheduler tick plus nudge interval, with margin).</summary>
     private static readonly TimeSpan PushDeadline = TimeSpan.FromSeconds(20);
 
+    /// <summary>How long the edit's own events may take to reach a stream after the edit returned.</summary>
+    private static readonly TimeSpan EditSettle = TimeSpan.FromSeconds(1);
+
     [Fact]
     public async Task A_landing_army_is_settled_and_pushed_to_attacker_and_defender_without_any_request()
     {
@@ -89,18 +92,30 @@ public class ArmyDuePushTests(AppHostFixture fixture)
         await defenderStream.WaitForAsync(["resync"], PushDeadline, cancellationToken);
         await attackerStream.WaitForAsync(["resync"], PushDeadline, cancellationToken);
 
+        // Landing 0.1 game minutes (six seconds) from now leaves time to tell the edit's own events apart from the battle's.
         (await adminHttpClient.PatchAsJsonAsync(
             $"/api/v1/admin/armies/{army.Id}",
             new AdminEditArmyRequest(ArriveInMinutes: 0.1),
             cancellationToken)).EnsureSuccessStatusCode();
 
-        await defenderStream.WaitForAsync(["settlement", "armies", "reports"], PushDeadline, cancellationToken);
-        await attackerStream.WaitForAsync(["armies", "reports"], PushDeadline, cancellationToken);
+        // The edit's own save already told the streams about the army (and, for the defender, its settlement and armies): forget that.
+        await attackerStream.WaitForAsync(["armies"], PushDeadline, cancellationToken);
+        await Task.Delay(EditSettle, cancellationToken);
+        defenderStream.Clear();
+        attackerStream.Clear();
 
-        // The push is not the only thing that has to be true: the report exists for the attacker, who read nothing before.
-        var reports = await playerHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
+        // Only the battle can produce a report; what the landing changes for the defender's realm must come after it was cleared.
+        await defenderStream.WaitForAsync(["reports"], PushDeadline, cancellationToken);
+        await attackerStream.WaitForAsync(["reports"], PushDeadline, cancellationToken);
+        await defenderStream.WaitForAsync(["settlement", "armies"], PushDeadline, cancellationToken);
+        await attackerStream.WaitForAsync(["armies"], PushDeadline, cancellationToken);
+
+        // The push is not the only thing that has to be true: one read at the end shows the defender the battle it was told about.
+        var reports = await rivalHttpClient.GetFromJsonAsync<BattleReportResponse[]>(
             $"/api/v1/worlds/{world.Id}/reports", cancellationToken);
-        Assert.Equal("attacker", Assert.Single(reports!).Winner);
+        var report = Assert.Single(reports!);
+        Assert.Equal("attacker", report.Winner);
+        Assert.Equal(rivalSettlement.Id, report.DefenderSettlementId);
     }
 
     /// <summary>One open <c>GET /worlds/{id}/events</c> stream on a raw client, collecting the event names it receives.</summary>
@@ -110,6 +125,8 @@ public class ArmyDuePushTests(AppHostFixture fixture)
         private readonly HttpResponseMessage _response;
         private readonly StreamReader _reader;
         private readonly HashSet<string> _seen = [];
+        private readonly List<string> _timeline = [];
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private readonly Task _pump;
         private readonly CancellationTokenSource _stop = new();
 
@@ -152,6 +169,7 @@ public class ArmyDuePushTests(AppHostFixture fixture)
                         lock (_seen)
                         {
                             _seen.Add(line["event:".Length..].Trim());
+                            _timeline.Add($"{_clock.Elapsed.TotalSeconds:0.0}s {line["event:".Length..].Trim()}");
                         }
                     }
                 }
@@ -161,6 +179,23 @@ public class ArmyDuePushTests(AppHostFixture fixture)
             }
             catch (IOException)
             {
+            }
+        }
+
+        private string[] Timeline()
+        {
+            lock (_seen)
+            {
+                return [.. _timeline];
+            }
+        }
+
+        /// <summary>Forgets what the stream has named so far.</summary>
+        public void Clear()
+        {
+            lock (_seen)
+            {
+                _seen.Clear();
             }
         }
 
@@ -188,7 +223,7 @@ public class ArmyDuePushTests(AppHostFixture fixture)
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    Assert.Fail($"Within {timeout.TotalSeconds:0} s the stream named [{string.Join(", ", snapshot)}], missing [{string.Join(", ", names.Except(snapshot))}].");
+                    Assert.Fail($"Within {timeout.TotalSeconds:0} s the stream named [{string.Join(", ", snapshot)}], missing [{string.Join(", ", names.Except(snapshot))}]. Timeline at {_clock.Elapsed.TotalSeconds:0.0}s: {string.Join("; ", Timeline())}.");
                 }
             }
         }
