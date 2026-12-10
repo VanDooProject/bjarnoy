@@ -27,6 +27,7 @@ function fit(over: Partial<QuickBuildInput> = {}) {
   return quickBuildFit({
     type: 'farm',
     ownGround: true,
+    hexBusy: false,
     buildAction: { id: 'build', label: 'Build' },
     categories: [category(building('farm'))],
     stock: STOCK,
@@ -52,6 +53,10 @@ describe('quickBuildFit', () => {
     expect(fit({ type: 'tower' })).toEqual({ fits: false, reason: 'hud.quickBuild.cannotBuildHere' });
     expect(fit({ buildAction: undefined })).toEqual({ fits: false, reason: 'hud.quickBuild.cannotBuildHere' });
     expect(fit({ ownGround: false })).toEqual({ fits: false, reason: 'hud.quickBuild.cannotBuildHere' });
+  });
+
+  it('a hex with an order still queued on it (a new building waiting for a slot) says so', () => {
+    expect(fit({ hexBusy: true })).toEqual({ fits: false, reason: 'hud.ringMenu.actions.hexBusy' });
   });
 
   it('a locked Build action gives its own hint', () => {
