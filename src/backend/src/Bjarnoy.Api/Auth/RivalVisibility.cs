@@ -2,7 +2,9 @@ using System.Security.Claims;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.World;
+using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Api.Auth;
 
@@ -121,6 +123,34 @@ internal static class RivalVisibility
         }
 
         return sights;
+    }
+
+    /// <summary>
+    /// The buildings of <paramref name="worldId"/> that belong to no one (their settlement ended with its Longhouse) whose own hex is in the
+    /// caller's visible area: the same per-hex gate as a rival's buildings. They claim nothing, so there is no claim-disc exception.
+    /// </summary>
+    public static async Task<IReadOnlyList<PlacedBuildingEntity>> OwnerlessVisibleAsync(
+        GameDbContext db,
+        ExploredAreaService exploredArea,
+        ExploredArea area,
+        Guid worldId,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(exploredArea);
+        ArgumentNullException.ThrowIfNull(area);
+
+        var ownerless = await db.PlacedBuildings
+            .AsNoTracking()
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (ownerless.Count == 0)
+        {
+            return [];
+        }
+
+        var visible = await exploredArea.VisibleAmongAsync(area, ownerless.Select(b => new HexCoord(b.Q, b.R)), cancellationToken).ConfigureAwait(false);
+        return [.. ownerless.Where(b => visible.Contains(new HexCoord(b.Q, b.R))).OrderBy(b => b.Q).ThenBy(b => b.R)];
     }
 
     /// <summary>

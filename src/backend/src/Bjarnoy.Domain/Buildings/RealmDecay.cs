@@ -55,9 +55,17 @@ public static class RealmDecay
     /// at the world's <paramref name="speedFactor"/>). A level-0 foundation outside the realm is cancelled.
     /// </summary>
     public static RealmStep StepFor(
-        PlacedBuilding building, ConnectedRealm realm, IGiantIndex giants, DateTimeOffset now, double speedFactor = 1.0)
+        PlacedBuilding building, ConnectedRealm realm, IGiantIndex giants, DateTimeOffset now, double speedFactor = 1.0) =>
+        StepFor(building, IsInside(building, realm, giants), now, speedFactor);
+
+    /// <summary>
+    /// <see cref="StepFor(PlacedBuilding, ConnectedRealm, IGiantIndex, DateTimeOffset, double)"/> with the answer to "is the hex inside a realm" already
+    /// known: the one rule for a building of a settlement (inside its own realm) and for a building that belongs to no one (inside any realm
+    /// that claims it, <see cref="OwnerlessBuildings"/>).
+    /// </summary>
+    public static RealmStep StepFor(PlacedBuilding building, bool isInside, DateTimeOffset now, double speedFactor = 1.0)
     {
-        if (IsInside(building, realm, giants))
+        if (isInside)
         {
             return building.OutsideRealmSince is null ? RealmStep.None : new RealmStep(RealmStepKind.ReturnToRealm);
         }

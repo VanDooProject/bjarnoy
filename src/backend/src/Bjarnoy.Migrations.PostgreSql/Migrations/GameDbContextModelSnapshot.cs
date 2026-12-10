@@ -1723,6 +1723,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Level")
                         .HasColumnType("integer");
 
@@ -1735,7 +1738,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("R")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset?>("StandingSince")
@@ -1745,6 +1748,8 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IslandId");
 
                     b.HasIndex("SettlementId", "Q", "R")
                         .IsUnique();
@@ -1878,10 +1883,13 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("BuildingId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Rarity")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("SettlementId")
+                    b.Property<Guid?>("SettlementId")
                         .HasColumnType("uuid");
 
                     b.Property<int?>("SlottedAtQ")
@@ -1894,6 +1902,8 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BuildingId");
 
                     b.HasIndex("SettlementId");
 
@@ -2045,10 +2055,10 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("FromR")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("FromSettlementId")
+                    b.Property<Guid?>("FromSettlementId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("OfferId")
+                    b.Property<Guid?>("OfferId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTimeOffset>("ReturnArrivesAtGameTime")
@@ -2060,7 +2070,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<int>("ToR")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("ToSettlementId")
+                    b.Property<Guid?>("ToSettlementId")
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
@@ -3126,11 +3136,18 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", b =>
                 {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.IslandEntity", "Island")
+                        .WithMany()
+                        .HasForeignKey("IslandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany("Buildings")
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Island");
 
                     b.Navigation("Settlement");
                 });
@@ -3185,11 +3202,17 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.RuneInstanceEntity", b =>
                 {
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.PlacedBuildingEntity", "Building")
+                        .WithMany()
+                        .HasForeignKey("BuildingId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", "Settlement")
                         .WithMany("Runes")
                         .HasForeignKey("SettlementId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.Navigation("Building");
 
                     b.Navigation("Settlement");
                 });
@@ -3226,20 +3249,17 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", null)
                         .WithMany()
                         .HasForeignKey("FromSettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.TradeOfferEntity", null)
                         .WithMany()
                         .HasForeignKey("OfferId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("Bjarnoy.Infrastructure.Entities.SettlementEntity", null)
                         .WithMany()
                         .HasForeignKey("ToSettlementId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.TradeOfferEntity", b =>

@@ -1291,7 +1291,7 @@ export const useWorldStore = defineStore('world', {
           // start resolving again (e.g. its world got reseeded out from
           // under it) — recover instead of leaving every poll on
           // startHudSync's interval throwing an uncaught rejection forever.
-          this.recoverFromMissingSettlement();
+          await this.recoverFromMissingSettlement(this.selectedSettlementId);
           return;
         }
         throw err;
@@ -1495,7 +1495,7 @@ export const useWorldStore = defineStore('world', {
           // (stores/player.ts's bjarnoy.settlementId) is gone by the time
           // this reload actually asks for it — recover instead of leaving
           // the settlement route's mount throw uncaught.
-          this.recoverFromMissingSettlement();
+          await this.recoverFromMissingSettlement(settlementId);
           return;
         }
         throw err;
@@ -1660,19 +1660,39 @@ export const useWorldStore = defineStore('world', {
     /**
      * Settlement counterpart to `recoverFromMissingWorld` — the backend's
      * `settlement_not_found` signal (see
-     * `SettlementEndpoints.SettlementNotFoundProblem`). Deselects the dead
-     * id and, via `player.enterWorld`, drops the persisted
-     * `bjarnoy.settlementId` and flips onboarding back to "not founded yet"
-     * for this world — the same state a brand-new player in a world they've
-     * never settled sees, so the UI falls back to letting them found a new
-     * settlement instead of being stuck polling one that will never come
-     * back.
+     * `SettlementEndpoints.SettlementNotFoundProblem`). A settlement ends when
+     * its Longhouse is destroyed, so the player may well own another one: it
+     * switches to that one (`api.listMySettlements`, the settlement that just
+     * vanished left out). Only a player with nothing left drops the dead id
+     * and, via `player.enterWorld`, the persisted `bjarnoy.settlementId`, and
+     * flips onboarding back to "not founded yet" for this world — the same
+     * state a brand-new player in a world they've never settled sees, so the
+     * UI falls back to letting them found a new settlement instead of being
+     * stuck polling one that will never come back.
      */
-    recoverFromMissingSettlement() {
+    async recoverFromMissingSettlement(goneId?: string | null) {
       if (DEMO_MODE) return;
+      const gone = goneId ?? this.selectedSettlementId;
+      const worldId = this.worldId;
       this.selectedSettlementId = null;
       this.linkedMemberIds = [];
-      if (this.worldId) usePlayerStore().enterWorld(this.worldId, null);
+      if (!worldId) return;
+
+      let next: SettlementSummary | undefined;
+      if (useAuthStore().isAuthenticated) {
+        try {
+          next = (await api.listMySettlements(worldId)).find((s) => s.id !== gone);
+        } catch {
+          // Nothing to switch to that we know of: fall back to onboarding below.
+        }
+      }
+
+      if (next) {
+        await this.switchToSettlement(next.id);
+        return;
+      }
+
+      usePlayerStore().enterWorld(worldId, null);
     },
     /**
      * Registers a batch of `SettlementSummary` rows into the local

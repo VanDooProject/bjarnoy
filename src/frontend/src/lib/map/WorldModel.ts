@@ -1650,15 +1650,10 @@ export class WorldModel {
 
   /**
    * Every claim disc of every known realm (own and rival) — Longhouse and connected tower discs alike. What a founding hex must lie
-   * outside of (`isHexClaimed`); the server holds the same rule against the discs of the other realms. Every settlement's centre also counts as a radius-0 disc:
-   * a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken and still blocks founding.
+   * outside of (`isHexClaimed`); the server holds the same rule against the discs of the other realms.
    */
   allClaimDiscs(): ClaimDisc[] {
-    const settlements = [...this.settlements.values()];
-    return [
-      ...settlements.flatMap((settlement) => this.claimDiscsFor(settlement)),
-      ...settlements.map((settlement) => ({ q: settlement.q, r: settlement.r, radius: 0 })),
-    ];
+    return [...this.settlements.values()].flatMap((settlement) => this.claimDiscsFor(settlement));
   }
 
   /**
@@ -2133,7 +2128,7 @@ export class WorldModel {
   }
 
   /** The rival buildings `applyRivalBuildings` last placed, by hex: who owns each (a user id, null for an anonymous settlement) and its settlement. */
-  private rivalBuildings = new Map<string, { settlementId: string; ownerUserId: string | null; own: boolean }>();
+  private rivalBuildings = new Map<string, { settlementId: string | null; ownerUserId: string | null; own: boolean }>();
 
   /**
    * Replaces the set of buildings this model learns from the world read rather than from an opened settlement (live mode:
@@ -2143,39 +2138,44 @@ export class WorldModel {
    * is missing now is cleared; a hex one of the player's own settlements renders is never touched.
    */
   applyRivalBuildings(
-    buildings: { q: number; r: number; type: string; level: number; settlementId: string; ownerUserId: string | null; outsideRealm?: boolean }[],
+    buildings: { q: number; r: number; type: string; level: number; settlementId: string | null; ownerUserId: string | null; outsideRealm?: boolean }[],
     openSettlementId: string | null = null,
   ) {
     // Only the open settlement's snapshot is polled, so only its hexes are left to it; a settlement the player opened earlier and left
     // is kept current by these rows like any other.
     const ownRendered = new Set<string>(openSettlementId ? this.renderedBuildingCoords.get(openSettlementId) : []);
 
-    const next = new Map<string, { settlementId: string; ownerUserId: string | null; own: boolean }>();
+    const next = new Map<string, { settlementId: string | null; ownerUserId: string | null; own: boolean }>();
     const towers = new Map<string, { q: number; r: number; level: number }[]>();
     const rivalCamps = new Set<string>();
     for (const building of buildings) {
       const key = coordKey({ q: building.q, r: building.r });
       if (ownRendered.has(key)) continue;
-      if (building.type === 'beachcamp' && building.level >= 1) rivalCamps.add(building.settlementId);
-      // A tower the server marks outside its realm is cut off (economy.md §5): it claims nothing, so it gets no disc here either.
-      if (building.type === 'tower' && building.level >= 1 && building.outsideRealm !== true) {
+      if (building.type === 'beachcamp' && building.level >= 1 && building.settlementId) rivalCamps.add(building.settlementId);
+      // A tower the server marks outside its realm is cut off (economy.md §5): it claims nothing, so it gets no disc here either. A
+      // building that belongs to no one (no settlement) claims nothing at all.
+      if (building.type === 'tower' && building.level >= 1 && building.outsideRealm !== true && building.settlementId) {
         const list = towers.get(building.settlementId) ?? [];
         list.push({ q: building.q, r: building.r, level: building.level });
         towers.set(building.settlementId, list);
       }
       const tile = this.getTile(building.q, building.r);
-      tile.ownerId = building.settlementId;
+      tile.ownerId = building.settlementId ?? undefined;
       tile.buildingType = building.type as Tile['buildingType'];
       tile.buildingLevel = building.level;
       tile.buildingOutsideRealm = building.outsideRealm === true || undefined;
-      next.set(key, { settlementId: building.settlementId, ownerUserId: building.ownerUserId, own: this.isOwnRealm(building.settlementId) });
+      next.set(key, {
+        settlementId: building.settlementId,
+        ownerUserId: building.ownerUserId,
+        own: building.settlementId !== null && this.isOwnRealm(building.settlementId),
+      });
     }
 
     for (const [key, previous] of this.rivalBuildings) {
       if (next.has(key) || ownRendered.has(key)) continue;
       const { q, r } = parseKey(key);
       const tile = this.getTile(q, r);
-      if (tile.ownerId !== previous.settlementId) continue;
+      if (tile.ownerId !== (previous.settlementId ?? undefined)) continue;
       tile.buildingType = undefined;
       tile.buildingLevel = undefined;
       tile.buildingOutsideRealm = undefined;
@@ -2308,7 +2308,7 @@ export class WorldModel {
       const rivalEntry = this.rivalBuildings.get(key);
       const rival = rivalEntry && !rivalEntry.own ? rivalEntry : undefined;
       const owner = rival
-        ? (rival.ownerUserId ?? rival.settlementId)
+        ? (rival.ownerUserId ?? rival.settlementId ?? '')
         : wall.tileOwner
           ? (this.settlements.get(wall.tileOwner)?.ownerId ?? wall.tileOwner)
           : '';

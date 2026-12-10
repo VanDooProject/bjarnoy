@@ -61,18 +61,20 @@ describe('a rival\'s claim', () => {
     expect(model.allClaimDiscs()).toEqual([
       ...model.claimDiscsOf(OLDER),
       ...model.claimDiscsOf(NEWER),
-      { q: 0, r: 0, radius: 0 },
-      { q: 40, r: 0, radius: 0 },
     ]);
     expect(model.allClaimDiscs()).toContainEqual({ q: 6, r: 0, radius: 2 });
   });
 
-  it('counts a ruin\'s centre as a radius-0 disc in allClaimDiscs: no Longhouse, no claim disc, but the centre hex stays taken', () => {
-    const model = modelWith(rival(OLDER, { q: 0, r: 0 }, 0));
+  it('gives a tower that belongs to no one no disc: it claims nothing', () => {
+    const model = modelWith(rival(OLDER, { q: 0, r: 0 }));
+    model.applyRivalBuildings([{ q: 12, r: 0, type: 'tower', level: 3, settlementId: null, ownerUserId: null }]);
     model.claimAllTerritory();
 
-    expect(model.claimDiscsOf(OLDER)).toEqual([]);
-    expect(model.allClaimDiscs()).toEqual([{ q: 0, r: 0, radius: 0 }]);
+    expect(model.getTile(12, 0).buildingType).toBe('tower');
+    expect(model.getTile(12, 0).ownerId).toBeUndefined();
+    expect(model.allClaimDiscs()).toEqual([{ q: 0, r: 0, radius: 2 }]);
+    expect(model.realmBorderOwnerAt(12, 0)).toBeUndefined();
+    expect(model.rivalBuildingOwner(12, 0)).toBeNull();
   });
 
   it('takes its radii from the catalogue helpers: the tower disc grows with the tower level, the Longhouse disc with its level', () => {

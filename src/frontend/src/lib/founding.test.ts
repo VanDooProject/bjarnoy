@@ -78,7 +78,7 @@ describe('isHexClaimed', () => {
     expect(isHexClaimed({ q: 7, r: 0 }, [disc, tower])).toBe(true);
   });
 
-  it('counts a radius-0 disc (a settlement centre, a ruin) as its own hex only', () => {
+  it('counts a radius-0 disc (a beach camp) as its own hex only', () => {
     expect(isHexClaimed({ q: 5, r: 5 }, [{ q: 5, r: 5, radius: 0 }])).toBe(true);
     expect(isHexClaimed({ q: 6, r: 5 }, [{ q: 5, r: 5, radius: 0 }])).toBe(false);
   });
