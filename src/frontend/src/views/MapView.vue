@@ -7,6 +7,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
+import { lowestOnScreen } from '../composables/useMapAnchor';
 import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
@@ -2045,11 +2046,11 @@ watch([mode, () => world.selectedSettlementId], cancelWallPaint);
 const wallPaintRequest = computed(() => {
   const paint = wallPaint.value;
   if (paint?.phase !== 'confirm' || !paint.line.hexes.length) return null;
-  const renderer = canvasRef.value?.renderer;
-  const lowest = paint.line.hexes.reduce((low, h) =>
-    renderer && renderer.hexCenterScreen(h.coord).y > renderer.hexCenterScreen(low.coord).y ? h : low,
-  );
-  return { coord: lowest.coord, count: paint.line.count, cost: paint.line.cost };
+  const lowest = lowestOnScreen(
+    paint.line.hexes.map((h) => h.coord),
+    canvasRef.value?.renderer,
+  )!;
+  return { coord: lowest, count: paint.line.count, cost: paint.line.cost };
 });
 
 const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));

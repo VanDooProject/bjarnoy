@@ -2145,7 +2145,8 @@
       "cardFreeCaption": "Die Karte nennt, was fehlt.",
       "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
       "shortLabel": "Rohstoffe fehlen",
-      "shiftLabel": "Umschalt gedrückt"
+      "shiftLabel": "Umschalt gedrückt",
+      "sceneCaption": "Halte Umschalt gedrückt: Ein Gebäude, das du jetzt ausbauen kannst, zeigt einen goldenen Pfeil, eines, das du dir noch nicht leisten kannst, eine Uhr. Klick es an, um es auszubauen."
     },
     "quickBuild": {
       "heading": "Schnellbau",
@@ -2157,7 +2158,10 @@
       "wallsLabel": "Palisaden",
       "walls": "Ist die Palisade dein zuletzt gebautes Gebäude oder hast du sie im Ringmenü mit Strg+Klick oder Umschalt+Klick auf ihre Blase ausgewählt, halte Strg gedrückt (am Mac Cmd) und zieh vom Anfang der Mauer bis zu ihrem Ende. Sie verläuft gerade oder mit einem Knick. Lass los und bestätige, dann wird sie gebaut.",
       "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
-      "free": "Ohne Premium baust du über das Ringmenü."
+      "free": "Ohne Premium baust du über das Ringmenü.",
+      "againCaption": "Halte Strg gedrückt: Der Bauernhof, den du zuletzt gebaut hast, folgt deiner Maus – grün, wo er passt, rot auf dem Berg. Ein Klick gibt ihn in Auftrag.",
+      "modeCaption": "Baumodus für den Bauernhof: Jeder Tipp gibt einen in Auftrag.",
+      "wallsCaption": "Halte Strg gedrückt und zieh: Auf jedem Feld der Mauer erscheint eine Palisade, grün, wo sie stehen kann, rot, wo nicht. Rote Felder bleiben frei. Lass los und bestätige den Auftrag."
     },
     "army": {
       "heading": "Armeebefehle",
@@ -2198,6 +2202,12 @@
       "premiumCaption": "Eine Pfote auf jedem bestehenden Revier.",
       "loading": "Karte wird geladen…",
       "techNote": "Die Pfoten zeichnet der Weltkarten-Renderer unter dem Nebel. Die Lagerdaten erreichen den Client nur für Inseln, die der Spieler gesehen hat."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Strg",
+        "shift": "Umschalt"
+      }
     }
   },
   "historyNotes": {
