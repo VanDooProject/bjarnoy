@@ -6,7 +6,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>
@@ -19,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bjarnoy.Api\Bjarnoy.Api.csproj" />
+    <ProjectReference Include="..\Bjarnoy.TestSupport\Bjarnoy.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

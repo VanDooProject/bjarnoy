@@ -16,8 +16,7 @@ namespace Bjarnoy.Api.Auth;
 /// <see cref="ConcurrencyRetryBuilderExtensions.WithConcurrencyRetry"/>, never a
 /// group-level filter. <see cref="UserActivityEndpointFilter"/> saves
 /// before the handler runs; if that ran inside the executor it would open the
-/// lazy transaction for the whole request, and on SQLite that is a
-/// whole-database write lock. Re-running the handler must not repeat the
+/// lazy transaction for the whole request. Re-running the handler must not repeat the
 /// activity write either.
 /// </remarks>
 public sealed class ConcurrencyRetryEndpointFilter : IEndpointFilter

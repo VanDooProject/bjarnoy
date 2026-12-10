@@ -2,7 +2,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -16,26 +16,27 @@ namespace Bjarnoy.Infrastructure.Tests;
 /// </summary>
 public sealed class RealmDirectoryTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public RealmDirectoryTests()
+    public RealmDirectoryTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         var options = new DbContextOptionsBuilder<GameDbContext>()
-            .UseSqlite(_connection)
+            .UseNpgsql(_connectionString)
             .Options;
         _dbContext = new GameDbContext(options);
-        _dbContext.Database.EnsureCreated();
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
         _cache.Dispose();
         GC.SuppressFinalize(this);
     }

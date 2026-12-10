@@ -269,7 +269,7 @@ public sealed class WorldService(
     /// </summary>
     public async Task FailInterruptedWorldCreationsAsync(DateTimeOffset startedAt, CancellationToken cancellationToken = default)
     {
-        // Filtered in memory: SQLite cannot compare DateTimeOffset columns in a query.
+        // Filtered in memory (a leftover from SQLite support; can move into SQL).
         var creating = await _dbContext.Worlds.AsNoTracking()
             .Where(w => w.Status == WorldStatus.Creating)
             .Select(w => new { w.Id, w.CreatedAt })
@@ -651,9 +651,7 @@ public sealed class WorldService(
     /// <summary>Worlds in creation order.</summary>
     /// <remarks>
     /// Ordered by id, not by <see cref="WorldEntity.CreatedAt"/>: ids are
-    /// UUIDv7, so they already sort by creation time in both providers' storage
-    /// forms, whereas SQLite cannot order by a <see cref="DateTimeOffset"/> at
-    /// all (it has no native type for one).
+    /// UUIDv7, so they already sort by creation time.
     /// </remarks>
     public Task<List<WorldEntity>> GetWorldsAsync(CancellationToken cancellationToken = default) =>
         _dbContext.Worlds

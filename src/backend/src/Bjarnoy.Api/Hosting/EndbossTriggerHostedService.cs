@@ -33,7 +33,7 @@ public sealed class EndbossTriggerHostedService(
         // Waits for the first tick before the first poll, deliberately: a
         // hosted service starts as soon as the host does, which in tests is
         // before the migrator has created the schema (see
-        // SqliteApiFixture.InitializeAsync) — a poll that ran immediately
+        // ApiFixture.InitializeAsync) — a poll that ran immediately
         // would hit "no such table: worlds" every time.
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

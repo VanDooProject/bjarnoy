@@ -36,7 +36,7 @@ public sealed class ApiKeyRequestFlowTests : ApiKeyTestBase
     {
         using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/api-key-requests/")
         {
-            Content = JsonContent.Create(body, options: SqliteApiFixture.StrictJson),
+            Content = JsonContent.Create(body, options: ApiFixture.StrictJson),
         };
         if (forwardedFor is not null)
         {
@@ -269,7 +269,7 @@ public sealed class ApiKeyRequestFlowTests : ApiKeyTestBase
 
         using var message = new HttpRequestMessage(HttpMethod.Post, "/api/v1/api-key-requests/")
         {
-            Content = JsonContent.Create(NewRequest(allWorlds: true), options: SqliteApiFixture.StrictJson),
+            Content = JsonContent.Create(NewRequest(allWorlds: true), options: ApiFixture.StrictJson),
         };
         message.Headers.Add("X-Forwarded-For", "203.0.113.7");
         Assert.Equal(HttpStatusCode.TooManyRequests, (await agent.SendAsync(message, Ct)).StatusCode);

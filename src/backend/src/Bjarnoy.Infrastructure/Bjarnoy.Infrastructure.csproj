@@ -10,7 +10,6 @@
       Both providers live here rather than in the host, so the one place that
       knows the model also knows which dialects it must stay portable across.
     -->
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.Extensions.Identity.Core" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection" />

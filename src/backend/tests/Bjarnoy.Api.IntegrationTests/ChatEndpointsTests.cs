@@ -15,9 +15,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// rule (<see cref="UserEntity.GuildId"/> has no real guild system behind it
 /// yet, so these tests set it directly on the entity to exercise the rule).
 /// </summary>
-public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class ChatEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

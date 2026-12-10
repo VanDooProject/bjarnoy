@@ -104,8 +104,7 @@ public sealed class ReportService(GameDbContext dbContext, TimeProvider timeProv
         var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
         // Guid v7 is time-ordered, so this pages newest-first within each
-        // status group without ordering by DateTimeOffset (which SQLite
-        // cannot) — the same convention as UserService.GetUsersAsync.
+        // status group without ordering by DateTimeOffset — the same convention as UserService.GetUsersAsync.
         var reports = await query
             .OrderBy(r => r.Status)
             .ThenByDescending(r => r.Id)

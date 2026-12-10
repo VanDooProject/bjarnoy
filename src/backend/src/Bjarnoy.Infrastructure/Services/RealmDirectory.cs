@@ -130,9 +130,8 @@ public sealed class RealmDirectory(GameDbContext dbContext, IMemoryCache cache)
             return cached;
         }
 
-        // Ordered client-side, not via an EF ORDER BY: SQLite's provider
-        // cannot translate ORDER BY on a DateTimeOffset column (same
-        // limitation UserActivityService's remarks note) — harmless here
+        // Ordered client-side, not via an EF ORDER BY (a leftover from
+        // SQLite support; can move into SQL) — harmless here
         // since a user rarely holds more than a couple of settlements per
         // world (settler-convoy foundings), so this never pulls more than a
         // handful of rows.

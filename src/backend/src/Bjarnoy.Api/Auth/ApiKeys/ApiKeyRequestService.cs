@@ -88,8 +88,8 @@ public sealed record ApprovalOverrides(
 /// both mint a key.
 /// </para>
 /// <para>
-/// Time columns are <see cref="DateTimeOffset"/>, which SQLite cannot compare in SQL, so expiry is always decided in
-/// memory after a status-filtered load.
+/// Time columns are <see cref="DateTimeOffset"/>, so expiry is decided in memory after a status-filtered load
+/// (a leftover from SQLite support; can move into SQL).
 /// </para>
 /// </remarks>
 public sealed class ApiKeyRequestService(

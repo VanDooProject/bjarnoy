@@ -21,7 +21,7 @@ public sealed class OpenApiDocumentTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static BjarnoyApiFactory WithReference() =>
-        BjarnoyApiFactory.Sqlite().WithDiagnostics(exposeApiReference: true);
+        BjarnoyApiFactory.Create().WithDiagnostics(exposeApiReference: true);
 
     [Fact]
     public async Task The_document_generates()

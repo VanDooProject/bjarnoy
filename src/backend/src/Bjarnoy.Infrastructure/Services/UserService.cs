@@ -85,8 +85,8 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
         var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
         // Guid v7 sorts time-ordered, so this is a stable creation-order
-        // paging key on both providers — see WorldService for the same
-        // convention (SQLite cannot order by DateTimeOffset).
+        // paging key — see WorldService for the same
+        // convention.
         var users = await query
             .OrderBy(u => u.Id)
             .Skip((page - 1) * pageSize)

@@ -7,11 +7,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Bjarnoy.Api.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// One migrated SQLite-backed application, shared by the tests in a class.
+/// One migrated PostgreSQL-backed application, shared by the tests in a class.
 /// </summary>
-public sealed class SqliteApiFixture : IAsyncLifetime
+public sealed class ApiFixture : IAsyncLifetime
 {
-    public BjarnoyApiFactory Factory { get; } = BjarnoyApiFactory.Sqlite();
+    public BjarnoyApiFactory Factory { get; } = BjarnoyApiFactory.Create();
 
     /// <summary>
     /// Strict deserialisation: an unexpected property in a response fails the
@@ -52,7 +52,7 @@ public static class HttpResponseExtensions
 
         try
         {
-            return JsonSerializer.Deserialize<T>(body, SqliteApiFixture.StrictJson)
+            return JsonSerializer.Deserialize<T>(body, ApiFixture.StrictJson)
                 ?? throw new JsonException($"Body deserialised to null: {body}");
         }
         catch (JsonException ex)
@@ -103,7 +103,7 @@ public static class HttpResponseExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        return client.PostAsJsonAsync(url, value, SqliteApiFixture.StrictJson, cancellationToken);
+        return client.PostAsJsonAsync(url, value, ApiFixture.StrictJson, cancellationToken);
     }
 
     public static Task<HttpResponseMessage> PatchJsonAsync<T>(
@@ -114,7 +114,7 @@ public static class HttpResponseExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        return client.PatchAsJsonAsync(url, value, SqliteApiFixture.StrictJson, cancellationToken);
+        return client.PatchAsJsonAsync(url, value, ApiFixture.StrictJson, cancellationToken);
     }
 
     public static Task<HttpResponseMessage> PutJsonAsync<T>(
@@ -125,6 +125,6 @@ public static class HttpResponseExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
 
-        return client.PutAsJsonAsync(url, value, SqliteApiFixture.StrictJson, cancellationToken);
+        return client.PutAsJsonAsync(url, value, ApiFixture.StrictJson, cancellationToken);
     }
 }

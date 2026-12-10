@@ -29,7 +29,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -208,11 +208,11 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, armyResponse.StatusCode);
 
         var destinationSettlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{destinationId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{destinationId}", ApiFixture.StrictJson, Ct);
         Assert.Equal(3, destinationSettlement!.Garrison.Single(s => s.Unit == "karve").Count);
 
         var originSettlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{originId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{originId}", ApiFixture.StrictJson, Ct);
         Assert.DoesNotContain(originSettlement!.Garrison, s => s.Unit == "karve");
     }
 
@@ -264,7 +264,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         // origin's own owner id, not rival's.
         client.DefaultRequestHeaders.Add("X-Owner-Id", originOwnerId);
         var army = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
         Assert.NotNull(army);
         Assert.Equal("attack", army!.Mission);
         Assert.Equal(rivalId, army.TargetSettlementId);
@@ -297,7 +297,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
         var army = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
         Assert.NotNull(army);
         Assert.False(army!.AtHome);
     }
@@ -332,7 +332,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         client.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
         var army = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
         Assert.NotNull(army);
         Assert.False(army!.AtHome);
     }
@@ -397,7 +397,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<UnitDefinitionResponse>>(
-            "/api/v1/units", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/units", ApiFixture.StrictJson, Ct);
 
         var byType = catalogue!.ToDictionary(u => u.Type);
         Assert.Equal(10, byType["karve"].ShipSlots);
@@ -533,11 +533,11 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
 
         // Arrivals are settled when someone reads: the attacker looks at its fleet first.
         var returning = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(returning!.Movement!.IsReturning);
 
         var reports = await client.GetFromJsonAsync<List<BattleReportResponse>>(
-            $"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         var report = Assert.Single(reports!);
         Assert.Equal("attacker", report.Winner);
         Assert.NotNull(report.Siege);
@@ -611,7 +611,7 @@ public sealed class ShipMovementEndpointsTests : IAsyncLifetime
         // A second recall of the now-returning army is refused with a code the frontend can translate.
         var again = await client.PostAsync($"/api/v1/armies/{army.Id}/recall", null, Ct);
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
-        var problem = await again.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await again.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.NotNull(problem);
         Assert.Equal("NothingToRecall", problem.Extensions["rejection"]?.ToString());
     }

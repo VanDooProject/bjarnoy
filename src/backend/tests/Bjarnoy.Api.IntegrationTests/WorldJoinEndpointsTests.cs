@@ -17,9 +17,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// and <c>GET /api/v1/worlds/{id}/membership</c> (whether the requesting owner
 /// already has a settlement there).
 /// </summary>
-public sealed class WorldJoinEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class WorldJoinEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

@@ -21,7 +21,7 @@ public sealed class ArmyReportEndpointsTests : IAsyncLifetime
     private const string OwnerA = "ulf-player";
     private const string OwnerB = "sigrid-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -76,9 +76,9 @@ public sealed class ArmyReportEndpointsTests : IAsyncLifetime
         var foreign = await PlantAsync(world.Id, OwnerB, ArmyReportKind.Starved, troops: 7);
 
         var own = await clientA.GetFromJsonAsync<List<ArmyReportResponse>>(
-            $"/api/v1/worlds/{world.Id}/army-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}/army-reports", ApiFixture.StrictJson, Ct);
         var others = await clientB.GetFromJsonAsync<List<ArmyReportResponse>>(
-            $"/api/v1/worlds/{world.Id}/army-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}/army-reports", ApiFixture.StrictJson, Ct);
 
         Assert.Equal([newer, older], own!.Select(r => r.Id));
         Assert.Equal("starved", own![0].Kind);
@@ -100,7 +100,7 @@ public sealed class ArmyReportEndpointsTests : IAsyncLifetime
         await PlantAsync(world.Id, OwnerA, ArmyReportKind.Starved, troops: 3);
 
         var list = await client.GetFromJsonAsync<List<ArmyReportResponse>>(
-            $"/api/v1/worlds/{world.Id}/army-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}/army-reports", ApiFixture.StrictJson, Ct);
 
         Assert.Empty(list!);
     }

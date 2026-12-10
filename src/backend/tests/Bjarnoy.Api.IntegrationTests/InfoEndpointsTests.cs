@@ -27,7 +27,7 @@ public sealed class InfoEndpointsTests
     /// gate itself is covered further down.
     /// </summary>
     private static BjarnoyApiFactory Stamped() =>
-        BjarnoyApiFactory.Sqlite().WithBuild(
+        BjarnoyApiFactory.Create().WithBuild(
             version: "1.4.0",
             commit: Commit,
             branch: "claude/some-branch",
@@ -69,7 +69,7 @@ public sealed class InfoEndpointsTests
         // the build time from the assembly file. Opened explicitly, since an
         // unstamped build counts as production and this test is about the
         // payload rather than the gate.
-        await using var factory = BjarnoyApiFactory.Sqlite().WithDiagnostics(publicBuildInfo: true);
+        await using var factory = BjarnoyApiFactory.Create().WithDiagnostics(publicBuildInfo: true);
         using var client = factory.CreateClient();
 
         var info = await client.GetFromJsonAsync<BuildInfoResponse>("/api/v1/info", Ct);
@@ -86,7 +86,7 @@ public sealed class InfoEndpointsTests
     {
         // Deliberate: a branch deployment has to be identifiable before anyone
         // can log into it — and the thing being debugged may be login itself.
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "0.0.0", commit: Commit, branch: "claude/some-branch", builtAt: "now");
         using var client = factory.CreateClient();
 
@@ -104,7 +104,7 @@ public sealed class InfoEndpointsTests
         // A release cut from a tag, and a build that cannot say what it is, are
         // treated as production too: the surface opens only for a build that
         // can prove it is a branch deployment.
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "1.2.3", commit: Commit, branch: branch, builtAt: "now");
         using var client = factory.CreateClient();
 
@@ -116,7 +116,7 @@ public sealed class InfoEndpointsTests
     [Fact]
     public async Task An_admin_still_reads_it_on_a_production_build()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "1.2.3", commit: Commit, branch: "main", builtAt: "now");
         await factory.MigrateAsync(Ct);
         using var client = factory.CreateClient();
@@ -132,7 +132,7 @@ public sealed class InfoEndpointsTests
     public async Task A_deployment_can_open_it_on_a_production_build()
     {
         // The escape hatch a deployment sets as Diagnostics__PublicBuildInfo.
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "1.2.3", commit: Commit, branch: "main", builtAt: "now")
             .WithDiagnostics(publicBuildInfo: true);
         using var client = factory.CreateClient();
@@ -148,7 +148,7 @@ public sealed class InfoEndpointsTests
         // Coolify writes SOURCE_COMMIT into the runtime environment on every
         // deployment but keeps it out of the build unless asked, so this is
         // the path a Coolify-built image actually takes.
-        await using var factory = BjarnoyApiFactory.Sqlite().WithBuild(
+        await using var factory = BjarnoyApiFactory.Create().WithBuild(
             version: BuildInfoOptions.Unknown,
             commit: BuildInfoOptions.Unknown,
             branch: "claude/some-branch",
@@ -169,7 +169,7 @@ public sealed class InfoEndpointsTests
         // only describes what the platform believes it started. They agree for
         // an image the platform just built, and the baked one is right when
         // they do not.
-        await using var factory = BjarnoyApiFactory.Sqlite().WithBuild(
+        await using var factory = BjarnoyApiFactory.Create().WithBuild(
             version: "1.0.0",
             commit: Commit,
             branch: "claude/some-branch",

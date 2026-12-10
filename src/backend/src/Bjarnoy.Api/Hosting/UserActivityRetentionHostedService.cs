@@ -35,7 +35,7 @@ public sealed class UserActivityRetentionHostedService(
         // Waits for the first tick before the first sweep, deliberately: a
         // hosted service starts as soon as the host does, which in tests is
         // before the migrator has created the schema (see
-        // SqliteApiFixture.InitializeAsync) — a sweep that ran immediately
+        // ApiFixture.InitializeAsync) — a sweep that ran immediately
         // would hit "no such table: user_activity_sessions" every time.
         while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false))
         {

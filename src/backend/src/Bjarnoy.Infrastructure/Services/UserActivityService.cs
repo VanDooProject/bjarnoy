@@ -107,8 +107,8 @@ public sealed class UserActivityService(
             activity.LastActiveAtUtc = now;
         }
 
-        // Ordered by Id, not LastSeenAtUtc: SQLite's provider cannot translate
-        // ORDER BY on a DateTimeOffset column, and Id (a UUIDv7 — see
+        // Ordered by Id, not LastSeenAtUtc (a leftover from SQLite support;
+        // can move into SQL): Id (a UUIDv7 — see
         // GameDbContext's remarks on ValueGeneratedNever) sorts chronologically
         // anyway, which for this table is equivalent to "most recently
         // extended" — sessions are created strictly in order and only ever

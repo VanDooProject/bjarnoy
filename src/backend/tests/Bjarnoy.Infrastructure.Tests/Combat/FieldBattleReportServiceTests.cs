@@ -5,7 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Combat;
@@ -13,22 +13,23 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// <summary>Infra-level coverage for <see cref="FieldBattleReportService"/> (issue #206).</summary>
 public sealed class FieldBattleReportServiceTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public FieldBattleReportServiceTests()
+    public FieldBattleReportServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _dbContext.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private static readonly Guid WorldId = Guid.NewGuid();

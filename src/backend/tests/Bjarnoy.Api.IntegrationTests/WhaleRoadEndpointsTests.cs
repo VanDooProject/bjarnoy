@@ -22,7 +22,7 @@ public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -87,7 +87,7 @@ public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 25}&qMax={plot.Q + 25}&rMin={plot.R - 25}&rMax={plot.R + 25}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         // A grass hex of this island with sea on at least three neighbours, nearest the start position, whose open
@@ -159,17 +159,17 @@ public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
     private async Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId)
     {
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         return await client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", ApiFixture.StrictJson, Ct);
     }
 
     private async Task<CampStateResponse> CampAtAsync(HttpClient client, Guid worldId, HexCoord hex) =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", SqliteApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
+            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
 
     private async Task<SettlementResponse> SettlementAsync(HttpClient client, Guid id) =>
-        (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task A_fleet_hunts_the_whale_road_clears_it_and_brings_food_home_within_its_capacity()
@@ -256,7 +256,7 @@ public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
         var arrival = movement.DepartedAt + TimeSpan.FromHours(movement.CumulativeHours[3]) + TimeSpan.FromMinutes(1);
         _factory.Time.Advance(arrival - _factory.Time.GetUtcNow());
 
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         // Karves (defense 30) against a level 3 pack's attack: beaten, the survivors walk home immune.
         Assert.True(read!.Movement!.IsReturning);

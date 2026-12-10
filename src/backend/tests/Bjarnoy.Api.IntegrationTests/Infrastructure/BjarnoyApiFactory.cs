@@ -5,6 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.TestSupport;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -34,8 +35,7 @@ namespace Bjarnoy.Api.IntegrationTests.Infrastructure;
 public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _connectionString;
-    private readonly DatabaseProvider _provider;
-    private readonly string? _databaseFile;
+    private readonly bool _ownsDatabase;
 
     /// <summary>Set by <see cref="WithBuild"/>; null means an unstamped build.</summary>
     private BuildInfoOptions? _build;
@@ -46,36 +46,32 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
     /// <summary>Set by <see cref="WithDiagnostics"/>; null leaves it to the build.</summary>
     private DiagnosticsOptions? _diagnostics;
 
-    private BjarnoyApiFactory(DatabaseProvider provider, string connectionString, string? databaseFile)
+    private BjarnoyApiFactory(string connectionString, bool ownsDatabase)
     {
-        _provider = provider;
         _connectionString = connectionString;
-        _databaseFile = databaseFile;
+        _ownsDatabase = ownsDatabase;
     }
 
     /// <summary>
-    /// A factory backed by a SQLite file of its own, in the test run's temp
-    /// directory.
+    /// A factory backed by a database of its own: a copy of the migrated template on the assembly's
+    /// <see cref="PostgresTestServer"/>, dropped again when the factory is disposed.
     /// </summary>
-    /// <remarks>
-    /// A file rather than <c>:memory:</c>: an in-memory SQLite database lives
-    /// only as long as its connection, so pooled connections would each see a
-    /// different, empty database.
-    /// </remarks>
-    public static BjarnoyApiFactory Sqlite()
-    {
-        var file = Path.Combine(
-            Path.GetTempPath(),
-            $"bjarnoy-tests-{Guid.CreateVersion7():N}.db");
+    public static BjarnoyApiFactory Create() =>
+        new(PostgresTestServer.Current.CreateDatabase(), ownsDatabase: true);
 
-        return new BjarnoyApiFactory(DatabaseProvider.Sqlite, $"Data Source={file}", file);
-    }
+    /// <summary>
+    /// A factory backed by a database with no schema at all, for the tests of the migrations themselves. Dropped again
+    /// when the factory is disposed.
+    /// </summary>
+    public static BjarnoyApiFactory CreateUnmigrated() =>
+        new(PostgresTestServer.Current.CreateEmptyDatabase(), ownsDatabase: true);
 
-    /// <summary>A factory against an already-running PostgreSQL instance.</summary>
+    /// <summary>A factory against a database somebody else owns; it is left alone on disposal.</summary>
     public static BjarnoyApiFactory PostgreSql(string connectionString) =>
-        new(DatabaseProvider.PostgreSql, connectionString, databaseFile: null);
+        new(connectionString, ownsDatabase: false);
 
-    public DatabaseProvider Provider => _provider;
+    /// <summary>The connection string of this factory's database.</summary>
+    public string ConnectionString => _connectionString;
 
     /// <summary>
     /// The clock the application sees. Tests advance it to ask what the world
@@ -210,7 +206,6 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
 
         builder.UseEnvironment(Environments.Production);
 
-        builder.UseSetting($"{DatabaseOptions.SectionName}:Provider", _provider.ToString());
         builder.UseSetting($"{DatabaseOptions.SectionName}:ConnectionString", _connectionString);
         builder.UseSetting($"{DatabaseOptions.SectionName}:MigrateOnStartup", "false");
 
@@ -302,21 +297,9 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
             }
         }
 
-        if (!disposing || _databaseFile is null)
+        if (disposing && _ownsDatabase)
         {
-            return;
-        }
-
-        foreach (var path in new[] { _databaseFile, $"{_databaseFile}-wal", $"{_databaseFile}-shm" })
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (IOException)
-            {
-                // A leftover temp file is not worth failing a test run over.
-            }
+            PostgresTestServer.Current.DropDatabase(_connectionString);
         }
     }
 }
