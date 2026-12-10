@@ -302,6 +302,19 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<TimeProvider>(Time);
             services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(Race));
 
+            if (PushBus == PushBusMode.PgNotify)
+            {
+                // The sender's and listener's backoff waits on the TimeProvider, which would never elapse on the fake test clock
+                // (nothing advances it here) and a lost connection would never be retried. They run on real time; the in-process
+                // bus keeps the fake clock for its throttles.
+                services.RemoveAll<PushBusState>();
+                services.AddSingleton(new PushBusState(TimeProvider.System));
+                services.RemoveAll<PgNotifySender>();
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<PgNotifySender>(provider, TimeProvider.System));
+                services.RemoveAll<PgNotifyListener>();
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<PgNotifyListener>(provider, TimeProvider.System));
+            }
+
             // Every push event the app publishes is recorded (and still handed to the registered bus), for the tests that assert on them.
             var registered = services.Single(d => d.ServiceType == typeof(IEventBus));
             services.Remove(registered);

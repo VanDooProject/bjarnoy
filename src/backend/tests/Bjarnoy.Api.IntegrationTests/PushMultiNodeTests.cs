@@ -5,6 +5,7 @@ using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Scheduling;
 using Bjarnoy.TestSupport;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -122,5 +123,43 @@ public sealed class PushMultiNodeTests : IAsyncLifetime
         await nudges.WaitAsync(cts.Token);
         var nudge = nudges.Drain().Single(n => n.WorldId == world.Id);
         Assert.True(nudge.FullWorld || nudge.Owners.Contains(ownerId));
+    }
+
+    [Fact]
+    public async Task A_listener_that_could_not_reconnect_at_once_retries_on_real_time_although_the_application_clock_is_fake()
+    {
+        var state = _b.Services.GetRequiredService<PushBusState>();
+        var database = new NpgsqlConnectionStringBuilder(_a.ConnectionString).Database!;
+
+        // The maintenance database: connections to a database can only be disallowed from another one.
+        await using var admin = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_a.ConnectionString) { Database = "postgres", Pooling = false }.ConnectionString);
+        await admin.OpenAsync(Ct);
+
+        // No new connection is accepted: the listener's first retry is immediate and fails, the next one waits out a backoff.
+        await ExecuteAsync(admin, $"ALTER DATABASE \"{database}\" WITH ALLOW_CONNECTIONS false");
+        try
+        {
+            await ExecuteAsync(admin, $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'bjarnoy-push-listen' AND datname = '{database}'");
+            await Task.Delay(500, Ct);
+            Assert.NotNull(state.DownSince);
+        }
+        finally
+        {
+            await ExecuteAsync(admin, $"ALTER DATABASE \"{database}\" WITH ALLOW_CONNECTIONS true");
+        }
+
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (state.DownSince is not null)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the listener did not reconnect: its backoff never elapsed");
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    private static async Task ExecuteAsync(NpgsqlConnection connection, string sql)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        await command.ExecuteNonQueryAsync(Ct);
     }
 }
