@@ -1875,6 +1875,7 @@ function fitOf(type: BuildableType): QuickBuildFit | null {
   return quickBuildFit({
     type,
     ownGround: isOwnBareGround(at.tile),
+    hexBusy: !!cancellableOrder(world.hud.queue, at.coord),
     buildAction: probeRing.buildAction.value,
     categories: probeRing.categories.value,
     stock: world.hud.available,

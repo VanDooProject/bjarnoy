@@ -257,6 +257,25 @@ describe('MapView quick build', () => {
       expect(shakeBuildGhost).toHaveBeenCalledWith(false);
     });
 
+    it('a hex with a new building still waiting in the queue sends nothing and says the hex already has an order', async () => {
+      const world = await seedWorld({ premium: true });
+      const canvas = await mountView();
+      const type = await firstActionableType(canvas);
+      // The waiting order stakes nothing on the hex yet: the tile still reads as bare ground.
+      world.hud.queue = [
+        { id: 'w', q: OTHER_EMPTY.q, r: OTHER_EMPTY.r, building: type, kind: 'build', targetLevel: 1, state: 'waiting', slotCost: 1, completesAtGameTime: null, completesInSeconds: null, totalSeconds: 60 },
+      ];
+      const quick = useQuickUpgradeStore();
+      quick.rememberBuilt(type as never);
+      quick.setCtrl(true);
+
+      click(canvas, OTHER_EMPTY);
+      await flushPromises();
+
+      expect(queueBuild).not.toHaveBeenCalled();
+      expect(wrapper.getComponent(BuildRefusalChip).props('message')).toBe('This hex already has an order');
+    });
+
     it('a building the ring shows blocked gives the ring\'s reason', async () => {
       const world = await seedWorld({ premium: true });
       const canvas = await mountView();
