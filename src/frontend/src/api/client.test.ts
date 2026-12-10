@@ -392,4 +392,15 @@ describe('openStream', () => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'not_owner' }, 403));
     await expect(openStream('/worlds/w1/events', 'o', signal)).rejects.toBeInstanceOf(ApiError);
   });
+
+  it('reports a locked account on a 403 user_locked, like every other call', async () => {
+    authHooks.onAccountLocked = vi.fn();
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'user_locked' }, 403));
+    await expect(openStream('/worlds/w1/events', 'o', signal)).rejects.toMatchObject({ status: 403 });
+    expect(authHooks.onAccountLocked).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ error: 'not_owner' }, 403));
+    await expect(openStream('/worlds/w1/events', 'o', signal)).rejects.toMatchObject({ status: 403 });
+    expect(authHooks.onAccountLocked).toHaveBeenCalledTimes(1);
+  });
 });

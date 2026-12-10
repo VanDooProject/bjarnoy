@@ -221,67 +221,64 @@ function ownerHeader(ownerId?: string): HeadersInit | undefined {
   return ownerId ? { 'X-Owner-Id': ownerId } : undefined;
 }
 
-async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+/**
+ * One call with the credentials of an authenticated request: `init` builds the request from the access token in use. A 401
+ * on a call that carried a token means it has expired (they are short-lived by design): the refresh token is tried once
+ * and, if that works, the same call is sent exactly once more — never a loop. Returns the final response, whatever its status.
+ */
+async function fetchAuthenticated(
+  method: string,
+  path: string,
+  init: (accessToken: string | null) => RequestInit,
+): Promise<Response> {
   const accessToken = authHooks.getAccessToken();
+  const res = await fetchOrThrow(method, path, init(accessToken));
+  if (res.status === 401 && accessToken && (await authHooks.refreshAccessToken())) {
+    return fetchOrThrow(method, path, init(authHooks.getAccessToken()));
+  }
+  return res;
+}
+
+/** Turns a non-2xx response into the {@link ApiError} every caller gets; a locked account is reported on the way. */
+async function throwApiError(res: Response, method: string, path: string): Promise<never> {
+  const problem = await res.json().catch(() => undefined);
+  if (res.status === 403 && (problem as ProblemDetails | undefined)?.error === 'user_locked') {
+    authHooks.onAccountLocked();
+  }
+  throw new ApiError(res.status, problem, method, path);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = init?.method ?? 'GET';
-  const res = await fetchOrThrow(method, path, {
+  const res = await fetchAuthenticated(method, path, (accessToken) => ({
     ...init,
     headers: {
       'Content-Type': 'application/json',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init?.headers,
     },
-  });
+  }));
 
-  // A 401 on an authenticated call means the access token has expired (they
-  // are short-lived by design). Try the refresh token once and, if that
-  // works, retry this same call exactly once more — never a loop.
-  if (res.status === 401 && allowRefresh && accessToken) {
-    const refreshed = await authHooks.refreshAccessToken();
-    if (refreshed) return request<T>(path, init, false);
-  }
-
-  if (!res.ok) {
-    const problem = await res.json().catch(() => undefined);
-    if (res.status === 403 && (problem as ProblemDetails | undefined)?.error === 'user_locked') {
-      authHooks.onAccountLocked();
-    }
-    throw new ApiError(res.status, problem, method, path);
-  }
+  if (!res.ok) await throwApiError(res, method, path);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
 /**
- * Opens a long-lived GET (the push event stream) with the same credentials as every other call: the bearer token when
- * there is one, `X-Owner-Id`, and the one-shot 401 -> refresh -> retry. Resolves with the response once its headers
- * arrived; the caller reads `body` itself. A non-2xx answer throws {@link ApiError}.
+ * Opens a long-lived GET (the push event stream) with the same credentials and error handling as every other call: the
+ * bearer token when there is one, `X-Owner-Id`, the one-shot 401 -> refresh -> retry and the locked-account report.
+ * Resolves with the response once its headers arrived; the caller reads `body` itself. A non-2xx answer throws {@link ApiError}.
  */
-export async function openStream(
-  path: string,
-  ownerId: string | undefined,
-  signal: AbortSignal,
-  allowRefresh = true,
-): Promise<Response> {
-  const accessToken = authHooks.getAccessToken();
-  const res = await fetchOrThrow('GET', path, {
+export async function openStream(path: string, ownerId: string | undefined, signal: AbortSignal): Promise<Response> {
+  const res = await fetchAuthenticated('GET', path, (accessToken) => ({
     signal,
     headers: {
       Accept: 'text/event-stream',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...ownerHeader(ownerId),
     },
-  });
-
-  if (res.status === 401 && allowRefresh && accessToken) {
-    const refreshed = await authHooks.refreshAccessToken();
-    if (refreshed) return openStream(path, ownerId, signal, false);
-  }
-
-  if (!res.ok) {
-    const problem = await res.json().catch(() => undefined);
-    throw new ApiError(res.status, problem, 'GET', path);
-  }
+  }));
+  if (!res.ok) await throwApiError(res, 'GET', path);
   return res;
 }
 
