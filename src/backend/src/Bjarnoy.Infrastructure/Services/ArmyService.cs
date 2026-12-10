@@ -703,6 +703,77 @@ public sealed class ArmyService(
     }
 
     /// <summary>
+    /// Settles the armies <paramref name="armyIds"/> of <paramref name="worldId"/> to <paramref name="now"/> exactly like
+    /// <see cref="GetSettledForOwnerAsync"/> settles an owner's (field battles, ambushes, gatherings, arrivals, fold-home) and saves what
+    /// changed: the due scheduler's entry (<c>docs/plans/push-channel-phase2.md</c> §1b), which needs no player read for the result to
+    /// reach the player (the save publishes). Ids already gone (folded home, merged, destroyed by an earlier item) are skipped. The caller
+    /// runs it in a <see cref="Persistence.ConcurrentWriteExecutor"/> attempt of its own per army.
+    /// </summary>
+    /// <returns>How many armies changed.</returns>
+    public async Task<int> SettleDueAsync(
+        Guid worldId, IReadOnlyList<Guid> armyIds, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(armyIds);
+
+        var changed = 0;
+        foreach (var armyId in armyIds)
+        {
+            var army = await LoadArmyAsync(armyId, cancellationToken).ConfigureAwait(false);
+            if (army is null || army.WorldId != worldId || IsGone(army))
+            {
+                continue;
+            }
+
+            if (await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false) != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Resolves every gathering of <paramref name="worldId"/> whose departure is <paramref name="now"/> or earlier (merge its groups, send the
+    /// army on its way) and saves, the way any settle of an army of the world resolves them first.
+    /// </summary>
+    /// <returns>Whether a gathering was resolved.</returns>
+    public async Task<bool> SettleDueGatheringsAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var (resolved, _) = await ResolveDueGatheringsAsync(worldId, now, null, cancellationToken).ConfigureAwait(false);
+        if (resolved)
+        {
+            await SaveAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The instant <paramref name="army"/> finds a wall built after it set out in its way (<see cref="FindWallEncounterAsync"/>, walls that
+    /// stand at <paramref name="now"/>), or <see langword="null"/>. The army is loaded with its world.
+    /// </summary>
+    public async Task<DateTimeOffset?> WallEncounterAtAsync(ArmyEntity army, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(army);
+        return (await FindWallEncounterAsync(army, now, cancellationToken).ConfigureAwait(false))?.At;
+    }
+
+    /// <summary>When the wasted islands rise in <paramref name="world"/> and which hexes become land then, or <see langword="null"/> before its endboss fired.</summary>
+    public async Task<(DateTimeOffset RevealAt, Func<HexCoord, bool> IsRisen)?> RisenLandAsync(WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.EndbossTriggeredGameAt is not { } revealAt
+            || await WorldTerrain.RisenLandAsync(_dbContext, world, cancellationToken).ConfigureAwait(false) is not { } isRisen)
+        {
+            return null;
+        }
+
+        return (revealAt, isRisen);
+    }
+
+    /// <summary>
     /// Guest (<see cref="ArmyMission.Support"/>) armies stationed at any settlement <paramref name="ownerId"/> owns in the world, ordered by
     /// host then id — the many-hosts version of <see cref="GetGuestArmiesAsync"/>. Not settled; call after <see cref="GetSettledForOwnerAsync"/>.
     /// </summary>

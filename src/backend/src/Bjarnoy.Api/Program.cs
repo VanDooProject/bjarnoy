@@ -53,6 +53,7 @@ builder.Services.AddScoped<CampAggressionService>();
 // The server-side schedulers of what becomes due without a request (build, training, trade, camps; docs/tech/backend.md,
 // "Due schedulers"). Tests that drive them by hand switch the loop off with DueSchedulers:Enabled=false.
 builder.Services.AddSettlementDueScheduler(builder.Configuration);
+builder.Services.AddArmyDueScheduler(builder.Configuration);
 builder.Services.AddScoped<ArmyService>();
 builder.Services.AddScoped<BattleReportService>();
 builder.Services.AddScoped<FieldBattleReportService>();

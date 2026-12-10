@@ -1,0 +1,238 @@
+using Bjarnoy.Domain.Armies;
+using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bjarnoy.Infrastructure.Scheduling;
+
+/// <summary>
+/// What becomes due to an army without anybody asking (<c>docs/plans/push-channel-phase2.md</c>, 1b): the instant of
+/// <see cref="ArmyDue.NextAt"/> for every army of the world that is out in the field, and the departure of every gathering. An item is
+/// settled through <see cref="ArmyService.SettleDueAsync"/> / <see cref="ArmyService.SettleDueGatheringsAsync"/>, which are the
+/// request paths' own settle (<c>SettleAndFoldAsync</c> and the save that publishes), so a scheduler pass and a player's read cannot
+/// disagree; the events come from that code's own publishing. Each army is its own unit of work (<see cref="ConcurrentWriteExecutor"/>).
+/// </summary>
+public sealed class ArmyDueSource(
+    GameDbContext dbContext,
+    ArmyService armies,
+    CampService camps,
+    ArmyDueCache cache,
+    ConcurrentWriteExecutor executor,
+    TimeProvider timeProvider) : IDueSource
+{
+    /// <summary>The kind of the gathering items (the army items carry the kinds of <see cref="ArmyDueKinds"/>).</summary>
+    public const string GatherKind = ArmyDueKinds.Gather;
+
+    /// <summary>
+    /// Whether an event of this kind can move an army's due time: the armies' own events, a resync, the camps (an ambush depends on
+    /// them) and the world's settlements (a wall that goes up stands in the way of every player's army).
+    /// </summary>
+    public static bool Nudges(PushKind kind) => kind is PushKind.Armies or PushKind.Resync or PushKind.Camps or PushKind.WorldSettlements;
+
+    /// <summary>The broadcasts that make the army scheduler rescan the whole world: what they announce is no single realm's.</summary>
+    public static bool NudgesWholeWorld(PushKind kind) => kind is PushKind.Resync or PushKind.Camps or PushKind.WorldSettlements;
+
+    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+    {
+        var world = await dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return [];
+        }
+
+        var items = new List<DueItem>();
+        await ScanGatheringsAsync(worldId, ownerId, items, cancellationToken).ConfigureAwait(false);
+        await ScanArmiesAsync(world, ownerId, items, cancellationToken).ConfigureAwait(false);
+        return items;
+    }
+
+    public async Task<DueOutcome> ProcessAsync(Guid worldId, DueItem item, DateTimeOffset gameNow, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        try
+        {
+            if (item.Kind == GatherKind)
+            {
+                var resolved = await executor.ExecuteAsync(
+                    ct => armies.SettleDueGatheringsAsync(worldId, gameNow, ct), cancellationToken).ConfigureAwait(false);
+                return new DueOutcome(resolved);
+            }
+
+            var armyId = item.RefId!.Value;
+            var changed = await executor.ExecuteAsync(
+                ct => armies.SettleDueAsync(worldId, [armyId], gameNow, ct), cancellationToken).ConfigureAwait(false);
+            return new DueOutcome(changed > 0);
+        }
+        finally
+        {
+            dbContext.ChangeTracker.Clear();
+        }
+    }
+
+    private async Task ScanGatheringsAsync(Guid worldId, string? ownerId, List<DueItem> items, CancellationToken cancellationToken)
+    {
+        var gatherings = await dbContext.Gatherings
+            .AsNoTracking()
+            .Where(g => g.Settlement!.WorldId == worldId && (ownerId == null || g.Settlement.OwnerId == ownerId))
+            .Select(g => new { g.Id, g.DepartAt, g.SettlementId, g.Settlement!.OwnerId })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        items.AddRange(gatherings.Select(g => new DueItem(GatherKind, g.Id.ToString(), g.DepartAt, g.OwnerId, g.SettlementId)));
+    }
+
+    private async Task ScanArmiesAsync(WorldEntity world, string? ownerId, List<DueItem> items, CancellationToken cancellationToken)
+    {
+        // Every army in the field of the world, whoever asked: a field battle needs the other side. Not tracked, one query.
+        var entities = await dbContext.Armies
+            .AsNoTracking()
+            .Include(a => a.Stacks)
+            .AsSplitQuery()
+            .Where(a => a.WorldId == world.Id && !a.AtHome && !a.IsSupporting)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var entity in entities)
+        {
+            entity.World = world;
+        }
+
+        var targets = entities.Where(a => ownerId == null || a.OwnerId == ownerId).OrderBy(a => a.Id).ToList();
+        if (targets.Count == 0)
+        {
+            if (ownerId is null)
+            {
+                cache.Prune(world.Id, new HashSet<Guid>());
+            }
+
+            return;
+        }
+
+        var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
+        var domains = entities.ToDictionary(a => a.Id, a => a.ToDomain());
+        var byId = entities.ToDictionary(a => a.Id);
+        var routes = entities.ToDictionary(a => a.Id, a => RouteBox.Of(domains[a.Id]));
+
+        var relationOf = await GuildRelations.LoadAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false);
+        var activeCamps = await LoadAmbushingCampsAsync(world.Id, now, cancellationToken).ConfigureAwait(false);
+        var docks = targets.Any(a => domains[a.Id] is { IsFleet: true, Mission: ArmyMission.Move })
+            ? await LoadDocksAsync(world.Id, cancellationToken).ConfigureAwait(false)
+            : null;
+        var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
+
+        foreach (var entity in targets)
+        {
+            var army = domains[entity.Id];
+            var route = routes[entity.Id];
+
+            var hostile = entities
+                .Where(o => o.Id != entity.Id && o.UserId != entity.UserId && GuildRelations.AreHostile(relationOf, entity.UserId, o.UserId))
+                .Where(o => route.Overlaps(routes[o.Id]))
+                .ToList();
+            var siblings = army.Mission == ArmyMission.Move
+                ? entities.Where(o => o.Id != entity.Id && o.UserId == entity.UserId && o.OwnerId == entity.OwnerId && o.Mission == (int)ArmyMission.Move).Select(o => domains[o.Id]).ToList()
+                : [];
+            var near = activeCamps.Camps.Where(c => c.Camp.IsWater == army.IsFleet && CampAmbushService.IsNearRoute(c.Camp, MovementOf(army))).ToList();
+
+            var inputs = new ArmyDueInputs
+            {
+                SpeedFactor = world.SpeedFactor,
+                IsDock = docks is null ? null : docks.Contains,
+                Siblings = siblings,
+                Hostile = hostile.Select(o => domains[o.Id]),
+                FieldBattleWith = other => FieldBattleOf(world.Id, entity, domains[entity.Id], byId[other.Id], other),
+                Camps = near.Select(c => (c.Camp, c.State)),
+                InsideRealm = activeCamps.InsideRealm,
+                WallEncounterAt = await armies.WallEncounterAtAsync(entity, now, cancellationToken).ConfigureAwait(false),
+                Risen = risen,
+            };
+
+            if (ArmyDue.NextAt(army, inputs) is { } due)
+            {
+                items.Add(new DueItem(due.Kind, entity.Id.ToString(), due.At, entity.OwnerId, entity.Id));
+            }
+        }
+
+        if (ownerId is null)
+        {
+            cache.Prune(world.Id, entities.Select(a => a.Id).ToHashSet());
+        }
+    }
+
+    /// <summary>
+    /// The meeting of two armies: from the cache when both are as they were when it was computed (<see cref="ArmyEntity.Version"/>), else
+    /// asked again (<see cref="ArmyDue.FieldBattleAt"/>) and stored. The route and time prefilter already left out the pairs that cannot meet.
+    /// </summary>
+    private DateTimeOffset? FieldBattleOf(Guid worldId, ArmyEntity entity, Army army, ArmyEntity otherEntity, Army other)
+    {
+        var first = (entity.Id, entity.Version);
+        var second = (otherEntity.Id, otherEntity.Version);
+        if (cache.TryGet(worldId, first, second, out var stored))
+        {
+            return stored;
+        }
+
+        var at = ArmyDue.FieldBattleAt(army, other);
+        cache.Set(worldId, first, second, at);
+        return at;
+    }
+
+    private static Bjarnoy.Domain.Movement.Movement MovementOf(Army army) => ((ArmyLocation.InTransit)army.Location).Movement;
+
+    /// <summary>The strong camps that are not under a building (a camp a building stands on attacks nobody), with the realm they are tested against.</summary>
+    private async Task<(IReadOnlyList<WorldCamp> Camps, Func<HexCoord, bool> InsideRealm)> LoadAmbushingCampsAsync(
+        Guid worldId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var strong = (await camps.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false))
+            .Where(c => c.Camp.Strong).ToList();
+        if (strong.Count == 0)
+        {
+            return ([], _ => false);
+        }
+
+        var realm = await camps.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        return ([.. strong.Where(c => !realm.HasBuilding(c.Camp.Coord))], realm.InsideRealm);
+    }
+
+    /// <summary>The hexes a fleet docks or fights on when it reaches them: a settlement's centre and a standing Harbour or Shipyard.</summary>
+    private async Task<HashSet<HexCoord>> LoadDocksAsync(Guid worldId, CancellationToken cancellationToken)
+    {
+        var centres = await dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => new { s.CentreQ, s.CentreR })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var docks = await dbContext.PlacedBuildings
+            .AsNoTracking()
+            .Where(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.OutsideRealmSince == null && b.Settlement!.WorldId == worldId)
+            .Select(b => new { b.Q, b.R })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. centres.Select(c => new HexCoord(c.CentreQ, c.CentreR)), .. docks.Select(d => new HexCoord(d.Q, d.R))];
+    }
+
+    /// <summary>
+    /// Where and when an army can be: the box of every hex of its route (an axial hex is on a route only when its q and r are inside the box)
+    /// and the span of time it is out (<see cref="Bjarnoy.Domain.Movement.Movement.DepartedAt"/> to the end of its way home, unbounded while
+    /// it stands stranded). Two armies whose boxes or spans do not overlap cannot meet, so the pair is never asked.
+    /// </summary>
+    private readonly record struct RouteBox(int MinQ, int MaxQ, int MinR, int MaxR, DateTimeOffset From, DateTimeOffset Until)
+    {
+        public static RouteBox Of(Army army)
+        {
+            var movement = MovementOf(army);
+            var hexes = movement.Path.Concat(movement.ReturnPath).ToList();
+            var until = movement.IsStranded
+                ? DateTimeOffset.MaxValue
+                : movement.IsReturning || movement.ReturnCumulativeHours.Count == 0
+                    ? movement.ArrivesAt
+                    : movement.ReturnArrivesAt > movement.ArrivesAt ? movement.ReturnArrivesAt : movement.ArrivesAt;
+            return new RouteBox(hexes.Min(h => h.Q), hexes.Max(h => h.Q), hexes.Min(h => h.R), hexes.Max(h => h.R), movement.DepartedAt, until);
+        }
+
+        public bool Overlaps(RouteBox other) =>
+            MinQ <= other.MaxQ && other.MinQ <= MaxQ && MinR <= other.MaxR && other.MinR <= MaxR
+            && From <= other.Until && other.From <= Until;
+    }
+}

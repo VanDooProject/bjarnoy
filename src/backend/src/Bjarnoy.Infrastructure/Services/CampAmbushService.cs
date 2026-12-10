@@ -136,7 +136,7 @@ public sealed class CampAmbushService(
     /// Cheap prefilter: a camp can only reach a route hex within its guard range when it lies in the route's
     /// bounding box grown by that range (hex distance is at least |dq| and |dr|).
     /// </summary>
-    private static bool IsNearRoute(Camp camp, Bjarnoy.Domain.Movement.Movement movement)
+    public static bool IsNearRoute(Camp camp, Bjarnoy.Domain.Movement.Movement movement)
     {
         var hexes = movement.Path.Concat(movement.ReturnPath).ToList();
         if (hexes.Count == 0)
