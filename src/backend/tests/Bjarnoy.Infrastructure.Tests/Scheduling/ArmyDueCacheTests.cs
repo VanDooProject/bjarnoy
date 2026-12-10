@@ -1,3 +1,7 @@
+using Bjarnoy.Domain.Armies;
+using Bjarnoy.Domain.Movement;
+using Bjarnoy.Domain.Units;
+using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Scheduling;
 
 namespace Bjarnoy.Infrastructure.Tests.Scheduling;
@@ -87,5 +91,49 @@ public sealed class ArmyDueCacheTests
 
         cache.Prune(World, new HashSet<Guid>());
         Assert.Null(cache.UnchangedAt(World, a.Id, a.Version));
+    }
+}
+
+public sealed class ArmyDueRouteBoxTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static Army Marching(Guid? home, Guid? gathering = null)
+    {
+        HexCoord[] path = [new(0, 0), new(1, 0), new(2, 0)];
+        double[] hours = [0, 1, 2];
+        var movement = Movement.Create(T0, path, hours, hours, [.. path.Reverse()], hours, hours, 100, 1);
+        return new Army
+        {
+            Id = Guid.CreateVersion7(),
+            SettlementId = home,
+            HomeSpot = new HexCoord(0, 0),
+            Stacks = [new UnitStack(UnitType.Spearman, 3)],
+            Location = new ArmyLocation.InTransit(movement),
+            Provisions = 100,
+            Mission = ArmyMission.Move,
+            GatheringId = gathering,
+        };
+    }
+
+    [Fact]
+    public void An_army_with_a_home_is_out_until_the_end_of_its_way_home()
+    {
+        var army = Marching(Guid.CreateVersion7());
+
+        var box = ArmyDueSource.RouteBox.Of(army);
+
+        Assert.True(box.Until < DateTimeOffset.MaxValue);
+        Assert.Equal(((ArmyLocation.InTransit)army.Location).Movement.ReturnArrivesAt, box.Until);
+    }
+
+    [Fact]
+    public void An_army_without_a_home_or_in_a_gathering_stays_on_the_last_hex_of_its_path_for_good()
+    {
+        var homeless = ArmyDueSource.RouteBox.Of(Marching(null));
+        var gathering = ArmyDueSource.RouteBox.Of(Marching(Guid.CreateVersion7(), Guid.CreateVersion7()));
+
+        Assert.Equal(DateTimeOffset.MaxValue, homeless.Until);
+        Assert.Equal(DateTimeOffset.MaxValue, gathering.Until);
     }
 }

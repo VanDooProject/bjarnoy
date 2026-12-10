@@ -232,15 +232,16 @@ public sealed class ArmyDueSource(
     /// <summary>
     /// Where and when an army can be: the box of every hex of its route (an axial hex is on a route only when its q and r are inside the box)
     /// and the span of time it is out (<see cref="Bjarnoy.Domain.Movement.Movement.DepartedAt"/> to the end of its way home, unbounded while
-    /// it stands stranded). Two armies whose boxes or spans do not overlap cannot meet, so the pair is never asked.
+    /// it stands stranded, has no home to turn back to or waits in a gathering: the last hex of its path is then occupied for good,
+    /// as <see cref="Bjarnoy.Domain.Movement.MovementOccupancy.Compute"/> says). Two armies whose boxes or spans do not overlap cannot meet, so the pair is never asked.
     /// </summary>
-    private readonly record struct RouteBox(int MinQ, int MaxQ, int MinR, int MaxR, DateTimeOffset From, DateTimeOffset Until)
+    internal readonly record struct RouteBox(int MinQ, int MaxQ, int MinR, int MaxR, DateTimeOffset From, DateTimeOffset Until)
     {
         public static RouteBox Of(Army army)
         {
             var movement = MovementOf(army);
             var hexes = movement.Path.Concat(movement.ReturnPath).ToList();
-            var until = movement.IsStranded
+            var until = movement.IsStranded || !army.HasHome || army.GatheringId is not null
                 ? DateTimeOffset.MaxValue
                 : movement.IsReturning || movement.ReturnCumulativeHours.Count == 0
                     ? movement.ArrivesAt
