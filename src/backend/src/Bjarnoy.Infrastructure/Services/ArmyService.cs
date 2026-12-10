@@ -506,7 +506,7 @@ public sealed class ArmyService(
             .ConfigureAwait(false);
 
         var foreignDiscs = await _settlementService
-            .GetForeignClaimDiscsAsync(settlement.WorldId, settlement.UserId, cancellationToken)
+            .GetForeignClaimDiscsAsync(settlement.WorldId, settlement.UserId, settlement.OwnerId, cancellationToken)
             .ConfigureAwait(false);
         var occupied = await IsHexOccupiedAsync(settlement.WorldId, target, now, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, settlement.WorldId, cancellationToken).ConfigureAwait(false);
@@ -2600,7 +2600,7 @@ public sealed class ArmyService(
         var originSettlement = armyEntity.Settlement!;
 
         var foreignDiscs = await _settlementService
-            .GetForeignClaimDiscsAsync(originSettlement.WorldId, originSettlement.UserId, cancellationToken)
+            .GetForeignClaimDiscsAsync(originSettlement.WorldId, originSettlement.UserId, originSettlement.OwnerId, cancellationToken)
             .ConfigureAwait(false);
         var targetOccupied = await IsHexOccupiedAsync(originSettlement.WorldId, targetHex, now, cancellationToken).ConfigureAwait(false);
         var arrivalGiants = await LoadGiantIndexAsync(originSettlement.WorldId, cancellationToken).ConfigureAwait(false);

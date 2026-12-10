@@ -791,11 +791,18 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await AddForeignRealmAsync(settlement.Id, foreignCentre, longhouseLevel: 3, (foreignTower, 1));
         await using var scope = _factory.Services.CreateAsyncScope();
 
-        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, Ct);
+        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, Ct);
 
         Assert.Contains(discs, d => d.Centre == foreignCentre && d.Radius == Settlement.ClaimRadiusForLonghouseLevel(3));
         Assert.Contains(discs, d => d.Centre == foreignTower && d.Radius > 0);
         Assert.DoesNotContain(discs, d => d.Centre == new HexCoord(settlement.Q, settlement.R));
+
+        // Anonymous players all share the Abandoned user: another anonymous player's realm is still foreign, the own one is not.
+        var service = scope.ServiceProvider.GetRequiredService<SettlementService>();
+        var otherAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "another-owner", Ct);
+        Assert.Contains(otherAnonymous, d => d.Centre == foreignCentre);
+        var sameAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "foreign-owner", Ct);
+        Assert.DoesNotContain(sameAnonymous, d => d.Centre == foreignCentre);
     }
 
     /// <summary>
@@ -876,7 +883,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await AddForeignRealmAsync(settlement.Id, ruinCentre, longhouseLevel: 0);
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
-            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, Ct);
+            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, Ct);
             Assert.DoesNotContain(discs, d => d.Centre == ruinCentre);
         }
 
