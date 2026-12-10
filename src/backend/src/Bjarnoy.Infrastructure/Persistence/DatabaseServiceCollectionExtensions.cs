@@ -37,10 +37,31 @@ public static class DatabaseServiceCollectionExtensions
         var connectionString = ResolveConnectionString(configuration, options);
         ValidateConnectionString(connectionString);
 
-        // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it.
+        // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it. The in-process bus is
+        // the node's local fan-out in both modes; with Push:Bus=PgNotify the events reach it through the database (NOTIFY/LISTEN)
+        // and it leaves counting events_published to the publishing side.
+        var push = configuration.GetSection(PushBusOptions.SectionName).Get<PushBusOptions>() ?? new PushBusOptions();
+        services.AddOptions<PushBusOptions>().Bind(configuration.GetSection(PushBusOptions.SectionName));
         services.TryAddSingleton<DueNudges>();
-        services.TryAddSingleton<IEventBus>(provider => new InProcessEventBus(
-            provider.GetService<TimeProvider>() ?? TimeProvider.System, provider.GetRequiredService<DueNudges>()));
+        services.TryAddSingleton(provider => new InProcessEventBus(
+            provider.GetService<TimeProvider>() ?? TimeProvider.System,
+            provider.GetRequiredService<DueNudges>(),
+            countPublished: push.Bus == PushBusMode.InProcess));
+        if (push.Bus == PushBusMode.PgNotify)
+        {
+            services.TryAddSingleton<IPushDatabases>(new SinglePushDatabase(connectionString));
+            services.TryAddSingleton(provider => new PushBusState(provider.GetService<TimeProvider>() ?? TimeProvider.System));
+            services.TryAddSingleton<PgNotifySender>();
+            services.TryAddSingleton<IEventBus, PgNotifyEventBus>();
+            services.AddHostedService(provider => provider.GetRequiredService<PgNotifySender>());
+            services.AddSingleton<PgNotifyListener>();
+            services.AddHostedService(provider => provider.GetRequiredService<PgNotifyListener>());
+        }
+        else
+        {
+            services.TryAddSingleton<IEventBus>(provider => provider.GetRequiredService<InProcessEventBus>());
+        }
+
         services.TryAddSingleton<PushOutboxInterceptor>();
 
         services.AddDbContext<GameDbContext>((provider, builder) =>

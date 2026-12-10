@@ -81,6 +81,24 @@ public sealed class DueNudges
         }
     }
 
+    /// <summary>
+    /// Every scheduler rescans every world: what a node does after its bus listener lost its connection and may have missed any
+    /// event. Still held to the scan interval by the engine, like any whole-world nudge.
+    /// </summary>
+    public void NotifyAllWorlds()
+    {
+        DueNudgeSubscription[] targets;
+        lock (_gate)
+        {
+            targets = [.. _subscriptions];
+        }
+
+        foreach (var target in targets)
+        {
+            target.OfferAllWorlds();
+        }
+    }
+
     internal void Remove(DueNudgeSubscription subscription)
     {
         lock (_gate)
@@ -101,6 +119,7 @@ public sealed class DueNudgeSubscription : IDisposable
         new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
 
     private readonly Dictionary<Guid, (bool Full, HashSet<string> Owners)> _pending = [];
+    private bool _allWorlds;
     private readonly Func<PushKind, bool>? _accepts;
     private readonly Func<PushKind, bool> _wholeWorld;
 
@@ -120,7 +139,7 @@ public sealed class DueNudgeSubscription : IDisposable
     {
         lock (_gate)
         {
-            if (_pending.Count > 0)
+            if (_pending.Count > 0 || _allWorlds)
             {
                 return;
             }
@@ -130,14 +149,31 @@ public sealed class DueNudgeSubscription : IDisposable
     }
 
     /// <summary>Takes what is pending, coalesced per world, and resets the signal.</summary>
-    public IReadOnlyList<DueNudge> Drain()
+    public IReadOnlyList<DueNudge> Drain() => Drain(out _);
+
+    /// <summary>
+    /// Takes what is pending, and whether <see cref="DueNudges.NotifyAllWorlds"/> asked for every world (the world entries then say
+    /// nothing more than what is already included).
+    /// </summary>
+    public IReadOnlyList<DueNudge> Drain(out bool allWorlds)
     {
         lock (_gate)
         {
+            allWorlds = _allWorlds;
+            _allWorlds = false;
             var drained = _pending.Select(p => new DueNudge(p.Key, p.Value.Full, p.Value.Owners)).ToList();
             _pending.Clear();
             _signal.Reader.TryRead(out _);
             return drained;
+        }
+    }
+
+    internal void OfferAllWorlds()
+    {
+        lock (_gate)
+        {
+            _allWorlds = true;
+            _signal.Writer.TryWrite(true);
         }
     }
 
