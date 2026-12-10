@@ -307,6 +307,117 @@ public sealed class PushPublishTests : IAsyncLifetime
         AssertNothingPublished(scene);
     }
 
+    // ----------------------------------------------------------------- what the world list shows
+
+    private async Task ChangeBuildingAsync(Scene scene, HexCoord hex, Action<PlacedBuildingEntity> change)
+    {
+        await WithDbAsync(async db =>
+        {
+            // The settlement is tracked with its buildings, as every writer of a settlement loads it.
+            var settlement = await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            change(settlement.Buildings.Single(b => b.Q == hex.Q && b.R == hex.R));
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public async Task A_building_that_appears_changes_level_or_goes_tells_the_owner_and_the_world_list()
+    {
+        var scene = await SetUpAsync();
+        var hex = scene.Grass[0];
+
+        _factory.Events.Clear();
+        await PlaceAsync(scene, hex, BuildingType.Farm, 1);
+        AssertPublished(scene, PushKind.WorldSettlements);
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.DoesNotContain(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+
+        _factory.Events.Clear();
+        await ChangeBuildingAsync(scene, hex, b => b.Level = 2);
+        AssertPublished(scene, PushKind.WorldSettlements);
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+
+        _factory.Events.Clear();
+        await WithDbAsync(async db =>
+        {
+            var settlement = await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            db.PlacedBuildings.Remove(settlement.Buildings.Single(b => b.Q == hex.Q && b.R == hex.R));
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        AssertPublished(scene, PushKind.WorldSettlements);
+        Assert.Contains(PushKind.WorldSettlements, _factory.Events.BroadcastsIn(scene.WorldId));
+    }
+
+    [Fact]
+    public async Task A_change_of_a_building_that_the_world_list_does_not_show_publishes_nothing()
+    {
+        var scene = await SetUpAsync();
+        var hex = scene.Grass[0];
+        await PlaceAsync(scene, hex, BuildingType.Farm, 1);
+        _factory.Events.Clear();
+
+        await ChangeBuildingAsync(scene, hex, b => b.OutsideRealmSince = _factory.Time.GetUtcNow());
+
+        AssertNothingPublished(scene);
+    }
+
+    [Fact]
+    public async Task A_tower_or_longhouse_that_changes_also_tells_the_world_about_its_camps()
+    {
+        var scene = await SetUpAsync();
+        var hex = scene.Grass[0];
+
+        _factory.Events.Clear();
+        await PlaceAsync(scene, hex, BuildingType.Tower, 1);
+        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+
+        _factory.Events.Clear();
+        await ChangeBuildingAsync(scene, hex, b => b.Level = 2);
+        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+
+        _factory.Events.Clear();
+        await WithDbAsync(async db =>
+        {
+            var settlement = await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            settlement.Buildings.Single(b => b.Type == BuildingType.Longhouse).Level = 9;
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        Assert.Contains(PushKind.Camps, _factory.Events.BroadcastsIn(scene.WorldId));
+    }
+
+    [Fact]
+    public async Task A_build_order_that_appears_starts_or_goes_tells_its_owner_about_the_world_list()
+    {
+        var scene = await SetUpAsync();
+        _factory.Events.Clear();
+
+        var queued = await scene.Client.PostJsonAsync(
+            $"/api/v1/settlements/{scene.Settlement.Id}/builds",
+            new QueueBuildRequest("reindeerherder", scene.Grass[0].Q, scene.Grass[0].R), Ct);
+        Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
+        var order = await queued.ReadStrictAsync<BuildOrderResponse>(Ct);
+        AssertPublished(scene, PushKind.WorldSettlements);
+
+        _factory.Events.Clear();
+        await WithDbAsync(async db =>
+        {
+            var settlement = await db.Settlements.Include(s => s.Queue).SingleAsync(s => s.Id == scene.Settlement.Id, Ct);
+            settlement.Queue.Single(o => o.Id == order.Id).StartedAt = _factory.Time.GetUtcNow().AddMinutes(1);
+            await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        AssertPublished(scene, PushKind.WorldSettlements);
+
+        _factory.Events.Clear();
+        var cancelled = await scene.Client.PostAsync(
+            $"/api/v1/settlements/{scene.Settlement.Id}/builds/{order.Id}/cancel", null, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+        AssertPublished(scene, PushKind.WorldSettlements);
+    }
+
     // ----------------------------------------------------------------- armies
 
     private async Task<HexCoord> FarHexAsync(Scene scene)

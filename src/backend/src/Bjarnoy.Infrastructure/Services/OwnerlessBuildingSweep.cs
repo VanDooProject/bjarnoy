@@ -1,7 +1,6 @@
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Persistence;
-using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -91,8 +90,6 @@ public static class OwnerlessBuildingSweep
 
         if (dbContext.ChangeTracker.HasChanges())
         {
-            // The rows here are loaded without their island, so the row rules of the push interceptor cannot name the world.
-            dbContext.Outbox.AddBroadcast(worldId, PushKind.WorldSettlements);
             await dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }
 
