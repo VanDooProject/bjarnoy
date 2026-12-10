@@ -27,7 +27,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -67,7 +67,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 2}&qMax={plot.Q + 2}&rMin={plot.R - 2}&rMax={plot.R + 2}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var grass = NeighbourOffsets
             .Select(o => new HexCoord(plot.Q + o.Dq, plot.R + o.Dr))
@@ -114,7 +114,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
 
         _factory.Time.Advance(TimeSpan.FromHours(1));
         await RefreshSenderTokenAsync(client);
-        var arrived = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var arrived = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(_factory.Time.GetUtcNow() >= arrived!.Movement!.ArrivesAt, "the army should be standing at its destination");
         Assert.False(arrived.Movement.IsReturning);
         Assert.Equal(new HexPointResponse(to.Q, to.R), arrived.Position);
@@ -374,7 +374,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         await BefriendAsync(setup.WorldId, me, rival, treaty: false);
         _factory.Time.Advance(army.Movement!.ArrivesAt - _factory.Time.GetUtcNow() + TimeSpan.FromMinutes(1));
         await RefreshSenderTokenAsync(client);
-        var arrived = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var arrived = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.Empty(await WithDbAsync(db => db.BattleReports.ToListAsync(Ct)));
         Assert.True(arrived!.Movement!.IsReturning, "the army turned around at the target");
@@ -404,7 +404,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
 
         // Both stand on the hex by now (the second arrived 5 minutes later): the second joins the first.
         _factory.Time.Advance(TimeSpan.FromHours(1));
-        var kept = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{first.Id}", SqliteApiFixture.StrictJson, Ct);
+        var kept = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{first.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(new ArmyUnitStackResponse("axeman", 10), Assert.Single(kept!.Stacks));
         Assert.Equal(first.Movement!.TurnAroundAt, kept.Movement!.TurnAroundAt);
@@ -432,7 +432,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         var other = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
         _factory.Time.Advance(TimeSpan.FromHours(1));
         await client.GetAsync($"/api/v1/armies/{other.Id}", Ct);
-        var first = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", SqliteApiFixture.StrictJson, Ct);
+        var first = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(new ArmyUnitStackResponse("axeman", 6), Assert.Single(first!.Stacks));
         Assert.Equal(2, (await WithDbAsync(db => db.Armies.ToListAsync(Ct))).Count);
@@ -469,7 +469,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
 
         var reports = await client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/worlds/{setup.Settlement.WorldId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{setup.Settlement.WorldId}/camp-reports", ApiFixture.StrictJson, Ct);
         var report = Assert.Single(reports!);
         Assert.Equal("hunt", report.Kind);
         Assert.Equal(army.Id, report.ArmyId);
@@ -501,7 +501,7 @@ public sealed class FieldOrderEndpointsTests : IAsyncLifetime
         var armies = await WithDbAsync(db => db.Armies.Include(a => a.Stacks).Where(a => a.SettlementId == setup.Settlement.Id).ToListAsync(Ct));
         Assert.Equal(2, armies.Count);
 
-        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", SqliteApiFixture.StrictJson, Ct);
+        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(new ArmyUnitStackResponse("axeman", 6), Assert.Single(remainder!.Stacks));
         Assert.False(remainder.Movement!.IsReturning);
         Assert.False(remainder.AtHome);

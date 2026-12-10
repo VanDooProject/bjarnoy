@@ -20,7 +20,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SettlementEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -74,7 +74,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
 
     private Task<SettlementResponse?> GetAsync(HttpClient client, Guid id) =>
         client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
     [Fact]
     public async Task Founding_a_settlement_gives_it_a_longhouse_and_a_starting_stock()
@@ -190,7 +190,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal("AlreadyFounded", await again.RejectionAsync(Ct));
 
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
         Assert.Single(list!);
     }
 
@@ -842,7 +842,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=1", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(catalogue);
         var lumber = catalogue.Single(d => d.Type == "lumberjack");
@@ -864,7 +864,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=1", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(catalogue);
         BuildingDefinitionResponse Of(string type) => catalogue.Single(d => d.Type == type);
@@ -897,7 +897,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var levelOne = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=1", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(levelOne);
         Assert.Empty(levelOne.Single(d => d.Type == "lumberjack").Prerequisites);
@@ -927,7 +927,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         // Prerequisites gate placement, so they sit on level 1 only — the
         // Great Storehouse no longer carries its own on every level.
         var levelTwo = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=2", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=2", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(levelTwo);
         Assert.Empty(levelTwo.Single(d => d.Type == "harbour").Prerequisites);
@@ -958,7 +958,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
                 var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
                     $"/api/v1/worlds/{world.Id}/tiles?qMin={candidate.Q - 3}&qMax={candidate.Q + 3}"
                     + $"&rMin={candidate.R - 3}&rMax={candidate.R + 3}",
-                    SqliteApiFixture.StrictJson, Ct);
+                    ApiFixture.StrictJson, Ct);
 
                 var candidateCentre = new HexCoord(candidate.Q, candidate.R);
                 var water = chunk!.Tiles.FirstOrDefault(t =>
@@ -1273,7 +1273,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         var (worldId, settlement) = await FoundAsync(client);
 
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         var only = Assert.Single(list!);
         Assert.Equal(settlement.Id, only.Id);

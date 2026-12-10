@@ -23,7 +23,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class PalisadeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -72,7 +72,7 @@ public sealed class PalisadeEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={around.Q - window}&qMax={around.Q + window}" +
             $"&rMin={around.R - window}&rMax={around.R + window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         return chunk!.Tiles.ToDictionary(t => new HexCoord(t.Q, t.R), t => t.Terrain);
     }
 
@@ -286,7 +286,7 @@ public sealed class PalisadeEndpointsTests : IAsyncLifetime
         // The stranger is walled out (every wall hex of a closed ring blocks, the gate included) ...
         var refused = await DispatchAsync(stranger);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.Equal("UnreachableLeg", problem!.Extensions["rejection"]?.ToString());
 
         // ... while the owner walks in through its own gate.

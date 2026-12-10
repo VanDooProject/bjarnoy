@@ -1,5 +1,5 @@
 using Bjarnoy.Infrastructure.Persistence;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -12,22 +12,23 @@ namespace Bjarnoy.Infrastructure.Tests.Persistence;
 /// </summary>
 public sealed class CommitHookTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _db;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public CommitHookTests()
+    public CommitHookTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _db.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 

@@ -22,7 +22,7 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
     /// <summary>A chunk far outside any test world: no vision disc ever reaches it.</summary>
     private static readonly FogChunkCoord FarChunk = new(900, 900);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -85,7 +85,7 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
 
     private static async Task<List<CampStateResponse>> CampStatesAsync(HttpClient client, Guid worldId) =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task An_island_whose_chunk_the_caller_explored_ships_its_camps_and_the_others_ship_none()

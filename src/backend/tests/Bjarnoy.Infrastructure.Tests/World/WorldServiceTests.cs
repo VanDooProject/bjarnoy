@@ -2,7 +2,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -29,24 +29,25 @@ public class WorldServiceTests : IDisposable
     private static WorldGenerationOptions SmallWorld(int seed) =>
         WorldGenerationOptions.Compact(seed, 200) with { IslandChance = 0.3 };
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
     private readonly TestTimeProvider _time = new(DateTimeOffset.UtcNow);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldServiceTests()
+    public WorldServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options;
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options;
         _dbContext = new GameDbContext(dbOptions);
-        _dbContext.Database.EnsureCreated();
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private WorldService CreateService() =>

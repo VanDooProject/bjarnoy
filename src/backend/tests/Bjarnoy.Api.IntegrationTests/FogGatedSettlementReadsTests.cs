@@ -24,7 +24,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -278,7 +278,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
         // No header at all — the exact shape of an anonymous landing-page
         // visitor's own poll, before they've founded anything of their own.
         var response = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(response);
         Assert.Empty(response);
@@ -341,7 +341,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
             settlement.Q + 20, settlement.R);
 
         var response = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(response);
         var ids = response.Select(s => s.Id).ToHashSet();
@@ -381,7 +381,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
         var (worldId, _, _, rivalId, centre, seenFarm, _) = await SetUpRivalSeenThroughABuildingAsync(client);
 
         var response = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         var rival = Assert.Single(response!, s => s.Id == rivalId);
         Assert.Equal((centre.Q, centre.R), (rival.Q, rival.R));
@@ -402,7 +402,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
             worldId, own.IslandId, Unique("near-rival"), "Near", own.Q + 5, own.R, extraBuildings: [(own.Q + 4, own.R)]);
 
         var response = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         var mine = Assert.Single(response!, s => s.Id == own.Id);
         Assert.Equal((own.Q, own.R), (mine.LabelQ, mine.LabelR));
@@ -422,7 +422,7 @@ public sealed class FogGatedSettlementReadsTests : IAsyncLifetime
             worldId, own.IslandId, Unique("far-rival"), "Far", own.Q + 20, own.R, extraBuildings: [(own.Q + 19, own.R)]);
 
         var response = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         Assert.DoesNotContain(response!, s => s.Id == rivalId);
     }

@@ -6,15 +6,11 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Bjarnoy.Infrastructure.Persistence;
 
 /// <summary>
-/// The game database. One model, two providers: PostgreSQL for hosted
-/// multi-world play and SQLite for a single-container deployment or local dev,
-/// as the root README requires.
+/// The game database. One model, on PostgreSQL.
 /// </summary>
 /// <remarks>
-/// Provider-specific migrations live in <c>Bjarnoy.Migrations.PostgreSql</c> and
-/// <c>Bjarnoy.Migrations.Sqlite</c>, selected in
-/// <see cref="DatabaseServiceCollectionExtensions"/>. Nothing here may use a
-/// provider-only construct, or the other provider's migrations stop building.
+/// Migrations live in <c>Bjarnoy.Migrations.PostgreSql</c>, selected in
+/// <see cref="DatabaseServiceCollectionExtensions"/>.
 /// </remarks>
 public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
@@ -231,8 +227,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
     /// concurrency token is bumped, and — inside a unit of work — a
     /// transaction is opened on demand so a request that saves several times
     /// commits all-or-nothing. It is lazy on purpose: a read-only request never
-    /// saves, so it never holds a transaction (on SQLite that would be a
-    /// whole-database write lock).
+    /// saves, so it never holds a transaction.
     /// </remarks>
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
@@ -1539,9 +1534,8 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
             // A window is closed exactly once. This should be a unique index
             // filtered to IsFinal = true (only one final snapshot per board per
             // period; any number of superseded non-final ones), but there is no
-            // existing precedent in this model for a provider-parity-safe
-            // filtered index across both SQLite and PostgreSQL, so this is a
-            // plain unique index for now: LeaderboardService enforces "at most
+            // existing precedent in this model for a filtered
+            // index here, so this is a plain unique index for now: LeaderboardService enforces "at most
             // one non-final snapshot per board" itself by deleting the previous
             // one before/after inserting the replacement.
             snapshot.HasIndex(s => new { s.WorldId, s.Scope, s.Category, s.PeriodStart, s.IsFinal }).IsUnique();

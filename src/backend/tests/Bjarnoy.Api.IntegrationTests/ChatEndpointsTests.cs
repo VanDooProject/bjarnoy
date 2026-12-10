@@ -14,9 +14,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// the admin report queue — issue #41. Covers the guild-scoped read-receipt
 /// rule (both players hold a membership of the same guild).
 /// </summary>
-public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class ChatEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

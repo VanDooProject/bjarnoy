@@ -24,7 +24,7 @@ public sealed class CampReportService(GameDbContext dbContext)
     public async Task<List<CampReportEntity>> GetForOwnerAsync(
         Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
-        // Sorted in memory: the SQLite provider cannot ORDER BY a DateTimeOffset column (see BattleReportService).
+        // Sorted in memory: (a leftover from SQLite support; can move into SQL).
         var reports = await _dbContext.CampReports
             .AsNoTracking()
             .Include(r => r.UnitLines)

@@ -16,7 +16,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ConversationEndpointsTests : IAsyncLifetime
 {
-    private readonly SqliteApiFixture _fixture = new();
+    private readonly ApiFixture _fixture = new();
     private ConversationTestKit _kit = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -611,7 +611,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var shared = await response.ReadStrictAsync<SharedReportResponse>(Ct);
         Assert.Equal("battle", shared.Kind);
-        var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(SqliteApiFixture.StrictJson)!;
+        var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(ApiFixture.StrictJson)!;
         Assert.Equal(report, dto.Id);
         Assert.Equal("attacker", dto.ViewerSide);
 
@@ -672,7 +672,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         using var reader = _kit.As(friend);
         var tradeCard = await reader.GetAsync($"/api/v1/conversations/{chatId}/attachments/{two.Attachments[1].AttachmentId}", Ct);
         var dto = ((JsonElement)(await tradeCard.ReadStrictAsync<SharedReportResponse>(Ct)).Report)
-            .Deserialize<TradeReportResponse>(SqliteApiFixture.StrictJson)!;
+            .Deserialize<TradeReportResponse>(ApiFixture.StrictJson)!;
         Assert.Equal("acceptor", dto.ViewerSide);
     }
 

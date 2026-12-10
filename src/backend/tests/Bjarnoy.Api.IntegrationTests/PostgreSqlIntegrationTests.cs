@@ -13,30 +13,20 @@ using Bjarnoy.TestSupport;
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
-/// The same application against the provider it runs on in production.
+/// Tests that name PostgreSQL in particular: the migration set against an empty database, and the behaviours that depend on
+/// its error codes and column types.
 /// </summary>
-/// <remarks>
-/// Skipped, not failed, when Docker is unavailable — see
-/// <see cref="PostgreSqlFixture.SkipReason"/>. CI has Docker, so these do run
-/// there.
-/// </remarks>
-public sealed class PostgreSqlIntegrationTests(PostgreSqlFixture postgres)
-    : IClassFixture<PostgreSqlFixture>
+public sealed class PostgreSqlIntegrationTests
 {
-    private readonly PostgreSqlFixture _postgres = postgres;
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private BjarnoyApiFactory CreateFactory()
-    {
-        Assert.SkipWhen(_postgres.SkipReason is not null, _postgres.SkipReason ?? string.Empty);
-        return BjarnoyApiFactory.PostgreSql(_postgres.ConnectionString);
-    }
+    /// <summary>A factory over a database copied from the migrated template.</summary>
+    private static BjarnoyApiFactory CreateFactory() => BjarnoyApiFactory.Create();
 
     [Fact]
     public async Task The_postgresql_migration_set_applies_to_an_empty_database()
     {
-        await using var factory = CreateFactory();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
 
         await factory.MigrateAsync(Ct);
         var status = await factory.GetMigrationStatusAsync(Ct);
@@ -98,27 +88,27 @@ public sealed class PostgreSqlIntegrationTests(PostgreSqlFixture postgres)
     }
 
     [Fact]
-    public async Task The_same_seed_yields_the_same_terrain_on_both_providers()
+    public async Task The_same_seed_yields_the_same_terrain_in_two_databases()
     {
-        await using var pgFactory = CreateFactory();
-        await pgFactory.MigrateAsync(Ct);
+        await using var first = CreateFactory();
+        await first.MigrateAsync(Ct);
 
-        await using var sqliteFactory = BjarnoyApiFactory.Sqlite();
-        await sqliteFactory.MigrateAsync(Ct);
+        await using var second = CreateFactory();
+        await second.MigrateAsync(Ct);
 
         const int seed = 31337;
         var tiles = new List<IReadOnlyList<TileResponse>>();
 
-        foreach (var factory in new[] { pgFactory, sqliteFactory })
+        foreach (var factory in new[] { first, second })
         {
             using var client = factory.CreateClient();
-            var name = $"{factory.Provider}-{Guid.CreateVersion7():N}"[..24];
+            var name = $"pg-{Guid.CreateVersion7():N}"[..24];
 
             var created = await factory.CreateWorldAsync(name, seed, radius: 30, cancellationToken: Ct);
 
             var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
                 $"/api/v1/worlds/{created.Id}/tiles?qMin=-10&qMax=10&rMin=-10&rMax=10",
-                SqliteApiFixture.StrictJson,
+                ApiFixture.StrictJson,
                 Ct);
 
             tiles.Add(chunk!.Tiles);
@@ -193,13 +183,13 @@ public sealed class PostgreSqlIntegrationTests(PostgreSqlFixture postgres)
         Assert.Equal(HttpStatusCode.NoContent,
             (await ulf.PostAsync($"/api/v1/worlds/{world.Id}/reports/battle/{first}/read", null, Ct)).StatusCode);
         var all = await ulf.PostAsync($"/api/v1/worlds/{world.Id}/reports/read", null, Ct);
-        Assert.Equal(1, (await all.Content.ReadFromJsonAsync<MarkReadResponse>(SqliteApiFixture.StrictJson, Ct))!.MarkedRead);
+        Assert.Equal(1, (await all.Content.ReadFromJsonAsync<MarkReadResponse>(ApiFixture.StrictJson, Ct))!.MarkedRead);
 
-        var list = await ulf.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{world.Id}/reports", SqliteApiFixture.StrictJson, Ct);
+        var list = await ulf.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{world.Id}/reports", ApiFixture.StrictJson, Ct);
         Assert.All(list!, r => Assert.True(r.Read));
         using var sigrid = factory.CreateClient();
         sigrid.DefaultRequestHeaders.Add("X-Owner-Id", "sigrid");
-        var theirs = await sigrid.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{world.Id}/reports", SqliteApiFixture.StrictJson, Ct);
+        var theirs = await sigrid.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{world.Id}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, theirs!.Count);
         Assert.All(theirs, r => Assert.False(r.Read));
     }
@@ -251,7 +241,7 @@ public sealed class PostgreSqlIntegrationTests(PostgreSqlFixture postgres)
             $"/api/v1/admin/settlements/{founded.Id}/resources",
             new GrantResourcesRequest(Wood: 100_000, Stone: 100_000, Food: 100_000, Iron: 100_000), Ct)).StatusCode);
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{founded.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/layout", ApiFixture.StrictJson, Ct);
         var barracksHex = layout!.Hexes.First(h =>
             !h.IsCentre && h.Building is null && (h.Terrain == "grass" || h.Terrain == "sand"));
         Assert.True((await client.PutJsonAsync(
@@ -276,7 +266,7 @@ public sealed class PostgreSqlIntegrationTests(PostgreSqlFixture postgres)
         Assert.Equal(1, factory.Race.Fired);
 
         var after = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
         Assert.Empty(after!.TrainingQueue);
         Assert.Equal(1, after.Garrison.Single(g => g.Unit == "thrall").Count);
     }

@@ -39,8 +39,8 @@ public class UserEntity
 
     /// <summary>
     /// <see cref="UserName"/> lower-cased, for a case-insensitive unique index —
-    /// SQLite has no case-insensitive collation for arbitrary Unicode that both
-    /// providers agree on, so uniqueness is enforced on this column instead.
+    /// PostgreSQL has no case-insensitive collation by default, so uniqueness is
+    /// enforced on this column instead.
     /// </summary>
     public required string NormalizedUserName { get; set; }
 

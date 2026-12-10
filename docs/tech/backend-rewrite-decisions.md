@@ -149,6 +149,9 @@ Hand-written SQL means writing every query twice. EF Core gives us one model
 with provider-specific migration assemblies, which is the smaller cost. It also
 removes Atlas as a separate toolchain that CI has to install.
 
+*Later change: SQLite support was dropped. PostgreSQL is the only provider, one
+migration set, and the tests run on it through Testcontainers.*
+
 ### `EntityId`
 
 The legacy `EntityId` is a `readonly struct` wrapping `byte[]`. That has real
@@ -213,6 +216,6 @@ the real `Program`, one test class per feature area. But it substitutes
 in-memory fakes for every repository, so it never exercises a query, and its
 `IntegrationTestBase` does its migration in `[OneTimeSetUp]` against a shared
 database, so tests are order-dependent and cannot run in parallel. The rewrite
-keeps `WebApplicationFactory` and runs against a real database (SQLite by
-default, Postgres via Testcontainers when Docker is present), with each test
+keeps `WebApplicationFactory` and runs against a real database (Postgres via
+Testcontainers, one template-copied database per test class), with each test
 class isolated.

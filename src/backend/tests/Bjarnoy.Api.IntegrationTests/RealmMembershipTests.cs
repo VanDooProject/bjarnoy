@@ -18,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class RealmMembershipTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -174,7 +174,7 @@ public sealed class RealmMembershipTests : IAsyncLifetime
         var rivalId = await PlantAsync(world.Id, a.IslandId, Unique("rival"), a.Q + 4, a.R);
 
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{world.Id}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}/settlements", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(list);
         Assert.True(list.Single(s => s.Id == a.Id).Mine);

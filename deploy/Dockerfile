@@ -60,7 +60,6 @@ COPY src/backend/src/Bjarnoy.Api/Bjarnoy.Api.csproj src/Bjarnoy.Api/
 COPY src/backend/src/Bjarnoy.Domain/Bjarnoy.Domain.csproj src/Bjarnoy.Domain/
 COPY src/backend/src/Bjarnoy.Infrastructure/Bjarnoy.Infrastructure.csproj src/Bjarnoy.Infrastructure/
 COPY src/backend/src/Bjarnoy.Migrations.PostgreSql/Bjarnoy.Migrations.PostgreSql.csproj src/Bjarnoy.Migrations.PostgreSql/
-COPY src/backend/src/Bjarnoy.Migrations.Sqlite/Bjarnoy.Migrations.Sqlite.csproj src/Bjarnoy.Migrations.Sqlite/
 COPY src/backend/src/Bjarnoy.ServiceDefaults/Bjarnoy.ServiceDefaults.csproj src/Bjarnoy.ServiceDefaults/
 RUN dotnet restore src/Bjarnoy.Api/Bjarnoy.Api.csproj
 
@@ -84,15 +83,7 @@ WORKDIR /app
 
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-    Database__Provider=Sqlite \
-    Database__ConnectionString="Data Source=/data/bjarnoy.db" \
     ExposeHealthChecks=true
-
-# SQLite deployments keep the database here; mount a volume over it. PostgreSQL
-# deployments ignore it. It has to be owned by the app user before the VOLUME
-# declaration, or SQLite cannot create its file at runtime.
-RUN mkdir -p /data && chown -R $APP_UID:$APP_UID /data
-VOLUME /data
 
 # curl: the aspnet image ships no HTTP client at all, and an orchestrator needs
 # one — the HEALTHCHECK below runs inside the container, so `docker compose
