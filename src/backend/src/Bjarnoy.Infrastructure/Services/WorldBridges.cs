@@ -27,8 +27,8 @@ public static class WorldBridges
         ArgumentNullException.ThrowIfNull(db);
         var rows = await db.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.Settlement!.WorldId == worldId && b.Type == BuildingType.Bridge)
-            .Select(b => new { b.Q, b.R, b.Level, b.SettlementId, b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null })
+            .Where(b => b.Island!.WorldId == worldId && b.Type == BuildingType.Bridge)
+            .Select(b => new { b.Q, b.R, b.Level, b.SettlementId, UserId = (Guid?)b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var orders = await db.BuildOrders
@@ -38,7 +38,7 @@ public static class WorldBridges
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // Nothing enforces one bridge row per hex across settlements; the last one wins, as for the walls.
-        var rowAt = new Dictionary<HexCoord, (int Level, Guid SettlementId, Guid UserId, bool OutsideRealm)>();
+        var rowAt = new Dictionary<HexCoord, (int Level, Guid? SettlementId, Guid? UserId, bool OutsideRealm)>();
         foreach (var r in rows)
         {
             rowAt[new HexCoord(r.Q, r.R)] = (r.Level, r.SettlementId, r.UserId, r.OutsideRealm);

@@ -161,10 +161,16 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
     public async Task RehomeAsync(
         Guid settlementId, HexCoord? spot, IReadOnlyList<Candidate> candidates, DateTimeOffset now, Routing routing, CancellationToken cancellationToken)
     {
-        var armies = await _dbContext.Armies
+        var stored = await _dbContext.Armies
             .Include(a => a.Stacks)
             .Where(a => a.SettlementId == settlementId && (spot == null || (a.HomeSpotQ == spot.Value.Q && a.HomeSpotR == spot.Value.R)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        // Armies added in this request and not saved yet (the units a destroyed settlement's towers stood down) are rehomed too.
+        var armies = stored
+            .Union(_dbContext.Armies.Local.Where(
+                a => a.SettlementId == settlementId && (spot == null || (a.HomeSpotQ == spot.Value.Q && a.HomeSpotR == spot.Value.R))))
+            .ToList();
 
         // The spot (or the whole settlement) being given up is no candidate.
         var targets = candidates

@@ -1760,7 +1760,7 @@ public sealed class SettlementService(
         Guid islandId, Guid settlementId, HexCoord coord, CancellationToken cancellationToken)
     {
         var shrineTypesOnIsland = await _dbContext.PlacedBuildings
-            .Where(b => b.Settlement!.IslandId == islandId
+            .Where(b => b.IslandId == islandId
                 && (b.SettlementId != settlementId || b.Q != coord.Q || b.R != coord.R))
             .Select(b => b.Type)
             .ToListAsync(cancellationToken)
@@ -1847,8 +1847,64 @@ public sealed class SettlementService(
     /// its linked realm's shared stock. One group load and one save. Call it after the change is saved.
     /// </summary>
     /// <returns>How many settlements changed.</returns>
-    public async Task<int> ReconcileRealmAsync(Guid settlementId, CancellationToken cancellationToken = default) =>
-        (await ApplyRealmStateAsync(settlementId, cancellationToken).ConfigureAwait(false))?.ChangedMembers.Count ?? 0;
+    public async Task<int> ReconcileRealmAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    {
+        // A realm that just grew may reach a building that belongs to no one: that settlement takes it now, not at the next sweep.
+        var takers = await TakeOverOwnerlessBuildingsOfWorldOfAsync(settlementId, cancellationToken).ConfigureAwait(false);
+
+        var session = await ApplyRealmStateAsync(settlementId, cancellationToken).ConfigureAwait(false);
+        var changed = session?.ChangedMembers.Count ?? 0;
+        var handled = session?.Members.Select(m => m.Id).ToHashSet() ?? [];
+
+        // The taker may be another player's settlement (any realm that reaches the building takes it): its realm step re-rates it.
+        foreach (var taker in takers.Where(t => !handled.Contains(t)))
+        {
+            var takerSession = await ApplyRealmStateAsync(taker, cancellationToken).ConfigureAwait(false);
+            changed += takerSession?.ChangedMembers.Count ?? 0;
+            handled.UnionWith(takerSession?.Members.Select(m => m.Id) ?? []);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// The takeover half of <see cref="OwnerlessBuildingSweep"/> for the world of <paramref name="settlementId"/> (no decay): the
+    /// settlements that took a building over, empty when the world has none that belongs to no one.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsOfWorldOfAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    {
+        var worldId = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.Id == settlementId)
+            .Select(s => (Guid?)s.WorldId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return worldId is { } id
+            ? await TakeOverOwnerlessBuildingsAsync(id, cancellationToken).ConfigureAwait(false)
+            : [];
+    }
+
+    /// <summary>
+    /// Hands the buildings of <paramref name="worldId"/> that belong to no one to the settlement whose realm reaches them
+    /// (<see cref="OwnerlessBuildingSweep.RunAsync"/>, no decay) and brings those settlements' realm state up to date.
+    /// </summary>
+    /// <returns>The settlements that took a building over.</returns>
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default)
+    {
+        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var world = await _dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return [];
+        }
+
+        var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var now = world.ToClock().ToGameTime(_timeProvider.GetUtcNow());
+        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// The periodic sweep: for every world that accepts commands, applies the realm state to the settlements that have a step due
@@ -1880,6 +1936,18 @@ public sealed class SettlementService(
             try
             {
                 var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
+
+                // Buildings that belong to no one first: the ones a realm reaches go to the oldest settlement covering them (its realm step
+                // is due below, so it is applied in this same pass), the others lose a level per interval.
+                if (await OwnerlessBuildingSweep.AnyAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false))
+                {
+                    await _concurrentWriteExecutor.ExecuteAsync(
+                        async ct => (await OwnerlessBuildingSweep.RunAsync(
+                            _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, decay: true, ct).ConfigureAwait(false)).Count,
+                        cancellationToken).ConfigureAwait(false);
+                    _dbContext.ChangeTracker.Clear();
+                }
+
                 var due = await PlayerRealms.DueForRealmStepAsync(
                     _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, cancellationToken).ConfigureAwait(false);
                 var handled = new HashSet<Guid>();

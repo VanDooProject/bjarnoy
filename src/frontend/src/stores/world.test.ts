@@ -1404,6 +1404,31 @@ describe('useWorldStore refreshLiveSettlement (storage capacity)', () => {
     expect(player.hasFoundedSettlement).toBe(false);
   });
 
+  // A settlement ends when its Longhouse is destroyed; a player who owns another one must land in it, not in onboarding.
+  it('switches to another settlement of the player when the open one is gone', async () => {
+    const store = await loadStoreModule(false);
+    const { ApiError: MockedApiError } = await import('../api/client');
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
+    getSettlement.mockReset().mockRejectedValue(new MockedApiError(404, { error: 'settlement_not_found' }));
+    listMySettlements.mockReset().mockResolvedValue([
+      { id: 'dead-settlement', realmId: 'dead-settlement', name: 'Gone', mine: true },
+      { id: 'other-settlement', realmId: 'other-settlement', name: 'Vik', mine: true },
+    ]);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'dead-settlement';
+    const switchTo = vi.spyOn(store, 'switchToSettlement').mockResolvedValue();
+
+    const { usePlayerStore } = await import('./player');
+    const player = usePlayerStore();
+    player.foundSettlement('dead-settlement', 'world-1');
+
+    await store.refreshLiveSettlement();
+
+    expect(switchTo).toHaveBeenCalledWith('other-settlement');
+    expect(player.hasFoundedSettlement).toBe(true);
+  });
+
   it('still throws on an ordinary (non-settlement_not_found) failure, for the caller to handle', async () => {
     getSettlement.mockReset().mockRejectedValue(new Error('network error'));
 
