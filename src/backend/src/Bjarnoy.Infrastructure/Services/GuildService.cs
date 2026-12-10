@@ -121,6 +121,7 @@ public sealed class GuildService(
         });
 
         _dbContext.Guilds.Add(guild);
+        var channel = GuildConversations.AddChannel(_dbContext, guild, founderUserId, now);
 
         try
         {
@@ -132,6 +133,7 @@ public sealed class GuildService(
             // founded twice from two requests. The unique indexes are what
             // actually decided it, so re-read to see which before reporting.
             _dbContext.Entry(guild).State = EntityState.Detached;
+            _dbContext.Entry(channel).State = EntityState.Detached;
 
             if (await _dbContext.Guilds.AnyAsync(
                 g => g.WorldId == worldId && g.Name == name, cancellationToken).ConfigureAwait(false))
@@ -233,6 +235,8 @@ public sealed class GuildService(
         };
 
         _dbContext.GuildMemberships.Add(membership);
+        var channelMember = await GuildConversations.AddMemberAsync(
+            _dbContext, guildId, userId, membership.JoinedAt, cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -241,6 +245,7 @@ public sealed class GuildService(
         catch (DbUpdateException ex) when (!ConcurrentWriteExecutor.IsRetryable(ex))
         {
             _dbContext.Entry(membership).State = EntityState.Detached;
+            _dbContext.Entry(channelMember).State = EntityState.Detached;
             return new GuildMembershipResult(GuildRejection.AlreadyInAGuild);
         }
 
@@ -279,6 +284,7 @@ public sealed class GuildService(
         }
 
         _dbContext.GuildMemberships.Remove(membership);
+        await GuildConversations.RemoveMemberAsync(_dbContext, guildId, userId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("User {UserId} left guild {GuildId}.", userId, guildId);
@@ -315,6 +321,7 @@ public sealed class GuildService(
         }
 
         _dbContext.GuildMemberships.Remove(target);
+        await GuildConversations.RemoveMemberAsync(_dbContext, guildId, targetUserId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(

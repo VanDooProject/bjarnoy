@@ -1,0 +1,660 @@
+using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bjarnoy.Infrastructure.Services;
+
+public enum SendOutcome
+{
+    Success,
+
+    /// <summary>No such conversation, or the caller is not a current member (indistinguishable on purpose).</summary>
+    NotFound,
+
+    /// <summary>No body and no attachments.</summary>
+    EmptyMessage,
+
+    TooManyAttachments,
+}
+
+public enum DirectOutcome
+{
+    Success,
+    Created,
+    SelfChat,
+    UserNotFound,
+}
+
+public enum GroupOutcome
+{
+    Created,
+
+    /// <summary>The creator is already in a group with exactly this member set; that group is returned.</summary>
+    Existing,
+    InvalidName,
+    NoOtherMembers,
+    TooManyMembers,
+    UserNotFound,
+}
+
+public enum LeaveOutcome
+{
+    Success,
+    NotFound,
+
+    /// <summary>Direct chats and guild channels cannot be left (the guild decides who is in its channel).</summary>
+    NotLeavable,
+}
+
+public enum ReportMessageOutcome
+{
+    Success,
+
+    /// <summary>This reporter already has a Pending report against the same message — the existing report is returned instead.</summary>
+    AlreadyReported,
+
+    /// <summary>No such message, or the caller may not see it.</summary>
+    MessageNotVisible,
+}
+
+public sealed record UserBrief(Guid Id, string UserName, string? DisplayName);
+
+public sealed record GuildBrief(Guid Id, string Name, string Tag);
+
+/// <summary>A report to attach to a message, already checked: the sender is a party to it.</summary>
+public sealed record NewAttachment(Guid WorldId, InboxReportKind Kind, Guid ReportId, string SharerOwnerId);
+
+/// <param name="LastMessage">With <see cref="MessageEntity.Sender"/> and <see cref="MessageEntity.Attachments"/> loaded; null when the viewer sees none.</param>
+/// <param name="LastMessageReadAt">A direct chat only: when the other member read the viewer's last message, when the viewer may see that.</param>
+public sealed record ConversationView(
+    ConversationEntity Conversation,
+    GuildBrief? Guild,
+    UserBrief? OtherUser,
+    IReadOnlyList<UserBrief> MembersPreview,
+    int MemberCount,
+    IReadOnlyList<UserBrief>? Members,
+    MessageEntity? LastMessage,
+    DateTimeOffset? LastMessageReadAt,
+    bool LastMessageReadReceiptVisible,
+    int UnreadCount);
+
+/// <param name="ReadAt">A direct chat only: set on the viewer's own messages when the other member read them and the viewer may see that.</param>
+public sealed record MessageView(MessageEntity Message, DateTimeOffset? ReadAt, bool ReadReceiptVisible);
+
+public sealed record ConversationMessagesPage(IReadOnlyList<MessageView> Messages, int TotalCount);
+
+public sealed record SendResult(SendOutcome Outcome, MessageEntity? Message = null);
+
+public sealed record GroupResult(GroupOutcome Outcome, ConversationEntity? Conversation = null);
+
+/// <summary>
+/// Direct, group and guild conversations: who may read and write them (current members only), the read cursor, the
+/// message list and reporting a message. Guild channel membership is kept by <see cref="GuildConversations"/>, from the
+/// same transaction as the guild change.
+/// </summary>
+public sealed class ConversationService(GameDbContext dbContext, TimeProvider timeProvider, ReportService reportService)
+{
+    public const int MaxGroupMembers = 20;
+
+    public const int MaxGroupNameLength = 40;
+
+    public const int MaxAttachments = 10;
+
+    private readonly GameDbContext _db = dbContext;
+    private readonly TimeProvider _time = timeProvider;
+    private readonly ReportService _reports = reportService;
+
+    // ── Creating ──────────────────────────────────────────────────────────────
+
+    /// <summary>The direct chat of <paramref name="userId"/> and <paramref name="otherUserId"/>; created when there is none.</summary>
+    public async Task<(DirectOutcome Outcome, ConversationEntity? Conversation)> GetOrCreateDirectAsync(
+        Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
+    {
+        if (userId == otherUserId)
+        {
+            return (DirectOutcome.SelfChat, null);
+        }
+
+        var key = ConversationEntity.DirectKeyOf(userId, otherUserId);
+        var existing = await _db.Conversations
+            .FirstOrDefaultAsync(c => c.DirectKey == key, cancellationToken).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return (DirectOutcome.Success, existing);
+        }
+
+        if (!await _db.Users.AnyAsync(u => u.Id == otherUserId, cancellationToken).ConfigureAwait(false))
+        {
+            return (DirectOutcome.UserNotFound, null);
+        }
+
+        var now = _time.GetUtcNow();
+        var conversation = new ConversationEntity
+        {
+            Kind = ConversationKind.Direct,
+            DirectKey = key,
+            CreatedByUserId = userId,
+            CreatedAt = now,
+            Members =
+            [
+                new ConversationMemberEntity { UserId = userId, JoinedAt = now },
+                new ConversationMemberEntity { UserId = otherUserId, JoinedAt = now },
+            ],
+        };
+
+        _db.Conversations.Add(conversation);
+        try
+        {
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException ex) when (!ConcurrentWriteExecutor.IsRetryable(ex))
+        {
+            // Both sides opened the chat at once; the unique key decided, so return the winner's.
+            _db.ChangeTracker.Clear();
+            var winner = await _db.Conversations
+                .FirstOrDefaultAsync(c => c.DirectKey == key, cancellationToken).ConfigureAwait(false);
+            if (winner is null)
+            {
+                throw;
+            }
+
+            return (DirectOutcome.Success, winner);
+        }
+
+        return (DirectOutcome.Created, conversation);
+    }
+
+    /// <summary>The id of the direct chat of the two players, or null when they have none.</summary>
+    public async Task<Guid?> FindDirectIdAsync(Guid userId, Guid otherUserId, CancellationToken cancellationToken = default)
+    {
+        var key = ConversationEntity.DirectKeyOf(userId, otherUserId);
+        var id = await _db.Conversations.AsNoTracking()
+            .Where(c => c.DirectKey == key && c.Members.Any(m => m.UserId == userId))
+            .Select(c => (Guid?)c.Id)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return id;
+    }
+
+    /// <summary>
+    /// A group of the creator and <paramref name="memberUserIds"/> (duplicates and the creator are ignored). When the creator
+    /// is already in a group with exactly this member set, that group is returned instead, name unchanged.
+    /// </summary>
+    public async Task<GroupResult> CreateGroupAsync(
+        Guid creatorId, string? name, IReadOnlyCollection<Guid> memberUserIds, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(memberUserIds);
+
+        var trimmed = name?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxGroupNameLength)
+        {
+            return new GroupResult(GroupOutcome.InvalidName);
+        }
+
+        var others = memberUserIds.Where(id => id != creatorId).Distinct().ToList();
+        if (others.Count == 0)
+        {
+            return new GroupResult(GroupOutcome.NoOtherMembers);
+        }
+
+        if (others.Count + 1 > MaxGroupMembers)
+        {
+            return new GroupResult(GroupOutcome.TooManyMembers);
+        }
+
+        var found = await _db.Users.CountAsync(u => others.Contains(u.Id), cancellationToken).ConfigureAwait(false);
+        if (found != others.Count)
+        {
+            return new GroupResult(GroupOutcome.UserNotFound);
+        }
+
+        var wanted = new HashSet<Guid>(others) { creatorId };
+
+        var mine = await _db.ConversationMembers
+            .Where(m => m.UserId == creatorId && m.Conversation!.Kind == ConversationKind.Group)
+            .Select(m => m.ConversationId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (mine.Count > 0)
+        {
+            var sets = (await _db.ConversationMembers
+                    .Where(m => mine.Contains(m.ConversationId))
+                    .Select(m => new { m.ConversationId, m.UserId })
+                    .ToListAsync(cancellationToken).ConfigureAwait(false))
+                .GroupBy(m => m.ConversationId);
+            foreach (var set in sets)
+            {
+                if (set.Count() == wanted.Count && set.All(m => wanted.Contains(m.UserId)))
+                {
+                    var existing = await _db.Conversations
+                        .FirstAsync(c => c.Id == set.Key, cancellationToken).ConfigureAwait(false);
+                    return new GroupResult(GroupOutcome.Existing, existing);
+                }
+            }
+        }
+
+        var now = _time.GetUtcNow();
+        var conversation = new ConversationEntity
+        {
+            Kind = ConversationKind.Group,
+            Name = trimmed,
+            CreatedByUserId = creatorId,
+            CreatedAt = now,
+            Members = [.. wanted.Select(id => new ConversationMemberEntity { UserId = id, JoinedAt = now })],
+        };
+
+        _db.Conversations.Add(conversation);
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return new GroupResult(GroupOutcome.Created, conversation);
+    }
+
+    /// <summary>Removes the caller from a group. A group with nobody left stays as data and is visible to no one.</summary>
+    public async Task<LeaveOutcome> LeaveAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken).ConfigureAwait(false);
+        if (member is null)
+        {
+            return LeaveOutcome.NotFound;
+        }
+
+        if (member.Conversation!.Kind != ConversationKind.Group)
+        {
+            return LeaveOutcome.NotLeavable;
+        }
+
+        _db.ConversationMembers.Remove(member);
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return LeaveOutcome.Success;
+    }
+
+    // ── Reading ───────────────────────────────────────────────────────────────
+
+    /// <summary>The caller's conversations, newest activity first. <paramref name="kind"/> and <paramref name="onlyWithMessages"/> narrow the list.</summary>
+    public async Task<IReadOnlyList<ConversationView>> ListAsync(
+        Guid userId, int page, int pageSize, ConversationKind? kind = null, bool onlyWithMessages = false,
+        CancellationToken cancellationToken = default)
+    {
+        var memberships = await _db.ConversationMembers
+            .AsNoTracking()
+            .Include(m => m.Conversation)
+            .Where(m => m.UserId == userId
+                && (kind == null || m.Conversation!.Kind == kind)
+                && (!onlyWithMessages || m.Conversation!.LastMessageId != null))
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        // Newest activity first: the last message, or for a chat nobody has written in the conversation's own (UUIDv7) id. Sorted
+        // in memory — SQLite cannot ORDER BY DateTimeOffset — on the canonical hex form, which orders like the UUID's bytes.
+        var ordered = memberships
+            .OrderByDescending(m => (m.Conversation!.LastMessageId ?? m.Conversation.Id).ToString("N"), StringComparer.Ordinal)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToList();
+
+        return await BuildViewsAsync(userId, ordered, includeAllMembers: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>One conversation with its full member list; null when the caller is not a member.</summary>
+    public async Task<ConversationView?> GetAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var member = await _db.ConversationMembers
+            .AsNoTracking()
+            .Include(m => m.Conversation)
+            .FirstOrDefaultAsync(m => m.UserId == userId && m.ConversationId == conversationId, cancellationToken)
+            .ConfigureAwait(false);
+        if (member is null)
+        {
+            return null;
+        }
+
+        return (await BuildViewsAsync(userId, [member], includeAllMembers: true, cancellationToken).ConfigureAwait(false))[0];
+    }
+
+    /// <summary>Total unread messages over every conversation the caller is in.</summary>
+    public async Task<int> UnreadCountAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var perConversation = await UnreadCountsAsync(userId, null, cancellationToken).ConfigureAwait(false);
+        return perConversation.Values.Sum();
+    }
+
+    /// <summary>The messages of a conversation, newest first; null when the caller is not a member.</summary>
+    public async Task<ConversationMessagesPage?> GetMessagesAsync(
+        Guid userId, Guid conversationId, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken, track: false).ConfigureAwait(false);
+        if (member is null)
+        {
+            return null;
+        }
+
+        var query = VisibleMessages(member);
+        var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
+        var messages = await query
+            .Include(m => m.Sender)
+            .Include(m => m.Attachments)
+            .OrderByDescending(m => m.Id)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        foreach (var message in messages)
+        {
+            message.Attachments.Sort((a, b) => a.Order.CompareTo(b.Order));
+        }
+
+        var receipt = await DirectReceiptAsync(member, cancellationToken).ConfigureAwait(false);
+        var views = messages
+            .Select(m => ViewOf(m, userId, receipt))
+            .ToList();
+        return new ConversationMessagesPage(views, total);
+    }
+
+    /// <summary>One attachment of a visible message, with its message; null when the caller may not see it.</summary>
+    public async Task<MessageAttachmentEntity?> GetAttachmentAsync(
+        Guid userId, Guid conversationId, Guid attachmentId, CancellationToken cancellationToken = default)
+    {
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken, track: false).ConfigureAwait(false);
+        if (member is null)
+        {
+            return null;
+        }
+
+        var visible = VisibleMessages(member).Select(m => m.Id);
+        return await _db.MessageAttachments
+            .AsNoTracking()
+            .Include(a => a.Message)
+            .FirstOrDefaultAsync(a => a.Id == attachmentId && visible.Contains(a.MessageId), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    // ── Writing ───────────────────────────────────────────────────────────────
+
+    public async Task<SendResult> SendAsync(
+        Guid userId, Guid conversationId, string? body, IReadOnlyList<NewAttachment> attachments,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(attachments);
+
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken, track: false).ConfigureAwait(false);
+        if (member is null)
+        {
+            return new SendResult(SendOutcome.NotFound);
+        }
+
+        if (attachments.Count > MaxAttachments)
+        {
+            return new SendResult(SendOutcome.TooManyAttachments);
+        }
+
+        if (string.IsNullOrWhiteSpace(body) && attachments.Count == 0)
+        {
+            return new SendResult(SendOutcome.EmptyMessage);
+        }
+
+        var message = new MessageEntity
+        {
+            ConversationId = conversationId,
+            SenderUserId = userId,
+            Body = body ?? string.Empty,
+            SentAt = _time.GetUtcNow(),
+            Attachments =
+            [
+                .. attachments.Select((a, i) => new MessageAttachmentEntity
+                {
+                    Order = i,
+                    ReportKind = a.Kind,
+                    ReportId = a.ReportId,
+                    WorldId = a.WorldId,
+                    SharerOwnerId = a.SharerOwnerId,
+                }),
+            ],
+        };
+
+        _db.Messages.Add(message);
+        var conversation = await _db.Conversations.FirstAsync(c => c.Id == conversationId, cancellationToken).ConfigureAwait(false);
+        conversation.LastMessageId = message.Id;
+        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        return new SendResult(SendOutcome.Success, message);
+    }
+
+    /// <summary>Moves the caller's read cursor to the newest message. Returns how many messages that marked read; null when not a member.</summary>
+    public async Task<int?> MarkReadAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)
+    {
+        var member = await FindMemberAsync(userId, conversationId, cancellationToken).ConfigureAwait(false);
+        if (member is null)
+        {
+            return null;
+        }
+
+        var visible = VisibleMessages(member);
+        var newest = await visible.OrderByDescending(m => m.Id).Select(m => (Guid?)m.Id)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (newest is null)
+        {
+            return 0;
+        }
+
+        var unread = member.LastReadMessageId is { } cursor
+            ? visible.Where(m => m.SenderUserId != userId && m.Id.CompareTo(cursor) > 0)
+            : visible.Where(m => m.SenderUserId != userId);
+        var marked = await unread.CountAsync(cancellationToken).ConfigureAwait(false);
+
+        if (member.LastReadMessageId != newest)
+        {
+            member.LastReadMessageId = newest;
+            member.LastReadAt = _time.GetUtcNow();
+            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return marked;
+    }
+
+    public async Task<(ReportMessageOutcome Outcome, ReportEntity? Report)> ReportMessageAsync(
+        Guid reporterId, Guid messageId, string reason, CancellationToken cancellationToken = default)
+    {
+        var message = await _db.Messages
+            .AsNoTracking()
+            .Include(m => m.Sender)
+            .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
+            .ConfigureAwait(false);
+        if (message is null)
+        {
+            return (ReportMessageOutcome.MessageNotVisible, null);
+        }
+
+        var member = await FindMemberAsync(reporterId, message.ConversationId, cancellationToken, track: false).ConfigureAwait(false);
+        var visible = member is not null
+            && (member.HistoryStartMessageId is not { } start || message.Id.CompareTo(start) > 0);
+        if (!visible)
+        {
+            return (ReportMessageOutcome.MessageNotVisible, null);
+        }
+
+        var (outcome, report) = await _reports.CreateAsync(
+            reporterId,
+            message.SenderUserId,
+            ReportSourceType.ChatMessage,
+            messageId,
+            contextSnapshot: $"{message.Sender?.UserName ?? message.SenderUserId.ToString()}: {message.Body}",
+            reason,
+            note: null,
+            cancellationToken).ConfigureAwait(false);
+
+        return (outcome == CreateReportOutcome.AlreadyPending
+            ? ReportMessageOutcome.AlreadyReported
+            : ReportMessageOutcome.Success, report);
+    }
+
+    // ── Helpers ───────────────────────────────────────────────────────────────
+
+    private async Task<ConversationMemberEntity?> FindMemberAsync(
+        Guid userId, Guid conversationId, CancellationToken cancellationToken, bool track = true)
+    {
+        var query = _db.ConversationMembers.Include(m => m.Conversation).AsQueryable();
+        if (!track)
+        {
+            query = query.AsNoTracking();
+        }
+
+        return await query
+            .FirstOrDefaultAsync(m => m.UserId == userId && m.ConversationId == conversationId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>The messages <paramref name="member"/> may see: a guild member only those sent after joining.</summary>
+    private IQueryable<MessageEntity> VisibleMessages(ConversationMemberEntity member)
+    {
+        var query = _db.Messages.AsNoTracking().Where(m => m.ConversationId == member.ConversationId);
+        return member.HistoryStartMessageId is { } start
+            ? query.Where(m => m.Id.CompareTo(start) > 0)
+            : query;
+    }
+
+    /// <summary>Unread messages per conversation of <paramref name="userId"/> (only those with any), optionally for some conversations only.</summary>
+    private async Task<Dictionary<Guid, int>> UnreadCountsAsync(
+        Guid userId, IReadOnlyCollection<Guid>? conversationIds, CancellationToken cancellationToken)
+    {
+        var rows = _db.ConversationMembers.AsNoTracking()
+            .Where(m => m.UserId == userId && (conversationIds == null || conversationIds.Contains(m.ConversationId)))
+            .Join(
+                _db.Messages,
+                m => m.ConversationId,
+                msg => msg.ConversationId,
+                (m, msg) => new { Member = m, Message = msg })
+            .Where(x => x.Message.SenderUserId != userId
+                && (x.Member.LastReadMessageId == null || x.Message.Id.CompareTo(x.Member.LastReadMessageId.Value) > 0)
+                && (x.Member.HistoryStartMessageId == null || x.Message.Id.CompareTo(x.Member.HistoryStartMessageId.Value) > 0))
+            .GroupBy(x => x.Member.ConversationId)
+            .Select(g => new { ConversationId = g.Key, Count = g.Count() });
+
+        return await rows.ToDictionaryAsync(r => r.ConversationId, r => r.Count, cancellationToken).ConfigureAwait(false);
+    }
+
+    private sealed record DirectReceipt(bool Visible, Guid? OtherCursor, DateTimeOffset? OtherReadAt);
+
+    /// <summary>For a direct chat: what the viewer may see of the other member's read state. Null for the other kinds.</summary>
+    private async Task<DirectReceipt?> DirectReceiptAsync(ConversationMemberEntity viewer, CancellationToken cancellationToken)
+    {
+        if (viewer.Conversation!.Kind != ConversationKind.Direct)
+        {
+            return null;
+        }
+
+        var other = await _db.ConversationMembers.AsNoTracking()
+            .FirstOrDefaultAsync(m => m.ConversationId == viewer.ConversationId && m.UserId != viewer.UserId, cancellationToken)
+            .ConfigureAwait(false);
+        if (other is null)
+        {
+            return new DirectReceipt(false, null, null);
+        }
+
+        var visible = await IsReadReceiptVisibleAsync(viewer.UserId, other.UserId, cancellationToken).ConfigureAwait(false);
+        return new DirectReceipt(visible, other.LastReadMessageId, other.LastReadAt);
+    }
+
+    private static MessageView ViewOf(MessageEntity message, Guid viewerId, DirectReceipt? receipt)
+    {
+        if (receipt is null || message.SenderUserId != viewerId)
+        {
+            return new MessageView(message, null, false);
+        }
+
+        var read = receipt.Visible && receipt.OtherCursor is { } cursor && message.Id.CompareTo(cursor) <= 0;
+        return new MessageView(message, read ? receipt.OtherReadAt : null, receipt.Visible);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="senderId"/> may see when <paramref name="recipientId"/> read a message: only when both are in
+    /// the same guild.
+    /// </summary>
+    internal async Task<bool> IsReadReceiptVisibleAsync(Guid senderId, Guid recipientId, CancellationToken cancellationToken)
+    {
+        var guildIds = await _db.Users
+            .AsNoTracking()
+            .Where(u => u.Id == senderId || u.Id == recipientId)
+            .Select(u => new { u.Id, u.GuildId })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var senderGuild = guildIds.FirstOrDefault(u => u.Id == senderId)?.GuildId;
+        var recipientGuild = guildIds.FirstOrDefault(u => u.Id == recipientId)?.GuildId;
+        return senderGuild is not null && senderGuild == recipientGuild;
+    }
+
+    private async Task<IReadOnlyList<ConversationView>> BuildViewsAsync(
+        Guid userId, IReadOnlyList<ConversationMemberEntity> memberships, bool includeAllMembers, CancellationToken cancellationToken)
+    {
+        if (memberships.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = memberships.Select(m => m.ConversationId).ToList();
+
+        var guildIds = memberships.Select(m => m.Conversation!.GuildId).OfType<Guid>().ToList();
+        var guilds = guildIds.Count == 0
+            ? new Dictionary<Guid, GuildBrief>()
+            : await _db.Guilds.AsNoTracking()
+                .Where(g => guildIds.Contains(g.Id))
+                .ToDictionaryAsync(g => g.Id, g => new GuildBrief(g.Id, g.Name, g.Tag), cancellationToken).ConfigureAwait(false);
+
+        var allMembers = (await _db.ConversationMembers.AsNoTracking()
+                .Where(m => ids.Contains(m.ConversationId))
+                .Select(m => new { m.Id, m.ConversationId, User = new UserBrief(m.User!.Id, m.User.UserName, m.User.DisplayName) })
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .GroupBy(m => m.ConversationId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal).Select(m => m.User).ToList());
+
+        var lastIds = memberships
+            .Select(m => m.Conversation!.LastMessageId)
+            .OfType<Guid>()
+            .ToList();
+        var lastMessages = lastIds.Count == 0
+            ? new Dictionary<Guid, MessageEntity>()
+            : await _db.Messages.AsNoTracking()
+                .Include(m => m.Sender)
+                .Include(m => m.Attachments)
+                .Where(m => lastIds.Contains(m.Id))
+                .ToDictionaryAsync(m => m.Id, cancellationToken).ConfigureAwait(false);
+
+        var unread = await UnreadCountsAsync(userId, ids, cancellationToken).ConfigureAwait(false);
+
+        var views = new List<ConversationView>();
+        foreach (var membership in memberships)
+        {
+            var conversation = membership.Conversation!;
+            var members = allMembers.GetValueOrDefault(conversation.Id) ?? [];
+            var others = members.Where(u => u.Id != userId).ToList();
+
+            MessageEntity? last = null;
+            if (conversation.LastMessageId is { } lastId
+                && lastMessages.TryGetValue(lastId, out var found)
+                && (membership.HistoryStartMessageId is not { } start || found.Id.CompareTo(start) > 0))
+            {
+                last = found;
+            }
+
+            DateTimeOffset? lastReadAt = null;
+            var receiptVisible = false;
+            if (conversation.Kind == ConversationKind.Direct && last is not null && last.SenderUserId == userId)
+            {
+                var receipt = await DirectReceiptAsync(membership, cancellationToken).ConfigureAwait(false);
+                var view = ViewOf(last, userId, receipt);
+                lastReadAt = view.ReadAt;
+                receiptVisible = view.ReadReceiptVisible;
+            }
+
+            views.Add(new ConversationView(
+                conversation,
+                conversation.GuildId is { } gid ? guilds.GetValueOrDefault(gid) : null,
+                conversation.Kind == ConversationKind.Direct ? others.FirstOrDefault() : null,
+                [.. others.Take(2)],
+                members.Count,
+                includeAllMembers ? members : null,
+                last,
+                lastReadAt,
+                receiptVisible,
+                unread.GetValueOrDefault(conversation.Id)));
+        }
+
+        return views;
+    }
+}
