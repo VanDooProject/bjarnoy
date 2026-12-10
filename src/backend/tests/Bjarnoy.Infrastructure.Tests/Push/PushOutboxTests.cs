@@ -68,7 +68,7 @@ public sealed class PushOutboxTests : IDisposable
     }
 
     [Fact]
-    public async Task Nothing_is_published_when_the_save_fails_and_the_next_save_does_not_publish_it_either()
+    public async Task A_failed_save_publishes_nothing_but_keeps_the_events_for_the_save_that_follows()
     {
         _db.Worlds.Add(NewWorld("taken"));
         await _db.SaveChangesAsync(Ct);
@@ -79,11 +79,30 @@ public sealed class PushOutboxTests : IDisposable
         await Assert.ThrowsAsync<DbUpdateException>(() => _db.SaveChangesAsync(Ct));
         Assert.Empty(_bus.Published);
 
+        // The caller caught the failure and saves again (as FieldBattleService.TryClaimAsync does): the change it
+        // announced is saved now, so the event goes out with this save.
         _db.ChangeTracker.Clear();
         _db.Worlds.Add(NewWorld("fresh"));
         await _db.SaveChangesAsync(Ct);
 
-        Assert.Empty(_bus.Published);
+        Assert.Equal(new PushEvent(World, "mine", PushKind.Settlement), Assert.Single(_bus.Published));
+    }
+
+    [Fact]
+    public async Task An_after_commit_action_that_throws_does_not_drop_the_events_of_the_committed_changes()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Executor().ExecuteAsync(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                _db.OnCommitted(() => throw new InvalidOperationException("cache invalidation failed"));
+                return 0;
+            },
+            Ct));
+
+        Assert.Equal(PushKind.Armies, Assert.Single(_bus.Published).Kind);
     }
 
     [Fact]

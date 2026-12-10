@@ -183,7 +183,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
         }
     }
 
-    /// <summary>Commits the unit of work's transaction, if this context began one, then runs the <see cref="OnCommitted"/> actions.</summary>
+    /// <summary>Commits the unit of work's transaction, if this context began one, then publishes the push outbox and runs the <see cref="OnCommitted"/> actions.</summary>
     internal async Task CommitUnitOfWorkAsync(CancellationToken cancellationToken)
     {
         var transaction = _unitOfWorkTransaction;
@@ -196,14 +196,15 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
             }
         }
 
+        // First: an after-commit action that throws must not drop the events of changes that are committed.
+        Outbox.OnCommitted();
+
         var actions = _afterCommit.ToArray();
         _afterCommit.Clear();
         foreach (var action in actions)
         {
             action();
         }
-
-        Outbox.OnCommitted();
     }
 
     /// <summary>Rolls back (by disposing) the unit of work's transaction, if this context began one, and drops the <see cref="OnCommitted"/> actions.</summary>

@@ -43,18 +43,6 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
         return base.SavedChangesAsync(eventData, result, cancellationToken);
     }
 
-    public override void SaveChangesFailed(DbContextErrorEventData eventData)
-    {
-        (eventData.Context as GameDbContext)?.Outbox.OnSaveFailed();
-        base.SaveChangesFailed(eventData);
-    }
-
-    public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
-    {
-        (eventData.Context as GameDbContext)?.Outbox.OnSaveFailed();
-        return base.SaveChangesFailedAsync(eventData, cancellationToken);
-    }
-
     private void Stage(DbContext? context)
     {
         if (context is not GameDbContext db)

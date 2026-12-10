@@ -9,8 +9,9 @@ namespace Bjarnoy.Infrastructure.Push;
 /// the change that causes them and nothing needs injecting (hosted services create their own scopes and get the same
 /// behaviour). <see cref="PushOutboxInterceptor"/> moves the events along: <see cref="Add"/>ed events become
 /// "saved" once the save that follows succeeded, and are published straight away, or after the unit of work's
-/// commit when the request runs inside <see cref="Persistence.ConcurrentWriteExecutor"/>. A failed save or a rolled
-/// back attempt drops them.
+/// commit when the request runs inside <see cref="Persistence.ConcurrentWriteExecutor"/>. A rolled back attempt drops
+/// them; a failed save does not (a caller may save again after catching it, and the events belong to that later save),
+/// and a context that is disposed with events still waiting takes them with it.
 /// </para>
 /// <para>
 /// Call <see cref="Add"/> before the <c>SaveChanges</c> that persists the change. Over-publishing is harmless (an
@@ -78,15 +79,6 @@ public sealed class PushOutbox
         }
 
         Publish(toPublish);
-    }
-
-    /// <summary>A save failed: drops what was added for it. Events of earlier saves of the open unit of work stay.</summary>
-    internal void OnSaveFailed()
-    {
-        lock (_gate)
-        {
-            _pending.Clear();
-        }
     }
 
     /// <summary>The unit of work was rolled back: drops everything.</summary>
