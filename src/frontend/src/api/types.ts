@@ -321,6 +321,8 @@ export interface JoinableWorldResponse {
   speedFactor: number;
   createdAt: string;
   status: string;
+  /** Hidden from players: only admins are sent hidden worlds. */
+  hidden: boolean;
 }
 
 /** Mirrors `WorldMembershipResponse` — whether `X-Owner-Id` already has a realm in this world (`GET /worlds/{worldId}/membership`). */
@@ -583,14 +585,15 @@ export interface SettlementSummary {
 /**
  * Mirrors `RivalBuildingResponse` (`GET /worlds/{id}/rival-buildings`): one building of another player's settlement (level 0: under construction) on a
  * hex the caller has explored (every building type, the caller's own settlements left out). `ownerUserId` is null for an anonymous
- * settlement. `GET /worlds/{id}/own-buildings` answers the same shape for the caller's own settlements.
+ * settlement. `GET /worlds/{id}/own-buildings` answers the same shape for the caller's own settlements. A building that belongs to no one
+ * (its settlement ended with its Longhouse) has a null `settlementId` and a null `ownerUserId`.
  */
 export interface RivalBuilding {
   q: number;
   r: number;
   type: string;
   level: number;
-  settlementId: string;
+  settlementId: string | null;
   ownerUserId: string | null;
   /** The building's hex lies outside its owner's realm: a gate there has no function and is open to every army. */
   outsideRealm?: boolean;
@@ -677,9 +680,12 @@ export interface TradeOfferResponse {
 
 export interface ShipmentResponse {
   id: string;
-  offerId: string;
-  fromSettlementId: string;
-  toSettlementId: string;
+  /** Null once the offer is gone (its poster's settlement ended); the carts go on. */
+  offerId: string | null;
+  /** Null once the sending settlement ended. */
+  fromSettlementId: string | null;
+  /** Null once the receiving settlement ended: the carts still arrive and the cargo is lost. */
+  toSettlementId: string | null;
   cargoResource: string;
   cargoAmount: number;
   carts: number;
@@ -1933,7 +1939,7 @@ export interface ArmySummary {
  * guest home, via `sendGuestHome`; its owner recalls it from their own
  * settlement's `armies`). `ownerSettlementId`
  * is the guest's home, not its current location (which is always the
- * settlement `getSettlementGuests` was asked about).
+ * settlement it stands at).
  */
 export interface GuestArmySummary {
   armyId: string;
@@ -1941,6 +1947,21 @@ export interface GuestArmySummary {
   ownerSettlementId: string | null;
   totalUpkeepPerHour: number;
   stacks: ArmyUnitStackResponse[];
+}
+
+/** Mirrors `GuestArmyAtResponse`: a guest army with the host settlement it stands at. */
+export interface GuestArmyAtResponse extends GuestArmySummary {
+  hostSettlementId: string;
+}
+
+/** Mirrors `VisibleArmiesResponse` (`GET /worlds/{id}/armies`): everything the caller sees of armies in one world. */
+export interface VisibleArmiesResponse {
+  /** Every army of the caller in the world, any realm and the ones without a home. */
+  own: ArmyResponse[];
+  /** The guests stationed at any of the caller's settlements. */
+  guests: GuestArmyAtResponse[];
+  /** Other players' armies inside the caller's sight. */
+  foreign: ForeignArmyResponse[];
 }
 
 // Issue #40 phase 3 (frontend): battle reports. Mirrors

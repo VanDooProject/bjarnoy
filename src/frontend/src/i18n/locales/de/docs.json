@@ -1778,7 +1778,7 @@
     "claim": {
       "heading": "Der Anspruch deines Langhauses",
       "body": "Dein {longhouse} beansprucht auf Stufe 1 alle Felder im Umkreis von {level1}, ab Stufe 2 im Umkreis von {level2}. Weiter reicht es nie: Höhere Langhaus-Stufen schieben die Grenze nicht weiter hinaus.",
-      "destroyed": "Wird das Langhaus einer Siedlung zerstört, beansprucht diese Siedlung gar kein Land mehr. Ihre Wachtürme behalten ihren Anspruch nur, wenn sie im Reich eines anderen deiner Langhäuser stehen. Auch die Sicht ist weg: Rund um den Siedlungsmittelpunkt siehst du nichts mehr. Wachtürme im Reich eines anderen deiner Langhäuser behalten ihre Sicht."
+      "destroyed": "Wird das Langhaus einer Siedlung zerstört, ist die Siedlung weg. Ihre übrigen Gebäude, auch die Wachtürme, gehören dann niemandem mehr. Sie beanspruchen kein Land und verfallen langsam. Reicht dein Reich oder das eines anderen Spielers bis zu ihnen, übernimmt es sie."
     },
     "towers": {
       "heading": "Wachtürme schieben die Grenze hinaus",

@@ -12,5 +12,6 @@
   "return": "Zurückkehren",
   "joining": "Beitritt läuft…",
   "joinError": "Der Welt konnte nicht beigetreten werden — versuche es gleich noch einmal.",
-  "loginNudge": "Melde dich an, um deine Siedlungen geräteübergreifend zu behalten."
+  "loginNudge": "Melde dich an, um deine Siedlungen geräteübergreifend zu behalten.",
+  "hiddenAdmin": "Für Spieler ausgeblendet"
 }

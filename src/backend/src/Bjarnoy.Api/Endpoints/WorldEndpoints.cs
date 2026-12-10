@@ -456,13 +456,7 @@ public static class WorldEndpoints
         }
 
         var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
-        var seen = await foreignArmies.GetAsync(worldId, realm.OwnerId!, now, cancellationToken);
-        var callerIdClaim = httpContext.User.Identity?.IsAuthenticated == true
-            ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
-            : null;
-        var callerUserId = Guid.TryParse(callerIdClaim, out var parsedCallerId) ? parsedCallerId : (Guid?)null;
-        var relationOf = await SettlementRelations.OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
-        return TypedResults.Ok<IReadOnlyList<ForeignArmyResponse>>([.. seen.Select(a => ForeignArmyResponse.From(a, relationOf(a.UserId)))]);
+        return TypedResults.Ok(await ForeignArmyReads.ForCallerAsync(httpContext, worldId, realm.OwnerId!, now, foreignArmies, db, cancellationToken));
     }
 
     /// <summary>
@@ -477,6 +471,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
+        GameDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -505,13 +500,16 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+                .Where(b => b.Level >= 1 && b.Type is BuildingType.Palisade or BuildingType.PalisadeGate)
+                .Select(b => new WallResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
 
         return TypedResults.Ok(response);
     }
 
     /// <summary>
-    /// Every building of the world's rival settlements, any type and level (a level-0 construction site included), that stands on a hex
+    /// Every building of the world's rival settlements and every building that belongs to no one, any type and level (a level-0 construction site included), that stands on a hex
     /// in the caller's visible area, one row per hex, so a live client can draw what it sees of a rival it never fetched a settlement for. Gated per hex
     /// like <see cref="GetWalls"/> (<see cref="RivalVisibility"/>): nothing about a hex out of sight is sent, with one exception: a
     /// rival's towers and Longhouse are sent when any hex of their claim disc is visible, wherever they stand themselves (the client
@@ -523,6 +521,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
+        GameDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -550,6 +549,8 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+                .Select(b => new RivalBuildingResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
 
         return TypedResults.Ok(response);

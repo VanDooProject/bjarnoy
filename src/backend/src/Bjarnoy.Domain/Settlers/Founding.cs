@@ -32,7 +32,7 @@ public static class Founding
 
     /// <summary>
     /// Whether settlers may found a settlement on <paramref name="target"/> (issue #55 §4): the hex is free
-    /// (<paramref name="isOccupied"/>: no building of any player, no settlement centre, ruins included, no wildlife camp) and
+    /// (<paramref name="isOccupied"/>: no building (of any player or of no one; a settlement centre holds its Longhouse), no wildlife camp) and
     /// lies outside every claim disc of <paramref name="foreignClaimDiscs"/>, the discs of every realm but the founding
     /// player's own (Longhouse discs and connected tower discs alike, allies included). A free hex inside the founding player's own
     /// claim is fine. There is no spacing to a border: a settlement may be founded right next to another realm's claim. Start plots

@@ -1,3 +1,4 @@
+using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,14 @@ public enum InboxReportKind
     Army,
     Trade,
 }
+
+/// <summary>Stored reports by id, as loaded for shared report attachments; a kind with none requested is an empty dictionary.</summary>
+public sealed record LoadedReports(
+    IReadOnlyDictionary<Guid, BattleReportEntity> Battles,
+    IReadOnlyDictionary<Guid, FieldBattleReportEntity> Fields,
+    IReadOnlyDictionary<Guid, CampReportEntity> Camps,
+    IReadOnlyDictionary<Guid, ArmyReportEntity> Armies,
+    IReadOnlyDictionary<Guid, TradeReportEntity> Trades);
 
 /// <summary>
 /// Per-player report read state: each report side stores the wall time its player first opened it
@@ -124,5 +133,64 @@ public sealed class ReportReadService(GameDbContext db, TimeProvider time)
         }
 
         return n;
+    }
+
+    /// <summary>Whether the player <paramref name="ownerId"/> is a party to the report (either side) in <paramref name="worldId"/>.</summary>
+    public Task<bool> IsPartyAsync(Guid worldId, string ownerId, InboxReportKind kind, Guid reportId, CancellationToken ct) => kind switch
+    {
+        InboxReportKind.Battle => db.BattleReports.AnyAsync(
+            r => r.Id == reportId && r.WorldId == worldId && (r.AttackerOwnerId == ownerId || r.DefenderOwnerId == ownerId), ct),
+        InboxReportKind.Field => db.FieldBattleReports.AnyAsync(
+            r => r.Id == reportId && r.WorldId == worldId && (r.SideAOwnerId == ownerId || r.SideBOwnerId == ownerId), ct),
+        InboxReportKind.Camp => db.CampReports.AnyAsync(r => r.Id == reportId && r.WorldId == worldId && r.OwnerId == ownerId, ct),
+        InboxReportKind.Army => db.ArmyReports.AnyAsync(r => r.Id == reportId && r.WorldId == worldId && r.OwnerId == ownerId, ct),
+        InboxReportKind.Trade => db.TradeReports.AnyAsync(
+            r => r.Id == reportId && r.WorldId == worldId && (r.PosterOwnerId == ownerId || r.AcceptorOwnerId == ownerId), ct),
+        _ => Task.FromResult(false),
+    };
+
+    /// <summary>Loads the reports named by <paramref name="refs"/> with what their response mappers need, one query per kind.</summary>
+    public async Task<LoadedReports> LoadAsync(IEnumerable<(InboxReportKind Kind, Guid Id)> refs, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(refs);
+
+        var list = refs.ToList();
+        List<Guid> IdsOf(InboxReportKind kind) => [.. list.Where(r => r.Kind == kind).Select(r => r.Id).Distinct()];
+
+        var battleIds = IdsOf(InboxReportKind.Battle);
+        var fieldIds = IdsOf(InboxReportKind.Field);
+        var campIds = IdsOf(InboxReportKind.Camp);
+        var armyIds = IdsOf(InboxReportKind.Army);
+        var tradeIds = IdsOf(InboxReportKind.Trade);
+
+        var battles = battleIds.Count == 0 ? [] : await db.BattleReports.AsNoTracking()
+            .Include(r => r.AttackerLines).Include(r => r.DefenderLines)
+            .Where(r => battleIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var fields = fieldIds.Count == 0 ? [] : await db.FieldBattleReports.AsNoTracking()
+            .Include(r => r.Lines)
+            .Where(r => fieldIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var camps = campIds.Count == 0 ? [] : await db.CampReports.AsNoTracking()
+            .Include(r => r.UnitLines).Include(r => r.BeastLines)
+            .Where(r => campIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var armies = armyIds.Count == 0 ? [] : await db.ArmyReports.AsNoTracking()
+            .Include(r => r.UnitLines)
+            .Where(r => armyIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        var trades = tradeIds.Count == 0 ? [] : await db.TradeReports.AsNoTracking()
+            .Where(r => tradeIds.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+
+        return new LoadedReports(battles, fields, camps, armies, trades);
+    }
+
+    /// <summary>The names of the settlements <paramref name="ids"/>, by id; a settlement that is gone is absent.</summary>
+    public async Task<IReadOnlyDictionary<Guid, string>> SettlementNamesAsync(IEnumerable<Guid> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+
+        var distinct = ids.Distinct().ToList();
+        return distinct.Count == 0
+            ? new Dictionary<Guid, string>()
+            : await db.Settlements.AsNoTracking()
+                .Where(s => distinct.Contains(s.Id))
+                .ToDictionaryAsync(s => s.Id, s => s.Name, ct);
     }
 }
