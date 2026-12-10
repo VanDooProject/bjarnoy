@@ -199,7 +199,9 @@ public sealed class SightScanner(GameDbContext dbContext, SightIndex index, IEve
                 }
             }
 
-            var oldArmies = sight.Armies.Values.Where(a => targetKeys.Contains(a.GroupKey)).ToDictionary(a => a.Id);
+            // A full scan rebuilds every group, so every army of the index is diffed: one whose group key changed (a guild joined or left)
+            // is not in the recomputed groups under its old key, and would otherwise keep a stale entry and never announce its change.
+            var oldArmies = sight.Armies.Values.Where(a => full || targetKeys.Contains(a.GroupKey)).ToDictionary(a => a.Id);
             var newById = newArmies.ToDictionary(a => a.Id);
 
             // Who saw an army that changed, before and after: what the seen items announce.

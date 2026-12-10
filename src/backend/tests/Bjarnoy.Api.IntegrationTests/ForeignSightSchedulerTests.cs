@@ -236,6 +236,40 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
     }
 
     [Fact]
+    public async Task An_army_that_vanishes_in_the_same_scan_that_changes_its_group_is_published_and_forgotten()
+    {
+        var plant = await PlantWorldAsync();
+        var mate = new UserEntity { UserName = $"m{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"M{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
+        await SaveAsync(db => db.Users.Add(mate));
+        var home = NewSettlement(plant, "walker-owner", new HexCoord(-35, 8));
+        home.UserId = mate.Id;
+        var defender = NewSettlement(plant, Defender, DefenderCentre);
+        var path = Line(-30, 30);
+        var army = NewArmy(home, path, [(UnitType.Axeman, 15)]);
+        await PlantAsync([home, defender], army);
+        var inside = InsideHours(path, hex => HexCoord.Distance(hex, DefenderCentre) <= FogVisionRadii.VisibleRadius(1));
+        await StandAtAsync(plant, inside[2] + 0.5);
+
+        // The army is destroyed while its owner joins a guild: its group key changes from the realm's to the guild's in the same full scan.
+        var guild = new GuildEntity { WorldId = plant.WorldId, Name = "Guild", Tag = "GLD", CreatedAt = plant.Start };
+        guild.Memberships.Add(new GuildMembershipEntity { GuildId = guild.Id, UserId = mate.Id, Role = GuildRole.Leader, JoinedAt = plant.Start });
+        await SaveAsync(db =>
+        {
+            db.Armies.Where(a => a.Id == army.Id).ExecuteDelete();
+            db.Guilds.Add(guild);
+        });
+        Factory.Time.Advance(TimeSpan.FromMinutes(1));
+        Nudge(plant.WorldId, null, PushKind.WorldSettlements);
+        await ProcessAsync(plant.WorldId);
+        AssertPublished(plant.WorldId, Defender, PushKind.ForeignArmies);
+
+        // Gone from the index too: its later edge crossings tell nobody anything.
+        await ReachAsync(plant.WorldId, Hours(plant, inside[3]));
+        Assert.Equal(0, await ProcessAsync(plant.WorldId));
+        AssertNothingPublished(plant.WorldId);
+    }
+
+    [Fact]
     public async Task An_army_that_goes_into_the_field_in_sight_of_somebody_is_published_to_them()
     {
         var plant = await PlantWorldAsync();
