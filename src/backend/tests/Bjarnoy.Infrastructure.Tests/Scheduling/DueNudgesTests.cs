@@ -115,4 +115,25 @@ public sealed class DueNudgesTests
         bus.Publish(new PushEvent(World, null, PushKind.Camps));
         Assert.Single(subscription.Drain());
     }
+
+    [Fact]
+    public async Task Wake_ups_do_not_pile_up_while_nobody_waits()
+    {
+        var nudges = new DueNudges();
+        using var subscription = nudges.Subscribe();
+
+        // Each round is drained without anybody waiting: none of them may leave a wake-up behind for the next wait.
+        for (var round = 0; round < 3; round++)
+        {
+            nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
+            Assert.Single(subscription.Drain());
+        }
+
+        var waiting = subscription.WaitAsync(Ct);
+        await Task.Delay(100, Ct);
+        Assert.False(waiting.IsCompleted);
+
+        nudges.Notify(new PushEvent(World, "a", PushKind.Settlement));
+        await waiting.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+    }
 }

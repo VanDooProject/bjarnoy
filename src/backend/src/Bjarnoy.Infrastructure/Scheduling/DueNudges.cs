@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Bjarnoy.Infrastructure.Push;
 
 namespace Bjarnoy.Infrastructure.Scheduling;
@@ -90,9 +91,12 @@ public sealed class DueNudgeSubscription : IDisposable
 {
     private readonly DueNudges _owner;
     private readonly Lock _gate = new();
-    private readonly SemaphoreSlim _signal = new(0, int.MaxValue);
-    private readonly Dictionary<Guid, (bool Full, HashSet<string> Owners)> _pending = [];
 
+    // One auto-reset signal: set while something is pending, cleared by Drain, never counts how often it was set.
+    private readonly Channel<bool> _signal = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
+
+    private readonly Dictionary<Guid, (bool Full, HashSet<string> Owners)> _pending = [];
     private readonly Func<PushKind, bool>? _accepts;
 
     internal DueNudgeSubscription(DueNudges owner, Func<PushKind, bool>? accepts)
@@ -114,26 +118,25 @@ public sealed class DueNudgeSubscription : IDisposable
             }
         }
 
-        await _signal.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await _signal.Reader.WaitToReadAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Takes what is pending, coalesced per world.</summary>
+    /// <summary>Takes what is pending, coalesced per world, and resets the signal.</summary>
     public IReadOnlyList<DueNudge> Drain()
     {
         lock (_gate)
         {
             var drained = _pending.Select(p => new DueNudge(p.Key, p.Value.Full, p.Value.Owners)).ToList();
             _pending.Clear();
+            _signal.Reader.TryRead(out _);
             return drained;
         }
     }
 
     internal void Offer(Guid worldId, string? ownerId)
     {
-        bool wasEmpty;
         lock (_gate)
         {
-            wasEmpty = _pending.Count == 0;
             if (!_pending.TryGetValue(worldId, out var entry))
             {
                 entry = (false, []);
@@ -150,24 +153,13 @@ public sealed class DueNudgeSubscription : IDisposable
             }
 
             _pending[worldId] = entry;
-        }
-
-        if (wasEmpty)
-        {
-            try
-            {
-                _signal.Release();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The scheduler stopped between the notification and the wake-up.
-            }
+            _signal.Writer.TryWrite(true);
         }
     }
 
     public void Dispose()
     {
         _owner.Remove(this);
-        _signal.Dispose();
+        _signal.Writer.TryComplete();
     }
 }
