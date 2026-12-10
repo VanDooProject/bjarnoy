@@ -63,7 +63,7 @@ public sealed partial class WhaleRoadEndpointsTests
         // ... and it does not ambush the fleet sailing past.
         var passed = movement.DepartedAt + TimeSpan.FromHours(movement.CumulativeHours[3]) + TimeSpan.FromMinutes(1);
         _factory.Time.Advance(passed - _factory.Time.GetUtcNow());
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.False(read!.Movement!.IsReturning);
         Assert.Equal(2, read.Stacks.Single().Count);
         Assert.Empty((await CampReportsAsync(client, setup.Settlement.Id))!);

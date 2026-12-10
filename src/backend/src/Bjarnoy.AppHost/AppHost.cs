@@ -94,7 +94,6 @@ var migrator = builder.AddProject<Projects.Bjarnoy_Api>("migrator", launchProfil
     .WithArgs("--migrate")
     .WithReference(gamedb)
     .WaitFor(gamedb)
-    .WithEnvironment("Database__Provider", "PostgreSql")
     .WithEnvironment("Database__ConnectionString", gamedb.Resource.ConnectionStringExpression)
     .WithExplicitStart();
 
@@ -121,7 +120,6 @@ var api = builder.AddProject<Projects.Bjarnoy_Api>("api", launchProfileName: nul
     .WithHttpEndpoint()
     .WithReference(gamedb)
     .WaitFor(gamedb)
-    .WithEnvironment("Database__Provider", "PostgreSql")
     .WithEnvironment("Database__ConnectionString", gamedb.Resource.ConnectionStringExpression)
     // In a local run there is no separate migration step to wait on, so the API
     // brings the schema forward itself.

@@ -285,7 +285,7 @@ public sealed class ApiKeyScopeTests : ApiKeyTestBase
         var mine = await Harness.FoundSettlementAsync(world.Id, playerId);
 
         var layout = await admin.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{mine.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{mine.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = layout!.Hexes.First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
 
         var created = await Harness.CreateKeyAsync(

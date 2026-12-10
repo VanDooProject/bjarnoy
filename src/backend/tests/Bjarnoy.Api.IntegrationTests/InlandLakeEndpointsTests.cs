@@ -22,7 +22,7 @@ public sealed class InlandLakeEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

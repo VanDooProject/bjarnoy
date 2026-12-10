@@ -5,7 +5,7 @@ namespace Bjarnoy.Infrastructure.Persistence;
 
 /// <summary>
 /// Stores a list of GUIDs as one comma-separated string — same reasoning as <see cref="DoubleListConverter"/>: a
-/// compact text encoding that reads the same on SQLite and PostgreSQL, used for an API key's world allow-list.
+/// compact text encoding that stays legible in a database client, used for an API key's world allow-list.
 /// </summary>
 public sealed class GuidListConverter : ValueConverter<List<Guid>, string>
 {

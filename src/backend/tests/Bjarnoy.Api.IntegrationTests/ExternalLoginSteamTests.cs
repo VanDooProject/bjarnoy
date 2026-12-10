@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>Steam (OpenID 2.0) half of the external login suite; only steamcommunity.com and the Web API are stubbed.</summary>
-public abstract partial class ExternalLoginEndpointsTests
+public sealed partial class ExternalLoginEndpointsTests
 {
     private const string SteamOp = "https://steamcommunity.com/openid/login";
 

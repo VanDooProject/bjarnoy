@@ -35,9 +35,8 @@ public sealed record ApiKeyValidation(IReadOnlyDictionary<string, string[]> Erro
 /// Creation, validation and revocation of API keys: the rules every route that mints or edits a key shares.
 /// </summary>
 /// <remarks>
-/// All time arithmetic uses the injected <see cref="TimeProvider"/>. Because SQLite cannot compare or order
-/// <see cref="DateTimeOffset"/> in SQL, "how many active keys does this owner hold" loads that owner's (few) keys and
-/// counts in memory.
+/// All time arithmetic uses the injected <see cref="TimeProvider"/>. "How many active keys does this owner hold" loads that owner's (few) keys and
+/// counts in memory (a leftover from SQLite support; can move into SQL).
 /// </remarks>
 public sealed class ApiKeyService(
     GameDbContext dbContext,

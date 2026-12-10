@@ -1603,7 +1603,7 @@ public sealed class SettlementService(
         var clock = world.ToClock();
         var now = clock.ToGameTime(_timeProvider.GetUtcNow());
 
-        // Ordered client-side: SQLite cannot order by a DateTimeOffset.
+        // Ordered client-side (a leftover from SQLite support; can move into SQL).
         var ids = (await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)

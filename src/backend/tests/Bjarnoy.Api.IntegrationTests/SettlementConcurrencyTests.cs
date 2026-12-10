@@ -28,7 +28,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SettlementConcurrencyTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _baseFactory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _baseFactory = BjarnoyApiFactory.Create();
     private readonly RaceInjector _injector = new();
     private WebApplicationFactory<Program> _factory = null!;
 
@@ -94,7 +94,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, garrison.StatusCode);
 
         var layout = await admin.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{founded.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/layout", ApiFixture.StrictJson, Ct);
         var freeGrass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").ToList();
         Assert.True(freeGrass.Count >= 4, "the fixture needs a few free grass hexes");
 
@@ -159,12 +159,12 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
             $"/api/v1/settlements/{p.Settlement.Id}/builds", new QueueBuildRequest(type ?? p.Crop, hex.Q, hex.R), Ct);
 
     private static Task<SettlementResponse?> GetSettlement(HttpClient client, Guid id) =>
-        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
     private async Task<ResourceLine> FarmCostAsync(Player p)
     {
         var catalogue = await p.Client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings", ApiFixture.StrictJson, Ct);
         return catalogue!.Single(b => b.Type == p.Crop && b.Level == 1).Cost;
     }
 
@@ -277,7 +277,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.True(started.StatusCode == HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
 
         var baseline = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
 
         // The feast ends, and nobody has read the settlement since.
         _baseFactory.Time.Advance(TimeSpan.FromHours(13));
@@ -294,9 +294,9 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.True(build.StatusCode == HttpStatusCode.Accepted, await build.Content.ReadAsStringAsync(Ct));
 
         var first = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
         var second = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
 
         // Building renown over 13 hours is small next to the feast's gain; a
         // double credit would add a second `gain`.
@@ -322,7 +322,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.True(competing!.StatusCode == HttpStatusCode.Accepted, await competing.Content.ReadAsStringAsync(Ct));
         Assert.True(patch.IsSuccessStatusCode, await patch.Content.ReadAsStringAsync(Ct));
 
-        var world = await patch.Content.ReadFromJsonAsync<AdminWorldResponse>(SqliteApiFixture.StrictJson, Ct);
+        var world = await patch.Content.ReadFromJsonAsync<AdminWorldResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal(7, world!.SpeedFactor);
 
         var after = (await GetSettlement(p.Client, p.Settlement.Id))!;
@@ -438,7 +438,8 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
             || command.CommandText.AsSpan().TrimStart().StartsWith("DELETE", StringComparison.Ordinal);
 
         private static bool IsFullSettlementRead(DbCommand command) =>
-            command.CommandText.Contains("FROM \"settlements\"", StringComparison.Ordinal)
-            && command.CommandText.Contains("\"placed_buildings\"", StringComparison.Ordinal);
+            // Npgsql emits identifiers bare ("FROM settlements AS s") unless they need quoting.
+            command.CommandText.Contains("FROM settlements ", StringComparison.Ordinal)
+            && command.CommandText.Contains("placed_buildings", StringComparison.Ordinal);
     }
 }

@@ -18,7 +18,7 @@ public sealed class AppBuildHeaderTests
     [InlineData("/api/v1/info")]
     public async Task Every_response_carries_the_id_from_build_id_txt(string path)
     {
-        await using var factory = BjarnoyApiFactory.Sqlite().WithBuildId("assets/index-BhkDhqzG.js\n");
+        await using var factory = BjarnoyApiFactory.Create().WithBuildId("assets/index-BhkDhqzG.js\n");
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync(new Uri(path, UriKind.Relative), Ct);
@@ -29,7 +29,7 @@ public sealed class AppBuildHeaderTests
     [Fact]
     public async Task Without_build_id_txt_there_is_no_header()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         using var response = await client.GetAsync(new Uri("/", UriKind.Relative), Ct);

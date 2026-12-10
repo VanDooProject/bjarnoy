@@ -514,7 +514,7 @@ public sealed class LeaderboardService(
     /// window first (issue #43 §5). Ids are UUIDv7 and windows close in
     /// ascending order, so paging by descending <c>Id</c> is equivalent to
     /// paging by descending <c>PeriodStart</c> without needing to order by a
-    /// <see cref="DateTimeOffset"/> (SQLite has no native type for one).
+    /// <see cref="DateTimeOffset"/>.
     /// </summary>
     public async Task<(IReadOnlyList<WeeklyStatEntity> Items, Guid? NextCursor)> GetWeeklyStatsAsync(
         Guid worldId, Guid userId, Guid? cursor, int pageSize, CancellationToken cancellationToken = default)
@@ -825,8 +825,7 @@ public sealed class LeaderboardService(
             return current;
         }
 
-        // OrderByDescending(Id) rather than PeriodStart: SQLite cannot ORDER BY
-        // a DateTimeOffset, and windows close in ascending order, so the
+        // OrderByDescending(Id) rather than PeriodStart: windows close in ascending order, so the
         // newest window also has the newest (UUIDv7) Id.
         return await _dbContext.LeaderboardSnapshots
             .AsNoTracking()

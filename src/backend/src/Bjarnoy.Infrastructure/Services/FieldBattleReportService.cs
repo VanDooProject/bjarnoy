@@ -26,9 +26,7 @@ public sealed class FieldBattleReportService(GameDbContext dbContext)
         Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
         // Ordered client-side rather than via OrderByDescending in the query:
-        // the SQLite provider (a real, supported deployment target here, not
-        // just a test double — see Bjarnoy.Migrations.Sqlite) refuses to
-        // translate ORDER BY over a DateTimeOffset column at all. A
+        // a leftover from SQLite support (can move into SQL). A
         // settlement's field-battle history is small, so sorting the already
         // fully materialized (Include'd) list in memory is cheap and works
         // identically on every provider.

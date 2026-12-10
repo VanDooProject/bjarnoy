@@ -137,27 +137,40 @@ jobs:
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             image="${image%:*}@${{ steps.build.outputs.digest }}"
           fi
-          data=$(mktemp -d)
-          chmod 777 "$data"
+          # The image only speaks PostgreSQL, so give it one on a network of its
+          # own, reached by container name like in deploy/docker-compose.yaml.
+          docker network create bjarnoy-smoke
+          trap 'docker logs bjarnoy-smoke || true; docker rm -f bjarnoy-smoke bjarnoy-smoke-db || true; docker network rm bjarnoy-smoke || true' EXIT
+          docker run -d --name bjarnoy-smoke-db --network bjarnoy-smoke \
+            -e POSTGRES_DB=gamedb -e POSTGRES_USER=bjarnoy -e POSTGRES_PASSWORD=smoke-db-password \
+            postgres:18-alpine
+          # -h forces a TCP check: during initdb the entrypoint runs a temporary
+          # server on the unix socket only, which a socket pg_isready calls ready.
+          for _ in $(seq 1 60); do
+            if docker exec bjarnoy-smoke-db pg_isready -h 127.0.0.1 -U bjarnoy -d gamedb >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec bjarnoy-smoke-db pg_isready -h 127.0.0.1 -U bjarnoy -d gamedb
+          db="Host=bjarnoy-smoke-db;Port=5432;Database=gamedb;Username=bjarnoy;Password=smoke-db-password"
 
           echo "::group::migrate"
-          docker run --rm -v "$data:/data" "$image" --migrate
+          docker run --rm --network bjarnoy-smoke -e Database__ConnectionString="$db" "$image" --migrate
           echo "::endgroup::"
 
           echo "::group::migrating again is a no-op"
-          docker run --rm -v "$data:/data" "$image" --migrate
-          docker run --rm -v "$data:/data" "$image" --migrate-status
+          docker run --rm --network bjarnoy-smoke -e Database__ConnectionString="$db" "$image" --migrate
+          docker run --rm --network bjarnoy-smoke -e Database__ConnectionString="$db" "$image" --migrate-status
           echo "::endgroup::"
 
           # A real deployment sets Jwt__SigningKey itself; the smoke test needs
           # one too, since (unlike --migrate) actually serving requests signs
           # and validates JWTs.
-          docker run -d --name bjarnoy-smoke -p 8080:8080 -v "$data:/data" \
+          docker run -d --name bjarnoy-smoke --network bjarnoy-smoke -p 8080:8080 \
+            -e Database__ConnectionString="$db" \
             -e Jwt__SigningKey="smoke-test-signing-key-not-for-production-use" \
             -e ADMIN_BOOTSTRAP_USERNAME="smoke-admin" \
             -e ADMIN_BOOTSTRAP_PASSWORD="smoke-admin-password-not-for-production" \
             "$image"
-          trap 'docker logs bjarnoy-smoke; docker rm -f bjarnoy-smoke' EXIT
 
           for _ in $(seq 1 60); do
             if curl -fsS http://localhost:8080/health >/dev/null 2>&1; then break; fi

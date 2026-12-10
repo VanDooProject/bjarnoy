@@ -6,7 +6,6 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
-    <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <Using Include="Xunit" />
@@ -20,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Bjarnoy.Api\Bjarnoy.Api.csproj" />
+    <ProjectReference Include="..\Bjarnoy.TestSupport\Bjarnoy.TestSupport.csproj" />
 
     <!-- One recording bus for the unit and the integration tests. -->
     <Compile Include="..\Bjarnoy.Infrastructure.Tests\Push\RecordingEventBus.cs" Link="Infrastructure\RecordingEventBus.cs" />

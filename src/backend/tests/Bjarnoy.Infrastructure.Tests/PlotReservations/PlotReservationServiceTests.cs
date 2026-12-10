@@ -2,7 +2,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -10,7 +10,8 @@ namespace Bjarnoy.Infrastructure.Tests.PlotReservations;
 
 public class PlotReservationServiceTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _dbContext;
     private readonly TestTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly InMemoryPlotReservationStore _store;
@@ -18,19 +19,19 @@ public class PlotReservationServiceTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public PlotReservationServiceTests()
+    public PlotReservationServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options;
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options;
         _dbContext = new GameDbContext(dbOptions);
-        _dbContext.Database.EnsureCreated();
         _store = new InMemoryPlotReservationStore(_time);
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private PlotReservationService CreateService() => new(_dbContext, _store, _time, Options.Create(_options));

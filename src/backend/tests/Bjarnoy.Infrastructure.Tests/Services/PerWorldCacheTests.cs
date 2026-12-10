@@ -1,12 +1,12 @@
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bjarnoy.Infrastructure.Tests.Services;
 
-public class PerWorldCacheTests
+public class PerWorldCacheTests(PostgresTestServer postgres)
 {
     [Fact]
     public async Task A_world_is_loaded_once_however_many_callers_ask()
@@ -83,15 +83,10 @@ public class PerWorldCacheTests
     [Fact]
     public async Task A_cached_load_reads_through_its_own_context_not_the_first_callers()
     {
-        await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var connectionString = await postgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
-        services.AddDbContext<GameDbContext>(o => o.UseSqlite(connection));
+        services.AddDbContext<GameDbContext>(o => o.UseNpgsql(connectionString));
         await using var provider = services.BuildServiceProvider();
-        await using (var setup = provider.CreateAsyncScope())
-        {
-            await setup.ServiceProvider.GetRequiredService<GameDbContext>().Database.EnsureCreatedAsync(TestContext.Current.CancellationToken);
-        }
 
         var cache = new PerWorldCache<int>();
         var world = Guid.NewGuid();
@@ -118,6 +113,8 @@ public class PerWorldCacheTests
 
         Assert.Equal(0, await firstCall);
         Assert.Equal(0, await secondCall);
+
+        await postgres.DropDatabaseAsync(connectionString);
     }
 
     [Fact]

@@ -24,7 +24,7 @@ public sealed class VisibleArmiesEndpointsTests : IAsyncLifetime
     private const string OwnerB = "owner-b";
     private const string OwnerC = "owner-c";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -148,7 +148,7 @@ public sealed class VisibleArmiesEndpointsTests : IAsyncLifetime
     }
 
     private static async Task<VisibleArmiesResponse> ReadAsync(HttpClient client, Guid worldId) =>
-        (await client.GetFromJsonAsync<VisibleArmiesResponse>($"/api/v1/worlds/{worldId}/armies", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<VisibleArmiesResponse>($"/api/v1/worlds/{worldId}/armies", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task Every_army_of_the_caller_is_returned_with_full_detail_across_realms_and_without_a_home_but_not_anothers()

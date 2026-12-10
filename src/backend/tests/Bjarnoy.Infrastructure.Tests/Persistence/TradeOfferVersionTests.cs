@@ -2,7 +2,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Trade;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Persistence;
@@ -13,7 +13,7 @@ namespace Bjarnoy.Infrastructure.Tests.Persistence;
 /// version check and is retried instead of completing nothing.
 /// </summary>
 /// <remarks>
-/// SQLite cannot reproduce the real interleaving: it serialises writers, so the
+/// A single-connection test cannot reproduce the real interleaving of two writers, so the
 /// "two uncommitted transactions each see the other shipment undelivered" case
 /// only exists on PostgreSQL (READ COMMITTED). These tests pin the mechanism
 /// that resolves it — the version moves on a delivery, and a stale holder of
@@ -21,27 +21,28 @@ namespace Bjarnoy.Infrastructure.Tests.Persistence;
 /// </remarks>
 public sealed class TradeOfferVersionTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _db;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public TradeOfferVersionTests()
+    public TradeOfferVersionTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         _db = NewContext();
-        _db.Database.EnsureCreated();
     }
 
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 
     private GameDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
 
     private SettlementEntity NewSettlement(Guid worldId, Guid islandId, string owner, int centreQ) => new()
     {
