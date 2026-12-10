@@ -1,5 +1,8 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
+import { openEventStream, type EventStream } from '../api/eventStream';
+import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
+import { useReportsStore } from './reports';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
 import { apiErrorMessage, rejectionCodeOf } from '../i18n/apiErrors';
 import { i18n } from '../i18n';
@@ -93,14 +96,20 @@ const LIVE_POLL_MS = 4000;
 // which only change on a queue completion), so they're refetched on a
 // tighter interval than LIVE_POLL_MS — still no sub-second animation (the
 // design doc's own PositionAt is discrete, last-hex-reached; this just keeps
-// that discrete position from ever looking stale for long) rather than a
-// full websocket/animation loop, which the design doc explicitly defers.
-// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms and the
-// camps change slowly and are polled with the live poll.
+// that discrete position from ever looking stale for long).
+// Only the open settlement's own armies and guests ride this poll (plus the foreign armies in sight); the other realms change
+// slowly and are polled with the live poll. What other players' and the server's own writes change (reports, trade, the
+// world's settlements, the camps) arrives on the push stream instead (`startEventStream`).
 const ARMY_POLL_MS = 2000;
 
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
+// Keys whose push event arrived while their refresh was running: that refresh may have read before the change, so it runs again.
+const pollsStale = new Set<string>();
+
+// The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
+let eventStream: EventStream | null = null;
+let pushDispatcher: PushDispatcher | null = null;
 
 // The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
 // map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
@@ -1864,8 +1873,9 @@ export const useWorldStore = defineStore('world', {
      * armies currently supporting it) from the backend in the same tick — one
      * poll interval (`ARMY_POLL_MS`) covers both rather than a third
      * independent timer, since guests change no more often than the owner's
-     * own army list does. The foreign armies in sight are read in parallel. The other realms
-     * (`refreshOtherRealms`) and the camps (`refreshCampStates`) have their own, slower poll in `startHudSync`.
+     * own army list does. The foreign armies in sight are read in parallel. The camps
+     * (`refreshCampStates`) arrive as push events; the other realms
+     * (`refreshOtherRealms`) stay on `pollLive`.
      * No-op in demo mode. See `armies`'s own comment for why home garrison never appears here.
      */
     async refreshArmies() {
@@ -2592,9 +2602,13 @@ export const useWorldStore = defineStore('world', {
      * escaping as an unhandled rejection, a success clears the key again.
      * Never rejects.
      */
-    async trackPoll(key: string, poll: () => Promise<unknown>) {
+    async trackPoll(key: string, poll: () => Promise<unknown>, rerunIfBusy = false) {
       // A poll slower than its interval must not pile up a second copy of itself: the next tick skips until this one is done.
-      if (pollsInFlight.has(key)) return;
+      // A push event is different: it says the data changed, so a refresh already under way may have missed it and runs again.
+      if (pollsInFlight.has(key)) {
+        if (rerunIfBusy) pollsStale.add(key);
+        return;
+      }
       pollsInFlight.add(key);
       const connection = useConnectionStatusStore();
       try {
@@ -2606,6 +2620,67 @@ export const useWorldStore = defineStore('world', {
       } finally {
         pollsInFlight.delete(key);
       }
+      if (pollsStale.delete(key)) await this.trackPoll(key, poll, true);
+    },
+    /**
+     * Opens the push stream of the current world and refreshes what each event names (see `createPushDispatcher` for the
+     * coalescing). Failures of the stream itself are reported under the connection key `stream`. A no-op without a world and
+     * an owner, and in demo mode (nothing to push).
+     */
+    startEventStream() {
+      this.stopEventStream();
+      if (DEMO_MODE || !this.worldId || !this.ownerId) return;
+      const connection = useConnectionStatusStore();
+      const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
+      const armies = refresh('armies', () => this.refreshArmies());
+      const settlement = refresh('settlement', () => this.refreshLiveSettlement());
+      const otherRealms = refresh('otherRealms', () => this.refreshOtherRealms());
+      const worldSettlements = refresh('worldSettlements', () => this.refreshWorldSettlements());
+      const trade = refresh('trade', () => this.refreshTradeAsync());
+      const camps = refresh('camps', () => this.refreshCampStates());
+      const renown = refresh('renown', () => this.refreshRenown());
+      const reports = refresh('reports', () => useReportsStore().refresh());
+      pushDispatcher = createPushDispatcher({
+        settlement,
+        armies,
+        // The foreign armies in sight are read by the same refresh as the own ones.
+        foreignArmies: armies,
+        reports,
+        renown,
+        trade,
+        worldSettlements,
+        camps,
+        resync: () => {
+          settlement();
+          otherRealms();
+          armies();
+          worldSettlements();
+          trade();
+          camps();
+          renown();
+          reports();
+          void this.fetchFogMask();
+          void this.fetchFogOverview();
+        },
+      });
+      const dispatcher = pushDispatcher;
+      eventStream = openEventStream({
+        worldId: this.worldId,
+        ownerId: this.ownerId,
+        onEvent: (kind) => dispatcher.push(kind),
+        onConnected: () => connection.clear('stream'),
+        onDisconnected: (err) => {
+          console.warn('push stream down', err);
+          connection.report('stream', err);
+        },
+      });
+    },
+    stopEventStream() {
+      eventStream?.close();
+      eventStream = null;
+      pushDispatcher?.dispose();
+      pushDispatcher = null;
+      useConnectionStatusStore().clear('stream');
     },
     startHudSync() {
       this.stopHudSync();
@@ -2616,12 +2691,9 @@ export const useWorldStore = defineStore('world', {
         // in-flight logic and never rejects), the rest go through trackPoll.
         const pollLive = () => {
           void this.trackPoll('settlement', () => this.refreshLiveSettlement());
-          void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
-          void this.trackPoll('trade', () => this.refreshTradeAsync());
-          // Slow-changing, so they ride the live poll, not the army poll: the other realms' snapshots and the camps' live state
-          // (hunts, ambushes and regrowth).
+          // Slow-changing, so it rides the live poll, not the army poll: the other realms' snapshots. The world's settlements,
+          // the camps and the trade board follow the push stream.
           void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
-          void this.trackPoll('camps', () => this.refreshCampStates());
           // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
           void this.trackPoll('renown', () => this.refreshRenown());
           void this.fetchFogMask();
@@ -2635,12 +2707,14 @@ export const useWorldStore = defineStore('world', {
         // own comment for why armies need to be polled more often than
         // buildings/queues.
         this.armyPollHandle = setInterval(() => void this.trackPoll('armies', () => this.refreshArmies()), ARMY_POLL_MS);
+        this.startEventStream();
       } else {
         void this.refreshDemoFogMask();
         this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), LIVE_POLL_MS);
       }
     },
     stopHudSync() {
+      this.stopEventStream();
       if (this.syncHandle) clearInterval(this.syncHandle);
       this.syncHandle = null;
       if (this.livePollHandle) clearInterval(this.livePollHandle);

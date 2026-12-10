@@ -45,8 +45,7 @@ describe('HudNav messages polling', () => {
     vi.spyOn(messages, 'reset').mockImplementation(() => {});
     vi.spyOn(messages, 'stopPolling').mockImplementation(() => {});
     const reports = useReportsStore();
-    vi.spyOn(reports, 'startPolling').mockImplementation(() => {});
-    vi.spyOn(reports, 'stopPolling').mockImplementation(() => {});
+    vi.spyOn(reports, 'start').mockImplementation(() => {});
     config.demo = false;
   });
 

@@ -84,13 +84,11 @@ const { primary, secondary } = useHudNavEntries();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 // Issue #40 phase 3: the unread counts of the Reports and Messages icons (panel column, phone chips). HudNav is mounted for
-// as long as TopBar is (settlement/world map views), so its own mount/unmount is a reasonable lifetime for both polls — see
-// stores/reports.ts's own comment on why this isn't folded into stores/world.ts's poll loop. The one place that starts them.
+// as long as TopBar is (settlement/world map views), so its own mount/unmount is a reasonable lifetime for both — the reports load once here and then follow the push stream
+// (stores/reports.ts), the messages poll. The one place that starts them.
 function syncPolling() {
   if (!DEMO_MODE && world.worldId) {
-    reports.startPolling(world.worldId, player.id);
-  } else {
-    reports.stopPolling();
+    reports.start(world.worldId, player.id);
   }
   // Messages need an account, not a world.
   if (!DEMO_MODE && auth.isAuthenticated) {
@@ -101,7 +99,6 @@ function syncPolling() {
 }
 onMounted(syncPolling);
 onUnmounted(() => {
-  reports.stopPolling();
   messages.stopPolling();
 });
 watch(() => [world.worldId, auth.isAuthenticated], syncPolling);
