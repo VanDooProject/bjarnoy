@@ -363,8 +363,8 @@ public sealed partial record Army
     /// </param>
     /// <param name="isHexFoundable">
     /// Only consulted for <see cref="ArmyMission.Found"/> (issue #55): whether
-    /// <paramref name="destination"/> currently clears every claimed
-    /// settlement's spacing rule — see
+    /// <paramref name="destination"/> is currently a free hex outside
+    /// every other realm's claim — see
     /// <see cref="Founding.IsHexFoundable"/>. The caller
     /// (<c>ArmyService.DispatchAsync</c>) is the one with database access to
     /// every settlement in the world, so it always supplies this for a Found
@@ -1486,7 +1486,7 @@ public sealed partial record Army
     /// <c>BattleReportEntity</c>.
     /// </summary>
     /// <param name="targetStillFoundable">
-    /// Whether the target hex still clears the spacing rule as of
+    /// Whether the target hex is still a free hex outside every other realm's claim as of
     /// <paramref name="now"/> (see <see cref="Founding.IsHexFoundable"/>) —
     /// re-checked at arrival, not trusted from dispatch time, since someone
     /// else may have claimed nearby territory in the meantime (issue #55 §6).
@@ -1629,7 +1629,7 @@ public sealed partial record Army
     /// <see langword="null"/> (the default) treats every river hex as a crossable stream.
     /// </param>
     /// <param name="isHexFoundable">
-    /// The founding hex lookup (spacing, river, giant — <see cref="Founding.IsHexFoundable"/>) the new target must pass, like a
+    /// The founding hex lookup (free hex, other realms' claims, river, giant — <see cref="Founding.IsHexFoundable"/>) the new target must pass, like a
     /// dispatch's target. <see langword="null"/> (the default) checks none of it; the ground is always checked.
     /// </param>
     public static RetargetFoundingResult RetargetFounding(
@@ -1670,7 +1670,7 @@ public sealed partial record Army
         var isFleet = army.IsFleet;
         var isLandUnit = !isFleet;
 
-        // The new target is a founding site like the first one: the same ground and spacing/river/giant rules.
+        // The new target is a founding site like the first one: the same ground, placement, river and giant rules.
         if (!Founding.GroundAllows(terrainAt(newTarget), isFleet))
         {
             return RetargetFoundingResult.Rejected(RetargetFoundingRejection.TargetGroundNotFoundable);
@@ -2468,7 +2468,7 @@ public sealed partial record Army
     /// <param name="isRiver">Optional river-tile lookup (issue #159 part A), threaded into every <see cref="HexPathfinder"/> call this makes.</param>
     /// <param name="isWideRiver">Optional wide-river lookup (impassable to a land army), threaded alongside <paramref name="isRiver"/>.</param>
     /// <param name="mission">What the ordered army does on arrival.</param>
-    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination clears the spacing rule, as for <see cref="PlanDispatch"/>.</param>
+    /// <param name="isHexFoundable">Only consulted for <see cref="ArmyMission.Found"/>: whether the destination is a free hex outside other realms' claims, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="renownAndSlotAllowed">Only consulted for <see cref="ArmyMission.Found"/>: whether the player's renown allows another settlement, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="isCampSiteOccupied">Only consulted for <see cref="ArmyMission.SetUpCamp"/>: whether the site holds anything, as for <see cref="PlanDispatch"/>.</param>
     /// <param name="targetSettlementId">The settlement to fight/support; required for Attack/Support/Raid.</param>
@@ -3186,8 +3186,8 @@ public sealed record ArmySupportArrivalResult(Army Army, bool Arrived);
 
 /// <param name="Arrived">Whether the outbound leg's arrival instant has been reached — a no-op before then.</param>
 /// <param name="ShouldFound">
-/// True only when the convoy has arrived and the target hex still clears the
-/// spacing rule (see <see cref="Army.PlanFoundingArrival"/>). The caller
+/// True only when the convoy has arrived and the target hex is still a free
+/// hex outside other realms' claims (see <see cref="Army.PlanFoundingArrival"/>). The caller
 /// (<c>ArmyService.ResolveFoundingAsync</c>) creates the new settlement only
 /// when this is true; otherwise it falls back to plain <see cref="Army.SettleTo"/>.
 /// </param>
@@ -3238,7 +3238,7 @@ public enum RetargetFoundingRejection
     /// <summary>The new target is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
     TargetGroundNotFoundable,
 
-    /// <summary>The new target breaks the spacing rule or lies in a giant or on a river (<see cref="Founding.IsHexFoundable"/>).</summary>
+    /// <summary>The new target lies in another realm's claim, is not free, or lies in a giant or on a river (<see cref="Founding.IsHexFoundable"/>).</summary>
     TargetHexNotFoundable,
 }
 
@@ -3350,7 +3350,7 @@ public enum FieldOrderRejection
     /// <summary>A <see cref="ArmyMission.Found"/> order's player has not the renown (or the free settlement slot) for another settlement.</summary>
     RenownOrSettlementSlotRequirementNotMet,
 
-    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex breaks the spacing rule or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
+    /// <summary>A <see cref="ArmyMission.Found"/> order's target hex lies in another realm's claim, is not free, or lies in a giant (<see cref="Founding.IsHexFoundable"/>).</summary>
     TargetHexNotFoundable,
 
     /// <summary>A <see cref="ArmyMission.Found"/> order's target hex is ground a settlement cannot stand on (<see cref="Founding.GroundAllows"/>).</summary>
@@ -3476,8 +3476,7 @@ public enum DispatchRejection
 
     /// <summary>
     /// An <see cref="ArmyMission.Found"/> dispatch's target hex fails the
-    /// minimum-spacing rule (issue #55 §4) against some already-claimed
-    /// settlement — see <see cref="Founding.IsHexFoundable"/>.
+    /// placement rule (issue #55 §4): another realm's claim, a building on it, a giant or a river — see <see cref="Founding.IsHexFoundable"/>.
     /// </summary>
     TargetHexNotFoundable,
 
