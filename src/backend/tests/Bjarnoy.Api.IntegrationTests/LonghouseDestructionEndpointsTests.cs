@@ -5,6 +5,7 @@ using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Shrines;
 using Bjarnoy.Domain.Trade;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
@@ -35,6 +36,9 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
     private static readonly HexCoord AttackerHome = new(20, 0);
 
     private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+
+    private readonly Guid _towerRuneId = Guid.CreateVersion7();
+    private readonly Guid _storedRuneId = Guid.CreateVersion7();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -142,6 +146,11 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
         target.Name = "Falls";
         target.Buildings.Add(new PlacedBuildingEntity { Q = Centre.Q, R = Centre.R, Type = BuildingType.Longhouse, Level = 1 });
         target.Buildings.Add(new PlacedBuildingEntity { Q = Tower.Q, R = Tower.R, Type = BuildingType.Tower, Level = 3 });
+        target.Runes.Add(new RuneInstanceEntity
+        {
+            Id = _towerRuneId, Type = RuneType.Fehu, Rarity = RuneRarity.Carved, SlottedAtQ = Tower.Q, SlottedAtR = Tower.R,
+        });
+        target.Runes.Add(new RuneInstanceEntity { Id = _storedRuneId, Type = RuneType.Jera, Rarity = RuneRarity.Carved });
         var attacker = NewSettlement(world.Id, island.Id, AttackerOwner, SystemUserIds.Abandoned, AttackerHome, now - TimeSpan.FromDays(1));
         db.Settlements.AddRange(home, target, attacker);
 
@@ -246,6 +255,23 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
         var reports = await owner.GetFromJsonAsync<List<BattleReportResponse>>(
             $"/api/v1/worlds/{scene.WorldId}/reports", SqliteApiFixture.StrictJson, Ct);
         Assert.Equal(scene.TargetId, Assert.Single(reports!).DefenderSettlementId);
+    }
+
+    [Fact]
+    public async Task A_rune_slotted_in_the_tower_survives_the_razing_with_no_owner_and_a_stored_rune_is_lost()
+    {
+        var scene = await PlantAsync();
+
+        await LandTheAttackAsync(scene);
+
+        var tower = await InDbAsync(db => db.PlacedBuildings.AsNoTracking().SingleAsync(b => b.Q == Tower.Q && b.R == Tower.R, Ct));
+        var rune = await InDbAsync(db => db.Runes.AsNoTracking().SingleAsync(r => r.Id == _towerRuneId, Ct));
+        Assert.Null(rune.SettlementId);
+        Assert.Equal(tower.Id, rune.BuildingId);
+        Assert.Equal((Tower.Q, Tower.R), (rune.SlottedAtQ, rune.SlottedAtR));
+        Assert.Equal(RuneType.Fehu, rune.Type);
+
+        Assert.False(await InDbAsync(db => db.Runes.AnyAsync(r => r.Id == _storedRuneId, Ct)));
     }
 
     [Fact]
