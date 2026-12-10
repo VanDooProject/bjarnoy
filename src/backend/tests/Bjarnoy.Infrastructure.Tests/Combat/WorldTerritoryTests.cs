@@ -4,7 +4,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Combat;
@@ -12,21 +12,22 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// <summary>The location rule over real rows: who holds a hex, and which side of a fight counts as holding it.</summary>
 public sealed class WorldTerritoryTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldTerritoryTests()
+    public WorldTerritoryTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
     private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
 
     private sealed record Scene(GameDbContext Db, Guid WorldId, Guid IslandId);
 

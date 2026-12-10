@@ -12,15 +12,15 @@ using Bjarnoy.TestSupport;
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
-/// <see cref="LeaderboardService"/> against a real SQLite database (issue #43
+/// <see cref="LeaderboardService"/> against a real PostgreSQL database (issue #43
 /// PR 1: "no API yet — verified by service tests"). Worlds and settlements are
 /// founded through the real HTTP surface, exactly like every other founding
 /// test; only ownership and building levels — which PR 1 has no endpoint for
 /// yet — are set directly through the DbContext.
 /// </summary>
-public sealed class LeaderboardServiceTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class LeaderboardServiceTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -334,7 +334,7 @@ public sealed class LeaderboardServiceTests(SqliteApiFixture fixture) : IClassFi
     {
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        // SQLite cannot ORDER BY a DateTimeOffset; order client-side.
+        // Ordered client-side, like the service itself.
         var stats = await db.WeeklyStats.Where(s => s.WorldId == worldId).ToListAsync(Ct);
         return [.. stats.OrderBy(s => s.PeriodStart)];
     }

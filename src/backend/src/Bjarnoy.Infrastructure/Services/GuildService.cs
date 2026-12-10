@@ -459,8 +459,7 @@ public sealed class GuildService(
     }
 
     // Ordered by Id, not CreatedAt: ids are UUIDv7 and therefore already
-    // time-ordered, and SQLite cannot ORDER BY a DateTimeOffset (see
-    // docs/tech/backend.md) — the same reason SettlementService pages by Id.
+    // time-ordered — the same reason SettlementService pages by Id.
     public Task<List<GuildBoardTopicEntity>> GetTopicsAsync(
         Guid guildId, CancellationToken cancellationToken = default) =>
         _dbContext.GuildBoardTopics.AsNoTracking()

@@ -23,7 +23,7 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
     private const string OwnerA = "ulf-player";
     private const string OwnerB = "sigrid-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -83,11 +83,11 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
 
     private async Task<(bool Battle, bool Field, bool Camp, bool Army, bool Trade)> ReadFlagsAsync(HttpClient client, Guid worldId, Planted ids)
     {
-        var battles = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
-        var fields = await client.GetFromJsonAsync<List<FieldBattleReportResponse>>($"/api/v1/worlds/{worldId}/field-reports", SqliteApiFixture.StrictJson, Ct);
-        var camps = await client.GetFromJsonAsync<List<CampReportResponse>>($"/api/v1/worlds/{worldId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
-        var armies = await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", SqliteApiFixture.StrictJson, Ct);
-        var trades = await client.GetFromJsonAsync<List<TradeReportResponse>>($"/api/v1/worlds/{worldId}/trade-reports", SqliteApiFixture.StrictJson, Ct);
+        var battles = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
+        var fields = await client.GetFromJsonAsync<List<FieldBattleReportResponse>>($"/api/v1/worlds/{worldId}/field-reports", ApiFixture.StrictJson, Ct);
+        var camps = await client.GetFromJsonAsync<List<CampReportResponse>>($"/api/v1/worlds/{worldId}/camp-reports", ApiFixture.StrictJson, Ct);
+        var armies = await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", ApiFixture.StrictJson, Ct);
+        var trades = await client.GetFromJsonAsync<List<TradeReportResponse>>($"/api/v1/worlds/{worldId}/trade-reports", ApiFixture.StrictJson, Ct);
         return (
             battles!.Single(r => r.Id == ids.Battle).Read,
             fields!.Single(r => r.Id == ids.Field).Read,
@@ -142,9 +142,9 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
 
     private static async Task<bool> ReadOtherPartyAsync(HttpClient client, Guid worldId, string kind, Guid id) => kind switch
     {
-        "battle" => (await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
-        "field" => (await client.GetFromJsonAsync<List<FieldBattleReportResponse>>($"/api/v1/worlds/{worldId}/field-reports", SqliteApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
-        _ => (await client.GetFromJsonAsync<List<TradeReportResponse>>($"/api/v1/worlds/{worldId}/trade-reports", SqliteApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
+        "battle" => (await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
+        "field" => (await client.GetFromJsonAsync<List<FieldBattleReportResponse>>($"/api/v1/worlds/{worldId}/field-reports", ApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
+        _ => (await client.GetFromJsonAsync<List<TradeReportResponse>>($"/api/v1/worlds/{worldId}/trade-reports", ApiFixture.StrictJson, Ct))!.Single(r => r.Id == id).Read,
     };
 
     [Fact]
@@ -208,8 +208,8 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
         var second = await clientA.PostAsync($"/api/v1/worlds/{worldId}/reports/read", null, Ct);
 
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
-        Assert.Equal(5, (await first.Content.ReadFromJsonAsync<MarkReadResponse>(SqliteApiFixture.StrictJson, Ct))!.MarkedRead);
-        Assert.Equal(0, (await second.Content.ReadFromJsonAsync<MarkReadResponse>(SqliteApiFixture.StrictJson, Ct))!.MarkedRead);
+        Assert.Equal(5, (await first.Content.ReadFromJsonAsync<MarkReadResponse>(ApiFixture.StrictJson, Ct))!.MarkedRead);
+        Assert.Equal(0, (await second.Content.ReadFromJsonAsync<MarkReadResponse>(ApiFixture.StrictJson, Ct))!.MarkedRead);
         Assert.Equal((true, true, true, true, true), await ReadFlagsAsync(clientA, worldId, ids));
         Assert.False(await ReadOtherPartyAsync(clientB, worldId, "battle", ids.Battle));
     }
@@ -220,11 +220,11 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
         using var clientA = ClientOf(OwnerA);
         var worldId = await NewWorldAsync();
         var ids = await PlantAllAsync(worldId, OwnerA, OwnerB);
-        Assert.False((await clientA.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{ids.Battle}", SqliteApiFixture.StrictJson, Ct))!.Read);
+        Assert.False((await clientA.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{ids.Battle}", ApiFixture.StrictJson, Ct))!.Read);
 
         await clientA.PostAsync($"/api/v1/worlds/{worldId}/reports/battle/{ids.Battle}/read", null, Ct);
 
-        Assert.True((await clientA.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{ids.Battle}", SqliteApiFixture.StrictJson, Ct))!.Read);
+        Assert.True((await clientA.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{ids.Battle}", ApiFixture.StrictJson, Ct))!.Read);
     }
 
     [Fact]

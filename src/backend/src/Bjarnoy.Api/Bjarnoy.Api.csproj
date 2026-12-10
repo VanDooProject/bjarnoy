@@ -24,7 +24,6 @@
       run in migrator mode.
     -->
     <ProjectReference Include="..\Bjarnoy.Migrations.PostgreSql\Bjarnoy.Migrations.PostgreSql.csproj" />
-    <ProjectReference Include="..\Bjarnoy.Migrations.Sqlite\Bjarnoy.Migrations.Sqlite.csproj" />
   </ItemGroup>
 
 </Project>

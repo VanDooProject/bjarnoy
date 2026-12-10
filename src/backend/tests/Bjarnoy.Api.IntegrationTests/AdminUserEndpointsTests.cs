@@ -17,9 +17,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// (with its self-action guard), and that the status change is actually
 /// enforced elsewhere (login, and <see cref="Bjarnoy.Api.Auth.ActiveUserEndpointFilter"/>).
 /// </summary>
-public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -280,7 +280,7 @@ public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFi
             Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, founded.StatusCode);
-        var problem = await founded.Content.ReadFromJsonAsync<AuthErrorResponse>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await founded.Content.ReadFromJsonAsync<AuthErrorResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal("user_locked", problem!.Error);
     }
 
@@ -300,7 +300,7 @@ public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFi
         var loginResponse = await client.PostJsonAsync(
             "/api/v1/auth/login", new LoginRequest(userName, "correct-horse-battery"), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, loginResponse.StatusCode);
-        var problem = await loginResponse.Content.ReadFromJsonAsync<AuthErrorResponse>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await loginResponse.Content.ReadFromJsonAsync<AuthErrorResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal("user_banned", problem!.Error);
     }
 

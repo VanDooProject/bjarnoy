@@ -20,7 +20,7 @@ public sealed class ForwardedHeadersTests
         // that builds an absolute URL from the request — the OpenAPI document's
         // `servers` entry, which Scalar then fetches — would otherwise emit
         // http:// and be blocked as mixed content on an https:// page.
-        await using var factory = BjarnoyApiFactory.Sqlite().WithDiagnostics(exposeApiReference: true);
+        await using var factory = BjarnoyApiFactory.Create().WithDiagnostics(exposeApiReference: true);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-Proto", "https");
         client.DefaultRequestHeaders.Add("X-Forwarded-Host", "bjarnoy.example");
@@ -36,7 +36,7 @@ public sealed class ForwardedHeadersTests
     public async Task Without_the_header_the_scheme_is_what_the_connection_says()
     {
         // No proxy, no pretending: a plain HTTP request stays http.
-        await using var factory = BjarnoyApiFactory.Sqlite().WithDiagnostics(exposeApiReference: true);
+        await using var factory = BjarnoyApiFactory.Create().WithDiagnostics(exposeApiReference: true);
         using var client = factory.CreateClient();
 
         using var document = JsonDocument.Parse(
@@ -55,7 +55,7 @@ public sealed class ForwardedHeadersTests
         // visitor. The plot-suggestion endpoint is the only reader of it, and
         // it answers here without any world existing — a 400/404 still proves
         // the pipeline ran with the forwarded address rather than throwing.
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         await factory.MigrateAsync(Ct);
         using var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.7");

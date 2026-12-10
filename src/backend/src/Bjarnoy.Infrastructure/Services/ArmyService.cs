@@ -1481,8 +1481,8 @@ public sealed class ArmyService(
                 .Where(g => g.Settlement!.WorldId == worldId)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            // The due ones, oldest departure first: compared and sorted here because SQLite can neither compare nor ORDER BY a
-            // DateTimeOffset in SQL, and a world has few gatherings at a time.
+            // The due ones, oldest departure first: compared and sorted here (a leftover from SQLite support; can move
+            // into SQL), and a world has few gatherings at a time.
             due = [.. due.Where(g => g.DepartAt <= now).OrderBy(g => g.DepartAt).ThenBy(g => g.Id)];
             var resolved = false;
             foreach (var gathering in due)

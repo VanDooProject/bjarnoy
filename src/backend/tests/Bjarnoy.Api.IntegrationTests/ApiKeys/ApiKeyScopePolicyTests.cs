@@ -15,7 +15,7 @@ public sealed class ApiKeyScopePolicyTests
 {
     private static async Task<Dictionary<string, RouteEndpoint>> ApiEndpointsAsync()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         var mapped = new Dictionary<string, RouteEndpoint>();

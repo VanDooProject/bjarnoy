@@ -294,5 +294,5 @@ docker compose -f deploy/docker-compose.yaml --project-directory . \
 context against `deploy/` instead of the repository root. It is what Coolify
 passes too.
 
-For the single-container SQLite deployment — no compose, no PostgreSQL — see
+To run the image on its own against a PostgreSQL of your own, see
 `docs/tech/backend.md`, "The image".

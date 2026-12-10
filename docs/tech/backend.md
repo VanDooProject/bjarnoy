@@ -19,13 +19,14 @@ src/backend/
       Buildings/                  catalogue, build queue, settlement rules
     Bjarnoy.Infrastructure        EF Core model, migrator, world service
     Bjarnoy.Migrations.PostgreSql generated migrations, PostgreSQL dialect
-    Bjarnoy.Migrations.Sqlite     generated migrations, SQLite dialect
     Bjarnoy.ServiceDefaults       telemetry, health checks, resilience
     Bjarnoy.Api                   minimal API + migrator CLI + SPA host
     Bjarnoy.AppHost               Aspire orchestration for local dev
   tests/
     Bjarnoy.Domain.Tests          hex maths, noise, generation
+    Bjarnoy.Infrastructure.Tests  services and EF model over a real database
     Bjarnoy.Api.IntegrationTests  the real app over a real database
+    Bjarnoy.TestSupport           the PostgreSQL test server both of those share
     Bjarnoy.AppHost.Tests         the real Aspire orchestration, driven by a real browser
 ```
 
@@ -43,7 +44,8 @@ cd src/backend
 dotnet run --project src/Bjarnoy.AppHost
 ```
 
-Just the API, against a local SQLite file, migrating itself on startup:
+Just the API, against a PostgreSQL on `localhost:5432` (the connection string in
+`appsettings.Development.json`), migrating itself on startup:
 
 ```bash
 cd src/backend
@@ -55,12 +57,21 @@ Tests:
 ```bash
 cd src/backend
 dotnet test --project tests/Bjarnoy.Domain.Tests
+dotnet test --project tests/Bjarnoy.Infrastructure.Tests
 dotnet test --project tests/Bjarnoy.Api.IntegrationTests
 dotnet test --project tests/Bjarnoy.AppHost.Tests
 ```
 
-The PostgreSQL half of the integration suite needs Docker. Without it those
-tests skip with a stated reason rather than failing.
+`Bjarnoy.Infrastructure.Tests` and `Bjarnoy.Api.IntegrationTests` need Docker:
+each test run starts one `postgres:18-alpine` container (Testcontainers) through
+`PostgresTestServer` in `Bjarnoy.TestSupport`. Without Docker they fail rather
+than skip.
+
+The server migrates a database called `bjarnoy_template` once when it starts;
+every test class then gets its own database as a
+`CREATE DATABASE ... TEMPLATE bjarnoy_template` copy, which is a file copy of an
+already migrated schema and is dropped again when the class is done. Tests of
+the migrations themselves ask for an empty database instead.
 
 `Bjarnoy.AppHost.Tests` starts the exact orchestration `dotnet run --project
 src/Bjarnoy.AppHost` does (Postgres, migrator, API, frontend dev server) via
@@ -74,33 +85,19 @@ chromium` from the test project's directory after a build.
 
 ## Database
 
-One EF Core model, two providers:
+One EF Core model on PostgreSQL, the only supported provider. The connection
+string comes from `Database:ConnectionString` or the `gamedb` connection string
+(which Aspire supplies in an orchestrated run); the named one wins.
 
-| Provider | For |
-|---|---|
-| `Sqlite` (default) | a single-container deployment, and local dev |
-| `PostgreSql` | hosted, multi-world play |
-
-Selected with `Database:Provider`; the connection string comes from
-`Database:ConnectionString` or the `gamedb` connection string (which Aspire
-supplies in an orchestrated run).
-
-Because EF Core migrations are provider-specific SQL, each provider has its own
-migrations assembly. Adding a migration means adding it twice:
+The migrations live in `Bjarnoy.Migrations.PostgreSql`. Adding one:
 
 ```bash
 cd src/backend
-dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.Sqlite      --startup-project src/Bjarnoy.Migrations.Sqlite
-dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.PostgreSql  --startup-project src/Bjarnoy.Migrations.PostgreSql
+dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.PostgreSql --startup-project src/Bjarnoy.Migrations.PostgreSql
 ```
 
-CI fails the build if the model has moved on from either set, so forgetting the
-second one is caught rather than discovered in production.
-
-Nothing in the model may use a provider-only construct, or the other provider's
-migrations stop building. The integration suite runs the same tests against both
-for that reason — it is how the "SQLite cannot ORDER BY a `DateTimeOffset`" bug
-was found.
+CI fails the build if the model has moved on from the migrations, so forgetting
+one is caught rather than discovered in production.
 
 ## The migrator
 
@@ -138,7 +135,7 @@ duration, so a second runner waits rather than double-applying.
 
 `Database:MigrateOnStartup` migrates in-process instead. It is off by default —
 a failed migration should fail the deploy, not half the replicas — and exists
-for local SQLite runs.
+for local runs.
 
 ## World generation
 
@@ -522,11 +519,13 @@ authorization policy:
 | `GET /admin/activity/users?page=&pageSize=&sort=` | Every non-system user, paged and sorted newest-active-first, including users who have never been tracked (`lastActiveAtUtc: null`). |
 | `GET /admin/activity/users/{userId}?from=&to=` | One user's session windows in the range, plus session count and total active duration. |
 
-### The `DateTimeOffset` translation limitation
+### Comparing `DateTimeOffset` in memory
 
-EF Core's SQLite provider cannot translate a relational comparison (`<`,
-`>=`, `ORDER BY`, ...) on a `DateTimeOffset` column — only equality does. This
-shows up in three places in this area:
+The services here were written when SQLite was still a supported provider,
+whose EF Core provider cannot translate a relational comparison (`<`, `>=`,
+`ORDER BY`, ...) on a `DateTimeOffset` column. PostgreSQL has no such limit; the
+workaround is still in place and can move into SQL. It shows up in three places
+in this area:
 
 - `UserActivityService` orders sessions by `Id` (a UUIDv7, sorting
   chronologically anyway) instead of `LastSeenAtUtc` to find the session to
@@ -542,11 +541,7 @@ shows up in three places in this area:
 
 The same "load, then compare/order in memory" idiom already existed before
 this feature (`WorldService.TriggerDueEndbossesAsync`); it is now used in
-three places here too. It's one code path, identical on SQLite and
-PostgreSQL — worth knowing about up front before adding a fourth service that
-naively puts a `DateTimeOffset` comparison in a LINQ `Where`/`OrderBy` that
-EF is expected to translate to SQL, since that fails silently in some
-provider/query shapes and loudly (`InvalidOperationException`) in others.
+three places here too.
 
 ## The image
 
@@ -562,16 +557,13 @@ hashed asset 404s — and loses its precompressed `.br`/`.gz` variants.
 ```bash
 git submodule update --init            # the tile art the frontend imports
 docker build -f deploy/Dockerfile -t bjarnoy .
-docker run --rm -v bjarnoy-data:/data bjarnoy --migrate
-docker run --rm -p 8080:8080 -v bjarnoy-data:/data bjarnoy
+docker run --rm -e Database__ConnectionString="$db" bjarnoy --migrate
+docker run --rm -p 8080:8080 -e Database__ConnectionString="$db" bjarnoy
 ```
 
-The image defaults to SQLite at `/data/bjarnoy.db`. Point it at PostgreSQL with
-
-```bash
--e Database__Provider=PostgreSql \
--e Database__ConnectionString='Host=…;Database=…;Username=…;Password=…'
-```
+The image has no database of its own: `$db` is a PostgreSQL connection string,
+`Host=…;Database=…;Username=…;Password=…`. `deploy/docker-compose.yaml` wires
+one up.
 
 Two things in the build are easy to miss:
 
@@ -684,7 +676,7 @@ token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to
     409 `providerAlreadyLinked`, 403 `accountDisabled` (banned; a banned account's link code is consumed), 401
     `authentication_required` and 403 `forbidden` (link only, see above)
 - **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
-  (ids are time-ordered, the lifetime is fixed; SQLite cannot compare the `DateTimeOffset` column in SQL).
+  (ids are time-ordered, the lifetime is fixed; the expiry is compared in memory).
 - **Callback URL**: `https://<public host>/api/v1/auth/external/<provider>/callback`, built by `ExternalLoginUrls` from
   `Auth:External:PublicBaseUrl` (env `Auth__External__PublicBaseUrl`, the origin the API is reachable at, e.g.
   `https://bjarnoy.example`; an absolute http(s) URL, a trailing slash is ignored) and never from the request: the Host
@@ -732,7 +724,7 @@ requests racing with one code get one success. The tracker is told about the sto
   enable, disable, recovery codes) → 429 `tooManyAttempts`, even for a right code, until the window has passed. A check
   first inserts its failure row, then counts, and gives the row back on a right code or a refusal: of any number of parallel
   requests only the first ten can see a count within the limit. A refused request also gives its challenge attempt back. The
-  window is compared as unix seconds (SQLite cannot compare a `DateTimeOffset` column in SQL). Each new challenge deletes old
+  window is compared as unix seconds. Each new challenge deletes old
   failure rows and prunes spent challenges (oldest 200 rows).
 - **Secret**: 20 random bytes, base32 in the QR/otpauth URI (`otpauth://totp/Bjarnøy:<username>?...issuer=Bjarnøy`),
   stored encrypted with ASP.NET Data Protection (`UserEntity.TotpSecretEncrypted`). The key ring is kept in the
@@ -755,7 +747,7 @@ requests racing with one code get one success. The tracker is told about the sto
   → 204, 404 for an unknown user. Clears secret, step, recovery codes, challenges and failures, revokes all the user's refresh tokens, and logs an information line with the admin and the user id (there
   is no audit table). `AdminUserResponse.twoFactorEnabled` tells the admin view whether to offer it.
 - Entities and migration: three columns on `users`, tables `user_recovery_codes`, `two_factor_challenges`,
-  `two_factor_failures`, and `DataProtectionKeys`, for SQLite and PostgreSQL.
+  `two_factor_failures`, and `DataProtectionKeys`.
 
 ## Not in here yet
 
