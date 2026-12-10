@@ -309,14 +309,17 @@ gets a 401 before streaming; the client refreshes the token once and reconnects)
 client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
 revoked while its stream is open is not noticed; the stream ends at the key's expiry.
 
-Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`
-and `resync` ("refresh everything", also sent when a subscriber's queue of 64 overflowed). `foreignArmies` has no publisher
-until the foreign-army poll goes away.
+Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`,
+`fog` (what the owner sees and has explored: the fog window and its overview) and `resync` ("refresh everything", also sent
+when a subscriber's queue of 64 overflowed). `foreignArmies` is published by the army scheduler's sight items and by
+`GuildService` when a treaty is made or broken; owner `foreignArmies` events are throttled to one per second per (world,
+owner), the first immediate and later ones folded into one trailing event.
 
 Phase 1 removed the reports poll, phase 2a the renown and trade polls (trade deliveries and offer expiry are now settled by
-the settlement due scheduler, which publishes `trade`). The world settlements and camps polls stay in `pollLive` until
-phase 3: the world settlements also carry exploration and guild-less visibility, which publish nothing yet. Their events
-make updates faster (see `docs/plans/push-channel.md`, "Phases"). The client projects the renown total from `perHour`
+the settlement due scheduler, which publishes `trade`), phase 3 the live poll (settlements, armies, camps, fog) and the 30 s fog
+overview poll: live mode polls nothing. The client refetches the fog overview on `fog`, `armies` and `resync`, and the fog
+window also at the next hex an army of its own or a guildmate's crosses inside it (the server publishes no event per hex; the
+window is refetched at least 1 s apart). The client projects the renown total from `perHour`
 between refetches. `worldSettlements` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
 world (leading edge immediate, later ones folded into one trailing event); owner events are never throttled. The reports badge on the `/docs` pages loads on mount
 only and is not refreshed by the stream.
@@ -377,6 +380,18 @@ own executor attempt, then `SettleAndFoldAsync` and `SaveAsync`, which publishes
 Field-battle pair times are cached in `ArmyDueCache` keyed by both armies' `Version`, after a route bounding-box and
 time-window prefilter. An army owner event rescans that owner; `resync`, `camps` and `worldSettlements` broadcasts rescan
 the world (a wall encounter for an already-standing wall is due at once).
+
+Sight (`SightIndex`, `SightScanner`, phase 3; `docs/plans/push-channel-phase3.md`): the same scans also fill a per-world index of
+the sight groups (`SightGroups`: a guild, or an owner alone), their standing sight (`RealmSight`: settlement and connected
+tower rings), the armies in the field with their active leg, the fog chunks they touch, the unseen islands and the rival claim
+zones. Only the scheduler writes it; request paths never read it. Items: `sight` (key armyId; due at the next instant the
+army enters, crosses an edge inside, or leaves somebody's sight, `ArmySight.Next`; publishes `foreignArmies` to the viewers
+before and after), `seen` (an indexed army's `Version` changed or it vanished: `foreignArmies` to the groups that saw its old
+or see its new position), `explore` (the army's disc reaches an unseen island or a rival zone: `camps` or `worldSettlements`
+to its group) and `vision` (a group's standing sight or members changed: `foreignArmies`, `fog`, `camps`, `worldSettlements`
+to the old and new members). They write nothing: they publish straight through `IEventBus` with `Nudge: false`, outside
+`ConcurrentWriteExecutor`, and `fog` never nudges a scheduler. Metric `bjarnoy.sight.published` (tag `kind`). A guild change
+reaches the index with the world rescan its broadcast causes, so a membership change takes effect with up to 10 s lag.
 
 `ArmyEntity.Version` and `CampStateEntity.Version` are concurrency tokens, bumped in `GameDbContext.BumpConcurrencyTokens` like
 `SettlementEntity.Version` (a changed unit stack counts as a change of its army). Two settles of the same army, a request and the

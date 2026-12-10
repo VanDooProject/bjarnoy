@@ -230,9 +230,10 @@ table `player_explored_chunks`) + `ExploredAreaService` OR-ing in each
 settlement's explored ring, each tower's, and each in-transit army's
 walked-over ground (§1c's radius, but only ever *appended*, never the live
 per-frame bonus itself) on every fog-chunks request, saved back only for the
-chunks that actually grew. Guild-wide merging (§1a) isn't implemented — the
-persisted set today is exactly the requesting player's own history, same
-single-player scope as everything else in this file's §1a note.
+chunks that actually grew. The guildmates' sources and live discs are merged
+in on every read (`ExploredAreaService.AddVision`: the visible sight and the explored
+ground of the group), but the persisted set is the requesting player's own
+history.
 
 - **Key and layout.** One row per touched 64 x 64-texel chunk, primary key
   `(WorldId, OwnerId, ChunkU, ChunkV)`; the grid is `FogChunkLayout`
@@ -953,7 +954,7 @@ and sprite overhang). Outside the window the mask reads unknown, so only the
 vision discs count there; before the first mask arrives the cull is vision-only.
 No extra request or response field: the fog-chunks read already carries it.
 
-**Not done here** (still the plans above): guild-shared sources (§1a), the
+**Not done here** (still the plans above): the
 per-player raw-distance-buffer tier of the cache (only the final PNG is cached),
 eager prefetch of a player's own history on session start, and the §2.8 debug
 panel rewrite.

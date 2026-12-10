@@ -1,6 +1,6 @@
 # Push channel phase 3: sight entry, chunk index, exploration events
 
-Status: spec, waiting on owner decisions D1–D4 (§0). Checked against `feat/push-army-scheduler` at 96ea0c400.
+Status: decided (D1 = A, D2 = F1, D3 lag allowed with refetch on `fog`, `armies`, `resync`, D4 guildmates keep the stretch); implemented. Checked against `feat/push-army-scheduler` at 96ea0c400.
 Paths are relative to `src/backend/src` unless noted. **[uncertain]** marks something not fully traced.
 
 ## 0. Findings that change the approved design
