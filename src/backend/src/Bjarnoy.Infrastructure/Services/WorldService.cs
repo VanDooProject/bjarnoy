@@ -521,7 +521,8 @@ public sealed class WorldService(
         // everything before the settlements themselves. Reports (battle, field
         // battle, camp, trade) are not deleted: they belong to the players.
         await _dbContext.Shipments
-            .Where(s => settlementIds.Contains(s.FromSettlementId) || settlementIds.Contains(s.ToSettlementId))
+            .Where(s => (s.FromSettlementId != null && settlementIds.Contains(s.FromSettlementId.Value))
+                || (s.ToSettlementId != null && settlementIds.Contains(s.ToSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         await _dbContext.TradeOffers

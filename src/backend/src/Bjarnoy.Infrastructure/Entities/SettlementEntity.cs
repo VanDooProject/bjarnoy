@@ -325,6 +325,7 @@ public class SettlementEntity
                 Buildings.Add(new PlacedBuildingEntity
                 {
                     SettlementId = Id,
+                    IslandId = IslandId,
                     Q = placed.Coord.Q,
                     R = placed.Coord.R,
                     Type = placed.Type,
@@ -486,9 +487,21 @@ public class PlacedBuildingEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement the building belongs to; null when it belongs to no one (its settlement ended with its Longhouse and no realm
+    /// has taken it over yet, <c>docs/design/economy.md</c>). Such a building stays on <see cref="IslandId"/>.
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The island the building stands on. Always set, owner or not: a building that belongs to no one is found through its island
+    /// (and the island's world), not through a settlement.
+    /// </summary>
+    public Guid IslandId { get; set; }
+
+    public IslandEntity? Island { get; set; }
 
     public int Q { get; set; }
 

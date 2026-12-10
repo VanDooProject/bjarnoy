@@ -527,17 +527,16 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// Whether anything but bare ground stands on <paramref name="hex"/>: a building of any player (a level-0 foundation
-    /// included), a settlement centre (a ruin's too) or a wildlife camp. Giants are the map's, checked through the giant index.
+    /// Whether anything but bare ground stands on <paramref name="hex"/>: a building (of any player, or of no one; a level-0 foundation
+    /// included; a settlement's centre always holds its Longhouse or beach camp) or a wildlife camp. Giants are the map's, checked through
+    /// the giant index.
     /// The one occupancy fact a beach camp site (<see cref="BeachCamp.CheckSite"/>) and a founding hex
     /// (<see cref="Founding.IsHexFoundable"/>) need from the database, at dispatch and again on arrival.
     /// </summary>
     private async Task<bool> IsHexOccupiedAsync(Guid worldId, HexCoord hex, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (await _dbContext.PlacedBuildings.AsNoTracking()
-                .AnyAsync(b => b.Settlement!.WorldId == worldId && b.Q == hex.Q && b.R == hex.R, cancellationToken).ConfigureAwait(false)
-            || await _dbContext.Settlements.AsNoTracking()
-                .AnyAsync(s => s.WorldId == worldId && s.CentreQ == hex.Q && s.CentreR == hex.R, cancellationToken).ConfigureAwait(false))
+                .AnyAsync(b => b.Island!.WorldId == worldId && b.Q == hex.Q && b.R == hex.R, cancellationToken).ConfigureAwait(false))
         {
             return true;
         }

@@ -20,6 +20,16 @@ public static class WorldPalisades
         userId == SystemUserIds.Abandoned ? settlementId : userId;
 
     /// <summary>
+    /// The key of a wall or bridge that belongs to no one (its settlement ended with its Longhouse): no account and no settlement shares it,
+    /// so it opens for nobody and is nobody's friend's.
+    /// </summary>
+    public static readonly Guid NoOwnerKey = Guid.Empty;
+
+    /// <summary><see cref="OwnerKeyOf(Guid, Guid)"/> for a building row, <see cref="NoOwnerKey"/> when it belongs to no settlement.</summary>
+    public static Guid OwnerKeyOf(Guid? userId, Guid? settlementId) =>
+        userId is { } user && settlementId is { } settlement ? OwnerKeyOf(user, settlement) : NoOwnerKey;
+
+    /// <summary>
     /// Every wall hex of <paramref name="worldId"/> with the instant it stands from (<see cref="TimedWall.StandingFrom"/>), the one read of the
     /// world's walls that route planning (<see cref="IndexAsync"/>) and the re-routing of armies already marching (<c>ArmyService</c>) share:
     /// <list type="bullet">
@@ -41,9 +51,9 @@ public static class WorldPalisades
         ArgumentNullException.ThrowIfNull(db);
         var rows = await db.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.Settlement!.WorldId == worldId
+            .Where(b => b.Island!.WorldId == worldId
                 && (b.Type == BuildingType.Palisade || b.Type == BuildingType.PalisadeGate))
-            .Select(b => new { b.Q, b.R, b.Type, b.Level, b.SettlementId, b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null, b.StandingSince })
+            .Select(b => new { b.Q, b.R, b.Type, b.Level, b.SettlementId, UserId = (Guid?)b.Settlement!.UserId, OutsideRealm = b.OutsideRealmSince != null, b.StandingSince })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var orders = await db.BuildOrders
@@ -158,7 +168,7 @@ public static class WorldPalisades
         int q = coord.Q, r = coord.R;
         var rows = await db.PlacedBuildings
             .AsNoTracking()
-            .Where(b => b.Settlement!.WorldId == worldId
+            .Where(b => b.Island!.WorldId == worldId
                 && (b.Type == BuildingType.Palisade || b.Type == BuildingType.PalisadeGate)
                 && b.Q >= q - 1 && b.Q <= q + 1 && b.R >= r - 1 && b.R <= r + 1)
             .Select(b => new { b.Q, b.R, b.Type })

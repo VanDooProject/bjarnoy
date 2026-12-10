@@ -1760,7 +1760,7 @@ public sealed class SettlementService(
         Guid islandId, Guid settlementId, HexCoord coord, CancellationToken cancellationToken)
     {
         var shrineTypesOnIsland = await _dbContext.PlacedBuildings
-            .Where(b => b.Settlement!.IslandId == islandId
+            .Where(b => b.IslandId == islandId
                 && (b.SettlementId != settlementId || b.Q != coord.Q || b.R != coord.R))
             .Select(b => b.Type)
             .ToListAsync(cancellationToken)

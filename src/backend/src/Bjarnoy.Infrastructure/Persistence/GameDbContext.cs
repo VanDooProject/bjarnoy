@@ -235,6 +235,31 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     }
 
     /// <summary>
+    /// A building row always carries the island it stands on (<see cref="PlacedBuildingEntity.IslandId"/>): a new one of a settlement that
+    /// does not name it yet gets its settlement's island, so a row added through the context directly cannot end up on no island.
+    /// </summary>
+    private void FillBuildingIslands()
+    {
+        var added = ChangeTracker.Entries<PlacedBuildingEntity>()
+            .Where(e => e.State == EntityState.Added && e.Entity.IslandId == Guid.Empty && e.Entity.SettlementId is not null)
+            .Select(e => e.Entity)
+            .ToList();
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        var tracked = ChangeTracker.Entries<SettlementEntity>().ToDictionary(e => e.Entity.Id, e => e.Entity.IslandId);
+        foreach (var building in added)
+        {
+            var settlementId = building.SettlementId!.Value;
+            building.IslandId = tracked.TryGetValue(settlementId, out var islandId)
+                ? islandId
+                : Settlements.AsNoTracking().Where(s => s.Id == settlementId).Select(s => s.IslandId).First();
+        }
+    }
+
+    /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
     /// is a child row (building, queue order, garrison stack, training order,
@@ -244,6 +269,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     private void BumpConcurrencyTokens()
     {
         ChangeTracker.DetectChanges();
+        FillBuildingIslands();
 
         var touched = new HashSet<Guid>();
         foreach (var entry in ChangeTracker.Entries())
@@ -264,8 +290,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
-                case PlacedBuildingEntity child:
-                    touched.Add(child.SettlementId);
+                case PlacedBuildingEntity { SettlementId: { } owner }:
+                    touched.Add(owner);
                     break;
                 case BuildOrderEntity child:
                     touched.Add(child.SettlementId);
@@ -467,8 +493,14 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             building.Property(b => b.Id).ValueGeneratedNever();
             building.Property(b => b.Type).HasConversion<int>();
 
-            // A hex holds one building.
+            // A hex holds one building. A building that belongs to no one has no settlement (SettlementId null), so the index does not
+            // constrain it: the island is what it hangs on.
             building.HasIndex(b => new { b.SettlementId, b.Q, b.R }).IsUnique();
+
+            building.HasOne(b => b.Island)
+                .WithMany()
+                .HasForeignKey(b => b.IslandId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<BuildOrderEntity>(order =>
@@ -1253,17 +1285,22 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             shipment.Property(s => s.Id).ValueGeneratedNever();
             shipment.Property(s => s.CargoResource).HasConversion<int>();
 
+            // A trade goes on when one end disappears (a destroyed Longhouse ends its settlement and deletes its offers): the carts keep
+            // travelling, so a shipment outlives its offer and either settlement; the ends just become null.
             shipment.HasOne<TradeOfferEntity>().WithMany()
                 .HasForeignKey(s => s.OfferId)
-                .OnDelete(DeleteBehavior.Cascade);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasOne<SettlementEntity>().WithMany()
                 .HasForeignKey(s => s.FromSettlementId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasOne<SettlementEntity>().WithMany()
                 .HasForeignKey(s => s.ToSettlementId)
-                .OnDelete(DeleteBehavior.Restrict);
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.SetNull);
 
             shipment.HasIndex(s => s.OfferId);
             shipment.HasIndex(s => new { s.ToSettlementId, s.DeliveredAt, s.ArrivesAt });
