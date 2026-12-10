@@ -117,7 +117,10 @@ public sealed class BroadcastThrottleTests
         time.Advance(TimeSpan.FromSeconds(0.9));
         bus.Publish(new PushEvent(World, "a", PushKind.Armies));
 
-        Assert.Equal([PushKind.ForeignArmies, PushKind.Armies], (await DrainAsync(a)).Select(e => e.Kind));
+        // The folded burst has not come out yet; the other owner's single event never gets a trailing one.
+        time.Advance(InProcessEventBus.ForeignArmiesWindow - TimeSpan.FromSeconds(0.9));
+
+        Assert.Equal([PushKind.ForeignArmies, PushKind.Armies, PushKind.ForeignArmies], (await DrainAsync(a)).Select(e => e.Kind));
         Assert.Single(await DrainAsync(b));
     }
 
