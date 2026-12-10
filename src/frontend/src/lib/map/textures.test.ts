@@ -1741,6 +1741,19 @@ describe('wildlife camps', () => {
       expect(baseTextureFor(textures, drawn, art.riverArt)).toBe('base-SE-1');
       expect(topTextureFor(textures, drawn, art.riverArt)).toBe('bearrapids-SE-guarded');
     });
+
+    it('draws the cleared river base under the cleared top once the camp is empty', () => {
+      const textures = emptyTileTextures();
+      withCamp(textures, 'otterslide', ['E', 'NE', 'SE']);
+      const bases = Object.fromEntries(ORIENTATIONS.map((o) => [o, [`base-${o}-0`, `base-${o}-1`]]));
+      (textures.baseIndexed as Record<string, unknown>).otterslide = bases;
+      const guarded = campTile('otterslide', 'E');
+      const tile = { ...guarded, camp: { ...guarded.camp!, empty: true } };
+      const art = campArtFor(textures, tile, straight('W', 'E'))!;
+      const drawn = { ...tile, orientation: art.orientation };
+      expect(baseTextureFor(textures, drawn, art.riverArt)).toBe(`base-${art.orientation}-0`);
+      expect(topTextureFor(textures, drawn, art.riverArt)).toBe(`otterslide-${art.orientation}-cleared`);
+    });
   });
 });
 
