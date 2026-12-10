@@ -13,6 +13,9 @@ public sealed record CreateGroupConversationRequest(
 /// <param name="Kind"><c>direct</c>, <c>group</c> or <c>guild</c>.</param>
 public sealed record ShareReportRequest([property: Required] Guid WorldId, [property: Required] string Kind, [property: Required] Guid ReportId);
 
+/// <param name="Reports">Reports to preview; the caller must be a party to each (at most 10).</param>
+public sealed record PreviewReportsRequest(IReadOnlyList<ShareReportRequest>? Reports);
+
 /// <param name="Body">May be empty only when <paramref name="Reports"/> has entries.</param>
 /// <param name="Reports">Reports to share; the sender must be a party to each (at most 10).</param>
 public sealed record SendConversationMessageRequest(
