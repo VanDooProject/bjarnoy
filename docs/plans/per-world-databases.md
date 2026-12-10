@@ -55,8 +55,9 @@ registry. This holds for the hub database and for each world database.
 - Several nodes on one world need: the advisory lock for the worker, caches
   (`PerWorldCache`, `WorldIslandCaches`) invalidated over Postgres
   LISTEN/NOTIFY, `InMemoryPlotReservationStore` moved into the world database,
-  row versions or transactions on concurrent writes, and the push channel's
-  `pg_notify` event bus.
+  row versions or transactions on concurrent writes. The push channel's `pg_notify` event bus
+  is done (`docs/plans/push-channel-phase4.md`); with a database per world each node listens on every world database it serves
+  (`IPushDatabases`).
 
 ### Migrator
 
@@ -165,7 +166,7 @@ Documented for later; not part of the current migration path.
 11. Admin split: account admin on the hub, world admin proxied to the world.
 12. Provisioning: create database and role, registry row, deploy an instance.
 13. Several nodes per world: shared cache invalidation, plot reservations in
-    the database, sticky cookie, `pg_notify` event bus.
+    the database, sticky cookie; the `pg_notify` event bus exists, add LISTEN per world database.
 14. Read replicas: read-only context, lag metrics.
 15. Docs: `docs/tech/backend.md`, `deploy/README.md`, AppHost with a hub and
     one world by default.

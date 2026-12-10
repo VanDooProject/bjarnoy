@@ -133,6 +133,12 @@ services:
       # 64-character value once and keeps it, which is what makes already
       # issued tokens survive a redeploy.
       Jwt__SigningKey: ${SERVICE_BASE64_64_JWT}
+      # The push channel's bus: events cross API nodes through PostgreSQL
+      # NOTIFY/LISTEN (the default). The database connection must be direct or
+      # session-pooled, LISTEN does not work through a transaction-pooling
+      # PgBouncer. Another `app` replica needs DueSchedulers__Enabled=false,
+      # so that only one node runs the due schedulers.
+      Push__Bus: PgNotify
       # Seeds the first Admin into an otherwise empty database — a fresh
       # branch deployment has no other way in. Both are no-ops once an Admin
       # (or that username) exists, so this is not a password reset. The
