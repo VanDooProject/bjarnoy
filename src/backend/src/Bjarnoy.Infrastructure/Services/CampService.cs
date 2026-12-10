@@ -105,6 +105,14 @@ public sealed class CampService(GameDbContext dbContext)
             realm.Add(realms[row.Id].DiscsOf(row.Id), row.Buildings);
         }
 
+        // A building that belongs to no one still stands on its hex (and claims nothing).
+        var ownerless = await _dbContext.PlacedBuildings
+            .AsNoTracking()
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Select(b => new { b.Q, b.R, b.Type, b.Level })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        realm.Add([], [.. ownerless.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]);
+
         return realm;
     }
 

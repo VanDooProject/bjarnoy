@@ -235,6 +235,25 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     }
 
     /// <summary>
+    /// A building a settlement dropped from its list (razed, decayed, cancelled) is gone: with the settlement link now optional, EF would
+    /// only clear the link and keep the row, so every row that lost its settlement without
+    /// <see cref="PlacedBuildingEntity.ReleaseToNoOne"/> is deleted here.
+    /// </summary>
+    private void DeleteSeveredBuildings()
+    {
+        foreach (var entry in ChangeTracker.Entries<PlacedBuildingEntity>().ToList())
+        {
+            if (entry.State == EntityState.Modified
+                && entry.Entity.SettlementId is null
+                && !entry.Entity.IsReleasedToNoOne
+                && entry.Property(b => b.SettlementId).OriginalValue is not null)
+            {
+                entry.State = EntityState.Deleted;
+            }
+        }
+    }
+
+    /// <summary>
     /// A building row always carries the island it stands on (<see cref="PlacedBuildingEntity.IslandId"/>): a new one of a settlement that
     /// does not name it yet gets its settlement's island, so a row added through the context directly cannot end up on no island.
     /// </summary>
@@ -270,6 +289,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     {
         ChangeTracker.DetectChanges();
         FillBuildingIslands();
+        DeleteSeveredBuildings();
 
         var touched = new HashSet<Guid>();
         foreach (var entry in ChangeTracker.Entries())
@@ -496,6 +516,8 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
             // A hex holds one building. A building that belongs to no one has no settlement (SettlementId null), so the index does not
             // constrain it: the island is what it hangs on.
             building.HasIndex(b => new { b.SettlementId, b.Q, b.R }).IsUnique();
+
+            building.Ignore(b => b.IsReleasedToNoOne);
 
             building.HasOne(b => b.Island)
                 .WithMany()

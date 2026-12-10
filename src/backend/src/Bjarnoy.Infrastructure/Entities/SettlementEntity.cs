@@ -503,6 +503,35 @@ public class PlacedBuildingEntity
 
     public IslandEntity? Island { get; set; }
 
+    /// <summary>
+    /// Set by <see cref="ReleaseToNoOne"/> and never stored: tells the context that a building taken out of its settlement is to
+    /// stay, owned by no one, instead of being deleted (a building a settlement drops from its list, razed or decayed, has no settlement
+    /// and no claim to stay).
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsReleasedToNoOne { get; private set; }
+
+    /// <summary>
+    /// Takes the building out of its settlement and keeps it, owned by no one (<c>docs/design/economy.md</c>: a destroyed Longhouse ends its
+    /// settlement, the other buildings stay): it is marked outside every realm from <paramref name="at"/> (<see cref="OutsideRealmSince"/>)
+    /// unless it already was, and decays from then until a realm takes it over.
+    /// </summary>
+    public void ReleaseToNoOne(DateTimeOffset at)
+    {
+        Settlement?.Buildings.Remove(this);
+        Settlement = null;
+        SettlementId = null;
+        OutsideRealmSince ??= at;
+        IsReleasedToNoOne = true;
+    }
+
+    /// <summary>A realm took the building over: it belongs to <paramref name="settlementId"/> from now on.</summary>
+    public void TakeOver(Guid settlementId)
+    {
+        SettlementId = settlementId;
+        IsReleasedToNoOne = false;
+    }
+
     public int Q { get; set; }
 
     public int R { get; set; }
