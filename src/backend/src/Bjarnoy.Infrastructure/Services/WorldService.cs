@@ -1068,6 +1068,9 @@ public sealed class WorldService(
         {
             world.EndbossTriggeredAt = now;
             world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
+
+            // The risen land and the wasted islands' camps change much of what every client shows: refetch, and rescan the schedulers.
+            _dbContext.Outbox.AddBroadcast(world.Id, PushKind.Resync);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
