@@ -102,18 +102,21 @@ public sealed class InProcessEventBus : IEventBus
 
         public void Offer(PushEvent pushEvent)
         {
-            if (Volatile.Read(ref _queued) >= SubscriberCapacity)
+            // Reserve a place first, atomically: two publishers cannot both take the last one. The channel has one slot
+            // more than the capacity, so the overflow marker always finds room.
+            if (Interlocked.Increment(ref _queued) > SubscriberCapacity)
             {
+                Interlocked.Decrement(ref _queued);
                 PushMetrics.EventDropped();
-                if (Interlocked.Exchange(ref _overflowed, 1) == 0)
+                if (Interlocked.Exchange(ref _overflowed, 1) == 0 && !_channel.Writer.TryWrite(OverflowMarker))
                 {
-                    _channel.Writer.TryWrite(OverflowMarker);
+                    // Only a completed channel refuses the write; the next overflow must be able to try again.
+                    Volatile.Write(ref _overflowed, 0);
                 }
 
                 return;
             }
 
-            Interlocked.Increment(ref _queued);
             if (!_channel.Writer.TryWrite(pushEvent))
             {
                 Interlocked.Decrement(ref _queued);

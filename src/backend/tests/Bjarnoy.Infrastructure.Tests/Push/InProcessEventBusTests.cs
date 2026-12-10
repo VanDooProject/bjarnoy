@@ -111,4 +111,27 @@ public sealed class InProcessEventBusTests
         bus.Publish(new PushEvent(World, "mine", PushKind.Reports));
         Assert.Equal(PushKind.Reports, Assert.Single(await TakeAsync(subscription, 1)).Kind);
     }
+
+    [Fact]
+    public async Task Concurrent_publishers_never_queue_more_than_the_capacity_and_leave_exactly_one_resync()
+    {
+        var bus = new InProcessEventBus();
+        using var slow = bus.Subscribe(World, "slow");
+        const int publishers = 8;
+        const int perPublisher = 200;
+
+        await Task.WhenAll(Enumerable.Range(0, publishers).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < perPublisher; i++)
+            {
+                bus.Publish(new PushEvent(World, "slow", PushKind.Settlement));
+            }
+        }, Ct)));
+
+        slow.Close();
+        var received = await TakeAsync(slow, int.MaxValue);
+
+        Assert.Equal(InProcessEventBus.SubscriberCapacity, received.Count(e => e.Kind == PushKind.Settlement));
+        Assert.Equal(PushKind.Resync, Assert.Single(received, e => e.Kind == PushKind.Resync).Kind);
+    }
 }
