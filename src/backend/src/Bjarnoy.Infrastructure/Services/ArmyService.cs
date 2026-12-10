@@ -2169,31 +2169,22 @@ public sealed class ArmyService(
             && now >= moveTransit.Movement.ArrivesAt)
         {
             var destination = moveTransit.Movement.Path[^1];
-            var found = await FindHarbourSettlementAtAsync(
-                army.WorldId, army.SettlementId, destination, cancellationToken)
-                .ConfigureAwait(false);
+            var (outcome, harbourSettlement, byCentre) = await ResolveDockingAsync(army, destination, cancellationToken).ConfigureAwait(false);
 
-            if (found is { Settlement: var harbourSettlement, ByCentre: var byCentre })
+            if (outcome == FleetDockOutcome.Fold)
             {
-                if (harbourSettlement.OwnerId == army.OwnerId)
-                {
-                    // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
-                    // when it landed on the centre; that spot is its new home.
-                    var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
-                    var spot = byCentre ? Army.FleetAnchor(harbourSettlement.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
-                    await FoldIntoDockAsync(army, harbourSettlement, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
-                    return ArmySettleOutcome.FoldedHome;
-                }
+                // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
+                // when it landed on the centre; that spot is its new home.
+                var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
+                var spot = byCentre ? Army.FleetAnchor(harbourSettlement!.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
+                await FoldIntoDockAsync(army, harbourSettlement!, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
+                return ArmySettleOutcome.FoldedHome;
+            }
 
-                // Only a hostile settlement is attacked: one of a guildmate or a guild at peace is not.
-                if (byCentre
-                    && GuildRelations.AreHostile(
-                        await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false),
-                        army.UserId, harbourSettlement.UserId))
-                {
-                    var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement.Id };
-                    return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
-                }
+            if (outcome == FleetDockOutcome.Attack)
+            {
+                var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement!.Id };
+                return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -3093,14 +3084,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// The settlement in <paramref name="worldId"/> a fleet that reached <paramref name="hex"/> docks at: one whose centre is
-    /// there and that has a functioning Harbour or Shipyard (<c>ByCentre</c>), or one with a Harbour or Shipyard standing on that hex. Never
-    /// <paramref name="excludeSettlementId"/> itself — the arriving fleet's own settlement of origin is not a docking target.
-    /// Ownership is left to the caller: a fleet reaching an *owned* one folds into it, while reaching a *foreign* one by its centre
-    /// resolves through battle instead — both need this same lookup first. <see langword="null"/> when there is none.
+    /// What a fleet of <paramref name="army"/> that reached <paramref name="hex"/> on a move order does there, and the settlement it does
+    /// it to (<see cref="FleetDocking.Resolve"/>, the rule the army scheduler's prediction asks too). Never the army's own home. Only a
+    /// hostile settlement is attacked: one of a guildmate or a guild at peace is not.
     /// </summary>
-    private async Task<(SettlementEntity Settlement, bool ByCentre)?> FindHarbourSettlementAtAsync(
-        Guid worldId, Guid? excludeSettlementId, HexCoord hex, CancellationToken cancellationToken)
+    private async Task<(FleetDockOutcome Outcome, SettlementEntity? Settlement, bool ByCentre)> ResolveDockingAsync(
+        ArmyEntity army, HexCoord hex, CancellationToken cancellationToken)
     {
         var candidates = await _dbContext.Settlements
             .Include(s => s.World)
@@ -3110,22 +3099,20 @@ public sealed class ArmyService(
             .Include(s => s.TrainingQueue)
             .Include(s => s.Runes)
             .AsSplitQuery()
-            .Where(s => s.WorldId == worldId && s.Id != excludeSettlementId
+            .Where(s => s.WorldId == army.WorldId && s.Id != army.SettlementId
                 && ((s.CentreQ == hex.Q && s.CentreR == hex.R)
                     || s.Buildings.Any(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.Q == hex.Q && b.R == hex.R)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        foreach (var candidate in candidates)
+        if (candidates.Count == 0)
         {
-            var functioning = candidate.Buildings.Any(b => b.Type.IsDock() && b.OutsideRealmSince == null);
-            var byCentre = candidate.CentreQ == hex.Q && candidate.CentreR == hex.R;
-            if (functioning && (byCentre || candidate.Buildings.Any(b => b.Type.IsDock() && b.Q == hex.Q && b.R == hex.R && b.OutsideRealmSince == null)))
-            {
-                return (candidate, byCentre);
-            }
+            return (FleetDockOutcome.None, null, false);
         }
 
-        return null;
+        var relationOf = await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
+        var sites = candidates.Select(c => c.ToDockSite()).ToList();
+        var (outcome, site, byCentre) = FleetDocking.Resolve(
+            sites, army.SettlementId, hex, army.OwnerId, s => GuildRelations.AreHostile(relationOf, army.UserId, s.UserId));
+        return (outcome, site is null ? null : candidates.First(c => c.Id == site.SettlementId), byCentre);
     }
 
     /// <summary>

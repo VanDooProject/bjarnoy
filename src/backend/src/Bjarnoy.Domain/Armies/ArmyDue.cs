@@ -62,7 +62,10 @@ public sealed record ArmyDueInputs
     /// <summary>The world's speed factor (a camp's build time scales with it).</summary>
     public double SpeedFactor { get; init; } = 1.0;
 
-    /// <summary>Whether a settlement centre or a dock stands on a hex (a fleet that reaches one docks or fights there).</summary>
+    /// <summary>
+    /// Whether a fleet of this army that reaches the hex docks or fights there (<see cref="FleetDocking.Resolve"/> is not
+    /// <see cref="FleetDockOutcome.None"/>): the settle's own rule, not merely "a settlement stands there".
+    /// </summary>
     public Func<HexCoord, bool>? IsDock { get; init; }
 
     /// <summary>The army owner's other armies in transit (the ones <see cref="Army.JoinInstant"/> may join this one with).</summary>
@@ -85,6 +88,12 @@ public sealed record ArmyDueInputs
 
     /// <summary>The instant the army finds a wall built after it set out in its way, when it does (<see cref="WallEncounters.FindEarliest(Movement.Movement, Func{HexCoord, DateTimeOffset, DateTimeOffset, DateTimeOffset?}, DateTimeOffset)"/>).</summary>
     public DateTimeOffset? WallEncounterAt { get; init; }
+
+    /// <summary>
+    /// An instant the settle was already run at and changed nothing: everything due at or before it is skipped, so the army's next later
+    /// instant comes back instead of the one the settle has no answer to (the scheduler would otherwise find it stuck again and again).
+    /// </summary>
+    public DateTimeOffset? NotBefore { get; init; }
 
     /// <summary>When the wasted islands rose (or will rise) and which hexes are the new land; <see langword="null"/> when they do not.</summary>
     public (DateTimeOffset RevealAt, Func<HexCoord, bool> IsRisen)? Risen { get; init; }
@@ -111,13 +120,13 @@ public static class ArmyDue
         ArmyDueAt? best = null;
         void Consider(DateTimeOffset? at, string kind)
         {
-            if (at is { } instant && (best is null || instant < best.Value.At))
+            if (at is { } instant && (inputs.NotBefore is not { } skip || instant > skip) && (best is null || instant < best.Value.At))
             {
                 best = new ArmyDueAt(instant, kind);
             }
         }
 
-        if (OwnAt(army, inputs.SpeedFactor, inputs.IsDock, inputs.Siblings) is { } own)
+        foreach (var own in OwnInstants(army, inputs.SpeedFactor, inputs.IsDock, inputs.Siblings))
         {
             Consider(own.At, own.Kind);
         }
@@ -147,21 +156,41 @@ public static class ArmyDue
     /// </summary>
     public static ArmyDueAt? OwnAt(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null)
     {
+        ArmyDueAt? best = null;
+        foreach (var instant in OwnInstants(army, speedFactor, isDock, siblings))
+        {
+            if (best is null || instant.At < best.Value.At)
+            {
+                best = instant;
+            }
+        }
+
+        return best;
+    }
+
+    /// <summary>Every instant <see cref="OwnAt"/> chooses its earliest from (the army's later ones are what is left when the earliest changed nothing).</summary>
+    public static IEnumerable<ArmyDueAt> OwnInstants(Army army, double speedFactor, Func<HexCoord, bool>? isDock = null, IEnumerable<Army>? siblings = null)
+    {
         ArgumentNullException.ThrowIfNull(army);
         if (army.Location is not ArmyLocation.InTransit { Movement: var movement })
         {
-            return null;
+            yield break;
         }
 
         // Stands (stranded) until its food runs out; the walk to the hex it stops on has nothing due of its own.
         if (movement.IsStranded)
         {
-            return army.StarvesAt is { } starves ? new ArmyDueAt(starves, ArmyDueKinds.Starve) : null;
+            if (army.StarvesAt is { } starves)
+            {
+                yield return new ArmyDueAt(starves, ArmyDueKinds.Starve);
+            }
+
+            yield break;
         }
 
         if (army.GatheringId is not null)
         {
-            return null;
+            yield break;
         }
 
         if (!army.HasHome)
@@ -169,63 +198,56 @@ public static class ArmyDue
             // Army.SettleWithoutHome: starves on the way when the food ends before the leg does, else stops at the end of the leg.
             if (!movement.IsReturning && army.StarvesAt is { } starvesOnTheWay && starvesOnTheWay < movement.ArrivesAt)
             {
-                return new ArmyDueAt(starvesOnTheWay, ArmyDueKinds.Starve);
+                yield return new ArmyDueAt(starvesOnTheWay, ArmyDueKinds.Starve);
+                yield break;
             }
 
-            return movement.IsReturning
+            yield return movement.IsReturning
                 ? new ArmyDueAt(movement.DepartedAt, ArmyDueKinds.Arrive)
                 : new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Arrive);
+            yield break;
         }
 
         if (movement.IsReturning)
         {
-            return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Fold);
+            yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Fold);
+            yield break;
         }
 
-        ArmyDueAt best = new(movement.TurnAroundAt, ArmyDueKinds.Turn);
-        void Consider(DateTimeOffset at, string kind)
-        {
-            if (at < best.At)
-            {
-                best = new ArmyDueAt(at, kind);
-            }
-        }
-
+        yield return new ArmyDueAt(movement.TurnAroundAt, ArmyDueKinds.Turn);
         switch (army.Mission)
         {
             case ArmyMission.Attack or ArmyMission.Raid:
-                Consider(movement.ArrivesAt, ArmyDueKinds.Battle);
+                yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Battle);
                 break;
             case ArmyMission.Hunt:
-                Consider(movement.ArrivesAt, ArmyDueKinds.Hunt);
+                yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Hunt);
                 break;
             case ArmyMission.Found:
-                Consider(movement.ArrivesAt, ArmyDueKinds.Found);
+                yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Found);
                 break;
             case ArmyMission.SetUpCamp:
-                Consider(movement.ArrivesAt + BeachCamp.ScaledBuildDuration(speedFactor), ArmyDueKinds.Camp);
+                yield return new ArmyDueAt(movement.ArrivesAt + BeachCamp.ScaledBuildDuration(speedFactor), ArmyDueKinds.Camp);
                 break;
             case ArmyMission.Support:
-                Consider(movement.ArrivesAt, ArmyDueKinds.Support);
+                yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Support);
                 break;
             case ArmyMission.Move:
                 if (army.IsFleet && isDock?.Invoke(movement.Path[^1]) == true)
                 {
-                    Consider(movement.ArrivesAt, ArmyDueKinds.Arrive);
+                    yield return new ArmyDueAt(movement.ArrivesAt, ArmyDueKinds.Arrive);
                 }
 
                 foreach (var sibling in siblings ?? [])
                 {
                     if (sibling.Id != army.Id && Army.JoinInstant(army, sibling) is { } joinAt)
                     {
-                        Consider(joinAt, ArmyDueKinds.Join);
+                        yield return new ArmyDueAt(joinAt, ArmyDueKinds.Join);
                     }
                 }
 
                 break;
         }
-
-        return best;
     }
 
     /// <summary>

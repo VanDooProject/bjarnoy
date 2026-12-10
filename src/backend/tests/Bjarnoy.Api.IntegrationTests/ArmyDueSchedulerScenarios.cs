@@ -412,6 +412,54 @@ public abstract class ArmyDueSchedulerScenarios : IAsyncLifetime
         await AssertSettledForGoodAsync(plant.WorldId);
     }
 
+    // ------------------------------------------------------------- a fleet that reaches a dock that is not its to take
+
+    /// <summary>A fleet standing five hours at the end of its leg: its arrival must not be indexed as due when the settle does nothing, and it turns round on time.</summary>
+    private async Task AssertFleetArrivalChangesNothingAndTurnsRoundAsync(Plant plant, SettlementEntity home, SettlementEntity other, HexCoord arrival)
+    {
+        var army = NewArmy(home, Line(-10, arrival.Q), [(UnitType.Karve, 3)], standHours: 5);
+        await PlantAsync([home, other], army);
+
+        await ReachAsync(plant.WorldId, ArrivesAt(army));
+        Assert.Equal(0, await ProcessAsync(plant.WorldId));
+        await AssertSettledForGoodAsync(plant.WorldId);
+        Assert.False(await WithDbAsync(async db => (await db.Armies.AsNoTracking().SingleAsync(a => a.Id == army.Id, Ct)).IsReturning));
+        Assert.Equal(0, await WithDbAsync(db => db.BattleReports.CountAsync(Ct)));
+
+        await ReachAsync(plant.WorldId, ArrivesAt(army) + TimeSpan.FromHours(5));
+        Assert.True(await ProcessAsync(plant.WorldId) >= 1);
+        Assert.True(await WithDbAsync(async db => (await db.Armies.AsNoTracking().SingleAsync(a => a.Id == army.Id, Ct)).IsReturning));
+        AssertPublished(plant.WorldId, Marcher, PushKind.Armies);
+        await AssertSettledForGoodAsync(plant.WorldId);
+    }
+
+    [Fact]
+    public async Task A_fleet_that_reaches_the_centre_of_a_guildmates_harbour_settlement_is_not_indexed_as_due_and_turns_round_on_time()
+    {
+        var plant = await PlantWorldAsync();
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var mate = NewSettlement(plant, Defender, new HexCoord(0, 0));
+        mate.Buildings.Add(new PlacedBuildingEntity { SettlementId = mate.Id, Q = 0, R = 1, Type = BuildingType.Harbour, Level = 1 });
+        await SaveAsync(db => db.Guilds.Add(new GuildEntity
+        {
+            WorldId = plant.WorldId, Name = "Mates", Tag = "MATE",
+            Memberships = [new GuildMembershipEntity { UserId = SystemUserIds.Abandoned }, new GuildMembershipEntity { UserId = plant.OtherUser }],
+        }));
+
+        await AssertFleetArrivalChangesNothingAndTurnsRoundAsync(plant, home, mate, new HexCoord(0, 0));
+    }
+
+    [Fact]
+    public async Task A_fleet_that_reaches_a_foreign_dock_that_is_not_the_centre_is_not_indexed_as_due_and_turns_round_on_time()
+    {
+        var plant = await PlantWorldAsync();
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var foreign = NewSettlement(plant, Defender, new HexCoord(0, 5));
+        foreign.Buildings.Add(new PlacedBuildingEntity { SettlementId = foreign.Id, Q = 0, R = 0, Type = BuildingType.Harbour, Level = 1 });
+
+        await AssertFleetArrivalChangesNothingAndTurnsRoundAsync(plant, home, foreign, new HexCoord(0, 0));
+    }
+
     [Fact]
     public async Task A_stranded_army_starves_when_its_food_ends_and_its_owner_is_told_without_a_read()
     {

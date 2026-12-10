@@ -163,6 +163,48 @@ public sealed class ArmyDueTests
         Assert.Equal(ArmyDueKinds.Turn, ArmyDue.NextAt(fleet, new ArmyDueInputs { IsDock = _ => false })!.Value.Kind);
     }
 
+    [Fact]
+    public void An_instant_the_settle_already_changed_nothing_at_is_skipped_and_the_next_later_one_comes_back()
+    {
+        var fleet = Marching(200) with { Stacks = [new UnitStack(UnitType.Karve, 5)] };
+        var movement = MovementOfArmy(fleet);
+        var inputs = new ArmyDueInputs { IsDock = _ => true };
+        Assert.Equal(ArmyDueKinds.Arrive, ArmyDue.NextAt(fleet, inputs)!.Value.Kind);
+
+        var next = ArmyDue.NextAt(fleet, inputs with { NotBefore = movement.ArrivesAt });
+
+        Assert.Equal(new ArmyDueAt(movement.TurnAroundAt, ArmyDueKinds.Turn), next);
+        Assert.Null(ArmyDue.NextAt(fleet, inputs with { NotBefore = movement.TurnAroundAt }));
+    }
+
+    private static FleetDockSite Site(Guid id, string owner, HexCoord centre, bool working = true, params HexCoord[] docks) =>
+        new(id, owner, Guid.NewGuid(), centre, working, docks);
+
+    [Fact]
+    public void A_fleet_folds_into_an_own_settlement_by_its_centre_or_a_dock_hex_but_never_into_its_home()
+    {
+        var home = Site(Guid.NewGuid(), "me", new HexCoord(0, 0), true, new HexCoord(0, 1));
+        var own = Site(Guid.NewGuid(), "me", new HexCoord(10, 0), true, new HexCoord(10, 1));
+
+        Assert.Equal(FleetDockOutcome.Fold, FleetDocking.Resolve([home, own], home.SettlementId, new HexCoord(10, 0), "me", _ => true).Outcome);
+        var byDock = FleetDocking.Resolve([home, own], home.SettlementId, new HexCoord(10, 1), "me", _ => true);
+        Assert.Equal((FleetDockOutcome.Fold, false), (byDock.Outcome, byDock.ByCentre));
+        Assert.Equal(FleetDockOutcome.None, FleetDocking.Resolve([home, own], home.SettlementId, new HexCoord(0, 0), "me", _ => true).Outcome);
+        Assert.Equal(FleetDockOutcome.None, FleetDocking.Resolve([home, own], home.SettlementId, new HexCoord(10, 5), "me", _ => true).Outcome);
+    }
+
+    [Fact]
+    public void A_fleet_attacks_only_the_centre_of_a_hostile_settlement_with_a_working_dock()
+    {
+        var foreign = Site(Guid.NewGuid(), "them", new HexCoord(10, 0), true, new HexCoord(10, 1));
+        var noDock = Site(Guid.NewGuid(), "them", new HexCoord(20, 0), false);
+
+        Assert.Equal(FleetDockOutcome.Attack, FleetDocking.Resolve([foreign], null, new HexCoord(10, 0), "me", _ => true).Outcome);
+        Assert.Equal(FleetDockOutcome.None, FleetDocking.Resolve([foreign], null, new HexCoord(10, 0), "me", _ => false).Outcome);
+        Assert.Equal(FleetDockOutcome.None, FleetDocking.Resolve([foreign], null, new HexCoord(10, 1), "me", _ => true).Outcome);
+        Assert.Equal(FleetDockOutcome.None, FleetDocking.Resolve([noDock], null, new HexCoord(20, 0), "me", _ => true).Outcome);
+    }
+
     private static Army Walking(double provisions, HexCoord from, HexCoord to, Guid? owner = null)
     {
         var path = HexPathfinder.FindPath(from, to, Strip, isLandUnit: true)!;

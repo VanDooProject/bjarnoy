@@ -71,4 +71,21 @@ public sealed class ArmyDueCacheTests
         Assert.True(cache.TryGet(World, a, b, out _));
         Assert.False(cache.TryGet(World, b, c, out _));
     }
+
+    [Fact]
+    public void A_settle_that_changed_nothing_is_remembered_only_while_the_army_is_as_it_was()
+    {
+        var cache = new ArmyDueCache();
+        var a = Army();
+        var at = new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+        cache.MarkUnchanged(World, a.Id, a.Version, at);
+
+        Assert.Equal(at, cache.UnchangedAt(World, a.Id, a.Version));
+        Assert.Null(cache.UnchangedAt(World, a.Id, Guid.NewGuid()));
+        Assert.Null(cache.UnchangedAt(Guid.CreateVersion7(), a.Id, a.Version));
+
+        cache.Prune(World, new HashSet<Guid>());
+        Assert.Null(cache.UnchangedAt(World, a.Id, a.Version));
+    }
 }

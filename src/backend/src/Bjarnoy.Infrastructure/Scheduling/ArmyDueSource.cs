@@ -65,8 +65,18 @@ public sealed class ArmyDueSource(
             }
 
             var armyId = item.RefId!.Value;
+
+            // The state the settle runs against: when it changes nothing, the scan must not come back with the same instant.
+            var version = await dbContext.Armies.AsNoTracking().Where(a => a.Id == armyId).Select(a => (Guid?)a.Version)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            dbContext.ChangeTracker.Clear();
             var changed = await executor.ExecuteAsync(
                 ct => armies.SettleDueAsync(worldId, [armyId], gameNow, ct), cancellationToken).ConfigureAwait(false);
+            if (changed == 0 && version is { } unchangedVersion)
+            {
+                cache.MarkUnchanged(worldId, armyId, unchangedVersion, gameNow);
+            }
+
             return new DueOutcome(changed > 0);
         }
         finally
@@ -118,7 +128,7 @@ public sealed class ArmyDueSource(
         var relationOf = await GuildRelations.LoadAsync(dbContext, world.Id, cancellationToken).ConfigureAwait(false);
         var activeCamps = await LoadAmbushingCampsAsync(world.Id, now, cancellationToken).ConfigureAwait(false);
         var docks = targets.Any(a => domains[a.Id] is { IsFleet: true, Mission: ArmyMission.Move })
-            ? await LoadDocksAsync(world.Id, cancellationToken).ConfigureAwait(false)
+            ? await LoadDockSitesAsync(world.Id, cancellationToken).ConfigureAwait(false)
             : null;
         var risen = await armies.RisenLandAsync(world, cancellationToken).ConfigureAwait(false);
 
@@ -139,7 +149,8 @@ public sealed class ArmyDueSource(
             var inputs = new ArmyDueInputs
             {
                 SpeedFactor = world.SpeedFactor,
-                IsDock = docks is null ? null : docks.Contains,
+                IsDock = docks is null ? null : hex => FleetDocking.Resolve(
+                    docks, entity.SettlementId, hex, entity.OwnerId, s => GuildRelations.AreHostile(relationOf, entity.UserId, s.UserId)).Outcome != FleetDockOutcome.None,
                 Siblings = siblings,
                 Hostile = hostile.Select(o => domains[o.Id]),
                 FieldBattleWith = other => FieldBattleOf(world.Id, entity, domains[entity.Id], byId[other.Id], other),
@@ -147,6 +158,7 @@ public sealed class ArmyDueSource(
                 InsideRealm = activeCamps.InsideRealm,
                 WallEncounterAt = await armies.WallEncounterAtAsync(entity, now, cancellationToken).ConfigureAwait(false),
                 Risen = risen,
+                NotBefore = cache.UnchangedAt(world.Id, entity.Id, entity.Version),
             };
 
             if (ArmyDue.NextAt(army, inputs) is { } due)
@@ -196,20 +208,25 @@ public sealed class ArmyDueSource(
         return ([.. strong.Where(c => !realm.HasBuilding(c.Camp.Coord))], realm.InsideRealm);
     }
 
-    /// <summary>The hexes a fleet docks or fights on when it reaches them: a settlement's centre and a standing Harbour or Shipyard.</summary>
-    private async Task<HashSet<HexCoord>> LoadDocksAsync(Guid worldId, CancellationToken cancellationToken)
+    /// <summary>The settlements as a fleet that reaches one of their hexes sees them (<see cref="FleetDocking"/>).</summary>
+    private async Task<List<FleetDockSite>> LoadDockSitesAsync(Guid worldId, CancellationToken cancellationToken)
     {
-        var centres = await dbContext.Settlements
+        var settlements = await dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.CentreQ, s.CentreR })
+            .Select(s => new { s.Id, s.OwnerId, s.UserId, s.CentreQ, s.CentreR })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var docks = await dbContext.PlacedBuildings
+        var docks = (await dbContext.PlacedBuildings
             .AsNoTracking()
             .Where(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.OutsideRealmSince == null && b.Settlement!.WorldId == worldId)
-            .Select(b => new { b.Q, b.R })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return [.. centres.Select(c => new HexCoord(c.CentreQ, c.CentreR)), .. docks.Select(d => new HexCoord(d.Q, d.R))];
+            .Select(b => new { b.SettlementId, b.Q, b.R })
+            .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .ToLookup(d => d.SettlementId, d => new HexCoord(d.Q, d.R));
+        return [.. settlements.Select(s =>
+        {
+            var hexes = docks[s.Id].ToList();
+            return new FleetDockSite(s.Id, s.OwnerId, s.UserId, new HexCoord(s.CentreQ, s.CentreR), hexes.Count > 0, hexes);
+        })];
     }
 
     /// <summary>

@@ -11,6 +11,8 @@ public sealed class ArmyDueCache
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Dictionary<(Guid Low, Guid High), (Guid LowVersion, Guid HighVersion, DateTimeOffset? At)>> _worlds = [];
 
+    private readonly Dictionary<Guid, Dictionary<Guid, (Guid Version, DateTimeOffset At)>> _unchanged = [];
+
     /// <summary>How many pair predictions are stored (tests and metrics).</summary>
     public int Count
     {
@@ -56,11 +58,47 @@ public sealed class ArmyDueCache
         }
     }
 
+    /// <summary>
+    /// Remembers that settling the army (as <paramref name="version"/> of it) at <paramref name="at"/> changed nothing: the instants up to
+    /// then are not due again (<see cref="Bjarnoy.Domain.Armies.ArmyDueInputs.NotBefore"/>) until the army is written.
+    /// </summary>
+    public void MarkUnchanged(Guid worldId, Guid armyId, Guid version, DateTimeOffset at)
+    {
+        lock (_gate)
+        {
+            if (!_unchanged.TryGetValue(worldId, out var armies))
+            {
+                _unchanged[worldId] = armies = [];
+            }
+
+            armies[armyId] = (version, at);
+        }
+    }
+
+    /// <summary>The instant a settle of the army (as <paramref name="version"/> of it) changed nothing at, or <see langword="null"/>.</summary>
+    public DateTimeOffset? UnchangedAt(Guid worldId, Guid armyId, Guid version)
+    {
+        lock (_gate)
+        {
+            return _unchanged.TryGetValue(worldId, out var armies) && armies.TryGetValue(armyId, out var entry) && entry.Version == version
+                ? entry.At
+                : null;
+        }
+    }
+
     /// <summary>Drops every pair that involves an army that is not in <paramref name="liveArmyIds"/> any more (after a full scan).</summary>
     public void Prune(Guid worldId, IReadOnlySet<Guid> liveArmyIds)
     {
         lock (_gate)
         {
+            if (_unchanged.TryGetValue(worldId, out var unchanged))
+            {
+                foreach (var id in unchanged.Keys.Where(id => !liveArmyIds.Contains(id)).ToList())
+                {
+                    unchanged.Remove(id);
+                }
+            }
+
             if (!_worlds.TryGetValue(worldId, out var pairs))
             {
                 return;
