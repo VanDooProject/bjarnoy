@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { openEventStream, type EventStream } from '../api/eventStream';
-import { projectRenown } from '../lib/economy/renown';
+import { createRenownProjection } from '../lib/economy/renown';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
 import { useReportsStore } from './reports';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
@@ -104,8 +104,8 @@ const pollsStale = new Set<string>();
 // The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
 let eventStream: EventStream | null = null;
 let pushDispatcher: PushDispatcher | null = null;
-/** The last renown the server reported and when it arrived; `syncHud` projects the shown total from it. */
-let renownBase: { renown: RenownResponse; at: number } | null = null;
+/** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
+const renownProjection = createRenownProjection();
 
 // The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
 // map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
@@ -1282,7 +1282,7 @@ export const useWorldStore = defineStore('world', {
       const renown = await api.getRenown(worldId);
       if (this.worldId !== worldId) return;
       // The server's figure is the base `syncHud` projects from until the next `renown` / `resync` event refetches it.
-      renownBase = { renown, at: performance.now() };
+      renownProjection.set(renown, performance.now());
       this.hud.renown = renown;
     },
     /**
@@ -1323,6 +1323,8 @@ export const useWorldStore = defineStore('world', {
     applySettlementResponse(response: SettlementResponse) {
       // A poll that was in flight when the player switched realms answers for the old one: drop it.
       if (response.id !== this.selectedSettlementId) return;
+      // A paused or maintenance world accrues no renown: the projection stands still until it runs again.
+      renownProjection.setRunning(response.world.running, performance.now());
       this.linkedMemberIds = [...response.linkedMemberIds];
       this.model.applyServerSnapshot(response.id, {
         level: response.longhouseLevel,
@@ -1631,7 +1633,7 @@ export const useWorldStore = defineStore('world', {
       this.hud.nextFeast = null;
       this.hud.quests = [];
       this.demoClaimedQuests = 0;
-      renownBase = null;
+      renownProjection.clear();
       this.hud.renown = null;
       this.hud.tradeBoard = [];
       this.hud.myTradeOffers = [];
@@ -2561,9 +2563,8 @@ export const useWorldStore = defineStore('world', {
       }
     },
     syncHud() {
-      if (renownBase) {
-        this.hud.renown = projectRenown(renownBase.renown, (performance.now() - renownBase.at) / 3_600_000);
-      }
+      const renown = renownProjection.project(performance.now());
+      if (renown) this.hud.renown = renown;
       const settlement = this.selectedSettlementId
         ? this.model.getSettlement(this.selectedSettlementId)
         : undefined;
