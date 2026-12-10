@@ -388,8 +388,10 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
         var time = new FakeTimeProvider();
         var failing = true;
         var sent = new ConcurrentQueue<PushEvent>();
+        var firstSend = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         PushNotifySend send = (_, _, payloads, _) =>
         {
+            firstSend.TrySetResult();
             if (failing)
             {
                 throw new InvalidOperationException("database down");
@@ -416,7 +418,7 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
         var lostOne = Guid.CreateVersion7();
         var lostTwo = Guid.CreateVersion7();
         sender.Enqueue(new PushEvent(kept, "ulf", PushKind.Settlement));
-        await Task.Delay(200, Ct);
+        await firstSend.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
         for (var i = 0; i < PgNotifySender.QueueCapacity; i++)
         {
             sender.Enqueue(new PushEvent(kept, "ulf", PushKind.Armies));
