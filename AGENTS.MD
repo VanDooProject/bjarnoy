@@ -396,9 +396,9 @@
   Do this before claiming backend changes are unverified — `dotnet build`/
   `dotnet test` against `src/backend/Bjarnoy.slnx` should run for real, not
   be skipped with a "no SDK in this sandbox, please let CI confirm" note.
-  (The PostgreSQL half of the integration suite and `Bjarnoy.AppHost.Tests`
-  need a working Docker daemon — which this sandbox has, see the Docker
-  bullet below.)
+  (The Infrastructure and Api integration test projects, which run on
+  PostgreSQL, and `Bjarnoy.AppHost.Tests` need a working Docker daemon —
+  which this sandbox has, see the Docker bullet below.)
 - Blender is installable the same way (`sudo apt-get install -y blender`)
   for anything touching 3D/tile-art asset work.
 - **short version (vendored art, needed for `npm run build`/vite/tests): not a plain `git clone`.** `add_repo`
@@ -455,11 +455,11 @@
   `postgres:18-alpine`, `testcontainers/ryuk` all pull and run), so the
   Docker-dependent suites run for real here — "no Docker in the sandbox" is
   not a valid reason to skip them or defer them to CI:
-  - `dotnet test --project tests/Bjarnoy.Api.IntegrationTests` (from
-    `src/backend`) — Testcontainers starts a real PostgreSQL container.
-    `PostgreSqlFixture` silently **skips** its tests instead of failing when
-    the container can't start, so check the summary says `skipped: 0`
-    before claiming the Postgres half was covered.
+  - `dotnet test --project tests/Bjarnoy.Infrastructure.Tests` and
+    `dotnet test --project tests/Bjarnoy.Api.IntegrationTests` (from
+    `src/backend`) — Testcontainers starts a real PostgreSQL container
+    (`PostgresTestServer`, one per test run). Every test there needs it:
+    without a working Docker daemon the fixture fails and so does every test.
   - `Bjarnoy.AppHost.Tests` (full Aspire orchestration: Postgres container +
     API + Vite dev server + .NET Playwright Chromium) also passes, but needs
     the same prep as CI's `aspire-e2e.yml`, otherwise it just hangs until
