@@ -332,7 +332,7 @@ public static class ArmyEndpoints
             return TypedResults.Ok(new VisibleArmiesResponse([], [], []));
         }
 
-        // Settling every own army is what advances them (battles, arrivals, fold-home) — this read is the poll that does it.
+        // Settling every own army is what advances them (battles, arrivals, fold-home) — a push event or a request for this read triggers it.
         var settled = await armies.GetSettledForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
         if (settled is null)
         {

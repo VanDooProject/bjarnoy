@@ -202,9 +202,7 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         // A tower that is cut off from every longhouse of the player's realm on its island (ConnectedRealm) sees nothing: only
         // connected towers add vision and explored rings, the way only they claim ground. Realms are per player, so resolving
         // the guildmates' settlements in the same pass keeps each one's tower connectivity its own.
-        var realms = PlayerRealms.Resolve(allSettlements.Select(s => new PlayerRealms.Row(
-            s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
-            [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+        var realms = RealmSight.ResolveRealms(allSettlements);
 
         var sources = new List<FogVisionSource>();
         var ownDiscs = new List<ExploredDisc>();

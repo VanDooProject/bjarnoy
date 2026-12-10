@@ -1,6 +1,7 @@
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Services;
 
 namespace Bjarnoy.Infrastructure.World;
 
@@ -21,6 +22,18 @@ public sealed record RealmVision(
 /// </summary>
 public static class RealmSight
 {
+    /// <summary>
+    /// The connected realm of every settlement in <paramref name="settlements"/> (a tower cut off from every Longhouse of its player's realm
+    /// on its island sees nothing). Realms are per player, so resolving a whole group's settlements in one pass keeps each one's connectivity its own.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, ConnectedRealm> ResolveRealms(IEnumerable<SettlementEntity> settlements)
+    {
+        ArgumentNullException.ThrowIfNull(settlements);
+        return PlayerRealms.Resolve(settlements.Select(s => new PlayerRealms.Row(
+            s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
+            [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+    }
+
     /// <summary>
     /// One owner's vision sources, explored discs and live army discs at <paramref name="gameNow"/>. Pure: no database, no clock.
     /// </summary>
