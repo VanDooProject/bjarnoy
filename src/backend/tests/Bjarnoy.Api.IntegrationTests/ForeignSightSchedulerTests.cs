@@ -99,6 +99,30 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         AssertNothingPublished(march.Plant.WorldId);
     }
 
+    [Fact]
+    public async Task A_scan_that_runs_after_the_engine_settled_up_to_an_earlier_instant_still_finds_the_crossing_in_between()
+    {
+        var march = await PlantMarchPastDefenderAsync();
+
+        // The engine settled up to a minute before the army steps into sight; the scan only runs half an hour after that step.
+        var entry = Hours(march.Plant, march.Inside[0]);
+        var settledUpTo = entry - TimeSpan.FromMinutes(1);
+        Factory.Time.Advance(entry + TimeSpan.FromMinutes(30) - Factory.Time.GetUtcNow());
+        Factory.Events.Clear();
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var source = scope.ServiceProvider.GetRequiredService<ArmyDueSource>();
+        var items = await source.ScanAsync(march.Plant.WorldId, null, settledUpTo, Ct);
+
+        var crossing = Assert.Single(items, i => i.Kind == ArmyDueKinds.Sight && i.RefId == march.Army.Id);
+        Assert.InRange(crossing.DueAt, settledUpTo + TimeSpan.FromTicks(1), Factory.Time.GetUtcNow());
+
+        // It is due at once, and the viewer is told.
+        var outcome = await source.ProcessAsync(march.Plant.WorldId, crossing, Factory.Time.GetUtcNow(), Ct);
+        Assert.True(outcome.Settled);
+        AssertPublished(march.Plant.WorldId, Defender, PushKind.ForeignArmies);
+    }
+
     // ------------------------------------------------------------------------------------ 2 per-edge refresh and exit
 
     [Fact]

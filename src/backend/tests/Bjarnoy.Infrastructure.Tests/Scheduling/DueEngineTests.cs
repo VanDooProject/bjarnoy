@@ -33,9 +33,17 @@ public sealed class DueEngineTests
         /// <summary>Keeps an item after it was "settled": the predictor and the settle disagree.</summary>
         public bool KeepAfterProcess { get; set; }
 
-        public Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+        /// <summary>Runs inside every scan: a scan takes time, and the clock moves on while it runs.</summary>
+        public Action? OnScan { get; set; }
+
+        /// <summary>The <c>gameNow</c> every scan was given.</summary>
+        public List<DateTimeOffset> ScanNows { get; } = [];
+
+        public Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken)
         {
             Scans.Add((worldId, ownerId));
+            ScanNows.Add(gameNow);
+            OnScan?.Invoke();
             if (ScanFault is { } fault)
             {
                 throw fault;
@@ -125,6 +133,19 @@ public sealed class DueEngineTests
         // Only the item three hours out is left: the sleep is capped, and says why.
         Assert.Equal(rig.Options.WakeCap, second.Delay);
         Assert.Equal(DueWakeReason.Cap, second.Reason);
+    }
+
+    [Fact]
+    public async Task A_scan_is_given_the_instant_the_pass_settled_up_to_not_the_clock_at_the_end_of_the_scan()
+    {
+        var rig = new Rig();
+        var passStartedAt = rig.Worlds.Clock.ToGameTime(rig.Time.GetUtcNow());
+        rig.Source.OnScan = () => rig.Time.Advance(TimeSpan.FromMinutes(5));
+
+        await rig.Engine.IterateAsync(Ct);
+
+        Assert.NotEmpty(rig.Source.ScanNows);
+        Assert.All(rig.Source.ScanNows, now => Assert.Equal(passStartedAt, now));
     }
 
     [Fact]

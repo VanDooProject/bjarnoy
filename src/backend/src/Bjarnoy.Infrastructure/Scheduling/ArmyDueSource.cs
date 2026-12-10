@@ -38,7 +38,7 @@ public sealed class ArmyDueSource(
     /// <summary>The broadcasts that make the army scheduler rescan the whole world: what they announce is no single realm's.</summary>
     public static bool NudgesWholeWorld(PushKind kind) => kind is PushKind.Resync or PushKind.Camps or PushKind.WorldSettlements;
 
-    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         var world = await dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
         if (world is null)
@@ -62,7 +62,7 @@ public sealed class ArmyDueSource(
         }
 
         await ScanArmiesAsync(world, ownerId, entities, items, cancellationToken).ConfigureAwait(false);
-        items.AddRange(await sight.ScanAsync(world, ownerId, entities, world.ToClock().ToGameTime(timeProvider.GetUtcNow()), cancellationToken).ConfigureAwait(false));
+        items.AddRange(await sight.ScanAsync(world, ownerId, entities, gameNow, cancellationToken).ConfigureAwait(false));
         return items;
     }
 

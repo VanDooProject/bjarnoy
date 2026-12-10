@@ -222,8 +222,9 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
         AssertNothingPublished(worldId);
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var items = await scope.ServiceProvider.GetRequiredService<ArmyDueSource>().ScanAsync(worldId, null, Ct);
+        var world = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
         var now = Factory.Time.GetUtcNow();
+        var items = await scope.ServiceProvider.GetRequiredService<ArmyDueSource>().ScanAsync(worldId, null, world.ToClock().ToGameTime(now), Ct);
         Assert.True(items.All(i => i.DueAt > now), "still due: " + string.Join(", ", items.Where(i => i.DueAt <= now).Select(i => $"{i.Kind}@{i.DueAt:O}")));
     }
 

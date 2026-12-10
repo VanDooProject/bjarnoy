@@ -63,7 +63,7 @@ public sealed class SettlementDueSource(
     /// <summary>Whether an event of this kind can move a settlement due time. Army events do not: armies have their own scheduler.</summary>
     public static bool Nudges(PushKind kind) => kind != PushKind.Armies;
 
-    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         var world = await dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
         if (world is null)
