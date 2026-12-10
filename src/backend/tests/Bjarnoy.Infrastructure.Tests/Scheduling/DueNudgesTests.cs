@@ -30,6 +30,22 @@ public sealed class DueNudgesTests
     }
 
     [Fact]
+    public async Task Notifying_all_worlds_wakes_the_scheduler_once_and_is_drained_with_it()
+    {
+        var nudges = new DueNudges();
+        using var subscription = nudges.Subscribe();
+
+        nudges.NotifyAllWorlds();
+        nudges.NotifyAllWorlds();
+
+        await subscription.WaitAsync(Ct);
+        Assert.Empty(subscription.Drain(out var allWorlds));
+        Assert.True(allWorlds);
+        subscription.Drain(out allWorlds);
+        Assert.False(allWorlds);
+    }
+
+    [Fact]
     public void A_resync_rescans_the_whole_world_and_reading_only_events_wake_nobody()
     {
         var nudges = new DueNudges();

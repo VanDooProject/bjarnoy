@@ -25,6 +25,19 @@ public sealed class InProcessEventBusTests
     }
 
     [Fact]
+    public async Task Resync_all_reaches_every_subscription_of_every_world()
+    {
+        var bus = new InProcessEventBus();
+        using var one = bus.Subscribe(World, "a");
+        using var two = bus.Subscribe(OtherWorld, "b");
+
+        bus.ResyncAll();
+
+        Assert.Equal([new PushEvent(World, "a", PushKind.Resync)], await TakeAsync(one, 1));
+        Assert.Equal([new PushEvent(OtherWorld, "b", PushKind.Resync)], await TakeAsync(two, 1));
+    }
+
+    [Fact]
     public async Task An_event_reaches_only_the_subscription_of_its_world_and_owner()
     {
         var bus = new InProcessEventBus();
