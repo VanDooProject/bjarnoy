@@ -2237,10 +2237,10 @@ public sealed class ArmyService(
 
         if (session is null)
         {
-            // The target settlement no longer exists — settlements are never
-            // deleted today, so this is defensive rather than an expected
-            // case. Nothing to fight: send the army straight home rather than
-            // leaving it stuck forever waiting to attack a place that is gone.
+            // The target settlement no longer exists (it ended with its Longhouse
+            // or its camp fell, and the army's target is cleared when that happens,
+            // so this is only a race). Nothing to fight: send the army straight home
+            // rather than leaving it stuck forever waiting to attack a place that is gone.
             _logger.LogWarning(
                 "Army {ArmyId}'s attack target {TargetId} no longer exists; recalling home without a battle.",
                 armyEntity.Id, targetId);
@@ -2536,28 +2536,14 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// The units standing in the garrison spots of <paramref name="state"/> other than the centre (towers, docks) leave them and stand on
-    /// that spot's hex as an army of the settlement's owner, carrying the food the settlement had for them (up to what they can carry).
-    /// They are homed to the settlement for now; <see cref="RehomeArmiesAsync"/> gives them a new home.
+    /// The units standing in the other garrison spots of the settlement leave them and stand on that spot's hex as an army of the owner
+    /// (<see cref="GarrisonStandDown"/>); <see cref="RehomeArmiesAsync"/> gives them a new home.
     /// </summary>
     private void StandDownGarrison(SettlementEntity settlement, Settlement state, HexCoord centre, DateTimeOffset at)
     {
-        var food = state.Resources.At(at).Food;
-        foreach (var spot in state.SpotStacks.Where(s => s.Count > 0 && s.Coord != centre)
-            .GroupBy(s => s.Coord).OrderBy(g => g.Key.Q).ThenBy(g => g.Key.R))
+        foreach (var army in GarrisonStandDown.Armies(settlement.Id, state, centre, at))
         {
-            var stacks = spot.OrderBy(s => (int)s.Type).Select(s => new UnitStack(s.Type, s.Count)).ToList();
-            var army = new Army
-            {
-                Id = Guid.CreateVersion7(),
-                SettlementId = settlement.Id,
-                HomeSpot = spot.Key,
-                Stacks = stacks,
-                Location = new ArmyLocation.AtHome(),
-            };
-            var provisions = Math.Max(0, Math.Min(army.TotalFoodCarryCapacity, food));
-            food -= provisions;
-            _dbContext.Armies.Add(ArmyEntity.For((army with { Provisions = provisions }).Strand(at, spot.Key), settlement));
+            _dbContext.Armies.Add(ArmyEntity.For(army, settlement));
         }
     }
 
