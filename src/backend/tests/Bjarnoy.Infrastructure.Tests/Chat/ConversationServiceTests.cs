@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
@@ -38,6 +39,21 @@ public sealed class ConversationServiceTests : IDisposable
         _db.Users.Add(user);
         await _db.SaveChangesAsync(Ct);
         return user.Id;
+    }
+
+    private async Task<Guid> GuildOfAsync(params Guid[] members)
+    {
+        var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}" };
+        _db.Worlds.Add(world);
+        var guild = new GuildEntity { WorldId = world.Id, Name = "Hird", Tag = "HRD", CreatedAt = T0 };
+        _db.Guilds.Add(guild);
+        foreach (var member in members)
+        {
+            _db.GuildMemberships.Add(new GuildMembershipEntity { GuildId = guild.Id, UserId = member, JoinedAt = T0 });
+        }
+
+        await _db.SaveChangesAsync(Ct);
+        return guild.Id;
     }
 
     private async Task<Guid> DirectAsync(Guid a, Guid b)
@@ -117,6 +133,13 @@ public sealed class ConversationServiceTests : IDisposable
         var a = await UserAsync("a");
         var b = await UserAsync("b");
         var c = await UserAsync("c");
+        var many = new List<Guid>();
+        for (var i = 0; i < 20; i++)
+        {
+            many.Add(await UserAsync($"u{i}"));
+        }
+
+        await GuildOfAsync([a, b, c, .. many]);
 
         var created = await _service.CreateGroupAsync(a, " Crew ", [b, c], Ct);
         var reused = await _service.CreateGroupAsync(b, "Other", [c, a, a], Ct);
@@ -126,12 +149,6 @@ public sealed class ConversationServiceTests : IDisposable
         Assert.Equal(GroupOutcome.Existing, reused.Outcome);
         Assert.Equal(created.Conversation.Id, reused.Conversation!.Id);
 
-        var many = new List<Guid>();
-        for (var i = 0; i < 20; i++)
-        {
-            many.Add(await UserAsync($"u{i}"));
-        }
-
         Assert.Equal(GroupOutcome.TooManyMembers, (await _service.CreateGroupAsync(a, "Big", many, Ct)).Outcome);
         Assert.Equal(GroupOutcome.Created, (await _service.CreateGroupAsync(a, "Max", many.Take(19).ToList(), Ct)).Outcome);
         Assert.Equal(GroupOutcome.NoOtherMembers, (await _service.CreateGroupAsync(a, "Solo", [a], Ct)).Outcome);
@@ -140,10 +157,39 @@ public sealed class ConversationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task A_group_is_for_guild_members_and_allies_only()
+    {
+        var a = await UserAsync("a");
+        var mate = await UserAsync("mate");
+        var ally = await UserAsync("ally");
+        var stranger = await UserAsync("stranger");
+        var guildless = await UserAsync("guildless");
+        var guild = await GuildOfAsync(a, mate);
+        var allied = await GuildOfAsync(ally);
+        await GuildOfAsync(stranger);
+
+        Assert.Equal(GroupOutcome.NotInAGuild, (await _service.CreateGroupAsync(guildless, "Crew", [mate], Ct)).Outcome);
+
+        var refused = await _service.CreateGroupAsync(a, "Crew", [mate, ally, stranger, guildless], Ct);
+        Assert.Equal(GroupOutcome.MembersNotAllowed, refused.Outcome);
+        Assert.Equal(new[] { ally, stranger, guildless }.Order(), refused.NotAllowedUserIds!.Order());
+
+        _db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
+        {
+            ProposerGuildId = allied, TargetGuildId = guild, ProposedByUserId = a, Status = PeaceTreatyStatus.Active, ProposedAt = T0,
+        });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(GroupOutcome.Created, (await _service.CreateGroupAsync(a, "Crew", [mate, ally], Ct)).Outcome);
+        Assert.Equal(GroupOutcome.MembersNotAllowed, (await _service.CreateGroupAsync(a, "Crew2", [mate, stranger], Ct)).Outcome);
+    }
+
+    [Fact]
     public async Task Leaving_works_for_groups_only_and_removes_all_access()
     {
         var a = await UserAsync("a");
         var b = await UserAsync("b");
+        await GuildOfAsync(a, b);
         var group = (await _service.CreateGroupAsync(a, "Crew", [b], Ct)).Conversation!.Id;
         var direct = await DirectAsync(a, b);
 

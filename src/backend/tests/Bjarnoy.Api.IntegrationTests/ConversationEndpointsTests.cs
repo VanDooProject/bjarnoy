@@ -2,6 +2,9 @@ using System.Net;
 using System.Text.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
+using Bjarnoy.Domain.Guilds;
+using Bjarnoy.Infrastructure.Persistence;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -192,9 +195,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task A_group_has_a_name_and_the_creator_as_a_member()
     {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
-        var c = await _kit.PlayerAsync();
+        var (a, _, others) = await _kit.GuildCircleAsync(2);
+        var (b, c) = (others[0], others[1]);
 
         var (response, group) = await CreateGroupAsync(a, "  Raiders  ", b.Id, c.Id);
 
@@ -211,9 +213,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Creating_a_group_with_the_member_set_of_one_the_creator_is_in_returns_that_group()
     {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
-        var c = await _kit.PlayerAsync();
+        var (a, _, others) = await _kit.GuildCircleAsync(3);
+        var (b, c, d) = (others[0], others[1], others[2]);
         var (_, original) = await CreateGroupAsync(a, "First", b.Id, c.Id);
 
         // Another order, a duplicate, the creator listed again and another name: still the same set.
@@ -226,41 +227,122 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         // Any member creating it gets the same group; another set is a new group.
         var (_, fromB) = await CreateGroupAsync(b, "Third", a.Id, c.Id);
         var (_, smaller) = await CreateGroupAsync(a, "First", b.Id);
-        var d = await _kit.PlayerAsync();
-        var (_, withOutsider) = await CreateGroupAsync(d, "First", a.Id, b.Id, c.Id);
+        var (_, withD) = await CreateGroupAsync(a, "First", b.Id, c.Id, d.Id);
         Assert.Equal(original.Id, fromB!.Id);
         Assert.NotEqual(original.Id, smaller!.Id);
-        Assert.NotEqual(original.Id, withOutsider!.Id);
+        Assert.NotEqual(original.Id, withD!.Id);
     }
 
     [Fact]
     public async Task A_group_holds_at_most_twenty_players_and_needs_one_other()
     {
-        var creator = await _kit.PlayerAsync();
-        var others = new List<Guid>();
-        for (var i = 0; i < 20; i++)
-        {
-            others.Add((await _kit.PlayerAsync()).Id);
-        }
+        var (creator, _, others) = await _kit.GuildCircleAsync(20);
+        var ids = others.Select(o => o.Id).ToArray();
 
-        var (nineteen, group) = await CreateGroupAsync(creator, "Twenty", [.. others.Take(19)]);
+        var (nineteen, group) = await CreateGroupAsync(creator, "Twenty", [.. ids.Take(19)]);
         Assert.Equal(HttpStatusCode.Created, nineteen.StatusCode);
         Assert.Equal(20, group!.MemberCount);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "TwentyOne", [.. others])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "TwentyOne", ids)).Response.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "Alone")).Response.StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "Self", creator.Id)).Response.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "   ", others[0])).Response.StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, new string('x', 41), others[0])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, "   ", ids[0])).Response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await CreateGroupAsync(creator, new string('x', 41), ids[0])).Response.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await CreateGroupAsync(creator, "Ghost", Guid.CreateVersion7())).Response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_player_in_no_guild_cannot_start_a_group()
+    {
+        var (_, _, members) = await _kit.GuildCircleAsync(1);
+        var guildless = await _kit.PlayerAsync();
+
+        var (response, _) = await CreateGroupAsync(guildless, "Crew", members[0].Id);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.ReadStrictAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
+        Assert.Equal("You need to be in a guild to start a group.", problem.Title);
+        Assert.Empty(await _kit.ListAsync(guildless));
+    }
+
+    [Fact]
+    public async Task A_group_may_hold_members_of_the_creators_guild_and_of_guilds_with_an_active_treaty_either_way()
+    {
+        var (creator, guild, ownGuild) = await _kit.GuildCircleAsync(1);
+        var (_, proposedBy, proposers) = await _kit.GuildCircleAsync(1);
+        var (_, proposedTo, targets) = await _kit.GuildCircleAsync(1);
+        await _kit.AddTreatyAsync(proposedBy.Id, guild.Id, PeaceTreatyStatus.Active);
+        await _kit.AddTreatyAsync(guild.Id, proposedTo.Id, PeaceTreatyStatus.Active);
+
+        var (response, group) = await CreateGroupAsync(creator, "Allies", ownGuild[0].Id, proposers[0].Id, targets[0].Id);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(4, group!.MemberCount);
+    }
+
+    [Theory]
+    [InlineData(PeaceTreatyStatus.Proposed)]
+    [InlineData(PeaceTreatyStatus.Rejected)]
+    [InlineData(PeaceTreatyStatus.Withdrawn)]
+    [InlineData(PeaceTreatyStatus.Broken)]
+    public async Task A_treaty_that_is_not_active_does_not_allow_the_other_guilds_members(PeaceTreatyStatus status)
+    {
+        var (creator, guild, ownGuild) = await _kit.GuildCircleAsync(1);
+        var (_, other, strangers) = await _kit.GuildCircleAsync(1);
+        await _kit.AddTreatyAsync(guild.Id, other.Id, status);
+
+        var (response, _) = await CreateGroupAsync(creator, "Crew", ownGuild[0].Id, strangers[0].Id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.ReadStrictAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
+        Assert.Equal(strangers[0].Id.ToString(), problem.Detail);
+        Assert.Empty(await _kit.ListAsync(strangers[0]));
+    }
+
+    [Fact]
+    public async Task A_group_with_players_outside_the_creators_guilds_is_refused_naming_each_of_them()
+    {
+        var (creator, _, ownGuild) = await _kit.GuildCircleAsync(1);
+        var (_, _, strangers) = await _kit.GuildCircleAsync(1);
+        var guildless = await _kit.PlayerAsync();
+
+        var (response, _) = await CreateGroupAsync(creator, "Crew", ownGuild[0].Id, strangers[0].Id, guildless.Id);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = await response.ReadStrictAsync<Microsoft.AspNetCore.Mvc.ProblemDetails>(Ct);
+        Assert.Contains(strangers[0].Id.ToString(), problem.Detail);
+        Assert.Contains(guildless.Id.ToString(), problem.Detail);
+        Assert.DoesNotContain(ownGuild[0].Id.ToString(), problem.Detail);
+        var ids = ((JsonElement)problem.Extensions["userIds"]!).EnumerateArray().Select(e => e.GetGuid()).Order();
+        Assert.Equal(new[] { strangers[0].Id, guildless.Id }.Order(), ids);
+    }
+
+    [Fact]
+    public async Task Leaving_the_guild_or_losing_the_treaty_later_does_not_take_anyone_out_of_a_group()
+    {
+        var (creator, guild, ownGuild) = await _kit.GuildCircleAsync(1);
+        var (_, other, allies) = await _kit.GuildCircleAsync(1);
+        await _kit.AddTreatyAsync(guild.Id, other.Id, PeaceTreatyStatus.Active);
+        var (_, group) = await CreateGroupAsync(creator, "Allies", ownGuild[0].Id, allies[0].Id);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.GuildPeaceTreaties.RemoveRange(db.GuildPeaceTreaties);
+            db.GuildMemberships.RemoveRange(db.GuildMemberships.Where(m => m.UserId == ownGuild[0].Id));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(3, (await _kit.ListAsync(allies[0])).Single().MemberCount);
+        await _kit.SendAsync(ownGuild[0], group!.Id, "still here");
+        Assert.Equal(["still here"], (await _kit.MessagesAsync(allies[0], group.Id)).Select(m => m.Body));
     }
 
     [Fact]
     public async Task A_member_can_leave_a_group_and_then_loses_all_access_while_the_others_keep_it()
     {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
-        var c = await _kit.PlayerAsync();
+        var (a, _, others) = await _kit.GuildCircleAsync(2);
+        var (b, c) = (others[0], others[1]);
         var (_, group) = await CreateGroupAsync(a, "Crew", b.Id, c.Id);
         await _kit.SendAsync(a, group!.Id, "before");
 
@@ -283,8 +365,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task A_group_everyone_has_left_stays_invisible_and_direct_chats_cannot_be_left()
     {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
+        var (a, _, others) = await _kit.GuildCircleAsync(1);
+        var b = others[0];
         var (_, group) = await CreateGroupAsync(a, "Pair", b.Id);
         var direct = await _kit.OpenDirectAsync(a, b);
 
@@ -294,7 +376,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/v1/conversations/{group!.Id}/members/me", Ct)).StatusCode);
         }
 
-        Assert.Equal([direct.Id], (await _kit.ListAsync(a)).Select(i => i.Id));
+        Assert.DoesNotContain(group!.Id, (await _kit.ListAsync(a)).Select(i => i.Id));
+        Assert.Contains(direct.Id, (await _kit.ListAsync(a)).Select(i => i.Id));
 
         using var leaver = _kit.As(a);
         Assert.Equal(HttpStatusCode.BadRequest, (await leaver.DeleteAsync($"/api/v1/conversations/{direct.Id}/members/me", Ct)).StatusCode);
@@ -423,9 +506,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task A_message_can_be_reported_by_current_members_of_its_conversation_only()
     {
-        var a = await _kit.PlayerAsync();
-        var b = await _kit.PlayerAsync();
-        var c = await _kit.PlayerAsync();
+        var (a, _, others) = await _kit.GuildCircleAsync(2);
+        var (b, c) = (others[0], others[1]);
         var outsider = await _kit.PlayerAsync();
         var (_, group) = await CreateGroupAsync(a, "Crew", b.Id, c.Id);
         var message = await _kit.SendAsync(a, group!.Id, "insult");

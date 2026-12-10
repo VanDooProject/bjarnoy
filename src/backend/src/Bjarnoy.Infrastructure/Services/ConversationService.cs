@@ -1,3 +1,4 @@
+using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,12 @@ public enum GroupOutcome
     NoOtherMembers,
     TooManyMembers,
     UserNotFound,
+
+    /// <summary>The creator is in no guild; groups are for guild members and their allies.</summary>
+    NotInAGuild,
+
+    /// <summary>Some members are neither in the creator's guild nor in a guild with an active peace treaty with it.</summary>
+    MembersNotAllowed,
 }
 
 public enum LeaveOutcome
@@ -85,7 +92,8 @@ public sealed record ConversationMessagesPage(IReadOnlyList<MessageView> Message
 
 public sealed record SendResult(SendOutcome Outcome, MessageEntity? Message = null);
 
-public sealed record GroupResult(GroupOutcome Outcome, ConversationEntity? Conversation = null);
+public sealed record GroupResult(
+    GroupOutcome Outcome, ConversationEntity? Conversation = null, IReadOnlyList<Guid>? NotAllowedUserIds = null);
 
 /// <summary>
 /// Direct, group and guild conversations: who may read and write them (current members only), the read cursor, the
@@ -177,7 +185,9 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
     /// <summary>
     /// A group of the creator and <paramref name="memberUserIds"/> (duplicates and the creator are ignored). When the creator
-    /// is already in a group with exactly this member set, that group is returned instead, name unchanged.
+    /// is already in a group with exactly this member set, that group is returned instead, name unchanged. A new group is for
+    /// guild members only: the creator must be in a guild, and every other member in that guild or in one with an active
+    /// peace treaty with it. That is checked here, at creation, and never again.
     /// </summary>
     public async Task<GroupResult> CreateGroupAsync(
         Guid creatorId, string? name, IReadOnlyCollection<Guid> memberUserIds, CancellationToken cancellationToken = default)
@@ -229,6 +239,33 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
                     return new GroupResult(GroupOutcome.Existing, existing);
                 }
             }
+        }
+
+        var creatorGuild = await _db.GuildMemberships.AsNoTracking()
+            .Where(m => m.UserId == creatorId)
+            .Select(m => (Guid?)m.GuildId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (creatorGuild is not { } guildId)
+        {
+            return new GroupResult(GroupOutcome.NotInAGuild);
+        }
+
+        var allowedGuilds = (await _db.GuildPeaceTreaties.AsNoTracking()
+                .Where(t => t.Status == PeaceTreatyStatus.Active && (t.ProposerGuildId == guildId || t.TargetGuildId == guildId))
+                .Select(t => t.ProposerGuildId == guildId ? t.TargetGuildId : t.ProposerGuildId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .ToHashSet();
+        allowedGuilds.Add(guildId);
+
+        var allowedUsers = (await _db.GuildMemberships.AsNoTracking()
+                .Where(m => others.Contains(m.UserId) && allowedGuilds.Contains(m.GuildId))
+                .Select(m => m.UserId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .ToHashSet();
+        var notAllowed = others.Where(id => !allowedUsers.Contains(id)).ToList();
+        if (notAllowed.Count > 0)
+        {
+            return new GroupResult(GroupOutcome.MembersNotAllowed, NotAllowedUserIds: notAllowed);
         }
 
         var now = _time.GetUtcNow();

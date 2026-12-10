@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Bjarnoy.Api.Contracts;
+using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -84,6 +85,50 @@ public sealed class ConversationTestKit(BjarnoyApiFactory factory)
             $"/api/v1/worlds/{worldId}/guilds", new CreateGuildRequest(Unique("Hird"), Unique("T")[..4], null), Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await response.ReadStrictAsync<GuildResponse>(Ct);
+    }
+
+    /// <summary>A guild founded by a player with a real settlement, plus <paramref name="others"/> more plain players put straight into it.</summary>
+    public async Task<(ChatPlayer Leader, GuildResponse Guild, List<ChatPlayer> Members)> GuildCircleAsync(int others)
+    {
+        var worldId = await NewWorldAsync();
+        var leader = await PlayerWithRealmAsync(worldId);
+        var guild = await FoundGuildAsync(leader, worldId);
+        var members = new List<ChatPlayer>();
+        for (var i = 0; i < others; i++)
+        {
+            members.Add(await PlayerInGuildAsync(guild.Id));
+        }
+
+        return (leader, guild, members);
+    }
+
+    /// <summary>A plain player with a guild membership row written straight to the database (no channel membership).</summary>
+    public async Task<ChatPlayer> PlayerInGuildAsync(Guid guildId)
+    {
+        var player = await PlayerAsync();
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        db.GuildMemberships.Add(new GuildMembershipEntity
+        {
+            GuildId = guildId, UserId = player.Id, Role = GuildRole.Member, JoinedAt = DateTimeOffset.UnixEpoch,
+        });
+        await db.SaveChangesAsync(Ct);
+        return player;
+    }
+
+    public async Task AddTreatyAsync(Guid proposerGuildId, Guid targetGuildId, PeaceTreatyStatus status)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
+        {
+            ProposerGuildId = proposerGuildId,
+            TargetGuildId = targetGuildId,
+            ProposedByUserId = Guid.CreateVersion7(),
+            Status = status,
+            ProposedAt = DateTimeOffset.UnixEpoch,
+        });
+        await db.SaveChangesAsync(Ct);
     }
 
     public async Task JoinGuildAsync(ChatPlayer player, Guid guildId)

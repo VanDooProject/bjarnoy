@@ -48,9 +48,8 @@ public sealed class ConversationsPostgreSqlTests(PostgreSqlFixture postgres) : I
     {
         var (factory, kit) = await StartAsync();
         await using var _ = factory;
-        var a = await kit.PlayerAsync();
-        var b = await kit.PlayerAsync();
-        var c = await kit.PlayerAsync();
+        var (a, _, others) = await kit.GuildCircleAsync(2);
+        var (b, c) = (others[0], others[1]);
 
         using var client = kit.As(a);
         var created = await client.PostJsonAsync("/api/v1/conversations/groups", new CreateGroupConversationRequest("Crew", [b.Id, c.Id]), Ct);

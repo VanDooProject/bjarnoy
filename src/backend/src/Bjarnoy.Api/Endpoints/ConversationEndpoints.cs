@@ -47,7 +47,7 @@ public static class ConversationEndpoints
 
         conversations.MapPost("/groups", CreateGroup)
             .WithName("CreateGroupConversation")
-            .WithSummary("Creates a named group of up to 20 players; returns the caller's existing group with exactly these members instead, when there is one.")
+            .WithSummary("Creates a named group of up to 20 players, all of the caller's guild or of guilds allied to it (checked now, not later); returns the caller's existing group with exactly these members instead, when there is one.")
             .AddEndpointFilter<ActiveUserEndpointFilter>();
 
         conversations.MapGet("/{conversationId:guid}", Get)
@@ -140,7 +140,7 @@ public static class ConversationEndpoints
             : TypedResults.Ok(response);
     }
 
-    private static async Task<Results<Ok<ConversationItemResponse>, Created<ConversationItemResponse>, BadRequest<ProblemDetails>, NotFound<ProblemDetails>>> CreateGroup(
+    private static async Task<Results<Ok<ConversationItemResponse>, Created<ConversationItemResponse>, BadRequest<ProblemDetails>, NotFound<ProblemDetails>, JsonHttpResult<ProblemDetails>>> CreateGroup(
         CreateGroupConversationRequest request,
         ClaimsPrincipal principal,
         ConversationService conversations,
@@ -149,7 +149,7 @@ public static class ConversationEndpoints
         ArgumentNullException.ThrowIfNull(request);
 
         var userId = CallerId(principal);
-        var (outcome, conversation) = await conversations.CreateGroupAsync(userId, request.Name, request.MemberUserIds, cancellationToken);
+        var (outcome, conversation, notAllowed) = await conversations.CreateGroupAsync(userId, request.Name, request.MemberUserIds, cancellationToken);
         switch (outcome)
         {
             case GroupOutcome.InvalidName:
@@ -160,6 +160,19 @@ public static class ConversationEndpoints
                 return Bad($"A group holds at most {ConversationService.MaxGroupMembers} players, you included.");
             case GroupOutcome.UserNotFound:
                 return TypedResults.NotFound(new ProblemDetails { Title = "No such player.", Status = StatusCodes.Status404NotFound });
+            case GroupOutcome.NotInAGuild:
+                return TypedResults.Json(
+                    new ProblemDetails { Title = "You need to be in a guild to start a group.", Status = StatusCodes.Status403Forbidden },
+                    statusCode: StatusCodes.Status403Forbidden);
+            case GroupOutcome.MembersNotAllowed:
+                var problem = new ProblemDetails
+                {
+                    Title = "You can only start a group with members of your guild and of guilds allied to it.",
+                    Detail = string.Join(", ", notAllowed!),
+                    Status = StatusCodes.Status400BadRequest,
+                };
+                problem.Extensions["userIds"] = notAllowed;
+                return TypedResults.Json(problem, statusCode: StatusCodes.Status400BadRequest);
         }
 
         var view = await conversations.GetAsync(userId, conversation!.Id, cancellationToken);
