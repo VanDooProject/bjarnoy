@@ -17,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class AuthEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -238,7 +238,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         Authorize(client, registered.AccessToken);
 
         var before = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.Equal("active", before!.Status);
 
         // The access token itself never changes, but /me still reflects the
@@ -246,7 +246,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         await SetStatusAsync(registered.User.Id, UserStatus.Locked);
 
         var after = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.Equal("locked", after!.Status);
     }
 
@@ -267,7 +267,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         await SetPremiumAsync(registered.User.Id, true);
 
         var me = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.True(me!.IsPremium);
     }
 

@@ -27,7 +27,7 @@ public sealed class OwnerlessBuildingSweepEndpointsTests : IAsyncLifetime
     // Far from every realm.
     private static readonly HexCoord Far = new(40, 40);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

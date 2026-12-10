@@ -295,7 +295,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
             .ToListAsync(ct).ConfigureAwait(false);
         var guestsByHost = guestArmies.ToLookup(a => a.TargetSettlementId!.Value);
 
-        // Ordered on the client: SQLite cannot ORDER BY a DateTimeOffset, and one player has few settlements per world.
+        // Ordered on the client: a leftover from SQLite support (can move into SQL); one player has few settlements per world.
         var owned = await _dbContext.Settlements
             .Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId)
             .Select(s => new { s.Id, s.FoundedAt })

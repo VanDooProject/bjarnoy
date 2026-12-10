@@ -18,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class GuildEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -260,7 +260,7 @@ public sealed class GuildEndpointsTests : IAsyncLifetime
             .ReadStrictAsync<GuildResponse>(Ct);
 
         var baseCaps = await client.GetFromJsonAsync<GuildCapsResponse>(
-            $"/api/v1/guilds/{guild.Id}/caps", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/guilds/{guild.Id}/caps", ApiFixture.StrictJson, Ct);
         Assert.Equal(GuildRules.MemberCap(await LonghouseLevelAsync(settlementId)), baseCaps!.MemberCap);
         Assert.Equal(1, baseCaps.MaxActivePeaceTreaties);
 
@@ -274,7 +274,7 @@ public sealed class GuildEndpointsTests : IAsyncLifetime
         }
 
         var raised = await client.GetFromJsonAsync<GuildCapsResponse>(
-            $"/api/v1/guilds/{guild.Id}/caps", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/guilds/{guild.Id}/caps", ApiFixture.StrictJson, Ct);
         Assert.Equal(13, raised!.MemberCap);
         Assert.Equal(1, raised.MaxActivePeaceTreaties);
     }
@@ -463,7 +463,7 @@ public sealed class GuildEndpointsTests : IAsyncLifetime
     {
         Authorize(client, caller.AccessToken);
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
         return list!.ToDictionary(s => s.Id);
     }
 

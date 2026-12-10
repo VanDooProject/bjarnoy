@@ -146,7 +146,7 @@ public sealed class ApiKeyMultiAccountTests : ApiKeyTestBase
                 new ApiKeySettingsRequest(
                     "k", null, null, ApiKeyHarness.Features(("chat", ApiKeyAccess.Read)), true, null,
                     Factory.Time.GetUtcNow().AddHours(1), null, null, extras),
-                SqliteApiFixture.StrictJson,
+                ApiFixture.StrictJson,
                 Ct);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return await response.ReadStrictAsync<ApiKeyResponse>(Ct);

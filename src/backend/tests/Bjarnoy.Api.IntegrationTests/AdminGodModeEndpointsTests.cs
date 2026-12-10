@@ -22,7 +22,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -43,7 +43,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         while (true)
         {
             var listed = await adminClient.GetFromJsonAsync<List<AdminWorldResponse>>(
-                "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+                "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
             var world = listed!.Single(w => w.Id == worldId);
             if (world.Status != "creating" || DateTime.UtcNow > deadline)
             {
@@ -177,7 +177,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
             new SetBuildingLevelRequest(3), Ct);
         Assert.Equal(HttpStatusCode.OK, leveled.StatusCode);
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").Take(2).ToList();
         Assert.Equal(2, grass.Count);
         client.DefaultRequestHeaders.Authorization = null;
@@ -215,7 +215,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         async Task<AdminSettlementLayoutResponse> LayoutAsync() =>
             (await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-                $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct))!;
+                $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct))!;
 
         // The next link of the chain: a free grass hex three away from the last tower, as far out as the layout allows.
         async Task<HexCoord> PlaceTowerAsync(HexCoord from, bool insideLonghouseDisc)
@@ -312,7 +312,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").Take(2).ToList();
         Assert.Equal(2, grass.Count);
         client.DefaultRequestHeaders.Authorization = null;
@@ -345,7 +345,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
 
         var stillRunning = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Single(stillRunning!.Queue);
 
         var response = await client.PostJsonAsync(
@@ -373,7 +373,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         // Thrall trains at a Barracks (see UnitCatalogue), so grant one
         // before training below.
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var barracksHex = FirstGrassOrSandHex(layout!);
         await client.PutJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/buildings/{barracksHex.Q}/{barracksHex.R}",
@@ -406,7 +406,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         // The claim may already hold a river or bog of the world's own: write onto two hexes that hold neither.
         var free = plain!.Hexes.Where(h => !h.IsCentre && h.River is null && h.Bog is null).Take(2).ToList();
         var alreadyWet = plain.Hexes.Count(h => h.River is not null || h.Bog is not null);
@@ -422,7 +422,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         }
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
 
         var riverHex = layout!.Hexes.Single(h => h.Q == free[0].Q && h.R == free[0].R);
         Assert.NotNull(riverHex.River);
@@ -453,7 +453,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = plain!.Hexes.Where(h => h.Terrain == "grass" && h.Building is null && !h.IsCentre).Take(2).ToList();
         var (riverHex, landHex) = (grass[0], grass[1]);
 
@@ -499,7 +499,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(layout);
         Assert.Equal(settlement.ClaimRadius, layout.ClaimRadius);
@@ -523,7 +523,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
 
         // Which building is legal depends on the hex's terrain, and a start
         // position's neighbours are whatever the generator put there — so the
@@ -561,7 +561,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, razed.StatusCode);
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         // Terrain is irrelevant here: PlaceBuilding rejects a second longhouse
         // before it ever looks at what the hex is made of.
         var empty = layout!.Hexes.First(h => !h.IsCentre && h.Building is null);
@@ -638,7 +638,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         var armyId = await PlantArmyAsync(settlement);
 
         var listed = await client.GetFromJsonAsync<List<AdminArmyResponse>>(
-            $"/api/v1/admin/armies?worldId={worldId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/armies?worldId={worldId}", ApiFixture.StrictJson, Ct);
         var plantedEntry = Assert.Single(listed!, a => a.Army.Id == armyId);
         Assert.Equal(0, plantedEntry.Loot.Wood);
 
@@ -708,7 +708,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal("active", (await WaitForWorldAsync(client, world.Id)).Status);
 
         var listed = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
         Assert.Contains(listed!, w => w.Id == world.Id);
 
         var duplicate = await client.PostJsonAsync(

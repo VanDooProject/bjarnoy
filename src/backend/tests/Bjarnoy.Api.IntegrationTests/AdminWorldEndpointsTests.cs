@@ -20,9 +20,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <see cref="Bjarnoy.Domain.Economy.GameClock"/> machine to HTTP — plus the
 /// seed preview and map reseed added by issue #133.
 /// </summary>
-public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -195,7 +195,8 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
 
-        var startsAt = DateTimeOffset.UtcNow.AddDays(1);
+        // PostgreSQL keeps microseconds, so a round trip through it would not return the last tick.
+        var startsAt = new DateTimeOffset(DateTimeOffset.UtcNow.AddDays(1).Ticks / 10 * 10, TimeSpan.Zero);
         var endbossAt = startsAt.AddDays(7);
 
         var response = await client.PatchJsonAsync(
@@ -349,7 +350,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var adminList = (await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct))!;
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct))!;
         Assert.Equal("creating", adminList.Single(w => w.Id == creatingId).Status);
         var failed = adminList.Single(w => w.Id == failedId);
         Assert.Equal("failed", failed.Status);
@@ -419,11 +420,11 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
     }
 
     private async Task<List<WorldSummaryResponse>> ListWorldsAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<List<WorldSummaryResponse>>("/api/v1/worlds", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<List<WorldSummaryResponse>>("/api/v1/worlds", ApiFixture.StrictJson, Ct))!;
 
     private async Task<List<JoinableWorldResponse>> ListJoinableAsync(HttpClient client) =>
         (await client.GetFromJsonAsync<List<JoinableWorldResponse>>(
-            "/api/v1/worlds/joinable", SqliteApiFixture.StrictJson, Ct))!;
+            "/api/v1/worlds/joinable", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task A_non_positive_speed_factor_is_rejected()
@@ -447,7 +448,8 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var world = await CreateWorldAsync(client);
         Authorize(client, await CreateAdminTokenAsync(client));
 
-        var startsAt = DateTimeOffset.UtcNow.AddDays(1);
+        // PostgreSQL keeps microseconds, so a round trip through it would not return the last tick.
+        var startsAt = new DateTimeOffset(DateTimeOffset.UtcNow.AddDays(1).Ticks / 10 * 10, TimeSpan.Zero);
 
         var response = await client.PatchJsonAsync(
             $"/api/v1/admin/worlds/{world.Id}/settings",
@@ -535,7 +537,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         // local id, same as FoundSettlementAsync founded it under.
         client.DefaultRequestHeaders.Add("X-Owner-Id", "ulf-player");
         var afterRetune = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(baseRate * 2, afterRetune!.Resources.RatePerHour.Food, 6);
     }
@@ -572,7 +574,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         // founding call.
         client.DefaultRequestHeaders.Add("X-Owner-Id", "ulf-player");
         var stillThere = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.NotNull(stillThere);
     }
 
@@ -637,7 +639,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         // doesn't carry EndbossTriggered — read it off the single-world
         // config endpoint instead, which still does.
         var reread = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(reread!.EndbossTriggered);
 
         // Out of scope for #27, but must not regress: joins stay open.
@@ -651,7 +653,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var world = await CreateWorldAsync(client);
 
         var beforeEnable = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
         Assert.False(beforeEnable!.FrozenIslesEnabled);
 
         Authorize(client, await CreateAdminTokenAsync(client));
@@ -663,7 +665,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         client.DefaultRequestHeaders.Authorization = null;
 
         var afterEnable = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(afterEnable!.FrozenIslesEnabled);
     }
 
@@ -674,7 +676,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         var world = await CreateWorldAsync(client);
 
         var before = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal("peak", before!.MountainStyle);
         Assert.Equal(GenerationVersions.NewWorldDefault, before.Generation.GenerationVersion);
 
@@ -696,7 +698,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
 
         client.DefaultRequestHeaders.Authorization = null;
         var after = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{world.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal("singleTile", after!.MountainStyle);
     }
 
@@ -1112,7 +1114,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var listed = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
         var admin = listed!.Single(w => w.Id == world.Id);
 
         var defaults = TestWorlds.For(world.Seed);
@@ -1256,7 +1258,7 @@ public sealed class AdminWorldEndpointsTests(SqliteApiFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         var listed = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
         var admin = listed!.Single(w => w.Id == world.Id);
 
         Assert.Equal(10.0, admin.Generation.IslandMinWidth);

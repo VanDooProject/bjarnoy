@@ -25,7 +25,7 @@ public sealed class ArmyWalkedGroundEndpointsTests : IAsyncLifetime
     private const int HomeSafeDistance = 9;
     private const string Password = "correct-horse-battery";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -102,7 +102,7 @@ public sealed class ArmyWalkedGroundEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => new HexCoord(t.Q, t.R), t => t.Terrain);
         var start = new HexCoord(settlement.Q, settlement.R);
 

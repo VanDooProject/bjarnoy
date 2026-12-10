@@ -13,8 +13,6 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ForeignSightHostedTests : ArmyScenarioBase
 {
-    protected override BjarnoyApiFactory CreateFactory() => BjarnoyApiFactory.Sqlite();
-
     protected override void Configure(BjarnoyApiFactory factory) => factory.DueSchedulersEnabled = true;
 
     [Fact]

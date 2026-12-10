@@ -17,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>
 /// What the army scheduler's scenario classes share: a planted world (one hex an hour along r = 0 on a single huge island), the
 /// settlements and armies in it, a clock to move, <see cref="ArmyDueService.ProcessWorldAsync"/> without any player read, and what was
-/// published. Run on SQLite and on PostgreSQL by the subclasses of the scenario classes.
+/// published.
 /// </summary>
 public abstract class ArmyScenarioBase : IAsyncLifetime
 {
@@ -28,8 +28,6 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
 
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    protected abstract BjarnoyApiFactory CreateFactory();
-
     /// <summary>Switches on what a scenario class needs of the factory before the database is migrated.</summary>
     protected virtual void Configure(BjarnoyApiFactory factory)
     {
@@ -37,7 +35,7 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
 
     public async ValueTask InitializeAsync()
     {
-        Factory = CreateFactory();
+        Factory = BjarnoyApiFactory.Create();
         Configure(Factory);
         await Factory.MigrateAsync(Ct);
     }

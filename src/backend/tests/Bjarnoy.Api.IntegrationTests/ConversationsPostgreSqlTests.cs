@@ -6,18 +6,15 @@ namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>
 /// The conversation queries (id-ordered cursors, the grouped unread counts, the guild history cut) against the provider they
-/// run on in production. Skipped, not failed, without Docker — see <see cref="PostgreSqlFixture.SkipReason"/>.
+/// run on, each test on a database copied from the migrated template.
 /// </summary>
-public sealed class ConversationsPostgreSqlTests(PostgreSqlFixture postgres) : IClassFixture<PostgreSqlFixture>
+public sealed class ConversationsPostgreSqlTests
 {
-    private readonly PostgreSqlFixture _postgres = postgres;
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<(BjarnoyApiFactory Factory, ConversationTestKit Kit)> StartAsync()
+    private static async Task<(BjarnoyApiFactory Factory, ConversationTestKit Kit)> StartAsync()
     {
-        Assert.SkipWhen(_postgres.SkipReason is not null, _postgres.SkipReason ?? string.Empty);
-        var factory = BjarnoyApiFactory.PostgreSql(_postgres.ConnectionString);
+        var factory = BjarnoyApiFactory.Create();
         await factory.MigrateAsync(Ct);
         return (factory, new ConversationTestKit(factory));
     }

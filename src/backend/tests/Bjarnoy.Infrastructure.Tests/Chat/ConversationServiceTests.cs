@@ -2,7 +2,7 @@ using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Chat;
@@ -12,25 +12,26 @@ public sealed class ConversationServiceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly GameDbContext _db;
     private readonly TestTimeProvider _clock = new(T0);
     private readonly ConversationService _service;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public ConversationServiceTests()
+    public ConversationServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
-        _db.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
         _service = new ConversationService(_db, _clock, null!);
     }
 
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private async Task<Guid> UserAsync(string name)

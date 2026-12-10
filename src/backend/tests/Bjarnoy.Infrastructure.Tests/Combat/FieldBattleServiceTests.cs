@@ -7,7 +7,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Movement = Bjarnoy.Domain.Movement.Movement;
@@ -20,28 +20,29 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// interception (winner keeps marching, loser is force-retreated home),
 /// an exact tie, and the exactly-once claim under a simulated race between
 /// two independent <see cref="GameDbContext"/> instances sharing one
-/// connection. Uses the same in-memory SQLite pattern as
+/// connection. Uses the same PostgreSQL template-database pattern as
 /// <c>PlotReservationServiceTests</c>.
 /// </summary>
 public sealed class FieldBattleServiceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public FieldBattleServiceTests()
+    public FieldBattleServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
     private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
 
     /// <summary>
     /// All-land generation options: a single, huge island covering every hex
@@ -101,7 +102,7 @@ public sealed class FieldBattleServiceTests : IDisposable
     /// <summary>A guild of <paramref name="worldId"/> with <paramref name="members"/> as real memberships (what <c>GuildRelations</c> reads).</summary>
     private static Guid AddGuild(GameDbContext db, Guid worldId, params Guid[] members)
     {
-        var guild = new GuildEntity { WorldId = worldId, Name = $"Guild {Guid.NewGuid()}", Tag = Guid.NewGuid().ToString("N")[..6] };
+        var guild = new GuildEntity { WorldId = worldId, Name = $"Guild {Guid.NewGuid()}", Tag = Guid.NewGuid().ToString("N")[..5] };
         db.Guilds.Add(guild);
         foreach (var member in members)
         {

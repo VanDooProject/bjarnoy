@@ -3,7 +3,6 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.TestSupport;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -16,26 +15,27 @@ public sealed class PushOutboxTests : IDisposable
 {
     private static readonly Guid World = Guid.CreateVersion7();
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
     private readonly RecordingEventBus _bus = new();
     private readonly GameDbContext _db;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public PushOutboxTests()
+    public PushOutboxTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
-            .UseSqlite(_connection)
+            .UseNpgsql(_connectionString)
             .AddInterceptors(new PushOutboxInterceptor(_bus))
             .Options);
-        _db.Database.EnsureCreated();
     }
 
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 

@@ -18,9 +18,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// itself would compute for the same inputs and seed, and that nothing is
 /// ever persisted as a side effect of calling it.
 /// </summary>
-public sealed class SimulatorEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class SimulatorEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

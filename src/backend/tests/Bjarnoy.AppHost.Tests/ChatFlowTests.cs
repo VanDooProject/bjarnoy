@@ -149,7 +149,7 @@ public class ChatFlowTests(AppHostFixture fixture)
     /// <summary>
     /// Flips a freshly registered user to <see cref="UserRole.Admin"/> by
     /// writing straight to the same Postgres database the orchestration
-    /// just stood up — mirroring how the SQLite integration suite's
+    /// just stood up — mirroring how the integration suite's
     /// <c>AdminUserEndpointsTests.CreateAdminAsync</c> promotes a user via a
     /// direct <see cref="GameDbContext"/> scope, just against a real
     /// container's connection string instead of a <c>WebApplicationFactory</c>

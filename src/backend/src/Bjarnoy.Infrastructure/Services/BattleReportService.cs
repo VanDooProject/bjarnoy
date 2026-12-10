@@ -35,16 +35,10 @@ public sealed class BattleReportService(GameDbContext dbContext)
     {
         // Ordered client-side rather than via OrderByDescending in the
         // query — same reasoning (and same fix) as
-        // FieldBattleReportService.GetForSettlementAsync's own comment: the
-        // SQLite provider (a real, supported deployment target, not just
-        // test infra) refuses to translate ORDER BY over a DateTimeOffset
-        // column at all. A settlement's battle-report history is small, so
+        // FieldBattleReportService.GetForSettlementAsync's own comment: a
+        // leftover from SQLite support (can move into SQL). A settlement's battle-report history is small, so
         // sorting the already fully materialized (Include'd) list in memory
-        // is cheap and works identically on every provider. Found via
-        // EndpointAccessPolicyTests' new SQLite regression coverage for
-        // GET /settlements/{id}/reports (gate-remaining-read-endpoints) —
-        // this endpoint was reachable but had never actually been exercised
-        // against SQLite with any reports present before.
+        // is cheap.
         var reports = await _dbContext.BattleReports
             .AsNoTracking()
             .Include(r => r.AttackerLines)

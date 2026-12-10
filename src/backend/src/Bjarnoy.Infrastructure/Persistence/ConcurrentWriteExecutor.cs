@@ -1,5 +1,4 @@
 using Bjarnoy.Infrastructure.Entities;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -95,9 +94,6 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
     /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
     internal const string CampStatePrimaryKey = "PK_camp_states";
 
-    /// <summary>What SQLite names in the message of the same collision (it reports the columns, not the constraint).</summary>
-    private const string CampStateSqliteUniqueColumns = "UNIQUE constraint failed: camp_states.WorldId, camp_states.Q, camp_states.R";
-
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
@@ -113,8 +109,8 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
 
     /// <summary>
     /// A lost optimistic-concurrency race, or the database refusing a
-    /// transaction that a concurrent one made impossible: SQLite
-    /// BUSY/LOCKED, PostgreSQL serialization failure or deadlock. Provider
+    /// transaction that a concurrent one made impossible: a
+    /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
     /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
@@ -127,10 +123,6 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             switch (ex)
             {
                 case DbUpdateConcurrencyException:
-                    return true;
-                case SqliteException { SqliteErrorCode: 5 or 6 }:
-                    return true;
-                case SqliteException { SqliteErrorCode: 19 } unique when unique.Message.Contains(CampStateSqliteUniqueColumns, StringComparison.Ordinal):
                     return true;
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;

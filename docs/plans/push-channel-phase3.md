@@ -131,7 +131,7 @@ Euclidean test `≤ disc.Radius + armyRadius + ArmyMistOpaqueMargin + ε`. Islan
 ## 5. Tests
 - Domain `ArmySightTests`: edge crossings sweep, chunk crossings at 63→64 incl. negatives, entry at `Next` (−1 tick none),
   refresh/exit, standing target with approaching/leaving observer, horizon, guild/owner exclusion, `NextExplore` brute force.
-- Integration `ForeignSightSchedulerScenarios` (SQLite + PostgreSQL): entry, observer approach, `seen` on order/halt and
+- Integration `ForeignSightSchedulerTests` (PostgreSQL): entry, observer approach, `seen` on order/halt and
   destruction/fold, per-edge refresh and exit, tower/guild join `vision`, camp and rival reveal, empty sea publishes nothing,
   treaty change, `PushPublishTests`, one hosted-loop case.
 - AppHost `ForeignArmySightPushTests`: B gets `foreignArmies` without REST calls; a page session shows no `/armies`,
