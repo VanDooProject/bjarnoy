@@ -652,4 +652,52 @@ public abstract class ArmyDueSchedulerScenarios : IAsyncLifetime
 
         Assert.Equal(1, await WithDbAsync(db => db.CampReports.CountAsync(r => r.ArmyId == army.Id, Ct)));
     }
+
+    private async Task<(Plant Plant, ArmyEntity First, ArmyEntity Second)> PlantTwoHuntsAtOneCampAsync()
+    {
+        var camp = new CampRecord(0, 0, CampFamilies.Harewarren, 1, 0);
+        var plant = await PlantWorldAsync(camp);
+        var home = NewSettlement(plant, Marcher, new HexCoord(-10, 0));
+        var armies = Enumerable.Range(0, 2).Select(_ =>
+        {
+            var hunt = NewArmy(home, Line(-10, 0), [(UnitType.Axeman, 10)], ArmyMission.Hunt, provisions: 400);
+            hunt.TargetCampQ = 0;
+            hunt.TargetCampR = 0;
+            return hunt;
+        }).ToArray();
+        await PlantAsync([home], armies);
+        Factory.Time.Advance(ArrivesAt(armies[0]) - Factory.Time.GetUtcNow() + TimeSpan.FromMinutes(1));
+        return (plant, armies[0], armies[1]);
+    }
+
+    [Fact]
+    public async Task A_fight_that_read_a_camps_state_before_another_fight_there_committed_is_refused_not_applied_over_it()
+    {
+        var (plant, first, second) = await PlantTwoHuntsAtOneCampAsync();
+        var now = Factory.Time.GetUtcNow();
+        Assert.Equal(1, await SettleOnceAsync(plant.WorldId, first.Id));
+
+        // One fight has read the camp's state the way the fights do (before computing the outcome); another fight there commits first.
+        await using var staleScope = Factory.Services.CreateAsyncScope();
+        var staleCamps = staleScope.ServiceProvider.GetRequiredService<CampService>();
+        var stale = await staleCamps.FindCampAsync(plant.WorldId, new HexCoord(0, 0), now, Ct, trackStates: true);
+        var before = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == plant.WorldId && s.Q == 0 && s.R == 0, Ct));
+        Assert.Equal(1, await SettleOnceAsync(plant.WorldId, second.Id));
+
+        await staleCamps.UpsertStateAsync(plant.WorldId, new HexCoord(0, 0), stale!.State.AfterFight(stale.Camp, now, new CampGarrison(0, 0, 0)), Ct);
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleScope.ServiceProvider.GetRequiredService<GameDbContext>().SaveChangesAsync(Ct));
+        var after = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == plant.WorldId && s.Q == 0 && s.R == 0, Ct));
+        Assert.NotEqual(before.Version, after.Version);
+    }
+
+    [Fact]
+    public async Task Two_armies_hunting_the_same_camp_at_once_both_leave_their_report()
+    {
+        var (plant, first, second) = await PlantTwoHuntsAtOneCampAsync();
+
+        await Task.WhenAll(SettleOnceAsync(plant.WorldId, first.Id), SettleOnceAsync(plant.WorldId, second.Id));
+
+        Assert.Equal(1, await WithDbAsync(db => db.CampReports.CountAsync(r => r.ArmyId == first.Id, Ct)));
+        Assert.Equal(1, await WithDbAsync(db => db.CampReports.CountAsync(r => r.ArmyId == second.Id, Ct)));
+    }
 }

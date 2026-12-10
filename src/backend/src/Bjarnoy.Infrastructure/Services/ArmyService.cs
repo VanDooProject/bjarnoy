@@ -2727,7 +2727,7 @@ public sealed class ArmyService(
         var worldId = armyEntity.WorldId;
 
         var found = domain.TargetCampCoord is { } coord
-            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken).ConfigureAwait(false)
+            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken, trackStates: true).ConfigureAwait(false)
             : null;
         var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
 
