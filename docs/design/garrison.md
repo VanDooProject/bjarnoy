@@ -37,7 +37,7 @@
 - When a tower or dock is destroyed, the units that survive in it march to the owner's nearest garrison spot that can hold
   them, and that spot becomes their home.
 - When a Longhouse is destroyed, the units in the settlement's other buildings, guests included, leave them and stand on
-  that building's hex as an army.
+  that building's hex as an army. They take food from the settlement's stock, as much as they can carry.
 
 ## Attacks
 
