@@ -1177,15 +1177,13 @@ public sealed record Settlement
         ResourceAmounts capacity,
         DateTimeOffset now)
     {
-        if (resources.RatePerHour.Food >= 0)
+        // When, at the current (pre-starvation) rate, the food stock as of
+        // resources.SettledAt hits zero.
+        if (resources.FoodRunsOutAt is not { } crossingTime)
         {
             return ([], []);
         }
 
-        // How long, at the current (pre-starvation) rate, until the food
-        // stock as of resources.SettledAt would hit zero.
-        var hoursToZero = Math.Max(0, -resources.Stock.Food / resources.RatePerHour.Food);
-        var crossingTime = resources.SettledAt.AddHours(hoursToZero);
         if (crossingTime > now)
         {
             // Still short by `now`, but not yet actually starving.

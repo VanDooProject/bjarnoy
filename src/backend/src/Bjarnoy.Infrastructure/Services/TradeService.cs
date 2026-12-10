@@ -411,7 +411,7 @@ public sealed class TradeService(
     /// that finds nothing due writes nothing, like every other lazy settle
     /// in this codebase.
     /// </summary>
-    public async Task SettleDeliveriesAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    public async Task<int> SettleDeliveriesAsync(Guid settlementId, CancellationToken cancellationToken = default)
     {
         // Nothing in transit to this settlement: nothing to load or settle.
         var inbound = await _dbContext.Shipments
@@ -419,13 +419,13 @@ public sealed class TradeService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (inbound.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         var now = session.Now;
@@ -434,7 +434,7 @@ public sealed class TradeService(
         var due = inbound.Where(s => s.ArrivesAt <= now).ToList();
         if (due.Count == 0)
         {
-            return;
+            return 0;
         }
 
         // The cargo goes into the linked realm's shared stock.
@@ -491,6 +491,8 @@ public sealed class TradeService(
         {
             await TryCompleteOfferAsync(offerId, cancellationToken).ConfigureAwait(false);
         }
+
+        return due.Count;
     }
 
     /// <summary>
@@ -561,21 +563,25 @@ public sealed class TradeService(
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Flips this settlement's overdue open offers to Expired and refunds their escrow.</summary>
-    private async Task SettleExpiriesAsync(Guid settlementId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Flips this settlement's overdue open offers to Expired and refunds their escrow. Also called by the due scheduler when an
+    /// offer's time is up.
+    /// </summary>
+    /// <returns>How many offers expired.</returns>
+    public async Task<int> SettleExpiriesAsync(Guid settlementId, CancellationToken cancellationToken)
     {
         var open = await _dbContext.TradeOffers
             .Where(o => o.PosterSettlementId == settlementId && o.State == TradeOfferState.Open)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         if (open.Count == 0)
         {
-            return;
+            return 0;
         }
 
         var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
         if (session is null)
         {
-            return;
+            return 0;
         }
 
         var now = session.Now;
@@ -584,7 +590,7 @@ public sealed class TradeService(
         var overdue = open.Where(o => o.ExpiresAt <= now).ToList();
         if (overdue.Count == 0)
         {
-            return;
+            return 0;
         }
 
         // The escrow goes back into the linked realm's shared stock.
@@ -602,6 +608,7 @@ public sealed class TradeService(
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return overdue.Count;
     }
 
     private static ShipmentEntity ToEntity(Shipment shipment) => new()

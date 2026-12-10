@@ -110,6 +110,15 @@ public readonly record struct ResourcePool
     public ResourcePool SettledTo(DateTimeOffset now) =>
         now <= SettledAt ? this : this with { Stock = At(now), SettledAt = now };
 
+    /// <summary>
+    /// The instant the food stock hits zero at the current food rate (counted from <see cref="SettledAt"/>), or
+    /// <see langword="null"/> when food does not decrease. Where starvation sets in, for the settle and the due scheduler alike.
+    /// </summary>
+    public DateTimeOffset? FoodRunsOutAt =>
+        RatePerHour.Food >= 0
+            ? null
+            : SettledAt.AddHours(Math.Max(0, -Stock.Food / RatePerHour.Food));
+
     /// <summary>Whether <paramref name="cost"/> is affordable at <paramref name="now"/>.</summary>
     public bool CanAfford(ResourceAmounts cost, DateTimeOffset now) => At(now).Covers(cost);
 

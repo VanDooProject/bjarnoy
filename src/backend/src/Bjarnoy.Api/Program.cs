@@ -9,6 +9,7 @@ using Bjarnoy.Api.Hosting;
 using Bjarnoy.Api.Json;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Scheduling;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Bjarnoy.Infrastructure.World;
@@ -48,6 +49,10 @@ builder.Services.AddScoped<TradeService>();
 builder.Services.AddScoped<FieldBattleService>();
 builder.Services.AddScoped<CampAmbushService>();
 builder.Services.AddScoped<CampAggressionService>();
+
+// The server-side schedulers of what becomes due without a request (build, training, trade, camps; docs/tech/backend.md,
+// "Due schedulers"). Tests that drive them by hand switch the loop off with DueSchedulers:Enabled=false.
+builder.Services.AddSettlementDueScheduler(builder.Configuration);
 builder.Services.AddScoped<ArmyService>();
 builder.Services.AddScoped<BattleReportService>();
 builder.Services.AddScoped<FieldBattleReportService>();
