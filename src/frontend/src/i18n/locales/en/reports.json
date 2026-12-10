@@ -52,7 +52,8 @@
   "share": {
     "select": "Select report",
     "action": "Share in a chat",
-    "button": "Share {count}",
-    "selected": "{count} selected"
+    "button": "Share {count} report | Share {count} reports",
+    "selected": "{count} selected",
+    "clear": "Clear selection"
   }
 }

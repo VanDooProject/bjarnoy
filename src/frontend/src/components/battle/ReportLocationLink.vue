@@ -1,12 +1,14 @@
 <script setup lang="ts">
 // A location in a report, as a link: back to the map as it was (same mode, same zoom), centred on that hex. Every report
 // card shows its locations through this one component, so they all behave the same way.
+import { inject } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import type { MessageSchema } from '../../i18n/schema';
 import { useMapFocus } from '../../composables/useMapFocus';
 import { PIN_DOT, PIN_PATH } from '../../lib/hud/iconPaths';
 import { closeWindow, openWindow } from '../../lib/modalRoute';
+import { PLAIN_REPORT_LOCATIONS } from '../../lib/reports/plainLocations';
 
 const props = defineProps<{
   coord: { q: number; r: number };
@@ -20,6 +22,8 @@ const emit = defineEmits<{ navigate: [] }>();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const router = useRouter();
 const mapFocus = useMapFocus();
+// A report from another world (shared in a chat) has coordinates of that world: plain text, no jump on this world's map.
+const plain = inject(PLAIN_REPORT_LOCATIONS, false);
 
 // A report opened over a page without a map (the docs) has no map to go back to, so it goes to the map instead; a request
 // must never wait for a later visit. Outside a report window (the HUD's Reports panel and sheet sit on the map itself) there
@@ -35,7 +39,9 @@ function showOnMap() {
 </script>
 
 <template>
+  <span v-if="plain" class="report-location-plain" data-testid="report-location-plain">{{ label ?? t('common.reportLocation.coord', { q: coord.q, r: coord.r }) }}</span>
   <button
+    v-else
     type="button"
     class="report-location-link"
     data-testid="report-location-link"

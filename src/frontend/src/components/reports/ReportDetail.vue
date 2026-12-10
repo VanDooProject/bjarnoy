@@ -2,14 +2,18 @@
 // One report in full, whatever its kind: the battle, field battle, camp or army card, or the trade card. The one place a report's
 // detail is drawn: the Reports window's expanded rows and the window for a report shared in a chat both use it.
 import { fieldSideOf, sideOf, tradeSideOf } from '../../composables/useInboxRows';
+import { provide } from 'vue';
+import { resourceName } from '../../i18n/catalogueNames';
+import { PLAIN_REPORT_LOCATIONS } from '../../lib/reports/plainLocations';
 import type { InboxItem } from '../../lib/units/inbox';
 import ArmyReportCard from '../battle/ArmyReportCard.vue';
 import BattleReportCard from '../battle/BattleReportCard.vue';
 import CampReportCard from '../battle/CampReportCard.vue';
 import FieldBattleReportCard from '../battle/FieldBattleReportCard.vue';
 
-/** `when`: the date and time the trade card shows. */
-defineProps<{ item: InboxItem; when: string }>();
+/** `when`: the date and time the trade card shows. `plainLocations`: the report is from another world, its coordinates are text. */
+const props = defineProps<{ item: InboxItem; when: string; plainLocations?: boolean }>();
+provide(PLAIN_REPORT_LOCATIONS, props.plainLocations ?? false);
 </script>
 
 <template>
@@ -39,14 +43,14 @@ defineProps<{ item: InboxItem; when: string }>();
         <span class="power-label">{{ $t('reports.trade.youGave') }}</span>
         <span class="power-value">
           {{ Math.round(tradeSideOf(item.report) === 'poster' ? item.report.offeredAmount : item.report.requestedAmount) }}
-          {{ tradeSideOf(item.report) === 'poster' ? item.report.offeredResource : item.report.requestedResource }}
+          {{ resourceName(tradeSideOf(item.report) === 'poster' ? item.report.offeredResource : item.report.requestedResource) }}
         </span>
       </div>
       <div class="power">
         <span class="power-label">{{ $t('reports.trade.youReceived') }}</span>
         <span class="power-value">
           {{ Math.round(tradeSideOf(item.report) === 'poster' ? item.report.requestedAmount : item.report.offeredAmount) }}
-          {{ tradeSideOf(item.report) === 'poster' ? item.report.requestedResource : item.report.offeredResource }}
+          {{ resourceName(tradeSideOf(item.report) === 'poster' ? item.report.requestedResource : item.report.offeredResource) }}
         </span>
       </div>
     </div>

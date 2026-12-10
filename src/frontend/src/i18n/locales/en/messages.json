@@ -48,7 +48,6 @@
     "loadError": "Could not load the players.",
     "empty": "No players to add. Groups are for members of your guild and of allied guilds.",
     "start": "Start group · {count} players",
-    "error": "Could not start the group.",
     "retry": "Try again",
     "full": "A group holds at most {count} players, you included.",
     "errors": {
@@ -60,11 +59,6 @@
     }
   },
   "reportCard": {
-    "troops": "Troops",
-    "sent": "Sent",
-    "lost": "Lost",
-    "loot": "Loot: {items}",
-    "lootNone": "Loot: none",
     "open": "Open report"
   },
   "reportGroup": {
@@ -85,6 +79,8 @@
     "noChats": "No chats to share to yet.",
     "notePlaceholder": "Add a note (optional)",
     "error": "Could not share the reports.",
-    "previewError": "Could not load the preview."
+    "previewError": "Could not load the preview.",
+    "pickChat": "Pick a chat to share to.",
+    "loadMore": "Load more"
   }
 }

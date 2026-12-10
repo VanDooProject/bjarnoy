@@ -5,7 +5,8 @@ import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { ReportAttachmentSummary } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
-import { reportGroupCounts, reportGroupKinds } from '../../lib/messages/reportCards';
+import { localDay, useToday } from '../../composables/useToday';
+import { reportGroupCounts, reportGroupDays, reportGroupKinds } from '../../lib/messages/reportCards';
 import ReportKindIcon from '../battle/ReportKindIcon.vue';
 import ReportCard from './ReportCard.vue';
 
@@ -22,11 +23,21 @@ const counts = computed(() => {
   if (defeats) parts.push(t('messages.reportGroup.defeats', { count: defeats }));
   return parts.join(', ');
 });
-// "today" for reports of today, else the newest one's date.
+// "today" for reports of today, else the day, or first – last day when they span several. The day is a date, not a time.
+const today = useToday();
 const when = computed(() => {
-  const newest = Math.max(...props.summaries.map((s) => (s.occurredAt ? Date.parse(s.occurredAt) : 0)));
-  if (!newest) return '';
-  return new Date(newest).toDateString() === new Date().toDateString() ? t('messages.reportGroup.today') : d(new Date(newest), 'dayTime');
+  const days = reportGroupDays(props.summaries.map((s) => s.occurredAt), today.value, localDay);
+  const date = (day: string) => d(new Date(`${day}T12:00:00`), 'short');
+  switch (days.kind) {
+    case 'today':
+      return t('messages.reportGroup.today');
+    case 'day':
+      return date(days.day);
+    case 'range':
+      return `${date(days.first)} – ${date(days.last)}`;
+    default:
+      return '';
+  }
 });
 const line = computed(() => [counts.value, when.value].filter(Boolean).join(' · '));
 </script>

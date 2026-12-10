@@ -28,6 +28,8 @@ describe('ReportCard', () => {
     expect(wrapper.get('[data-testid="report-card-title"]').text()).toBe('Victory · Raid');
     expect(wrapper.get('[data-testid="report-card-where"]').text()).toContain('Ravnsborg → Skarvnes');
     expect(wrapper.get('[data-testid="report-card-troops"]').text()).toMatch(/axemen\s*60\s*4/i);
+    // The column heads are the battle report's own words.
+    expect(wrapper.get('[data-testid="report-card-troops"]').text()).toContain('Sent');
     expect(wrapper.get('[data-testid="report-card-loot"]').text()).toBe('Loot: 420 Wood, 180 Food');
     expect(wrapper.classes()).toContain('tone-win');
   });
@@ -43,9 +45,26 @@ describe('ReportCard', () => {
     expect(wrapper.find('[data-testid="report-card-troops"]').exists()).toBe(false);
   });
 
-  it('names a report without a victory or defeat by its kind, and shows no loot line when the kind has none', async () => {
-    const { wrapper } = await mountWith(ReportCard, { summary: reportSummary({ kind: 'army', outcome: 'other', mission: 'move', loot: null, route: null }), conversationId: 'c-1' });
-    expect(wrapper.get('[data-testid="report-card-title"]').text()).toBe('Armies');
+  it('words every kind like the Reports list does (one heading helper) and tints trades and ties too', async () => {
+    const cases: [Partial<ReturnType<typeof reportSummary>>, string, string][] = [
+      [{ kind: 'camp', outcome: 'victory', mission: 'hunt' }, 'Won · Hunt', 'tone-win'],
+      [{ kind: 'camp', outcome: 'defeat', mission: 'ambush' }, 'Lost · Ambush', 'tone-loss'],
+      [{ kind: 'field', outcome: 'tie', mission: null }, 'Tied · Field battle', 'tone-tie'],
+      [{ kind: 'field', outcome: 'victory', mission: null }, 'Won · Field battle', 'tone-win'],
+      [{ kind: 'army', outcome: 'other', mission: 'stuck', loot: null, route: null }, 'Army stuck · Armies', 'tone-tie'],
+      [{ kind: 'army', outcome: 'other', mission: 'starved', loot: null, route: null }, 'Army starved · Armies', 'tone-loss'],
+      [{ kind: 'trade', outcome: 'other', mission: 'guildtrade', loot: null, troops: null }, 'Guild trade', 'tone-trade'],
+      [{ kind: 'trade', outcome: 'other', mission: 'trade', loot: null, troops: null }, 'Trade', 'tone-trade'],
+    ];
+    for (const [over, title, tone] of cases) {
+      const { wrapper } = await mountWith(ReportCard, { summary: reportSummary(over), conversationId: 'c-1' });
+      expect(wrapper.get('[data-testid="report-card-title"]').text()).toBe(title);
+      expect(wrapper.classes()).toContain(tone);
+    }
+  });
+
+  it('shows no loot line when the kind has none', async () => {
+    const { wrapper } = await mountWith(ReportCard, { summary: reportSummary({ kind: 'army', outcome: 'other', mission: 'stuck', loot: null, route: null }), conversationId: 'c-1' });
     expect(wrapper.find('[data-testid="report-card-loot"]').exists()).toBe(false);
   });
 
@@ -68,6 +87,7 @@ describe('ReportCardGroup', () => {
     const { wrapper } = await mountWith(ReportCardGroup, { summaries, conversationId: 'c-1' });
     expect(wrapper.text()).toContain('3 reports');
     expect(wrapper.text()).toContain('2 victories, 1 defeat');
+    // Only battles and field battles count as victories and defeats; the camp report below is just one of the reports.
     expect(wrapper.findAll('.tile')).toHaveLength(2);
     expect(wrapper.findAll('[data-testid="report-card"]')).toHaveLength(0);
     await wrapper.get('[data-testid="report-group-toggle"]').trigger('click');

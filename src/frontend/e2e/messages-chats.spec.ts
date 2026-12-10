@@ -48,6 +48,7 @@ const raid = (attachmentId: string, outcome: string, lost: number) => ({
 // The sharer's trade report, as GET /attachments/{id} answers it (the Reports window draws any kind from its own response).
 const sharedTrade = {
   kind: 'trade',
+  worldId: 'world-1',
   report: {
     id: 'trade-1',
     offerId: 'o1',
@@ -201,7 +202,7 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await expect(dialog.getByTestId('messages-pick')).toBeVisible();
   });
 
-  test('a report shared in a chat is a rich card, several are one collapsed group, and "Open report" shows the sharer\'s report', async ({ page }) => {
+  test('a report shared in a chat is a rich card, several are one collapsed group, and "Open report" shows the sharer\'s report in the Reports window', async ({ page }) => {
     await mockConversations(page);
     await page.goto('/settlement?messages=group-1');
     const dialog = page.getByTestId('messages-modal');
@@ -223,12 +224,16 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await group.getByTestId('report-group-toggle').click();
     await expect(group.getByTestId('report-card')).toHaveCount(0);
 
-    // Open report: the Reports window for the shared report, from the sharer's side, not the viewer's own inbox.
+    // Open report: the Reports window on the sharer's report (not one of the viewer's own), and closing it returns to this chat.
     await card.getByTestId('report-card-open').click();
     await expect(page).toHaveURL(/sharedReport=group-1~solo/);
     const shared = page.getByTestId('shared-report-modal');
-    await expect(shared.getByText('Shared report', { exact: true }).first()).toBeVisible();
-    await expect(shared.getByText('111 wood')).toBeVisible();
+    await expect(shared.getByRole('heading', { name: 'Reports' })).toBeVisible();
+    await expect(shared.getByTestId('shared-report-from')).toHaveText('Shared report');
+    await expect(shared.getByText('111 Wood')).toBeVisible();
+    await shared.locator('.close-button').click();
+    await expect(page).toHaveURL(/messages=group-1/);
+    await expect(page.getByTestId('messages-modal').getByTestId('report-group')).toBeVisible();
   });
 
   // The refused create is a real 400, which the browser logs as a failed resource load.

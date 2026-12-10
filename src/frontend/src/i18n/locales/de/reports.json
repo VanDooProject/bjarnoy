@@ -52,7 +52,8 @@
   "share": {
     "select": "Bericht auswählen",
     "action": "In einem Chat teilen",
-    "button": "{count} teilen",
-    "selected": "{count} ausgewählt"
+    "button": "{count} Bericht teilen | {count} Berichte teilen",
+    "selected": "{count} ausgewählt",
+    "clear": "Auswahl aufheben"
   }
 }

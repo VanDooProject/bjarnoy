@@ -1,20 +1,23 @@
 <script setup lang="ts">
-// A report shared in a chat as a window over the current page (`?sharedReport=<conversationId>~<attachmentId>`, see
-// lib/modalRoute.ts and App.vue): the whole report from the sharer's side, drawn by the same ReportDetail.vue the Reports window
-// uses. It is not the viewer's report and may be from another world, so nothing here reads the reports store.
+// A report shared in a chat, in the Reports window (`?sharedReport=<conversationId>~<attachmentId>`, see lib/modalRoute.ts and
+// App.vue): the whole report from the sharer's side, drawn by the same ReportDetail.vue the Reports list expands its rows into.
+// It is not the viewer's report and may be from another world, so nothing here reads the reports store. Closing returns to the
+// chat the report was opened from (its id is in the route), not to the page underneath.
 import { computed, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import type { SharedReportResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { parseSharedReportKey } from '../../lib/messages/reportCards';
-import { openWindow } from '../../lib/modalRoute';
+import { messagesLocation, openWindow } from '../../lib/modalRoute';
 import { inboxTimestamp, type InboxItem } from '../../lib/units/inbox';
+import { useWorldStore } from '../../stores/world';
 import RouteModal from '../modal/RouteModal.vue';
 import ReportDetail from '../reports/ReportDetail.vue';
 
 const route = useRoute();
+const router = useRouter();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const shared = ref<SharedReportResponse | null>(null);
@@ -49,17 +52,27 @@ watch(
 );
 
 // The server answers with the kind's own response, which is exactly an inbox item.
+// Back to the conversation the report was opened from.
+function backToChat() {
+  const ids = key.value;
+  void router.replace(messagesLocation(router, ids?.conversationId));
+}
+
 const item = computed(() => (shared.value ? ({ kind: shared.value.kind, report: shared.value.report } as InboxItem) : null));
+// A report from another world has coordinates that mean nothing on this world's map: they are shown as text, not as links.
+const world = useWorldStore();
+const otherWorld = computed(() => shared.value !== null && !!world.worldId && shared.value.worldId !== world.worldId);
 const when = computed(() => (item.value ? d(new Date(inboxTimestamp(item.value)), 'long') : ''));
 </script>
 
 <template>
-  <RouteModal :title="t('messages.sharedReport.title')" testid="shared-report-modal">
+  <RouteModal :title="t('reports.title')" :on-close="backToChat" testid="shared-report-modal">
     <div class="shared-report">
-      <h1>{{ t('messages.sharedReport.title') }}</h1>
+      <h1>{{ t('reports.title') }}</h1>
+      <p class="from" data-testid="shared-report-from">{{ t('messages.sharedReport.title') }}</p>
       <p v-if="loading" class="note">{{ t('common.states.loading') }}</p>
       <p v-else-if="error" class="note error" data-testid="shared-report-error">{{ error }}</p>
-      <ReportDetail v-else-if="item" :item="item" :when="when" data-testid="shared-report-detail" />
+      <ReportDetail v-else-if="item" :item="item" :when="when" :plain-locations="otherWorld" data-testid="shared-report-detail" />
     </div>
   </RouteModal>
 </template>
@@ -69,7 +82,8 @@ const when = computed(() => (item.value ? d(new Date(inboxTimestamp(item.value))
   padding: 20px 24px 28px;
   color: var(--text);
 }
-.note {
+.note,
+.from {
   color: var(--muted);
 }
 .error {

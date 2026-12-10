@@ -112,6 +112,8 @@ function toggleSelect(key: string) {
   if (!next.delete(key)) next.add(key);
   selectedKeys.value = next;
 }
+// A selection belongs to the tab it was made in: switching tabs starts over.
+watch(kindFilter, () => (selectedKeys.value = new Set()));
 const selectedItems = computed(() => reports.inboxItems.filter((item) => selectedKeys.value.has(inboxKey(item))));
 
 const filteredItems = computed(() => filterInbox(reports.inboxItems, kindFilter.value));
@@ -184,6 +186,9 @@ function tabLabel(tab: (typeof tabs)[number]): string {
 
       <div v-if="selectedItems.length" class="share-bar" data-testid="reports-share-bar">
         <span class="share-count">{{ $t('reports.share.selected', { count: selectedItems.length }) }}</span>
+        <button type="button" class="share-clear" :aria-label="$t('reports.share.clear')" :title="$t('reports.share.clear')" data-testid="reports-share-clear" @click="selectedKeys = new Set()">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
         <button type="button" class="share-button" data-testid="reports-share" @click="sharing = true">{{ $t('reports.share.button', { count: selectedItems.length }) }}</button>
       </div>
       <ShareToPicker v-if="sharing && selectedItems.length" :items="selectedItems" @close="sharing = false" />
@@ -375,6 +380,25 @@ h1 {
 .share-count {
   color: var(--muted);
   font-size: 13px;
+}
+.share-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 1px solid var(--panel-border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.share-clear svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
 }
 .share-button {
   margin-left: auto;

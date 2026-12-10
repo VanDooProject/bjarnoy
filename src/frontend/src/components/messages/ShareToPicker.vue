@@ -7,7 +7,6 @@ import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 import { api } from '../../api/client';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
-import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import type { MessageSchema } from '../../i18n/schema';
 import { shareRequestOf } from '../../lib/messages/reportCards';
 import { messagesLocation } from '../../lib/modalRoute';
@@ -17,11 +16,14 @@ import { useMessagesStore } from '../../stores/messages';
 import { useWorldStore } from '../../stores/world';
 import { MESSAGE_BODY_MAX } from '../../composables/useConversation';
 import ConversationRow from './ConversationRow.vue';
+import NestedDialog from '../modal/NestedDialog.vue';
 import ReportCard from './ReportCard.vue';
 import ReportCardGroup from './ReportCardGroup.vue';
 
 const props = defineProps<{ items: InboxItem[] }>();
+/** `close`: the dialog has gone (after its fade out); the owner stops rendering it. */
 const emit = defineEmits<{ close: [] }>();
+const open = ref(true);
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const router = useRouter();
@@ -46,13 +48,16 @@ const note = ref('');
 const sending = ref(false);
 const error = ref<string | null>(null);
 useUnsavedInput(() => note.value.trim() !== '');
-// A layer on the phone stack: whatever is below hides (inert) while the dialog is open.
-const layer = usePhoneLayer(computed(() => true));
 
 if (!messages.loaded) void messages.load();
 
 async function send() {
-  if (sending.value || !targetId.value || !world.worldId) return;
+  if (sending.value || !world.worldId) return;
+  // Enter in the note field before a chat is picked.
+  if (!targetId.value) {
+    error.value = t('messages.share.pickChat');
+    return;
+  }
   sending.value = true;
   error.value = null;
   try {
@@ -62,7 +67,7 @@ async function send() {
     });
     void messages.load();
     const id = targetId.value;
-    emit('close');
+    open.value = false;
     void router.push(messagesLocation(router, id));
   } catch {
     error.value = t('messages.share.error');
@@ -73,67 +78,56 @@ async function send() {
 </script>
 
 <template>
-  <Teleport to="body">
-    <div v-phone-hidden="layer.hidden.value" class="share-backdrop" @click.self="emit('close')">
-      <div class="share-dialog" role="dialog" :aria-label="t('messages.share.title')" data-testid="share-picker" @keydown.esc.stop="emit('close')">
-        <h2>{{ t('messages.share.title') }}</h2>
-        <div class="chats" data-testid="share-chats">
-          <p v-if="!messages.loaded" class="note">{{ t('common.states.loading') }}</p>
-          <p v-else-if="messages.items.length === 0" class="note">{{ t('messages.share.noChats') }}</p>
-          <ConversationRow
-            v-for="conversation in messages.items"
-            :key="conversation.id"
-            :conversation="conversation"
-            compact
-            :selected="conversation.id === targetId"
-            @open="targetId = conversation.id"
-          />
-        </div>
-        <div class="preview" data-testid="share-preview">
-          <p v-if="previewFailed" class="note error">
-            {{ t('messages.share.previewError') }}
-            <button type="button" class="retry" data-testid="share-preview-retry" @click="loadPreview">{{ t('messages.newGroup.retry') }}</button>
-          </p>
-          <p v-else-if="!cards" class="note">{{ t('common.states.loading') }}</p>
-          <ReportCard v-else-if="cards.length === 1" :summary="cards[0]!" preview />
-          <ReportCardGroup v-else-if="cards.length > 1" :summaries="cards" preview />
-        </div>
-        <div class="note-row">
-          <input v-model="note" type="text" :maxlength="MESSAGE_BODY_MAX" :placeholder="t('messages.share.notePlaceholder')" :aria-label="t('messages.share.notePlaceholder')" data-testid="share-note" @keydown.enter.prevent="send" />
-          <button type="button" class="send" :disabled="!targetId || sending" data-testid="share-send" @click="send">{{ t('messages.conversation.send') }}</button>
-        </div>
-        <p v-if="error" class="note error" data-testid="share-error">{{ error }}</p>
-        <button type="button" class="cancel" @click="emit('close')">{{ t('common.buttons.cancel') }}</button>
+  <NestedDialog :open="open" :label="t('messages.share.title')" @close="open = false" @closed="emit('close')">
+    <div data-testid="share-picker" class="share-body">
+      <h2>{{ t('messages.share.title') }}</h2>
+      <div class="chats" data-testid="share-chats">
+        <p v-if="!messages.loaded" class="note">{{ t('common.states.loading') }}</p>
+        <p v-else-if="messages.items.length === 0" class="note">{{ t('messages.share.noChats') }}</p>
+        <ConversationRow
+          v-for="conversation in messages.items"
+          :key="conversation.id"
+          :conversation="conversation"
+          compact
+          :selected="conversation.id === targetId"
+          @open="targetId = conversation.id"
+        />
+        <button v-if="messages.hasMore" type="button" class="retry" :disabled="messages.loadingMore" data-testid="share-load-more" @click="messages.loadMore()">
+          {{ t('messages.share.loadMore') }}
+        </button>
       </div>
+      <div class="preview" data-testid="share-preview">
+        <p v-if="previewFailed" class="note error">
+          {{ t('messages.share.previewError') }}
+          <button type="button" class="retry" data-testid="share-preview-retry" @click="loadPreview">{{ t('messages.newGroup.retry') }}</button>
+        </p>
+        <p v-else-if="!cards" class="note">{{ t('common.states.loading') }}</p>
+        <ReportCard v-else-if="cards.length === 1" :summary="cards[0]!" preview />
+        <ReportCardGroup v-else-if="cards.length > 1" :summaries="cards" preview />
+      </div>
+      <div class="note-row">
+        <input
+          v-model="note"
+          type="text"
+          :maxlength="MESSAGE_BODY_MAX"
+          :placeholder="t('messages.share.notePlaceholder')"
+          :aria-label="t('messages.share.notePlaceholder')"
+          data-testid="share-note"
+          @keydown.enter.prevent="send"
+        />
+        <button type="button" class="send" :disabled="!targetId || sending" data-testid="share-send" @click="send">{{ t('messages.conversation.send') }}</button>
+      </div>
+      <p v-if="error" class="note error" data-testid="share-error">{{ error }}</p>
+      <button type="button" class="cancel" @click="open = false">{{ t('common.buttons.cancel') }}</button>
     </div>
-  </Teleport>
+  </NestedDialog>
 </template>
 
 <style scoped>
-.share-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  /* Above RouteModal's own backdrop (z-index 60). */
-  z-index: 70;
-}
-.share-dialog {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 12px;
-  padding: 18px;
-  width: min(420px, 100%);
-  max-height: 100%;
-  box-sizing: border-box;
+.share-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow-y: auto;
-  color: var(--text);
 }
 h2 {
   margin: 0;

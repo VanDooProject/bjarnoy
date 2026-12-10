@@ -4,6 +4,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ShareToPicker from './ShareToPicker.vue';
+import NestedDialog from '../modal/NestedDialog.vue';
 import type { CampReportResponse } from '../../api/types';
 import { ApiError } from '../../api/client';
 import type { InboxItem } from '../../lib/units/inbox';
@@ -116,6 +117,9 @@ describe('ShareToPicker', () => {
         { worldId: 'w-1', kind: 'camp', reportId: 'camp-2' },
       ],
     });
+    // The dialog fades out and is then gone: the owner is told with `close` only then.
+    expect(wrapper.find('[data-testid="share-picker"]').exists()).toBe(false);
+    wrapper.findComponent(NestedDialog).vm.$emit('closed');
     expect(wrapper.emitted('close')).toHaveLength(1);
     expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=direct-1');
   });
@@ -130,5 +134,44 @@ describe('ShareToPicker', () => {
     // Worded by the UI, never the server's text.
     expect(wrapper.get('[data-testid="share-error"]').text()).toBe('Could not share the reports.');
     expect(wrapper.emitted('close')).toBeUndefined();
+  });
+
+  it('asks to pick a chat when Enter is pressed in the note field before one is', async () => {
+    const { wrapper } = await mountPicker([campItem(1)]);
+    await wrapper.get('[data-testid="share-note"]').trigger('keydown.enter');
+    expect(wrapper.get('[data-testid="share-error"]').text()).toBe('Pick a chat to share to.');
+    expect(sendConversationMessage).not.toHaveBeenCalled();
+  });
+
+  it('lists more chats on request, the same older pages the Messages window pages in', async () => {
+    const store = useMessagesStore();
+    store.hasMore = true;
+    listConversations.mockResolvedValue({ items: [conversationItem('older')], page: 2, pageSize: 20 });
+    const { wrapper } = await mountPicker([campItem(1)]);
+    await wrapper.get('[data-testid="share-load-more"]').trigger('click');
+    await flushPromises();
+    expect(listConversations).toHaveBeenLastCalledWith({ page: 2, pageSize: 20 });
+    expect(wrapper.findAll('[data-testid="conversation-row"]').map((r) => r.text()).join(' ')).toContain('user-older');
+  });
+
+  it('closes on Escape without the key reaching the window below, and takes focus into the dialog', async () => {
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/settlement', component: { template: '<div />' } }] });
+    await router.push('/settlement');
+    const wrapper = mount(ShareToPicker, {
+      props: { items: [campItem(1)] },
+      attachTo: document.body,
+      global: { plugins: [router, createTestI18n({ messages: enMessages, reports: enReports, hud: enHud, common: enCommon, catalogue: enCatalogue })], stubs: { teleport: true } },
+    });
+    await flushPromises();
+    expect(wrapper.get('[role="dialog"]').attributes('aria-modal')).toBe('true');
+    expect(wrapper.get('[role="dialog"]').element.contains(document.activeElement)).toBe(true);
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="share-picker"]').exists()).toBe(false);
+    expect(outer).not.toHaveBeenCalled();
+    document.removeEventListener('keydown', outer);
+    wrapper.unmount();
   });
 });

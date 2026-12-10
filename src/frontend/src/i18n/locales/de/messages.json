@@ -48,7 +48,6 @@
     "loadError": "Die Spieler konnten nicht geladen werden.",
     "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
     "start": "Gruppe starten · {count} Spieler",
-    "error": "Die Gruppe konnte nicht gestartet werden.",
     "retry": "Erneut versuchen",
     "full": "Eine Gruppe hat höchstens {count} Spieler, dich eingeschlossen.",
     "errors": {
@@ -60,11 +59,6 @@
     }
   },
   "reportCard": {
-    "troops": "Truppen",
-    "sent": "Gesendet",
-    "lost": "Verloren",
-    "loot": "Beute: {items}",
-    "lootNone": "Beute: keine",
     "open": "Bericht öffnen"
   },
   "reportGroup": {
@@ -85,6 +79,8 @@
     "noChats": "Noch keine Chats, in denen du teilen kannst.",
     "notePlaceholder": "Notiz hinzufügen (optional)",
     "error": "Die Berichte konnten nicht geteilt werden.",
-    "previewError": "Die Vorschau konnte nicht geladen werden."
+    "previewError": "Die Vorschau konnte nicht geladen werden.",
+    "pickChat": "Wähle einen Chat zum Teilen aus.",
+    "loadMore": "Weitere laden"
   }
 }

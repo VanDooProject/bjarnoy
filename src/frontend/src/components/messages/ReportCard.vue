@@ -8,9 +8,9 @@ import { useRouter } from 'vue-router';
 import type { ReportAttachmentSummary } from '../../api/types';
 import { resourceName, unitName } from '../../i18n/catalogueNames';
 import type { MessageSchema } from '../../i18n/schema';
-import { reportCardTone } from '../../lib/messages/reportCards';
 import { sharedReportLocation } from '../../lib/modalRoute';
 import type { InboxKind } from '../../lib/units/inbox';
+import { headingInputOfSummary, reportHeading } from '../../lib/units/reportHeading';
 import ReportKindIcon from '../battle/ReportKindIcon.vue';
 
 /** `preview`: the card as it will look once sent (the share dialog): no "Open report", the report is not in a chat yet. */
@@ -20,20 +20,9 @@ const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const router = useRouter();
 
 const kind = computed(() => props.summary.kind as InboxKind);
-const tone = computed(() => reportCardTone(props.summary));
-
-const CAMP_MISSIONS = ['ambush', 'tower'];
-const mission = computed(() => {
-  const m = props.summary.mission;
-  if (!m) return null;
-  return CAMP_MISSIONS.includes(m) ? t(`hud.campReport.kind.${m}`) : (t(`catalogue.missions.${m}`) as string);
-});
-const title = computed(() => {
-  const outcome = props.summary.outcome;
-  if (outcome !== 'victory' && outcome !== 'defeat') return t(`reports.tabs.${kind.value}`);
-  const label = outcome === 'victory' ? t('hud.battleReport.victory') : t('hud.battleReport.defeat');
-  return mission.value ? t('reports.row.title', { outcome: label, mission: mission.value }) : label;
-});
+// The words and the tint of the Reports lists (lib/units/reportHeading.ts): a report reads the same here and there.
+const heading = computed(() => reportHeading(headingInputOfSummary(props.summary)));
+const title = computed(() => heading.value.title);
 const route = computed(() => {
   const r = props.summary.route;
   return [r?.from, r?.to].filter((place): place is string => !!place).join(' → ');
@@ -45,7 +34,7 @@ const loot = computed(() => {
   const l = props.summary.loot;
   if (!l) return null;
   const items = (['wood', 'stone', 'food', 'iron'] as const).filter((r) => l[r] > 0).map((r) => `${Math.round(l[r])} ${resourceName(r)}`);
-  return items.length ? t('messages.reportCard.loot', { items: items.join(', ') }) : t('messages.reportCard.lootNone');
+  return `${t('hud.huntTarget.loot')}: ${items.length ? items.join(', ') : t('hud.huntTarget.noLoot')}`;
 });
 
 function open() {
@@ -55,7 +44,7 @@ function open() {
 </script>
 
 <template>
-  <div class="report-card" :class="`tone-${tone}`" data-testid="report-card">
+  <div class="report-card" :class="`tone-${heading.tone}`" data-testid="report-card">
     <div class="head">
       <span class="tile"><ReportKindIcon :kind="kind" :size="20" /></span>
       <span class="titles">
@@ -66,9 +55,9 @@ function open() {
     <table v-if="troops.length" class="troops" data-testid="report-card-troops">
       <thead>
         <tr>
-          <th>{{ t('messages.reportCard.troops') }}</th>
-          <th>{{ t('messages.reportCard.sent') }}</th>
-          <th>{{ t('messages.reportCard.lost') }}</th>
+          <th>{{ t('hud.battleReport.unit') }}</th>
+          <th>{{ t('hud.battleReport.sent') }}</th>
+          <th>{{ t('hud.battleReport.lost') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -104,6 +93,9 @@ function open() {
 }
 .tone-loss {
   --tone: var(--rival);
+}
+.tone-trade {
+  --tone: var(--history);
 }
 .head {
   display: flex;

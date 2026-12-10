@@ -1,17 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { parseSharedReportKey, reportCardTone, reportGroupCounts, reportGroupKinds, shareRequestOf, sharedReportKey } from './reportCards';
+import { localDay } from '../../composables/useToday';
+import { parseSharedReportKey, reportGroupCounts, reportGroupDays, reportGroupKinds, shareRequestOf, sharedReportKey } from './reportCards';
 import type { InboxItem } from '../units/inbox';
 
 describe('report cards', () => {
-  it('tints by outcome', () => {
-    expect(reportCardTone({ outcome: 'victory' })).toBe('win');
-    expect(reportCardTone({ outcome: 'defeat' })).toBe('loss');
-    expect(reportCardTone({ outcome: 'other' })).toBe('neutral');
-    expect(reportCardTone({ outcome: null })).toBe('neutral');
+  it('counts the victories and defeats of battles and field battles only; other kinds are just reports in the group', () => {
+    expect(
+      reportGroupCounts([
+        { kind: 'battle', outcome: 'victory' },
+        { kind: 'field', outcome: 'defeat' },
+        { kind: 'battle', outcome: 'victory' },
+        { kind: 'field', outcome: 'tie' },
+        { kind: 'camp', outcome: 'victory' },
+        { kind: 'camp', outcome: 'defeat' },
+        { kind: 'army', outcome: 'other' },
+        { kind: 'trade', outcome: 'other' },
+      ]),
+    ).toEqual({ victories: 2, defeats: 1 });
   });
 
-  it('counts victories and defeats of a group and leaves other outcomes out', () => {
-    expect(reportGroupCounts([{ outcome: 'victory' }, { outcome: 'defeat' }, { outcome: 'victory' }, { outcome: 'other' }])).toEqual({ victories: 2, defeats: 1 });
+  it('dates a group as today, one day, or first to last day', () => {
+    const at = (day: string) => new Date(`${day}T12:00:00`).toISOString();
+    expect(reportGroupDays([at('2026-03-05'), at('2026-03-05')], '2026-03-05', localDay)).toEqual({ kind: 'today' });
+    expect(reportGroupDays([at('2026-03-04'), at('2026-03-04')], '2026-03-05', localDay)).toEqual({ kind: 'day', day: '2026-03-04' });
+    expect(reportGroupDays([at('2026-03-05'), at('2026-03-02'), null], '2026-03-05', localDay)).toEqual({ kind: 'range', first: '2026-03-02', last: '2026-03-05' });
+    expect(reportGroupDays([null], '2026-03-05', localDay)).toEqual({ kind: 'none' });
   });
 
   it('stacks each kind once, in order of first appearance, at most three', () => {

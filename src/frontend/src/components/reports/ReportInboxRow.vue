@@ -36,7 +36,7 @@ const iconSize = props.tile === 44 ? 24 : 22;
 <template>
   <div
     class="report-inbox-row"
-    :class="[`tone-${row.tone}`, { unread: row.unread, short, 'has-location': !!row.location, 'has-chevron': expanded !== undefined, 'has-select': selectable }]"
+    :class="[`tone-${row.tone}`, { unread: row.unread, short, 'has-location': !!row.location, 'has-chevron': expanded !== undefined, 'has-select': selectable, 'has-share': shareable }]"
     :data-unread="row.unread"
     :style="{ '--tile': `${tile}px` }"
   >
@@ -217,6 +217,10 @@ const iconSize = props.tile === 44 ? 24 : 22;
 .has-select .main {
   padding-left: 30px;
 }
+/* The share button sits over the row's top right: the text keeps clear of it. */
+.has-share .main {
+  padding-right: 34px;
+}
 .select {
   grid-area: 1 / 1;
   justify-self: start;
@@ -265,6 +269,11 @@ const iconSize = props.tile === 44 ? 24 : 22;
 @media (hover: none) {
   .share {
     opacity: 1;
+    width: 44px;
+    height: 44px;
+  }
+  .has-share .main {
+    padding-right: 50px;
   }
 }
 .location {
