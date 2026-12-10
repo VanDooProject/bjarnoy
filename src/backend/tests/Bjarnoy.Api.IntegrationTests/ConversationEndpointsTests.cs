@@ -726,6 +726,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var shared = await response.ReadStrictAsync<SharedReportResponse>(Ct);
         Assert.Equal("battle", shared.Kind);
+        // The world the report is from, so a viewer in another world is not sent to its coordinates on their own map.
+        Assert.Equal(worldId, shared.WorldId);
         var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(SqliteApiFixture.StrictJson)!;
         Assert.Equal(report, dto.Id);
         Assert.Equal("attacker", dto.ViewerSide);
@@ -783,6 +785,8 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
 
         var two = await _kit.SendAsync(sharer, chatId, "both", new ShareReportRequest(worldId, "battle", battle), new ShareReportRequest(worldId, "trade", trade));
         Assert.Equal(["battle", "trade"], two.Attachments.Select(a => a.Kind));
+        // A trade card carries whether it was a guild trade, so it reads like the inbox row.
+        Assert.Equal("trade", two.Attachments[1].Mission);
 
         using var reader = _kit.As(friend);
         var tradeCard = await reader.GetAsync($"/api/v1/conversations/{chatId}/attachments/{two.Attachments[1].AttachmentId}", Ct);
