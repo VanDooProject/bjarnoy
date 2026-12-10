@@ -149,6 +149,12 @@ public sealed class DueEngine<TSource>
 
     private async Task<int> RunWorldAsync(DueWorld world, DueWorldState state, DateTimeOffset wall, CancellationToken cancellationToken)
     {
+        var gameNow = world.Clock.ToGameTime(wall);
+
+        // What the index already holds is settled first: a scan rebuilds it from the database, which for an item that only exists
+        // in the index (a camp's next step is not stored anywhere) would drop it unannounced the moment it came due.
+        var settled = await ProcessDueAsync(world, state, gameNow, wall, cancellationToken).ConfigureAwait(false);
+
         if (state.NeedsFullScan || wall - state.LastFullScan >= _options.ReconcileInterval)
         {
             var items = await ScanAsync(world.Id, null, cancellationToken).ConfigureAwait(false);
@@ -163,7 +169,12 @@ public sealed class DueEngine<TSource>
             }
         }
 
-        var gameNow = world.Clock.ToGameTime(wall);
+        return settled + await ProcessDueAsync(world, state, gameNow, wall, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<int> ProcessDueAsync(
+        DueWorld world, DueWorldState state, DateTimeOffset gameNow, DateTimeOffset wall, CancellationToken cancellationToken)
+    {
         var settled = 0;
         foreach (var item in state.Due(gameNow, wall, _options.MaxItemsPerWorld))
         {

@@ -175,6 +175,21 @@ public sealed class DueEngineTests
     }
 
     [Fact]
+    public async Task An_item_that_only_the_index_knows_is_settled_before_a_reconcile_scan_replaces_the_index()
+    {
+        var rig = new Rig();
+        rig.Add("camp", "1,2", TimeSpan.FromMinutes(10), owner: null);
+        await rig.Engine.IterateAsync(Ct);
+
+        // A camp's next step is stored nowhere: the next scan cannot find it again.
+        rig.Source.Db.Clear();
+        rig.Time.Advance(TimeSpan.FromMinutes(10));
+        await rig.Engine.IterateAsync(Ct);
+
+        Assert.Equal(["camp:1,2"], rig.Source.Processed);
+    }
+
+    [Fact]
     public async Task A_paused_world_is_skipped_and_caught_up_on_resume_while_a_locked_one_runs()
     {
         var rig = new Rig();
