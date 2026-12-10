@@ -41,6 +41,9 @@ public static class ApiKeyClaims
     public const string ApiKeyId = "bjarnoy:api_key_id";
     public const string ApiKeyName = "bjarnoy:api_key_name";
 
+    /// <summary>The key's expiry as Unix seconds, so a long-lived response (the push stream) can end with it.</summary>
+    public const string ApiKeyExpires = "bjarnoy:api_key_expires";
+
     /// <summary>Present on a key principal acting as an account-less settlement: it has no user id and no role.</summary>
     public const string Anonymous = "bjarnoy:api_key_anonymous";
 

@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth;
 using Bjarnoy.Api.Auth.ApiKeys;
+using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
@@ -20,8 +21,11 @@ public static class PushEndpoints
     /// <summary>Silence after which a <c>ping</c> goes out: Cloudflare's proxy read timeout is 125 s.</summary>
     public static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(25);
 
-    /// <summary>Streams one (world, realm) may hold open; the oldest is closed when one more opens.</summary>
+    /// <summary>Streams one (world, realm) may hold open; one more is refused with a 429.</summary>
     public const int MaxStreamsPerRealm = 5;
+
+    /// <summary>Streams one client address may hold open across all realms; one more is refused with a 429.</summary>
+    public const int MaxStreamsPerAddress = 32;
 
     public static IEndpointRouteBuilder MapPushEndpoints(this IEndpointRouteBuilder app, ApiVersionSet versionSet)
     {
@@ -67,30 +71,56 @@ public static class PushEndpoints
             return TypedResults.NotFound(WorldEndpoints.WorldNotFoundProblem());
         }
 
-        var endsAt = TokenExpiry(httpContext);
-        var stream = new PushStream(worldId, realm.OwnerId!, bus, registry, time, endsAt);
-        return new PushStreamResult(stream.RunAsync(cancellationToken));
+        // A token that has run out (within the validation's clock skew) is refused up front: the client refreshes it and
+        // reconnects, instead of getting a stream that ends at once.
+        var endsAt = CredentialExpiry(httpContext);
+        if (endsAt is { } deadline && deadline <= time.GetUtcNow())
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var address = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var registration = registry.TryRegister(worldId, realm.OwnerId!, address);
+        if (registration is null)
+        {
+            return TypedResults.Json(new AuthErrorResponse("too_many_streams"), statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        var stream = new PushStream(worldId, realm.OwnerId!, bus, time, endsAt);
+        return new PushStreamResult(stream.RunAsync(cancellationToken), registration);
     }
 
-    /// <summary>The <c>exp</c> of the JWT the request carries, or null (no token, or an API key).</summary>
-    private static DateTimeOffset? TokenExpiry(HttpContext httpContext)
+    /// <summary>
+    /// When the credential of the request runs out: the <c>exp</c> of its JWT, or the expiry of its API key; null when
+    /// it carries neither. (A revoked API key is not noticed by a stream already open.)
+    /// </summary>
+    private static DateTimeOffset? CredentialExpiry(HttpContext httpContext)
     {
-        var exp = httpContext.User.FindFirst(JwtRegisteredClaimNames.Exp)?.Value;
-        return long.TryParse(exp, out var seconds) ? DateTimeOffset.FromUnixTimeSeconds(seconds) : null;
+        var user = httpContext.User;
+        var exp = user.FindFirst(JwtRegisteredClaimNames.Exp)?.Value;
+        if (!long.TryParse(exp, out var seconds))
+        {
+            exp = user.FindFirst(ApiKeyClaims.ApiKeyExpires)?.Value;
+            if (!long.TryParse(exp, out seconds))
+            {
+                return null;
+            }
+        }
+
+        return DateTimeOffset.FromUnixTimeSeconds(seconds);
     }
 
     /// <summary>The events one open stream sends.</summary>
     private sealed class PushStream(
-        Guid worldId, string ownerId, IEventBus bus, PushStreamRegistry registry, TimeProvider time, DateTimeOffset? endsAt)
+        Guid worldId, string ownerId, IEventBus bus, TimeProvider time, DateTimeOffset? endsAt)
     {
         public async IAsyncEnumerable<SseItem<string>> RunAsync([EnumeratorCancellation] CancellationToken requestAborted)
         {
-            // Closes when the realm opens one stream too many, the token runs out, or the client leaves.
+            // Closes when the client leaves or the credential runs out; nothing else cancels it.
             using var closed = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
-            using var registration = registry.Register(worldId, ownerId, closed);
 
-            // The token's own lifetime: past it the next request would be refused, so the stream ends and the client
-            // reconnects with a fresh one (api/eventStream.ts refreshes the token on the 401).
+            // The credential's own lifetime: past it the next request would be refused, so the stream ends and the client
+            // reconnects (api/eventStream.ts refreshes the token on the 401).
             using var expiry = endsAt is { } deadline
                 ? new CancellationTokenSource(Max(deadline - time.GetUtcNow(), TimeSpan.Zero), time)
                 : new CancellationTokenSource();
@@ -168,10 +198,13 @@ public static class PushEndpoints
     /// so <c>no-transform</c> (no re-encoding of the stream by an intermediary) and <c>X-Accel-Buffering</c> are set when
     /// the response starts, after it did.
     /// </summary>
-    private sealed class PushStreamResult(IAsyncEnumerable<SseItem<string>> items) : IResult
+    private sealed class PushStreamResult(IAsyncEnumerable<SseItem<string>> items, IDisposable registration) : IResult
     {
-        public Task ExecuteAsync(HttpContext httpContext)
+        public async Task ExecuteAsync(HttpContext httpContext)
         {
+            // The registration counts the stream against its limits for as long as the response runs, whether or not
+            // the items are ever enumerated.
+            using var held = registration;
             httpContext.Response.OnStarting(static state =>
             {
                 var response = (HttpResponse)state;
@@ -180,7 +213,7 @@ public static class PushEndpoints
                 return Task.CompletedTask;
             }, httpContext.Response);
 
-            return TypedResults.ServerSentEvents(items).ExecuteAsync(httpContext);
+            await TypedResults.ServerSentEvents(items).ExecuteAsync(httpContext).ConfigureAwait(false);
         }
     }
 }

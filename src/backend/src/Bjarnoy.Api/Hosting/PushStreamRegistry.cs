@@ -1,52 +1,74 @@
 namespace Bjarnoy.Api.Hosting;
 
 /// <summary>
-/// Keeps the open event streams of each (world, realm) and closes the oldest one when a realm opens more than
-/// <see cref="Endpoints.PushEndpoints.MaxStreamsPerRealm"/>.
+/// Counts the open event streams and refuses one more past a limit: <see cref="Endpoints.PushEndpoints.MaxStreamsPerRealm"/>
+/// for one (world, realm) and <see cref="Endpoints.PushEndpoints.MaxStreamsPerAddress"/> for one client address across
+/// realms. A refused stream is not admitted at the expense of an older one; the client backs off instead.
 /// </summary>
 public sealed class PushStreamRegistry
 {
     private readonly Lock _gate = new();
-    private readonly Dictionary<(Guid WorldId, string OwnerId), List<CancellationTokenSource>> _open = [];
+    private readonly Dictionary<(Guid WorldId, string OwnerId), int> _perRealm = [];
+    private readonly Dictionary<string, int> _perAddress = [];
 
-    /// <summary>Registers an open stream; dispose the result when it ends. Closes the oldest one when the realm is over the limit.</summary>
-    public IDisposable Register(Guid worldId, string ownerId, CancellationTokenSource stream)
+    /// <summary>
+    /// Admits a stream and returns the registration to dispose when it ends, or null when the realm or the address already
+    /// holds its limit.
+    /// </summary>
+    public IDisposable? TryRegister(Guid worldId, string ownerId, string address)
     {
-        var key = (worldId, ownerId);
-        CancellationTokenSource? evicted = null;
+        var realm = (worldId, ownerId);
         lock (_gate)
         {
-            if (!_open.TryGetValue(key, out var streams))
+            var realmCount = _perRealm.GetValueOrDefault(realm);
+            var addressCount = _perAddress.GetValueOrDefault(address);
+            if (realmCount >= Endpoints.PushEndpoints.MaxStreamsPerRealm
+                || addressCount >= Endpoints.PushEndpoints.MaxStreamsPerAddress)
             {
-                _open[key] = streams = [];
+                return null;
             }
 
-            streams.Add(stream);
-            if (streams.Count > Endpoints.PushEndpoints.MaxStreamsPerRealm)
-            {
-                evicted = streams[0];
-                streams.RemoveAt(0);
-            }
+            _perRealm[realm] = realmCount + 1;
+            _perAddress[address] = addressCount + 1;
         }
 
-        // Outside the lock: cancelling runs the stream's continuations.
-        evicted?.Cancel();
-        return new Registration(this, key, stream);
+        return new Registration(this, realm, address);
     }
 
-    private void Remove((Guid WorldId, string OwnerId) key, CancellationTokenSource stream)
+    private void Remove((Guid WorldId, string OwnerId) realm, string address)
     {
         lock (_gate)
         {
-            if (_open.TryGetValue(key, out var streams) && streams.Remove(stream) && streams.Count == 0)
-            {
-                _open.Remove(key);
-            }
+            Decrement(_perRealm, realm);
+            Decrement(_perAddress, address);
         }
     }
 
-    private sealed class Registration(PushStreamRegistry owner, (Guid WorldId, string OwnerId) key, CancellationTokenSource stream) : IDisposable
+    private static void Decrement<TKey>(Dictionary<TKey, int> counts, TKey key) where TKey : notnull
     {
-        public void Dispose() => owner.Remove(key, stream);
+        if (counts.TryGetValue(key, out var count))
+        {
+            if (count <= 1)
+            {
+                counts.Remove(key);
+            }
+            else
+            {
+                counts[key] = count - 1;
+            }
+        }
+    }
+
+    private sealed class Registration(PushStreamRegistry owner, (Guid WorldId, string OwnerId) realm, string address) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.Remove(realm, address);
+            }
+        }
     }
 }

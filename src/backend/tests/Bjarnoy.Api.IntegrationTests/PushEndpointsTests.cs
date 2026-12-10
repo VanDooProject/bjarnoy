@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using Bjarnoy.Api.Contracts;
+using Bjarnoy.Api.IntegrationTests.ApiKeys;
+using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Api.Endpoints;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Infrastructure.Push;
@@ -223,7 +225,59 @@ public sealed class PushEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_sixth_stream_of_one_realm_closes_the_oldest()
+    public async Task A_token_that_has_run_out_is_a_401_before_any_stream_starts()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var auth = await (await client.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("player"), "correct-horse-battery", null), Ct))
+            .ReadStrictAsync<AuthResponse>(Ct);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", auth.AccessToken);
+        client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+
+        // Past `exp` but inside the validation's clock skew: authentication still lets the request through.
+        _factory.Time.Advance(TimeSpan.FromMinutes(15) + TimeSpan.FromSeconds(10));
+        using var response = await OpenAsync(client, worldId, Ct);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_stream_opened_with_an_api_key_ends_when_the_key_expires()
+    {
+        var harness = new ApiKeyHarness(_factory);
+        var (admin, _, _) = await harness.CreateAdminAsync();
+        var worldId = await CreateWorldAsync();
+        var (_, playerId, _) = await harness.CreatePlayerAsync();
+        _ = await harness.FoundSettlementAsync(worldId, playerId);
+        var created = await harness.CreateKeyAsync(
+            admin, ApiKeyHarness.Features(("settlements", ApiKeyAccess.Read)), playerId, lifetime: TimeSpan.FromMinutes(10));
+        using var client = harness.KeyClient(created.Token);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        using var response = await OpenAsync(client, worldId, cts.Token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var events = await EventReader.OpenAsync(response, cts.Token);
+        Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+
+        var next = events.NextAsync(cts.Token);
+        _factory.Time.Advance(TimeSpan.FromMinutes(11));
+        while (!next.IsCompleted)
+        {
+            await Task.WhenAny(next, Task.Delay(50, Ct));
+        }
+
+        var last = await next;
+        while (last is not null)
+        {
+            last = await WithinAsync(events.NextAsync(cts.Token), "the end of the stream");
+        }
+
+        await cts.CancelAsync();
+    }
+
+    [Fact]
+    public async Task A_sixth_stream_of_one_realm_is_refused_with_a_429_and_the_open_ones_stay()
     {
         using var client = Client();
         var worldId = await CreateWorldAsync();
@@ -232,7 +286,7 @@ public sealed class PushEndpointsTests : IAsyncLifetime
 
         var responses = new List<HttpResponseMessage>();
         var readers = new List<EventReader>();
-        for (var i = 0; i < PushEndpoints.MaxStreamsPerRealm + 1; i++)
+        for (var i = 0; i < PushEndpoints.MaxStreamsPerRealm; i++)
         {
             var response = await OpenAsync(client, worldId, cts.Token);
             responses.Add(response);
@@ -241,12 +295,69 @@ public sealed class PushEndpointsTests : IAsyncLifetime
             Assert.Equal("resync", await WithinAsync(reader.NextAsync(cts.Token), $"the resync of stream {i}"));
         }
 
-        Assert.Null(await WithinAsync(readers[0].NextAsync(cts.Token), "the oldest stream to close"));
+        using var refused = await OpenAsync(client, worldId, cts.Token);
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+
+        // The oldest stream was not evicted: it still receives events.
+        var bus = _factory.Services.GetRequiredService<IEventBus>();
+        bus.Publish(new PushEvent(worldId, null, PushKind.Camps));
+        Assert.Equal("camps", await WithinAsync(readers[0].NextAsync(cts.Token), "an event on the oldest stream"));
+
+        // Closing one frees a place.
+        responses[0].Dispose();
+        HttpResponseMessage? reopened = null;
+        for (var i = 0; i < 100 && reopened?.StatusCode != HttpStatusCode.OK; i++)
+        {
+            reopened?.Dispose();
+            reopened = await OpenAsync(client, worldId, cts.Token);
+            if (reopened.StatusCode != HttpStatusCode.OK)
+            {
+                await Task.Delay(50, Ct);
+            }
+        }
+
+        Assert.Equal(HttpStatusCode.OK, reopened?.StatusCode);
+        reopened?.Dispose();
 
         await cts.CancelAsync();
         foreach (var response in responses)
         {
             response.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task One_client_address_may_hold_a_limited_number_of_streams_across_realms()
+    {
+        var worldId = await CreateWorldAsync();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var responses = new List<HttpResponseMessage>();
+        var clients = new List<HttpClient>();
+
+        for (var i = 0; i < PushEndpoints.MaxStreamsPerAddress; i++)
+        {
+            var client = Client();
+            clients.Add(client);
+            client.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+            var response = await OpenAsync(client, worldId, cts.Token);
+            responses.Add(response);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        using var another = Client();
+        another.DefaultRequestHeaders.Add("X-Owner-Id", Unique("owner"));
+        using var refused = await OpenAsync(another, worldId, cts.Token);
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+
+        await cts.CancelAsync();
+        foreach (var response in responses)
+        {
+            response.Dispose();
+        }
+
+        foreach (var client in clients)
+        {
+            client.Dispose();
         }
     }
 }

@@ -173,6 +173,7 @@ public sealed class ApiKeyAuthenticationHandler(
             new("unique_name", actingName),
             new(ApiKeyClaims.ApiKeyId, key.Id.ToString()),
             new(ApiKeyClaims.ApiKeyName, key.Name),
+            new(ApiKeyClaims.ApiKeyExpires, key.ExpiresAt.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)),
         };
         if (acting is not null)
         {
