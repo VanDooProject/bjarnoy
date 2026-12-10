@@ -2080,6 +2080,7 @@ export function baseTextureFor(textures: TileTextures, tile: Tile, riverArt?: Ri
     if (arr.length > 0) return arr[bogVariantIn(key, tile, arr)]!;
   }
   if (indexed && !BOG_TEXTURE_KEYS.has(key)) {
+    // A river camp's hex has no building level: its base follows the camp's art level, like its top.
     const picked = pickIndexed(indexed[orientation], riverCampArtLevel(tile, riverArt) ?? tile.buildingLevel ?? 1);
     if (picked !== undefined) return picked;
   }
