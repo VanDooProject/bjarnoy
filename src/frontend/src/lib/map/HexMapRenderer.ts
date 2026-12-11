@@ -441,6 +441,12 @@ export interface HexMapRendererOptions {
    */
   screenBiasX?: number;
   /**
+   * Pixels at the bottom of the viewport the pre-founding preview island must stay clear of (the landing page's
+   * onboarding step tray). Like `screenBiasX` it shrinks the fit (`previewFitZoom`) and shifts the camera, so the
+   * island is fitted and centred in the area above the inset. 0 = the whole viewport.
+   */
+  screenInsetBottomPx?: number;
+  /**
    * Suppresses the name/level badge that otherwise floats above settlements
    * in 'settlement' mode. The landing page (zip 6a) reuses this same
    * renderer/mode for its pre-founding plot preview and, once founded there
@@ -1379,12 +1385,15 @@ export function isIslandNearViewport(
 export function previewFitZoom(params: {
   tiles: AxialCoord[];
   screenBiasX: number;
+  /** Pixels at the bottom of the viewport to keep clear (default 0): the fit uses the height above it. */
+  insetBottomPx?: number;
   viewport: { width: number; height: number };
   fallbackZoom: number;
   minZoom: number;
   maxZoom: number;
 }): number {
   const { tiles, screenBiasX, viewport, fallbackZoom, minZoom, maxZoom } = params;
+  const insetBottomPx = params.insetBottomPx ?? 0;
   if (viewport.width === 0 || viewport.height === 0) return fallbackZoom;
 
   const bounds = previewIslandBounds(tiles);
@@ -1394,8 +1403,28 @@ export function previewFitZoom(params: {
   const halfExtentY = (bounds.maxY - bounds.minY) / 2 + PREVIEW_FIT_VERTICAL_OVERHANG + PREVIEW_FIT_MARGIN;
 
   const usableHalfWidth = (0.5 - Math.abs(screenBiasX)) * viewport.width;
-  const zoom = Math.min(usableHalfWidth / halfExtentX, viewport.height / 2 / halfExtentY);
+  const zoom = Math.min(usableHalfWidth / halfExtentX, (viewport.height - insetBottomPx) / 2 / halfExtentY);
   return Math.min(maxZoom, Math.max(minZoom, zoom));
+}
+
+/**
+ * Whether `updateOptions` must re-fit the camera of a pre-founding preview: the patch changes what the fit is
+ * computed from (`previewCenter`, `previewRadius`, `screenBiasX`, `screenInsetBottomPx`) and the camera is not
+ * under the player's control (locked, or confined and not yet dragged/zoomed). Pure, so it is unit-testable
+ * without Pixi.
+ */
+export function previewRefitNeeded(
+  patch: Partial<HexMapRendererOptions>,
+  state: { previewing: boolean; lockCamera: boolean; confineCamera: boolean; cameraTouched: boolean },
+): boolean {
+  if (!state.previewing) return false;
+  if (!(state.lockCamera || (state.confineCamera && !state.cameraTouched))) return false;
+  return (
+    'previewCenter' in patch ||
+    'previewRadius' in patch ||
+    'screenBiasX' in patch ||
+    'screenInsetBottomPx' in patch
+  );
 }
 
 /**
@@ -2964,6 +2993,7 @@ export class HexMapRenderer {
         // the land crop's own box would drift the camera away from wherever
         // the sea eats into the disc.
         const fitRadius = this.options.previewRadius ?? PREVIEW_ISLAND_RADIUS;
+        const insetBottomPx = this.options.screenInsetBottomPx ?? 0;
         const tiles =
           previewDrawRadius(this.options) > fitRadius
             ? hexesInRadius(at, fitRadius)
@@ -2972,6 +3002,7 @@ export class HexMapRenderer {
         const zoom = previewFitZoom({
           tiles,
           screenBiasX: this.options.screenBiasX ?? 0,
+          insetBottomPx,
           viewport: this.viewport,
           fallbackZoom: PREVIEW_ZOOM,
           minZoom: 0.05,
@@ -2988,8 +3019,8 @@ export class HexMapRenderer {
               bounds: {
                 minX: this.biasedCenterX(land.minX, zoom),
                 maxX: this.biasedCenterX(land.maxX, zoom),
-                minY: land.minY,
-                maxY: land.maxY,
+                minY: land.minY + insetBottomPx / 2 / zoom,
+                maxY: land.maxY + insetBottomPx / 2 / zoom,
               },
               minZoom: zoom,
             }
@@ -2999,7 +3030,7 @@ export class HexMapRenderer {
         // rather than propagating a NaN camera.
         const centerX = bounds ? bounds.centerX : isoGridPosition(at, TILE_W, TILE_H).x + TILE_W / 2;
         const centerY = bounds ? bounds.centerY : isoGridPosition(at, TILE_W, TILE_H).y + TILE_H / 2;
-        return { x: this.biasedCenterX(centerX, zoom), y: centerY, zoom };
+        return { x: this.biasedCenterX(centerX, zoom), y: centerY + insetBottomPx / 2 / zoom, zoom };
       }
       const grid = isoGridPosition(at, TILE_W, TILE_H);
       const centerX = grid.x + TILE_W / 2;
@@ -7708,6 +7739,20 @@ export class HexMapRenderer {
     this.options = { ...this.options, ...patch };
     if ('lockCamera' in patch) this.lockCamera = !!patch.lockCamera;
     if (!this.app) return;
+    if (
+      this.options.mode === 'settlement' &&
+      !this.options.settlementId &&
+      previewRefitNeeded(patch, {
+        previewing: !this.settlement(),
+        lockCamera: this.lockCamera,
+        confineCamera: !!this.options.confineCamera,
+        cameraTouched: this.cameraTouched,
+      })
+    ) {
+      // The crop and highlights follow the new plot; so must the camera fit (snap, no animation).
+      this.camera = this.settlementCameraOrigin();
+      this.applyCameraTransform();
+    }
     if (this.options.mode === 'settlement' && this.options.settlementId) {
       const target = this.settlementCameraOrigin();
       if (wasFounded) {
