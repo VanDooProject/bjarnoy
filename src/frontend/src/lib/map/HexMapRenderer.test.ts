@@ -31,6 +31,7 @@ import {
   isWaypointTap,
   wheelPassesToPage,
   gestureZoomFactor,
+  wheelZoomFactor,
   landfallBurstFrames,
   loadProgressFraction,
   plotRippleFrames,
@@ -1306,6 +1307,32 @@ describe('gestureZoomFactor', () => {
     expect(gestureZoomFactor(0, 1.5)).toBe(1);
     expect(gestureZoomFactor(1, Number.NaN)).toBe(1);
     expect(gestureZoomFactor(Number.POSITIVE_INFINITY, 1)).toBe(1);
+  });
+});
+
+describe('wheelZoomFactor', () => {
+  it('zooms a trackpad pinch (ctrl + small deltas) 10x faster than a two-finger scroll of the same delta', () => {
+    const pinch = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: true }));
+    const scroll = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: false }));
+    expect(pinch).toBeCloseTo(scroll * 10);
+    expect(wheelZoomFactor({ deltaY: -4, ctrlKey: true })).toBeGreaterThan(1);
+    expect(wheelZoomFactor({ deltaY: 4, ctrlKey: true })).toBeLessThan(1);
+  });
+
+  it('follows a pinch 1:1 below the cap and caps one event at a zoom-button step (1.25x)', () => {
+    expect(wheelZoomFactor({ deltaY: -10, ctrlKey: true })).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(1.25);
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(1 / 1.25);
+    expect(wheelZoomFactor({ deltaY: -500, ctrlKey: true })).toBeCloseTo(1.25);
+  });
+
+  it('does not zoom on a zero delta', () => {
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: true })).toBe(1);
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: false })).toBe(1);
+  });
+
+  it('leaves the plain wheel rate unchanged', () => {
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: false })).toBeCloseTo(Math.exp(-0.1));
   });
 });
 
