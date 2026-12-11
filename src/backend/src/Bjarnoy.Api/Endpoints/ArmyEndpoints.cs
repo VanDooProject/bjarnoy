@@ -656,10 +656,11 @@ public static class ArmyEndpoints
             return TypedResults.Conflict(FieldOrderProblem(result.Rejection, result.RouteProgress));
         }
 
-        // The army that left: the new army when only part of a standing one was sent.
+        // The army that left: the new army when only part of a standing one was sent. A founding ordered onto the hex the army
+        // already stands on founds at once, consuming the army in the read above: the answer is the army as it was ordered.
         var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
         var (entity, clock) = found!.Value;
-        return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 
     /// <summary>Why an attack or raid on a friend is refused.</summary>

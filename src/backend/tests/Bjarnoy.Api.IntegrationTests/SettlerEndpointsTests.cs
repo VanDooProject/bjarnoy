@@ -1426,6 +1426,21 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_found_order_on_the_hex_the_army_stands_on_founds_there_at_once()
+    {
+        using var client = Client();
+        var (worldId, _, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
+        var here = standing.Movement!.Path[^1];
+
+        var ordered = await FoundOrderAsync(client, standing.Id, new TileCoordinate(here.Q, here.R));
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("found", (await ordered.ReadStrictAsync<ArmyResponse>(Ct)).Mission);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
+    }
+
+    [Fact]
     public async Task A_found_order_with_fewer_than_five_settlers_leaving_is_refused()
     {
         using var client = Client();
