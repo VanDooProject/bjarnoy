@@ -1914,8 +1914,8 @@ const ZOOM_STEP = 1.25;
 /** Wheel zoom rates per px of deltaY (log scale): plain wheel / two-finger scroll, and trackpad pinch (ctrl + wheel). */
 const WHEEL_ZOOM_RATE = 0.001;
 const PINCH_ZOOM_RATE = 0.01;
-/** Largest log-zoom step one pinch event may take: one mouse-wheel notch (deltaY 100 at WHEEL_ZOOM_RATE). */
-const PINCH_ZOOM_MAX_STEP = 0.1;
+/** Largest log-zoom step one pinch event may take: one zoom-button step, so ctrl + mouse wheel moves a button step per notch. */
+const PINCH_ZOOM_MAX_STEP = Math.log(ZOOM_STEP);
 
 export type ArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 /** Camera direction per arrow key (screen axes: +x right, +y down). */
@@ -2024,10 +2024,10 @@ export function wheelPassesToPage(o: {
 
 /**
  * The zoom factor for one wheel event over the map. A trackpad pinch arrives as a wheel event with
- * `ctrlKey` set and small deltas (a few px per event), so it gets 10x the plain wheel's rate, capped per
- * event at one mouse-wheel notch so ctrl + mouse wheel (deltaY ~100) doesn't jump. A plain wheel (mouse
- * notch or two-finger scroll) keeps its rate. `deltaMode` is not read: Firefox reports pixel deltas only
- * while a page doesn't look at it.
+ * `ctrlKey` set and deltaY ≈ 100·ln(scale) (Chromium), so PINCH_ZOOM_RATE makes the map follow the
+ * fingers 1:1. Each pinch event is capped at one zoom-button step so ctrl + mouse wheel (deltaY ~100
+ * per notch) doesn't jump. A plain wheel (mouse notch or two-finger scroll) keeps its rate.
+ * `deltaMode` is deliberately not read: reading it first switches Firefox to line deltas.
  */
 export function wheelZoomFactor(e: { deltaY: number; ctrlKey: boolean }): number {
   if (!e.ctrlKey) return Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);

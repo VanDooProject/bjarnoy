@@ -1303,9 +1303,16 @@ describe('wheelZoomFactor', () => {
     expect(wheelZoomFactor({ deltaY: 4, ctrlKey: true })).toBeLessThan(1);
   });
 
-  it('keeps ctrl + mouse wheel at one plain notch instead of a 10x jump', () => {
-    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(wheelZoomFactor({ deltaY: 100, ctrlKey: false }));
-    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(wheelZoomFactor({ deltaY: -100, ctrlKey: false }));
+  it('follows a pinch 1:1 below the cap and caps one event at a zoom-button step (1.25x)', () => {
+    expect(wheelZoomFactor({ deltaY: -10, ctrlKey: true })).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(1.25);
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(1 / 1.25);
+    expect(wheelZoomFactor({ deltaY: -500, ctrlKey: true })).toBeCloseTo(1.25);
+  });
+
+  it('does not zoom on a zero delta', () => {
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: true })).toBe(1);
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: false })).toBe(1);
   });
 
   it('leaves the plain wheel rate unchanged', () => {
