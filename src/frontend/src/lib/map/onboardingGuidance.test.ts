@@ -7,6 +7,7 @@ import {
   guidedRingStep,
   guidedTypesStarted,
   nextGuidedType,
+  offeredPlotsInCrop,
   snapToOfferedPlot,
 } from './onboardingGuidance';
 
@@ -186,5 +187,19 @@ describe('guidedRingStep', () => {
 
   it('is null when the building is not offered on this hex (no dimmed bubble, the map pointer takes over)', () => {
     expect(guidedRingStep('lumberjack', categories, { build: at(1) })).toBeNull();
+  });
+});
+
+describe('offeredPlotsInCrop', () => {
+  const plot = { q: 0, r: 0 };
+  const crop = [plot, { q: 1, r: 0 }, { q: 0, r: 1 }];
+
+  it('keeps the plot first and only the alternatives inside the crop', () => {
+    const result = offeredPlotsInCrop(plot, [{ q: 0, r: 1 }, { q: 5, r: 5 }], crop);
+    expect(result).toEqual([plot, { q: 0, r: 1 }]);
+  });
+
+  it('offers just the plot when no alternative is drawn', () => {
+    expect(offeredPlotsInCrop(plot, [{ q: 5, r: 5 }], crop)).toEqual([plot]);
   });
 });

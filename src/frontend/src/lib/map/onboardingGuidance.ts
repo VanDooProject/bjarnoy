@@ -197,6 +197,19 @@ export function snapToOfferedPlot(clicked: AxialCoord, offered: readonly AxialCo
   return adjacent.length === 1 ? adjacent[0] : null;
 }
 
+/**
+ * The start plots to offer and highlight: the suggested `plot` plus those `alternatives` that lie inside the drawn
+ * preview `crop` (an alternative outside it would be highlighted off the island's drawn tiles).
+ */
+export function offeredPlotsInCrop(
+  plot: AxialCoord,
+  alternatives: readonly AxialCoord[],
+  crop: readonly AxialCoord[],
+): AxialCoord[] {
+  const inCrop = new Set(crop.map((c) => `${c.q},${c.r}`));
+  return [plot, ...alternatives.filter((a) => inCrop.has(`${a.q},${a.r}`))];
+}
+
 export interface GuidedRingStep {
   /** Which bubble the pointer aims at: the Build hub, the category holding the building, or the building itself. */
   kind: 'build' | 'category' | 'building';

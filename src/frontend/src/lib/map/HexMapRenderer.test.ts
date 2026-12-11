@@ -35,6 +35,7 @@ import {
   plotRippleFrames,
   previewDrawRadius,
   previewFitZoom,
+  previewRefitNeeded,
   confineCamera,
   worldConfineFrame,
   previewIslandBounds,
@@ -525,6 +526,21 @@ describe('previewFitZoom', () => {
         maxZoom: 4,
       });
     expect(zoomFor(0.16)).toBeLessThan(zoomFor(0));
+  });
+
+  it('zooms out when a bottom inset shrinks the usable height (height-bound fit)', () => {
+    const zoomFor = (insetBottomPx?: number) =>
+      previewFitZoom({
+        tiles: symmetricIsland(7),
+        screenBiasX: 0,
+        insetBottomPx,
+        viewport: { width: 2400, height: 600 },
+        fallbackZoom: 0.6,
+        minZoom: 0.01,
+        maxZoom: 4,
+      });
+    expect(zoomFor(150)).toBeLessThan(zoomFor(0));
+    expect(zoomFor(0)).toBe(zoomFor(undefined));
   });
 
   it('clamps to the given min/max bounds', () => {
@@ -1754,5 +1770,31 @@ describe('wall ghosts of a painted line', () => {
 
   it('counts only wall ghosts', () => {
     expect(fittingWallGhostKeys([{ coord: line[0]!, type: 'farm', fits: true }]).size).toBe(0);
+  });
+});
+
+describe('previewRefitNeeded', () => {
+  const locked = { previewing: true, lockCamera: true, confineCamera: false, cameraTouched: false };
+
+  it('refits a locked preview when the plot, radius, bias or inset change', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, locked)).toBe(true);
+    expect(previewRefitNeeded({ previewRadius: 3 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenBiasX: 0.1 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenInsetBottomPx: 100 }, locked)).toBe(true);
+  });
+
+  it('ignores patches that do not change the fit', () => {
+    expect(previewRefitNeeded({ highlightCoords: [] }, locked)).toBe(false);
+  });
+
+  it('leaves a confined preview alone once the player moved the camera', () => {
+    const confined = { previewing: true, lockCamera: false, confineCamera: true, cameraTouched: false };
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, confined)).toBe(true);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...confined, cameraTouched: true })).toBe(false);
+  });
+
+  it('does nothing once a settlement exists or the camera is free', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, previewing: false })).toBe(false);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, lockCamera: false })).toBe(false);
   });
 });

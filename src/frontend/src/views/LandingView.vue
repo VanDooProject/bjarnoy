@@ -49,6 +49,7 @@ import {
   guidedTypesStarted,
   guidedRingStep,
   nextGuidedType,
+  offeredPlotsInCrop,
   snapToOfferedPlot,
   GUIDED_BUILD_TERRAIN as GUIDED_TERRAIN_FOR,
 } from '../lib/map/onboardingGuidance';
@@ -143,6 +144,9 @@ const COLUMN_MIN_GUTTER_PX = 40; // breathing room past the column's edge before
 const LANDING_PREVIEW_SCREEN_BIAS_X =
   (COLUMN_RIGHT_EDGE_PX + COLUMN_MIN_GUTTER_PX) / (2 * COLUMN_REFERENCE_VIEWPORT_WIDTH_PX);
 
+// The pre-founding preview island stays clear of the bottom step tray (OnboardingChecklist's `.steps`).
+const STEP_TRAY_RESERVED_PX = 44 + 84 + 16; // its `bottom` offset + its height + a gutter
+
 // L7 (landing-page-defects.md): the backend already has a settlement for
 // this owner that the browser doesn't know about — most often L6b (founding
 // succeeded server-side on an earlier visit, but the client never got to
@@ -158,6 +162,12 @@ async function recoverAlreadyFounded(settlementId: string) {
   player.foundSettlement(settlementId);
   await world.restoreLiveSettlement(player.id, settlementId);
   router.push('/settlement');
+}
+
+// The suggested plot plus the alternatives inside the drawn preview crop (an alternative outside it would be
+// highlighted off the island's drawn tiles).
+function offeredStartPlots(suggestion: { plot: AxialCoord; alternatives: AxialCoord[] }): AxialCoord[] {
+  return offeredPlotsInCrop(suggestion.plot, suggestion.alternatives, world.model.previewCropTiles(suggestion.plot));
 }
 
 async function refreshPreview() {
@@ -180,7 +190,7 @@ async function refreshPreview() {
   if (!suggestion) return;
   if (result.changed) {
     previewCoord.value = suggestion.plot;
-    nearbyStartCoords.value = [suggestion.plot, ...suggestion.alternatives];
+    nearbyStartCoords.value = offeredStartPlots(suggestion);
     canvasRef.value?.renderer?.updateOptions({
       previewCenter: suggestion.plot,
       highlightCoords: nearbyStartCoords.value,
@@ -244,7 +254,7 @@ const {
     await world.refreshWorldSettlements();
     const suggestion = world.plotSuggestion;
     previewCoord.value = suggestion?.plot ?? world.model.findLandfall({ q: 0, r: 0 }) ?? { q: 0, r: 0 };
-    nearbyStartCoords.value = suggestion ? [suggestion.plot, ...suggestion.alternatives] : [];
+    nearbyStartCoords.value = suggestion ? offeredStartPlots(suggestion) : [];
     previewPoll.start();
   }
   // Same test/debug-hook idea as SettlementView's own __settlementRenderer:
@@ -862,6 +872,7 @@ async function foundHere(coord: AxialCoord) {
       highlightCoord: undefined,
       highlightCoords: undefined,
       screenBiasX: 0,
+      screenInsetBottomPx: 0,
       lockCamera: false,
     });
     // Design handoff "2a" frame 2: the one-shot landfall burst, fired
@@ -977,6 +988,7 @@ watch(
       "
       :highlight-coords="player.hasFoundedSettlement || DEMO_MODE ? undefined : nearbyStartCoords"
       :screen-bias-x="isMobile ? 0 : LANDING_PREVIEW_SCREEN_BIAS_X"
+      :screen-inset-bottom-px="player.hasFoundedSettlement ? 0 : STEP_TRAY_RESERVED_PX"
       :lock-camera="!player.hasFoundedSettlement"
       hide-settlement-badge
       background="radial-gradient(120% 100% at 68% 42%, #3b4148 0%, #262b30 55%, #15181b 100%)"
