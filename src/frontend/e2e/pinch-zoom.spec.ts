@@ -131,8 +131,24 @@ test.describe('Safari trackpad pinch', { tag: '@g3' }, () => {
     const zoomAfterSpread = await cameraZoom(page);
     expect(zoomAfterSpread).toBeCloseTo(zoomBefore * 1.5, 2);
 
-    await safariPinch(page, centre, [0.9, 0.75]);
+    expect(await safariPinch(page, centre, [0.9, 0.75])).toBe(true);
     expect(await cameraZoom(page)).toBeCloseTo(zoomAfterSpread * 0.75, 2);
+  });
+
+  test('a ctrl + wheel during a running pinch does not zoom a second time', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const world = await WorldMapPage.open(page);
+    const centre = await world.centre();
+    const zoomBefore = await cameraZoom(page);
+
+    await page.evaluate((at) => {
+      const canvas = document.querySelector('canvas')!;
+      canvas.dispatchEvent(Object.assign(new Event('gesturestart', { cancelable: true }), { scale: 1 }));
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -20, ctrlKey: true, clientX: at.x, clientY: at.y, cancelable: true }),
+      );
+    }, centre);
+    expect(await cameraZoom(page)).toBe(zoomBefore);
   });
 
   test('the landing page preview ignores it (lockCamera)', async ({ page }) => {

@@ -4427,7 +4427,7 @@ export class HexMapRenderer {
       return;
     }
     e.preventDefault();
-    if (this.interactionLocked) return;
+    if (this.interactionLocked || (this.gestureActive && e.ctrlKey)) return;
     const screen = this.clientToCanvas(e.clientX, e.clientY);
     if (!screen) return;
     this.doubleTapZoom = null;
@@ -4447,17 +4447,21 @@ export class HexMapRenderer {
 
   // The cumulative `scale` of the running Safari pinch at its last `gesturechange`.
   private gestureScale = 1;
+  // A Safari pinch is running: a ctrl + wheel arriving meanwhile is the same pinch and must not zoom twice.
+  private gestureActive = false;
 
   private onGestureStart = (event: Event) => {
     if (this.gesturePassesToPage()) return;
     event.preventDefault();
     this.gestureScale = 1;
+    this.gestureActive = true;
   };
 
   /**
    * A Safari trackpad pinch step: zooms around the pinch point through the same `zoomBy` the wheel uses.
    * Safari also sends these for a touch pinch on iPhone/iPad, which the pointer handlers already zoom
-   * (`pinch`), so while a pointer is down here the gesture only stops the page zoom.
+   * (`pinch`), so while a pointer is down here (or a waypoint pin is dragged, which ignores a second
+   * finger) the gesture only stops the page zoom.
    */
   private onGestureChange = (event: Event) => {
     if (this.gesturePassesToPage()) return;
@@ -4465,7 +4469,7 @@ export class HexMapRenderer {
     const e = event as SafariGestureEvent;
     const factor = gestureZoomFactor(this.gestureScale, e.scale);
     this.gestureScale = e.scale;
-    if (this.interactionLocked || this.pinch.count > 0) return;
+    if (this.interactionLocked || this.pinch.count > 0 || this.waypointDrag) return;
     const screen = this.clientToCanvas(e.clientX, e.clientY);
     if (!screen) return;
     this.doubleTapZoom = null;
@@ -4473,8 +4477,15 @@ export class HexMapRenderer {
   };
 
   private onGestureEnd = (event: Event) => {
+    const wasActive = this.gestureActive;
+    this.gestureActive = false;
     if (this.gesturePassesToPage()) return;
     event.preventDefault();
+    // Like the end of a touch pinch: bake the settled view now instead of after the wheel idle timer.
+    if (wasActive && this.wheeling) {
+      this.endZoomActivity();
+      this.forceRebuild();
+    }
   };
 
   /** One zoom-button step (a docs map's +/-): zooms around the canvas centre, 1.25x in or out, through the same `zoomBy` the wheel uses. */
