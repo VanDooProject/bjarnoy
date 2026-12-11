@@ -7,6 +7,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 
 namespace Bjarnoy.Api.Contracts;
@@ -333,7 +334,7 @@ public sealed record SettlementResponse(
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, new UserPlayerDirectory(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }
@@ -358,7 +359,7 @@ public sealed record SettlementResponse(
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
         var speedFactor = session.SpeedFactor;
-        var maxWaitingOrders = session.Anchor.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? domain.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? domain.MaxWaitingOrders : 0;
 
         // Only a fishing hut needs its own orientation (see PlacedBuildingResponse), read off its own member's shore.
         string? OrientationFor(SettlementEntity member, BuildingType type, HexCoord coord) =>

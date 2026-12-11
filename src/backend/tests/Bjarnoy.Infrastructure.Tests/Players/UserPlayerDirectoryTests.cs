@@ -1,0 +1,164 @@
+using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
+using Bjarnoy.TestSupport;
+using Microsoft.EntityFrameworkCore;
+
+namespace Bjarnoy.Infrastructure.Tests.Players;
+
+/// <summary><see cref="UserPlayerDirectory"/>: the batch lookup world code uses instead of navigating to accounts.</summary>
+public sealed class UserPlayerDirectoryTests : IDisposable
+{
+    private static readonly DateTimeOffset Now = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
+    private readonly GameDbContext _db;
+    private readonly UserPlayerDirectory _directory;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public UserPlayerDirectoryTests(PostgresTestServer postgres)
+    {
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        _directory = new UserPlayerDirectory(_db);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _postgres.DropDatabase(_connectionString);
+        GC.SuppressFinalize(this);
+    }
+
+    private async Task<UserEntity> SeedAsync(string name, string? displayName = null, bool premium = false, DateTimeOffset? premiumUntil = null)
+    {
+        var user = new UserEntity
+        {
+            UserName = name,
+            NormalizedUserName = name.ToUpperInvariant(),
+            DisplayName = displayName,
+            PasswordHash = string.Empty,
+            CreatedAt = DateTimeOffset.UnixEpoch,
+            RenownSettledAt = DateTimeOffset.UnixEpoch,
+            IsPremium = premium,
+            PremiumUntil = premiumUntil,
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync(Ct);
+        return user;
+    }
+
+    [Fact]
+    public async Task GetAsync_returns_the_requested_players_and_leaves_missing_ids_out()
+    {
+        var anna = await SeedAsync("anna", "Anna the Red");
+        var bo = await SeedAsync("bo");
+        var missing = Guid.NewGuid();
+
+        var found = await _directory.GetAsync([anna.Id, bo.Id, missing, anna.Id], Ct);
+
+        Assert.Equal(2, found.Count);
+        Assert.Equal("Anna the Red", found[anna.Id].Name);
+        Assert.Equal("anna", found[anna.Id].UserName);
+        Assert.Equal("bo", found[bo.Id].Name);
+        Assert.False(found.ContainsKey(missing));
+    }
+
+    [Fact]
+    public async Task GetAsync_with_no_ids_is_empty()
+    {
+        Assert.Empty(await _directory.GetAsync([], Ct));
+    }
+
+    [Fact]
+    public async Task System_accounts_carry_the_system_flag_and_exactly_the_system_ids_do()
+    {
+        var player = await SeedAsync("cara");
+
+        var found = await _directory.GetAsync([.. SystemUserIds.All, player.Id], Ct);
+
+        Assert.All(SystemUserIds.All, id => Assert.True(found[id].IsSystem));
+        Assert.False(found[player.Id].IsSystem);
+        var systemInDb = await _db.Users.Where(u => u.IsSystem).Select(u => u.Id).ToListAsync(Ct);
+        Assert.Equal([.. SystemUserIds.All.Order()], [.. systemInDb.Order()]);
+    }
+
+    [Fact]
+    public async Task FindAsync_returns_null_for_an_unknown_id()
+    {
+        var user = await SeedAsync("dan");
+
+        Assert.Equal(user.Id, (await _directory.FindAsync(user.Id, Ct))!.UserId);
+        Assert.Null(await _directory.FindAsync(Guid.NewGuid(), Ct));
+    }
+
+    [Fact]
+    public async Task AllExistAsync_needs_every_distinct_id_to_be_an_account()
+    {
+        var a = await SeedAsync("eva");
+        var b = await SeedAsync("finn");
+
+        Assert.True(await _directory.AllExistAsync([a.Id, b.Id, a.Id], Ct));
+        Assert.False(await _directory.AllExistAsync([a.Id, Guid.NewGuid()], Ct));
+        Assert.True(await _directory.AllExistAsync([], Ct));
+    }
+
+    [Fact]
+    public async Task IsPremiumAt_follows_the_account_rule()
+    {
+        var permanent = await SeedAsync("gus", premium: true);
+        var active = await SeedAsync("hal", premiumUntil: Now.AddDays(1));
+        var expired = await SeedAsync("ida", premiumUntil: Now.AddDays(-1));
+        var none = await SeedAsync("jon");
+
+        var found = await _directory.GetAsync([permanent.Id, active.Id, expired.Id, none.Id], Ct);
+
+        Assert.True(found[permanent.Id].IsPremiumAt(Now));
+        Assert.True(found[active.Id].IsPremiumAt(Now));
+        Assert.False(found[expired.Id].IsPremiumAt(Now));
+        Assert.False(found[none.Id].IsPremiumAt(Now));
+        Assert.Equal(permanent.IsPremiumAt(Now), found[permanent.Id].IsPremiumAt(Now));
+    }
+
+    [Fact]
+    public async Task AddPremiumDaysAsync_starts_from_now_when_there_is_no_premium_and_is_saved_with_the_callers_save()
+    {
+        var user = await SeedAsync("kim");
+
+        await _directory.AddPremiumDaysAsync(user.Id, 14, Now, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        _db.ChangeTracker.Clear();
+        Assert.Equal(Now.AddDays(14), (await _db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id, Ct)).PremiumUntil);
+    }
+
+    [Fact]
+    public async Task AddPremiumDaysAsync_stacks_on_an_unexpired_grant_and_restarts_from_now_after_expiry()
+    {
+        var running = await SeedAsync("lea", premiumUntil: Now.AddDays(3));
+        var lapsed = await SeedAsync("max", premiumUntil: Now.AddDays(-3));
+
+        await _directory.AddPremiumDaysAsync(running.Id, 14, Now, Ct);
+        await _directory.AddPremiumDaysAsync(lapsed.Id, 14, Now, Ct);
+        await _db.SaveChangesAsync(Ct);
+
+        _db.ChangeTracker.Clear();
+        var users = await _db.Users.AsNoTracking().Where(u => u.Id == running.Id || u.Id == lapsed.Id).ToDictionaryAsync(u => u.Id, Ct);
+        Assert.Equal(Now.AddDays(17), users[running.Id].PremiumUntil);
+        Assert.Equal(Now.AddDays(14), users[lapsed.Id].PremiumUntil);
+    }
+
+    [Fact]
+    public async Task AddPremiumDaysAsync_is_not_persisted_until_the_caller_saves()
+    {
+        var user = await SeedAsync("nia");
+
+        await _directory.AddPremiumDaysAsync(user.Id, 14, Now, Ct);
+
+        await using var other = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        Assert.Null((await other.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id, Ct)).PremiumUntil);
+    }
+}

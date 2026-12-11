@@ -3124,7 +3124,7 @@ public sealed class ArmyService(
     private Task<ArmyEntity?> LoadArmyAsync(Guid armyId, CancellationToken cancellationToken) =>
         ArmiesForSettle().FirstOrDefaultAsync(a => a.Id == armyId, cancellationToken);
 
-    /// <summary>Armies with everything a settle needs loaded: its stacks, target, gathering and home settlement with its world, owner and garrison.</summary>
+    /// <summary>Armies with everything a settle needs loaded: its stacks, target, gathering and home settlement with its world and garrison.</summary>
     private IQueryable<ArmyEntity> ArmiesForSettle() =>
         _dbContext.Armies
             .Include(a => a.Stacks)
@@ -3132,7 +3132,6 @@ public sealed class ArmyService(
             .Include(a => a.Gathering)
             .Include(a => a.World)
             .Include(a => a.Settlement!).ThenInclude(s => s.World)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Owner)
             .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
             .Include(a => a.Settlement!).ThenInclude(s => s.Queue)
             .Include(a => a.Settlement!).ThenInclude(s => s.Garrison)

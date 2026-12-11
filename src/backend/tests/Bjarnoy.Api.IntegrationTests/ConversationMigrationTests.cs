@@ -3,6 +3,7 @@ using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -130,7 +131,7 @@ public sealed class ConversationMigrationTests(PostgresTestServer postgres)
         // The channel's id is a UUIDv7 from the guild's creation time, so empty it sorts by that, below a chat with newer messages.
         Assert.Equal(At(-100).ToUnixTimeMilliseconds().ToString("x12"), channel.Id.ToString("N")[..12]);
         Assert.Equal('7', channel.Id.ToString("N")[12]);
-        var listed = await new ConversationService(after, TimeProvider.System, null!).ListAsync(b, 1, 20, cancellationToken: Ct);
+        var listed = await new ConversationService(after, TimeProvider.System, null!, new UserPlayerDirectory(after)).ListAsync(b, 1, 20, cancellationToken: Ct);
         Assert.Equal([ab.Id, channel.Id], listed.Select(v => v.Conversation.Id));
         Assert.Equal(new[] { b, d }.Order(), channel.Members.Select(m => m.UserId).Order());
         Assert.Equal(At(-50), channel.Members.Single(m => m.UserId == b).JoinedAt);
@@ -143,7 +144,7 @@ public sealed class ConversationMigrationTests(PostgresTestServer postgres)
         Assert.DoesNotContain(messages, m => m.Id == orphan);
 
         // The migrated data answers like live data, and the recipient table is gone.
-        var service = new ConversationService(after, TimeProvider.System, null!);
+        var service = new ConversationService(after, TimeProvider.System, null!, new UserPlayerDirectory(after));
         Assert.Equal(1, await service.UnreadCountAsync(a, Ct)); // b's message, not read; c's was read
         Assert.Equal(1, await service.UnreadCountAsync(b, Ct)); // a's second message
         Assert.Equal(1, await service.UnreadCountAsync(c, Ct));

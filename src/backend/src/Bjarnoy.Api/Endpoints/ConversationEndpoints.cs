@@ -228,18 +228,18 @@ public static class ConversationEndpoints
 
         var summaries = await renderer.SummariesAsync(
             [.. result.Messages.SelectMany(m => m.Message.Attachments)], cancellationToken);
-        var items = result.Messages.Select(m => ToResponse(m.Message, summaries, m.ReadAt, m.ReadReceiptVisible)).ToList();
+        var items = result.Messages.Select(m => ToResponse(m.Message, m.Sender, summaries, m.ReadAt, m.ReadReceiptVisible)).ToList();
         return TypedResults.Ok(new PagedConversationMessagesResponse(items, result.TotalCount, effectivePage, effectivePageSize));
     }
 
     private static ConversationMessageResponse ToResponse(
-        MessageEntity message, IReadOnlyDictionary<Guid, ReportAttachmentSummary> summaries, DateTimeOffset? readAt, bool readReceiptVisible) =>
+        MessageEntity message, UserBrief? sender, IReadOnlyDictionary<Guid, ReportAttachmentSummary> summaries, DateTimeOffset? readAt, bool readReceiptVisible) =>
         new(
             message.Id,
             message.ConversationId,
             message.SenderUserId,
-            message.Sender?.UserName ?? string.Empty,
-            message.Sender?.DisplayName,
+            sender?.UserName ?? string.Empty,
+            sender?.DisplayName,
             message.Body,
             message.SentAt,
             [.. message.Attachments.OrderBy(a => a.Order).Select(a => summaries[a.Id])],
@@ -314,7 +314,7 @@ public static class ConversationEndpoints
         var summaries = await renderer.SummariesAsync(sent.Message!.Attachments, cancellationToken);
         return TypedResults.Created(
             $"/api/v1/conversations/{conversationId}/messages",
-            ToResponse(sent.Message, summaries, readAt: null, readReceiptVisible: false));
+            ToResponse(sent.Message, sent.Sender, summaries, readAt: null, readReceiptVisible: false));
     }
 
     private static async Task<Results<Ok<MarkReadResponse>, NotFound<ProblemDetails>>> MarkRead(

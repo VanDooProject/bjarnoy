@@ -70,7 +70,11 @@ public class UserEntity
     public DateTimeOffset? PremiumUntil { get; set; }
 
     /// <summary>Whether the account is premium at <paramref name="now"/>: the permanent flag or an unexpired <see cref="PremiumUntil"/>.</summary>
-    public bool IsPremiumAt(DateTimeOffset now) => IsPremium || (PremiumUntil is { } until && until > now);
+    public bool IsPremiumAt(DateTimeOffset now) => IsPremiumAt(IsPremium, PremiumUntil, now);
+
+    /// <summary>The one premium rule, shared with <c>PlayerInfo</c>: permanent flag or an unexpired <paramref name="premiumUntil"/>.</summary>
+    public static bool IsPremiumAt(bool isPremium, DateTimeOffset? premiumUntil, DateTimeOffset now) =>
+        isPremium || (premiumUntil is { } until && until > now);
 
     public string? DisplayName { get; set; }
 
@@ -189,6 +193,12 @@ public static class SystemUserIds
 
     /// <summary>Reserved for a future end-game boss's settlement(s). Unused for now.</summary>
     public static readonly Guid Endboss = new("00000000-0000-0000-0000-000000000003");
+
+    /// <summary>
+    /// Every reserved system account. These three seeded users are exactly the rows with
+    /// <see cref="UserEntity.IsSystem"/> set, so world-side queries filter on this id set instead of joining users.
+    /// </summary>
+    public static readonly IReadOnlyCollection<Guid> All = [Abandoned, Barbarians, Endboss];
 }
 
 /// <summary>
