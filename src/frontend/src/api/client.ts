@@ -341,9 +341,12 @@ export const api = {
   // player picks a world from, not the game-client config getWorld returns.
   listWorlds: () => request<WorldSummaryResponse[]>('/worlds'),
   getWorld: (worldId: string) => request<WorldResponse>(`/worlds/${worldId}`),
-  // "Join another world": the public world picker — no auth/owner header
-  // required, unlike getWorldMembership just below.
-  listJoinableWorlds: () => request<JoinableWorldResponse[]>('/worlds/joinable'),
+  // "Join another world": the public world picker — the owner header is
+  // optional, unlike getWorldMembership just below. `ownerId` keeps a world
+  // closed to new players in the list when the caller already has a
+  // settlement there.
+  listJoinableWorlds: (ownerId?: string) =>
+    request<JoinableWorldResponse[]>('/worlds/joinable', { headers: ownerHeader(ownerId) }),
   // Whether `ownerId` already has a realm in `worldId` — same X-Owner-Id
   // anonymous-play ownership proof as the rest of this file's `ownerHeader`
   // calls (e.g. getFogChunks/getPlotSuggestion below). 400s without it.

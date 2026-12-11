@@ -388,7 +388,7 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task A_world_closed_to_new_players_is_missing_only_from_the_joinable_list_for_players()
+    public async Task A_world_closed_to_new_players_is_missing_only_from_the_joinable_list_for_players_without_a_settlement_there()
     {
         using var client = _fixture.CreateClient();
         var visible = await CreateWorldAsync(client);
