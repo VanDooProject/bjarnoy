@@ -109,6 +109,48 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_move_without_provisions_onto_its_own_garrison_spot_is_home_again_at_once_and_answers_with_the_army()
+    {
+        using var client = _factory.CreateClient();
+        var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
+        var island = islands!.Where(i => i.StartPositions.Count > 3).OrderByDescending(i => i.TileCount).First();
+        var plot = island.StartPositions[0];
+
+        var ownerId = Unique("local-owner-");
+        var settlement = await (await client.PostJsonAsync(
+            $"/api/v1/worlds/{world.Id}/settlements",
+            new FoundSettlementRequest(island.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct))
+            .ReadStrictAsync<SettlementResponse>(Ct);
+        var player = await (await client.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("ulf-"), "correct-horse-battery", ownerId), Ct))
+            .ReadStrictAsync<AuthResponse>(Ct);
+        Authorize(client, player.AccessToken);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.UnitStacks.Add(new UnitStackEntity
+            {
+                SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = Bjarnoy.Domain.Units.UnitType.Spearman, Count = 3,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var dispatched = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("spearman", 1)])], null, settlement.Spot(), 0),
+            Ct);
+
+        // The march has no length and no food to stand anywhere: the army is folded back into the garrison by the read that
+        // builds the answer, which describes the army as it was dispatched.
+        Assert.True(dispatched.StatusCode == HttpStatusCode.Created, await dispatched.Content.ReadAsStringAsync(Ct));
+        var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+        var home = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal(3, home!.Garrison.Single(g => g.Unit == "spearman").Count);
+    }
+
+    [Fact]
     public async Task A_dispatch_with_more_than_five_waypoints_is_refused_for_a_free_account()
     {
         using var client = _factory.CreateClient();
