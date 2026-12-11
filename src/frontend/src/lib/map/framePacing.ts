@@ -58,7 +58,7 @@ export class FramePacer {
   }
 }
 
-/** Pixi's `UPDATE_PRIORITY` values this relies on: the render runs at LOW, so HIGH starts a frame's clock and UTILITY (after the render) stops it. */
+/** Pixi's `UPDATE_PRIORITY` values this relies on: a frame's render (HexMapRenderer.renderIfChanged, when it draws) runs at LOW, so HIGH starts a frame's clock and UTILITY (after the render) stops it. */
 const FIRST = 25;
 const LAST = -50;
 /** A longer gap than this is a hidden tab or a debugger pause, not a frame. */

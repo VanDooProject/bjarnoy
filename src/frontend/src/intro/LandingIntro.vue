@@ -14,6 +14,7 @@ import { allLoaded, gatedLoadFraction, type LoadRow } from './timeline';
 import { IntroSequencer, type IntroState } from './sequencer';
 import { introSignal } from './introSignal';
 import { useIdleDim } from './useIdleDim';
+import { useCoversMap } from '../composables/useMapCover';
 
 // Mode, locale and reducedMotion are read once at mount: the sequencer is built
 // for them and a change mid-play must not restart anything.
@@ -164,6 +165,9 @@ const rootStyle = computed(() => ({
   '--scene-fade-ms': `${meta.value.fadeInMs ?? SCENE_FADE_MS}ms`,
 }));
 const fadesOut = computed(() => props.mode === 'landing' && state.value.phase === 'exiting');
+// The intro is opaque until its fade-out, so the map behind it stops rendering until then. The cover lifts as the
+// exit beat starts (the map draws again under the still solid fog, before the fade shows it) or on Esc / "Go to the map".
+useCoversMap(() => !fadesOut.value && state.value.phase !== 'done' && !state.value.closed);
 
 watch(
   () => props.loaded,
