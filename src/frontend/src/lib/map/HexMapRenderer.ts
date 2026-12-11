@@ -76,6 +76,7 @@ import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
+import { MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -2893,6 +2894,17 @@ export class HexMapRenderer {
   private wheelEngaged = false;
   /** See `renderedFrames`. */
   private frames = 0;
+  /** See `drawnFrames`. */
+  private drawn = 0;
+  // Set by whatever changes what the stage shows without Pixi's scene graph or a watched shader noticing (a texture the stage
+  // samples was rendered into, the canvas was cleared by a resize, the ticker restarted); the next tick draws and clears it.
+  private renderRequested = true;
+  // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
+  private readonly shaderWatch = new ShaderStateWatch();
+  // The 30 fps cap of the map's motion (water, lakes, fog drift, building clips); see onTick.
+  private readonly motionClock = new MotionClock();
+  /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
+  private motionNowMs = performance.now();
   // `confineCamera` option: user input stays enabled but is clamped to these
   // limits, cached by `settlementCameraOrigin` (recomputed on every resize)
   // so a pointer move never re-measures the crop.
@@ -3280,6 +3292,11 @@ export class HexMapRenderer {
     this.markerLayer.addChildAt(this.armyFrameGraphics, 1);
 
     app.ticker.add(this.onTick);
+    // The Application draws every vsync, at LOW. Draw only when something visible changed instead (renderIfChanged, same priority,
+    // so it still runs after onTick and before the UTILITY work). The ticker itself keeps running.
+    app.ticker.remove(app.render, app);
+    app.ticker.add(this.renderIfChanged, undefined, UPDATE_PRIORITY.LOW);
+    this.watchShaders();
     // See framePacing.ts: a loop whose frames outlast the vsync interval otherwise starves input and timers.
     this.detachFramePacing = attachFramePacing(app.ticker);
 
@@ -3296,6 +3313,8 @@ export class HexMapRenderer {
     if (!this.app) return;
     this.viewport = { width, height };
     this.app.renderer.resize(width, height);
+    // Resizing clears the canvas.
+    this.renderRequested = true;
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     this.seaBackdrop.resize(width, height);
@@ -3338,12 +3357,37 @@ export class HexMapRenderer {
     this.options.onCameraChange?.();
   }
 
+  /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
+  private watchShaders() {
+    const meshes = [this.waterLayer.mesh, this.waterLayer.river.mesh, this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
+    this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
+  }
+
+  /**
+   * Draws the stage when Pixi's scene graph has pending changes, a watched shader's state differs, or something asked for a draw
+   * (`renderRequested`). `shaderWatch.changed()` runs on every tick, drawn or not, so its snapshot stays current.
+   */
+  private renderIfChanged = () => {
+    const shaders = this.shaderWatch.changed();
+    if (!this.renderRequested && !shaders && !sceneHasPendingChanges(this.app!.stage)) return;
+    this.renderRequested = false;
+    this.drawn++;
+    this.app!.render();
+  };
+
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
-    this.mapAnimMs += this.app!.ticker.deltaMS * waterDebugTuning.mapAnimationSpeed;
-    this.advanceTopAnimations(clampAnimationDeltaMs(this.app!.ticker.deltaMS) * waterDebugTuning.mapAnimationSpeed);
+    // Water, lakes, fog drift and building clips step at a capped 30 fps (MotionClock): a tick that is not a step leaves them as
+    // they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover) runs per tick.
+    const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
+    if (motionDelta !== null) {
+      this.motionNowMs = performance.now();
+      // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
+      this.mapAnimMs += motionDelta * waterDebugTuning.mapAnimationSpeed;
+      this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
+    }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
     this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
@@ -3391,7 +3435,9 @@ export class HexMapRenderer {
       const k = 1 - Math.exp(-this.app!.ticker.deltaMS / fadeMs);
       this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
     }
-    if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) this.drawWaves();
+    if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
+      if (motionDelta !== null) this.drawWaves();
+    }
     // Not drawing them this frame costs nothing, and a stale reading of what
     // they used to cost would be worse than no reading.
     else fogPerfStats.waveDrawMs = 0;
@@ -3401,7 +3447,6 @@ export class HexMapRenderer {
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
     this.bogLakeLayer.tick(this.animClockMs);
-    const now = performance.now();
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -3426,8 +3471,9 @@ export class HexMapRenderer {
       showEffectiveMask: fogDebugFlags.showEffectiveMask,
     };
     this.fogField.setDebug(debug);
-    this.fogField.tick(now, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
-    if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
+    this.fogField.tick(this.motionNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
+    // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
+    if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
     this.drawMillReach();
   };
@@ -3686,6 +3732,8 @@ export class HexMapRenderer {
       this.app.ticker.stop();
     } else {
       this.app.ticker.start();
+      // The canvas may have been cleared or dropped while it was hidden: draw the first frame back.
+      this.renderRequested = true;
     }
   }
 
@@ -4264,14 +4312,18 @@ export class HexMapRenderer {
   }
 
   /**
-   * How many frames the render loop has run since mount (each tick is followed
-   * by its render). Read-only, for a test/debug script that has to wait for the
-   * map to actually draw a change rather than for wall-clock time: on a device
-   * whose frames are expensive the loop is paced (framePacing.ts) and can run
-   * at a frame a second, so a fixed sleep can end before a single frame drew.
+   * How many ticks the render loop has run since mount. A tick draws only when something visible changed (`renderIfChanged`), and
+   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for a test/debug
+   * script that has to wait for the map to actually draw a change rather than for wall-clock time: on a device whose frames are
+   * expensive the loop is paced (framePacing.ts) and can run at a frame a second, so a fixed sleep can end before a single tick ran.
    */
   get renderedFrames(): number {
     return this.frames;
+  }
+
+  /** How many of those ticks issued a render (see `renderedFrames`). Read-only, for perf checks: an idle map holds it still. */
+  get drawnFrames(): number {
+    return this.drawn;
   }
 
   /**
@@ -5267,6 +5319,8 @@ export class HexMapRenderer {
     }
     this.waterLayer.setDryTexture(this.waterDry.draw(renderer, region.rect, this.waterDryEntries, TILE_W));
     this.waterLayer.setRiverFlowTexture(this.riverFlow.draw(renderer, this.riverFlowEntries, TILE_W), this.riverFlow.rect, this.riverFlow.psiTexture);
+    // Both masks are render textures the water shaders sample: redrawn in place, the same source object changes content.
+    this.renderRequested = true;
   }
 
   /**
@@ -5292,6 +5346,8 @@ export class HexMapRenderer {
       return;
     }
     this.bogLakeLayer.setLake(this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W), bounds);
+    // The lake mask is a render texture redrawn in place.
+    this.renderRequested = true;
   }
 
   /**
@@ -6427,9 +6483,10 @@ export class HexMapRenderer {
   }
 
   private rebuildMarkers() {
-    this.markerLayer.clear();
-    this.armyFrameGraphics.clear();
-    this.campPawLayer.clear();
+    // Runs every tick: clearing a Graphics that holds nothing would still mark it changed and cost a render (renderOnChange.ts).
+    clearIfDrawn(this.markerLayer);
+    clearIfDrawn(this.armyFrameGraphics);
+    clearIfDrawn(this.campPawLayer);
     // markerLayer.clear() only wipes the Graphics geometry, not the pooled
     // Sprite children parented to it — each pass counts what it used and
     // hides the rest; the label overlay keeps the same books (beginFrame / endFrame).
@@ -6914,14 +6971,15 @@ export class HexMapRenderer {
   }
 
   /**
-   * Resolves once the renderer has drawn a frame after this call (at once if it is not mounted). Two animation frames are no
+   * Resolves once the renderer has run a tick after this call (at once if it is not mounted); a change made before the call is drawn
+   * in that tick, or was drawn already. Two animation frames are no
    * guarantee of one: the render loop is paced when its frames are expensive (see `framePacing.ts`), so a spec that has to
    * look at what was drawn - a screenshot after `forceRebuild` - waits for this instead of counting `requestAnimationFrame`s.
    */
   whenFrameRendered(): Promise<void> {
     const ticker = this.app?.ticker;
     if (!ticker) return Promise.resolve();
-    // After the render, which the Application runs at LOW.
+    // After the render, which renderIfChanged runs at LOW.
     return new Promise((resolve) => ticker.addOnce(() => resolve(), undefined, UPDATE_PRIORITY.UTILITY));
   }
 
@@ -7904,6 +7962,8 @@ export class HexMapRenderer {
     this.longPress.cancel();
     this.pinch.clear();
     this.app?.ticker.remove(this.onTick);
+    this.app?.ticker.remove(this.renderIfChanged);
+    this.shaderWatch.destroy();
     this.detachFramePacing?.();
     this.detachFramePacing = undefined;
     // app.destroy({ children: true }) destroys everything still attached to
