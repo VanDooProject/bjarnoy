@@ -390,6 +390,9 @@ public class ReportsModalTests(AppHostFixture fixture)
         await Assertions.Expect(canvas).ToBeVisibleAsync();
 
         Assert.Empty(desktopConsoleErrors);
+        // Each finished phase closes its context: a page left open keeps drawing its map on the browser's one GPU process
+        // (software GL in CI) and slows the next phase's frames, which a tap waits for.
+        await desktopContext.CloseAsync();
 
         // --- Phone: the chip under the building-info switch opens the reports sheet ---
         var chipContext = await browser.NewContextAsync(new BrowserNewContextOptions
@@ -416,6 +419,7 @@ public class ReportsModalTests(AppHostFixture fixture)
         await chip.TapAsync();
         await Assertions.Expect(chipPage.Locator("[data-testid=\"reports-sheet\"]")).ToBeVisibleAsync(new() { Timeout = 15_000 });
         Assert.Empty(chipConsoleErrors);
+        await chipContext.CloseAsync();
 
         // --- Phone: a deep link straight into the report detail renders the
         // modal fullscreen over the (also freshly restored) settlement view ---
