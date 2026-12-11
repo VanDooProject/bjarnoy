@@ -279,9 +279,12 @@ public static class ArmyEndpoints
             var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
             var (entity, clock) = found!.Value;
 
+            // A move without provisions onto the spot it leaves from is home again at once and folded into the garrison by the
+            // read above: the answer is the army as it was dispatched.
+            var army = entity ?? result.Army!;
             return TypedResults.Created(
-                $"/api/v1/armies/{entity!.Id}",
-                ArmyResponse.From(entity, clock.ToGameTime(time.GetUtcNow())));
+                $"/api/v1/armies/{army.Id}",
+                ArmyResponse.From(army, clock.ToGameTime(time.GetUtcNow())));
         }
 
         var problem = Problem(result.Rejection, result.RouteProgress);
