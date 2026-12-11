@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { CoveredWarmup } from './coveredWarmup';
 
 function setup(covered = true) {
-  const state = { covered, renders: 0, nextId: 1, frames: new Map<number, () => void>() };
+  const state = { covered, renders: 0, draws: true, nextId: 1, frames: new Map<number, () => void>() };
   const warmup = new CoveredWarmup({
     isCovered: () => state.covered,
     render: () => {
       state.renders++;
+      return state.draws;
     },
     requestFrame: (cb) => {
       const id = state.nextId++;
@@ -74,5 +75,30 @@ describe('CoveredWarmup', () => {
     expect(state.frames.size).toBe(1);
     runFrames();
     expect(state.renders).toBe(2);
+  });
+
+  it('retries on the next frame when the render drew nothing, until it draws', () => {
+    const { state, warmup, runFrames } = setup();
+    state.draws = false;
+    warmup.request();
+    runFrames();
+    runFrames();
+    expect(state.renders).toBe(2);
+    state.draws = true;
+    runFrames();
+    expect(state.renders).toBe(3);
+    runFrames();
+    expect(state.renders).toBe(3);
+  });
+
+  it('stops retrying once the cover lifts', () => {
+    const { state, warmup, runFrames } = setup();
+    state.draws = false;
+    warmup.request();
+    runFrames();
+    state.covered = false;
+    runFrames();
+    expect(state.renders).toBe(1);
+    expect(state.frames.size).toBe(0);
   });
 });

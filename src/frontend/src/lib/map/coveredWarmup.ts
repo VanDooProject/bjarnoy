@@ -1,7 +1,8 @@
 export interface CoveredWarmupDeps {
   /** True while the map is covered and could draw (mounted, not destroyed, tab visible). */
   isCovered: () => boolean;
-  render: () => void;
+  /** Draws one frame; false when nothing was drawn (a paced ticker skips an update that comes too soon after its last frame). */
+  render: () => boolean;
   requestFrame: (cb: () => void) => number;
   cancelFrame: (id: number) => void;
 }
@@ -25,7 +26,8 @@ export class CoveredWarmup {
     if (this.pending !== null || !this.deps.isCovered()) return;
     this.pending = this.deps.requestFrame(() => {
       this.pending = null;
-      if (this.deps.isCovered()) this.deps.render();
+      // Not drawn: try again on the next frame, until it draws or the cover lifts.
+      if (this.deps.isCovered() && !this.deps.render()) this.request();
     });
   }
 

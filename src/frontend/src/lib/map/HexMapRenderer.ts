@@ -3370,7 +3370,8 @@ export class HexMapRenderer {
     // session still warms up a useful measurement rather than starting from
     // zero the moment the player first opens a settlement. Dropped while the
     // tab is hidden by animationPreference.feedFrame itself.
-    animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
+    // Not a warm-up tick under a cover (coveredWarmup): its delta is no frame interval of this device.
+    if (this.app!.ticker.started) animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
     // Every camera move of this tick comes before the markers: they are drawn in screen pixels from this.camera, so
     // drawing them first would leave them a frame behind the world (a pointer drag moves the camera before the tick).
     if (this.idleDrift) {
@@ -3697,7 +3698,11 @@ export class HexMapRenderer {
   private coveredWarmup = new CoveredWarmup({
     isCovered: () => this.covered && !document.hidden && !!this.app && !this.destroyed,
     // A whole tick, not just a render: onTick builds the fog field and filters the first frame after the cover would otherwise compile.
-    render: () => this.app?.ticker.update(),
+    render: () => {
+      const before = this.frames;
+      this.app?.ticker.update();
+      return this.frames !== before;
+    },
     requestFrame: (cb) => requestAnimationFrame(cb),
     cancelFrame: (id) => cancelAnimationFrame(id),
   });
