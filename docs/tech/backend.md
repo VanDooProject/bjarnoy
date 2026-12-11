@@ -210,7 +210,7 @@ its `EntityResources` did exactly this — and it buys three things:
   reconcile because there were never any ticks.
 - **An idle world costs very little.** Settling stays a read-time calculation, so
   a world nobody looks at is never recomputed on a timer. The only standing work
-  is the due scheduler (see "Due schedulers"): one index of the next due instant per
+  is the due schedulers (see "Due schedulers"): one index of the next due instant per
   world, rescanned every 10 minutes, which wakes the same settle code a read would
   have run. Cost scales with what is actually due, not with world size.
 - **Offline players are not special-cased.** Someone returning after two days is
@@ -362,6 +362,24 @@ and publishes the resulting events. It never settles by any rule of its own.
   turns it on). Tests call `ProcessWorldAsync(worldId)` of the scoped service or `DueEngine.IterateAsync` with a `FakeTimeProvider`.
 - Metrics, meter `Bjarnoy.Scheduling` (tag `scheduler`): `bjarnoy.due.settled` (kind), `.conflicts`, `.failures`, `.stuck`,
   `.wakeups` (reason due, cap, nudge), `.lag` (game seconds late), `.scan_duration` (scope full or owner), `.pending` (gauge).
+
+The army scheduler (`ArmyDueSource`, scheduler name `army`, no second loop) uses the same engine. `ScanAsync` loads the
+world's in-field armies, gatherings, guild relations, camps, docks and risen land and takes each army's next instant from the
+pure `Bjarnoy.Domain.Armies.ArmyDue.NextAt`, which composes the existing predictors (`Army.SettleTo` edges, `Army.StarvesAt`,
+`MovementOccupancy.EarliestMeeting`, `CampAmbush.FindEarliest`, `WallEncounters.FindEarliest`, `Movement.RisenLandEncounterAt`,
+`BeachCamp.ScaledBuildDuration`). Kinds: `battle` (attack and raid arrival), `hunt`, `found`, `camp` (arrival plus build time),
+`support`, `arrive`, `join`, `turn`, `fold` (return home), `starve`, `field` (field battle), `ambush`, `wall`, `risen`, `gather`
+(gathering departure). Every army kind settles through `ArmyService.SettleDueAsync(worldId, armyIds, now)` (each army in its
+own executor attempt, then `SettleAndFoldAsync` and `SaveAsync`, which publishes); `gather` uses `SettleDueGatheringsAsync`.
+Field-battle pair times are cached in `ArmyDueCache` keyed by both armies' `Version`, after a route bounding-box and
+time-window prefilter. An army owner event rescans that owner; `resync`, `camps` and `worldSettlements` broadcasts rescan
+the world (a wall encounter for an already-standing wall is due at once).
+
+`ArmyEntity.Version` and `CampStateEntity.Version` are concurrency tokens, bumped in `GameDbContext.BumpConcurrencyTokens` like
+`SettlementEntity.Version` (a changed unit stack counts as a change of its army). Two settles of the same army, a request and the
+scheduler, race on them: the loser retries in `ConcurrentWriteExecutor`, sees the army already settled and writes nothing, so a
+hunt or an ambush yields exactly one report. The `camp_states` primary key violation is retryable
+too (two settles creating the same camp state).
 
 Adding a due kind: add the item to `SettlementDueSource.ScanAsync` (or a new `IDueSource` registered with
 `AddDueScheduler<T>` for another scheduler such as the army one), settle it in `ProcessAsync` through the existing service

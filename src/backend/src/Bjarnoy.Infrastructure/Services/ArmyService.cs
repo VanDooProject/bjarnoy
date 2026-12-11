@@ -703,6 +703,77 @@ public sealed class ArmyService(
     }
 
     /// <summary>
+    /// Settles the armies <paramref name="armyIds"/> of <paramref name="worldId"/> to <paramref name="now"/> exactly like
+    /// <see cref="GetSettledForOwnerAsync"/> settles an owner's (field battles, ambushes, gatherings, arrivals, fold-home) and saves what
+    /// changed: the due scheduler's entry (<c>docs/plans/push-channel-phase2.md</c> §1b), which needs no player read for the result to
+    /// reach the player (the save publishes). Ids already gone (folded home, merged, destroyed by an earlier item) are skipped. The caller
+    /// runs it in a <see cref="Persistence.ConcurrentWriteExecutor"/> attempt of its own per army.
+    /// </summary>
+    /// <returns>How many armies changed.</returns>
+    public async Task<int> SettleDueAsync(
+        Guid worldId, IReadOnlyList<Guid> armyIds, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(armyIds);
+
+        var changed = 0;
+        foreach (var armyId in armyIds)
+        {
+            var army = await LoadArmyAsync(armyId, cancellationToken).ConfigureAwait(false);
+            if (army is null || army.WorldId != worldId || IsGone(army))
+            {
+                continue;
+            }
+
+            if (await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false) != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+                changed++;
+            }
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Resolves every gathering of <paramref name="worldId"/> whose departure is <paramref name="now"/> or earlier (merge its groups, send the
+    /// army on its way) and saves, the way any settle of an army of the world resolves them first.
+    /// </summary>
+    /// <returns>Whether a gathering was resolved.</returns>
+    public async Task<bool> SettleDueGatheringsAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var (resolved, _) = await ResolveDueGatheringsAsync(worldId, now, null, cancellationToken).ConfigureAwait(false);
+        if (resolved)
+        {
+            await SaveAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return resolved;
+    }
+
+    /// <summary>
+    /// The instant <paramref name="army"/> finds a wall built after it set out in its way (<see cref="FindWallEncounterAsync"/>, walls that
+    /// stand at <paramref name="now"/>), or <see langword="null"/>. The army is loaded with its world.
+    /// </summary>
+    public async Task<DateTimeOffset?> WallEncounterAtAsync(ArmyEntity army, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(army);
+        return (await FindWallEncounterAsync(army, now, cancellationToken).ConfigureAwait(false))?.At;
+    }
+
+    /// <summary>When the wasted islands rise in <paramref name="world"/> and which hexes become land then, or <see langword="null"/> before its endboss fired.</summary>
+    public async Task<(DateTimeOffset RevealAt, Func<HexCoord, bool> IsRisen)?> RisenLandAsync(WorldEntity world, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        if (world.EndbossTriggeredGameAt is not { } revealAt
+            || await WorldTerrain.RisenLandAsync(_dbContext, world, cancellationToken).ConfigureAwait(false) is not { } isRisen)
+        {
+            return null;
+        }
+
+        return (revealAt, isRisen);
+    }
+
+    /// <summary>
     /// Guest (<see cref="ArmyMission.Support"/>) armies stationed at any settlement <paramref name="ownerId"/> owns in the world, ordered by
     /// host then id — the many-hosts version of <see cref="GetGuestArmiesAsync"/>. Not settled; call after <see cref="GetSettledForOwnerAsync"/>.
     /// </summary>
@@ -2098,31 +2169,22 @@ public sealed class ArmyService(
             && now >= moveTransit.Movement.ArrivesAt)
         {
             var destination = moveTransit.Movement.Path[^1];
-            var found = await FindHarbourSettlementAtAsync(
-                army.WorldId, army.SettlementId, destination, cancellationToken)
-                .ConfigureAwait(false);
+            var (outcome, harbourSettlement, byCentre) = await ResolveDockingAsync(army, destination, cancellationToken).ConfigureAwait(false);
 
-            if (found is { Settlement: var harbourSettlement, ByCentre: var byCentre })
+            if (outcome == FleetDockOutcome.Fold)
             {
-                if (harbourSettlement.OwnerId == army.OwnerId)
-                {
-                    // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
-                    // when it landed on the centre; that spot is its new home.
-                    var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
-                    var spot = byCentre ? Army.FleetAnchor(harbourSettlement.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
-                    await FoldIntoDockAsync(army, harbourSettlement, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
-                    return ArmySettleOutcome.FoldedHome;
-                }
+                // The fleet folds into the harbour spot it reached (a dock hex), or the settlement's own harbour spot
+                // when it landed on the centre; that spot is its new home.
+                var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
+                var spot = byCentre ? Army.FleetAnchor(harbourSettlement!.ToDomain(sampler.TerrainAt), sampler.TerrainAt) : destination;
+                await FoldIntoDockAsync(army, harbourSettlement!, spot, domain, moveTransit.Movement.ArrivesAt, now, cancellationToken).ConfigureAwait(false);
+                return ArmySettleOutcome.FoldedHome;
+            }
 
-                // Only a hostile settlement is attacked: one of a guildmate or a guild at peace is not.
-                if (byCentre
-                    && GuildRelations.AreHostile(
-                        await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false),
-                        army.UserId, harbourSettlement.UserId))
-                {
-                    var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement.Id };
-                    return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
-                }
+            if (outcome == FleetDockOutcome.Attack)
+            {
+                var asAttack = domain with { Mission = ArmyMission.Attack, TargetSettlementId = harbourSettlement!.Id };
+                return await ResolveBattleAsync(army, asAttack, now, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -2665,7 +2727,7 @@ public sealed class ArmyService(
         var worldId = armyEntity.WorldId;
 
         var found = domain.TargetCampCoord is { } coord
-            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken).ConfigureAwait(false)
+            ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken, trackStates: true).ConfigureAwait(false)
             : null;
         var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
 
@@ -3022,14 +3084,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// The settlement in <paramref name="worldId"/> a fleet that reached <paramref name="hex"/> docks at: one whose centre is
-    /// there and that has a functioning Harbour or Shipyard (<c>ByCentre</c>), or one with a Harbour or Shipyard standing on that hex. Never
-    /// <paramref name="excludeSettlementId"/> itself — the arriving fleet's own settlement of origin is not a docking target.
-    /// Ownership is left to the caller: a fleet reaching an *owned* one folds into it, while reaching a *foreign* one by its centre
-    /// resolves through battle instead — both need this same lookup first. <see langword="null"/> when there is none.
+    /// What a fleet of <paramref name="army"/> that reached <paramref name="hex"/> on a move order does there, and the settlement it does
+    /// it to (<see cref="FleetDocking.Resolve"/>, the rule the army scheduler's prediction asks too). Never the army's own home. Only a
+    /// hostile settlement is attacked: one of a guildmate or a guild at peace is not.
     /// </summary>
-    private async Task<(SettlementEntity Settlement, bool ByCentre)?> FindHarbourSettlementAtAsync(
-        Guid worldId, Guid? excludeSettlementId, HexCoord hex, CancellationToken cancellationToken)
+    private async Task<(FleetDockOutcome Outcome, SettlementEntity? Settlement, bool ByCentre)> ResolveDockingAsync(
+        ArmyEntity army, HexCoord hex, CancellationToken cancellationToken)
     {
         var candidates = await _dbContext.Settlements
             .Include(s => s.World)
@@ -3039,22 +3099,20 @@ public sealed class ArmyService(
             .Include(s => s.TrainingQueue)
             .Include(s => s.Runes)
             .AsSplitQuery()
-            .Where(s => s.WorldId == worldId && s.Id != excludeSettlementId
+            .Where(s => s.WorldId == army.WorldId && s.Id != army.SettlementId
                 && ((s.CentreQ == hex.Q && s.CentreR == hex.R)
                     || s.Buildings.Any(b => BuildingTypeExtensions.DockTypes.Contains(b.Type) && b.Q == hex.Q && b.R == hex.R)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        foreach (var candidate in candidates)
+        if (candidates.Count == 0)
         {
-            var functioning = candidate.Buildings.Any(b => b.Type.IsDock() && b.OutsideRealmSince == null);
-            var byCentre = candidate.CentreQ == hex.Q && candidate.CentreR == hex.R;
-            if (functioning && (byCentre || candidate.Buildings.Any(b => b.Type.IsDock() && b.Q == hex.Q && b.R == hex.R && b.OutsideRealmSince == null)))
-            {
-                return (candidate, byCentre);
-            }
+            return (FleetDockOutcome.None, null, false);
         }
 
-        return null;
+        var relationOf = await GuildRelations.LoadAsync(_dbContext, army.WorldId, cancellationToken).ConfigureAwait(false);
+        var sites = candidates.Select(c => c.ToDockSite()).ToList();
+        var (outcome, site, byCentre) = FleetDocking.Resolve(
+            sites, army.SettlementId, hex, army.OwnerId, s => GuildRelations.AreHostile(relationOf, army.UserId, s.UserId));
+        return (outcome, site is null ? null : candidates.First(c => c.Id == site.SettlementId), byCentre);
     }
 
     /// <summary>

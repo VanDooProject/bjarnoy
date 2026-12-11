@@ -169,6 +169,13 @@ public class SettlementEntity
         return army.HomeSpot;
     }
 
+    /// <summary>This settlement as <see cref="FleetDocking"/> sees it (the buildings must be loaded).</summary>
+    public FleetDockSite ToDockSite()
+    {
+        var working = Buildings.Where(b => b.Type.IsDock() && b.OutsideRealmSince == null).Select(b => new HexCoord(b.Q, b.R)).ToList();
+        return new FleetDockSite(Id, OwnerId, UserId, new HexCoord(CentreQ, CentreR), working.Count > 0, working);
+    }
+
     /// <summary>
     /// Rebuilds the domain aggregate from the stored columns. <paramref name="terrainAt"/> tells whether the centre can harbour
     /// ships (<see cref="Settlement.CentreHarboursShips"/>, never stored); without it the centre does not.

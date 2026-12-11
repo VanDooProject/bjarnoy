@@ -28,9 +28,13 @@ public sealed class DueNudges
     /// <param name="accepts">
     /// Which kinds this scheduler indexes something for (all, when null): the army events say nothing about settlement due times.
     /// </param>
-    public DueNudgeSubscription Subscribe(Func<PushKind, bool>? accepts = null)
+    /// <param name="wholeWorld">
+    /// Which broadcasts make this scheduler rescan the whole world (<see cref="NudgesWholeWorld"/> when null): the army scheduler also
+    /// needs the world settlements one, a wall completed by one player stands in the way of another player's army.
+    /// </param>
+    public DueNudgeSubscription Subscribe(Func<PushKind, bool>? accepts = null, Func<PushKind, bool>? wholeWorld = null)
     {
-        var subscription = new DueNudgeSubscription(this, accepts);
+        var subscription = new DueNudgeSubscription(this, accepts, wholeWorld ?? NudgesWholeWorld);
         lock (_gate)
         {
             _subscriptions.Add(subscription);
@@ -62,15 +66,15 @@ public sealed class DueNudges
             targets = [.. _subscriptions];
         }
 
-        var full = pushEvent.Kind == PushKind.Resync || (pushEvent.OwnerId is null && NudgesWholeWorld(pushEvent.Kind));
-        if (!full && pushEvent.OwnerId is null)
-        {
-            return;
-        }
-
         foreach (var target in targets)
         {
-            if (target.Accepts(pushEvent.Kind))
+            if (!target.Accepts(pushEvent.Kind))
+            {
+                continue;
+            }
+
+            var full = pushEvent.Kind == PushKind.Resync || (pushEvent.OwnerId is null && target.NudgesWholeWorld(pushEvent.Kind));
+            if (full || pushEvent.OwnerId is not null)
             {
                 target.Offer(pushEvent.WorldId, full ? null : pushEvent.OwnerId);
             }
@@ -98,12 +102,16 @@ public sealed class DueNudgeSubscription : IDisposable
 
     private readonly Dictionary<Guid, (bool Full, HashSet<string> Owners)> _pending = [];
     private readonly Func<PushKind, bool>? _accepts;
+    private readonly Func<PushKind, bool> _wholeWorld;
 
-    internal DueNudgeSubscription(DueNudges owner, Func<PushKind, bool>? accepts)
+    internal DueNudgeSubscription(DueNudges owner, Func<PushKind, bool>? accepts, Func<PushKind, bool> wholeWorld)
     {
         _owner = owner;
         _accepts = accepts;
+        _wholeWorld = wholeWorld;
     }
+
+    internal bool NudgesWholeWorld(PushKind kind) => _wholeWorld(kind);
 
     internal bool Accepts(PushKind kind) => _accepts is null || _accepts(kind);
 

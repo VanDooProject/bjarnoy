@@ -141,6 +141,27 @@ public sealed class PushPublishTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_endboss_trigger_tells_the_whole_world_to_resync()
+    {
+        var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            await db.Worlds.Where(w => w.Id == world.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(w => w.EndbossAt, _factory.Time.GetUtcNow().AddHours(-1)), Ct);
+        }
+
+        _factory.Events.Clear();
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var fired = await scope.ServiceProvider.GetRequiredService<WorldService>().TriggerDueEndbossesAsync(Ct);
+            Assert.Contains(fired, w => w.Id == world.Id);
+        }
+
+        Assert.Contains(PushKind.Resync, _factory.Events.BroadcastsIn(world.Id));
+    }
+
+    [Fact]
     public async Task Queueing_a_build_and_cancelling_it_each_tell_the_owner()
     {
         var scene = await SetUpAsync();

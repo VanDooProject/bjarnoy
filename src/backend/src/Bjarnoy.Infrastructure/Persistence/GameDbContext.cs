@@ -298,6 +298,21 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
     }
 
     /// <summary>
+    /// The armies whose unit stacks (the child rows) are added, changed or removed: an army changes with its stacks even when its own
+    /// row does not, so both its version token and what is published about it (<see cref="Push.PushCapture"/>) follow them.
+    /// </summary>
+    internal HashSet<Guid> ArmiesWithChangedStacks()
+    {
+        ChangeTracker.DetectChanges();
+        return
+        [
+            .. ChangeTracker.Entries<ArmyUnitStackEntity>()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .Select(e => e.Entity.ArmyId),
+        ];
+    }
+
+    /// <summary>
     /// Gives every settlement that is about to be written a fresh
     /// <see cref="SettlementEntity.Version"/> — including one whose only change
     /// is a child row (building, queue order, garrison stack, training order,
@@ -311,6 +326,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
         DeleteSeveredBuildings();
 
         var touched = new HashSet<Guid>();
+        var touchedArmies = ArmiesWithChangedStacks();
         foreach (var entry in ChangeTracker.Entries())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -325,6 +341,9 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
                     break;
                 case GatheringEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(GatheringEntity.Version)).CurrentValue = Guid.NewGuid();
+                    break;
+                case CampStateEntity when entry.State == EntityState.Modified:
+                    entry.Property(nameof(CampStateEntity.Version)).CurrentValue = Guid.NewGuid();
                     break;
                 case TradeOfferEntity when entry.State == EntityState.Modified:
                     entry.Property(nameof(TradeOfferEntity.Version)).CurrentValue = Guid.NewGuid();
@@ -344,6 +363,16 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
                 case RuneInstanceEntity { SettlementId: { } owner }:
                     touched.Add(owner);
                     break;
+            }
+        }
+
+        foreach (var entry in ChangeTracker.Entries<ArmyEntity>())
+        {
+            // A new army has nothing stale to protect; a deleted one is guarded by the token in its DELETE already.
+            if (entry.State == EntityState.Modified
+                || (entry.State == EntityState.Unchanged && touchedArmies.Contains(entry.Entity.Id)))
+            {
+                entry.Property(a => a.Version).CurrentValue = Guid.NewGuid();
             }
         }
 
@@ -603,6 +632,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
             army.ToTable("armies");
             army.HasKey(a => a.Id);
             army.Property(a => a.Id).ValueGeneratedNever();
+            army.Property(a => a.Version).IsConcurrencyToken();
 
             army.Property(a => a.Path)
                 .HasConversion(new HexListConverter())
@@ -805,6 +835,7 @@ public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.Enti
         {
             state.ToTable("camp_states");
             state.HasKey(c => new { c.WorldId, c.Q, c.R });
+            state.Property(c => c.Version).IsConcurrencyToken();
             state.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)

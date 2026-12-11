@@ -88,12 +88,9 @@ import type { CartShipment, ResourceKind, Resources, Settlement, Tile, TileOrien
 import { emptyResources } from '../lib/map/types';
 import { isPendingOrder, makePendingOrder, nextUpgradeLevel } from '../lib/hud/pendingBuild';
 
-// How often live mode re-polls a settlement to pick up build-queue
-// completions and rate changes it didn't cause itself (see
-// `applyServerSnapshot`). Kept well below build/production timescales.
-// Every army the player can see rides this poll too (`refreshArmies`, one read of the whole world's armies): armies keep moving
-// between polls, but the client interpolates their positions from the movement legs (`lib/units/armyProgress.ts`), so no tighter
-// interval is needed.
+// How often live mode re-polls what has no push event of its own yet: the world's settlements, the camps and every army the player
+// can see (`refreshArmies`, one read of the whole world's armies, foreign ones included). Armies keep moving between polls, but the
+// client interpolates their positions from the movement legs (`lib/units/armyProgress.ts`), so no tighter interval is needed.
 const LIVE_POLL_MS = 4000;
 
 // Keys of the background polls (`trackPoll`) that are still running.
@@ -2696,15 +2693,13 @@ export const useWorldStore = defineStore('world', {
         // fogMask reports for itself (fetchFogMask keeps its own recovery and
         // in-flight logic and never rejects), the rest go through trackPoll.
         const pollLive = () => {
-          void this.trackPoll('settlement', () => this.refreshLiveSettlement());
-          // Time and rows that publish no event also change these (the
-          // world's settlements carry rival and own buildings, orders and exploration, camps regrow), so the push stream only
-          // makes them faster, it does not replace the poll. Slow-changing, so they ride the live poll, not the army poll.
+          // The settlement and the other realms are not polled: the settlement scheduler publishes what became due without a read,
+          // the army scheduler and the commands publish the rest, and the `settlement` event refreshes both (`startEventStream`).
+          // The world's settlements and the camps still change without an event (exploration, what a guild-less player sees), so the
+          // push stream only makes them faster, it does not replace the poll.
           void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
-          // Every army the player can see: one read, settling each of their own as it goes.
+          // The foreign armies in sight ride the same read as the own ones (the army scheduler publishes the own, phase 3 the foreign).
           void this.trackPoll('armies', () => this.refreshArmies());
-          // Slow-changing: the other realms' snapshots and the camps' live state (hunts, ambushes and regrowth).
-          void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
           void this.trackPoll('camps', () => this.refreshCampStates());
           void this.fetchFogMask();
         };

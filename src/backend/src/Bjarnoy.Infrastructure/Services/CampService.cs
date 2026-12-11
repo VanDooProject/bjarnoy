@@ -26,13 +26,17 @@ public sealed class CampService(GameDbContext dbContext)
     /// <paramref name="now"/> only dates the pristine state of a camp without a row; <paramref name="includeWasted"/>
     /// false leaves out the camps of wasted islands. Left null, the wasted islands count only once the world's endboss has
     /// triggered (they are hidden before, and so are their camps: none acts, none can be hunted).
+    /// <paramref name="trackStates"/> loads the state rows tracked, with the <see cref="CampStateEntity.Version"/> they were read at: a fight
+    /// that goes on to <see cref="UpsertStateAsync"/> must read the state this way, so a fight at the same camp that commits in between
+    /// makes its save conflict (and retry) instead of overwriting the other one's state.
     /// </summary>
     public async Task<IReadOnlyList<WorldCamp>> LoadCampsAsync(
         Guid worldId,
         DateTimeOffset now,
         Guid? islandId = null,
         bool? includeWasted = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool trackStates = false)
     {
         var withWasted = includeWasted ?? await _dbContext.Worlds
             .AsNoTracking()
@@ -46,8 +50,8 @@ public sealed class CampService(GameDbContext dbContext)
             .Select(i => new { i.Id, i.Camps })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        var states = await _dbContext.CampStates
-            .AsNoTracking()
+        var statesQuery = trackStates ? _dbContext.CampStates : _dbContext.CampStates.AsNoTracking();
+        var states = await statesQuery
             .Where(s => s.WorldId == worldId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var stateByHex = states.ToDictionary(s => new HexCoord(s.Q, s.R), s => s.ToDomain());
@@ -65,9 +69,9 @@ public sealed class CampService(GameDbContext dbContext)
 
     /// <summary>The camp standing on <paramref name="coord"/> in <paramref name="worldId"/> with its state, or null when there is none.</summary>
     public async Task<WorldCamp?> FindCampAsync(
-        Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default)
+        Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default, bool trackStates = false)
     {
-        var camps = await LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var camps = await LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, trackStates: trackStates).ConfigureAwait(false);
         return camps.FirstOrDefault(c => c.Camp.Coord == coord);
     }
 
@@ -135,15 +139,16 @@ public sealed class CampService(GameDbContext dbContext)
 
     /// <summary>
     /// Stores <paramref name="state"/> as the camp's row (insert or update); the caller saves changes, so the
-    /// write commits together with whatever else the fight changed.
+    /// write commits together with whatever else the fight changed. The row is the one <see cref="LoadCampsAsync"/> tracked with
+    /// <c>trackStates</c> (its <see cref="CampStateEntity.Version"/> is what the save is checked against) or, when the camp had none
+    /// then, a new one: never re-read here, which would pick up a fight that committed since the state was read.
     /// </summary>
-    public async Task UpsertStateAsync(
+    public Task UpsertStateAsync(
         Guid worldId, HexCoord coord, CampState state, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(state);
 
-        var existing = await _dbContext.CampStates
-            .FindAsync([worldId, coord.Q, coord.R], cancellationToken).ConfigureAwait(false);
+        var existing = _dbContext.CampStates.Local.FirstOrDefault(c => c.WorldId == worldId && c.Q == coord.Q && c.R == coord.R);
         if (existing is null)
         {
             _dbContext.CampStates.Add(CampStateEntity.FromDomain(worldId, coord, state));
@@ -152,5 +157,7 @@ public sealed class CampService(GameDbContext dbContext)
         {
             existing.ApplyDomain(state);
         }
+
+        return Task.CompletedTask;
     }
 }
