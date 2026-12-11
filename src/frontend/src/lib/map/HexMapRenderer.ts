@@ -76,6 +76,7 @@ import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
+import { evictScreenSizedTextures, installScreenSizedTexturePool } from './screenSizedTexturePool';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -3132,6 +3133,8 @@ export class HexMapRenderer {
   }
 
   async mount(canvas: HTMLCanvasElement, width: number, height: number): Promise<void> {
+    // The fog filter's offscreen target at the screen's size, not rounded up to powers of two (screenSizedTexturePool.ts).
+    installScreenSizedTexturePool();
     const app = new Application();
     await app.init({
       canvas,
@@ -3314,6 +3317,8 @@ export class HexMapRenderer {
     this.app.renderer.resize(width, height);
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
+    // The old size's filter targets are never asked for again.
+    evictScreenSizedTextures();
     this.seaBackdrop.resize(width, height);
     // A locked preview must stay fit to the island on every resize/rotation —
     // unlike the normal camera, which just keeps whatever position/zoom it
