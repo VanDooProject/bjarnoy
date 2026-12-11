@@ -76,7 +76,7 @@ import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
-import { evictScreenSizedTextures, installScreenSizedTexturePool } from './screenSizedTexturePool';
+import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -3148,6 +3148,7 @@ export class HexMapRenderer {
     });
     this.app = app;
     this.viewport = { width, height };
+    setScreenTarget(this, { pixelWidth: app.canvas.width, pixelHeight: app.canvas.height });
     this.labelOverlay = new MapLabelOverlay(canvas, SETTLEMENT_DEFAULT_ZOOM);
     // zoomForFogMargin needs the real viewport size to pick a zoom — the
     // constructor ran before it, with viewport still {0,0}, so the camera
@@ -3317,8 +3318,8 @@ export class HexMapRenderer {
     this.app.renderer.resize(width, height);
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
-    // The old size's filter targets are never asked for again.
-    evictScreenSizedTextures();
+    // The fog filter's target follows the canvas; the old size's targets are freed.
+    setScreenTarget(this, { pixelWidth: this.app.canvas.width, pixelHeight: this.app.canvas.height });
     this.seaBackdrop.resize(width, height);
     // A locked preview must stay fit to the island on every resize/rotation —
     // unlike the normal camera, which just keeps whatever position/zoom it
@@ -7994,6 +7995,7 @@ export class HexMapRenderer {
     this.fogOverviewTexture?.destroy(true);
     this.fogOverviewTexture = null;
     this.underFogLayer.filters = [];
+    setScreenTarget(this, null);
     this.seaBackdrop.destroy();
     this.fogDesaturateFilter.destroy();
     this.whiteMistLayer.destroy();
