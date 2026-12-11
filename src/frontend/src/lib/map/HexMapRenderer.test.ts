@@ -30,11 +30,14 @@ import {
   islandLabelHidden,
   isWaypointTap,
   wheelPassesToPage,
+  gestureZoomFactor,
+  wheelZoomFactor,
   landfallBurstFrames,
   loadProgressFraction,
   plotRippleFrames,
   previewDrawRadius,
   previewFitZoom,
+  previewRefitNeeded,
   confineCamera,
   worldConfineFrame,
   previewIslandBounds,
@@ -525,6 +528,21 @@ describe('previewFitZoom', () => {
         maxZoom: 4,
       });
     expect(zoomFor(0.16)).toBeLessThan(zoomFor(0));
+  });
+
+  it('zooms out when a bottom inset shrinks the usable height (height-bound fit)', () => {
+    const zoomFor = (insetBottomPx?: number) =>
+      previewFitZoom({
+        tiles: symmetricIsland(7),
+        screenBiasX: 0,
+        insetBottomPx,
+        viewport: { width: 2400, height: 600 },
+        fallbackZoom: 0.6,
+        minZoom: 0.01,
+        maxZoom: 4,
+      });
+    expect(zoomFor(150)).toBeLessThan(zoomFor(0));
+    expect(zoomFor(0)).toBe(zoomFor(undefined));
   });
 
   it('clamps to the given min/max bounds', () => {
@@ -1293,6 +1311,47 @@ describe('wheelPassesToPage', () => {
   });
 });
 
+describe('gestureZoomFactor', () => {
+  it("zooms by the change in a Safari pinch's cumulative scale since the previous event", () => {
+    expect(gestureZoomFactor(1, 1.2)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(1.2, 1.44)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(2, 1)).toBeCloseTo(0.5);
+  });
+
+  it('does not zoom on a non-positive or non-finite scale', () => {
+    expect(gestureZoomFactor(1, 0)).toBe(1);
+    expect(gestureZoomFactor(0, 1.5)).toBe(1);
+    expect(gestureZoomFactor(1, Number.NaN)).toBe(1);
+    expect(gestureZoomFactor(Number.POSITIVE_INFINITY, 1)).toBe(1);
+  });
+});
+
+describe('wheelZoomFactor', () => {
+  it('zooms a trackpad pinch (ctrl + small deltas) 10x faster than a two-finger scroll of the same delta', () => {
+    const pinch = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: true }));
+    const scroll = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: false }));
+    expect(pinch).toBeCloseTo(scroll * 10);
+    expect(wheelZoomFactor({ deltaY: -4, ctrlKey: true })).toBeGreaterThan(1);
+    expect(wheelZoomFactor({ deltaY: 4, ctrlKey: true })).toBeLessThan(1);
+  });
+
+  it('follows a pinch 1:1 below the cap and caps one event at a zoom-button step (1.25x)', () => {
+    expect(wheelZoomFactor({ deltaY: -10, ctrlKey: true })).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(1.25);
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(1 / 1.25);
+    expect(wheelZoomFactor({ deltaY: -500, ctrlKey: true })).toBeCloseTo(1.25);
+  });
+
+  it('does not zoom on a zero delta', () => {
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: true })).toBe(1);
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: false })).toBe(1);
+  });
+
+  it('leaves the plain wheel rate unchanged', () => {
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: false })).toBeCloseTo(Math.exp(-0.1));
+  });
+});
+
 describe('world-map wasted lands', () => {
   it('fills a revealed wasted hex from the wasted palette, not the green island colours', () => {
     for (const terrain of ['grass', 'forest', 'sand', 'mountain'] as const) {
@@ -1754,5 +1813,31 @@ describe('wall ghosts of a painted line', () => {
 
   it('counts only wall ghosts', () => {
     expect(fittingWallGhostKeys([{ coord: line[0]!, type: 'farm', fits: true }]).size).toBe(0);
+  });
+});
+
+describe('previewRefitNeeded', () => {
+  const locked = { previewing: true, lockCamera: true, confineCamera: false, cameraTouched: false };
+
+  it('refits a locked preview when the plot, radius, bias or inset change', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, locked)).toBe(true);
+    expect(previewRefitNeeded({ previewRadius: 3 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenBiasX: 0.1 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenInsetBottomPx: 100 }, locked)).toBe(true);
+  });
+
+  it('ignores patches that do not change the fit', () => {
+    expect(previewRefitNeeded({ highlightCoords: [] }, locked)).toBe(false);
+  });
+
+  it('leaves a confined preview alone once the player moved the camera', () => {
+    const confined = { previewing: true, lockCamera: false, confineCamera: true, cameraTouched: false };
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, confined)).toBe(true);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...confined, cameraTouched: true })).toBe(false);
+  });
+
+  it('does nothing once a settlement exists or the camera is free', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, previewing: false })).toBe(false);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, lockCamera: false })).toBe(false);
   });
 });
