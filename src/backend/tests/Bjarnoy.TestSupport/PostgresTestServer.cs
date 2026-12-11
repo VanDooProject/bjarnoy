@@ -1,5 +1,4 @@
 using Bjarnoy.Infrastructure.Persistence;
-using DotNet.Testcontainers.Builders;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -48,10 +47,12 @@ public sealed class PostgresTestServer : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         // Durability is irrelevant for databases that die with the container, and fsync dominates a test's write cost.
+        // No custom wait strategy: Testcontainers.PostgreSql's default runs pg_isready over TCP (--host localhost). The image
+        // entrypoint first runs a temporary server that listens on the unix socket only, then restarts; a plain pg_isready
+        // succeeds against that one and the first connection is cut off.
         // max_connections: every database has pooled connections of its own, and many classes run in parallel.
         _container = new PostgreSqlBuilder("postgres:18-alpine")
             .WithCommand("-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=2000")
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilCommandIsCompleted("pg_isready"))
             .Build();
 
         await _container.StartAsync();
