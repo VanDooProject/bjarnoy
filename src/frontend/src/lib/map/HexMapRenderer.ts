@@ -58,6 +58,7 @@ import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, ret
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
+import { CoveredWarmup } from './coveredWarmup';
 import { clippedStrokePieces } from './convexPolygon';
 import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } from './loweredHexOutline';
 import { createWaterlineBorders, type BorderLinePiece } from './realmBorderWaterline';
@@ -3419,7 +3420,8 @@ export class HexMapRenderer {
     // session still warms up a useful measurement rather than starting from
     // zero the moment the player first opens a settlement. Dropped while the
     // tab is hidden by animationPreference.feedFrame itself.
-    animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
+    // Not a warm-up tick under a cover (coveredWarmup): its delta is no frame interval of this device.
+    if (this.app!.ticker.started) animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
     // Every camera move of this tick comes before the markers: they are drawn in screen pixels from this.camera, so
     // drawing them first would leave them a frame behind the world (a pointer drag moves the camera before the tick).
     if (this.idleDrift) {
@@ -3735,12 +3737,27 @@ export class HexMapRenderer {
    * (`setCovered`, e.g. the fullscreen phone route modal): rendering frames
    * nobody can see costs CPU/GPU/battery. Both reasons feed one decision in
    * `updateTickerRunning` so neither can restart a ticker the other stopped.
+   * Content that arrives while covered (the first mount, atlas pages,
+   * rebuilds) is still drawn once via `coveredWarmup`, so shaders and
+   * textures upload behind the cover instead of in the first frame after it.
    */
   private onVisibilityChange = () => {
     this.updateTickerRunning();
   };
 
   private covered = false;
+
+  private coveredWarmup = new CoveredWarmup({
+    isCovered: () => this.covered && !document.hidden && !!this.app && !this.destroyed,
+    // A whole tick, not just a render: onTick builds the fog field and filters the first frame after the cover would otherwise compile.
+    render: () => {
+      const before = this.frames;
+      this.app?.ticker.update();
+      return this.frames !== before;
+    },
+    requestFrame: (cb) => requestAnimationFrame(cb),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+  });
 
   /** Tells the renderer an opaque surface fully hides (true) or no longer hides (false) the map. */
   setCovered(covered: boolean) {
@@ -3752,6 +3769,7 @@ export class HexMapRenderer {
     if (!this.app) return;
     if (document.hidden || this.covered) {
       this.app.ticker.stop();
+      this.coveredWarmup.request();
     } else {
       this.app.ticker.start();
       // The canvas may have been cleared or dropped while it was hidden: draw the first frame back.
@@ -5263,6 +5281,7 @@ export class HexMapRenderer {
 
     fogPerfStats.hexCount = coords.length;
     fogPerfStats.totalMs = performance.now() - rebuildStart;
+    this.coveredWarmup.request();
   }
 
   /**
@@ -8014,6 +8033,7 @@ export class HexMapRenderer {
 
   destroy() {
     this.destroyed = true;
+    this.coveredWarmup.cancel();
     this.cullRetry.cancel();
     this.maskBaker.destroy();
     this.labelOverlay?.destroy();
