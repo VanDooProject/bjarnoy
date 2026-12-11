@@ -2,11 +2,13 @@
 
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Lets the transitive pins below override the versions packages pull in. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- Keep in sync with the Aspire.AppHost.Sdk version pinned in
          src/Bjarnoy.AppHost/Bjarnoy.AppHost.csproj: an SDK reference cannot
          read its version from here. -->
     <AspireVersion>13.6.5</AspireVersion>
-    <DotNetVersion>10.0.14</DotNetVersion>
+    <DotNetVersion>10.0.16</DotNetVersion>
     <ExtensionsVersion>10.10.0</ExtensionsVersion>
     <OpenTelemetryVersion>1.18.0</OpenTelemetryVersion>
   </PropertyGroup>
@@ -47,6 +49,12 @@
     <!-- JWT bearer auth for access tokens; brings System.IdentityModel.Tokens.Jwt
          transitively, which AuthEndpoints uses to mint them. -->
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="$(DotNetVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Transitive pins">
+    <!-- Microsoft.IdentityModel.Tokens (via JwtBearer) pulls in 10.0.2, which has
+         GHSA-jhxf-6qff-p2jg; pinned to the patched servicing release. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="$(DotNetVersion)" />
   </ItemGroup>
 
   <ItemGroup Label="Caching">
