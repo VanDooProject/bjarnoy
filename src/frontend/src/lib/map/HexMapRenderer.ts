@@ -1911,6 +1911,11 @@ export function isWaypointTap(startCoordKey: string, lastCoordKey: string, moved
 
 /** One zoom-button step (`zoomStep`). */
 const ZOOM_STEP = 1.25;
+/** Wheel zoom rates per px of deltaY (log scale): plain wheel / two-finger scroll, and trackpad pinch (ctrl + wheel). */
+const WHEEL_ZOOM_RATE = 0.001;
+const PINCH_ZOOM_RATE = 0.01;
+/** Largest log-zoom step one pinch event may take: one mouse-wheel notch (deltaY 100 at WHEEL_ZOOM_RATE). */
+const PINCH_ZOOM_MAX_STEP = 0.1;
 
 export type ArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 /** Camera direction per arrow key (screen axes: +x right, +y down). */
@@ -2015,6 +2020,19 @@ export function wheelPassesToPage(o: {
 }): boolean {
   if (!o.allowPageScroll) return false;
   return o.lockCamera || !(o.engaged || o.modifier);
+}
+
+/**
+ * The zoom factor for one wheel event over the map. A trackpad pinch arrives as a wheel event with
+ * `ctrlKey` set and small deltas (a few px per event), so it gets 10x the plain wheel's rate, capped per
+ * event at one mouse-wheel notch so ctrl + mouse wheel (deltaY ~100) doesn't jump. A plain wheel (mouse
+ * notch or two-finger scroll) keeps its rate. `deltaMode` is not read: Firefox reports pixel deltas only
+ * while a page doesn't look at it.
+ */
+export function wheelZoomFactor(e: { deltaY: number; ctrlKey: boolean }): number {
+  if (!e.ctrlKey) return Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
+  const step = Math.max(-PINCH_ZOOM_MAX_STEP, Math.min(PINCH_ZOOM_MAX_STEP, e.deltaY * PINCH_ZOOM_RATE));
+  return Math.exp(-step);
 }
 
 /**
@@ -4415,8 +4433,7 @@ export class HexMapRenderer {
     const screen = this.clientToCanvas(e.clientX, e.clientY);
     if (!screen) return;
     this.doubleTapZoom = null;
-    const factor = Math.exp(-e.deltaY * 0.001);
-    this.zoomBy(screen, factor);
+    this.zoomBy(screen, wheelZoomFactor(e));
   };
 
   /** One zoom-button step (a docs map's +/-): zooms around the canvas centre, 1.25x in or out, through the same `zoomBy` the wheel uses. */

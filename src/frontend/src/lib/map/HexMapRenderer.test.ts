@@ -30,6 +30,7 @@ import {
   islandLabelHidden,
   isWaypointTap,
   wheelPassesToPage,
+  wheelZoomFactor,
   landfallBurstFrames,
   loadProgressFraction,
   plotRippleFrames,
@@ -1290,6 +1291,25 @@ describe('wheelPassesToPage', () => {
   it('never passes on a host that did not opt into page scroll', () => {
     expect(wheelPassesToPage({ ...base, allowPageScroll: false })).toBe(false);
     expect(wheelPassesToPage({ ...base, allowPageScroll: false, lockCamera: true })).toBe(false);
+  });
+});
+
+describe('wheelZoomFactor', () => {
+  it('zooms a trackpad pinch (ctrl + small deltas) 10x faster than a two-finger scroll of the same delta', () => {
+    const pinch = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: true }));
+    const scroll = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: false }));
+    expect(pinch).toBeCloseTo(scroll * 10);
+    expect(wheelZoomFactor({ deltaY: -4, ctrlKey: true })).toBeGreaterThan(1);
+    expect(wheelZoomFactor({ deltaY: 4, ctrlKey: true })).toBeLessThan(1);
+  });
+
+  it('keeps ctrl + mouse wheel at one plain notch instead of a 10x jump', () => {
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(wheelZoomFactor({ deltaY: 100, ctrlKey: false }));
+    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(wheelZoomFactor({ deltaY: -100, ctrlKey: false }));
+  });
+
+  it('leaves the plain wheel rate unchanged', () => {
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: false })).toBeCloseTo(Math.exp(-0.1));
   });
 });
 
