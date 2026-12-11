@@ -1,5 +1,6 @@
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -19,6 +20,7 @@ namespace Bjarnoy.Infrastructure.Services;
 /// </remarks>
 public sealed class LeaderboardService(
     GameDbContext dbContext,
+    IPlayerDirectory players,
     TimeProvider timeProvider,
     ILogger<LeaderboardService> logger)
 {
@@ -47,6 +49,7 @@ public sealed class LeaderboardService(
     ];
 
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<LeaderboardService> _logger = logger;
 
@@ -100,11 +103,12 @@ public sealed class LeaderboardService(
             worldId, LeaderboardScope.Settlement, LeaderboardCategory.BiggestSettlement,
             settlementBoard, now, cancellationToken).ConfigureAwait(false);
 
+        var ownerNames = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
         var userBoard = scored
             .GroupBy(x => x.Settlement.UserId)
             .Select(g => (
                 SubjectId: g.Key,
-                SubjectName: g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName,
+                SubjectName: ownerNames[g.Key],
                 Score: g.Sum(x => x.Score)))
             .ToList();
         await RefreshBoardAsync(
@@ -158,12 +162,20 @@ public sealed class LeaderboardService(
     {
         var settlements = await _dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId && !s.Owner!.IsSystem)
+            .Where(s => s.WorldId == worldId && !SystemUserIds.All.Contains(s.UserId))
             .Include(s => s.Buildings)
-            .Include(s => s.Owner)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return [.. settlements.Select(s => (s, (double)s.ToDomain().Score))];
+    }
+
+    /// <summary>The shown name of each owner in <paramref name="scored"/>, resolved from the player directory in one batch.</summary>
+    private async Task<Dictionary<Guid, string>> OwnerNamesAsync(
+        List<(SettlementEntity Settlement, double Score)> scored, CancellationToken cancellationToken)
+    {
+        var infos = await _players.GetAsync(
+            [.. scored.Select(x => x.Settlement.UserId).Distinct()], cancellationToken).ConfigureAwait(false);
+        return infos.ToDictionary(p => p.Key, p => p.Value.Name);
     }
 
     /// <summary>
@@ -268,8 +280,7 @@ public sealed class LeaderboardService(
 
         var scored = await LoadScoredSettlementsAsync(worldId, cancellationToken).ConfigureAwait(false);
         var scoreByUser = scored.GroupBy(x => x.Settlement.UserId).ToDictionary(g => g.Key, g => g.Sum(x => x.Score));
-        var nameByUser = scored.GroupBy(x => x.Settlement.UserId)
-            .ToDictionary(g => g.Key, g => g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName);
+        var nameByUser = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
 
         for (var i = 0; i < due.Count; i++)
         {
@@ -413,11 +424,12 @@ public sealed class LeaderboardService(
         var scored = await LoadScoredSettlementsAsync(worldId, cancellationToken).ConfigureAwait(false);
 
         var settlementBoard = await RealmBoardAsync(worldId, scored, cancellationToken).ConfigureAwait(false);
+        var ownerNames = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
         var userBoard = scored
             .GroupBy(x => x.Settlement.UserId)
             .Select(g => (
                 SubjectId: g.Key,
-                SubjectName: g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName,
+                SubjectName: ownerNames[g.Key],
                 Score: g.Sum(x => x.Score)))
             .ToList();
 

@@ -1,6 +1,7 @@
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -64,14 +65,18 @@ public enum ReportMessageOutcome
     MessageNotVisible,
 }
 
-public sealed record UserBrief(Guid Id, string UserName, string? DisplayName);
+public sealed record UserBrief(Guid Id, string UserName, string? DisplayName)
+{
+    public static UserBrief Of(PlayerInfo player) => new(player.UserId, player.UserName, player.DisplayName);
+}
 
 public sealed record GuildBrief(Guid Id, string Name, string Tag);
 
 /// <summary>A report to attach to a message, already checked: the sender is a party to it.</summary>
 public sealed record NewAttachment(Guid WorldId, InboxReportKind Kind, Guid ReportId, string SharerOwnerId);
 
-/// <param name="LastMessage">With <see cref="MessageEntity.Sender"/> and <see cref="MessageEntity.Attachments"/> loaded; null when the viewer sees none.</param>
+/// <param name="LastMessage">With <see cref="MessageEntity.Attachments"/> loaded; null when the viewer sees none.</param>
+/// <param name="LastMessageSender">Who sent <paramref name="LastMessage"/>, from the player directory; null when there is no last message or the sender is not an account.</param>
 /// <param name="LastMessageReadAt">A direct chat only: when the other member read the viewer's last message, when the viewer may see that.</param>
 public sealed record ConversationView(
     ConversationEntity Conversation,
@@ -81,16 +86,18 @@ public sealed record ConversationView(
     int MemberCount,
     IReadOnlyList<UserBrief>? Members,
     MessageEntity? LastMessage,
+    UserBrief? LastMessageSender,
     DateTimeOffset? LastMessageReadAt,
     bool LastMessageReadReceiptVisible,
     int UnreadCount);
 
+/// <param name="Sender">The message's sender, from the player directory; null when the sender is not an account.</param>
 /// <param name="ReadAt">A direct chat only: set on the viewer's own messages when the other member read them and the viewer may see that.</param>
-public sealed record MessageView(MessageEntity Message, DateTimeOffset? ReadAt, bool ReadReceiptVisible);
+public sealed record MessageView(MessageEntity Message, UserBrief? Sender, DateTimeOffset? ReadAt, bool ReadReceiptVisible);
 
 public sealed record ConversationMessagesPage(IReadOnlyList<MessageView> Messages, int TotalCount);
 
-public sealed record SendResult(SendOutcome Outcome, MessageEntity? Message = null);
+public sealed record SendResult(SendOutcome Outcome, MessageEntity? Message = null, UserBrief? Sender = null);
 
 public sealed record GroupResult(
     GroupOutcome Outcome, ConversationEntity? Conversation = null, IReadOnlyList<Guid>? NotAllowedUserIds = null);
@@ -100,7 +107,7 @@ public sealed record GroupResult(
 /// message list and reporting a message. Guild channel membership is kept by <see cref="GuildConversations"/>, from the
 /// same transaction as the guild change.
 /// </summary>
-public sealed class ConversationService(GameDbContext dbContext, TimeProvider timeProvider, ReportService reportService)
+public sealed class ConversationService(GameDbContext dbContext, TimeProvider timeProvider, ReportService reportService, IPlayerDirectory players)
 {
     public const int MaxGroupMembers = 20;
 
@@ -111,6 +118,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
     private readonly GameDbContext _db = dbContext;
     private readonly TimeProvider _time = timeProvider;
     private readonly ReportService _reports = reportService;
+    private readonly IPlayerDirectory _players = players;
 
     // ── Creating ──────────────────────────────────────────────────────────────
 
@@ -131,7 +139,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             return (DirectOutcome.Success, existing);
         }
 
-        if (!await _db.Users.AnyAsync(u => u.Id == otherUserId, cancellationToken).ConfigureAwait(false))
+        if (!await _players.AllExistAsync([otherUserId], cancellationToken).ConfigureAwait(false))
         {
             return (DirectOutcome.UserNotFound, null);
         }
@@ -213,8 +221,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             return new GroupResult(GroupOutcome.TooManyMembers);
         }
 
-        var found = await _db.Users.CountAsync(u => others.Contains(u.Id), cancellationToken).ConfigureAwait(false);
-        if (found != others.Count)
+        if (!await _players.AllExistAsync(others, cancellationToken).ConfigureAwait(false))
         {
             return new GroupResult(GroupOutcome.UserNotFound);
         }
@@ -364,7 +371,6 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         var query = VisibleMessages(member);
         var total = await query.CountAsync(cancellationToken).ConfigureAwait(false);
         var messages = await query
-            .Include(m => m.Sender)
             .Include(m => m.Attachments)
             .OrderByDescending(m => m.Id)
             .Skip((page - 1) * pageSize)
@@ -376,9 +382,10 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             message.Attachments.Sort((a, b) => a.Order.CompareTo(b.Order));
         }
 
+        var senders = await _players.GetAsync([.. messages.Select(m => m.SenderUserId).Distinct()], cancellationToken).ConfigureAwait(false);
         var receipt = await DirectReceiptAsync(member, cancellationToken).ConfigureAwait(false);
         var views = messages
-            .Select(m => ViewOf(m, userId, receipt))
+            .Select(m => ViewOf(m, BriefOf(senders, m.SenderUserId), userId, receipt))
             .ToList();
         return new ConversationMessagesPage(views, total);
     }
@@ -453,9 +460,9 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             .Where(c => c.Id == conversationId && (c.LastMessageId == null || c.LastMessageId.Value.CompareTo(newestId) < 0))
             .ExecuteUpdateAsync(set => set.SetProperty(c => c.LastMessageId, newestId), cancellationToken)
             .ConfigureAwait(false);
-        await _db.Entry(message).Reference(m => m.Sender).LoadAsync(cancellationToken).ConfigureAwait(false);
+        var sender = await _players.FindAsync(userId, cancellationToken).ConfigureAwait(false);
 
-        return new SendResult(SendOutcome.Success, message);
+        return new SendResult(SendOutcome.Success, message, sender is null ? null : UserBrief.Of(sender));
     }
 
     /// <summary>Moves the caller's read cursor to the newest message. Returns how many messages that marked read; null when not a member.</summary>
@@ -497,7 +504,6 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
     {
         var message = await _db.Messages
             .AsNoTracking()
-            .Include(m => m.Sender)
             .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken)
             .ConfigureAwait(false);
         if (message is null)
@@ -513,12 +519,13 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
             return (ReportMessageOutcome.MessageNotVisible, null);
         }
 
+        var sender = await _players.FindAsync(message.SenderUserId, cancellationToken).ConfigureAwait(false);
         var (outcome, report) = await _reports.CreateAsync(
             reporterId,
             message.SenderUserId,
             ReportSourceType.ChatMessage,
             messageId,
-            contextSnapshot: $"{message.Sender?.UserName ?? message.SenderUserId.ToString()}: {message.Body}",
+            contextSnapshot: $"{sender?.UserName ?? message.SenderUserId.ToString()}: {message.Body}",
             reason,
             note: null,
             cancellationToken).ConfigureAwait(false);
@@ -597,15 +604,18 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         return new DirectReceipt(visible, other.LastReadMessageId, other.LastReadAt);
     }
 
-    private static MessageView ViewOf(MessageEntity message, Guid viewerId, DirectReceipt? receipt)
+    private static UserBrief? BriefOf(IReadOnlyDictionary<Guid, PlayerInfo> players, Guid userId) =>
+        players.TryGetValue(userId, out var player) ? UserBrief.Of(player) : null;
+
+    private static MessageView ViewOf(MessageEntity message, UserBrief? sender, Guid viewerId, DirectReceipt? receipt)
     {
         if (receipt is null || message.SenderUserId != viewerId)
         {
-            return new MessageView(message, null, false);
+            return new MessageView(message, sender, null, false);
         }
 
         var read = receipt.Visible && receipt.OtherCursor is { } cursor && message.Id.CompareTo(cursor) <= 0;
-        return new MessageView(message, read ? receipt.OtherReadAt : null, receipt.Visible);
+        return new MessageView(message, sender, read ? receipt.OtherReadAt : null, receipt.Visible);
     }
 
     /// <summary>
@@ -643,14 +653,10 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
                 .Where(g => guildIds.Contains(g.Id))
                 .ToDictionaryAsync(g => g.Id, g => new GuildBrief(g.Id, g.Name, g.Tag), cancellationToken).ConfigureAwait(false);
 
-        var allMembers = (await _db.ConversationMembers.AsNoTracking()
-                .Where(m => ids.Contains(m.ConversationId))
-                .Select(m => new MemberRow(
-                    m.Id, m.ConversationId, new UserBrief(m.User!.Id, m.User.UserName, m.User.DisplayName),
-                    m.LastReadMessageId, m.LastReadAt))
-                .ToListAsync(cancellationToken).ConfigureAwait(false))
-            .GroupBy(m => m.ConversationId)
-            .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal).ToList());
+        var memberRecords = await _db.ConversationMembers.AsNoTracking()
+            .Where(m => ids.Contains(m.ConversationId))
+            .Select(m => new { m.Id, m.ConversationId, m.UserId, m.LastReadMessageId, m.LastReadAt })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var lastIds = memberships
             .Select(m => m.Conversation!.LastMessageId)
@@ -659,10 +665,18 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
         var lastMessages = lastIds.Count == 0
             ? new Dictionary<Guid, MessageEntity>()
             : await _db.Messages.AsNoTracking()
-                .Include(m => m.Sender)
                 .Include(m => m.Attachments)
                 .Where(m => lastIds.Contains(m.Id))
                 .ToDictionaryAsync(m => m.Id, cancellationToken).ConfigureAwait(false);
+
+        // One batch for everyone shown: the members and the senders of the last messages (who may have left a group).
+        var memberPlayers = await _players.GetAsync(
+            [.. memberRecords.Select(m => m.UserId).Concat(lastMessages.Values.Select(m => m.SenderUserId)).Distinct()],
+            cancellationToken).ConfigureAwait(false);
+        var allMembers = memberRecords
+            .Select(m => new MemberRow(m.Id, m.ConversationId, BriefOf(memberPlayers, m.UserId)!, m.LastReadMessageId, m.LastReadAt))
+            .GroupBy(m => m.ConversationId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Id.ToString("N"), StringComparer.Ordinal).ToList());
 
         var unread = await UnreadCountsAsync(userId, ids, cancellationToken).ConfigureAwait(false);
 
@@ -698,6 +712,8 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
                 last = found;
             }
 
+            var lastSender = last is null ? null : BriefOf(memberPlayers, last.SenderUserId);
+
             DateTimeOffset? lastReadAt = null;
             var receiptVisible = false;
             if (conversation.Kind == ConversationKind.Direct && last is not null && last.SenderUserId == userId
@@ -717,6 +733,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
                 members.Count,
                 includeAllMembers ? members : null,
                 last,
+                lastSender,
                 lastReadAt,
                 receiptVisible,
                 unread.GetValueOrDefault(conversation.Id)));

@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -35,9 +36,11 @@ public sealed class LinkedGroupSession
         GameClock clock,
         DateTimeOffset now,
         IGiantIndex? giants,
-        Guid firstSettlementId)
+        Guid firstSettlementId,
+        PlayerInfo? owner)
     {
         _dbContext = dbContext;
+        Owner = owner;
         FirstSettlementId = firstSettlementId;
         Anchor = anchor;
         Members = members;
@@ -56,7 +59,10 @@ public sealed class LinkedGroupSession
     /// </summary>
     public Guid FirstSettlementId { get; }
 
-    /// <summary>The settlement the session was loaded for (tracked, with its world and owner).</summary>
+    /// <summary>The anchor's owning account, from the player directory (gates the premium waiting queue, issue #158); null when it has none.</summary>
+    public PlayerInfo? Owner { get; }
+
+    /// <summary>The settlement the session was loaded for (tracked, with its world).</summary>
     public SettlementEntity Anchor { get; }
 
     /// <summary>Every settlement of the player's island set, oldest first (tracked, full includes).</summary>
@@ -239,9 +245,10 @@ public sealed class LinkedGroupSession
 }
 
 /// <summary>Loads a <see cref="LinkedGroupSession"/>.</summary>
-public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players)
 {
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
@@ -259,13 +266,13 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
     {
         var anchor = await Full(_dbContext.Settlements)
             .Include(s => s.World)
-            // Gates the premium waiting queue (issue #158) from the owning user's IsPremium.
-            .Include(s => s.Owner)
             .FirstOrDefaultAsync(s => s.Id == settlementId, ct).ConfigureAwait(false);
         if (anchor?.World is null)
         {
             return null;
         }
+
+        var owner = await _players.FindAsync(anchor.UserId, ct).ConfigureAwait(false);
 
         var members = await Full(PlayerRealms.PlayerIslandSet(_dbContext, anchor, tracked: true)).ToListAsync(ct).ConfigureAwait(false);
         members = [.. members.OrderBy(m => m.FoundedAt).ThenBy(m => m.Id)];
@@ -298,7 +305,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
             world.SpeedFactor, sampler.TerrainAt, giants ?? GiantIndex.Empty);
         store.SettleTo(now);
 
-        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId);
+        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId, owner);
         session.ApplyGuestDeaths();
 
         if (forceRealm

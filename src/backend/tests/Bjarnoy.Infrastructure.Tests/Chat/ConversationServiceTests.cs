@@ -1,6 +1,7 @@
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +26,7 @@ public sealed class ConversationServiceTests : IDisposable
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
         _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
-        _service = new ConversationService(_db, _clock, null!);
+        _service = new ConversationService(_db, _clock, null!, new UserPlayerDirectory(_db));
     }
 
     public void Dispose()

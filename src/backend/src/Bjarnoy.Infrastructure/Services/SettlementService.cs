@@ -6,6 +6,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -208,6 +209,7 @@ public sealed class SettlementService(
     CampService campService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     LinkedGroupLoader groups,
+    IPlayerDirectory players,
     ILogger<SettlementService> logger)
 {
     /// <summary>
@@ -258,6 +260,7 @@ public sealed class SettlementService(
     private readonly CampService _campService = campService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
     private readonly LinkedGroupLoader _groups = groups;
+    private readonly IPlayerDirectory _players = players;
     private readonly ILogger<SettlementService> _logger = logger;
 
     /// <summary>
@@ -1160,10 +1163,10 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // The premium waiting queue is gated server-side, from the
-        // settlement's owning user (the anchor load includes Owner) — Anonymous
+        // settlement's owning user (the session loads it from the player directory) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
@@ -1252,7 +1255,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = (session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);
@@ -1430,7 +1433,7 @@ public sealed class SettlementService(
             .Any(sampler.IsShoreline);
 
         var decision = settled.PlanTrain(
-            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, settlement.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
+            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
             hasShoreline, session.SpeedFactor);
 
         if (!decision.Accepted)
@@ -1527,12 +1530,12 @@ public sealed class SettlementService(
         }
 
         session.Apply(settlementId, settled.ClaimQuest(decision.Quest!, now));
-        if (decision.Quest!.PremiumDays > 0 && session.Anchor.Owner is { } owner)
+        if (decision.Quest!.PremiumDays > 0)
         {
-            // Stacks on whatever premium is left; real time, since premium is not part of the game clock.
-            var realNow = _timeProvider.GetUtcNow();
-            var from = owner.PremiumUntil is { } current && current > realNow ? current : realNow;
-            owner.PremiumUntil = from.AddDays(decision.Quest.PremiumDays);
+            // Staged on the shared context, saved by the SaveChangesAsync below together with the quest claim; real time,
+            // since premium is not part of the game clock.
+            await _players.AddPremiumDaysAsync(
+                session.Anchor.UserId, decision.Quest.PremiumDays, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         }
 
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
