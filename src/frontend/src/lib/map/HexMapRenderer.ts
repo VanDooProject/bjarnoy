@@ -2017,6 +2017,18 @@ export function wheelPassesToPage(o: {
   return o.lockCamera || !(o.engaged || o.modifier);
 }
 
+/** Safari's (non-standard) `GestureEvent`: a trackpad pinch on macOS. `scale` is cumulative since `gesturestart`. */
+type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number };
+
+/**
+ * The zoom factor for one Safari `gesturechange`: the change in the gesture's cumulative `scale` since the
+ * previous event. A non-positive or non-finite scale (never sent, but it would poison `camera.zoom`) is no zoom.
+ */
+export function gestureZoomFactor(previousScale: number, scale: number): number {
+  if (!(previousScale > 0) || !(scale > 0) || !Number.isFinite(previousScale) || !Number.isFinite(scale)) return 1;
+  return scale / previousScale;
+}
+
 /**
  * `HexMapRenderer.waterMaskTerrain`'s lookup, as a pure function of the model
  * and mode so it can be tested without a renderer.
@@ -3103,6 +3115,10 @@ export class HexMapRenderer {
     window.addEventListener('pointercancel', this.onPointerCancel);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    // Safari on macOS reports a trackpad pinch as gesture events, not as ctrl + wheel like the other browsers.
+    canvas.addEventListener('gesturestart', this.onGestureStart, { passive: false });
+    canvas.addEventListener('gesturechange', this.onGestureChange, { passive: false });
+    canvas.addEventListener('gestureend', this.onGestureEnd, { passive: false });
     // A tap that opens the ring menu (via onPointerUp -> handleClick, below)
     // is otherwise followed by the browser's own compatibility `click` event
     // for that touch — dispatched *after* Vue has already mounted the ring's
@@ -4417,6 +4433,48 @@ export class HexMapRenderer {
     this.doubleTapZoom = null;
     const factor = Math.exp(-e.deltaY * 0.001);
     this.zoomBy(screen, factor);
+  };
+
+  /** Whether a Safari pinch gesture goes to the page: the same rule as a ctrl + wheel (a trackpad pinch in the other browsers). */
+  private gesturePassesToPage(): boolean {
+    return wheelPassesToPage({
+      allowPageScroll: !!this.options.allowPageScroll,
+      engaged: this.wheelEngaged,
+      modifier: true,
+      lockCamera: this.lockCamera,
+    });
+  }
+
+  // The cumulative `scale` of the running Safari pinch at its last `gesturechange`.
+  private gestureScale = 1;
+
+  private onGestureStart = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    this.gestureScale = 1;
+  };
+
+  /**
+   * A Safari trackpad pinch step: zooms around the pinch point through the same `zoomBy` the wheel uses.
+   * Safari also sends these for a touch pinch on iPhone/iPad, which the pointer handlers already zoom
+   * (`pinch`), so while a pointer is down here the gesture only stops the page zoom.
+   */
+  private onGestureChange = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    const e = event as SafariGestureEvent;
+    const factor = gestureZoomFactor(this.gestureScale, e.scale);
+    this.gestureScale = e.scale;
+    if (this.interactionLocked || this.pinch.count > 0) return;
+    const screen = this.clientToCanvas(e.clientX, e.clientY);
+    if (!screen) return;
+    this.doubleTapZoom = null;
+    this.zoomBy(screen, factor);
+  };
+
+  private onGestureEnd = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
   };
 
   /** One zoom-button step (a docs map's +/-): zooms around the canvas centre, 1.25x in or out, through the same `zoomBy` the wheel uses. */
@@ -7830,6 +7888,9 @@ export class HexMapRenderer {
     window.removeEventListener('pointercancel', this.onPointerCancel);
     canvas?.removeEventListener('pointerleave', this.onPointerLeave);
     canvas?.removeEventListener('wheel', this.onWheel as EventListener);
+    canvas?.removeEventListener('gesturestart', this.onGestureStart);
+    canvas?.removeEventListener('gesturechange', this.onGestureChange);
+    canvas?.removeEventListener('gestureend', this.onGestureEnd);
     canvas?.removeEventListener('touchstart', this.onTouchStart);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onKeyDown);

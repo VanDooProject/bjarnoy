@@ -99,3 +99,49 @@ test.describe('pinch-to-zoom on touch', { tag: '@g3' }, () => {
     expect(Buffer.compare(before, after)).not.toBe(0);
   });
 });
+
+// Safari on macOS reports a trackpad pinch as its own `gesture*` events (cumulative `scale`), not as
+// ctrl + wheel. Chromium never fires them, so the spec dispatches them on the canvas the way Safari does.
+async function safariPinch(page: Page, at: { x: number; y: number }, scales: number[]): Promise<boolean> {
+  return page.evaluate(
+    ({ at, scales }) => {
+      const canvas = document.querySelector('canvas')!;
+      const fire = (type: string, scale: number) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(e, { scale, clientX: at.x, clientY: at.y });
+        canvas.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      let prevented = fire('gesturestart', 1);
+      for (const s of scales) prevented = fire('gesturechange', s) && prevented;
+      return fire('gestureend', scales[scales.length - 1]) && prevented;
+    },
+    { at, scales },
+  );
+}
+
+test.describe('Safari trackpad pinch', { tag: '@g3' }, () => {
+  test('spreading zooms the map in and closing zooms it out, without zooming the page', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const world = await WorldMapPage.open(page);
+    const centre = await world.centre();
+    const zoomBefore = await cameraZoom(page);
+
+    expect(await safariPinch(page, centre, [1.1, 1.3, 1.5])).toBe(true);
+    const zoomAfterSpread = await cameraZoom(page);
+    expect(zoomAfterSpread).toBeCloseTo(zoomBefore * 1.5, 2);
+
+    await safariPinch(page, centre, [0.9, 0.75]);
+    expect(await cameraZoom(page)).toBeCloseTo(zoomAfterSpread * 0.75, 2);
+  });
+
+  test('the landing page preview ignores it (lockCamera)', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const settlement = await SettlementPage.openLanding(page);
+    const box = await settlement.canvasBox();
+    const zoomBefore = await cameraZoom(page);
+
+    await safariPinch(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, [1.5]);
+    expect(await cameraZoom(page)).toBe(zoomBefore);
+  });
+});

@@ -30,6 +30,7 @@ import {
   islandLabelHidden,
   isWaypointTap,
   wheelPassesToPage,
+  gestureZoomFactor,
   landfallBurstFrames,
   loadProgressFraction,
   plotRippleFrames,
@@ -1290,6 +1291,21 @@ describe('wheelPassesToPage', () => {
   it('never passes on a host that did not opt into page scroll', () => {
     expect(wheelPassesToPage({ ...base, allowPageScroll: false })).toBe(false);
     expect(wheelPassesToPage({ ...base, allowPageScroll: false, lockCamera: true })).toBe(false);
+  });
+});
+
+describe('gestureZoomFactor', () => {
+  it("zooms by the change in a Safari pinch's cumulative scale since the previous event", () => {
+    expect(gestureZoomFactor(1, 1.2)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(1.2, 1.44)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(2, 1)).toBeCloseTo(0.5);
+  });
+
+  it('does not zoom on a non-positive or non-finite scale', () => {
+    expect(gestureZoomFactor(1, 0)).toBe(1);
+    expect(gestureZoomFactor(0, 1.5)).toBe(1);
+    expect(gestureZoomFactor(1, Number.NaN)).toBe(1);
+    expect(gestureZoomFactor(Number.POSITIVE_INFINITY, 1)).toBe(1);
   });
 });
 
