@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Bjarnoy.Infrastructure.Scheduling;
 
 namespace Bjarnoy.Infrastructure.Push;
 
@@ -7,18 +8,109 @@ namespace Bjarnoy.Infrastructure.Push;
 /// The bus of a single node: subscriptions live in this process. Each has a bounded queue; a subscriber that stops
 /// reading never blocks a publisher, it just gets one <see cref="PushKind.Resync"/> in place of what it missed.
 /// </summary>
-public sealed class InProcessEventBus : IEventBus
+/// <remarks>
+/// Two things happen here so that every publisher gets them: the due schedulers are nudged (<see cref="DueNudges"/>), and the
+/// world broadcasts that clients answer with a large refetch are throttled per (world, kind): the first goes out at once, the
+/// ones that follow inside the window are folded into a single trailing one at its end (<see cref="ThrottleFor"/>). Events
+/// addressed to one owner are never throttled.
+/// </remarks>
+public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudges? nudges = null) : IEventBus
 {
     /// <summary>Events a subscription queues before it falls back to a resync.</summary>
     public const int SubscriberCapacity = 64;
 
+    /// <summary>At most one <see cref="PushKind.WorldSettlements"/> broadcast per world in this window.</summary>
+    public static readonly TimeSpan WorldSettlementsWindow = TimeSpan.FromSeconds(5);
+
+    /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world in this window.</summary>
+    public static readonly TimeSpan CampsWindow = TimeSpan.FromSeconds(30);
+
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, List<Subscription>> _byWorld = [];
+    private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
+    private readonly DueNudges? _nudges = nudges;
+    private readonly Dictionary<(Guid World, PushKind Kind), Throttle> _throttles = [];
+
+    /// <summary>The throttle window of a world broadcast of <paramref name="kind"/>, or null when it is not throttled.</summary>
+    public static TimeSpan? ThrottleFor(PushKind kind) => kind switch
+    {
+        PushKind.WorldSettlements => WorldSettlementsWindow,
+        PushKind.Camps => CampsWindow,
+        _ => null,
+    };
 
     public void Publish(PushEvent pushEvent)
     {
         ArgumentNullException.ThrowIfNull(pushEvent);
 
+        // The schedulers hear of every event, throttled or not, unless the publisher is a scheduler itself.
+        if (pushEvent.Nudge)
+        {
+            _nudges?.Notify(pushEvent);
+        }
+
+        if (pushEvent.OwnerId is null && ThrottleFor(pushEvent.Kind) is { } window)
+        {
+            PublishThrottled(pushEvent, window);
+            return;
+        }
+
+        Deliver(pushEvent);
+    }
+
+    private void PublishThrottled(PushEvent pushEvent, TimeSpan window)
+    {
+        var key = (pushEvent.WorldId, pushEvent.Kind);
+        lock (_gate)
+        {
+            var now = _time.GetUtcNow();
+            if (!_throttles.TryGetValue(key, out var throttle))
+            {
+                _throttles[key] = throttle = new Throttle();
+            }
+
+            if (throttle.Pending is not null)
+            {
+                // Folded into the trailing broadcast that is already scheduled.
+                return;
+            }
+
+            if (throttle.LastSentAt is { } last && now - last < window)
+            {
+                var due = window - (now - last);
+                throttle.Pending = pushEvent;
+                throttle.Timer = _time.CreateTimer(_ => Trailing(key), null, due, Timeout.InfiniteTimeSpan);
+                return;
+            }
+
+            throttle.LastSentAt = now;
+        }
+
+        Deliver(pushEvent);
+    }
+
+    private void Trailing((Guid World, PushKind Kind) key)
+    {
+        PushEvent? toSend;
+        lock (_gate)
+        {
+            if (!_throttles.TryGetValue(key, out var throttle) || throttle.Pending is null)
+            {
+                return;
+            }
+
+            toSend = throttle.Pending;
+            throttle.Pending = null;
+            throttle.Timer?.Dispose();
+            throttle.Timer = null;
+            throttle.LastSentAt = _time.GetUtcNow();
+        }
+
+        Deliver(toSend);
+    }
+
+    private void Deliver(PushEvent pushEvent)
+    {
         Subscription[] targets;
         lock (_gate)
         {
@@ -68,6 +160,15 @@ public sealed class InProcessEventBus : IEventBus
         }
 
         PushMetrics.StreamClosed();
+    }
+
+    private sealed class Throttle
+    {
+        public DateTimeOffset? LastSentAt { get; set; }
+
+        public PushEvent? Pending { get; set; }
+
+        public ITimer? Timer { get; set; }
     }
 
     private sealed class Subscription : IEventSubscription

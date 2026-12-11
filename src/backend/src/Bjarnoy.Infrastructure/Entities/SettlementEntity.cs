@@ -230,16 +230,7 @@ public class SettlementEntity
         ],
         TrainingQueue =
         [
-            .. TrainingQueue.OrderBy(o => o.StartedAt).Select(o => new TrainingOrder
-            {
-                Id = o.Id,
-                BuildingCoord = new HexCoord(o.BuildingQ, o.BuildingR),
-                UnitType = o.UnitType,
-                Count = o.Count,
-                StartedAt = o.StartedAt,
-                PerUnitDuration = o.PerUnitDuration,
-                Delivered = o.Delivered,
-            }),
+            .. TrainingQueue.OrderBy(o => o.StartedAt).Select(o => o.ToDomain()),
         ],
         Feast = FeastStartedAt is { } startedAt && FeastEndsAt is { } endsAt
             ? new Feast(startedAt, endsAt, FeastRenownGain)
@@ -634,6 +625,18 @@ public class TrainingOrderEntity
 
     /// <summary>How many units of this order already joined the garrison.</summary>
     public int Delivered { get; set; }
+
+    /// <summary>The domain value of this order (its <see cref="TrainingOrder.NextUnitAt"/> is when the next unit finishes).</summary>
+    public TrainingOrder ToDomain() => new()
+    {
+        Id = Id,
+        BuildingCoord = new HexCoord(BuildingQ, BuildingR),
+        UnitType = UnitType,
+        Count = Count,
+        StartedAt = StartedAt,
+        PerUnitDuration = PerUnitDuration,
+        Delivered = Delivered,
+    };
 }
 
 /// <summary>

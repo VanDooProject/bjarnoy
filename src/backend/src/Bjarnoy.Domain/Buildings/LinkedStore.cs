@@ -100,6 +100,41 @@ public sealed class LinkedStore
     /// <summary>The id of the oldest member of the component — what the world lists show as the realm.</summary>
     public Guid RealmIdOf(Guid id) => ComponentOf(id)[0];
 
+    /// <summary>
+    /// The earliest instant at which the store's own timeline has something to do: a member's build order or the next unit of a
+    /// training batch completing, a member whose join into the shared pool is still ahead, or a linked component's pooled food
+    /// running out at the current pooled rate. <see langword="null"/> when nothing is scheduled. Not bounded by any target and
+    /// possibly before <see cref="Cursor"/> (something already due). The one rule <see cref="SettleTo"/> steps by and the due
+    /// scheduler predicts with. Feast ends, realm decay and a lone settlement's own starvation are not part of it: those are
+    /// settled inside <see cref="Settlement.SettleTo"/>.
+    /// </summary>
+    public DateTimeOffset? NextEventAt()
+    {
+        DateTimeOffset? next = null;
+        foreach (var slot in _slots)
+        {
+            if (slot.Settlement.NextCompletionAt is { } at && (next is null || at < next))
+            {
+                next = at;
+            }
+
+            if (!slot.Active && slot.JoinedAt > Cursor && (next is null || slot.JoinedAt < next))
+            {
+                next = slot.JoinedAt;
+            }
+        }
+
+        foreach (var group in _groups.Where(g => g.Count > 1))
+        {
+            if (FoodCrossing(group) is { } crossing && (next is null || crossing < next))
+            {
+                next = crossing;
+            }
+        }
+
+        return next;
+    }
+
     /// <summary>Settles every member to <paramref name="target"/> as one event-ordered timeline.</summary>
     public void SettleTo(DateTimeOffset target)
     {
@@ -108,28 +143,9 @@ public sealed class LinkedStore
         {
             var next = target;
             var razeRefunds = new List<(Slot Slot, BuildOrder Order)>();
-            if (++iterations <= MaxIterations)
+            if (++iterations <= MaxIterations && NextEventAt() is { } nextEvent && nextEvent < next)
             {
-                foreach (var slot in _slots)
-                {
-                    if (slot.Settlement.NextCompletionAt is { } at && at < next)
-                    {
-                        next = at;
-                    }
-
-                    if (!slot.Active && slot.JoinedAt > Cursor && slot.JoinedAt < next)
-                    {
-                        next = slot.JoinedAt;
-                    }
-                }
-
-                foreach (var group in _groups.Where(g => g.Count > 1))
-                {
-                    if (FoodCrossing(group) is { } crossing && crossing < next)
-                    {
-                        next = crossing;
-                    }
-                }
+                next = nextEvent;
             }
 
             if (next < Cursor)
