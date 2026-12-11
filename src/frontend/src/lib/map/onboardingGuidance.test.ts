@@ -8,6 +8,7 @@ import {
   guidedTypesStarted,
   nextGuidedType,
   offeredPlotsInCrop,
+  foundingPlotForClick,
   snapToOfferedPlot,
 } from './onboardingGuidance';
 
@@ -201,5 +202,22 @@ describe('offeredPlotsInCrop', () => {
 
   it('offers just the plot when no alternative is drawn', () => {
     expect(offeredPlotsInCrop(plot, [{ q: 5, r: 5 }], crop)).toEqual([plot]);
+  });
+});
+
+describe('foundingPlotForClick', () => {
+  const offered = [{ q: 0, r: 0 }, { q: 3, r: 0 }];
+  const open = () => true;
+
+  it('founds on an offered, open plot', () => {
+    expect(foundingPlotForClick({ q: 3, r: 0 }, offered, open)).toEqual({ q: 3, r: 0 });
+  });
+
+  it('never founds on an open start position that is not offered (outside the drawn crop)', () => {
+    expect(foundingPlotForClick({ q: 9, r: 0 }, offered, open)).toBeNull();
+  });
+
+  it('snaps a near miss one hex off a single offered plot', () => {
+    expect(foundingPlotForClick({ q: 4, r: 0 }, offered, () => false)).toEqual({ q: 3, r: 0 });
   });
 });

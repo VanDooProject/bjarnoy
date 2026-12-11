@@ -50,7 +50,7 @@ import {
   guidedRingStep,
   nextGuidedType,
   offeredPlotsInCrop,
-  snapToOfferedPlot,
+  foundingPlotForClick,
   GUIDED_BUILD_TERRAIN as GUIDED_TERRAIN_FOR,
 } from '../lib/map/onboardingGuidance';
 import { AlreadyFoundedError, useWorldStore } from '../stores/world';
@@ -67,6 +67,7 @@ import type { Tile } from '../lib/map/types';
 import { buildingName, terrainName, groundName } from '../i18n/catalogueNames';
 import type { MessageSchema } from '../i18n/schema';
 import { useIsMobile } from '../composables/useIsMobile';
+import { stepTrayReachPx } from '../composables/stepTrayHeight';
 import { useMediaQuery } from '../composables/useMediaQuery';
 import { usePreviewPoll } from '../composables/usePreviewPoll';
 import { useLiveWorldChange } from '../composables/useLiveWorldChange';
@@ -144,8 +145,10 @@ const COLUMN_MIN_GUTTER_PX = 40; // breathing room past the column's edge before
 const LANDING_PREVIEW_SCREEN_BIAS_X =
   (COLUMN_RIGHT_EDGE_PX + COLUMN_MIN_GUTTER_PX) / (2 * COLUMN_REFERENCE_VIEWPORT_WIDTH_PX);
 
-// The pre-founding preview island stays clear of the bottom step tray (OnboardingChecklist's `.steps`).
-const STEP_TRAY_RESERVED_PX = 44 + 84 + 16; // its `bottom` offset + its height + a gutter
+// The pre-founding preview island stays clear of the bottom step tray (OnboardingChecklist measures how far up it
+// reaches), plus a gutter. Nothing is kept free while the tray isn't shown.
+const STEP_TRAY_GUTTER_PX = 16;
+const stepTrayInsetPx = computed(() => (stepTrayReachPx.value > 0 ? stepTrayReachPx.value + STEP_TRAY_GUTTER_PX : 0));
 
 // L7 (landing-page-defects.md): the backend already has a settlement for
 // this owner that the browser doesn't know about — most often L6b (founding
@@ -199,6 +202,11 @@ async function refreshPreview() {
 }
 
 const previewPoll = usePreviewPoll(refreshPreview, PREVIEW_POLL_MS);
+
+// The tray mounts, resizes and goes after the canvas has read its props: the preview refits to the new inset.
+watch(stepTrayInsetPx, (inset) => {
+  if (!player.hasFoundedSettlement) canvasRef.value?.renderer?.updateOptions({ screenInsetBottomPx: inset });
+});
 
 // What the landing page is waiting on, shown by MapStatusOverlay — without it
 // a slow load is an empty backdrop and a failed one an unhandled rejection
@@ -712,17 +720,14 @@ function onHexClick(coord: AxialCoord, tile: Tile, screen: { x: number; y: numbe
     // offered plot" at any distance). A genuine miss gets a nudge, not a
     // refusal, plus a flash on the highlighted plots so the player is shown
     // where to go rather than only told.
-    if (!DEMO_MODE && !world.startPositionAt(coord)) {
-      const snapped = snapToOfferedPlot(coord, nearbyStartCoords.value);
-      if (snapped) {
-        void foundHere(snapped);
-        return;
-      }
+    // Only an offered (drawn and highlighted) plot founds (`foundingPlotForClick`).
+    const target = DEMO_MODE ? coord : foundingPlotForClick(coord, nearbyStartCoords.value, (c) => !!world.startPositionAt(c));
+    if (!target) {
       showInvalidClickMessage(t('landing.invalidClick.pickGlowingPlot'));
       canvasRef.value?.renderer?.pulseAttention();
       return;
     }
-    void foundHere(coord);
+    void foundHere(target);
     return;
   }
   // Onboarding only ever needs to place a new building on an empty tile in
@@ -988,7 +993,7 @@ watch(
       "
       :highlight-coords="player.hasFoundedSettlement || DEMO_MODE ? undefined : nearbyStartCoords"
       :screen-bias-x="isMobile ? 0 : LANDING_PREVIEW_SCREEN_BIAS_X"
-      :screen-inset-bottom-px="player.hasFoundedSettlement ? 0 : STEP_TRAY_RESERVED_PX"
+      :screen-inset-bottom-px="player.hasFoundedSettlement ? 0 : stepTrayInsetPx"
       :lock-camera="!player.hasFoundedSettlement"
       hide-settlement-badge
       background="radial-gradient(120% 100% at 68% 42%, #3b4148 0%, #262b30 55%, #15181b 100%)"

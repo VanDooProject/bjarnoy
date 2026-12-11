@@ -3001,8 +3001,8 @@ export class HexMapRenderer {
               bounds: {
                 minX: this.biasedCenterX(land.minX, zoom),
                 maxX: this.biasedCenterX(land.maxX, zoom),
-                minY: land.minY,
-                maxY: land.maxY,
+                minY: land.minY + insetBottomPx / 2 / zoom,
+                maxY: land.maxY + insetBottomPx / 2 / zoom,
               },
               minZoom: zoom,
             }
