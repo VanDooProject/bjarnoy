@@ -3696,7 +3696,8 @@ export class HexMapRenderer {
 
   private coveredWarmup = new CoveredWarmup({
     isCovered: () => this.covered && !document.hidden && !!this.app && !this.destroyed,
-    render: () => this.app?.render(),
+    // A whole tick, not just a render: onTick builds the fog field and filters the first frame after the cover would otherwise compile.
+    render: () => this.app?.ticker.update(),
     requestFrame: (cb) => requestAnimationFrame(cb),
     cancelFrame: (id) => cancelAnimationFrame(id),
   });
