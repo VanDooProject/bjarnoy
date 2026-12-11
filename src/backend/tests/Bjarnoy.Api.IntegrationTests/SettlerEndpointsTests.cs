@@ -1435,8 +1435,29 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var ordered = await FoundOrderAsync(client, standing.Id, new TileCoordinate(here.Q, here.R));
 
         Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
-        Assert.Equal("found", (await ordered.ReadStrictAsync<ArmyResponse>(Ct)).Mission);
+        var army = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal(standing.Id, army.Id);
+        Assert.Equal("found", army.Mission);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
+    }
+
+    [Fact]
+    public async Task A_split_ordered_to_found_on_the_hex_it_stands_on_founds_there_at_once_and_the_rest_keeps_standing()
+    {
+        using var client = Client();
+        var (worldId, _, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 6, axemen: 3);
+        var here = standing.Movement!.Path[^1];
+
+        var ordered = await FoundOrderAsync(client, standing.Id, new TileCoordinate(here.Q, here.R), [new UnitCountRequest("settler", 5)]);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var left = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.NotEqual(standing.Id, left.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{left.Id}", Ct)).StatusCode);
+        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal(1, remainder!.Stacks.Single(u => u.Unit == "settler").Count);
+        Assert.Equal(3, remainder.Stacks.Single(u => u.Unit == "axeman").Count);
         Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
     }
 
