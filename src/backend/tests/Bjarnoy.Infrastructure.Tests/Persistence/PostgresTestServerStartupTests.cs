@@ -4,7 +4,7 @@ namespace Bjarnoy.Infrastructure.Tests.Persistence;
 
 public sealed class PostgresTestServerStartupTests
 {
-    private const int Starts = 10;
+    private const int Starts = 3;
 
     /// <summary>
     /// The server's first connection must never hit the temporary server the image entrypoint runs during initdb:

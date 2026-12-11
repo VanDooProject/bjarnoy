@@ -74,7 +74,8 @@ public sealed class PostgresTestServer : IAsyncLifetime
         // A template cannot be copied while anything is connected to it.
         NpgsqlConnection.ClearAllPools();
 
-        _current = this;
+        // The assembly fixture starts first and stays the current server; a server a test starts on its own leaves it alone.
+        _current ??= this;
     }
 
     /// <summary>A new database holding the migrated schema, and no rows. Returns its connection string.</summary>
@@ -137,7 +138,11 @@ public sealed class PostgresTestServer : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
-        _current = null;
+        if (ReferenceEquals(_current, this))
+        {
+            _current = null;
+        }
+
         NpgsqlConnection.ClearAllPools();
 
         if (_container is not null)
