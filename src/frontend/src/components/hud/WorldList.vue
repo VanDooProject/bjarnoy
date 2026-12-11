@@ -60,7 +60,7 @@ async function load() {
   loading.value = true;
   loadError.value = false;
   try {
-    worlds.value = await api.listJoinableWorlds();
+    worlds.value = await api.listJoinableWorlds(player.id);
     await Promise.all(
       worlds.value.filter((w) => w.id !== world.worldId).map((w) => checkMembership(w.id)),
     );
