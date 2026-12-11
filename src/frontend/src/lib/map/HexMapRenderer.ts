@@ -441,6 +441,12 @@ export interface HexMapRendererOptions {
    */
   screenBiasX?: number;
   /**
+   * Pixels at the bottom of the viewport the pre-founding preview island must stay clear of (the landing page's
+   * onboarding step tray). Like `screenBiasX` it shrinks the fit (`previewFitZoom`) and shifts the camera, so the
+   * island is fitted and centred in the area above the inset. 0 = the whole viewport.
+   */
+  screenInsetBottomPx?: number;
+  /**
    * Suppresses the name/level badge that otherwise floats above settlements
    * in 'settlement' mode. The landing page (zip 6a) reuses this same
    * renderer/mode for its pre-founding plot preview and, once founded there
@@ -1379,12 +1385,15 @@ export function isIslandNearViewport(
 export function previewFitZoom(params: {
   tiles: AxialCoord[];
   screenBiasX: number;
+  /** Pixels at the bottom of the viewport to keep clear (default 0): the fit uses the height above it. */
+  insetBottomPx?: number;
   viewport: { width: number; height: number };
   fallbackZoom: number;
   minZoom: number;
   maxZoom: number;
 }): number {
   const { tiles, screenBiasX, viewport, fallbackZoom, minZoom, maxZoom } = params;
+  const insetBottomPx = params.insetBottomPx ?? 0;
   if (viewport.width === 0 || viewport.height === 0) return fallbackZoom;
 
   const bounds = previewIslandBounds(tiles);
@@ -1394,8 +1403,28 @@ export function previewFitZoom(params: {
   const halfExtentY = (bounds.maxY - bounds.minY) / 2 + PREVIEW_FIT_VERTICAL_OVERHANG + PREVIEW_FIT_MARGIN;
 
   const usableHalfWidth = (0.5 - Math.abs(screenBiasX)) * viewport.width;
-  const zoom = Math.min(usableHalfWidth / halfExtentX, viewport.height / 2 / halfExtentY);
+  const zoom = Math.min(usableHalfWidth / halfExtentX, (viewport.height - insetBottomPx) / 2 / halfExtentY);
   return Math.min(maxZoom, Math.max(minZoom, zoom));
+}
+
+/**
+ * Whether `updateOptions` must re-fit the camera of a pre-founding preview: the patch changes what the fit is
+ * computed from (`previewCenter`, `previewRadius`, `screenBiasX`, `screenInsetBottomPx`) and the camera is not
+ * under the player's control (locked, or confined and not yet dragged/zoomed). Pure, so it is unit-testable
+ * without Pixi.
+ */
+export function previewRefitNeeded(
+  patch: Partial<HexMapRendererOptions>,
+  state: { previewing: boolean; lockCamera: boolean; confineCamera: boolean; cameraTouched: boolean },
+): boolean {
+  if (!state.previewing) return false;
+  if (!(state.lockCamera || (state.confineCamera && !state.cameraTouched))) return false;
+  return (
+    'previewCenter' in patch ||
+    'previewRadius' in patch ||
+    'screenBiasX' in patch ||
+    'screenInsetBottomPx' in patch
+  );
 }
 
 /**
@@ -1911,6 +1940,11 @@ export function isWaypointTap(startCoordKey: string, lastCoordKey: string, moved
 
 /** One zoom-button step (`zoomStep`). */
 const ZOOM_STEP = 1.25;
+/** Wheel zoom rates per px of deltaY (log scale): plain wheel / two-finger scroll, and trackpad pinch (ctrl + wheel). */
+const WHEEL_ZOOM_RATE = 0.001;
+const PINCH_ZOOM_RATE = 0.01;
+/** Largest log-zoom step one pinch event may take: one zoom-button step, so ctrl + mouse wheel moves a button step per notch. */
+const PINCH_ZOOM_MAX_STEP = Math.log(ZOOM_STEP);
 
 export type ArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 /** Camera direction per arrow key (screen axes: +x right, +y down). */
@@ -2015,6 +2049,31 @@ export function wheelPassesToPage(o: {
 }): boolean {
   if (!o.allowPageScroll) return false;
   return o.lockCamera || !(o.engaged || o.modifier);
+}
+
+/** Safari's (non-standard) `GestureEvent`: a trackpad pinch on macOS. `scale` is cumulative since `gesturestart`. */
+type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number };
+
+/**
+ * The zoom factor for one Safari `gesturechange`: the change in the gesture's cumulative `scale` since the
+ * previous event. A non-positive or non-finite scale (never sent, but it would poison `camera.zoom`) is no zoom.
+ */
+export function gestureZoomFactor(previousScale: number, scale: number): number {
+  if (!(previousScale > 0) || !(scale > 0) || !Number.isFinite(previousScale) || !Number.isFinite(scale)) return 1;
+  return scale / previousScale;
+}
+
+/**
+ * The zoom factor for one wheel event over the map. A trackpad pinch arrives as a wheel event with
+ * `ctrlKey` set and deltaY ≈ 100·ln(scale) (Chromium), so PINCH_ZOOM_RATE makes the map follow the
+ * fingers 1:1. Each pinch event is capped at one zoom-button step so ctrl + mouse wheel (deltaY ~100
+ * per notch) doesn't jump. A plain wheel (mouse notch or two-finger scroll) keeps its rate.
+ * `deltaMode` is deliberately not read: reading it first switches Firefox to line deltas.
+ */
+export function wheelZoomFactor(e: { deltaY: number; ctrlKey: boolean }): number {
+  if (!e.ctrlKey) return Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
+  const step = Math.max(-PINCH_ZOOM_MAX_STEP, Math.min(PINCH_ZOOM_MAX_STEP, e.deltaY * PINCH_ZOOM_RATE));
+  return Math.exp(-step);
 }
 
 /**
@@ -2946,6 +3005,7 @@ export class HexMapRenderer {
         // the land crop's own box would drift the camera away from wherever
         // the sea eats into the disc.
         const fitRadius = this.options.previewRadius ?? PREVIEW_ISLAND_RADIUS;
+        const insetBottomPx = this.options.screenInsetBottomPx ?? 0;
         const tiles =
           previewDrawRadius(this.options) > fitRadius
             ? hexesInRadius(at, fitRadius)
@@ -2954,6 +3014,7 @@ export class HexMapRenderer {
         const zoom = previewFitZoom({
           tiles,
           screenBiasX: this.options.screenBiasX ?? 0,
+          insetBottomPx,
           viewport: this.viewport,
           fallbackZoom: PREVIEW_ZOOM,
           minZoom: 0.05,
@@ -2970,8 +3031,8 @@ export class HexMapRenderer {
               bounds: {
                 minX: this.biasedCenterX(land.minX, zoom),
                 maxX: this.biasedCenterX(land.maxX, zoom),
-                minY: land.minY,
-                maxY: land.maxY,
+                minY: land.minY + insetBottomPx / 2 / zoom,
+                maxY: land.maxY + insetBottomPx / 2 / zoom,
               },
               minZoom: zoom,
             }
@@ -2981,7 +3042,7 @@ export class HexMapRenderer {
         // rather than propagating a NaN camera.
         const centerX = bounds ? bounds.centerX : isoGridPosition(at, TILE_W, TILE_H).x + TILE_W / 2;
         const centerY = bounds ? bounds.centerY : isoGridPosition(at, TILE_W, TILE_H).y + TILE_H / 2;
-        return { x: this.biasedCenterX(centerX, zoom), y: centerY, zoom };
+        return { x: this.biasedCenterX(centerX, zoom), y: centerY + insetBottomPx / 2 / zoom, zoom };
       }
       const grid = isoGridPosition(at, TILE_W, TILE_H);
       const centerX = grid.x + TILE_W / 2;
@@ -3103,6 +3164,10 @@ export class HexMapRenderer {
     window.addEventListener('pointercancel', this.onPointerCancel);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    // Safari on macOS reports a trackpad pinch as gesture events, not as ctrl + wheel like the other browsers.
+    canvas.addEventListener('gesturestart', this.onGestureStart, { passive: false });
+    canvas.addEventListener('gesturechange', this.onGestureChange, { passive: false });
+    canvas.addEventListener('gestureend', this.onGestureEnd, { passive: false });
     // A tap that opens the ring menu (via onPointerUp -> handleClick, below)
     // is otherwise followed by the browser's own compatibility `click` event
     // for that touch — dispatched *after* Vue has already mounted the ring's
@@ -4411,12 +4476,64 @@ export class HexMapRenderer {
       return;
     }
     e.preventDefault();
-    if (this.interactionLocked) return;
+    if (this.interactionLocked || (this.gestureActive && e.ctrlKey)) return;
     const screen = this.clientToCanvas(e.clientX, e.clientY);
     if (!screen) return;
     this.doubleTapZoom = null;
-    const factor = Math.exp(-e.deltaY * 0.001);
+    this.zoomBy(screen, wheelZoomFactor(e));
+  };
+
+  /** Whether a Safari pinch gesture goes to the page: the same rule as a ctrl + wheel (a trackpad pinch in the other browsers). */
+  private gesturePassesToPage(): boolean {
+    return wheelPassesToPage({
+      allowPageScroll: !!this.options.allowPageScroll,
+      engaged: this.wheelEngaged,
+      modifier: true,
+      lockCamera: this.lockCamera,
+    });
+  }
+
+  // The cumulative `scale` of the running Safari pinch at its last `gesturechange`.
+  private gestureScale = 1;
+  // A Safari pinch is running: a ctrl + wheel arriving meanwhile is the same pinch and must not zoom twice.
+  private gestureActive = false;
+
+  private onGestureStart = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    this.gestureScale = 1;
+    this.gestureActive = true;
+  };
+
+  /**
+   * A Safari trackpad pinch step: zooms around the pinch point through the same `zoomBy` the wheel uses.
+   * Safari also sends these for a touch pinch on iPhone/iPad, which the pointer handlers already zoom
+   * (`pinch`), so while a pointer is down here (or a waypoint pin is dragged, which ignores a second
+   * finger) the gesture only stops the page zoom.
+   */
+  private onGestureChange = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    const e = event as SafariGestureEvent;
+    const factor = gestureZoomFactor(this.gestureScale, e.scale);
+    this.gestureScale = e.scale;
+    if (this.interactionLocked || this.pinch.count > 0 || this.waypointDrag) return;
+    const screen = this.clientToCanvas(e.clientX, e.clientY);
+    if (!screen) return;
+    this.doubleTapZoom = null;
     this.zoomBy(screen, factor);
+  };
+
+  private onGestureEnd = (event: Event) => {
+    const wasActive = this.gestureActive;
+    this.gestureActive = false;
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    // Like the end of a touch pinch: bake the settled view now instead of after the wheel idle timer.
+    if (wasActive && this.wheeling) {
+      this.endZoomActivity();
+      this.forceRebuild();
+    }
   };
 
   /** One zoom-button step (a docs map's +/-): zooms around the canvas centre, 1.25x in or out, through the same `zoomBy` the wheel uses. */
@@ -7691,6 +7808,20 @@ export class HexMapRenderer {
     this.options = { ...this.options, ...patch };
     if ('lockCamera' in patch) this.lockCamera = !!patch.lockCamera;
     if (!this.app) return;
+    if (
+      this.options.mode === 'settlement' &&
+      !this.options.settlementId &&
+      previewRefitNeeded(patch, {
+        previewing: !this.settlement(),
+        lockCamera: this.lockCamera,
+        confineCamera: !!this.options.confineCamera,
+        cameraTouched: this.cameraTouched,
+      })
+    ) {
+      // The crop and highlights follow the new plot; so must the camera fit (snap, no animation).
+      this.camera = this.settlementCameraOrigin();
+      this.applyCameraTransform();
+    }
     if (this.options.mode === 'settlement' && this.options.settlementId) {
       const target = this.settlementCameraOrigin();
       if (wasFounded) {
@@ -7830,6 +7961,9 @@ export class HexMapRenderer {
     window.removeEventListener('pointercancel', this.onPointerCancel);
     canvas?.removeEventListener('pointerleave', this.onPointerLeave);
     canvas?.removeEventListener('wheel', this.onWheel as EventListener);
+    canvas?.removeEventListener('gesturestart', this.onGestureStart);
+    canvas?.removeEventListener('gesturechange', this.onGestureChange);
+    canvas?.removeEventListener('gestureend', this.onGestureEnd);
     canvas?.removeEventListener('touchstart', this.onTouchStart);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onKeyDown);
