@@ -344,7 +344,9 @@ export const api = {
   listWorlds: () => request<WorldSummaryResponse[]>('/worlds'),
   getWorld: (worldId: string) => request<WorldResponse>(`/worlds/${worldId}`),
   // "Join another world": the public world picker — the owner header is
-  // optional, unlike getWorldMembership just below. `ownerId` keeps a world closed to new players in the list when the caller already has a settlement there.
+  // optional, unlike getWorldMembership just below. `ownerId` keeps a world
+  // closed to new players in the list when the caller already has a
+  // settlement there.
   listJoinableWorlds: (ownerId?: string) =>
     request<JoinableWorldResponse[]>('/worlds/joinable', { headers: ownerHeader(ownerId) }),
   // Whether `ownerId` already has a realm in `worldId` — same X-Owner-Id
