@@ -1,4 +1,5 @@
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -11,9 +12,18 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// Migrations live in <c>Bjarnoy.Migrations.PostgreSql</c>, selected in
 /// <see cref="DatabaseServiceCollectionExtensions"/>.
 /// </remarks>
-public class GameDbContext(DbContextOptions<GameDbContext> options)
-    : DbContext(options), Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
+public class GameDbContext : DbContext, Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.IDataProtectionKeyContext
 {
+    public GameDbContext(DbContextOptions<GameDbContext> options)
+        : base(options)
+    {
+        // Writes that bypass SaveChanges (ExecuteUpdate) publish through the bus the interceptor was registered with.
+        Outbox.Bus = options.Extensions.OfType<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
+            .SelectMany(e => e.Interceptors ?? [])
+            .OfType<PushOutboxInterceptor>()
+            .FirstOrDefault()?.Bus;
+    }
+
     public DbSet<WorldEntity> Worlds => Set<WorldEntity>();
 
     public DbSet<IslandEntity> Islands => Set<IslandEntity>();
@@ -134,6 +144,12 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     /// </summary>
     internal bool UnitOfWorkActive { get; set; }
 
+    /// <summary>
+    /// The push events this context's writes want to publish; see <see cref="PushOutbox"/>. Published by
+    /// <see cref="PushOutboxInterceptor"/> after a successful save, or after the unit of work's commit.
+    /// </summary>
+    public PushOutbox Outbox { get; } = new();
+
     /// <summary>The transaction this context began for the unit of work, if any.</summary>
     private IDbContextTransaction? _unitOfWorkTransaction;
 
@@ -167,7 +183,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
         }
     }
 
-    /// <summary>Commits the unit of work's transaction, if this context began one, then runs the <see cref="OnCommitted"/> actions.</summary>
+    /// <summary>Commits the unit of work's transaction, if this context began one, then publishes the push outbox and runs the <see cref="OnCommitted"/> actions.</summary>
     internal async Task CommitUnitOfWorkAsync(CancellationToken cancellationToken)
     {
         var transaction = _unitOfWorkTransaction;
@@ -179,6 +195,9 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+
+        // First: an after-commit action that throws must not drop the events of changes that are committed.
+        Outbox.OnCommitted();
 
         var actions = _afterCommit.ToArray();
         _afterCommit.Clear();
@@ -192,6 +211,7 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
     internal async Task RollbackUnitOfWorkAsync()
     {
         _afterCommit.Clear();
+        Outbox.OnRolledBack();
         var transaction = _unitOfWorkTransaction;
         _unitOfWorkTransaction = null;
         if (transaction is not null)

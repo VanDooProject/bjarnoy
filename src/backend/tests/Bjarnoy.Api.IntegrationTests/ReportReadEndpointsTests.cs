@@ -7,6 +7,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -224,5 +225,34 @@ public sealed class ReportReadEndpointsTests : IAsyncLifetime
         await clientA.PostAsync($"/api/v1/worlds/{worldId}/reports/battle/{ids.Battle}/read", null, Ct);
 
         Assert.True((await clientA.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{ids.Battle}", ApiFixture.StrictJson, Ct))!.Read);
+    }
+
+    [Fact]
+    public async Task Every_new_report_kind_tells_the_players_it_belongs_to()
+    {
+        var worldId = await NewWorldAsync();
+        _factory.Events.Clear();
+
+        await PlantAllAsync(worldId, OwnerA, OwnerB);
+
+        Assert.Contains(PushKind.Reports, _factory.Events.KindsFor(worldId, OwnerA));
+        Assert.Contains(PushKind.Reports, _factory.Events.KindsFor(worldId, OwnerB));
+    }
+
+    [Fact]
+    public async Task Marking_reports_read_tells_the_players_other_tabs()
+    {
+        using var clientA = ClientOf(OwnerA);
+        var worldId = await NewWorldAsync();
+        var ids = await PlantAllAsync(worldId, OwnerA, OwnerB);
+
+        _factory.Events.Clear();
+        await clientA.PostAsync($"/api/v1/worlds/{worldId}/reports/battle/{ids.Battle}/read", null, Ct);
+        Assert.Contains(PushKind.Reports, _factory.Events.KindsFor(worldId, OwnerA));
+        Assert.DoesNotContain(PushKind.Reports, _factory.Events.KindsFor(worldId, OwnerB));
+
+        _factory.Events.Clear();
+        await clientA.PostAsync($"/api/v1/worlds/{worldId}/reports/read", null, Ct);
+        Assert.Contains(PushKind.Reports, _factory.Events.KindsFor(worldId, OwnerA));
     }
 }

@@ -4,6 +4,7 @@ using Bjarnoy.Api.Hosting;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.AspNetCore.Hosting;
@@ -200,6 +201,9 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
     /// </summary>
     public SettlementRaceInterceptor Race { get; } = new();
 
+    /// <summary>The push events the application published, see <see cref="RecordingEventBus"/>.</summary>
+    public RecordingEventBus Events => Services.GetRequiredService<RecordingEventBus>();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -278,6 +282,11 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
             services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(Race));
+
+            // Every push event the app publishes is recorded (and still delivered), for the tests that assert on them.
+            services.RemoveAll<IEventBus>();
+            services.AddSingleton<RecordingEventBus>();
+            services.AddSingleton<IEventBus>(provider => provider.GetRequiredService<RecordingEventBus>());
         });
     }
 

@@ -6,6 +6,7 @@ using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Bjarnoy.TestSupport;
 
@@ -533,5 +534,71 @@ public sealed class TradeEndpointsTests : IAsyncLifetime
         Assert.Equal("iron", posterReport.RequestedResource);
         Assert.Equal(100, posterReport.RequestedAmount);
         Assert.False(posterReport.GuildTrade);
+    }
+
+    // ------------------------------------------------------------ push events
+
+    [Fact]
+    public async Task Posting_cancelling_and_accepting_an_offer_tell_both_parties_and_the_board()
+    {
+        using var client = Client();
+        var (worldId, poster, posterOwnerId) = await FoundAsync(client);
+        var (acceptor, acceptorOwnerId) = await FoundAdjacentAsync(client, worldId, poster);
+
+        SetOwner(client, posterOwnerId);
+        _factory.Events.Clear();
+        var posted = await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{poster.Id}/trade-offers",
+            new PostTradeOfferRequest("wood", 200, "iron", 100, GuildOnly: false), Ct)).ReadStrictAsync<TradeOfferResponse>(Ct);
+        Assert.Contains(PushKind.Trade, _factory.Events.KindsFor(worldId, posterOwnerId));
+        Assert.Contains(PushKind.Settlement, _factory.Events.KindsFor(worldId, posterOwnerId));
+        Assert.Contains(PushKind.Trade, _factory.Events.BroadcastsIn(worldId));
+
+        _factory.Events.Clear();
+        (await client.PostJsonAsync($"/api/v1/trade-offers/{posted.Id}/cancel", new CancelTradeOfferRequest(poster.Id), Ct)).EnsureSuccessStatusCode();
+        Assert.Contains(PushKind.Trade, _factory.Events.KindsFor(worldId, posterOwnerId));
+        Assert.Contains(PushKind.Settlement, _factory.Events.KindsFor(worldId, posterOwnerId));
+        Assert.Contains(PushKind.Trade, _factory.Events.BroadcastsIn(worldId));
+
+        var second = await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{poster.Id}/trade-offers",
+            new PostTradeOfferRequest("wood", 200, "iron", 100, GuildOnly: false), Ct)).ReadStrictAsync<TradeOfferResponse>(Ct);
+        SetOwner(client, acceptorOwnerId);
+        _factory.Events.Clear();
+        (await client.PostJsonAsync($"/api/v1/trade-offers/{second.Id}/accept", new AcceptTradeOfferRequest(acceptor.Id), Ct)).EnsureSuccessStatusCode();
+        foreach (var owner in new[] { posterOwnerId, acceptorOwnerId })
+        {
+            Assert.Contains(PushKind.Trade, _factory.Events.KindsFor(worldId, owner));
+            Assert.Contains(PushKind.Settlement, _factory.Events.KindsFor(worldId, owner));
+        }
+    }
+
+    [Fact]
+    public async Task A_delivery_and_the_trade_report_it_completes_tell_both_parties()
+    {
+        using var client = Client();
+        var (worldId, poster, posterOwnerId) = await FoundAsync(client);
+        var (acceptor, acceptorOwnerId) = await FoundAdjacentAsync(client, worldId, poster);
+        SetOwner(client, posterOwnerId);
+        var posted = await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{poster.Id}/trade-offers",
+            new PostTradeOfferRequest("wood", 200, "iron", 100, GuildOnly: false), Ct)).ReadStrictAsync<TradeOfferResponse>(Ct);
+        SetOwner(client, acceptorOwnerId);
+        (await client.PostJsonAsync($"/api/v1/trade-offers/{posted.Id}/accept", new AcceptTradeOfferRequest(acceptor.Id), Ct)).EnsureSuccessStatusCode();
+        _factory.Time.Advance(TimeSpan.FromDays(1));
+        _factory.Events.Clear();
+
+        SetOwner(client, posterOwnerId);
+        (await client.GetAsync($"/api/v1/settlements/{poster.Id}/shipments", Ct)).EnsureSuccessStatusCode();
+        SetOwner(client, acceptorOwnerId);
+        (await client.GetAsync($"/api/v1/settlements/{acceptor.Id}/shipments", Ct)).EnsureSuccessStatusCode();
+
+        foreach (var owner in new[] { posterOwnerId, acceptorOwnerId })
+        {
+            var kinds = _factory.Events.KindsFor(worldId, owner);
+            Assert.Contains(PushKind.Trade, kinds);
+            Assert.Contains(PushKind.Settlement, kinds);
+            Assert.Contains(PushKind.Reports, kinds);
+        }
     }
 }

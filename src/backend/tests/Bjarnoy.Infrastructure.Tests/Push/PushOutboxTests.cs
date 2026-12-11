@@ -1,0 +1,208 @@
+using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.TestSupport;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Bjarnoy.Infrastructure.Tests.Push;
+
+/// <summary>
+/// The outbox publishes only what a successful save (and, inside a unit of work, a successful commit) made true.
+/// </summary>
+public sealed class PushOutboxTests : IDisposable
+{
+    private static readonly Guid World = Guid.CreateVersion7();
+
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
+    private readonly RecordingEventBus _bus = new();
+    private readonly GameDbContext _db;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public PushOutboxTests(PostgresTestServer postgres)
+    {
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
+            .UseNpgsql(_connectionString)
+            .AddInterceptors(new PushOutboxInterceptor(_bus))
+            .Options);
+    }
+
+    public void Dispose()
+    {
+        _db.Dispose();
+        _postgres.DropDatabase(_connectionString);
+        GC.SuppressFinalize(this);
+    }
+
+    private static WorldEntity NewWorld(string name) => new() { Name = name, MaxPlayers = 10, CreatedAt = DateTimeOffset.UnixEpoch };
+
+    private ConcurrentWriteExecutor Executor() => new(_db, NullLogger<ConcurrentWriteExecutor>.Instance);
+
+    [Fact]
+    public async Task Events_are_published_after_a_successful_save_and_not_before()
+    {
+        _db.Worlds.Add(NewWorld("a"));
+        _db.Outbox.Add(World, "mine", PushKind.Settlement);
+        Assert.Empty(_bus.Published);
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(new PushEvent(World, "mine", PushKind.Settlement), Assert.Single(_bus.Published));
+    }
+
+    [Fact]
+    public async Task The_same_event_added_twice_is_published_once()
+    {
+        _db.Worlds.Add(NewWorld("a"));
+        _db.Outbox.Add(World, "mine", PushKind.Settlement);
+        _db.Outbox.Add(World, "mine", PushKind.Settlement);
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Single(_bus.Published);
+    }
+
+    [Fact]
+    public async Task A_failed_save_publishes_nothing_but_keeps_the_events_for_the_save_that_follows()
+    {
+        _db.Worlds.Add(NewWorld("taken"));
+        await _db.SaveChangesAsync(Ct);
+        _bus.Clear();
+
+        _db.Worlds.Add(NewWorld("taken"));
+        _db.Outbox.Add(World, "mine", PushKind.Settlement);
+        await Assert.ThrowsAsync<DbUpdateException>(() => _db.SaveChangesAsync(Ct));
+        Assert.Empty(_bus.Published);
+
+        // The caller caught the failure and saves again (as FieldBattleService.TryClaimAsync does): the change it
+        // announced is saved now, so the event goes out with this save.
+        _db.ChangeTracker.Clear();
+        _db.Worlds.Add(NewWorld("fresh"));
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(new PushEvent(World, "mine", PushKind.Settlement), Assert.Single(_bus.Published));
+    }
+
+    [Fact]
+    public async Task An_after_commit_action_that_throws_does_not_drop_the_events_of_the_committed_changes()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Executor().ExecuteAsync(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                _db.OnCommitted(() => throw new InvalidOperationException("cache invalidation failed"));
+                return 0;
+            },
+            Ct));
+
+        Assert.Equal(PushKind.Armies, Assert.Single(_bus.Published).Kind);
+    }
+
+    [Fact]
+    public async Task Inside_a_unit_of_work_events_wait_for_the_commit()
+    {
+        var publishedAtSave = -1;
+
+        await Executor().ExecuteAsync(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                publishedAtSave = _bus.Published.Count;
+                return 0;
+            },
+            Ct);
+
+        Assert.Equal(0, publishedAtSave);
+        Assert.Equal(PushKind.Armies, Assert.Single(_bus.Published).Kind);
+    }
+
+    [Fact]
+    public async Task A_unit_of_work_that_throws_publishes_nothing()
+    {
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Executor().ExecuteAsync<int>(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                throw new InvalidOperationException("after the save");
+            },
+            Ct));
+
+        Assert.Empty(_bus.Published);
+    }
+
+    [Fact]
+    public async Task A_new_report_reaches_the_players_it_belongs_to_without_the_writer_asking()
+    {
+        var report = new CampReportEntity
+        {
+            WorldId = World,
+            OwnerId = "mine",
+            OccurredAt = DateTimeOffset.UnixEpoch,
+        };
+        _db.Worlds.Add(new WorldEntity { Id = World, Name = "w", MaxPlayers = 1, CreatedAt = DateTimeOffset.UnixEpoch });
+        _db.CampReports.Add(report);
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.Reports, _bus.KindsFor(World, "mine"));
+    }
+
+    private async Task<SettlementEntity> SeedSettlementAsync()
+    {
+        var world = new WorldEntity { Id = World, Name = "w", MaxPlayers = 10, CreatedAt = DateTimeOffset.UnixEpoch };
+        var island = new IslandEntity { WorldId = World, Name = "Island", CentreQ = 0, CentreR = 0 };
+        var settlement = new SettlementEntity
+        {
+            WorldId = World, IslandId = island.Id, Name = "Bjornstad", OwnerName = "Ulf", OwnerId = "mine",
+            UserId = SystemUserIds.Abandoned, FoundedAt = DateTimeOffset.UnixEpoch,
+        };
+        _db.Worlds.Add(world);
+        _db.Islands.Add(island);
+        _db.Settlements.Add(settlement);
+        await _db.SaveChangesAsync(Ct);
+        _bus.Clear();
+        return settlement;
+    }
+
+    [Fact]
+    public async Task A_new_settlement_is_announced_to_the_world_and_its_owner()
+    {
+        _ = await SeedSettlementAsync();
+        _db.Settlements.Add(new SettlementEntity
+        {
+            WorldId = World, IslandId = _db.Islands.Single().Id, Name = "Nyborg", OwnerName = "Bera", OwnerId = "other", CentreQ = 10,
+            UserId = SystemUserIds.Abandoned, FoundedAt = DateTimeOffset.UnixEpoch,
+        });
+
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "other"));
+    }
+
+    [Fact]
+    public async Task Renaming_or_handing_over_a_settlement_is_announced_to_the_world_but_a_stock_update_is_not()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        settlement.StockWood += 50;
+        await _db.SaveChangesAsync(Ct);
+        Assert.DoesNotContain(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+
+        settlement.Name = "Nyborg";
+        await _db.SaveChangesAsync(Ct);
+        Assert.Contains(PushKind.WorldSettlements, _bus.BroadcastsIn(World));
+        Assert.Contains(PushKind.Settlement, _bus.KindsFor(World, "mine"));
+    }
+}

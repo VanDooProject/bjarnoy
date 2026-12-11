@@ -1,0 +1,137 @@
+using Bjarnoy.Infrastructure.Push;
+
+namespace Bjarnoy.Infrastructure.Tests.Push;
+
+public sealed class InProcessEventBusTests
+{
+    private static readonly Guid World = Guid.CreateVersion7();
+    private static readonly Guid OtherWorld = Guid.CreateVersion7();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static async Task<List<PushEvent>> TakeAsync(IEventSubscription subscription, int count)
+    {
+        var taken = new List<PushEvent>();
+        await foreach (var e in subscription.ReadAllAsync(Ct))
+        {
+            taken.Add(e);
+            if (taken.Count == count)
+            {
+                break;
+            }
+        }
+
+        return taken;
+    }
+
+    [Fact]
+    public async Task An_event_reaches_only_the_subscription_of_its_world_and_owner()
+    {
+        var bus = new InProcessEventBus();
+        using var mine = bus.Subscribe(World, "mine");
+        using var other = bus.Subscribe(World, "other");
+        using var elsewhere = bus.Subscribe(OtherWorld, "mine");
+
+        bus.Publish(new PushEvent(World, "mine", PushKind.Settlement));
+        bus.Publish(new PushEvent(World, "mine", PushKind.Armies));
+        mine.Close();
+        other.Close();
+        elsewhere.Close();
+
+        var received = await TakeAsync(mine, 2);
+        Assert.Equal([PushKind.Settlement, PushKind.Armies], received.Select(e => e.Kind));
+        Assert.Empty(await TakeAsync(other, 1));
+        Assert.Empty(await TakeAsync(elsewhere, 1));
+    }
+
+    [Fact]
+    public async Task A_broadcast_reaches_every_subscription_of_the_world_and_no_other()
+    {
+        var bus = new InProcessEventBus();
+        using var first = bus.Subscribe(World, "first");
+        using var second = bus.Subscribe(World, "second");
+        using var elsewhere = bus.Subscribe(OtherWorld, "first");
+
+        bus.Publish(new PushEvent(World, null, PushKind.Camps));
+        first.Close();
+        second.Close();
+        elsewhere.Close();
+
+        Assert.Equal(PushKind.Camps, Assert.Single(await TakeAsync(first, 1)).Kind);
+        Assert.Equal(PushKind.Camps, Assert.Single(await TakeAsync(second, 1)).Kind);
+        Assert.Empty(await TakeAsync(elsewhere, 1));
+    }
+
+    [Fact]
+    public async Task Disposing_a_subscription_unsubscribes_it_and_ends_its_stream()
+    {
+        var bus = new InProcessEventBus();
+        var subscription = bus.Subscribe(World, "mine");
+        var before = PushMetrics.OpenStreams;
+
+        subscription.Dispose();
+        bus.Publish(new PushEvent(World, "mine", PushKind.Settlement));
+
+        Assert.Equal(before - 1, PushMetrics.OpenStreams);
+        Assert.Empty(await TakeAsync(subscription, 1));
+    }
+
+    [Fact]
+    public async Task A_subscriber_that_falls_behind_gets_one_resync_instead_of_the_dropped_events_and_publishing_never_blocks()
+    {
+        var bus = new InProcessEventBus();
+        using var slow = bus.Subscribe(World, "slow");
+
+        for (var i = 0; i < InProcessEventBus.SubscriberCapacity + 50; i++)
+        {
+            bus.Publish(new PushEvent(World, "slow", PushKind.Settlement));
+        }
+
+        slow.Close();
+        var received = await TakeAsync(slow, int.MaxValue);
+
+        Assert.Equal(InProcessEventBus.SubscriberCapacity + 1, received.Count);
+        Assert.All(received.Take(InProcessEventBus.SubscriberCapacity), e => Assert.Equal(PushKind.Settlement, e.Kind));
+        Assert.Equal(PushKind.Resync, received[^1].Kind);
+    }
+
+    [Fact]
+    public async Task After_the_resync_a_subscriber_receives_events_again()
+    {
+        var bus = new InProcessEventBus();
+        using var subscription = bus.Subscribe(World, "mine");
+        for (var i = 0; i < InProcessEventBus.SubscriberCapacity + 5; i++)
+        {
+            bus.Publish(new PushEvent(World, "mine", PushKind.Settlement));
+        }
+
+        var drained = await TakeAsync(subscription, InProcessEventBus.SubscriberCapacity + 1);
+        Assert.Equal(PushKind.Resync, drained[^1].Kind);
+
+        bus.Publish(new PushEvent(World, "mine", PushKind.Reports));
+        Assert.Equal(PushKind.Reports, Assert.Single(await TakeAsync(subscription, 1)).Kind);
+    }
+
+    [Fact]
+    public async Task Concurrent_publishers_never_queue_more_than_the_capacity_and_leave_exactly_one_resync()
+    {
+        var bus = new InProcessEventBus();
+        using var slow = bus.Subscribe(World, "slow");
+        const int publishers = 8;
+        const int perPublisher = 200;
+
+        await Task.WhenAll(Enumerable.Range(0, publishers).Select(_ => Task.Run(() =>
+        {
+            for (var i = 0; i < perPublisher; i++)
+            {
+                bus.Publish(new PushEvent(World, "slow", PushKind.Settlement));
+            }
+        }, Ct)));
+
+        slow.Close();
+        var received = await TakeAsync(slow, int.MaxValue);
+
+        Assert.Equal(InProcessEventBus.SubscriberCapacity, received.Count(e => e.Kind == PushKind.Settlement));
+        Assert.Equal(PushKind.Resync, Assert.Single(received, e => e.Kind == PushKind.Resync).Kind);
+    }
+}

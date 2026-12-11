@@ -159,4 +159,30 @@ describe('reports store read state', () => {
     await reports.load('w2', 'owner-1');
     expect(reports.unreadCount).toBe(2);
   });
+
+  it('refresh reloads the last world and owner, and does nothing before the first load', async () => {
+    const reports = useReportsStore();
+    await reports.refresh();
+    expect(api.getWorldCampReports).not.toHaveBeenCalled();
+
+    await loaded();
+    api.getWorldCampReports.mockClear().mockResolvedValue([camp('c1'), camp('c2')]);
+    await reports.refresh();
+    expect(api.getWorldCampReports).toHaveBeenCalledWith('w1', 'owner-1');
+    expect(reports.campItems).toHaveLength(2);
+  });
+
+  it('start loads once and does not poll', async () => {
+    vi.useFakeTimers();
+    try {
+      api.getWorldCampReports.mockResolvedValue([]);
+      useReportsStore().start('w1', 'owner-1');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.getWorldCampReports).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(api.getWorldCampReports).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -146,6 +147,12 @@ public sealed class LinkedGroupSession
 
             member.ApplyDomain(outcome.Settlement);
             changed.Add(member.Id);
+
+            // Every settlement write goes through here, commands and the lazy settle of a read alike. A settle that
+            // finds nothing due is not Changed (see the remarks), so a read that only advances timestamps does not
+            // publish, and the refetch an event triggers finds nothing due again.
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Settlement);
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Renown);
         }
 
         ApplyGuestDeaths();
@@ -207,6 +214,9 @@ public sealed class LinkedGroupSession
             {
                 await relocation.RehomeAsync(member.Id, coord, candidates, Now, routing, cancellationToken).ConfigureAwait(false);
             }
+
+            // Garrisons marched off to another spot and armies were given a new home: the owner's army list changed.
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Armies);
         }
     }
 
@@ -233,7 +243,15 @@ public sealed class LinkedGroupSession
                 }
             }
 
-            GuestArmyAllocation.ApplyLossesAndRemoveEmpty(_dbContext, [.. _guestArmies[member.Id]], pending);
+            var guests = _guestArmies[member.Id].ToList();
+            GuestArmyAllocation.ApplyLossesAndRemoveEmpty(_dbContext, guests, pending);
+            if (pending.Count > 0)
+            {
+                foreach (var guest in guests)
+                {
+                    _dbContext.Outbox.Add(guest.WorldId, guest.OwnerId, PushKind.Armies);
+                }
+            }
         }
     }
 }
