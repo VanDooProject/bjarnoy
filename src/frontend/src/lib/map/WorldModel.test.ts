@@ -3263,7 +3263,7 @@ describe('WorldModel server-resolved realm', () => {
     expect(owner(probe)).toBeUndefined();
   });
 
-  it("claims B's server-given connected disc for B, and releases it when B leaves the realm", () => {
+  it("claims B's server-given connected disc for B, keeps it when B leaves the realm, and releases it on the next holders answer", () => {
     const { model, a, b, at, along, snap, owner, landOnlyIn } = setup();
     const aDisc = { ...at, radius: 3 };
     const bHome = { ...along(9), radius: 3 };
@@ -3279,9 +3279,15 @@ describe('WorldModel server-resolved realm', () => {
     expect(owner(probe)).toBe(b.id);
     expect(model.claimDiscsOf(b.id)).toEqual([bHome, bTower]);
 
+    model.applyClaimHolders([holderOfHexes(a.id, hexesOfDiscs([aDisc])), holderOfHexes(b.id, hexesOfDiscs([bHome, bTower]))]);
+
+    // B leaves the realm: its ground stays drawn as B's until the server names the holders again (no empty frame between).
     snap(a, [], [{ settlementId: a.id, discs: [aDisc] }]);
-    expect(owner(probe)).toBeUndefined();
+    expect(owner(probe)).toBe(b.id);
     expect(model.claimDiscsOf(b.id)).toEqual([{ ...bHome }]);
+
+    model.applyClaimHolders([holderOfHexes(a.id, hexesOfDiscs([aDisc])), holderOfHexes(b.id, hexesOfDiscs([bHome]))]);
+    expect(owner(probe)).toBeUndefined();
   });
 });
 

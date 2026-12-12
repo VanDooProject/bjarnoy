@@ -2128,8 +2128,7 @@ export class WorldModel {
       this.syncClaim(settlement);
       // Settlements that left the realm are no longer covered by `syncClaim`'s members: re-derive (release) their ground too.
       for (const id of leftRealm) {
-        // It is a realm of its own now: what it holds is whatever the server says next.
-        this.setHeld(id, new Set());
+        // It is a realm of its own now: it keeps the hexes it held until the server's next holders answer (no empty frame).
         const gone = this.settlements.get(id);
         if (gone) this.syncOwnClaim(gone);
       }
