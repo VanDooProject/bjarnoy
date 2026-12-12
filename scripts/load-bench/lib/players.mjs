@@ -1,0 +1,471 @@
+// Simulated players: setup (register, premium, found, targets), the poll loop and the build burst.
+//
+// Routes and shapes were read from the backend, not guessed (file:line in README.md's "Verified against" list).
+import { containsGuid } from './api.mjs';
+import { pool, randomHex, seededRandom, sleep } from './util.mjs';
+
+const API = '/api/v1';
+export const BUILDS_LABEL = 'POST /settlements/{id}/builds';
+
+// ---------------------------------------------------------------------------------------------- admin / world
+
+export async function loginAdmin(api, stack) {
+  const res = await api.call({
+    method: 'POST',
+    path: `${API}/auth/login`,
+    body: { userName: stack.adminUser, password: stack.adminPassword },
+    wantBody: true,
+  });
+  if (res.status !== 200 || !res.json?.accessToken) {
+    throw new Error(`admin login failed: ${res.status} ${res.error ?? res.text.slice(0, 200)}`);
+  }
+  return res.json.accessToken;
+}
+
+/** The first joinable world: `/worlds/joinable` (JoinableWorldResponse), else `/worlds` (WorldSummaryResponse). */
+export async function pickWorld(api, adminToken) {
+  for (const route of ['/worlds/joinable', '/worlds']) {
+    const res = await api.call({ path: `${API}${route}`, token: adminToken, wantBody: true });
+    if (res.status === 200 && Array.isArray(res.json)) {
+      const world = res.json.find((w) => w.joinable !== false && w.hidden !== true) ?? null;
+      if (world) return { id: world.id, name: world.name, freeSlots: world.freeSlots ?? null };
+    }
+  }
+  throw new Error('no joinable world found (is the stack up and the default world seeded?)');
+}
+
+export async function loadCatalogue(api) {
+  const res = await api.call({ path: `${API}/buildings`, wantBody: true });
+  if (res.status !== 200 || !Array.isArray(res.json)) throw new Error(`GET /buildings failed: ${res.status}`);
+  return prepareCatalogue(res.json);
+}
+
+const LAND = new Set(['sand', 'grass', 'forest', 'mountain']);
+
+/**
+ * Level-1 definitions that a plain land hex can take without special sites or prerequisites
+ * (BuildingDefinitionResponse: allowedTerrain empty = any land unless requiresCoastalWater).
+ */
+export function prepareCatalogue(definitions) {
+  const level1 = definitions.filter((d) => d.level === 1);
+  const longhouse = level1.find((d) => String(d.type).toLowerCase() === 'longhouse');
+  const placeable = level1.filter(
+    (d) =>
+      String(d.type).toLowerCase() !== 'longhouse' &&
+      !d.newPlacementDisabled &&
+      !d.requiresCoastalWater &&
+      (d.prerequisites?.length ?? 0) === 0 &&
+      (d.requiredLonghouseLevel ?? 1) <= 1 &&
+      (d.requiresBogKinds?.length ?? 0) === 0 &&
+      (d.requiresRiverShapes?.length ?? 0) === 0 &&
+      !d.requiredSoil,
+  );
+  return {
+    longhouseType: longhouse?.type ?? 'longhouse',
+    placeable: placeable.map((d) => ({
+      type: d.type,
+      terrain: new Set(d.allowedTerrain ?? []),
+      anyLand: (d.allowedTerrain ?? []).length === 0,
+    })),
+  };
+}
+
+function allowsTerrain(def, terrain) {
+  return def.terrain.has(terrain) || (def.anyLand && LAND.has(terrain));
+}
+
+// ---------------------------------------------------------------------------------------------- setup
+
+export function hexDistance(aq, ar, bq, br) {
+  const dq = aq - bq;
+  const dr = ar - br;
+  return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
+}
+
+/**
+ * 60-ish build triggers shaped like a player spam-clicking quick build/upgrade: every free claimed hex gets a building its
+ * terrain allows, the list then wraps around (repeat clicks on the same hex), and every 10th trigger is a Longhouse upgrade
+ * on the centre. Acceptance is the server's call; nothing here predicts it.
+ */
+export function buildTriggers({ centre, tiles, occupied, catalogue, count, seed }) {
+  const rng = seededRandom(seed);
+  const hexes = tiles
+    .filter((t) => LAND.has(t.terrain) && !occupied.has(`${t.q},${t.r}`) && !(t.q === centre.q && t.r === centre.r))
+    .map((t) => ({ ...t, d: hexDistance(t.q, t.r, centre.q, centre.r) }))
+    .filter((t) => t.d >= 1 && t.d <= centre.claimRadius)
+    .sort((a, b) => a.d - b.d || a.q - b.q || a.r - b.r);
+
+  const assigned = [];
+  for (const hex of hexes) {
+    const options = catalogue.placeable.filter((def) => allowsTerrain(def, hex.terrain));
+    if (options.length === 0) continue;
+    const pick = options[Math.floor(rng() * options.length)];
+    assigned.push({ building: pick.type, q: hex.q, r: hex.r });
+  }
+
+  const longhouse = { building: catalogue.longhouseType, q: centre.q, r: centre.r };
+  const triggers = [];
+  let cursor = 0;
+  for (let i = 0; i < count; i++) {
+    if (assigned.length === 0 || i % 10 === 9) {
+      triggers.push(longhouse);
+    } else {
+      triggers.push(assigned[cursor % assigned.length]);
+      cursor += 1;
+    }
+  }
+  return { triggers, distinctHexes: assigned.length };
+}
+
+/**
+ * Registers, upgrades, founds and arms one player. Throws on failure; the caller isolates it so the run continues.
+ * `timings` collects per-step wall times for the setup table.
+ */
+export async function setupPlayer(ctx, index) {
+  const { api, adminToken, world, runId, catalogue, burstSize, resources } = ctx;
+  const timings = [];
+  const step = async (name, fn) => {
+    const t0 = performance.now();
+    try {
+      return await fn();
+    } finally {
+      timings.push({ step: name, ms: performance.now() - t0 });
+    }
+  };
+
+  const userName = `bench-${runId}-${index}`;
+  const password = randomHex(12);
+
+  const auth = await step('register', async () => {
+    const res = await api.call({ method: 'POST', path: `${API}/auth/register`, body: { userName, password }, wantBody: true });
+    if (res.status !== 200 || !res.json?.accessToken) {
+      throw new Error(`register ${res.status} ${res.rejection ?? res.error ?? res.text.slice(0, 160)}`);
+    }
+    return res.json;
+  });
+  const userId = auth.user.id;
+  const token = auth.accessToken;
+  const ownerId = userId; // the founding OwnerId; with a JWT the account is what proves ownership
+
+  await step('premium', async () => {
+    const res = await api.call({ method: 'POST', path: `${API}/admin/users/${userId}/premium`, token: adminToken, body: { isPremium: true } });
+    if (res.status !== 200) throw new Error(`premium ${res.status}`);
+  });
+  await step('extra-queue-slots', async () => {
+    const res = await api.call({ method: 'POST', path: `${API}/admin/users/${userId}/extra-queue-slots`, token: adminToken, body: { extraQueueSlots: 20 } });
+    if (res.status !== 200) throw new Error(`extra-queue-slots ${res.status}`);
+  });
+
+  const settlement = await step('found', () => foundSettlement({ api, world, token, ownerId, userName, runId, index }));
+
+  await step('grant-resources', () => grantResources(api, adminToken, settlement.id, resources));
+
+  const centre = { q: settlement.q, r: settlement.r, claimRadius: Math.min(settlement.claimRadius ?? 2, 12) };
+  const tiles = await step('tiles', async () => {
+    const res = await api.call({
+      path: `${API}/worlds/${world.id}/tiles?qMin=${centre.q - centre.claimRadius}&qMax=${centre.q + centre.claimRadius}&rMin=${centre.r - centre.claimRadius}&rMax=${centre.r + centre.claimRadius}`,
+      wantBody: true,
+    });
+    if (res.status !== 200 || !Array.isArray(res.json?.tiles)) throw new Error(`tiles ${res.status}`);
+    return res.json.tiles;
+  });
+
+  const occupied = new Set((settlement.buildings ?? []).map((b) => `${b.q},${b.r}`));
+  const { triggers, distinctHexes } = buildTriggers({ centre, tiles, occupied, catalogue, count: burstSize, seed: 1000 + index });
+
+  return {
+    index,
+    userName,
+    password,
+    userId,
+    ownerId,
+    token,
+    settlementId: settlement.id,
+    worldId: world.id,
+    centre,
+    triggers,
+    distinctHexes,
+    timings,
+  };
+}
+
+async function foundSettlement({ api, world, token, ownerId, userName, runId, index }) {
+  const retryable = new Set(['PlotTaken', 'TooCloseToNeighbour', 'PlotReserved']);
+  let lastRejection = 'none';
+  for (let round = 0; round < 4; round++) {
+    const sug = await api.call({
+      path: `${API}/worlds/${world.id}/plot-suggestion`,
+      token,
+      ownerId, // the endpoint falls back to X-Owner-Id for a JWT user without a realm yet
+      wantBody: true,
+    });
+    if (sug.status !== 200 || !sug.json?.plot) throw new Error(`plot-suggestion ${sug.status} ${sug.text.slice(0, 160)}`);
+    const candidates = [sug.json.plot, ...(sug.json.alternatives ?? [])];
+    for (const plot of candidates) {
+      const res = await api.call({
+        method: 'POST',
+        path: `${API}/worlds/${world.id}/settlements`,
+        token,
+        body: {
+          islandId: sug.json.islandId,
+          q: plot.q,
+          r: plot.r,
+          name: `Bench ${runId}-${index}`,
+          ownerName: userName,
+          ownerId,
+        },
+        wantBody: true,
+      });
+      if (res.status === 201 && res.json?.id) return res.json;
+      lastRejection = res.rejection ?? String(res.status);
+      if (res.status === 409 && retryable.has(res.rejection)) continue;
+      throw new Error(`found refused: ${res.status} ${lastRejection} ${res.text.slice(0, 160)}`);
+    }
+    // Every candidate was taken: drop our reservation and ask again.
+    await api.call({ method: 'DELETE', path: `${API}/worlds/${world.id}/plot-suggestion`, token, ownerId });
+  }
+  throw new Error(`could not find a free plot (last rejection ${lastRejection})`);
+}
+
+export async function grantResources(api, adminToken, settlementId, amount) {
+  const res = await api.call({
+    method: 'POST',
+    path: `${API}/admin/settlements/${settlementId}/resources`,
+    token: adminToken,
+    body: { wood: amount, stone: amount, food: amount, iron: amount },
+  });
+  if (res.status !== 200) throw new Error(`grant resources ${res.status}`);
+}
+
+export async function setupAll(ctx, count, concurrency, log) {
+  const indices = Array.from({ length: count }, (_, i) => i);
+  const results = await pool(indices, concurrency, async (i) => {
+    const player = await setupPlayer(ctx, i);
+    return player;
+  });
+  const players = [];
+  const failures = [];
+  results.forEach((r, i) => {
+    if (r.ok) players.push(r.value);
+    else {
+      failures.push({ index: i, error: String(r.error?.message ?? r.error) });
+      log(`setup of player ${i} failed: ${r.error?.message ?? r.error}`);
+    }
+  });
+  return { players, failures };
+}
+
+// ---------------------------------------------------------------------------------------------- polling
+
+/**
+ * Turns the browser's recorded GETs into a poll template.
+ * Keeps URLs seen at least twice (a poll, not a one-off load), swaps the browser player's ids for tokens and drops
+ * any URL that still carries another GUID.
+ *
+ * @param {Array<{t:number, url:string, headers:object}>} requests browser requests in the capture window (url relative to base)
+ */
+export function templateFromBrowser(requests, browser) {
+  const groups = new Map();
+  for (const r of requests) {
+    if (!r.url.startsWith(`${API}/`)) continue;
+    const key = r.url;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(r);
+  }
+  const entries = [];
+  const dropped = [];
+  for (const [url, list] of groups) {
+    if (list.length < 2) continue;
+    const tokenized = url.split(browser.settlementId).join('{settlementId}').split(browser.worldId).join('{worldId}');
+    if (containsGuid(tokenized)) {
+      dropped.push(url);
+      continue;
+    }
+    const times = list.map((r) => r.t).sort((a, b) => a - b);
+    const gaps = times.slice(1).map((t, i) => t - times[i]).sort((a, b) => a - b);
+    const gap = gaps[Math.floor(gaps.length / 2)];
+    const periodMs = gap >= 2500 && gap <= 6000 ? 4000 : Math.max(1000, Math.round(gap / 1000) * 1000);
+    entries.push({
+      path: tokenized,
+      periodMs,
+      auth: list.some((r) => r.headers.authorization),
+      owner: list.some((r) => r.headers['x-owner-id']),
+      seen: list.length,
+    });
+  }
+  return { entries, dropped };
+}
+
+/**
+ * The poll set of pollLive()/startHudSync in src/frontend/src/stores/world.ts, used with --no-browser.
+ * Paths from src/frontend/src/api/client.ts. fog-chunks' window is a guess (a small window around the world origin).
+ */
+export function fallbackTemplate() {
+  const get = (path, extra = {}) => ({ path: `${API}${path}`, periodMs: 4000, auth: true, owner: true, seen: 0, ...extra });
+  return {
+    entries: [
+      get('/settlements/{settlementId}'),
+      get('/worlds/{worldId}/settlements'),
+      get('/worlds/{worldId}/rival-buildings'),
+      get('/worlds/{worldId}/own-buildings'),
+      get('/worlds/{worldId}/own-build-orders'),
+      get('/settlements/{settlementId}/trade-offers/board'),
+      get('/settlements/{settlementId}/trade-offers/mine'),
+      get('/settlements/{settlementId}/shipments'),
+      get('/worlds/{worldId}/armies'),
+      get('/worlds/{worldId}/settlements/mine'), // refreshOtherRealms -> refreshMyRealms
+      get('/worlds/{worldId}/camps'),
+      get('/worlds/{worldId}/renown'),
+      get('/worlds/{worldId}/fog-chunks?cuMin=-2&cuMax=2&cvMin=-2&cvMax=2'),
+      get('/worlds/{worldId}/fog-overview', { periodMs: 30_000 }), // FOG_OVERVIEW_POLL_MS
+    ],
+    dropped: [],
+  };
+}
+
+export class SimPlayer {
+  constructor({ player, api, template, tickMs = 4000 }) {
+    this.player = player;
+    this.api = api;
+    this.tickMs = tickMs;
+    this.entries = template.entries.map((e) => ({
+      ...e,
+      resolved: e.path.split('{settlementId}').join(player.settlementId).split('{worldId}').join(player.worldId),
+      nextDue: 0,
+      inflight: false,
+      etag: null,
+    }));
+    this.timers = [];
+    this.stopped = false;
+  }
+
+  /** Starts after a random 0..tickMs jitter, then every tickMs (LIVE_POLL_MS). */
+  start() {
+    const jitter = Math.floor(Math.random() * this.tickMs);
+    this.timers.push(
+      setTimeout(() => {
+        if (this.stopped) return;
+        this.tick();
+        this.timers.push(setInterval(() => this.tick(), this.tickMs));
+      }, jitter),
+    );
+  }
+
+  stop() {
+    this.stopped = true;
+    for (const t of this.timers) {
+      clearTimeout(t);
+      clearInterval(t);
+    }
+    this.timers = [];
+  }
+
+  tick() {
+    if (this.stopped) return;
+    const now = Date.now();
+    for (const entry of this.entries) {
+      if (entry.inflight || now < entry.nextDue - 250) continue; // a tick's URL is skipped while its previous request is in flight
+      entry.nextDue = now + entry.periodMs;
+      entry.inflight = true;
+      void this.fire(entry);
+    }
+  }
+
+  async fire(entry) {
+    try {
+      const res = await this.api.call({
+        path: entry.resolved,
+        token: entry.auth ? this.player.token : undefined,
+        ownerId: entry.owner ? this.player.ownerId : undefined,
+        headers: entry.etag ? { 'If-None-Match': entry.etag } : {},
+      });
+      if (res.status === 200 && res.headers.etag) entry.etag = res.headers.etag;
+    } finally {
+      entry.inflight = false;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- burst
+
+/**
+ * Every player fires its triggers at the same moment, spread evenly over `windowMs`.
+ * Returns one outcome per trigger plus first/last timing; resolves early (with what it has) on abort.
+ */
+export async function fireBurst({ players, api, windowMs, signal }) {
+  const cancels = [];
+  const waits = [];
+  const startedAt = Date.now();
+  for (const p of players) {
+    const n = p.triggers.length;
+    p.triggers.forEach((trigger, j) => {
+      const delay = n > 1 ? Math.round((j * windowMs) / n) : 0;
+      waits.push(
+        new Promise((resolve) => {
+          const timer = setTimeout(async () => {
+            const res = await api.call({
+              method: 'POST',
+              path: `${API}/settlements/${p.settlementId}/builds`,
+              token: p.token,
+              ownerId: p.ownerId,
+              body: trigger,
+              label: BUILDS_LABEL,
+            });
+            resolve({ status: res.status, rejection: res.rejection, error: res.error, start: Date.now() - res.ms, end: Date.now() });
+          }, delay);
+          cancels.push(() => {
+            clearTimeout(timer);
+            resolve(null);
+          });
+        }),
+      );
+    });
+  }
+  // One listener for all triggers (a listener per trigger would trip the max-listeners warning).
+  const onAbort = () => cancels.forEach((cancel) => cancel());
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
+  const outcomes = (await Promise.all(waits)).filter(Boolean);
+  signal?.removeEventListener('abort', onAbort);
+  return { startedAt, outcomes };
+}
+
+export function tallyBurst(burst) {
+  const tally = { fired: burst.outcomes.length, accepted: 0, rejected: {}, otherStatus: {}, serverErrors: 0, networkErrors: 0 };
+  for (const o of burst.outcomes) {
+    if (o.error || o.status === 0) tally.networkErrors += 1;
+    else if (o.status === 202 || o.status === 200 || o.status === 201) tally.accepted += 1;
+    else if (o.status === 409) tally.rejected[o.rejection ?? 'unknown'] = (tally.rejected[o.rejection ?? 'unknown'] ?? 0) + 1;
+    else tally.otherStatus[o.status] = (tally.otherStatus[o.status] ?? 0) + 1;
+    if (o.status >= 500) tally.serverErrors += 1;
+  }
+  const ends = burst.outcomes.map((o) => o.end);
+  const starts = burst.outcomes.map((o) => o.start);
+  if (ends.length > 0) {
+    const firstStart = Math.min(...starts);
+    const firstEnd = Math.min(...ends);
+    const lastEnd = Math.max(...ends);
+    tally.firstToLastResponseMs = lastEnd - firstEnd;
+    tally.firstRequestToLastResponseMs = lastEnd - firstStart;
+  }
+  return tally;
+}
+
+/** Admin: finish every build queue so the next burst starts empty (training untouched), concurrency-bounded. */
+export async function clearQueues({ players, api, adminToken, concurrency = 8 }) {
+  return pool(players, concurrency, async (p) => {
+    const res = await api.call({
+      method: 'POST',
+      path: `${API}/admin/settlements/${p.settlementId}/queue/complete`,
+      token: adminToken,
+      body: { builds: true, training: false },
+    });
+    if (res.status !== 200) throw new Error(`queue/complete ${res.status}`);
+  });
+}
+
+export async function regrantAll({ players, api, adminToken, amount, concurrency = 8 }) {
+  return pool(players, concurrency, (p) => grantResources(api, adminToken, p.settlementId, amount));
+}
+
+export { sleep };
