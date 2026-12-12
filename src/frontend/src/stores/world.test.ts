@@ -5110,6 +5110,17 @@ describe('useWorldStore push stream', () => {
       warn.mockRestore();
     });
 
+    it('refetches a moment after the crossing, not at it', async () => {
+      const { store, warn } = await armed();
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
     it('fires at the crossing on server time when the client clock runs ahead', async () => {
       const { store, warn } = await armed();
       // The client clock is 5 minutes ahead of the server: the first crossing (server +10 min) is 15 minutes away, not 10.
@@ -5136,12 +5147,14 @@ describe('useWorldStore push stream', () => {
         },
       })] as never;
       store.armFogTrailTimer();
-      await vi.advanceTimersByTimeAsync(300);
-      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
-      store.armFogTrailTimer();
+      // The first crossing (+250 ms) is fetched 250 ms after it, at +500 ms.
       await vi.advanceTimersByTimeAsync(600);
       expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(500);
+      store.armFogTrailTimer();
+      // The second (+750 ms, fetched at +1000 ms) waits for the one-second gap: +1500 ms.
+      await vi.advanceTimersByTimeAsync(600);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(400);
       expect(store.fetchFogMask).toHaveBeenCalledTimes(2);
       store.stopHudSync();
       warn.mockRestore();

@@ -97,6 +97,9 @@ const DEMO_FOG_POLL_MS = 4000;
 
 // Two refetches of the fog window for an army's trail are at least this far apart (`armFogTrailTimer`).
 const FOG_TRAIL_MIN_GAP_MS = 1000;
+// The trail refetch goes out this long after the crossing, so it reaches the server once the army stands on the new hex even with
+// the rest of the clock offset's error and the request's own travel time (`armFogTrailTimer`).
+const FOG_TRAIL_AFTER_CROSSING_MS = 250;
 
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
@@ -2738,7 +2741,8 @@ export const useWorldStore = defineStore('world', {
      * Arms the one timer that refetches the fog window at the next edge crossing of an army of the player's own or of a guildmate's
      * (their live legs: `ownArmies` and the foreign armies that share their vision) into a hex inside the loaded window: the hexes such an
      * army walks over are explored at once, the mask grows with every step and the server publishes no event per step
-     * (`docs/plans/push-channel-phase3.md`, D2). At least `FOG_TRAIL_MIN_GAP_MS` after the last refetch. Re-armed after every `refreshArmies`
+     * (`docs/plans/push-channel-phase3.md`, D2), `FOG_TRAIL_AFTER_CROSSING_MS` after the crossing on the server clock. At least
+     * `FOG_TRAIL_MIN_GAP_MS` after the last refetch. Re-armed after every `refreshArmies`
      * and every fetch of the window, cleared by `stopHudSync`. Does nothing while the HUD sync is not running.
      */
     armFogTrailTimer() {
@@ -2753,7 +2757,7 @@ export const useWorldStore = defineStore('world', {
       const now = serverNow();
       const crossing = nextTrailCrossingMs(legs, windowBounds(this.fogWindow), now);
       if (crossing === null) return;
-      const delay = Math.max(crossing - now, fogTrailLastAt + FOG_TRAIL_MIN_GAP_MS - Date.now(), 0);
+      const delay = Math.max(crossing + FOG_TRAIL_AFTER_CROSSING_MS - now, fogTrailLastAt + FOG_TRAIL_MIN_GAP_MS - Date.now(), 0);
       fogTrailTimer = setTimeout(() => {
         fogTrailTimer = null;
         fogTrailLastAt = Date.now();
