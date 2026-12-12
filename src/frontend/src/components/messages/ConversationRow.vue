@@ -1,21 +1,28 @@
 <script setup lang="ts">
-// One conversation in a list: the other player's initials circle, their name, the last message on one line and an unread pill.
+// One conversation in a list: its avatar (by kind, ConversationAvatar.vue), name, the last message on one line and an unread pill.
 // The one row the docked Messages panel (`compact`) and the Messages window's list use; the window's row also shows when the
 // last message was sent and marks the open conversation (`selected`).
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
-import type { ConversationResponse } from '../../api/types';
-import { initialsOf } from '../../lib/initials';
+import type { ConversationItemResponse } from '../../api/types';
 import { conversationName } from '../../lib/messages/conversation';
+import ConversationAvatar from './ConversationAvatar.vue';
+import ConversationSubtitle from './ConversationSubtitle.vue';
 import type { MessageSchema } from '../../i18n/schema';
 
-const props = defineProps<{ conversation: ConversationResponse; compact?: boolean; selected?: boolean }>();
+const props = defineProps<{ conversation: ConversationItemResponse; compact?: boolean; selected?: boolean }>();
 defineEmits<{ open: [] }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const name = computed(() => conversationName(props.conversation));
-const initials = computed(() => initialsOf(name.value));
-const when = computed(() => d(new Date(props.conversation.lastMessage.sentAt), 'dayTime'));
+const when = computed(() => (props.conversation.lastMessage ? d(new Date(props.conversation.lastMessage.sentAt), 'dayTime') : ''));
+// "Sigrid: Muster at dusk." in guild and group chats (who wrote it), the bare text in a direct chat.
+const preview = computed(() => {
+  const last = props.conversation.lastMessage;
+  if (!last) return '';
+  const text = last.bodyPreview || (last.attachmentCount > 0 ? t('messages.attachmentsPreview', { count: last.attachmentCount }) : '');
+  return props.conversation.kind === 'direct' ? text : t('messages.previewFrom', { name: last.senderName, text });
+});
 </script>
 
 <template>
@@ -27,10 +34,13 @@ const when = computed(() => d(new Date(props.conversation.lastMessage.sentAt), '
     data-testid="conversation-row"
     @click="$emit('open')"
   >
-    <span class="avatar" aria-hidden="true">{{ initials }}</span>
+    <ConversationAvatar :conversation="conversation" :highlight="conversation.unreadCount > 0" />
     <span class="text">
-      <span class="name">{{ name }}</span>
-      <span class="preview">{{ conversation.lastMessage.body }}</span>
+      <span class="name-line">
+        <span class="name">{{ name }}</span>
+        <ConversationSubtitle :conversation="conversation" />
+      </span>
+      <span class="preview">{{ preview }}</span>
     </span>
     <span class="trail">
       <span v-if="!compact" class="when">{{ when }}</span>
@@ -64,23 +74,6 @@ const when = computed(() => d(new Date(props.conversation.lastMessage.sentAt), '
   background: rgba(255, 197, 92, 0.1);
   border-color: var(--gold);
 }
-.avatar {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--panel-border);
-  color: var(--text);
-  font-size: 12px;
-  font-weight: 700;
-}
-.unread .avatar {
-  background: var(--gold);
-  color: #20160a;
-}
 .text {
   display: flex;
   flex-direction: column;
@@ -88,7 +81,14 @@ const when = computed(() => d(new Date(props.conversation.lastMessage.sentAt), '
   flex: 1 1 auto;
   min-width: 0;
 }
+.name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
 .name {
+  min-width: 0;
   font-size: 13px;
   font-weight: 700;
   overflow: hidden;

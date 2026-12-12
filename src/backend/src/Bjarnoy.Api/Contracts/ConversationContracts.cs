@@ -24,6 +24,13 @@ public sealed record UserBriefResponse(Guid Id, string UserName, string? Display
     public static UserBriefResponse From(UserBrief user) => new(user.Id, user.UserName, user.DisplayName);
 }
 
+/// <summary>A player the caller may start a group with, and the tag of the guild that makes them eligible.</summary>
+public sealed record GroupCandidateResponse(Guid Id, string UserName, string? DisplayName, string GuildTag)
+{
+    public static GroupCandidateResponse From(GroupCandidate candidate) =>
+        new(candidate.User.Id, candidate.User.UserName, candidate.User.DisplayName, candidate.GuildTag);
+}
+
 public sealed record GuildBriefResponse(Guid Id, string Name, string Tag);
 
 public sealed record ConversationLastMessageResponse(
