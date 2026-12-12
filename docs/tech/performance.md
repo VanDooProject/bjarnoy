@@ -122,6 +122,20 @@ Docs pages (the tile docs, the wasted lands page) play their own clips with
 `useAnimationClock`: frozen under Off, and under reduced motion unless the
 setting is On. They don't run the fps governor.
 
+## Redraws and motion rates
+
+The map draws a frame only when something visible changed (`renderOnChange.ts`): a camera move, hover, markers, a
+texture or a shader uniform. Its motion steps at capped rates, each a `MotionClock`:
+
+| Motion | Steps per second |
+| --- | ---: |
+| Water: sea, river flow, the world map's wave squiggles (`WATER_MOTION_STEP_MS`) | 10 |
+| Fog drift, lake gusts, building clips (`MOTION_STEP_MS`) | 30 |
+
+The water runs the most expensive shader on the map and moves slowly (the river's ripples at 0.4 periods per second),
+so 10 steps a second read as smooth. A frame drawn for another reason (a pan, a fog step) still draws the water as of its
+last step.
+
 ## Water texture cache
 
 The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. They are shaded into one texture that covers the

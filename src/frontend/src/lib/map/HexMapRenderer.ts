@@ -78,7 +78,7 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { MotionClock, ShaderStateWatch, WATER_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterCache } from './water/waterCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
@@ -2916,8 +2916,13 @@ export class HexMapRenderer {
   private renderRequested = true;
   // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
   private readonly shaderWatch = new ShaderStateWatch();
-  // The 30 fps cap of the map's motion (water, lakes, fog drift, building clips); see onTick.
+  // The 30 fps cap of the map's motion (lakes, fog drift, building clips); see onTick.
   private readonly motionClock = new MotionClock();
+  // The water's own 10 fps cap (sea, river, the world map's wave squiggles): `mapAnimMs` only advances on its steps.
+  private readonly waterMotionClock = new MotionClock(WATER_MOTION_STEP_MS);
+  // The squiggles are redrawn on a water step, after a rebuild placed new ones, and when the zoom changed (their fade follows it).
+  private wavesStale = true;
+  private wavesDrawnAtZoom = Number.NaN;
   /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
   private motionNowMs = performance.now();
   // `confineCamera` option: user input stays enabled but is clamped to these
@@ -3404,13 +3409,15 @@ export class HexMapRenderer {
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // Water, lakes, fog drift and building clips step at a capped 30 fps (MotionClock): a tick that is not a step leaves them as
-    // they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover) runs per tick.
+    // Lakes, fog drift and building clips step at a capped 30 fps, the water at 10 fps (MotionClock): a tick that is not a step
+    // leaves them as they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover)
+    // runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
+    const waterDelta = this.waterMotionClock.step(this.app!.ticker.deltaMS);
+    // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
+    if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
     if (motionDelta !== null) {
       this.motionNowMs = performance.now();
-      // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
-      this.mapAnimMs += motionDelta * waterDebugTuning.mapAnimationSpeed;
       this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
     }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
@@ -3462,7 +3469,7 @@ export class HexMapRenderer {
       this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
     }
     if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
-      if (motionDelta !== null) this.drawWaves();
+      if (waterDelta !== null || this.wavesStale || this.camera.zoom !== this.wavesDrawnAtZoom) this.drawWaves();
     }
     // Not drawing them this frame costs nothing, and a stale reading of what
     // they used to cost would be worse than no reading.
@@ -5955,6 +5962,7 @@ export class HexMapRenderer {
     if (WAVE_STROKE * this.camera.zoom < WAVE_MIN_STROKE_PX) {
       this.wavePoints = [];
       this.syncWavePool();
+      this.wavesStale = true;
       fogPerfStats.waveDrawnCount = 0;
       fogPerfStats.waveCulledCount = 0;
       return;
@@ -6001,6 +6009,7 @@ export class HexMapRenderer {
     }
     this.wavePoints = points;
     this.syncWavePool();
+    this.wavesStale = true;
     fogPerfStats.waveDrawnCount = points.length;
     fogPerfStats.waveCulledCount = culled;
   }
@@ -6058,6 +6067,8 @@ export class HexMapRenderer {
   // zip 7 prototype's `vr-swell`: each wave nudges up-and-right and back,
   // independently timed — not a scrolling/drifting pattern.
   private drawWaves() {
+    this.wavesStale = false;
+    this.wavesDrawnAtZoom = this.camera.zoom;
     if (this.wavePoints.length === 0) {
       this.waveLayer.visible = false;
       fogPerfStats.waveDrawMs = 0;
