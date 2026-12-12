@@ -78,7 +78,7 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { MotionClock, ShaderStateWatch, WATER_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { MotionClock, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -2915,15 +2915,22 @@ export class HexMapRenderer {
   private renderRequested = true;
   // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
   private readonly shaderWatch = new ShaderStateWatch();
-  // The 30 fps cap of the map's motion (lakes, fog drift, building clips); see onTick.
+  // The 30 fps cap of the building clips; see onTick.
   private readonly motionClock = new MotionClock();
-  // The water's own 10 fps cap (sea, river, the world map's wave squiggles): `mapAnimMs` only advances on its steps.
-  private readonly waterMotionClock = new MotionClock(WATER_MOTION_STEP_MS);
-  // The squiggles are redrawn on a water step, after a rebuild placed new ones, and when the zoom changed (their fade follows it).
+  // The 10 fps cap of the slow motion (sea, river, the world map's wave squiggles, lake gusts, fog drift): `mapAnimMs`,
+  // `lakeClockMs` and `slowMotionNowMs` only advance on its steps.
+  private readonly slowMotionClock = new MotionClock(SLOW_MOTION_STEP_MS);
+  /** The lake gust's clock: `animClockMs` (the forests' clock, so the gust keeps their phase) as of the last slow-motion step. */
+  private lakeClockMs = 0;
+  /** `performance.now()` as of the last slow-motion step: the clock the fog's drift reads. */
+  private slowMotionNowMs = performance.now();
+  // The squiggles are redrawn on a slow-motion step, after a rebuild placed new ones, and when the zoom changed (their fade follows it).
   private wavesStale = true;
   private wavesDrawnAtZoom = Number.NaN;
-  /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
+  /** `performance.now()` as of the last 30 fps motion step: the fog's clock while a reveal cross-fade runs. */
   private motionNowMs = performance.now();
+  /** The clock the fog reads (never going back when it switches between the two above). */
+  private fogNowMs = 0;
   // `confineCamera` option: user input stays enabled but is clamped to these
   // limits, cached by `settlementCameraOrigin` (recomputed on every resize)
   // so a pointer move never re-measures the crop.
@@ -3407,16 +3414,20 @@ export class HexMapRenderer {
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // Lakes, fog drift and building clips step at a capped 30 fps, the water at 10 fps (MotionClock): a tick that is not a step
-    // leaves them as they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover)
-    // runs per tick.
+    // Building clips step at a capped 30 fps, the slow motion (water, lake gusts, fog drift) at 10 fps (MotionClock): a tick that is
+    // not a step leaves them as they are, so it draws only if something else changed. Everything else below (camera, markers, fades,
+    // hover, the fog's reveal cross-fade) runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
-    const waterDelta = this.waterMotionClock.step(this.app!.ticker.deltaMS);
+    const waterDelta = this.slowMotionClock.step(this.app!.ticker.deltaMS);
     // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
     if (motionDelta !== null) {
       this.motionNowMs = performance.now();
       this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
+    }
+    if (waterDelta !== null) {
+      this.lakeClockMs = this.animClockMs;
+      this.slowMotionNowMs = performance.now();
     }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
     this.tickBuildGhostShake();
@@ -3477,7 +3488,7 @@ export class HexMapRenderer {
     // the gesture that owes it ends.
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
-    this.bogLakeLayer.tick(this.animClockMs);
+    this.bogLakeLayer.tick(this.lakeClockMs);
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -3502,7 +3513,9 @@ export class HexMapRenderer {
       showEffectiveMask: fogDebugFlags.showEffectiveMask,
     };
     this.fogField.setDebug(debug);
-    this.fogField.tick(this.motionNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
+    // The drift steps with the slow motion; a reveal cross-fade (founding, §2.6) runs per motion step so it stays smooth.
+    this.fogNowMs = Math.max(this.fogNowMs, this.fogField.revealing ? this.motionNowMs : this.slowMotionNowMs);
+    this.fogField.tick(this.fogNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
