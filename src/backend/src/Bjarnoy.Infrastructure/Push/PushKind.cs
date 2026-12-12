@@ -30,6 +30,9 @@ public enum PushKind
     /// <summary>The wildlife camps of a world.</summary>
     Camps,
 
+    /// <summary>The ground the owner sees and has explored: the fog mask and its overview.</summary>
+    Fog,
+
     /// <summary>Refetch everything: sent on every (re)connect and when events were dropped.</summary>
     Resync,
 }
@@ -47,6 +50,7 @@ public static class PushKindNames
         PushKind.Trade => "trade",
         PushKind.WorldSettlements => "worldSettlements",
         PushKind.Camps => "camps",
+        PushKind.Fog => "fog",
         PushKind.Resync => "resync",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown push kind."),
     };

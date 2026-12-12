@@ -143,6 +143,26 @@ export function routeProgressAt(
   };
 }
 
+/**
+ * The wall-clock instants (ms) at which the marker of an army on this route switches to each hex of `path`: entry `i` is when it crosses
+ * the shared edge into `path[i]` (the moment `routeProgressAt` passes `t = 0.5` of the leg before it, and the server's
+ * `Movement.PositionAt` reports the hex), entry 0 the departure. The same mapping of the wall clock onto the schedule as `routeProgressAt`.
+ */
+export function edgeCrossingTimesMs(
+  path: readonly AxialCoord[],
+  cumulativeHours: readonly number[] | undefined,
+  edgeHours: readonly number[] | undefined,
+  departedAtMs: number,
+  arrivesAtMs: number,
+): number[] {
+  if (path.length === 0) return [];
+  const schedule = usableSchedule(path, cumulativeHours);
+  const edges = usableEdges(schedule, edgeHours);
+  const total = schedule[schedule.length - 1];
+  const span = arrivesAtMs - departedAtMs;
+  return path.map((_, i) => (i === 0 || !(span > 0) || !(total > 0) ? departedAtMs : departedAtMs + (edges[i] / total) * span));
+}
+
 /** Linear interpolation between two screen/world points, for placing a marker at `progress.t`. */
 export function lerpPoint(
   a: { x: number; y: number },

@@ -23,6 +23,7 @@ public sealed class ArmyDueSource(
     CampService camps,
     ArmyDueCache cache,
     ConcurrentWriteExecutor executor,
+    SightScanner sight,
     TimeProvider timeProvider) : IDueSource
 {
     /// <summary>The kind of the gathering items (the army items carry the kinds of <see cref="ArmyDueKinds"/>).</summary>
@@ -37,7 +38,7 @@ public sealed class ArmyDueSource(
     /// <summary>The broadcasts that make the army scheduler rescan the whole world: what they announce is no single realm's.</summary>
     public static bool NudgesWholeWorld(PushKind kind) => kind is PushKind.Resync or PushKind.Camps or PushKind.WorldSettlements;
 
-    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         var world = await dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
         if (world is null)
@@ -47,7 +48,21 @@ public sealed class ArmyDueSource(
 
         var items = new List<DueItem>();
         await ScanGatheringsAsync(worldId, ownerId, items, cancellationToken).ConfigureAwait(false);
-        await ScanArmiesAsync(world, ownerId, items, cancellationToken).ConfigureAwait(false);
+
+        // Every army in the field of the world, whoever asked: a field battle needs the other side, and the sight index every group's. Not tracked, one query.
+        var entities = await dbContext.Armies
+            .AsNoTracking()
+            .Include(a => a.Stacks)
+            .AsSplitQuery()
+            .Where(a => a.WorldId == world.Id && !a.AtHome && !a.IsSupporting)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var entity in entities)
+        {
+            entity.World = world;
+        }
+
+        await ScanArmiesAsync(world, ownerId, entities, items, cancellationToken).ConfigureAwait(false);
+        items.AddRange(await sight.ScanAsync(world, ownerId, entities, gameNow, cancellationToken).ConfigureAwait(false));
         return items;
     }
 
@@ -57,6 +72,11 @@ public sealed class ArmyDueSource(
 
         try
         {
+            if (SightScanner.Handles(item.Kind))
+            {
+                return sight.Process(worldId, item, gameNow);
+            }
+
             if (item.Kind == GatherKind)
             {
                 var resolved = await executor.ExecuteAsync(
@@ -95,20 +115,8 @@ public sealed class ArmyDueSource(
         items.AddRange(gatherings.Select(g => new DueItem(GatherKind, g.Id.ToString(), g.DepartAt, g.OwnerId, g.SettlementId)));
     }
 
-    private async Task ScanArmiesAsync(WorldEntity world, string? ownerId, List<DueItem> items, CancellationToken cancellationToken)
+    private async Task ScanArmiesAsync(WorldEntity world, string? ownerId, List<ArmyEntity> entities, List<DueItem> items, CancellationToken cancellationToken)
     {
-        // Every army in the field of the world, whoever asked: a field battle needs the other side. Not tracked, one query.
-        var entities = await dbContext.Armies
-            .AsNoTracking()
-            .Include(a => a.Stacks)
-            .AsSplitQuery()
-            .Where(a => a.WorldId == world.Id && !a.AtHome && !a.IsSupporting)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var entity in entities)
-        {
-            entity.World = world;
-        }
-
         var targets = entities.Where(a => ownerId == null || a.OwnerId == ownerId).OrderBy(a => a.Id).ToList();
         if (targets.Count == 0)
         {

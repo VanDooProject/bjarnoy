@@ -344,13 +344,13 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         // it joins a store loaded at the starving one's SettledAt): that instant is past and settling never moves it.
         await using var scope = Factory.Services.CreateAsyncScope();
         var source = scope.ServiceProvider.GetRequiredService<SettlementDueSource>();
-        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, Ct), i => i.Kind == SettlementDueKinds.Linked);
+        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, Factory.Time.GetUtcNow(), Ct), i => i.Kind == SettlementDueKinds.Linked);
 
         Assert.True(await ProcessAsync(scene.WorldId) >= 1);
 
         var world = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == scene.WorldId, Ct);
         var now = GameNow(world);
-        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, Ct), i => i.DueAt <= now);
+        Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, now, Ct), i => i.DueAt <= now);
     }
 
     /// <summary>The two settlements share their island but not a store.</summary>

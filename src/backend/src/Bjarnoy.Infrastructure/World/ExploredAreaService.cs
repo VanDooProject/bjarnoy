@@ -202,9 +202,7 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         // A tower that is cut off from every longhouse of the player's realm on its island (ConnectedRealm) sees nothing: only
         // connected towers add vision and explored rings, the way only they claim ground. Realms are per player, so resolving
         // the guildmates' settlements in the same pass keeps each one's tower connectivity its own.
-        var realms = PlayerRealms.Resolve(allSettlements.Select(s => new PlayerRealms.Row(
-            s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
-            [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+        var realms = RealmSight.ResolveRealms(allSettlements);
 
         var sources = new List<FogVisionSource>();
         var ownDiscs = new List<ExploredDisc>();
@@ -212,14 +210,14 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
         var liveArmyDiscs = new List<ExploredDisc>();
         foreach (var member in memberOwnerIds)
         {
-            AddVision(
+            var vision = RealmSight.For(
                 allSettlements.Where(s => s.OwnerId == member).ToList(),
                 allTravellingArmies.Where(a => a.OwnerId == member).ToList(),
                 realms,
-                gameNow,
-                sources,
-                member == ownerId ? ownDiscs : guildmateDiscs,
-                liveArmyDiscs);
+                gameNow);
+            sources.AddRange(vision.Sources);
+            (member == ownerId ? ownDiscs : guildmateDiscs).AddRange(vision.Discs);
+            liveArmyDiscs.AddRange(vision.LiveArmyDiscs);
         }
 
         // Only the viewer's own discs are ever written: what a guildmate shows them stays the guildmate's history.
@@ -281,72 +279,7 @@ public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider ti
             .Distinct()
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return [ownerId, .. fromSettlements.Concat(fromArmies).Where(o => o != ownerId).Distinct().Order(StringComparer.Ordinal)];
-    }
-
-    /// <summary>
-    /// Adds one owner's vision sources, explored discs and live army discs. The one place a realm's sight is derived, for the viewer
-    /// and for each guildmate alike.
-    /// </summary>
-    private static void AddVision(
-        IReadOnlyList<SettlementEntity> settlements,
-        IReadOnlyList<ArmyEntity> travellingArmies,
-        IReadOnlyDictionary<Guid, ConnectedRealm> realms,
-        DateTimeOffset gameNow,
-        List<FogVisionSource> sources,
-        List<ExploredDisc> discs,
-        List<ExploredDisc> liveArmyDiscs)
-    {
-        var ravensBySettlement = new Dictionary<Guid, int>();
-        foreach (var settlement in settlements)
-        {
-            var domain = settlement.ToDomain();
-            var level = domain.LonghouseLevel;
-            // Odin's Ravens: extra rings on the claim's own disc and on every tower's.
-            var ravens = domain.VisionBonusRings;
-            ravensBySettlement[settlement.Id] = ravens;
-            var centre = new HexCoord(settlement.CentreQ, settlement.CentreR);
-            // A settlement whose Longhouse is destroyed sees nothing around its centre (no source, no explored disc).
-            if (FogVisionRadii.ToVisionSource(centre, level, ravens, domain.IsBeachCamp) is { } centreSource)
-            {
-                sources.Add(centreSource);
-                discs.Add(new ExploredDisc(centre, centreSource.ExploredRadius));
-            }
-
-            foreach (var tower in settlement.Buildings.Where(b => b.Type == BuildingType.Tower))
-            {
-                var towerCoord = new HexCoord(tower.Q, tower.R);
-                if (!realms[settlement.Id].IsTowerConnected(settlement.Id, towerCoord))
-                {
-                    continue;
-                }
-
-                sources.Add(FogVisionRadii.ToTowerVisionSource(towerCoord, tower.Level, ravens));
-                discs.Add(new ExploredDisc(towerCoord, FogVisionRadii.TowerExploredRadius(tower.Level) + ravens));
-            }
-        }
-
-        // Every hex an army has crossed on its active leg counts, not only the one it stands on: a poll that comes
-        // late (server restart, closed browser) must not leave gaps in the trail. Hexes are deduped per radius, so
-        // overlapping armies of one realm cost one disc per hex.
-        var armyHexes = new HashSet<(HexCoord Hex, int Radius)>();
-        foreach (var armyEntity in travellingArmies)
-        {
-            // The army's origin settlement's Ravens widen its walked-ground reveal too (an army without a home has none).
-            var domainArmy = armyEntity.ToDomain();
-            var ravens = armyEntity.SettlementId is { } homeId ? ravensBySettlement.GetValueOrDefault(homeId) : 0;
-            var armyRadius = FogVisionRadii.ArmyVisionRadius(domainArmy.Stacks, ravens);
-            var reached = domainArmy.HexesReachedBy(domainArmy.HomeSpot, gameNow);
-            foreach (var hex in reached)
-            {
-                armyHexes.Add((hex, armyRadius));
-            }
-
-            // The last hex reached is where the army stands now: what it sees right now.
-            liveArmyDiscs.Add(new ExploredDisc(reached[^1], armyRadius));
-        }
-
-        discs.AddRange(armyHexes.Select(h => new ExploredDisc(h.Hex, h.Radius)));
+        return SightGroups.MemberOwnerIds(ownerId, fromSettlements.Concat(fromArmies));
     }
 
     /// <summary>
