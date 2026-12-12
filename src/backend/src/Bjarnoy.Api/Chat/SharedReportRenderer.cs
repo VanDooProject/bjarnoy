@@ -42,8 +42,9 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
         return result;
     }
 
-    /// <summary>The full report of an attachment as the sharer's side sees it; null when it cannot be found.</summary>
-    public async Task<SharedReportResponse?> RenderAsync(MessageAttachmentEntity attachment, CancellationToken cancellationToken)
+    /// <summary>The full report of an attachment as the sharer's side sees it, with who the sharer is; null when it cannot be found.</summary>
+    public async Task<SharedReportResponse?> RenderAsync(
+        MessageAttachmentEntity attachment, Guid sharerUserId, string sharerName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attachment);
 
@@ -54,16 +55,16 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
         switch (attachment.ReportKind)
         {
             case InboxReportKind.Battle when loaded.Battles.TryGetValue(attachment.ReportId, out var battle):
-                return new SharedReportResponse(kind, attachment.WorldId, BattleReportResponse.From(battle, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, BattleReportResponse.From(battle, sharer));
             case InboxReportKind.Field when loaded.Fields.TryGetValue(attachment.ReportId, out var field):
                 var sideNames = await fieldReports.GetSideNamesAsync([field], cancellationToken).ConfigureAwait(false);
-                return new SharedReportResponse(kind, attachment.WorldId, FieldBattleReportResponse.From(field, sideNames, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, FieldBattleReportResponse.From(field, sideNames, sharer));
             case InboxReportKind.Camp when loaded.Camps.TryGetValue(attachment.ReportId, out var camp):
-                return new SharedReportResponse(kind, attachment.WorldId, CampReportResponse.From(camp));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, CampReportResponse.From(camp));
             case InboxReportKind.Army when loaded.Armies.TryGetValue(attachment.ReportId, out var army):
-                return new SharedReportResponse(kind, attachment.WorldId, ArmyReportResponse.From(army));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, ArmyReportResponse.From(army));
             case InboxReportKind.Trade when loaded.Trades.TryGetValue(attachment.ReportId, out var trade):
-                return new SharedReportResponse(kind, attachment.WorldId, TradeReportResponse.From(trade, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, TradeReportResponse.From(trade, sharer));
             default:
                 return null;
         }

@@ -139,7 +139,7 @@ describe('ShareToPicker', () => {
   it('asks to pick a chat when Enter is pressed in the note field before one is', async () => {
     const { wrapper } = await mountPicker([campItem(1)]);
     await wrapper.get('[data-testid="share-note"]').trigger('keydown.enter');
-    expect(wrapper.get('[data-testid="share-error"]').text()).toBe('Pick a chat to share to.');
+    expect(wrapper.get('[data-testid="share-error"]').text()).toBe('Pick a conversation to share to.');
     expect(sendConversationMessage).not.toHaveBeenCalled();
   });
 

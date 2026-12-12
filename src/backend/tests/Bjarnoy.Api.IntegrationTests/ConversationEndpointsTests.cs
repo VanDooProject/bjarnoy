@@ -728,6 +728,9 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         Assert.Equal("battle", shared.Kind);
         // The world the report is from, so a viewer in another world is not sent to its coordinates on their own map.
         Assert.Equal(worldId, shared.WorldId);
+        // Who shared it, so a reader who is not the sharer sees their name where the report says "you".
+        Assert.Equal(sharer.Id, shared.SharerUserId);
+        Assert.Equal(sharer.Auth.User.DisplayName ?? sharer.Auth.User.UserName, shared.SharerName);
         var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(ApiFixture.StrictJson)!;
         Assert.Equal(report, dto.Id);
         Assert.Equal("attacker", dto.ViewerSide);

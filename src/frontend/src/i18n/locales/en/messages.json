@@ -76,11 +76,11 @@
   },
   "share": {
     "title": "Share to",
-    "noChats": "No chats to share to yet.",
+    "noChats": "No conversations to share to yet.",
     "notePlaceholder": "Add a note (optional)",
     "error": "Could not share the reports.",
     "previewError": "Could not load the preview.",
-    "pickChat": "Pick a chat to share to.",
+    "pickChat": "Pick a conversation to share to.",
     "loadMore": "Load more"
   }
 }

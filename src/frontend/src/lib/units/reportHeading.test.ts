@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { i18n } from '../../i18n';
+import { outcomeLabel } from './battleReports';
+import { fieldBattleOutcomeLabel } from './fieldBattleReports';
 import { headingInputOf, type InboxItem } from './inbox';
 import { headingInputOfSummary, reportHeading } from './reportHeading';
 
@@ -30,5 +32,13 @@ describe('report heading', () => {
   it('gives ties and trades their own tone', () => {
     expect(reportHeading({ kind: 'field', outcome: 'tie', mission: null }).tone).toBe('tie');
     expect(reportHeading({ kind: 'trade', outcome: null, mission: 'trade' }).tone).toBe('trade');
+  });
+
+  it('is the one place the outcome words come from: the cards\' own helpers return the same words', () => {
+    i18n.global.locale.value = 'en';
+    expect(outcomeLabel({ winner: 'attacker' }, 'attacker')).toBe(reportHeading({ kind: 'battle', outcome: 'win', mission: 'attack' }).outcomeWord);
+    expect(outcomeLabel({ winner: 'defender' }, 'attacker')).toBe(reportHeading({ kind: 'battle', outcome: 'loss', mission: 'attack' }).outcomeWord);
+    expect(fieldBattleOutcomeLabel({ winner: 'tie' }, 'sidea')).toBe(reportHeading({ kind: 'field', outcome: 'tie', mission: null }).outcomeWord);
+    expect(fieldBattleOutcomeLabel({ winner: 'sideb' }, 'sidea')).toBe(reportHeading({ kind: 'field', outcome: 'loss', mission: null }).outcomeWord);
   });
 });

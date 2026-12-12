@@ -1436,8 +1436,8 @@ export interface ConversationMessageResponse {
   readReceiptVisible: boolean;
 }
 
-/** `kind` is `battle`, `field`, `camp`, `army` or `trade`; `report` is that kind's own response, as the sharer's side sees it; `worldId` the world it is from. */
-export type SharedReportResponse = { worldId: string } & (
+/** `kind` is `battle`, `field`, `camp`, `army` or `trade`; `report` is that kind's own response, as the sharer's side sees it; `worldId` the world it is from; `sharerUserId`/`sharerName` who shared it. */
+export type SharedReportResponse = { worldId: string; sharerUserId: string; sharerName: string } & (
   | { kind: 'battle'; report: BattleReportResponse }
   | { kind: 'field'; report: FieldBattleReportResponse }
   | { kind: 'camp'; report: CampReportResponse }

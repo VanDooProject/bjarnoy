@@ -6,6 +6,7 @@ using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Chat;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -415,6 +416,7 @@ public static class ConversationEndpoints
         ClaimsPrincipal principal,
         ConversationService conversations,
         SharedReportRenderer renderer,
+        IPlayerDirectory players,
         CancellationToken cancellationToken)
     {
         var attachment = await conversations.GetAttachmentAsync(CallerId(principal), conversationId, attachmentId, cancellationToken);
@@ -424,7 +426,10 @@ public static class ConversationEndpoints
             return KeyRefused(refusal);
         }
 
-        var report = attachment is null ? null : await renderer.RenderAsync(attachment, cancellationToken);
+        // The message's sender is the sharer; their name replaces "you" for everyone else reading the report.
+        var sharerId = attachment?.Message?.SenderUserId ?? Guid.Empty;
+        var sharer = attachment is null ? null : await players.FindAsync(sharerId, cancellationToken);
+        var report = attachment is null ? null : await renderer.RenderAsync(attachment, sharerId, sharer?.Name ?? string.Empty, cancellationToken);
         return report is null
             ? TypedResults.NotFound(new ProblemDetails { Title = "No such attachment.", Status = StatusCodes.Status404NotFound })
             : TypedResults.Ok(report);

@@ -1,5 +1,5 @@
 import { i18n } from '../../i18n';
-import { missionLabel } from './battleReports';
+import { battleOutcomeWord, campOutcomeWord, fieldOutcomeWord, missionWord as battleMissionWord } from './outcomeWords';
 import { toneOf, type InboxTone, type ReportHeadingInput } from './inbox';
 
 /**
@@ -25,16 +25,15 @@ export function reportHeading(input: ReportHeadingInput): ReportHeading {
   let missionWord: string;
   switch (kind) {
     case 'battle':
-      outcomeWord = outcome === 'win' ? t('hud.battleReport.victory') : outcome === 'loss' ? t('hud.battleReport.defeat') : null;
-      missionWord = missionLabel(mission ?? 'attack');
+      outcomeWord = outcome === 'win' || outcome === 'loss' ? battleOutcomeWord(outcome === 'win') : null;
+      missionWord = battleMissionWord(mission ?? 'attack');
       break;
     case 'field':
-      outcomeWord =
-        outcome === 'tie' ? t('hud.fieldBattleReport.tied') : outcome === 'win' ? t('hud.fieldBattleReport.won') : outcome === 'loss' ? t('hud.fieldBattleReport.lost') : null;
+      outcomeWord = outcome === null ? null : fieldOutcomeWord(outcome);
       missionWord = t('hud.fieldBattleReport.title');
       break;
     case 'camp':
-      outcomeWord = outcome === 'win' ? t('hud.campReport.won') : t('hud.campReport.lost');
+      outcomeWord = campOutcomeWord(outcome === 'win');
       missionWord = t(`hud.campReport.kind.${mission ?? 'hunt'}`);
       break;
     case 'army':

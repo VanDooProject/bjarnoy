@@ -5,6 +5,7 @@ import { fieldSideOf, sideOf, tradeSideOf } from '../../composables/useInboxRows
 import { provide } from 'vue';
 import { resourceName } from '../../i18n/catalogueNames';
 import { PLAIN_REPORT_LOCATIONS } from '../../lib/reports/plainLocations';
+import { REPORT_SHARER } from '../../lib/reports/reportSharer';
 import type { InboxItem } from '../../lib/units/inbox';
 import ArmyReportCard from '../battle/ArmyReportCard.vue';
 import BattleReportCard from '../battle/BattleReportCard.vue';
@@ -12,8 +13,10 @@ import CampReportCard from '../battle/CampReportCard.vue';
 import FieldBattleReportCard from '../battle/FieldBattleReportCard.vue';
 
 /** `when`: the date and time the trade card shows. `plainLocations`: the report is from another world, its coordinates are text. */
-const props = defineProps<{ item: InboxItem; when: string; plainLocations?: boolean }>();
+/** `sharerName`: the report was shared by this player and the reader is someone else, so "you" is their name. */
+const props = defineProps<{ item: InboxItem; when: string; plainLocations?: boolean; sharerName?: string | null }>();
 provide(PLAIN_REPORT_LOCATIONS, props.plainLocations ?? false);
+provide(REPORT_SHARER, props.sharerName ?? null);
 </script>
 
 <template>
@@ -40,14 +43,14 @@ provide(PLAIN_REPORT_LOCATIONS, props.plainLocations ?? false);
 
     <div class="power-row">
       <div class="power">
-        <span class="power-label">{{ $t('reports.trade.youGave') }}</span>
+        <span class="power-label">{{ sharerName ? $t('reports.trade.sharerGave', { name: sharerName }) : $t('reports.trade.youGave') }}</span>
         <span class="power-value">
           {{ Math.round(tradeSideOf(item.report) === 'poster' ? item.report.offeredAmount : item.report.requestedAmount) }}
           {{ resourceName(tradeSideOf(item.report) === 'poster' ? item.report.offeredResource : item.report.requestedResource) }}
         </span>
       </div>
       <div class="power">
-        <span class="power-label">{{ $t('reports.trade.youReceived') }}</span>
+        <span class="power-label">{{ sharerName ? $t('reports.trade.sharerReceived', { name: sharerName }) : $t('reports.trade.youReceived') }}</span>
         <span class="power-value">
           {{ Math.round(tradeSideOf(item.report) === 'poster' ? item.report.requestedAmount : item.report.offeredAmount) }}
           {{ resourceName(tradeSideOf(item.report) === 'poster' ? item.report.requestedResource : item.report.offeredResource) }}

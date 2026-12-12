@@ -62,15 +62,9 @@ const iconSize = props.tile === 44 ? 24 : 22;
       <span v-if="!short" class="when">{{ row.when }}</span>
       <span v-if="expanded !== undefined" class="chevron" :class="{ open: expanded }" aria-hidden="true" />
     </button>
-    <input
-      v-if="selectable"
-      type="checkbox"
-      class="select"
-      :checked="selected"
-      :aria-label="t('reports.share.select')"
-      data-testid="report-row-select"
-      @change="emit('select')"
-    />
+    <label v-if="selectable" class="select">
+      <input type="checkbox" :checked="selected" :aria-label="t('reports.share.select')" data-testid="report-row-select" @change="emit('select')" />
+    </label>
     <button v-if="shareable" type="button" class="share" :aria-label="t('reports.share.action')" :title="t('reports.share.action')" data-testid="report-row-share" @click="emit('share')">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
         <path d="M12 15V4M8 8l4-4 4 4M5 12v7h14v-7" />
@@ -227,6 +221,14 @@ const iconSize = props.tile === 44 ? 24 : 22;
   align-self: center;
   position: relative;
   z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+.select input {
   width: 18px;
   height: 18px;
   margin: 0;
@@ -265,8 +267,17 @@ const iconSize = props.tile === 44 ? 24 : 22;
 .share:hover {
   color: var(--gold);
 }
-/* No hover on touch: the button is always there. */
+/* No hover on touch: the button is always there, and the tick box has a finger-sized target. */
 @media (hover: none) {
+  /* The glyph stays 18px; its label around it is the 44px target. */
+  .select {
+    width: 44px;
+    height: 44px;
+    margin-left: -13px;
+  }
+  .has-select .main {
+    padding-left: 38px;
+  }
   .share {
     opacity: 1;
     width: 44px;

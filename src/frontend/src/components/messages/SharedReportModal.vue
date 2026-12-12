@@ -10,8 +10,9 @@ import { api, ApiError } from '../../api/client';
 import type { SharedReportResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { parseSharedReportKey } from '../../lib/messages/reportCards';
-import { messagesLocation, openWindow } from '../../lib/modalRoute';
+import { leaveWindowTo, messagesLocation, openWindow } from '../../lib/modalRoute';
 import { inboxTimestamp, type InboxItem } from '../../lib/units/inbox';
+import { useAuthStore } from '../../stores/auth';
 import { useWorldStore } from '../../stores/world';
 import RouteModal from '../modal/RouteModal.vue';
 import ReportDetail from '../reports/ReportDetail.vue';
@@ -52,15 +53,17 @@ watch(
 );
 
 // The server answers with the kind's own response, which is exactly an inbox item.
-// Back to the conversation the report was opened from.
+// Back to the conversation the report was opened from: one step back in history when that is where the player came from.
 function backToChat() {
-  const ids = key.value;
-  void router.replace(messagesLocation(router, ids?.conversationId));
+  leaveWindowTo(router, messagesLocation(router, key.value?.conversationId));
 }
 
 const item = computed(() => (shared.value ? ({ kind: shared.value.kind, report: shared.value.report } as InboxItem) : null));
 // A report from another world has coordinates that mean nothing on this world's map: they are shown as text, not as links.
 const world = useWorldStore();
+const auth = useAuthStore();
+// Someone else's report reads with the sharer's name where it says "you"; the sharer themself still sees "you".
+const sharerName = computed(() => (shared.value && shared.value.sharerUserId !== auth.user?.id && shared.value.sharerName ? shared.value.sharerName : null));
 const otherWorld = computed(() => shared.value !== null && !!world.worldId && shared.value.worldId !== world.worldId);
 const when = computed(() => (item.value ? d(new Date(inboxTimestamp(item.value)), 'long') : ''));
 </script>
@@ -72,7 +75,7 @@ const when = computed(() => (item.value ? d(new Date(inboxTimestamp(item.value))
       <p class="from" data-testid="shared-report-from">{{ t('messages.sharedReport.title') }}</p>
       <p v-if="loading" class="note">{{ t('common.states.loading') }}</p>
       <p v-else-if="error" class="note error" data-testid="shared-report-error">{{ error }}</p>
-      <ReportDetail v-else-if="item" :item="item" :when="when" :plain-locations="otherWorld" data-testid="shared-report-detail" />
+      <ReportDetail v-else-if="item" :item="item" :when="when" :plain-locations="otherWorld" :sharer-name="sharerName" data-testid="shared-report-detail" />
     </div>
   </RouteModal>
 </template>

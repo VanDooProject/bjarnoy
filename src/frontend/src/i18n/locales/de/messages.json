@@ -76,11 +76,11 @@
   },
   "share": {
     "title": "Teilen mit",
-    "noChats": "Noch keine Chats, in denen du teilen kannst.",
+    "noChats": "Noch keine Unterhaltungen, in denen du teilen kannst.",
     "notePlaceholder": "Notiz hinzufügen (optional)",
     "error": "Die Berichte konnten nicht geteilt werden.",
     "previewError": "Die Vorschau konnte nicht geladen werden.",
-    "pickChat": "Wähle einen Chat zum Teilen aus.",
+    "pickChat": "Wähle eine Unterhaltung zum Teilen aus.",
     "loadMore": "Weitere laden"
   }
 }

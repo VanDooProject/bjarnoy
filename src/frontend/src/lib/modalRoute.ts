@@ -141,12 +141,21 @@ export function settingsLocation(router: Router): RouteLocationRaw {
  * backdrop and mobile chevron, and anything that closes the window on purpose, e.g. a report's "show on map" link).
  */
 export function closeWindow(router: Router): void {
-  const target = windowLocation(router, null) as { path: string; hash: string; query: LocationQuery };
+  leaveWindowTo(router, windowLocation(router, null) as { path: string; hash: string; query: LocationQuery });
+}
+
+/**
+ * Goes to `target` the way closing does: back in history when the entry before is that very location (no second copy of it in
+ * the history), otherwise a replace. Used by closeWindow and by a window that returns to the one it was opened from (a shared
+ * report back to its chat).
+ */
+export function leaveWindowTo(router: Router, target: { path: string; hash: string; query: LocationQuery } | RouteLocationRaw): void {
+  const resolved = router.resolve(target);
   // Via the router's own history object, not the global `window.history`, so it works against a memory history in tests too.
   const state = router.options.history.state as { back?: unknown };
   if (typeof state.back === 'string') {
     const back = router.resolve(state.back);
-    if (back.path === target.path && stringifyQuery(back.query) === stringifyQuery(target.query)) {
+    if (back.path === resolved.path && stringifyQuery(back.query) === stringifyQuery(resolved.query)) {
       router.back();
       return;
     }

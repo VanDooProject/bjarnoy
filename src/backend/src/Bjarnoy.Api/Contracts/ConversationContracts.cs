@@ -137,4 +137,6 @@ public sealed record PagedConversationMessagesResponse(
     IReadOnlyList<ConversationMessageResponse> Items, int TotalCount, int Page, int PageSize);
 
 /// <summary>A shared report as the sharer's side sees it: <paramref name="Report"/> is the kind's own response (battle, field, camp, army or trade).</summary>
-public sealed record SharedReportResponse(string Kind, Guid WorldId, object Report);
+/// <param name="SharerUserId">Who shared it: a viewer who is not the sharer reads "you" in the report as this player.</param>
+/// <param name="SharerName">The sharer's name as other players see it.</param>
+public sealed record SharedReportResponse(string Kind, Guid WorldId, Guid SharerUserId, string SharerName, object Report);

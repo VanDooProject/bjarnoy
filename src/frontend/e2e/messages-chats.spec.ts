@@ -49,6 +49,8 @@ const raid = (attachmentId: string, outcome: string, lost: number) => ({
 const sharedTrade = {
   kind: 'trade',
   worldId: 'world-1',
+  sharerUserId: 'ketil',
+  sharerName: 'Ketil',
   report: {
     id: 'trade-1',
     offerId: 'o1',
@@ -234,6 +236,8 @@ test.describe('messages window with guild chat and groups', { tag: '@g2' }, () =
     await expect(shared.getByRole('heading', { name: 'Reports' })).toBeVisible();
     await expect(shared.getByTestId('shared-report-from')).toHaveText('Shared report');
     await expect(shared.getByText('111 Wood')).toBeVisible();
+    // Read by someone else than the sharer: the sharer's name where the report says "you".
+    await expect(shared.getByText('Ketil gave')).toBeVisible();
     await shared.locator('.close-button').click();
     await expect(page).toHaveURL(/messages=group-1/);
     await expect(page.getByTestId('messages-modal').getByTestId('report-group')).toBeVisible();
