@@ -122,6 +122,21 @@ Docs pages (the tile docs, the wasted lands page) play their own clips with
 `useAnimationClock`: frozen under Off, and under reduced motion unless the
 setting is On. They don't run the fps governor.
 
+## Water texture cache
+
+The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. They are shaded into one texture that covers the
+viewport plus a 10% margin on each side (`water/waterCache.ts`), and every frame that does not need new water pixels draws that texture as a
+sprite in the water's layer slot instead of running both shaders again.
+
+- The texture is re-shaded on a water motion step, a shader or mask change (a uniform, a bound texture, rebuilt geometry), a pan past the
+  margin, and a zoom: while zooming at most 10 times a second (the old texture is shown stretched in between), and once more when the zoom
+  settles.
+- Every other frame (a hover change, a fog drift step, a building clip step, a pan inside the margin) draws the texture: one texture copy.
+- With water motion Off the clock stands still, so the shader only runs on a camera move past the margin or a zoom.
+- Cost: one extra RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes, about 30 MB on a 1440x900 screen at 2x.
+- The debug flag `waterCache` (Water debug panel, "Cached water texture") switches it off: the meshes then sit in the world container and
+  run on every drawn frame, as before.
+
 ## Hidden tabs and covered maps
 
 The Pixi ticker stops when the tab is hidden (`document.hidden`) and starts

@@ -50,6 +50,7 @@ const LABELS: Record<WaterDebugToggle, string> = {
   bogLakeSheen: 'Bog lakes: gust sheen',
   bogLakeCatsPaws: "Bog lakes: gust cat's paws",
   bogLakeBlops: 'Bog lakes: blops (ripple crescents)',
+  waterCache: 'Cached water texture',
 };
 
 // Brackets the shipped values on both sides, so "is this too wide / too still"
