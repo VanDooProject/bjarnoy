@@ -142,8 +142,11 @@ the map rebuilds. Panning to ground with new units loads only their pages.
   later one) is also asked of `wasted-buildings-anim`.
 - The intro's "animations" progress row counts the pages requested so far, so
   its total grows as the map asks for more.
-- The per-settlement number (pages and decoded MiB for a typical settlement
-  view) is pending measurement.
+- Measured 2026-12-12 (demo world, fresh settlement, animations On, three
+  pans): 12 `buildings-anim` pages requested (192 MiB decoded), against all 47
+  (752 MiB) plus the 10 `wasted-buildings-anim` pages the background prefetch
+  downloaded before. Ten of the twelve are forest sway (mixed, taiga, birch),
+  which nearly every view has.
 
 Turning animations off (by setting, or auto dropping them) releases the
 anim pages' textures (`unloadAtlasCategory`, `Assets.unload` for the pages
