@@ -56,6 +56,9 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                 // affected world so the next lookup re-reads the claimed row. Deferred to after the commit: inside a
                 // unit of work a concurrent read in between would re-cache the stale Abandoned ownership.
                 var worldIds = toClaim.Select(s => s.WorldId).Distinct().ToList();
+
+                // The settlements' realm (PlayerKey) changed with their owner: the resolved claims readers hold are stale.
+                await WorldClaimsStore.InvalidateAsync(worldDb, worldIds, cancellationToken).ConfigureAwait(false);
                 foreach (var worldId in worldIds)
                 {
                     worldDb.OnCommitted(() => RealmDirectory.InvalidateWorld(worldId));

@@ -65,6 +65,16 @@ public static class WorldClaimsStore
         return new Stored(realms, stored.ToDictionary(s => s.Id, s => s.OwnerId));
     }
 
+    /// <summary>
+    /// Gives the worlds' claim state a fresh version without touching the rows, for a change to settlements that no claims write
+    /// accompanies (settlements reassigned to another account): readers that hold the world's resolved claims
+    /// (<see cref="ResolvedClaimsCache"/>) resolve again. A world with no state row has nothing cached.
+    /// </summary>
+    public static Task<int> InvalidateAsync(WorldDbContext dbContext, IReadOnlyCollection<Guid> worldIds, CancellationToken cancellationToken) =>
+        dbContext.WorldClaimStates
+            .Where(s => worldIds.Contains(s.WorldId))
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.Version, _ => Guid.NewGuid()), cancellationToken);
+
     /// <summary>The world's stored coverage rows, untracked.</summary>
     public static async Task<IReadOnlyCollection<ClaimCoverage>> LoadCoverageAsync(
         WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
@@ -385,6 +395,19 @@ public sealed class WorldClaims
         {
             entry.State = EntityState.Detached;
         }
+    }
+
+    /// <summary>
+    /// Resolves the whole world as stored at <paramref name="now"/> and writes the coverage it ends on (the caller saves): for a change to
+    /// the world's settlements that no settled group brings along, such as a settlement that ended.
+    /// </summary>
+    /// <returns>Whether rows or the version changed.</returns>
+    public async Task<bool> RecomputeWorldAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    {
+        var state = await StateAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        await state.RecomputeAsync(now, giants, cancellationToken).ConfigureAwait(false);
+        return state.Write();
     }
 
     /// <summary>

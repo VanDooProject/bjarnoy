@@ -874,6 +874,10 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         db.Settlements.Add(foreign);
         await db.SaveChangesAsync(Ct);
+
+        // A real foreign realm arrives through a founding, which gives the world's claims a new version; readers keep the
+        // resolved claims of the version they know.
+        await WorldClaimsStore.InvalidateAsync(scope.ServiceProvider.GetRequiredService<WorldDbContext>(), [homeRow.WorldId], Ct);
     }
 
     /// <summary>What the founding tests dispatch: five settlers from the home settlement to <paramref name="target"/>.</summary>

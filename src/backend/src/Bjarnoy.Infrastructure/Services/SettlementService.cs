@@ -1875,6 +1875,19 @@ public sealed class SettlementService(
     }
 
     /// <summary>
+    /// Resolves <paramref name="worldId"/>'s claims at <paramref name="at"/> and saves the coverage rows and version when they changed:
+    /// for a change to the world's settlements that no settled group carries (a settlement that ended with its whole realm), so its
+    /// claim leaves the stored rows at that instant.
+    /// </summary>
+    public async Task RecomputeClaimsAsync(Guid worldId, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        if (await _worldClaims.RecomputeWorldAsync(worldId, at, cancellationToken).ConfigureAwait(false))
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Brings the realm state (<see cref="Settlement.ApplyRealmState"/>) of every settlement of the player that owns
     /// <paramref name="settlementId"/> on its island up to the game clock now, and saves: the hook for a change that moved the
     /// realm (a tower burnt or sieged, a building placed or razed, a level set, a founding), so buildings that just fell outside

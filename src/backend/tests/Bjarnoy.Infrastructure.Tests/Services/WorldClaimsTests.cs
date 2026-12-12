@@ -362,4 +362,43 @@ public sealed class WorldClaimsTests : IDisposable
         Assert.False(cache.TryGet(w2, version, out _));
         Assert.False(cache.TryGet(w1, Guid.CreateVersion7(), out _));
     }
+
+    [Fact]
+    public async Task A_settlement_that_ended_leaves_the_stored_rows_when_the_world_is_recomputed_and_readers_resolve_again()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var b = new RealmKey(KeyOf("owner-b"), islandId);
+        var cache = new ResolvedClaimsCache();
+        await using (var read = NewContext())
+        {
+            Assert.True((await PlayerRealms.ResolveWorldAsync(read, worldId, T0, cache: cache, cancellationToken: Ct)).Realms.ContainsKey(IdB));
+        }
+
+        await using var db = NewContext();
+        db.Settlements.Remove(await db.Settlements.SingleAsync(s => s.Id == IdB, Ct));
+        await db.SaveChangesAsync(Ct);
+        Assert.True(await new WorldClaims(db).RecomputeWorldAsync(worldId, T0.AddMinutes(5), Ct));
+        await db.SaveChangesAsync(Ct);
+
+        await using var check = NewContext();
+        Assert.DoesNotContain(await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct), r => r.PlayerKey == b.Player);
+        Assert.False((await PlayerRealms.ResolveWorldAsync(check, worldId, T0.AddMinutes(6), cache: cache, cancellationToken: Ct)).Realms.ContainsKey(IdB));
+    }
+
+    [Fact]
+    public async Task Invalidating_a_world_gives_its_claim_state_a_new_version_and_leaves_the_rows()
+    {
+        var (worldId, _) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+
+        await using var db = NewContext();
+        var before = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+        var rows = await db.RealmClaimCoverage.AsNoTracking().CountAsync(r => r.WorldId == worldId, Ct);
+
+        Assert.Equal(1, await WorldClaimsStore.InvalidateAsync(db, [worldId], Ct));
+
+        Assert.NotEqual(before, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+        Assert.Equal(rows, await db.RealmClaimCoverage.AsNoTracking().CountAsync(r => r.WorldId == worldId, Ct));
+    }
 }

@@ -1498,6 +1498,13 @@ public sealed class ArmyService(
             }
 
             _destroyedInWorlds.Clear();
+
+            // The ended settlement's claim leaves the stored rows at the instant it ended.
+            foreach (var worldId in destroyedWorlds)
+            {
+                await _settlementService.RecomputeClaimsAsync(worldId, now, cancellationToken).ConfigureAwait(false);
+            }
+
             foreach (var settlementId in dirty)
             {
                 await _settlementService.ReconcileRealmAsync(settlementId, cancellationToken).ConfigureAwait(false);
