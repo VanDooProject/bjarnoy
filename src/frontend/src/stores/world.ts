@@ -4,6 +4,7 @@ import { openEventStream, type EventStream } from '../api/eventStream';
 import { createRenownProjection } from '../lib/economy/renown';
 import { RerunGate } from '../lib/rerunGate';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
+import { serverNow } from '../lib/time/serverClock';
 import { nextTrailCrossingMs, type TrailLeg } from '../lib/map/fog/fogTrail';
 import { useReportsStore } from './reports';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
@@ -2748,10 +2749,11 @@ export const useWorldStore = defineStore('world', {
         ...this.ownArmies.flatMap((a) => (a.movement && !a.atHome && !a.supporting ? [a.movement] : [])),
         ...this.foreignArmies.flatMap((a) => (a.visionRadius !== null ? [a.movement] : [])),
       ];
-      const now = Date.now();
+      // The legs' instants are the server's: with the client clock ahead the refetch would come before the server counted the hex.
+      const now = serverNow();
       const crossing = nextTrailCrossingMs(legs, windowBounds(this.fogWindow), now);
       if (crossing === null) return;
-      const delay = Math.max(crossing - now, fogTrailLastAt + FOG_TRAIL_MIN_GAP_MS - now, 0);
+      const delay = Math.max(crossing - now, fogTrailLastAt + FOG_TRAIL_MIN_GAP_MS - Date.now(), 0);
       fogTrailTimer = setTimeout(() => {
         fogTrailTimer = null;
         fogTrailLastAt = Date.now();
