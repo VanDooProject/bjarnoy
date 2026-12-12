@@ -912,7 +912,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
         var inside = land.Where(h => h.DistanceTo(centre) == 1).OrderBy(h => h.Q).ThenBy(h => h.R).First();
         // A river hex is never foundable whatever the claims, so the hex just outside the border must not be one.
-        var rivers = await WithDbAsync(db => WorldRivers.IndexAsync(db, worldId, Ct));
+        var rivers = await WithWorldDbAsync(db => WorldRivers.IndexAsync(db, worldId, Ct));
         var outside = land.Where(h => h.DistanceTo(centre) == radius + 1 && h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 8
                 && !rivers.IsRiver(h))
             .OrderBy(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R))).ThenBy(h => h.Q).ThenBy(h => h.R).First();
@@ -1550,6 +1550,12 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     {
         await using var scope = _factory.Services.CreateAsyncScope();
         return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+    }
+
+    private async Task<T> WithWorldDbAsync<T>(Func<WorldDbContext, Task<T>> query)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
     }
 
     [Fact]
