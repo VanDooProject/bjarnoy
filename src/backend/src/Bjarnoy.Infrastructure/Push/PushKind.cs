@@ -54,4 +54,20 @@ public static class PushKindNames
         PushKind.Resync => "resync",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown push kind."),
     };
+
+    /// <summary>The kind a wire name stands for, or false when the name is unknown.</summary>
+    public static bool TryFromWire(string? name, out PushKind kind)
+    {
+        foreach (var candidate in Enum.GetValues<PushKind>())
+        {
+            if (string.Equals(ToWire(candidate), name, StringComparison.Ordinal))
+            {
+                kind = candidate;
+                return true;
+            }
+        }
+
+        kind = default;
+        return false;
+    }
 }

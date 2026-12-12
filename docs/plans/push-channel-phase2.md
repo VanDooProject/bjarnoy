@@ -94,5 +94,5 @@ Update docs/plans/push-channel.md phase table and docs/tech/backend.md (incl. "A
 3. Loops: timestamp-only settles publish nothing; support-arrival one-shot echo is fine; AccrueAsync non-publishing.
 4. Broadcast load → throttles above.
 5. Large worlds: field battle prediction O(n²) — recompute only pairs involving changed armies (cache by army Version), prefilter by route bounding box/time window.
-6. Multiple API replicas would each run schedulers; correctness relies on point 1 until world-worker lock.
+6. Multiple API replicas would each run schedulers; correctness relies on point 1 until world-worker lock. Phase 4: extra replicas set `DueSchedulers__Enabled=false`.
 7. Realm sweep cadence: fold decay instants into the scheduler; consider nudging the sweep on realm-moving completions.

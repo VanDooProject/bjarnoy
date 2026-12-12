@@ -2,7 +2,8 @@ namespace Bjarnoy.Infrastructure.Push;
 
 /// <summary>
 /// Fan-out of <see cref="PushEvent"/>s to the open event streams. Nothing here assumes the publisher and the
-/// subscriber share a process, so a bus that crosses nodes (pg_notify) can implement it later.
+/// subscriber share a process: <see cref="InProcessEventBus"/> does, <see cref="PgNotifyEventBus"/> crosses nodes through
+/// PostgreSQL (<c>Push:Bus</c>), and there <see cref="Publish"/> only sends, local subscribers hear the event when it comes back.
 /// </summary>
 public interface IEventBus
 {
