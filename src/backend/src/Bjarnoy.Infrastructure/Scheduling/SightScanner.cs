@@ -16,7 +16,7 @@ namespace Bjarnoy.Infrastructure.Scheduling;
 /// <c>seen</c> and <c>vision</c> items a scan found, and processes the four kinds. The items settle nothing: they only publish, straight
 /// through the bus (<see cref="PushEvent.Nudge"/> false) and without a unit of work, since there is nothing to write.
 /// </summary>
-public sealed class SightScanner(GameDbContext dbContext, SightIndex index, IEventBus bus)
+public sealed class SightScanner(WorldDbContext dbContext, SightIndex index, IEventBus bus)
 {
     private static readonly TimeSpan Tick = TimeSpan.FromTicks(1);
 

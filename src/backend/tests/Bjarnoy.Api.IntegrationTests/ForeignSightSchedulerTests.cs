@@ -252,7 +252,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
     {
         var plant = await PlantWorldAsync();
         var mate = new UserEntity { UserName = $"m{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"M{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        await SaveAsync(db => db.Users.Add(mate));
+        await SaveUsersAsync(mate);
         var home = NewSettlement(plant, "walker-owner", new HexCoord(-35, 8));
         home.UserId = mate.Id;
         var defender = NewSettlement(plant, Defender, DefenderCentre);
@@ -335,7 +335,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var first = NewSettlement(plant, Defender, DefenderCentre);
         var second = NewSettlement(plant, "mate-owner", new HexCoord(-40, 10));
         var mate = new UserEntity { UserName = $"m{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"M{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        await SaveAsync(db => db.Users.Add(mate));
+        await SaveUsersAsync(mate);
         second.UserId = mate.Id;
         await PlantAsync([first, second]);
         await ProcessAsync(plant.WorldId);
@@ -363,7 +363,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
     {
         var plant = await PlantWorldAsync();
         var mate = new UserEntity { UserName = $"m{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"M{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        await SaveAsync(db => db.Users.Add(mate));
+        await SaveUsersAsync(mate);
         var home = NewSettlement(plant, "walker-owner", new HexCoord(-35, 8));
         home.UserId = mate.Id;
         var watcher = NewSettlement(plant, Defender, new HexCoord(-40, 12));
@@ -494,7 +494,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var plant = await PlantWorldAsync();
         var userB = new UserEntity { UserName = $"b{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"B{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
         var userC = new UserEntity { UserName = $"c{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"C{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        await SaveAsync(db => db.Users.AddRange(userB, userC));
+        await SaveUsersAsync(userB, userC);
         var first = NewSettlement(plant, Defender, new HexCoord(0, 0));
         var second = NewSettlement(plant, "second-owner", new HexCoord(20, 0));
         second.UserId = userB.Id;
@@ -532,7 +532,7 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
         var userB = new UserEntity { UserName = $"b{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"B{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
         var userC = new UserEntity { UserName = $"c{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"C{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
         var userD = new UserEntity { UserName = $"d{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"D{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        await SaveAsync(db => db.Users.AddRange(userB, userC, userD));
+        await SaveUsersAsync(userB, userC, userD);
         var first = NewSettlement(plant, Defender, new HexCoord(0, 0));
         var partner = NewSettlement(plant, "partner-owner", new HexCoord(20, 0));
         partner.UserId = userB.Id;

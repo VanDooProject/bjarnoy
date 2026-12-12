@@ -94,10 +94,10 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         return new Scene(client, world.Id, settlement, grass);
     }
 
-    private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> query)
+    private async Task<T> WithDbAsync<T>(Func<WorldDbContext, Task<T>> query)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
     }
 
     private Task PlaceAsync(Scene scene, HexCoord hex, BuildingType type, int level) => WithDbAsync(async db =>
@@ -348,7 +348,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
 
         Assert.True(await ProcessAsync(scene.WorldId) >= 1);
 
-        var world = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == scene.WorldId, Ct);
+        var world = await scope.ServiceProvider.GetRequiredService<WorldDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == scene.WorldId, Ct);
         var now = GameNow(world);
         Assert.DoesNotContain(await source.ScanAsync(scene.WorldId, null, now, Ct), i => i.DueAt <= now);
     }

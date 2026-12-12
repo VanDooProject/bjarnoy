@@ -73,7 +73,7 @@ public sealed class DueSchedulerHostedTests : IAsyncLifetime
             _factory.Time.Advance(TimeSpan.FromSeconds(5));
             await Task.Delay(100, Ct);
             await using var scope = _factory.Services.CreateAsyncScope();
-            built = await scope.ServiceProvider.GetRequiredService<GameDbContext>().PlacedBuildings
+            built = await scope.ServiceProvider.GetRequiredService<WorldDbContext>().PlacedBuildings
                 .AsNoTracking()
                 .AnyAsync(b => b.SettlementId == settlement.Id && b.Type == BuildingType.ReindeerHerder && b.Level == 1, Ct);
         }

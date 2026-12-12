@@ -52,7 +52,7 @@ public sealed class SettlementRaceInterceptor : DbCommandInterceptor
     public static async Task BumpAsync(IServiceProvider services, Guid settlementId, CancellationToken cancellationToken)
     {
         await using var scope = services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var settlement = await db.Settlements.SingleAsync(s => s.Id == settlementId, cancellationToken);
         settlement.StockWood += 1;
         await db.SaveChangesAsync(cancellationToken);

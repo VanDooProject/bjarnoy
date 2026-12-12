@@ -300,7 +300,7 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
-            services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(Race));
+            services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(Race));
 
             if (PushBus == PushBusMode.PgNotify)
             {

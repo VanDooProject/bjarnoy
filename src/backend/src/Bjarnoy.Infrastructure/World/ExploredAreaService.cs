@@ -144,9 +144,9 @@ public sealed record ExploredArea(
 /// the chunks asked for.
 /// </para>
 /// </remarks>
-public sealed class ExploredAreaService(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider timeProvider)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>

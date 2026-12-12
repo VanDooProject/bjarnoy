@@ -79,14 +79,17 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
     protected async Task<Plant> PlantWorldAsync(params CampRecord[] camps)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(LandOptions);
         db.Worlds.Add(world);
         var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0, Camps = [.. camps] };
         db.Islands.Add(island);
+        // Accounts live in the account context; the world rows only carry the user id.
         var other = new UserEntity { UserName = $"u{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"U{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        db.Users.Add(other);
+        var accounts = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        accounts.Users.Add(other);
+        await accounts.SaveChangesAsync(Ct);
         await db.SaveChangesAsync(Ct);
         return new Plant(world.Id, island.Id, other.Id, Factory.Time.GetUtcNow());
     }
@@ -155,10 +158,19 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
 
     protected static DateTimeOffset ArrivesAt(ArmyEntity army) => army.DepartedAt + TimeSpan.FromHours(army.CumulativeHours[^1]);
 
-    protected async Task SaveAsync(Action<GameDbContext> plant)
+    /// <summary>Plants accounts; they live in the account context, the world rows only carry their ids.</summary>
+    protected async Task SaveUsersAsync(params UserEntity[] users)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var accounts = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        accounts.Users.AddRange(users);
+        await accounts.SaveChangesAsync(Ct);
+    }
+
+    protected async Task SaveAsync(Action<WorldDbContext> plant)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         plant(db);
         await db.SaveChangesAsync(Ct);
     }
@@ -170,10 +182,10 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
         db.AddArmyRows(armies);
     });
 
-    protected async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> query)
+    protected async Task<T> WithDbAsync<T>(Func<WorldDbContext, Task<T>> query)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
     }
 
     /// <summary>Settles what is due in <paramref name="worldId"/> now, through the scheduler's own service and no player read.</summary>
@@ -222,7 +234,7 @@ public abstract class ArmyScenarioBase : IAsyncLifetime
         AssertNothingPublished(worldId);
 
         await using var scope = Factory.Services.CreateAsyncScope();
-        var world = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
+        var world = await scope.ServiceProvider.GetRequiredService<WorldDbContext>().Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
         var now = Factory.Time.GetUtcNow();
         var items = await scope.ServiceProvider.GetRequiredService<ArmyDueSource>().ScanAsync(worldId, null, world.ToClock().ToGameTime(now), Ct);
         Assert.True(items.All(i => i.DueAt > now), "still due: " + string.Join(", ", items.Where(i => i.DueAt <= now).Select(i => $"{i.Kind}@{i.DueAt:O}")));

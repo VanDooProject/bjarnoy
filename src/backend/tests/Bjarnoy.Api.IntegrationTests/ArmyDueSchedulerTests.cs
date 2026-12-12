@@ -428,7 +428,7 @@ public sealed class ArmyDueSchedulerTests : ArmyScenarioBase
 
         // One writer has read the army as it stood on arrival; another one settles the hunt and commits first.
         await using var staleScope = Factory.Services.CreateAsyncScope();
-        var stale = staleScope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var stale = staleScope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var staleArmy = await stale.Armies.SingleAsync(a => a.Id == army.Id, Ct);
         Assert.Equal(1, await SettleOnceAsync(plant.WorldId, army.Id));
 
@@ -502,7 +502,7 @@ public sealed class ArmyDueSchedulerTests : ArmyScenarioBase
         Assert.Equal(1, await SettleOnceAsync(plant.WorldId, second.Id));
 
         await staleCamps.UpsertStateAsync(plant.WorldId, new HexCoord(0, 0), stale!.State.AfterFight(stale.Camp, now, new CampGarrison(0, 0, 0)), Ct);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleScope.ServiceProvider.GetRequiredService<GameDbContext>().SaveChangesAsync(Ct));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleScope.ServiceProvider.GetRequiredService<WorldDbContext>().SaveChangesAsync(Ct));
         var after = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == plant.WorldId && s.Q == 0 && s.R == 0, Ct));
         Assert.NotEqual(before.Version, after.Version);
     }
