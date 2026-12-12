@@ -54,6 +54,12 @@ settled realm, and the coverage is written once, at the end, as one diff against
 Readers do not resolve the world on every request. The resolved claims of a world are kept in memory with the
 `world_claim_state.version` they were resolved from; a reader loads the version (one row) and resolves only when it changed.
 
+`PlayerRealms.ResolveWorldAsync` (and so every reader that goes through it, the `claim-holders` endpoint among them) reads the world's
+`world_claim_state` row first, then looks the world up in `ResolvedClaimsCache` (singleton in the process, one entry per world, at most 64
+worlds, the one used longest ago is dropped). Same version: the cached `ResolvedClaims` are returned and nothing else is read. Another
+version: the world is resolved and stored under the version read before the rows. A world without a state row is not cached. Readers that
+hand in their own settlement rows (`ResolveStoredAsync`) do not use it.
+
 ## Push
 
 A write that changes a holder publishes `worldSettlements` (world broadcast) and `settlement` to the owners whose held hexes
@@ -77,16 +83,30 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
 
 ## Wiring (settle path)
 
-- `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) loads a world's settlements of all players and islands (grouped by
-  `PlayerRealms.PlayerKey` and island; only the columns the claims need: id, owner, island, centre, building type/level/coord) plus
-  its coverage rows. `ResolveAsync` is read-only; `RecomputeAsync` also writes.
-- `LinkedGroupLoader.LoadAsync` loads the world's other realms and the coverage once and gives them to `LinkedStore`
-  (`RealmClaimContext`). Every `Relink` resolves `RealmClaims` with the store's current settlements as the own realm and `now` = the
-  instant being stepped (completion instant during `SettleTo`, the cursor otherwise), and keeps the latest coverage.
-  `LinkedGroupSession.WriteBackAsync` stores it: removed rows deleted, new rows inserted, unchanged rows kept, and
-  `world_claim_state.version` replaced when anything changed. A concurrent writer of the same world from the same stored state
-  fails the `UPDATE ... WHERE version = old` (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key
-  violation, listed in `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
+- `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) is scoped: one `WorldClaimsState` per world and request, loaded on first
+  use (the world's coverage rows and its `world_claim_state` row, tracked). The state keeps the coverage the request has settled to so
+  far and the realms the request settled (`Settled`). It drops itself when the change tracker is cleared (a `ConcurrentWriteExecutor`
+  retry, a scheduler's next item), so the next use loads the stored rows again. `WorldClaimsStore` is the read side: the realms of a world
+  (grouped by `PlayerRealms.PlayerKey` and island; only the columns the claims need: id, owner, island, centre, building type/level/coord)
+  and its coverage rows, untracked.
+- `LinkedGroupLoader.LoadAsync` takes the world's state and gives `LinkedStore` the world's other realms (stored, with the realms the
+  request settled already in place of their rows) and the state's coverage (`RealmClaimContext`). `LinkedStore.Create` resolves read-only
+  and never writes rows. Every `Relink` of a settle step resolves `RealmClaims` with the store's current settlements as the own realm
+  and `now` = the instant being stepped (completion instant during `SettleTo`, the cursor otherwise) and keeps the latest coverage.
+  After the settle the group hands its result to the state, so the next group of the request starts from it.
+- `LinkedGroupSession.WriteBackAsync` hands the store to the state again and calls `WorldClaimsState.Write`: the tracked rows are made equal
+  to the latest coverage (removed rows deleted, new rows inserted, changed `since` updated, unchanged rows kept), and
+  `world_claim_state.version` gets a fresh value once, when the rows, a holder or a connected tower changed. Calling it again after another group
+  wrote back changes nothing more. A concurrent writer of the same world from the same stored state fails the `UPDATE ... WHERE version = old`
+  (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key violation, listed in
+  `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
+- Founding (`SettlementService.FoundAsync`, `FoundFromConvoyAsync`, `FoundCampFromConvoyAsync`) calls `WorldClaims.FoundAsync` before the save:
+  the world is resolved at the founding instant without and with the new settlement, the new realm's rows are written at that instant and
+  saved together with the settlement.
+- Push: `WorldClaimsState.Write` compares the holders (and connected towers) the state started from (the claims of the first store's
+  read-only resolve, or the world before a founding) with the latest ones. When a holder differs it adds `worldSettlements` (broadcast) and
+  `settlement` for the owner of every settlement that held or holds a changed hex to `db.Outbox`; the interceptor publishes them after the
+  save.
 - `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
   stored coverage with `now` = the game time of the request.
 - `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
