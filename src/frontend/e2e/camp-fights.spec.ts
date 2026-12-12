@@ -3,6 +3,11 @@ import { test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
 
+// DOM and game state only: water and fog pixels cannot change these results (see `mapLayers` in fixtures.ts). The tests here
+// walk the ring's layer swaps (Build, then a category), and a swap lands only after the map has drawn several frames: on CI's
+// software renderer each frame with water and fog drawn could take long enough that a swap outlasted `settledLayer`'s wait.
+test.use({ mapLayers: { water: false, fog: false } });
+
 /**
  * Wildlife camp rules the settlement view surfaces (docs/design/wildlife-camps.md, Gameplay):
  * a tower inside a strong camp's guard range is allowed but warned about, and a camp hex can
