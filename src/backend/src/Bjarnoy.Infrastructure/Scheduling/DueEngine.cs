@@ -67,7 +67,7 @@ public sealed class DueEngine<TSource>
             _states.Remove(gone);
         }
 
-        var nudges = _nudges.Drain().ToDictionary(n => n.WorldId);
+        var nudges = _nudges.Drain(out var allWorlds).ToDictionary(n => n.WorldId);
         var delay = _options.WakeCap;
         var reason = DueWakeReason.Cap;
         var processed = 0;
@@ -79,7 +79,11 @@ public sealed class DueEngine<TSource>
                 _states[world.Id] = state = new DueWorldState();
             }
 
-            if (nudges.TryGetValue(world.Id, out var nudge))
+            if (allWorlds)
+            {
+                state.Apply(new DueNudge(world.Id, true, new HashSet<string>()));
+            }
+            else if (nudges.TryGetValue(world.Id, out var nudge))
             {
                 state.Apply(nudge);
             }
