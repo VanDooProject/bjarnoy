@@ -112,14 +112,14 @@ public static class SimulatorEndpoints
     /// expects one stack per type.
     /// </summary>
     private static bool TryParseStacks(
-        IReadOnlyList<UnitCountRequest> requested, out List<UnitStack> stacks, out string? badUnit)
+        IReadOnlyList<UnitCountRequest> requested, out IReadOnlyList<UnitStack> stacks, out string? badUnit)
     {
         var parsed = new List<UnitStack>();
-        stacks = parsed;
         foreach (var unit in requested)
         {
             if (!ArmyEndpoints.TryParseUnit(unit.Unit, out var type))
             {
+                stacks = [];
                 badUnit = unit.Unit;
                 return false;
             }
@@ -127,7 +127,7 @@ public static class SimulatorEndpoints
             parsed.Add(new UnitStack(type, unit.Count));
         }
 
-        stacks = [.. parsed.GroupBy(s => s.Type).Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))];
+        stacks = Army.MergeStacksByType(parsed, []);
         badUnit = null;
         return true;
     }
