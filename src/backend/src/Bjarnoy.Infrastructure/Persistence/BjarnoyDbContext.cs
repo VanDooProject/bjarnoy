@@ -69,8 +69,15 @@ public abstract class BjarnoyDbContext : DbContext
         }
     }
 
-    /// <summary>Commits the unit of work's transaction, if this context began one, then publishes the push outbox and runs the <see cref="OnCommitted"/> actions.</summary>
+    /// <summary>Commits the unit of work's transaction, if this context began one, then publishes (see <see cref="PublishCommitted"/>).</summary>
     internal async Task CommitUnitOfWorkAsync(CancellationToken cancellationToken)
+    {
+        await CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+        PublishCommitted();
+    }
+
+    /// <summary>Commits the unit of work's transaction, if this context began one. Publishes nothing: see <see cref="PublishCommitted"/>.</summary>
+    internal async Task CommitTransactionAsync(CancellationToken cancellationToken)
     {
         var transaction = _unitOfWorkTransaction;
         _unitOfWorkTransaction = null;
@@ -81,7 +88,11 @@ public abstract class BjarnoyDbContext : DbContext
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+    }
 
+    /// <summary>Publishes the push outbox and runs the <see cref="OnCommitted"/> actions. Only after this context's rows are committed.</summary>
+    internal void PublishCommitted()
+    {
         // First: an after-commit action that throws must not drop the events of changes that are committed.
         Outbox.OnCommitted();
 
