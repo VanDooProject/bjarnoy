@@ -690,7 +690,8 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
         var response = await edited.ReadStrictAsync<AdminArmyResponse>(Ct);
-        Assert.Equal(15, Assert.Single(response.Army.Stacks, s => s.Unit == "spearman").Count);
+        var spearmen = Assert.Single(response.Army.Stacks);
+        Assert.Equal(("spearman", 15), (spearmen.Unit, spearmen.Count));
 
         var listed = await client.GetFromJsonAsync<List<AdminArmyResponse>>(
             $"/api/v1/admin/armies?worldId={worldId}", ApiFixture.StrictJson, Ct);
