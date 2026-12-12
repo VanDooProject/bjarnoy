@@ -248,4 +248,39 @@ public sealed class SimulatorEndpointsTests(ApiFixture fixture) : IClassFixture<
         Assert.Equal("attacker", result.Winner);
         Assert.Equal(sieges, result.Siege is not null);
     }
+
+    [Fact]
+    public async Task The_same_unit_listed_twice_in_a_side_fights_as_one_stack_alongside_ranged_units()
+    {
+        using var client = _fixture.CreateClient();
+        var (accessToken, _) = await CreatePremiumUserAsync(client);
+        Authorize(client, accessToken);
+
+        var duplicated = new SimulatorRequest(
+            AttackerStacks: [new UnitCountRequest("axeman", 20), new UnitCountRequest("bowman", 10), new UnitCountRequest("axeman", 10)],
+            DefenderStacks: [new UnitCountRequest("spearman", 10), new UnitCountRequest("bowman", 8), new UnitCountRequest("spearman", 5)],
+            GuestDefenderStacks: [new UnitCountRequest("spearman", 3), new UnitCountRequest("spearman", 2)],
+            TowerLevel: 1,
+            Mission: "attack",
+            Seed: 4242);
+        var merged = duplicated with
+        {
+            AttackerStacks = [new UnitCountRequest("axeman", 30), new UnitCountRequest("bowman", 10)],
+            DefenderStacks = [new UnitCountRequest("spearman", 15), new UnitCountRequest("bowman", 8)],
+            GuestDefenderStacks = [new UnitCountRequest("spearman", 5)],
+        };
+
+        var duplicatedResponse = await client.PostJsonAsync("/api/v1/simulator", duplicated, Ct);
+        var mergedResponse = await client.PostJsonAsync("/api/v1/simulator", merged, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, duplicatedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, mergedResponse.StatusCode);
+        var duplicatedBody = await duplicatedResponse.Content.ReadAsStringAsync(Ct);
+        var mergedBody = await mergedResponse.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(mergedBody, duplicatedBody);
+
+        var result = await mergedResponse.ReadStrictAsync<SimulatorResponse>(Ct);
+        Assert.Single(result.AttackerLines, l => l.Unit == "axeman");
+        Assert.Contains(result.DefenderLines, l => l.VolleyLost > 0);
+    }
 }
