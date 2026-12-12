@@ -74,8 +74,6 @@ public class ConversationMemberEntity
 
     public Guid UserId { get; set; }
 
-    public UserEntity? User { get; set; }
-
     public DateTimeOffset JoinedAt { get; set; }
 
     /// <summary>The newest message this member has read; null = none.</summary>
@@ -104,8 +102,6 @@ public class MessageEntity
     public ConversationEntity? Conversation { get; set; }
 
     public Guid SenderUserId { get; set; }
-
-    public UserEntity? Sender { get; set; }
 
     public required string Body { get; set; }
 

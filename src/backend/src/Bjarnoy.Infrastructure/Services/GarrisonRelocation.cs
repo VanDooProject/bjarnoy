@@ -16,9 +16,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// and an army out in the field getting a new home. One place for the "nearest spot by route" choice and the food a
 /// walk takes from the stock, so the three cases cannot drift apart.
 /// </summary>
-internal sealed class GarrisonRelocation(GameDbContext dbContext)
+internal sealed class GarrisonRelocation(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>What a route over the world needs: terrain, rivers, and the walls of the army's owner.</summary>
     internal sealed record Routing(

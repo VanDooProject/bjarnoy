@@ -65,4 +65,14 @@ describe('RealmView', () => {
     expect(wrapper.findAll('figure.ground').map((f) => f.attributes('data-ground'))).toEqual(['grass', 'sand', 'forest', 'bog']);
     expect(wrapper.find('#claim').text()).toContain('longhouse');
   });
+
+  it('states the longhouse claim of 2, 3, 4 and 5 and the tower levels beyond 5 from the game numbers', () => {
+    const wrapper = mountPage('en');
+    expect(wrapper.find('#claim').text()).toContain('2 hexes away from it at level 1, 3 at level 2, 4 at level 3 and 5 from level 4 on');
+    const towers = wrapper.find('#towers').text();
+    expect(towers).toContain('as its level up to level 5');
+    expect(towers).toContain('From level 6 on a tower claims no more ground');
+    expect(towers).toContain('up to level 25');
+    expect(towers).toContain('1% defence per level');
+  });
 });

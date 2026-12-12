@@ -12,7 +12,7 @@ namespace Bjarnoy.Api.Auth.ApiKeys;
 /// A list rather than one id because a battle report has two parties and, in principle, two worlds; a report is
 /// allowed when any party's world is allowed.
 /// </remarks>
-public sealed class ApiKeyWorldResolver(GameDbContext dbContext)
+public sealed class ApiKeyWorldResolver(WorldDbContext dbContext)
 {
     public async Task<IReadOnlyList<Guid>> ForSettlementAsync(Guid settlementId, CancellationToken cancellationToken) =>
         await dbContext.Settlements.AsNoTracking()

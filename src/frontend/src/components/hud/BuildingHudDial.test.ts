@@ -61,12 +61,12 @@ describe('BuildingHudDial arc', () => {
     expect(arc().attributes('stroke-dasharray')).toBe('1 1');
   });
 
-  it('runs the arc clockwise for an upgrade and counter-clockwise for a raze, both from the top vertex', () => {
+  it('runs the arc clockwise for an upgrade and counter-clockwise for a raze order, both from the top vertex', () => {
     const pts = () => [...arc().attributes('d')!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
     mountDial({ progress: 0.4 });
     const cw = pts();
     wrapper!.unmount();
-    mountDial({ progress: 0.4, counterClockwise: true });
+    mountDial({ progress: 0.4, order: { ...running(NOW - 1000, NOW + 1000), raze: true } });
     const ccw = pts();
     // Top vertex: the first point of both, centred horizontally.
     expect(ccw[0]).toEqual(cw[0]);

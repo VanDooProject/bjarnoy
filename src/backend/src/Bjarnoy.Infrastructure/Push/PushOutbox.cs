@@ -5,7 +5,7 @@ namespace Bjarnoy.Infrastructure.Push;
 /// </summary>
 /// <remarks>
 /// <para>
-/// One per <see cref="Persistence.GameDbContext"/>, reached as <c>db.Outbox</c>, so a service adds its events next to
+/// One per <see cref="Persistence.BjarnoyDbContext"/> (the world and the account context each have their own), reached as <c>db.Outbox</c>, so a service adds its events next to
 /// the change that causes them and nothing needs injecting (hosted services create their own scopes and get the same
 /// behaviour). <see cref="PushOutboxInterceptor"/> moves the events along: <see cref="Add"/>ed events become
 /// "saved" once the save that follows succeeded, and are published straight away, or after the unit of work's

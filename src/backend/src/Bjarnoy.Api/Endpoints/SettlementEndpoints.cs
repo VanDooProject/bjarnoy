@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
@@ -171,7 +172,8 @@ public static class SettlementEndpoints
         FoundSettlementRequest request,
         HttpContext httpContext,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -205,7 +207,7 @@ public static class SettlementEndpoints
 
             return TypedResults.Created(
                 $"/api/v1/settlements/{entity.Id}",
-                await SettlementResponse.ForOwnerAsync(db, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+                await SettlementResponse.ForOwnerAsync(db, players, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
         }
 
         var problem = Problem(result.Rejection);
@@ -226,7 +228,7 @@ public static class SettlementEndpoints
     private static async Task<Results<Ok<SettlementResponse>, NotFound<ProblemDetails>>> Get(
         Guid settlementId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -257,7 +259,7 @@ public static class SettlementEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -340,7 +342,7 @@ public static class SettlementEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -630,7 +632,8 @@ public static class SettlementEndpoints
         Guid settlementId,
         RenameSettlementRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -658,14 +661,15 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> ClaimQuest(
         Guid settlementId,
         string questId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -696,7 +700,7 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> SlotRune(
@@ -704,7 +708,8 @@ public static class SettlementEndpoints
         Guid runeId,
         SlotRuneRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -713,24 +718,25 @@ public static class SettlementEndpoints
         var result = await settlements.SlotRuneAsync(
             settlementId, runeId, new HexCoord(request.Q, request.R), cancellationToken);
 
-        return await RuneResultToResponse(result, db, time, cancellationToken);
+        return await RuneResultToResponse(result, db, players, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> UnslotRune(
         Guid settlementId,
         Guid runeId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         var result = await settlements.UnslotRuneAsync(settlementId, runeId, cancellationToken);
 
-        return await RuneResultToResponse(result, db, time, cancellationToken);
+        return await RuneResultToResponse(result, db, players, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> RuneResultToResponse(
-        RuneResult result, GameDbContext db, TimeProvider time, CancellationToken cancellationToken)
+        RuneResult result, WorldDbContext db, IPlayerDirectory players, TimeProvider time, CancellationToken cancellationToken)
     {
         if (result.Outcome == RuneOutcome.SettlementNotFound)
         {
@@ -749,7 +755,7 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static string DescribeRune(RuneOutcome outcome) => outcome switch

@@ -68,7 +68,7 @@ public sealed record ConversationItemResponse(
                 : new ConversationLastMessageResponse(
                     last.Id,
                     last.SenderUserId,
-                    last.Sender?.DisplayName ?? last.Sender?.UserName ?? string.Empty,
+                    view.LastMessageSender?.DisplayName ?? view.LastMessageSender?.UserName ?? string.Empty,
                     last.Body.Length <= PreviewLength ? last.Body : last.Body[..PreviewLength],
                     last.Attachments.Count,
                     last.SentAt),

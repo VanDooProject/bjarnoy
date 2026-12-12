@@ -34,6 +34,7 @@ public sealed class ApiKeyAuthenticationHandler(
     ILoggerFactory loggerFactory,
     UrlEncoder encoder,
     GameDbContext dbContext,
+    WorldDbContext worldDb,
     TimeProvider timeProvider)
     : AuthenticationHandler<AuthenticationSchemeOptions>(options, loggerFactory, encoder)
 {
@@ -145,7 +146,7 @@ public sealed class ApiKeyAuthenticationHandler(
         // An anonymous player who registered since is a real account now: the grant stops working (fail closed), an
         // admin adds the new account to the key instead of the key following the claim on its own.
         if (anonymous is not null
-            && !await dbContext.Settlements.AnyAsync(
+            && !await worldDb.Settlements.AnyAsync(
                 s => s.OwnerId == anonymous.OwnerId && s.UserId == SystemUserIds.Abandoned, cancellationToken))
         {
             return AccountForbidden(key, requested, "The anonymous account was claimed or no longer exists.");

@@ -17,7 +17,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -2381,6 +2381,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<int>("ExtraQueueSlots")
+                        .HasColumnType("integer");
+
                     b.Property<Guid?>("GuildId")
                         .HasColumnType("uuid");
 
@@ -2456,6 +2459,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000001"),
                             CreatedAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            ExtraQueueSlots = 0,
                             IsPremium = false,
                             IsSystem = true,
                             NormalizedUserName = "abandoned",
@@ -2470,6 +2474,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000002"),
                             CreatedAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            ExtraQueueSlots = 0,
                             IsPremium = false,
                             IsSystem = true,
                             NormalizedUserName = "barbarians",
@@ -2484,6 +2489,7 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000003"),
                             CreatedAt = new DateTimeOffset(new DateTime(1970, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 0, 0, 0, 0)),
+                            ExtraQueueSlots = 0,
                             IsPremium = false,
                             IsSystem = true,
                             NormalizedUserName = "endboss",

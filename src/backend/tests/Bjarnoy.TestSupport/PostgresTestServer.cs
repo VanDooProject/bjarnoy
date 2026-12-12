@@ -1,3 +1,4 @@
+using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -176,5 +177,32 @@ public sealed class PostgresTestServer : IAsyncLifetime
         connection.Open();
         using var command = new NpgsqlCommand(sql, connection);
         command.ExecuteNonQuery();
+    }
+}
+
+/// <summary>Seeds the account rows that world tests need (settlements, guild members, ... point at a user by foreign key).</summary>
+public static class WorldTestSeeding
+{
+    /// <summary>
+    /// Saves <paramref name="users"/> through the account context on the same database as <paramref name="world"/>, right away:
+    /// the world context cannot hold <see cref="UserEntity"/> rows.
+    /// </summary>
+    public static void AddUsers(this WorldDbContext world, params UserEntity[] users)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+
+        using var account = new GameDbContext(
+            new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(world.Database.GetConnectionString()).Options);
+        account.Users.AddRange(users);
+        account.SaveChanges();
+    }
+
+    /// <summary>A world context on the database <paramref name="account"/> points at (reads and writes the same tables).</summary>
+    public static WorldDbContext AsWorld(this GameDbContext account)
+    {
+        ArgumentNullException.ThrowIfNull(account);
+
+        return new WorldDbContext(
+            new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(account.Database.GetConnectionString()).Options);
     }
 }
