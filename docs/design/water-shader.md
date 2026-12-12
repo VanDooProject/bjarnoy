@@ -1235,7 +1235,7 @@ edge), so the lake end of the hex is still.
 `uRiverPsi`. `waterDebugFlags.riverStyle` (`uRiverStyle`), a select in the debug panel: 0 ripple arcs, 1 toon strands,
 2 cartoon bands, 3 flow streaks, **4 bands + streaks (default)**. `uRiverAlpha` is `RIVER_ALPHA = 0.5` times
 `riverBrightness`, `uRiverColor` `0xcce9ff`, `uRiverScale` the noise cells per world unit (6 per tile).
-- Common: the phase `theta' = theta + uRiverSpeed * uTime`, `uRiverSpeed = 0.8 * 2 pi` rad/s (`riverSpeed` scales it), moves
+- Common: the phase `theta' = theta + uRiverSpeed * uTime`, `uRiverSpeed = 0.4 * 2 pi` rad/s (`riverSpeed` scales it), moves
   towards the out edge; the marks fade in over the first quarter of `B` (4 texels). The flow direction on the ground used by the drifting
   marks is perpendicular to `grad psi` (central differences over 16 world units): `psi` rises to the left of the flow, so `down = (-grad.y, grad.x)` (`riverDown`).
 - 0, ripple arcs: thin crests where `cos theta'` is near 1 (`smoothstep(0.85, 0.985, .)`, about a fifth of a wavelength), broken up
@@ -1254,7 +1254,7 @@ edge), so the lake end of the hex is still.
   drift (`riverDrift`, `riverLobes`): two layers of a hashed grid half a cycle apart, each shifted along the flow and faded by a triangle that is
   zero when it resets (a continuous noise field cross-faded this way shows no net motion). Speed in world units per second =
   `shift * rate / (grid * uRiverScale)`, `RIVER_DRIFT` in `riverShader.ts`; `gain` is the factor the recorded clips needed on top of
-  the ripples' `0.8 * 12 texels * 1.68` so the visible marks match the crests, checked in `WaterLayer.test.ts`.
+  the ripples' `0.4 * 12 texels * 1.68` so the visible marks match the crests, checked in `WaterLayer.test.ts`.
 
 **Debug views.** `showRiverFlow` colours the river by the static ripple phase (hue `theta`, brightness the intensity): it shows
 that the bands cross the channel and are continuous across seams. `riverFlow` off draws nothing (the painted water is still).
@@ -1366,6 +1366,7 @@ export interface WaterDebugFlags {
   bogLakeSheen: boolean;        // default false
   bogLakeCatsPaws: boolean;     // default false
   bogLakeBlops: boolean;        // default true — micro curls appearing at random on the lake, independent of the wind
+  waterCache: boolean;          // default true — sea and river shaded into one cached texture (waterCache.ts); off draws the meshes directly
 }
 export interface WaterDebugTuning {
   foamWidthHexes: number;  // 0.3 — the band is in world units, so this is sized

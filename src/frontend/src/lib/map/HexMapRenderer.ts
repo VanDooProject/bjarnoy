@@ -78,8 +78,9 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { MotionClock, ShaderStateWatch, WATER_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
+import { WaterCache } from './water/waterCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
@@ -2134,7 +2135,6 @@ export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): numb
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
-  | 'riverFlow'
   | 'bogLake'
   | 'terrainBase'
   | 'bogEdges'
@@ -2173,8 +2173,8 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
- * `riverFlow` (the river flow's own mesh, water-shader.md §4.4e) follows `water` directly in both modes, so it draws over the
- * water mesh's beach foam. It only has anything to draw in settlement mode.
+ * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
+ * shaded into one cached texture (WaterCache). The river only has anything to draw in settlement mode.
  *
  * Note what is deliberately *not* here: `terrainBase` is not split into sea and
  * land halves with the mesh between them. Every tile in the pack, water
@@ -2198,8 +2198,8 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   // The bog lake gust sits right on the ground art it shades, under `bogEdges`: the bog edge fringe paints moss over the rim of a lake
   // tile, and the lake mask (baked from the tile art alone) can't know that, so anything drawn later has to cover the gust, not take it.
   return mode === 'world'
-    ? ['water', 'riverFlow', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
-    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', 'riverFlow', ...settlementRest];
+    ? ['water', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
+    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', ...settlementRest];
 }
 
 /**
@@ -2475,6 +2475,7 @@ export class HexMapRenderer {
   // here because which view this is decides whether it draws a sea body at all
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
+  private waterCache: WaterCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2915,8 +2916,13 @@ export class HexMapRenderer {
   private renderRequested = true;
   // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
   private readonly shaderWatch = new ShaderStateWatch();
-  // The 30 fps cap of the map's motion (water, lakes, fog drift, building clips); see onTick.
+  // The 30 fps cap of the map's motion (lakes, fog drift, building clips); see onTick.
   private readonly motionClock = new MotionClock();
+  // The water's own 10 fps cap (sea, river, the world map's wave squiggles): `mapAnimMs` only advances on its steps.
+  private readonly waterMotionClock = new MotionClock(WATER_MOTION_STEP_MS);
+  // The squiggles are redrawn on a water step, after a rebuild placed new ones, and when the zoom changed (their fade follows it).
+  private wavesStale = true;
+  private wavesDrawnAtZoom = Number.NaN;
   /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
   private motionNowMs = performance.now();
   // `confineCamera` option: user input stays enabled but is clamped to these
@@ -2939,6 +2945,7 @@ export class HexMapRenderer {
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
+    this.waterCache = new WaterCache(this.waterLayer.mesh, this.waterLayer.river.mesh);
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
@@ -3126,8 +3133,7 @@ export class HexMapRenderer {
   /** §3's layer stack, by name — shared by mount() (initial child order) and setMode() (reorder on a mode switch). */
   private layersByName(): Record<WorldLayerName, Container> {
     return {
-      water: this.waterLayer.mesh,
-      riverFlow: this.waterLayer.river.mesh,
+      water: this.waterCache.slot,
       bogLake: this.bogLakeLayer.mesh,
       terrainBase: this.terrainBase.container,
       bogEdges: this.bogEdgeLayer,
@@ -3336,6 +3342,7 @@ export class HexMapRenderer {
     this.app.renderer.resize(width, height);
     // Resizing clears the canvas.
     this.renderRequested = true;
+    this.waterCache.invalidate();
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     // The fog filter's target follows the canvas; the old size's targets are freed.
@@ -3382,7 +3389,7 @@ export class HexMapRenderer {
 
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
   private watchShaders() {
-    const meshes = [this.waterLayer.mesh, this.waterLayer.river.mesh, this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    const meshes = [this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
     for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
     this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
   }
@@ -3402,13 +3409,15 @@ export class HexMapRenderer {
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // Water, lakes, fog drift and building clips step at a capped 30 fps (MotionClock): a tick that is not a step leaves them as
-    // they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover) runs per tick.
+    // Lakes, fog drift and building clips step at a capped 30 fps, the water at 10 fps (MotionClock): a tick that is not a step
+    // leaves them as they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover)
+    // runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
+    const waterDelta = this.waterMotionClock.step(this.app!.ticker.deltaMS);
+    // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
+    if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
     if (motionDelta !== null) {
       this.motionNowMs = performance.now();
-      // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
-      this.mapAnimMs += motionDelta * waterDebugTuning.mapAnimationSpeed;
       this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
     }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
@@ -3460,7 +3469,7 @@ export class HexMapRenderer {
       this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
     }
     if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
-      if (motionDelta !== null) this.drawWaves();
+      if (waterDelta !== null || this.wavesStale || this.camera.zoom !== this.wavesDrawnAtZoom) this.drawWaves();
     }
     // Not drawing them this frame costs nothing, and a stale reading of what
     // they used to cost would be worse than no reading.
@@ -3470,6 +3479,7 @@ export class HexMapRenderer {
     // the gesture that owes it ends.
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
+    if (this.waterCache.update({ renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() })) this.renderRequested = true;
     this.bogLakeLayer.tick(this.animClockMs);
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
@@ -4364,6 +4374,11 @@ export class HexMapRenderer {
   /** How many of those ticks issued a render (see `renderedFrames`). Read-only, for perf checks: an idle map holds it still. */
   get drawnFrames(): number {
     return this.drawn;
+  }
+
+  /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
+  get waterShadeCount(): number {
+    return this.waterCache.shadeCount;
   }
 
   /**
@@ -5415,6 +5430,7 @@ export class HexMapRenderer {
     this.waterLayer.setRiverFlowTexture(this.riverFlow.draw(renderer, this.riverFlowEntries, TILE_W), this.riverFlow.rect, this.riverFlow.psiTexture);
     // Both masks are render textures the water shaders sample: redrawn in place, the same source object changes content.
     this.renderRequested = true;
+    this.waterCache.invalidate();
   }
 
   /**
@@ -5946,6 +5962,7 @@ export class HexMapRenderer {
     if (WAVE_STROKE * this.camera.zoom < WAVE_MIN_STROKE_PX) {
       this.wavePoints = [];
       this.syncWavePool();
+      this.wavesStale = true;
       fogPerfStats.waveDrawnCount = 0;
       fogPerfStats.waveCulledCount = 0;
       return;
@@ -5992,6 +6009,7 @@ export class HexMapRenderer {
     }
     this.wavePoints = points;
     this.syncWavePool();
+    this.wavesStale = true;
     fogPerfStats.waveDrawnCount = points.length;
     fogPerfStats.waveCulledCount = culled;
   }
@@ -6049,6 +6067,8 @@ export class HexMapRenderer {
   // zip 7 prototype's `vr-swell`: each wave nudges up-and-right and back,
   // independently timed — not a scrolling/drifting pattern.
   private drawWaves() {
+    this.wavesStale = false;
+    this.wavesDrawnAtZoom = this.camera.zoom;
     if (this.wavePoints.length === 0) {
       this.waveLayer.visible = false;
       fogPerfStats.waveDrawMs = 0;
@@ -8006,6 +8026,7 @@ export class HexMapRenderer {
     this.drawMillReach(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
+    this.waterCache.invalidate();
     this.syncSeaBackdrop();
     // World mode draws no sea tiles, so nothing is dry there.
     this.waterDryEntries = [];
@@ -8080,6 +8101,7 @@ export class HexMapRenderer {
     this.fogDesaturateFilter.destroy();
     this.whiteMistLayer.destroy();
     this.fogField.destroy();
+    this.waterCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();
     this.riverFlow.destroy();

@@ -122,6 +122,39 @@ Docs pages (the tile docs, the wasted lands page) play their own clips with
 `useAnimationClock`: frozen under Off, and under reduced motion unless the
 setting is On. They don't run the fps governor.
 
+## Redraws and motion rates
+
+The map draws a frame only when something visible changed (`renderOnChange.ts`): a camera move, hover, markers, a
+texture or a shader uniform. Its motion steps at capped rates, each a `MotionClock`:
+
+| Motion | Steps per second |
+| --- | ---: |
+| Water: sea, river flow, the world map's wave squiggles (`WATER_MOTION_STEP_MS`) | 10 |
+| Fog drift, lake gusts, building clips (`MOTION_STEP_MS`) | 30 |
+
+The water runs the most expensive shader on the map and moves slowly (the river's ripples at 0.4 periods per second),
+so 10 steps a second read as smooth. A frame drawn for another reason (a pan, a fog step) still draws the water as of its
+last step.
+
+## Water texture cache
+
+The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. They are shaded into one texture that covers the
+viewport plus a 10% margin on each side (`water/waterCache.ts`), and every frame that does not need new water pixels draws that texture as a
+sprite in the water's layer slot instead of running both shaders again.
+
+- The texture is re-shaded on a water motion step, a shader or mask change (a uniform, a bound texture, rebuilt geometry), a pan past the
+  margin, and a zoom: while zooming at most 10 times a second (the old texture is shown stretched in between), and once more when the zoom
+  settles.
+- Every other frame (a hover change, a fog drift step, a building clip step, a pan inside the margin) draws the texture: one texture copy.
+- With water motion Off the clock stands still, so the shader only runs on a camera move past the margin or a zoom.
+- Cost: one extra RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes, about 30 MB on a 1440x900 screen at 2x.
+- The debug flag `waterCache` (Water debug panel, "Cached water texture") switches it off: the meshes then sit in the world container and
+  run on every drawn frame, as before.
+- Measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each), cache on vs
+  off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle 36.5 → 29.3 ms;
+  the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no shades
+  while the camera stands still.
+
 ## Hidden tabs and covered maps
 
 The Pixi ticker stops when the tab is hidden (`document.hidden`) and starts
