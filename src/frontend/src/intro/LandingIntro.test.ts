@@ -9,6 +9,7 @@ import { IDLE_DIM_MS } from './useIdleDim';
 import { beatsFor, CLIP_MS, holdMinMs, VOICE_TAIL_MS } from './introVoice';
 import { buildTimeline, fmtTime, selectBeats } from './timeline';
 import { advanceAndRender } from '../test/advanceAndRender';
+import { mapCovered } from '../composables/useMapCover';
 
 // jsdom has no canvas 2D context; the texture is irrelevant to the host's behaviour.
 vi.mock('./fogTexture', () => ({ introFogUrl: () => 'data:image/png;base64,' }));
@@ -313,6 +314,52 @@ describe('LandingIntro', () => {
       await map().trigger('click');
       await w.setProps({ loaded: true });
       expect(w.emitted('close')).toHaveLength(1);
+    });
+  });
+
+  describe('map cover', () => {
+    it('covers the map on the landing page and while playing, until the exit beat starts the fade', async () => {
+      const w = await mountIntro({ playNow: false });
+      expect(mapCovered.value).toBe(true);
+      await w.get('[data-testid="landing-hear"]').trigger('click');
+      expect(phase(w)).toBe('playing');
+      expect(mapCovered.value).toBe(true);
+      await w.setProps({ loaded: true });
+      await w.get('[data-testid="intro-skip"]').trigger('click');
+      expect(phase(w)).toBe('exiting');
+      expect(w.classes()).toContain('is-fading');
+      expect(mapCovered.value).toBe(false);
+      await vi.advanceTimersByTimeAsync(EXIT_MS);
+      expect(w.emitted('done')).toHaveLength(1);
+      expect(mapCovered.value).toBe(false);
+    });
+
+    it('lifts the cover on "Go to the map" and on Esc', async () => {
+      const w = await mountIntro({ playNow: false, loaded: true });
+      expect(mapCovered.value).toBe(true);
+      await w.get('[data-testid="landing-map"]').trigger('click');
+      expect(mapCovered.value).toBe(false);
+      const v = await mountIntro();
+      expect(mapCovered.value).toBe(true);
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await flushPromises();
+      expect(v.emitted('close')).toHaveLength(1);
+      expect(mapCovered.value).toBe(false);
+    });
+
+    it('loop: keeps the map covered through the landfall, which does not fade', async () => {
+      const w = await mountIntro({ mode: 'loop' });
+      const total = BEATS_EN.reduce((t, b) => t + (b.role === 'hold' ? holdMinMs('en') : b.durationMs), 0);
+      await advanceAndRender(total - EXIT_MS + 1);
+      expect(phase(w)).toBe('exiting');
+      expect(mapCovered.value).toBe(true);
+    });
+
+    it('gives the cover back when unmounted', async () => {
+      const w = await mountIntro();
+      expect(mapCovered.value).toBe(true);
+      w.unmount();
+      expect(mapCovered.value).toBe(false);
     });
   });
 

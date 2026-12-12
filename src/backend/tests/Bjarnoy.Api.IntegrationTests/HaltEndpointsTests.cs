@@ -97,7 +97,7 @@ public sealed class HaltEndpointsTests : IAsyncLifetime
         await WithDbAsync(async db =>
         {
             var world = await db.Worlds.SingleAsync(w => w.Id == setup.WorldId, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
             return Enumerable.Range(-4, 9)
                 .SelectMany(dr => Enumerable.Range(-4, 9).Select(dq => new HexCoord(home.Q + dq, home.R + dr)))
                 .Where(h => h.DistanceTo(home) == 4 && sampler.TerrainAt(h) == Terrain.Grass)

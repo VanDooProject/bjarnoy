@@ -1387,8 +1387,8 @@ public sealed partial record Army
             .FirstOrDefault() ?? camp;
     }
 
-    /// <summary>Merges two stack lists into one, aggregated by type.</summary>
-    internal static IReadOnlyList<UnitStack> MergeStacksByType(
+    /// <summary>Merges two stack lists into one, aggregated by type, in the order each type first appears.</summary>
+    public static IReadOnlyList<UnitStack> MergeStacksByType(
         IReadOnlyList<UnitStack> a, IReadOnlyList<UnitStack> b) =>
         a.Concat(b)
             .GroupBy(s => s.Type)

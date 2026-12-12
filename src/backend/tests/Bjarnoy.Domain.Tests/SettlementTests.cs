@@ -48,11 +48,12 @@ public class BuildingCatalogueTests
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 3)]
-    [InlineData(3, 3)]
-    [InlineData(4, 3)]
-    [InlineData(10, 3)]
-    [InlineData(30, 3)]
-    public void Longhouse_ClaimRadius_is_2_at_level_1_and_3_from_level_2_on(int level, int expectedRadius)
+    [InlineData(3, 4)]
+    [InlineData(4, 5)]
+    [InlineData(5, 5)]
+    [InlineData(10, 5)]
+    [InlineData(30, 5)]
+    public void Longhouse_ClaimRadius_is_2_3_4_at_levels_1_to_3_and_5_from_level_4_on(int level, int expectedRadius)
     {
         Assert.Equal(expectedRadius, BuildingCatalogue.Get(BuildingType.Longhouse, level).ClaimRadius);
         Assert.Equal(expectedRadius, Settlement.ClaimRadiusForLonghouseLevel(level));
@@ -63,7 +64,9 @@ public class BuildingCatalogueTests
     [InlineData(2, 2)]
     [InlineData(3, 3)]
     [InlineData(5, 5)]
-    public void Tower_ClaimRadius_grows_one_hex_per_level_starting_at_level_1(int level, int expectedRadius)
+    [InlineData(6, 5)]
+    [InlineData(25, 5)]
+    public void Tower_ClaimRadius_grows_one_hex_per_level_up_to_5_and_stops_there(int level, int expectedRadius)
     {
         Assert.Equal(expectedRadius, BuildingCatalogue.Get(BuildingType.Tower, level).ClaimRadius);
     }
@@ -106,12 +109,12 @@ public class BuildingCatalogueTests
     }
 
     [Theory]
-    [InlineData(6)] // Tower tops out at 5
+    [InlineData(26)] // Tower tops out at 25
     [InlineData(int.MaxValue)]
     public void TowerClaimRadius_clamps_a_too_high_level_instead_of_returning_zero(int towerLevel)
     {
         Assert.Equal(
-            BuildingCatalogue.Get(BuildingType.Tower, 5).ClaimRadius,
+            BuildingCatalogue.Get(BuildingType.Tower, 25).ClaimRadius,
             Settlement.TowerClaimRadius(towerLevel));
     }
 

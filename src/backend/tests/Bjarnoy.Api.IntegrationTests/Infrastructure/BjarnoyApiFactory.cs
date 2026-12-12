@@ -281,7 +281,7 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
-            services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(Race));
+            services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(Race));
 
             // Every push event the app publishes is recorded (and still delivered), for the tests that assert on them.
             services.RemoveAll<IEventBus>();

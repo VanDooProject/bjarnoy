@@ -43,7 +43,7 @@ public sealed record ProfileData(UserEntity User, int SettlementCount);
 /// issue #41) rather than a profile-only one — that service, and
 /// <c>AdminReportEndpoints</c>, own listing and resolving reports.
 /// </summary>
-public sealed class ProfileService(GameDbContext dbContext, ReportService reportService)
+public sealed class ProfileService(GameDbContext dbContext, WorldDbContext worldDb, ReportService reportService)
 {
     /// <summary>
     /// The account-level locale values <see cref="UpdateLocaleAsync"/> accepts —
@@ -78,7 +78,7 @@ public sealed class ProfileService(GameDbContext dbContext, ReportService report
 
     private async Task<ProfileData> WithSettlementCountAsync(UserEntity user, CancellationToken cancellationToken)
     {
-        var settlementCount = await _dbContext.Settlements
+        var settlementCount = await worldDb.Settlements
             .CountAsync(s => s.UserId == user.Id, cancellationToken)
             .ConfigureAwait(false);
 

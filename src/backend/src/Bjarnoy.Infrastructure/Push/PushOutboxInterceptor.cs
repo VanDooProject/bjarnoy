@@ -45,7 +45,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
     private void Stage(DbContext? context)
     {
-        if (context is not GameDbContext db)
+        if (context is not BjarnoyDbContext db)
         {
             return;
         }
@@ -56,7 +56,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
     private static void Saved(DbContext? context)
     {
-        if (context is GameDbContext db)
+        if (context is BjarnoyDbContext db)
         {
             db.Outbox.OnSaved(commitPending: db.UnitOfWorkActive);
         }

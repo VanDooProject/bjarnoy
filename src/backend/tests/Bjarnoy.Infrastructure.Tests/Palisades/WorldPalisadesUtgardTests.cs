@@ -25,8 +25,8 @@ public sealed class WorldPalisadesUtgardTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static IslandEntity Island(Guid worldId, int index, bool wasted, params UtgardWallRecord[] walls) => new()
     {

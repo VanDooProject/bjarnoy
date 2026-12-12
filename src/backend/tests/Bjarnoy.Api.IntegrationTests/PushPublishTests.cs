@@ -87,10 +87,10 @@ public sealed class PushPublishTests : IAsyncLifetime
         return new Scene(client, world.Id, settlement, grass);
     }
 
-    private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> query)
+    private async Task<T> WithDbAsync<T>(Func<WorldDbContext, Task<T>> query)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
-        return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
     }
 
     /// <summary>Places a finished building on a hex straight in the database, for the commands that need one standing.</summary>

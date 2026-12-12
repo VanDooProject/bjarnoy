@@ -1,10 +1,12 @@
 import { computed, onScopeDispose, ref, toValue, watch, type MaybeRefOrGetter } from 'vue';
 
 /**
- * How many surfaces currently hide the settlement map completely (today: the
- * opaque fullscreen route modal on phones). While any does, nobody can see
- * the map, so `useHexMapRenderer` stops its Pixi ticker instead of spending
- * CPU/GPU/battery on frames behind an opaque panel.
+ * How many surfaces currently hide the settlement map completely (the opaque
+ * fullscreen route modal on phones, the landing intro until its fade-out).
+ * While any does, nobody can see the map, so `useHexMapRenderer` stops its
+ * Pixi ticker instead of spending CPU/GPU/battery on frames behind an opaque
+ * panel. Module state, not app state: the landing intro runs on its own Vue
+ * app next to the main one and counts into the same ref.
  */
 const coverCount = ref(0);
 

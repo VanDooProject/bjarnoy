@@ -71,11 +71,11 @@ public sealed record GuildCapsSummary(int MemberCap, int MaxActivePeaceTreaties)
 /// audit log, a shared guild bank, and more).
 /// </summary>
 public sealed class GuildService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<GuildService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<GuildService> _logger = logger;
 

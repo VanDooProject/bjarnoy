@@ -109,8 +109,8 @@ public sealed class ArmyWalkedGroundEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var worldEntity = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
 
         foreach (var candidate in terrain.Keys.OrderBy(c => c.DistanceTo(start)).ThenBy(c => c.Q).ThenBy(c => c.R))
         {

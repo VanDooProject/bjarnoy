@@ -117,8 +117,8 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
     private async Task<HexCoord> FindNewestCentreAsync(GameDbContext db, Guid worldId, HexCoord oldestCentre, int reach)
     {
         var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
         bool Plain(HexCoord c) => sampler.TerrainAt(c) is Terrain.Grass or Terrain.Sand or Terrain.Forest && !rivers.IsRiver(c);
 
         var distance = (2 * reach) + 1;
