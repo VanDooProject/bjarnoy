@@ -323,7 +323,7 @@
       "reindeerherder": "A herder's hut and a pen of reindeer on open grassland — the settlement's first food building, available from the start.",
       "farm": "Grows food on open grassland, keeping the longhouse table full. Only buildable on a Wheat-soil island (a Pumpkin-soil island grows Pumpkin Farms instead), from Longhouse 4 behind a level-3 Reindeer Herder (it and Pumpkin Farm share one tech-tree card).",
       "storagehouse": "Extra room for the harvest, on grass. A resource stops being produced once it reaches the storage limit, so a full store wastes output.",
-      "tower": "A watch built on grass, sand, forest or plain bog moss at the border, pushing the claimed ground further out. A tower only claims ground, and only sees, while it is chained to one of your longhouses: it has to stand on ground that a longhouse or another connected tower claims. If a tower in the chain falls, every tower beyond it is cut off and claims nothing until the link is rebuilt. Cut-off towers do not count against your tower limit. Buildings the realm no longer reaches stop working and lose levels over time until your realm reaches them again; at level 0 they are gone.",
+      "tower": "A watch built on grass, sand, forest or plain bog moss at the border, pushing the claimed ground further out: one ring per level up to level 5, after that its levels (up to 25) add sight and 1% defence each. A tower only claims ground, and only sees, while it is chained to one of your longhouses: it has to stand on ground that a longhouse or another connected tower claims. If a tower in the chain falls, every tower beyond it is cut off and claims nothing until the link is rebuilt. Cut-off towers do not count against your tower limit. Buildings the realm no longer reaches stop working and lose levels over time until your realm reaches them again; at level 0 they are gone.",
       "fishinghut": "A dock over shallow water, fishing the shallows a farm never could. It also stands on stilts on a bog-lake shore, on a field with water on one, two or three sides.",
       "pumpkinfarm": "Pumpkins instead of grain on grass, yielding more than Farm. Only buildable on a Pumpkin-soil island (the game picks each island's soil, not the player); there it replaces the Farm.",
       "shrineofthor": "Raised to Thor on grass, behind a level-5 Smithy — the war god's favour raises the attack of your land units (+10% at level 1, +22% at level 5). A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
@@ -1777,12 +1777,13 @@
     "intro": "The ground you hold is your realm, drawn on the map with a blue border. Other realms show their own colour: green for members of your guild, purple for guilds at peace with yours, red for everyone else. Where two realms meet, you see both borders side by side. The longhouse claims the first rings round itself; beyond them your realm only grows through towers at its border.",
     "claim": {
       "heading": "Your longhouse's claim",
-      "body": "The {longhouse} claims every hex up to {level1} hexes away from it at level 1, and up to {level2} hexes from level 2 on. That is as far as it reaches: higher longhouse levels do not move the border any further.",
+      "body": "The {longhouse} claims every hex up to {level1} hexes away from it at level 1, {level2} at level 2, {level3} at level 3 and {level4} from level 4 on. That is as far as it reaches: higher longhouse levels do not move the border any further.",
       "destroyed": "Once a settlement's longhouse is destroyed, the settlement is gone. Its other buildings, towers included, belong to no one: they claim nothing and slowly decay. A realm that reaches them, yours or another player's, takes them over."
     },
     "towers": {
       "heading": "Towers push the border out",
-      "body": "From Longhouse level {level} you can build a {tower}. It claims the hexes around itself, as many rings as its level: level 1 claims its neighbours, level 2 two rings, and so on.",
+      "body": "From Longhouse level {level} you can build a {tower}. It claims the hexes around itself, as many rings as its level up to level {maxRings}: level 1 claims its neighbours, level 2 two rings, and so on.",
+      "levels": "From level {from} on a tower claims no more ground, but it keeps growing up to level {max}: it sees further and adds {percent}% defence per level when a settlement is attacked.",
       "rules": {
         "inside": "A tower has to stand inside your realm. Build one at the border and the border moves out round it.",
         "chain": "A tower may also stand on ground only another tower has claimed. Its rings then reach further still, so a realm grows tower by tower across an island.",
