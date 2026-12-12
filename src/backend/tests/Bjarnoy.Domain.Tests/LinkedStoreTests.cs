@@ -540,6 +540,33 @@ public sealed class LinkedStoreTests
         Assert.True(store.Realm.Holds(new HexCoord(4, 0)));
     }
 
+    [Fact]
+    public void Creating_a_store_writes_no_coverage_rows_and_a_settle_without_an_event_keeps_the_stored_ones()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var member = Member(CentreA, ResourceAmounts.Zero);
+        var context = new RealmClaimContext(mine, [], []);
+
+        var store = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, context);
+
+        // The resolve at creation only reads: the store has resolved its realm but holds no rows to store.
+        Assert.Empty(store.Coverage);
+        Assert.NotNull(store.InitialClaims);
+        Assert.True(store.InitialClaims!.Holds(mine, CentreA));
+
+        // The first settle step writes the rows, at the instant of the step.
+        store.SettleTo(T0.AddMinutes(5));
+        Assert.NotEmpty(store.Coverage);
+        Assert.All(store.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
+
+        // Stored rows with an earlier time are kept by a later step.
+        var again = LinkedStore.Create([new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty,
+            new RealmClaimContext(mine, [], [.. store.Coverage]));
+        again.SettleTo(T0.AddMinutes(30));
+        Assert.All(again.Coverage, c => Assert.Equal(T0.AddMinutes(5), c.Since));
+    }
+
     // ------------------------------------------------------------------ next event
 
     [Fact]

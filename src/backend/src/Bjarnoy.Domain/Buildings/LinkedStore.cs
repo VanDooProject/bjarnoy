@@ -55,6 +55,7 @@ public sealed class LinkedStore
     private readonly RealmClaimContext? _claimContext;
     private IReadOnlyCollection<ClaimCoverage> _coverage;
     private double _speedFactor;
+    private bool _readOnlyRelink;
 
     // Latest relink: the structural components (every member) and the mechanical groups (members already in force).
     private IReadOnlyList<IReadOnlyList<Guid>> _components = [];
@@ -83,10 +84,22 @@ public sealed class LinkedStore
     public ConnectedRealm Realm { get; private set; }
 
     /// <summary>
-    /// The coverage rows of the whole island as of the latest resolve (the stored ones when nothing was resolved yet); empty without a
+    /// The coverage rows of the whole world as of the latest settle step (the stored ones when nothing was settled yet); empty without a
     /// <see cref="RealmClaimContext"/>. What the caller stores.
     /// </summary>
     public IReadOnlyCollection<ClaimCoverage> Coverage => _coverage;
+
+    /// <summary>
+    /// The claims of the world as the latest relink resolved them (the realm of this store against the other realms of its
+    /// <see cref="RealmClaimContext"/>); <see langword="null"/> without a context.
+    /// </summary>
+    public RealmClaims? Claims { get; private set; }
+
+    /// <summary>
+    /// The claims of the world as stored: the resolve <see cref="Create"/> did before anything was settled, which never writes
+    /// coverage rows. <see langword="null"/> without a context.
+    /// </summary>
+    public RealmClaims? InitialClaims { get; private set; }
 
     /// <summary>All member ids, oldest first (<c>FoundedAt</c>, then <c>Id</c>).</summary>
     public IReadOnlyList<Guid> MemberIds => [.. _slots.Select(s => s.Id)];
@@ -115,7 +128,13 @@ public sealed class LinkedStore
         {
             Cursor = slots.Min(s => s.JoinedAt),
         };
+
+        // The first resolve only reads: rows are written by the settle that makes the claim change, at the instant of the event
+        // (docs/tech/realm-claims.md, "Time of a coverage row").
+        store._readOnlyRelink = true;
         store.Normalize(store.Cursor);
+        store._readOnlyRelink = false;
+        store.InitialClaims = store.Claims;
         return store;
     }
 
@@ -341,7 +360,12 @@ public sealed class LinkedStore
             // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
             // covered since t, and the stored rows of the other realms keep theirs.
             var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants);
-            _coverage = claims.Coverage;
+            Claims = claims;
+            if (!_readOnlyRelink)
+            {
+                _coverage = claims.Coverage;
+            }
+
             Realm = ConnectedRealm.FromClaims(claims, context.Key, settlements);
         }
         else
