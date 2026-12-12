@@ -5480,32 +5480,6 @@ export class HexMapRenderer {
     return waterMaskTerrainFor(this.options.worldModel);
   }
 
-  /**
-   * True only when it's certain no settlement's fog influence
-   * (exploredRadius + FOG_TERRAIN_CULL_HEXES, converted to world-space
-   * pixels) reaches anywhere into `rect` — i.e. every hex in the current
-   * viewport sits under fully opaque unknown fog, so terrain/wave/border
-   * work for the whole rebuild can be skipped (the fog mesh paints over all
-   * of it regardless).
-   *
-   * This checks settlement *positions* — O(settlements) — rather than
-   * scanning every visible hex's isExplored/distanceBeyondExplored. An
-   * earlier version did exactly that per-hex scan, checking `coords` and
-   * bailing out at the first explored hex it found — cheap in principle (no
-   * geometry, just lookups), but wrong in practice: raster (column-major)
-   * scan order has no relationship to distance from a settlement, so for a
-   * *mixed* viewport (a settlement's own default world-map view, not a
-   * deep-ocean pan) the scan could walk a large fraction of a low-zoom
-   * viewport's thousands of hexes before reaching the one explored hex that
-   * lets it return false — on every rebuild, even though the answer never
-   * changes. Measured ~1.7x *slower* per rebuild than before this
-   * optimisation existed at all, for exactly the common "looking at your
-   * own island" case it was never supposed to touch. A bounding check
-   * against known settlement positions answers the same question in a
-   * small, fixed number of comparisons regardless of viewport hex count —
-   * and, being generous rather than exact about the radius, can only ever
-   * *under*-apply the optimisation (safe), never wrongly skip real content.
-   */
   /** Whether the last `fogInView()` found fog-free ground only (the fog work was skipped). */
   get fogSkipped(): boolean {
     return this.fogSkippedLast;
@@ -5555,6 +5529,32 @@ export class HexMapRenderer {
   } | null = null;
   private fogSkippedLast = false;
 
+  /**
+   * True only when it's certain no settlement's fog influence
+   * (exploredRadius + FOG_TERRAIN_CULL_HEXES, converted to world-space
+   * pixels) reaches anywhere into `rect` — i.e. every hex in the current
+   * viewport sits under fully opaque unknown fog, so terrain/wave/border
+   * work for the whole rebuild can be skipped (the fog mesh paints over all
+   * of it regardless).
+   *
+   * This checks settlement *positions* — O(settlements) — rather than
+   * scanning every visible hex's isExplored/distanceBeyondExplored. An
+   * earlier version did exactly that per-hex scan, checking `coords` and
+   * bailing out at the first explored hex it found — cheap in principle (no
+   * geometry, just lookups), but wrong in practice: raster (column-major)
+   * scan order has no relationship to distance from a settlement, so for a
+   * *mixed* viewport (a settlement's own default world-map view, not a
+   * deep-ocean pan) the scan could walk a large fraction of a low-zoom
+   * viewport's thousands of hexes before reaching the one explored hex that
+   * lets it return false — on every rebuild, even though the answer never
+   * changes. Measured ~1.7x *slower* per rebuild than before this
+   * optimisation existed at all, for exactly the common "looking at your
+   * own island" case it was never supposed to touch. A bounding check
+   * against known settlement positions answers the same question in a
+   * small, fixed number of comparisons regardless of viewport hex count —
+   * and, being generous rather than exact about the radius, can only ever
+   * *under*-apply the optimisation (safe), never wrongly skip real content.
+   */
   private isEntirelyDeepFog(rect: { minX: number; minY: number; maxX: number; maxY: number }): boolean {
     const { worldModel } = this.options;
     // Ground the server's mask leaves clear (explored earlier, no vision discs any more) is not under opaque fog.
