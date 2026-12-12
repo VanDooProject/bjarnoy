@@ -60,8 +60,9 @@ async function hoverHut(wrapper: ReturnType<typeof ring>) {
   await bubble(wrapper, 'Hut').trigger('mouseenter');
 }
 
-function ring(overrides: Record<string, unknown> = {}) {
+function ring(overrides: Record<string, unknown> = {}, extra: { slots?: Record<string, string> } = {}) {
   return mount(RingMenu, {
+    slots: extra.slots,
     props: {
       x: 400,
       y: 300,
@@ -1306,6 +1307,38 @@ describe('RingMenu', () => {
         expect(card.find('button').exists()).toBe(false);
       });
     }
+  });
+
+  describe('side card', () => {
+    const side = { slots: { side: '<div data-testid="side-content">numbers</div>' } };
+    const mountSide = (props: Record<string, unknown>) => ring({ sideCardSize: { w: 232, h: 150 }, ...props }, side);
+
+    it('floats beside the ring without a dock', () => {
+      const wrapper = mountSide({});
+      const card = wrapper.get('[data-testid="ring-side-card"]');
+      expect(card.classes()).not.toContain('docked');
+      expect(card.attributes('style') ?? '').toContain('left:');
+      expect(card.text()).toContain('numbers');
+    });
+
+    for (const dock of ['bottom', 'left', 'right'] as const) {
+      it(`docks to the ${dock} edge with the detail card when a dock is set, instead of floating`, () => {
+        const card = mountSide({ dock }).get('[data-testid="ring-side-card"]');
+        expect(card.classes()).toContain(`docked-${dock}`);
+        expect(card.attributes('data-dock')).toBe(dock);
+        expect(card.attributes('style') ?? '').not.toContain('left:');
+      });
+    }
+
+    it('gives way while the docked detail card is showing and returns when it goes', async () => {
+      const categories = [{ id: 'housing', label: 'Housing', color: 'var(--gold)', buildings: [{ id: 'hut', label: 'Hut', availability: availability() }] }];
+      const withSlot = ring({ categories, dock: 'bottom', sideCardSize: { w: 232, h: 150 } }, side);
+      expect(withSlot.find('[data-testid="ring-side-card"]').exists()).toBe(true);
+      await bubble(withSlot, 'Build').trigger('click');
+      await bubble(withSlot, 'Hut').trigger('touchstart');
+      expect(withSlot.find('.ring-card').exists()).toBe(true);
+      expect(withSlot.find('[data-testid="ring-side-card"]').exists()).toBe(false);
+    });
   });
 
   describe('holding a holdable bubble', () => {
