@@ -5,7 +5,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { buildingName, groundName } from '../i18n/catalogueNames';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
-import { useMillReachOverlay } from '../composables/useMillReachOverlay';
+import { useAreaOverlay } from '../composables/useAreaOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
 import { lowestOnScreen } from '../composables/useMapAnchor';
 import { openWindow } from '../lib/modalRoute';
@@ -1014,8 +1014,8 @@ const {
   formatModifier,
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
-// The selected own mill shows its reach on the settlement map.
-useMillReachOverlay(
+// The selected own mill shows its reach, the selected own tower its claim and sight, on the settlement map.
+useAreaOverlay(
   () => canvasRef.value?.renderer,
   selectedCoord,
   selectedTile,

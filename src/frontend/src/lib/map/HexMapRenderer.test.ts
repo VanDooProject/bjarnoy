@@ -215,10 +215,10 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'range'));
   });
 
-  it('draws the mill reach right after the range wash and under the pinned highlight in both modes', () => {
+  it('draws the area overlay right after the range wash and under the pinned highlight in both modes', () => {
     for (const mode of ['world', 'settlement'] as const) {
-      expect(indexIn(mode, 'millReach')).toBe(indexIn(mode, 'range') + 1);
-      expect(indexIn(mode, 'millReach')).toBeLessThan(indexIn(mode, 'highlight'));
+      expect(indexIn(mode, 'areaOverlay')).toBe(indexIn(mode, 'range') + 1);
+      expect(indexIn(mode, 'areaOverlay')).toBeLessThan(indexIn(mode, 'highlight'));
     }
   });
 
