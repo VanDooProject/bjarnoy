@@ -83,14 +83,6 @@ Docker (for Postgres), Node (for the frontend), and Playwright's browser
 installed once: `pwsh bin/Debug/net10.0/playwright.ps1 install --with-deps
 chromium` from the test project's directory after a build.
 
-All pages a test opens in one browser that show a map draw it on that browser's
-one GPU process, software GL in CI. A page left open keeps drawing and slows the
-other pages' frames, most of all the ones that compile shaders and upload
-textures (a founding, a map that mounted under a cover). A test with several
-players or phases should close a page's context once it is done with it, before
-the next page with a map loads (`FoundingSettlementPersistenceTests`,
-`ReportsModalTests`).
-
 ## Database
 
 One EF Core model on PostgreSQL, the only supported provider. The connection
@@ -364,6 +356,7 @@ development.
 | `GET /api/v1/conversations/unread-count` | unread messages over all conversations |
 | `POST /api/v1/conversations/direct` | the direct chat with another player, created on first use |
 | `POST /api/v1/conversations/groups` | start a group (members of the caller's guild and of allied guilds, at most 20 with the caller), or get the existing one for the same members |
+| `POST /api/v1/conversations/report-previews` | the cards a message with these reports would show (same builder as the message list, same checks as sending, at most 10); nothing is sent |
 | `GET /api/v1/conversations/group-candidates` | the players a group may be started with: members of the caller's guild and of guilds allied to it, with their guild's tag; 403 without a guild |
 | `GET /api/v1/conversations/{id}` | one conversation, with every member |
 | `DELETE /api/v1/conversations/{id}/members/me` | leave a group |

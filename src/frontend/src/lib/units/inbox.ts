@@ -101,21 +101,54 @@ export function inboxUnreadByKind(items: InboxItem[], localRead: Readonly<Record
   return counts;
 }
 
-/** The tone of an item from the viewer's side: won, lost, a draw / stuck army, or a trade. */
-export function inboxTone(item: InboxItem): InboxTone {
+/**
+ * What decides how a report reads, from the viewer's side: its kind, how it went and its mission. The Reports lists and the
+ * cards of reports shared in a chat both derive their words and their tone from this (lib/units/reportHeading.ts).
+ */
+export interface ReportHeadingInput {
+  kind: InboxKind;
+  /** The viewer's side of the fight; null for kinds that have none (army, trade) or a battle the viewer was no side of. */
+  outcome: 'win' | 'loss' | 'tie' | null;
+  /** battle: `attack`/`raid`; camp: `hunt`/`ambush`/`tower`; army: `stuck`/`starved`/`fleetstuck`; trade: `trade`/`guildtrade`; field: unused. */
+  mission: string | null;
+}
+
+/** The heading input of a report in the player's own inbox (the report's own response, seen from the viewer's side). */
+export function headingInputOf(item: InboxItem): ReportHeadingInput {
   switch (item.kind) {
     case 'battle':
-      return isVictoryFor(item.report, sideOf(item.report)) ? 'win' : 'loss';
-    case 'field':
-      if (item.report.winner === 'tie') return 'tie';
-      return isFieldBattleVictoryFor(item.report, fieldSideOf(item.report)) ? 'win' : 'loss';
+      return { kind: 'battle', outcome: isVictoryFor(item.report, sideOf(item.report)) ? 'win' : 'loss', mission: item.report.mission };
+    case 'field': {
+      if (item.report.winner === 'tie') return { kind: 'field', outcome: 'tie', mission: null };
+      return { kind: 'field', outcome: isFieldBattleVictoryFor(item.report, fieldSideOf(item.report)) ? 'win' : 'loss', mission: null };
+    }
     case 'camp':
-      return isCampReportVictory(item.report) ? 'win' : 'loss';
+      return { kind: 'camp', outcome: isCampReportVictory(item.report) ? 'win' : 'loss', mission: item.report.kind };
     case 'army':
-      return item.report.kind === 'stuck' || item.report.kind === 'fleetstuck' ? 'tie' : 'loss';
+      return { kind: 'army', outcome: null, mission: item.report.kind };
+    case 'trade':
+      return { kind: 'trade', outcome: null, mission: item.report.guildTrade ? 'guildtrade' : 'trade' };
+  }
+}
+
+/** The tone of a report: won, lost, a draw / stuck army, or a trade. The one rule, for rows and shared cards alike. */
+export function toneOf({ kind, outcome, mission }: ReportHeadingInput): InboxTone {
+  switch (kind) {
+    case 'battle':
+    case 'field':
+      return outcome ?? 'tie';
+    case 'camp':
+      return outcome === 'win' ? 'win' : 'loss';
+    case 'army':
+      return mission === 'stuck' || mission === 'fleetstuck' ? 'tie' : 'loss';
     case 'trade':
       return 'trade';
   }
+}
+
+/** The tone of an item from the viewer's side. */
+export function inboxTone(item: InboxItem): InboxTone {
+  return toneOf(headingInputOf(item));
 }
 
 /** The hex an item happened at, for its "show on map" link; none for trades. */

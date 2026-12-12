@@ -4,6 +4,8 @@
 import { useI18n } from 'vue-i18n';
 import type { ConversationMessageResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
+import ReportCard from './ReportCard.vue';
+import ReportCardGroup from './ReportCardGroup.vue';
 
 defineProps<{ message: ConversationMessageResponse; mine: boolean; compact?: boolean; showSender?: boolean }>();
 const { d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -11,9 +13,13 @@ const { d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 <template>
   <li class="bubble-row" :class="{ mine, compact }" data-testid="message-bubble">
-    <div class="bubble">
+    <div class="bubble" :class="{ 'has-cards': message.attachments.length }">
       <p v-if="showSender && !mine" class="sender" data-testid="message-sender">{{ message.senderDisplayName || message.senderUserName }}</p>
-      <p class="body">{{ message.body }}</p>
+      <template v-if="message.attachments.length">
+        <ReportCard v-if="message.attachments.length === 1" :summary="message.attachments[0]!" :conversation-id="message.conversationId" />
+        <ReportCardGroup v-else :summaries="message.attachments" :conversation-id="message.conversationId" />
+      </template>
+      <p v-if="message.body" class="body" :class="{ 'after-cards': message.attachments.length }">{{ message.body }}</p>
       <div class="meta">
         <span>{{ d(new Date(message.sentAt), compact ? 'dayTime' : 'long') }}</span>
         <slot />
@@ -32,10 +38,17 @@ const { d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 }
 .bubble {
   max-width: 75%;
+  min-width: 0;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--panel-border);
   border-radius: 12px;
   padding: 8px 12px;
+}
+.bubble.has-cards {
+  width: 340px;
+}
+.compact .bubble.has-cards {
+  width: 100%;
 }
 .compact .bubble {
   max-width: 85%;
@@ -50,6 +63,9 @@ const { d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   font-size: 11px;
   font-weight: 700;
   color: #e8c27a;
+}
+.after-cards {
+  margin-top: 6px;
 }
 .body {
   margin: 0 0 6px;

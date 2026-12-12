@@ -710,7 +710,9 @@
     "cleared": "{camp} ist geräumt.",
     "towerBurned": "Der Turm bei {location} brannte nieder.",
     "towerHeld": "Der Turm bei {location} hielt stand.",
-    "summary": "{title}: {lost} Einheiten verloren, {beasts} Tiere erlegt, {loot} Beute"
+    "summary": "{title}: {lost} Einheiten verloren, {beasts} Tiere erlegt, {loot} Beute",
+    "sharerUnits": "Einheiten von {name}",
+    "sharerTower": "{camp} griff den Turm von {name} an"
   },
   "buildingHud": {
     "upgrade": "Ausbauen",

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   closeWindow,
   guildLocation,
+  leaveWindowTo,
   leaderboardsLocation,
   messagesLocation,
   newGroupLocation,
@@ -199,5 +200,26 @@ describe('closeWindow', () => {
     router.back();
     await settle();
     expect(router.currentRoute.value.path).toBe('/docs');
+  });
+});
+
+describe('leaveWindowTo', () => {
+  it('goes back when the entry before is the target, and replaces when it is not', async () => {
+    const router = webRouter();
+    await router.push('/settlement');
+    await router.push(messagesLocation(router, 'c-1'));
+    await router.push({ path: '/settlement', query: { sharedReport: 'c-1~a' } });
+    leaveWindowTo(router, messagesLocation(router, 'c-1'));
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?messages=c-1');
+    expect(router.options.history.state.forward).toBeTruthy();
+
+    const other = webRouter();
+    await other.push('/settlement');
+    await other.push({ path: '/settlement', query: { sharedReport: 'c-1~a' } });
+    leaveWindowTo(other, messagesLocation(other, 'c-1'));
+    await settle();
+    expect(other.currentRoute.value.fullPath).toBe('/settlement?messages=c-1');
+    expect(other.options.history.state.forward).toBeFalsy();
   });
 });

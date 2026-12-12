@@ -19,6 +19,7 @@ import {
   isFieldBattleVictoryFor,
   totalFieldBattleLoot,
 } from '../../lib/units/fieldBattleReports';
+import { useReportSharer } from '../../lib/reports/reportSharer';
 import ReportLocationLink from './ReportLocationLink.vue';
 
 /**
@@ -51,6 +52,7 @@ const props = defineProps<{
   occurredAt: string;
 }>();
 
+const sharer = useReportSharer();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
 const outcomeVariant = computed(() =>
@@ -108,7 +110,7 @@ const hasVolley = computed(() => volleyPowerOf('sidea') > 0 || volleyPowerOf('si
       <section v-for="s in (['sidea', 'sideb'] as const)" :key="s" class="side">
         <h3>
           {{ t(`hud.fieldBattleReport.${s === 'sidea' ? 'sideA' : 'sideB'}`) }}
-          <span v-if="s === side" class="you-tag">{{ t('hud.fieldBattleReport.you') }}</span>
+          <span v-if="s === side" class="you-tag" data-testid="field-battle-you">{{ sharer ?? t('hud.fieldBattleReport.you') }}</span>
           <span v-if="wasDefending(s)" class="defending-tag">{{ t('hud.fieldBattleReport.defending') }}</span>
         </h3>
         <p class="power">{{ t('hud.fieldBattleReport.power') }}: {{ Math.round(powerOf(s)) }}</p>
