@@ -5110,6 +5110,21 @@ describe('useWorldStore push stream', () => {
       warn.mockRestore();
     });
 
+    it('fires at the crossing on server time when the client clock runs ahead', async () => {
+      const { store, warn } = await armed();
+      // The client clock is 5 minutes ahead of the server: the first crossing (server +10 min) is 15 minutes away, not 10.
+      const { noteServerTime, resetServerClock } = await import('../lib/time/serverClock');
+      noteServerTime(T0 - 5 * 60_000, T0);
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      resetServerClock();
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
     it('keeps at least one second between two refetches', async () => {
       const { store, warn } = await armed();
       // Two crossings 500 ms apart (+250 ms and +750 ms).

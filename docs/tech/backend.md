@@ -301,7 +301,8 @@ watches resources disappear. Grace is a delay, not a confiscation.
 `GET /api/v1/worlds/{worldId}/events` is a server-sent event stream per (world, owner). It carries invalidations only,
 never data: the client refetches through the existing endpoints. The caller is resolved like the report endpoints
 (`X-Owner-Id` or the signed-in account's realm; 400 / 403 / 404 otherwise). It starts with `resync`, sends a `ping` after
-25 s of quiet, and ends when the JWT or the API key it was opened with expires (a request whose JWT has already run out
+25 s of quiet (both carry the server's clock, unix ms, as their data; the client keeps its offset to it and projects army
+legs, e.g. the fog trail timer, with the server's time; other events have no data), and ends when the JWT or the API key it was opened with expires (a request whose JWT has already run out
 gets a 401 before streaming; the client refreshes the token once and reconnects). Limits: 5 streams per realm and 32 per
 client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
 revoked while its stream is open is not noticed; the stream ends at the key's expiry.
