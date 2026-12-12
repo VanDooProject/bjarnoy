@@ -1,9 +1,11 @@
+using System.Data.Common;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bjarnoy.Infrastructure.Tests.Push;
@@ -161,6 +163,114 @@ public sealed class PushOutboxTests : IDisposable
             Ct));
 
         Assert.Empty(_bus.Published);
+    }
+
+    /// <summary>Calls <paramref name="onCommitting"/> right before the account context's transaction commits.</summary>
+    private sealed class CommitProbe(Action onCommitting) : DbTransactionInterceptor
+    {
+        public override InterceptionResult TransactionCommitting(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result)
+        {
+            onCommitting();
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result,
+            CancellationToken cancellationToken = default)
+        {
+            onCommitting();
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private ConcurrentWriteExecutor ExecutorWithAccountProbe(Action onAccountCommitting, out GameDbContext account)
+    {
+        account = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
+            .UseNpgsql(_connectionString)
+            .AddInterceptors(new PushOutboxInterceptor(_bus), new CommitProbe(onAccountCommitting))
+            .Options);
+        return new ConcurrentWriteExecutor(_db, account, NullLogger<ConcurrentWriteExecutor>.Instance);
+    }
+
+    private static UserEntity NewUser(string name) =>
+        new() { UserName = name, NormalizedUserName = name.ToUpperInvariant(), PasswordHash = "h" };
+
+    [Fact]
+    public async Task A_world_event_waits_for_the_account_commit_of_the_same_unit_of_work()
+    {
+        var publishedAtAccountCommit = -1;
+        var executor = ExecutorWithAccountProbe(() => publishedAtAccountCommit = _bus.Published.Count, out var account);
+        using var _ = account;
+
+        await executor.ExecuteAsync(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                account.Users.Add(NewUser("u-a"));
+                account.Outbox.Add(World, "mine", PushKind.Renown);
+                await account.SaveChangesAsync(ct);
+                return 0;
+            },
+            Ct);
+
+        Assert.Equal(0, publishedAtAccountCommit);
+        Assert.Equal([PushKind.Armies, PushKind.Renown], _bus.Published.Select(e => e.Kind));
+    }
+
+    [Fact]
+    public async Task A_world_event_is_dropped_when_the_account_write_fails_before_any_commit()
+    {
+        var executor = ExecutorWithAccountProbe(() => { }, out var account);
+        using var _ = account;
+        account.Users.Add(NewUser("taken"));
+        await account.SaveChangesAsync(Ct);
+        account.ChangeTracker.Clear();
+        _bus.Clear();
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => executor.ExecuteAsync<int>(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                await _db.SaveChangesAsync(ct);
+                account.Users.Add(NewUser("taken"));
+                account.Outbox.Add(World, "mine", PushKind.Renown);
+                await account.SaveChangesAsync(ct);
+                return 0;
+            },
+            Ct));
+
+        Assert.Empty(_bus.Published);
+    }
+
+    [Fact]
+    public async Task A_failing_account_commit_still_publishes_the_committed_world_events_but_not_the_account_ones()
+    {
+        var afterCommitRan = false;
+        var executor = ExecutorWithAccountProbe(
+            () => throw new InvalidOperationException("account commit failed"), out var account);
+        using var _ = account;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => executor.ExecuteAsync(
+            async ct =>
+            {
+                _db.Worlds.Add(NewWorld("a"));
+                _db.Outbox.Add(World, "mine", PushKind.Armies);
+                _db.OnCommitted(() => afterCommitRan = true);
+                await _db.SaveChangesAsync(ct);
+                account.Users.Add(NewUser("u-a"));
+                account.Outbox.Add(World, "mine", PushKind.Renown);
+                await account.SaveChangesAsync(ct);
+                return 0;
+            },
+            Ct));
+
+        Assert.Equal(PushKind.Armies, Assert.Single(_bus.Published).Kind);
+        Assert.True(afterCommitRan);
+        Assert.True(await _db.Worlds.AnyAsync(w => w.Name == "a", Ct));
     }
 
     [Fact]
