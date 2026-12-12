@@ -27,21 +27,21 @@ function messageJson(peerId: string, m: MockMessage) {
 }
 
 /**
- * The messages list (`/messages`) and one conversation (`/messages/:userId`). Demo mode has no backend, so
- * `mockApi` answers the five endpoints the two views call; the player has to be logged in first
- * (`adminAuth.loginAsPlayer`).
+ * The Messages window (`?messages`, `?messages=<userId>`) over the current page. Demo mode has no backend, so `mockApi`
+ * answers the endpoints the window calls; the player has to be logged in first (`adminAuth.loginAsPlayer`). Nothing is
+ * founded, so the window opens over the landing page.
  */
 export class MessagesPage {
   readonly page: Page;
-  readonly heading: Locator;
+  readonly dialog: Locator;
   readonly conversations: Locator;
   readonly bubbles: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByRole('heading', { level: 1, name: 'Messages' });
-    this.conversations = page.locator('a.conversation');
-    this.bubbles = page.locator('.bubble-row');
+    this.dialog = page.getByTestId('messages-modal');
+    this.conversations = this.dialog.getByTestId('conversation-row');
+    this.bubbles = this.dialog.getByTestId('conversation-thread').getByTestId('message-bubble');
   }
 
   /**
@@ -90,16 +90,15 @@ export class MessagesPage {
     );
   }
 
-  /** Opens `/messages` and waits for the list. */
+  /** Opens the Messages window on its list and waits for the conversations. */
   async openList(): Promise<void> {
-    await this.page.goto('/messages');
-    await expect(this.heading).toBeVisible();
+    await this.page.goto('/?messages');
     await expect(this.conversations.first()).toBeVisible();
   }
 
-  /** Opens the conversation with the mocked peer and waits for its thread. */
+  /** Opens the Messages window on the conversation with the mocked peer and waits for its thread. */
   async openConversation(): Promise<void> {
-    await this.page.goto(`/messages/${MESSAGES_PEER.id}`);
+    await this.page.goto(`/?messages=${MESSAGES_PEER.id}`);
     await expect(this.bubbles.first()).toBeVisible();
   }
 }
