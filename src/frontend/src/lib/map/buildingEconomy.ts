@@ -44,14 +44,27 @@ export interface BuildingLevelStats {
   receivedBoost?: Extract<BuildingModifier, { kind: 'millBoost' }>;
 }
 
-/** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its level + 1 rings (line of sight). */
-export function towerVisibleRadius(level: number): number {
-  return Math.max(0, level) + 1;
+/** The tower levels up to which sight grows one ring per level (`FogVisionRadii.TowerLinearSightLevels`). */
+const TOWER_LINEAR_SIGHT_LEVELS = 5;
+
+/**
+ * Mirrors `FogVisionRadii.TowerBorderRadius`: a tower's own border radius, the base of its sight. One ring per level up to level 5,
+ * then one more ring every third level (6 at level 8, 7 at level 11, 11 at levels 23 to 25).
+ */
+export function towerBorderRadius(level: number): number {
+  return level <= TOWER_LINEAR_SIGHT_LEVELS
+    ? Math.max(0, level)
+    : TOWER_LINEAR_SIGHT_LEVELS + Math.floor((level - TOWER_LINEAR_SIGHT_LEVELS) / 3);
 }
 
-/** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its level + 3 rings (`ScoutRingHexes`). */
+/** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its border radius + 1 rings (line of sight). */
+export function towerVisibleRadius(level: number): number {
+  return towerBorderRadius(level) + 1;
+}
+
+/** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its border radius + 3 rings (`ScoutRingHexes`). */
 export function towerExploredRadius(level: number): number {
-  return Math.max(0, level) + 3;
+  return towerBorderRadius(level) + 3;
 }
 
 /**
@@ -138,7 +151,7 @@ function boostSourceFor(type: BuildingKind): 'sawmill' | 'cropmill' | 'hammersch
 /**
  * Mirrors `BuildingCatalogue.MaxLevelFor` (docs/design/economy.md §4):
  * Longhouse 30; resource producers and Storage House 25; military/civic
- * buildings and the mills 20; Great Storehouse 10; Tower 5; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
+ * buildings and the mills 20; Great Storehouse 10; Tower 25; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
  * `hut` is demo-only (no backend entry) and gets the small-building ceiling.
  */
 export function maxLevelFor(type: BuildingKind): number {
@@ -172,7 +185,7 @@ export function maxLevelFor(type: BuildingKind): number {
     case 'hut':
       return 10;
     case 'tower':
-      return 5;
+      return 25;
     case 'shrineofthor':
     case 'shrineoffreyja':
     case 'shrineofullr':
@@ -600,13 +613,14 @@ export function niceRound(value: number): number {
 }
 
 /**
- * Mirrors `BuildingCatalogue`'s brick-free levels: no stone at levels 1-10 of the Longhouse and 1-8 of the other start
- * buildings, then 25%, 50% and 75% of the stone on the next three levels and the full stone from the fourth on. The Clay
- * Brickworks pays no stone at level 1 and the full stone from level 2.
+ * Mirrors `BuildingCatalogue`'s brick-free levels: no stone at levels 1-10 of the Longhouse and 1-8 of the Lumberjack and
+ * Reindeer Herder, then 25%, 50% and 75% of the stone on the next three levels and the full stone from the fourth on. The
+ * Tower pays no stone at levels 1-5 and the full stone from level 6, no phasing in. The Clay Brickworks pays no stone at
+ * level 1 and the full stone from level 2.
  */
 const BRICK_FREE_LEVELS: Partial<Record<BuildingKind, { levels: number; phaseIn: boolean }>> = {
   longhouse: { levels: 10, phaseIn: true },
-  tower: { levels: 8, phaseIn: true },
+  tower: { levels: 5, phaseIn: false },
   lumberjack: { levels: 8, phaseIn: true },
   reindeerherder: { levels: 8, phaseIn: true },
   claybrickworks: { levels: 1, phaseIn: false },

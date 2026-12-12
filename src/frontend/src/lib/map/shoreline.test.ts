@@ -108,22 +108,20 @@ describe('hasShoreline', () => {
 });
 
 describe('claimRadiusForLevel', () => {
-  it('mirrors Settlement.cs: 2 at longhouse level 1, 3 from level 2 on, and it stops there', () => {
-    expect(claimRadiusForLevel(1)).toBe(2);
-    expect(claimRadiusForLevel(2)).toBe(3);
-    expect(claimRadiusForLevel(3)).toBe(3);
-    expect(claimRadiusForLevel(4)).toBe(3);
-    expect(claimRadiusForLevel(30)).toBe(3);
+  it('mirrors Settlement.cs: 2, 3, 4 at longhouse levels 1 to 3, and 5 from level 4 on, where it stops', () => {
+    expect([1, 2, 3, 4, 5, 30].map(claimRadiusForLevel)).toEqual([2, 3, 4, 5, 5, 5]);
   });
 });
 
 describe('towerClaimRadiusForLevel', () => {
-  it("mirrors Settlement.cs's TowerClaimRadius: one hex of reach per level starting at level 1, no +1 floor", () => {
+  it("mirrors Settlement.cs's TowerClaimRadius: one hex of reach per level starting at level 1, capped at 5, no +1 floor", () => {
     expect(towerClaimRadiusForLevel(0)).toBe(0);
     expect(towerClaimRadiusForLevel(1)).toBe(1);
     expect(towerClaimRadiusForLevel(2)).toBe(2);
     expect(towerClaimRadiusForLevel(3)).toBe(3);
-    expect(towerClaimRadiusForLevel(10)).toBe(10);
+    expect(towerClaimRadiusForLevel(5)).toBe(5);
+    expect(towerClaimRadiusForLevel(6)).toBe(5);
+    expect(towerClaimRadiusForLevel(25)).toBe(5);
   });
 });
 
@@ -138,7 +136,7 @@ describe('claimDiscs / hasShorelineInTerritory', () => {
     expect(centreClaimDiscs({ q: 1, r: 2 }, 0, true)).toEqual([{ q: 1, r: 2, radius: 0 }]);
     expect(centreClaimDiscs({ q: 1, r: 2 }, 5, true)).toEqual([{ q: 1, r: 2, radius: 0 }]);
     expect(centreClaimDiscs({ q: 1, r: 2 }, 0, false)).toEqual([]);
-    expect(centreClaimDiscs({ q: 1, r: 2 }, 3, false)).toEqual([{ q: 1, r: 2, radius: 3 }]);
+    expect(centreClaimDiscs({ q: 1, r: 2 }, 3, false)).toEqual([{ q: 1, r: 2, radius: 4 }]);
     expect(claimDiscs({ q: 0, r: 0 }, 0, [], true)).toEqual([{ q: 0, r: 0, radius: 0 }]);
   });
 
@@ -146,7 +144,7 @@ describe('claimDiscs / hasShorelineInTerritory', () => {
     expect(centreVisionDiscs({ q: 1, r: 2 }, 0, true)).toEqual([{ q: 1, r: 2, radius: 2 }]);
     expect(centreVisionDiscs({ q: 1, r: 2 }, 5, true)).toEqual([{ q: 1, r: 2, radius: 2 }]);
     expect(centreVisionDiscs({ q: 1, r: 2 }, 0, false)).toEqual([]);
-    expect(centreVisionDiscs({ q: 1, r: 2 }, 3, false)).toEqual([{ q: 1, r: 2, radius: 3 }]);
+    expect(centreVisionDiscs({ q: 1, r: 2 }, 3, false)).toEqual([{ q: 1, r: 2, radius: 4 }]);
   });
 
   it('includes the centre disc plus one disc per tower, centred on the tower itself', () => {
