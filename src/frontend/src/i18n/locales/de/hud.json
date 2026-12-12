@@ -831,5 +831,19 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "towerCard": {
+    "level": "Stufe {level}",
+    "claim": "Anspruch",
+    "vision": "Sicht",
+    "explored": "Erkundet",
+    "defence": "Verteidigung",
+    "rings": "{count} Ring | {count} Ringe",
+    "defenceValue": "+{percent} %",
+    "next": "Stufe {level}: {changes}",
+    "nextClaim": "Anspruch {count} Ring | Anspruch {count} Ringe",
+    "nextVision": "Sicht {count} Ring | Sicht {count} Ringe",
+    "nextDefence": "Verteidigung +{percent} %",
+    "cutOff": "Von deinen Langhäusern abgeschnitten: Dieser Turm beansprucht nichts und sieht nichts."
   }
 }
