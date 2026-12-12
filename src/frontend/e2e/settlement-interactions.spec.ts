@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS, MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
 
-test.describe('settlement view interactions', { tag: '@g2' }, () => {
+test.describe('settlement view interactions', { tag: '@g1' }, () => {
   test('hovering a hex renders a highlight that follows the cursor', async ({ page }) => {
     // SettlementPage.found() alone (page load + a real PixiJS/texture mount) can
     // already run close to the global 45s budget under software-rendered

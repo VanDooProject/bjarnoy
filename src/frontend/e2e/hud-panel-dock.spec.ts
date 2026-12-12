@@ -36,7 +36,7 @@ async function dragPanelTo(page: Page, id: string, header: Locator, cx: number, 
 const questHeader = (page: Page) => page.getByTestId('quest-tray').locator('.quest-header');
 const armyHeader = (page: Page) => page.getByTestId('army-panel').locator('[data-dock-handle]').first();
 
-test.describe('HUD panel dock', { tag: '@g2' }, () => {
+test.describe('HUD panel dock', { tag: '@g1' }, () => {
   test.use({ viewport: VIEWPORT });
 
   test('the column icons collapse a panel to its icon and open it again', async ({ page }) => {
