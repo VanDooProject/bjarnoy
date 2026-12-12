@@ -1,7 +1,9 @@
 using Bjarnoy.Domain.Buildings;
+using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
@@ -35,8 +37,16 @@ public sealed class WorldClaimsTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private WorldDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext NewContext(IEventBus? bus = null)
+    {
+        var options = new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString);
+        if (bus is not null)
+        {
+            options.AddInterceptors(new PushOutboxInterceptor(bus));
+        }
+
+        return new WorldDbContext(options.Options);
+    }
 
     private static string KeyOf(string ownerId) => PlayerRealms.PlayerKey(SystemUserIds.Abandoned, ownerId);
 
@@ -81,7 +91,9 @@ public sealed class WorldClaimsTests : IDisposable
     private async Task RecomputeAsync(Guid worldId, DateTimeOffset now)
     {
         await using var db = NewContext();
-        await WorldClaims.RecomputeAsync(db, worldId, now, GiantIndex.Empty, cancellationToken: Ct);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await state.RecomputeAsync(now, GiantIndex.Empty, Ct);
+        state.Write();
         await db.SaveChangesAsync(Ct);
     }
 
@@ -147,7 +159,9 @@ public sealed class WorldClaimsTests : IDisposable
 
         await using var db = NewContext();
         var before = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
-        await WorldClaims.RecomputeAsync(db, worldId, T0.AddHours(1), GiantIndex.Empty, cancellationToken: Ct);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await state.RecomputeAsync(T0.AddHours(1), GiantIndex.Empty, Ct);
+        Assert.False(state.Write());
         Assert.Equal(0, await db.SaveChangesAsync(Ct));
 
         await using var after = NewContext();
@@ -157,38 +171,141 @@ public sealed class WorldClaimsTests : IDisposable
     [Fact]
     public async Task A_second_write_of_the_same_world_version_is_refused()
     {
-        var (worldId, islandId) = await SeedAsync();
+        var (worldId, _) = await SeedAsync();
         await RecomputeAsync(worldId, T0);
-        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        await GiveBATowerAsync(worldId);
 
         await using var first = NewContext();
         await using var second = NewContext();
-        var firstSnapshot = await WorldClaims.LoadAsync(first, worldId, tracked: true, cancellationToken: Ct);
-        var secondSnapshot = await WorldClaims.LoadAsync(second, worldId, tracked: true, cancellationToken: Ct);
+        var firstState = await new WorldClaims(first).StateAsync(worldId, Ct);
+        var secondState = await new WorldClaims(second).StateAsync(worldId, Ct);
 
-        var kept = firstSnapshot.Coverage.Where(c => c.Realm == a).ToList();
-        Assert.True(firstSnapshot.Write([.. kept, new ClaimCoverage(a, new HexCoord(-7, 0), T0.AddMinutes(1))]));
-        Assert.True(secondSnapshot.Write([.. kept, new ClaimCoverage(a, new HexCoord(-8, 0), T0.AddMinutes(2))]));
+        await firstState.RecomputeAsync(T0.AddMinutes(1), GiantIndex.Empty, Ct);
+        await secondState.RecomputeAsync(T0.AddMinutes(2), GiantIndex.Empty, Ct);
+        Assert.True(firstState.Write());
+        Assert.True(secondState.Write());
 
         await first.SaveChangesAsync(Ct);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync(Ct));
+        await Assert.ThrowsAnyAsync<DbUpdateException>(() => second.SaveChangesAsync(Ct));
     }
 
     [Fact]
-    public async Task Two_snapshots_of_one_world_in_one_context_write_the_same_rows_once()
+    public async Task Two_writes_of_one_state_in_one_request_leave_the_same_rows_and_one_version()
     {
-        // An arrival settles attacker and defender in one context: both sessions load and write the world.
-        var (worldId, islandId) = await SeedAsync();
+        var (worldId, _) = await SeedAsync();
         await using var db = NewContext();
-        var first = await WorldClaims.LoadAsync(db, worldId, tracked: true, cancellationToken: Ct);
-        var second = await WorldClaims.LoadAsync(db, worldId, tracked: true, cancellationToken: Ct);
-        var claims = RealmClaims.Resolve(first.Realms, first.Coverage, T0, GiantIndex.Empty);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        var claims = await state.RecomputeAsync(T0, GiantIndex.Empty, Ct);
 
-        Assert.True(first.Write(claims.Coverage));
-        Assert.False(second.Write(claims.Coverage), "the rows the first write added are already there");
+        Assert.True(state.Write());
+        Assert.False(state.Write(), "the rows the first write added are already there");
         await db.SaveChangesAsync(Ct);
 
         await using var check = NewContext();
         Assert.Equal(claims.Coverage.Count, await check.RealmClaimCoverage.CountAsync(r => r.WorldId == worldId, Ct));
+        Assert.Single(await check.WorldClaimStates.AsNoTracking().Where(s => s.WorldId == worldId).ToListAsync(Ct));
+    }
+
+    private static Settlement DomainSettlement(Guid id, int centreQ, IReadOnlyList<PlacedBuilding> extra, IReadOnlyList<BuildOrder>? queue = null) => new()
+    {
+        Id = id,
+        Name = "s",
+        Centre = new HexCoord(centreQ, 0),
+        Buildings = [new PlacedBuilding(new HexCoord(centreQ, 0), BuildingType.Longhouse, 2), .. extra],
+        Queue = queue ?? [],
+        Resources = ResourcePool.Create(ResourceAmounts.Zero, ResourceAmounts.Zero, ResourceAmounts.Zero, T0),
+    };
+
+    private static BuildOrder TowerOrder(HexCoord at, int minutes) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        Type = BuildingType.Tower,
+        TargetLevel = 3,
+        Coord = at,
+        QueuedAt = T0,
+        BaseDuration = TimeSpan.FromMinutes(minutes),
+        StartedAt = T0,
+        CompletesAt = T0.AddMinutes(minutes),
+    };
+
+    /// <summary>Settles one realm of the world as a group of the request: its own store against the state's other realms and coverage.</summary>
+    private static async Task<LinkedStore> SettleGroupAsync(
+        WorldClaimsState state, RealmKey key, Settlement member, string ownerId, DateTimeOffset to)
+    {
+        var others = await state.OtherRealmsAsync([member.Id], Ct);
+        var store = LinkedStore.Create(
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(key, others, state.Coverage));
+        store.SettleTo(to);
+        state.Settled(store, [(member.Id, ownerId)]);
+        return store;
+    }
+
+    [Fact]
+    public async Task Two_groups_settled_in_one_request_do_not_overwrite_each_others_coverage()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var b = new RealmKey(KeyOf("owner-b"), islandId);
+
+        // One request settles A (its first-claim rows must survive) and then B (its new tower reaches free ground): B's group
+        // must start from the coverage A's group ended on, and the rows are written once.
+        await using var db = NewContext();
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await SettleGroupAsync(
+            state, a, DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]),
+            "owner-a", T0.AddMinutes(10));
+        var storeB = await SettleGroupAsync(
+            state, b, DomainSettlement(IdB, 5, [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)], [TowerOrder(new HexCoord(2, 0), 6)]),
+            "owner-b", T0.AddMinutes(10));
+
+        Assert.True(state.Write());
+        Assert.False(state.Write());
+        await db.SaveChangesAsync(Ct);
+
+        await using var check = NewContext();
+        var rows = await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct);
+        Assert.Contains(rows, r => r.PlayerKey == a.Player && r.Q == Contested.Q && r.R == 0 && r.Since == T0);
+        Assert.Contains(rows, r => r.PlayerKey == b.Player && r.Q == 0 && r.R == 0 && r.Since == T0.AddMinutes(6));
+        Assert.Equal(storeB.Coverage.Count, rows.Count);
+        Assert.Single(await check.WorldClaimStates.AsNoTracking().Where(s => s.WorldId == worldId).ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_write_that_changes_a_holder_publishes_the_world_list_and_the_owners_whose_hexes_changed()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var bus = new RecordingEventBus();
+
+        await using var db = NewContext(bus);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-b"), islandId),
+            DomainSettlement(IdB, 5, [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)], [TowerOrder(new HexCoord(2, 0), 6)]),
+            "owner-b", T0.AddMinutes(10));
+        Assert.True(state.Write());
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, bus.BroadcastsIn(worldId));
+        Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-b"));
+        Assert.DoesNotContain(PushKind.Settlement, bus.KindsFor(worldId, "owner-a"));
+    }
+
+    [Fact]
+    public async Task A_write_that_changes_no_holder_publishes_nothing()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var bus = new RecordingEventBus();
+
+        await using var db = NewContext(bus);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-b"), islandId), DomainSettlement(IdB, 5, []), "owner-b", T0.AddMinutes(10));
+        Assert.False(state.Write());
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Empty(bus.Published);
     }
 }

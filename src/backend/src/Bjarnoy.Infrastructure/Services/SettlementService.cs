@@ -210,6 +210,7 @@ public sealed class SettlementService(
     CampService campService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     LinkedGroupLoader groups,
+    WorldClaims worldClaims,
     IPlayerDirectory players,
     ILogger<SettlementService> logger)
 {
@@ -261,6 +262,7 @@ public sealed class SettlementService(
     private readonly CampService _campService = campService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
     private readonly LinkedGroupLoader _groups = groups;
+    private readonly WorldClaims _worldClaims = worldClaims;
     private readonly IPlayerDirectory _players = players;
     private readonly ILogger<SettlementService> _logger = logger;
 
@@ -442,7 +444,7 @@ public sealed class SettlementService(
             FoundedAt = now,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -450,9 +452,16 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.Longhouse, 1)],
             Resources = ResourcePool.Create(
                 BuildingCatalogue.FoundingStock, production, capacity, now),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+
+        // The new realm's coverage rows, at the founding instant, saved together with the settlement.
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId,
+            new RealmKey(PlayerRealms.PlayerKey(settlement.UserId, ownerId), islandId), founded.AsRealmSettlement(), now,
+            cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -464,6 +473,7 @@ public sealed class SettlementService(
             // twice). The unique indexes are what actually decided it, so
             // re-read to see which one before reporting it as such.
             _dbContext.Entry(settlement).State = EntityState.Detached;
+            _worldClaims.Discard();
 
             if (await PlotTakenAsync(worldId, coord, cancellationToken).ConfigureAwait(false))
             {
@@ -534,7 +544,7 @@ public sealed class SettlementService(
             FoundedAt = now,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -544,9 +554,13 @@ public sealed class SettlementService(
             SpotStacks = [.. startingGarrison.Select(g => new SpotStack(coord, g.Type, g.Count))],
             // What the convoy carried in its loot is added to the founding stock, as far as the new storage holds it.
             Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock + convoyLoot, production, capacity, now),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId, new RealmKey(PlayerRealms.PlayerKey(userId, ownerId), islandId), founded.AsRealmSettlement(), now,
+            cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The new longhouse may reach buildings of the player's other settlements on the island that stood outside the realm,
@@ -614,7 +628,7 @@ public sealed class SettlementService(
             FoundedAt = completedAt,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -622,9 +636,13 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.BeachCamp, 1)],
             SpotStacks = [.. garrison.Select(s => new SpotStack(coord, s.Type, s.Count))],
             Resources = ResourcePool.Create(materials + new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId, new RealmKey(PlayerRealms.PlayerKey(userId, ownerId), islandId), founded.AsRealmSettlement(), completedAt,
+            cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The camp may touch one of the player's realms: it then joins their shared stock.

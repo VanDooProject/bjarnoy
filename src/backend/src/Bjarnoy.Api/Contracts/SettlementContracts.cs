@@ -333,7 +333,7 @@ public sealed record SettlementResponse(
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System, players).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, players, new WorldClaims(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }

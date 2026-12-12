@@ -180,14 +180,15 @@ public static class PlayerRealms
         WorldDbContext dbContext, SettlementEntity entity, RealmSettlement? current, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var giants = await WorldGiants.IndexAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
-        var snapshot = await WorldClaims.LoadAsync(
-            dbContext, entity.WorldId, tracked: false,
+        var stored = await WorldClaimsStore.LoadRealmsAsync(
+            dbContext, entity.WorldId,
             replacing: current is { } c ? new Dictionary<Guid, RealmSettlement> { [c.Id] = c } : null,
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        var claims = RealmClaims.Resolve(snapshot.Realms, snapshot.Coverage, now, giants);
+        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
+        var claims = RealmClaims.Resolve(stored.Realms, coverage, now, giants);
 
         var key = new RealmKey(PlayerKey(entity.UserId, entity.OwnerId), entity.IslandId);
-        var members = snapshot.Realms.FirstOrDefault(r => r.Key == key)?.Settlements ?? [];
+        var members = stored.Realms.FirstOrDefault(r => r.Key == key)?.Settlements ?? [];
         return ConnectedRealm.FromClaims(claims, key, members);
     }
 

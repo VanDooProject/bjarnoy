@@ -2,147 +2,37 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
 
 /// <summary>
-/// One world as the first-claim rule (<see cref="RealmClaims"/>, <c>docs/tech/realm-claims.md</c>) needs it: the settlements of all
-/// players on all islands grouped into realms, and the stored coverage rows. Loaded by <see cref="WorldClaims.LoadAsync"/>;
-/// <see cref="Write"/> stores a resolved coverage back.
+/// The stored side of the first-claim rule (<see cref="RealmClaims"/>, <c>docs/tech/realm-claims.md</c>): the settlements of all
+/// players on all islands grouped into realms, and the stored coverage rows.
 /// </summary>
-public sealed class WorldClaimsSnapshot
+public static class WorldClaimsStore
 {
-    private readonly WorldDbContext _dbContext;
-    private readonly IReadOnlyCollection<ClaimCoverage> _loaded;
+    /// <summary>The realms of a world plus who owns each settlement (<see cref="SettlementEntity.OwnerId"/>, what push events go by).</summary>
+    public sealed record Stored(IReadOnlyList<ClaimRealm> Realms, IReadOnlyDictionary<Guid, string> OwnerOf);
 
-    internal WorldClaimsSnapshot(
-        WorldDbContext dbContext,
-        Guid worldId,
-        IReadOnlyList<ClaimRealm> realms,
-        IReadOnlyCollection<ClaimCoverage> loaded)
-    {
-        _dbContext = dbContext;
-        WorldId = worldId;
-        Realms = realms;
-        _loaded = loaded;
-    }
-
-    public Guid WorldId { get; }
-
-    /// <summary>The world's realms as stored (minus the settlements the load left out), one per player and island.</summary>
-    public IReadOnlyList<ClaimRealm> Realms { get; }
-
-    /// <summary>The stored coverage rows of the world as they were when the snapshot was loaded.</summary>
-    public IReadOnlyCollection<ClaimCoverage> Coverage => _loaded;
-
-    /// <summary>
-    /// Makes the tracked rows of the world equal to <paramref name="coverage"/> (rows removed, rows added, unchanged ones kept) and,
-    /// when anything changed, gives the world a fresh <see cref="WorldClaimStateEntity.Version"/>: a concurrent write of the same
-    /// world from the same stored state then fails with a <see cref="DbUpdateConcurrencyException"/> on save. Does not save. Needs a
-    /// snapshot loaded <c>tracked</c>.
-    /// </summary>
-    /// <returns>Whether the rows changed (the caller then saves).</returns>
-    public bool Write(IReadOnlyCollection<ClaimCoverage> coverage)
-    {
-        ArgumentNullException.ThrowIfNull(coverage);
-
-        var wanted = new Dictionary<(string Player, Guid Island, int Q, int R), ClaimCoverage>();
-        foreach (var c in coverage)
-        {
-            wanted[(c.Realm.Player, c.Realm.IslandId, c.Hex.Q, c.Hex.R)] = c;
-        }
-
-        var changed = false;
-        var kept = new HashSet<(string, Guid, int, int)>();
-        foreach (var row in _dbContext.RealmClaimCoverage.Local.Where(r => r.WorldId == WorldId).ToList())
-        {
-            var key = (row.PlayerKey, row.IslandId, row.Q, row.R);
-            if (!wanted.TryGetValue(key, out var target))
-            {
-                _dbContext.RealmClaimCoverage.Remove(row);
-                changed = true;
-                continue;
-            }
-
-            kept.Add(key);
-            if (row.Since != target.Since)
-            {
-                row.Since = target.Since;
-                changed = true;
-            }
-        }
-
-        foreach (var (key, target) in wanted)
-        {
-            if (kept.Contains(key))
-            {
-                continue;
-            }
-
-            _dbContext.RealmClaimCoverage.Add(new RealmClaimCoverageEntity
-            {
-                WorldId = WorldId,
-                IslandId = key.Island,
-                PlayerKey = key.Player,
-                Q = key.Q,
-                R = key.R,
-                Since = target.Since,
-            });
-            changed = true;
-        }
-
-        if (!changed)
-        {
-            return false;
-        }
-
-        var state = _dbContext.WorldClaimStates.Local.FirstOrDefault(s => s.WorldId == WorldId);
-        if (state is null)
-        {
-            _dbContext.WorldClaimStates.Add(new WorldClaimStateEntity { WorldId = WorldId, Version = Guid.NewGuid() });
-        }
-        else
-        {
-            state.Version = Guid.NewGuid();
-        }
-
-        return true;
-    }
-}
-
-/// <summary>
-/// Loads a world's realms and stored coverage, resolves them with <see cref="RealmClaims.Resolve"/> and stores the new coverage
-/// (<c>realm_claim_coverage</c>, versioned by <c>world_claim_state</c>). All realms of the world, on every island, compete in the
-/// one resolve.
-/// </summary>
-public static class WorldClaims
-{
     /// <summary>
     /// Loads every settlement of the world, of every player and island, grouped into realms by <see cref="PlayerRealms.PlayerKey"/>
-    /// and island, and the world's stored coverage rows.
+    /// and island. Only the columns the claims need, untracked.
     /// </summary>
-    /// <param name="replacing">
-    /// Settlements (by id) as the caller has them in memory, newer than the stored row: they replace the stored ones.
-    /// </param>
-    /// <param name="excluding">
-    /// Settlements (by id) left out of <see cref="WorldClaimsSnapshot.Realms"/>: the realm a <see cref="LinkedStore"/> brings itself.
-    /// </param>
-    /// <param name="tracked">
-    /// Loads the coverage rows and the world's state row into the change tracker, so <see cref="WorldClaimsSnapshot.Write"/> can
-    /// store a new coverage under the state's concurrency token. Settlements are never tracked.
-    /// </param>
-    public static async Task<WorldClaimsSnapshot> LoadAsync(
+    /// <param name="replacing">Settlements (by id) as the caller has them in memory, newer than the stored row: they replace the stored ones.</param>
+    /// <param name="excluding">Settlements (by id) left out: the realm a <see cref="LinkedStore"/> brings itself.</param>
+    /// <param name="removed">Settlements (by id) that are gone in this request but not yet deleted from the table.</param>
+    public static async Task<Stored> LoadRealmsAsync(
         WorldDbContext dbContext,
         Guid worldId,
-        bool tracked,
         IReadOnlyDictionary<Guid, RealmSettlement>? replacing = null,
         IReadOnlyCollection<Guid>? excluding = null,
+        IReadOnlySet<Guid>? removed = null,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 
-        // Only the columns the claims need, once per request.
         var stored = await dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
@@ -159,7 +49,7 @@ public static class WorldClaims
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var realms = stored
-            .Where(s => excluding is null || !excluding.Contains(s.Id))
+            .Where(s => (excluding is null || !excluding.Contains(s.Id)) && (removed is null || !removed.Contains(s.Id)))
             .Select(s => (
                 Key: new RealmKey(PlayerRealms.PlayerKey(s.UserId, s.OwnerId), s.IslandId),
                 Settlement: replacing is not null && replacing.TryGetValue(s.Id, out var current)
@@ -172,24 +62,352 @@ public static class WorldClaims
             .Select(g => new ClaimRealm(g.Key, [.. g.Select(s => s.Settlement)]))
             .ToList();
 
-        var rowQuery = dbContext.RealmClaimCoverage.Where(r => r.WorldId == worldId);
-        var stateQuery = dbContext.WorldClaimStates.Where(s => s.WorldId == worldId);
-        if (!tracked)
+        return new Stored(realms, stored.ToDictionary(s => s.Id, s => s.OwnerId));
+    }
+
+    /// <summary>The world's stored coverage rows, untracked.</summary>
+    public static async Task<IReadOnlyCollection<ClaimCoverage>> LoadCoverageAsync(
+        WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.RealmClaimCoverage
+            .AsNoTracking()
+            .Where(r => r.WorldId == worldId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return [.. rows.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since))];
+    }
+}
+
+/// <summary>
+/// One world's claims state for one request (<c>docs/tech/realm-claims.md</c>, "Per request"): the stored coverage rows (tracked),
+/// the coverage the request has settled to so far, and the realms settled so far. Every group the request settles starts from it
+/// and hands its result back (<see cref="Settled"/>); <see cref="Write"/> then makes the tracked rows equal to the latest coverage,
+/// as one diff against what is stored, and gives the world one fresh <see cref="WorldClaimStateEntity.Version"/>.
+/// </summary>
+public sealed class WorldClaimsState
+{
+    private readonly WorldDbContext _dbContext;
+    private readonly Dictionary<(string Player, Guid Island, int Q, int R), RealmClaimCoverageEntity> _rows;
+    private readonly Dictionary<Guid, RealmSettlement> _settled = [];
+    private readonly Dictionary<Guid, string> _ownerOf = [];
+    private readonly HashSet<Guid> _removed = [];
+    private WorldClaimStateEntity? _state;
+    private RealmClaims? _before;
+    private RealmClaims? _after;
+    private RealmClaims? _published;
+
+    internal WorldClaimsState(
+        WorldDbContext dbContext,
+        Guid worldId,
+        Dictionary<(string, Guid, int, int), RealmClaimCoverageEntity> rows,
+        WorldClaimStateEntity? state)
+    {
+        _dbContext = dbContext;
+        WorldId = worldId;
+        _rows = rows;
+        _state = state;
+        Coverage = [.. rows.Values.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since))];
+    }
+
+    public Guid WorldId { get; }
+
+    /// <summary>The coverage of the world as far as this request has settled it (the stored rows until the first group is settled).</summary>
+    public IReadOnlyCollection<ClaimCoverage> Coverage { get; private set; }
+
+    /// <summary>Set while <see cref="Write"/> detaches rows itself, so the owner does not mistake it for a cleared change tracker.</summary>
+    internal bool Writing { get; private set; }
+
+    /// <summary>
+    /// The world's realms as stored, minus <paramref name="excluding"/> (the group that brings its own), with the realms this request
+    /// settled already in place of their stored rows: the later group sees the earlier one.
+    /// </summary>
+    public async Task<IReadOnlyList<ClaimRealm>> OtherRealmsAsync(
+        IReadOnlyCollection<Guid>? excluding, CancellationToken cancellationToken)
+    {
+        var stored = await WorldClaimsStore.LoadRealmsAsync(
+            _dbContext, WorldId, _settled, excluding, _removed, cancellationToken).ConfigureAwait(false);
+        foreach (var (id, owner) in stored.OwnerOf)
         {
-            rowQuery = rowQuery.AsNoTracking();
-            stateQuery = stateQuery.AsNoTracking();
+            _ownerOf.TryAdd(id, owner);
         }
 
-        var rows = await rowQuery.ToListAsync(cancellationToken).ConfigureAwait(false);
-        if (tracked)
+        return stored.Realms;
+    }
+
+    /// <summary>
+    /// Takes over what <paramref name="store"/> settled: its members as they are now (<paramref name="members"/>: id and owner), the
+    /// coverage it ended on and the claims it resolved. The first call also keeps the claims as stored, to tell what changed.
+    /// </summary>
+    public void Settled(LinkedStore store, IEnumerable<(Guid Id, string OwnerId)> members)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        ArgumentNullException.ThrowIfNull(members);
+
+        foreach (var (id, owner) in members)
         {
-            // Tracks the world's state row: its version is the concurrency token the write replaces.
-            await stateQuery.FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            _settled[id] = store.Outcome(id).Settlement.AsRealmSettlement();
+            _ownerOf[id] = owner;
+            _removed.Remove(id);
         }
 
-        return new WorldClaimsSnapshot(
-            dbContext, worldId, realms,
-            [.. rows.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since))]);
+        if (store.Claims is null)
+        {
+            return;
+        }
+
+        _before ??= store.InitialClaims;
+        _after = store.Claims;
+        Coverage = store.Coverage;
+    }
+
+    /// <summary>
+    /// Resolves every stored realm of the world at <paramref name="now"/> against the coverage this request has so far and makes the
+    /// result the coverage to write: a whole-world recompute for callers that settle no <see cref="LinkedStore"/> (tools, tests).
+    /// </summary>
+    public async Task<RealmClaims> RecomputeAsync(DateTimeOffset now, IGiantIndex giants, CancellationToken cancellationToken)
+    {
+        var realms = await OtherRealmsAsync(null, cancellationToken).ConfigureAwait(false);
+        var claims = RealmClaims.Resolve(realms, Coverage, now, giants);
+        _before ??= claims;
+        _after = claims;
+        Coverage = claims.Coverage;
+        return claims;
+    }
+
+    /// <summary>A settlement of this request is gone (a beach camp that was destroyed): the other groups no longer see it.</summary>
+    public void Removed(Guid settlementId)
+    {
+        _settled.Remove(settlementId);
+        _removed.Add(settlementId);
+    }
+
+    /// <summary>
+    /// A settlement is founded: the claims before it and with it, resolved at the founding instant <paramref name="at"/>. The new
+    /// realm's rows are written at that instant.
+    /// </summary>
+    internal void Founded(Guid settlementId, string ownerId, RealmClaims before, RealmClaims after)
+    {
+        _ownerOf[settlementId] = ownerId;
+        _before ??= before;
+        _after = after;
+        Coverage = after.Coverage;
+    }
+
+    /// <summary>
+    /// Makes the tracked rows equal to <see cref="Coverage"/> (rows removed, rows added, unchanged ones kept), gives the world a
+    /// fresh <see cref="WorldClaimStateEntity.Version"/> once when the coverage or what it holds changed, and queues the push
+    /// events of a changed holder. Does not save: a concurrent write of the same world from the same stored state then fails on save
+    /// with a <see cref="DbUpdateConcurrencyException"/> (or the insert of the same new row) and <see cref="ConcurrentWriteExecutor"/>
+    /// re-runs the request. Idempotent: the groups of one request call it after each of their write-backs.
+    /// </summary>
+    /// <returns>Whether the rows or the version changed (the caller then saves).</returns>
+    public bool Write()
+    {
+        var wanted = new Dictionary<(string Player, Guid Island, int Q, int R), ClaimCoverage>();
+        foreach (var c in Coverage)
+        {
+            wanted[(c.Realm.Player, c.Realm.IslandId, c.Hex.Q, c.Hex.R)] = c;
+        }
+
+        var changed = false;
+        Writing = true;
+        try
+        {
+            foreach (var (key, row) in _rows.ToList())
+            {
+                if (!wanted.TryGetValue(key, out var target))
+                {
+                    _dbContext.RealmClaimCoverage.Remove(row);
+                    _rows.Remove(key);
+                    changed = true;
+                }
+                else if (row.Since != target.Since)
+                {
+                    row.Since = target.Since;
+                    changed = true;
+                }
+            }
+
+            foreach (var (key, target) in wanted)
+            {
+                if (_rows.ContainsKey(key))
+                {
+                    continue;
+                }
+
+                var row = new RealmClaimCoverageEntity
+                {
+                    WorldId = WorldId,
+                    IslandId = key.Island,
+                    PlayerKey = key.Player,
+                    Q = key.Q,
+                    R = key.R,
+                    Since = target.Since,
+                };
+                _dbContext.RealmClaimCoverage.Add(row);
+                _rows[key] = row;
+                changed = true;
+            }
+        }
+        finally
+        {
+            Writing = false;
+        }
+
+        var holdersChanged = _before is not null && _after is not null && Differs(_before, _after);
+        if (!changed && !holdersChanged)
+        {
+            return false;
+        }
+
+        if (_state is null)
+        {
+            _state = new WorldClaimStateEntity { WorldId = WorldId, Version = Guid.NewGuid() };
+            _dbContext.WorldClaimStates.Add(_state);
+            changed = true;
+        }
+        else if (!_dbContext.Entry(_state).Property(s => s.Version).IsModified)
+        {
+            _state.Version = Guid.NewGuid();
+            changed = true;
+        }
+
+        if (holdersChanged && !ReferenceEquals(_published, _after))
+        {
+            Publish(_before!, _after!);
+            _published = _after;
+        }
+
+        return changed;
+    }
+
+    private static bool Differs(RealmClaims before, RealmClaims after)
+    {
+        if (!HolderMap(before).DictionaryEqual(HolderMap(after)))
+        {
+            return true;
+        }
+
+        return !before.ConnectedTowers().ToHashSet().SetEquals(after.ConnectedTowers());
+    }
+
+    private static Dictionary<HexCoord, (RealmKey, Guid)> HolderMap(RealmClaims claims) =>
+        claims.Holders().ToDictionary(h => h.Hex, h => (h.Realm, h.SettlementId));
+
+    /// <summary>The world's settlements list refetches, and so does every owner whose held hexes changed.</summary>
+    private void Publish(RealmClaims before, RealmClaims after)
+    {
+        _dbContext.Outbox.AddBroadcast(WorldId, PushKind.WorldSettlements);
+
+        var was = HolderMap(before);
+        var now = HolderMap(after);
+        var owners = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var hex in was.Keys.Union(now.Keys))
+        {
+            was.TryGetValue(hex, out var a);
+            now.TryGetValue(hex, out var b);
+            if (a == b)
+            {
+                continue;
+            }
+
+            foreach (var settlement in new[] { a.Item2, b.Item2 })
+            {
+                if (settlement != Guid.Empty && _ownerOf.TryGetValue(settlement, out var owner))
+                {
+                    owners.Add(owner);
+                }
+            }
+        }
+
+        foreach (var owner in owners)
+        {
+            _dbContext.Outbox.Add(WorldId, owner, PushKind.Settlement);
+        }
+    }
+}
+
+internal static class DictionaryComparison
+{
+    public static bool DictionaryEqual<TKey, TValue>(this Dictionary<TKey, TValue> a, Dictionary<TKey, TValue> b)
+        where TKey : notnull =>
+        a.Count == b.Count && a.All(p => b.TryGetValue(p.Key, out var v) && EqualityComparer<TValue>.Default.Equals(p.Value, v));
+}
+
+/// <summary>
+/// The claims state of the worlds one request touches (<see cref="WorldClaimsState"/>), scoped: every group the request settles
+/// shares it. A cleared change tracker (a retry of <see cref="ConcurrentWriteExecutor"/>, a scheduler's next item) drops it, so the
+/// next use loads the stored rows again.
+/// </summary>
+public sealed class WorldClaims
+{
+    private readonly WorldDbContext _dbContext;
+    private readonly Dictionary<Guid, WorldClaimsState> _states = [];
+
+    public WorldClaims(WorldDbContext dbContext)
+    {
+        ArgumentNullException.ThrowIfNull(dbContext);
+        _dbContext = dbContext;
+        dbContext.ChangeTracker.StateChanged += (_, e) =>
+        {
+            if (e.NewState == EntityState.Detached && _states.Count > 0 && !_states.Values.Any(s => s.Writing))
+            {
+                _states.Clear();
+            }
+        };
+    }
+
+    /// <summary>The world's state for this request: loaded once (rows and version tracked), then shared.</summary>
+    public async Task<WorldClaimsState> StateAsync(Guid worldId, CancellationToken cancellationToken = default)
+    {
+        if (_states.TryGetValue(worldId, out var existing))
+        {
+            return existing;
+        }
+
+        var rows = await _dbContext.RealmClaimCoverage
+            .Where(r => r.WorldId == worldId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var version = await _dbContext.WorldClaimStates
+            .FirstOrDefaultAsync(s => s.WorldId == worldId, cancellationToken).ConfigureAwait(false);
+
+        var state = new WorldClaimsState(
+            _dbContext, worldId, rows.ToDictionary(r => (r.PlayerKey, r.IslandId, r.Q, r.R)), version);
+        _states[worldId] = state;
+        return state;
+    }
+
+    /// <summary>Forgets the shared state and detaches its rows (a request that gives up what it settled).</summary>
+    public void Discard()
+    {
+        _states.Clear();
+        foreach (var entry in _dbContext.ChangeTracker.Entries()
+            .Where(e => e.Entity is RealmClaimCoverageEntity or WorldClaimStateEntity).ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    /// <summary>
+    /// A settlement is founded (not saved yet): resolves the world at the founding instant <paramref name="at"/> with and without
+    /// it and writes the new realm's rows at that instant, so the caller's save stores the settlement and its claim together.
+    /// </summary>
+    public async Task FoundAsync(
+        Guid worldId, Guid settlementId, string ownerId, RealmKey key, RealmSettlement founded, DateTimeOffset at,
+        CancellationToken cancellationToken = default)
+    {
+        var state = await StateAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realms = await state.OtherRealmsAsync(null, cancellationToken).ConfigureAwait(false);
+        var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+
+        var existing = realms.FirstOrDefault(r => r.Key == key);
+        var withFounded = realms.Where(r => r.Key != key)
+            .Append(new ClaimRealm(key, [.. existing?.Settlements ?? [], founded]))
+            .ToList();
+
+        var before = RealmClaims.Resolve(realms, state.Coverage, at, giants);
+        var after = RealmClaims.Resolve(withFounded, state.Coverage, at, giants);
+        state.Founded(settlementId, ownerId, before, after);
+        state.Write();
     }
 
     /// <summary>
@@ -204,26 +422,8 @@ public static class WorldClaims
         IReadOnlyDictionary<Guid, RealmSettlement>? replacing = null,
         CancellationToken cancellationToken = default)
     {
-        var snapshot = await LoadAsync(dbContext, worldId, tracked: false, replacing, cancellationToken: cancellationToken).ConfigureAwait(false);
-        return RealmClaims.Resolve(snapshot.Realms, snapshot.Coverage, now, giants);
-    }
-
-    /// <summary>
-    /// <see cref="ResolveAsync"/>, then stores the resulting coverage on the tracked rows (see <see cref="WorldClaimsSnapshot.Write"/>).
-    /// The caller saves; a concurrent recompute of the same world makes that save fail with a
-    /// <see cref="DbUpdateConcurrencyException"/>, which <see cref="ConcurrentWriteExecutor"/> retries.
-    /// </summary>
-    public static async Task<RealmClaims> RecomputeAsync(
-        WorldDbContext dbContext,
-        Guid worldId,
-        DateTimeOffset now,
-        IGiantIndex giants,
-        IReadOnlyDictionary<Guid, RealmSettlement>? replacing = null,
-        CancellationToken cancellationToken = default)
-    {
-        var snapshot = await LoadAsync(dbContext, worldId, tracked: true, replacing, cancellationToken: cancellationToken).ConfigureAwait(false);
-        var claims = RealmClaims.Resolve(snapshot.Realms, snapshot.Coverage, now, giants);
-        snapshot.Write(claims.Coverage);
-        return claims;
+        var stored = await WorldClaimsStore.LoadRealmsAsync(dbContext, worldId, replacing, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        return RealmClaims.Resolve(stored.Realms, coverage, now, giants);
     }
 }
