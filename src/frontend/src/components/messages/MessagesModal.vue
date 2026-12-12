@@ -4,7 +4,7 @@
 // right one. "New group" sits in the list pane's header (desktop) or under the list (phone).
 // Desktop shows both panes side by side; on a phone the list comes first and picking a conversation shows its thread, with
 // the header's back chevron stepping from the thread back to the list (and only from the list closing the window).
-import { computed, onMounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import RouteModal from '../modal/RouteModal.vue';
@@ -24,10 +24,10 @@ const isMobile = useMediaQuery(MOBILE_MODAL_QUERY);
 
 const modal = ref<InstanceType<typeof RouteModal> | null>(null);
 
-// A player in no guild can only start a group with nobody: the button is for guild members (once the server has said otherwise it goes).
+// A player in no guild can only start a group with nobody: the button is for guild members, hidden once the list shows there is
+// no guild chat (it stays while the guild chat may still be on an older page).
 const messages = useMessagesStore();
-onMounted(() => void messages.probeGuild());
-const canStartGroup = computed(() => messages.inGuild !== false);
+const canStartGroup = computed(() => messages.knownInGuild !== false);
 
 const selected = computed(() => {
   const window = openWindow(route.query);

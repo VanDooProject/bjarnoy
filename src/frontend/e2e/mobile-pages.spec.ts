@@ -218,6 +218,20 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
     lastMessage: { id: 'm1', senderUserId: 'someone-else', senderName: 'floki', bodyPreview: 'hey there', attachmentCount: 0, sentAt: '2026-01-16T12:00:00Z' },
   };
 
+  // A guild member: the list holds the guild chat, which is what shows "New group" (a player in no guild has nobody to start one with).
+  const guildChat = {
+    id: 'guild-chat',
+    kind: 'guild',
+    name: null,
+    guild: { id: 'g1', name: 'Iron Oath', tag: 'IRN' },
+    otherUser: null,
+    membersPreview: [],
+    memberCount: 3,
+    unreadCount: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'g1m', senderUserId: 'x', senderName: 'x', bodyPreview: 'hi', attachmentCount: 0, sentAt: '2026-01-15T12:00:00Z' },
+  };
+
   // Messages is a window over the game (`?messages`): on a phone it shows the list first, a picked conversation replaces it, and
   // the header's back chevron steps from the thread to the list and only from the list out of the window - no dead end with no
   // browser back button on screen.
@@ -231,28 +245,28 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
       if (pathname.endsWith('/read')) return route.fulfill({ json: { markedRead: 0 } });
       if (pathname.endsWith('/messages')) return route.fulfill({ json: { items: [message], totalCount: 1, page: 1, pageSize: 50 } });
       if (pathname.endsWith('/someone-else')) return route.fulfill({ json: conversation });
-      return route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } });
+      return route.fulfill({ json: { items: [conversation, guildChat], page: 1, pageSize: 20 } });
     });
     // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
     await page.goto('/messages');
     await expect(page).toHaveURL(/\/\?messages$/);
 
     const dialog = page.getByTestId('messages-modal');
-    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
     await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
     await expectFullyInViewport(page, dialog.getByTestId('new-group-button'), 'new group button');
 
-    await dialog.getByTestId('conversation-row').click();
+    await dialog.getByTestId('conversation-row').filter({ hasText: 'floki' }).click();
     await expect(page).toHaveURL(/\/\?messages=someone-else$/);
     await expect(dialog.getByTestId('conversation-thread')).toBeVisible();
-    await expect(dialog.getByTestId('conversation-row')).toBeHidden();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeHidden();
     await expectFullyInViewport(page, dialog.locator('textarea'), 'composer');
 
     const back = dialog.getByRole('button', { name: 'Back' });
     await expectFullyInViewport(page, back, 'back chevron');
     await back.click();
     await expect(page).toHaveURL(/\/\?messages$/);
-    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
 
     await back.click();
     await expect(page).not.toHaveURL(/messages/);

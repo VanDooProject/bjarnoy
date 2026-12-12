@@ -177,16 +177,21 @@ describe('MessagesModal mixed list and new group', () => {
     expect(failed.wrapper.findAll('[data-testid="new-group-player"]')).toHaveLength(1);
   });
 
-  it('hides "New group" for a player in no guild, once the server has said so, and shows it for one in a guild', async () => {
-    getGroupCandidates.mockRejectedValue(new ApiError(403, { title: 'x' }));
+  it('hides "New group" for a player whose list has no guild chat, and shows it with one or while the list may hold more', async () => {
+    listConversations.mockResolvedValue({ items: [conversation('a')], page: 1, pageSize: 20 });
     const guildless = await mountModal('/settlement?messages');
     expect(guildless.wrapper.find('[data-testid="new-group-button"]').exists()).toBe(false);
 
     setActivePinia(createPinia());
-    getGroupCandidates.mockReset();
-    getGroupCandidates.mockResolvedValue([]);
+    listConversations.mockResolvedValue({ items: [conversation('a'), guild], page: 1, pageSize: 20 });
     const member = await mountModal('/settlement?messages');
     expect(member.wrapper.find('[data-testid="new-group-button"]').exists()).toBe(true);
+
+    // A full first page: the guild chat may be on the next one, so the button stays.
+    setActivePinia(createPinia());
+    listConversations.mockResolvedValue({ items: Array.from({ length: 20 }, (_, i) => conversation(`c${i}`)), page: 1, pageSize: 20 });
+    const unsure = await mountModal('/settlement?messages');
+    expect(unsure.wrapper.find('[data-testid="new-group-button"]').exists()).toBe(true);
   });
 
   it('labels the start button in the singular for one player', async () => {
@@ -238,6 +243,8 @@ describe('MessagesModal on a phone', () => {
   });
 
   it('puts a full-width "New group" button under the list', async () => {
+    // For a guild member: the list holds the guild chat.
+    listConversations.mockResolvedValue({ items: [conversationItem('gc', 0, { kind: 'guild' }), conversation('a')], page: 1, pageSize: 20 });
     const { wrapper } = await mountModal('/settlement?messages');
     expect(wrapper.get('.list-pane > .new-group.wide').text()).toBe('New group');
   });

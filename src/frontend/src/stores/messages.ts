@@ -18,8 +18,6 @@ export const CONVERSATIONS_PAGE_SIZE = 20;
 export const useMessagesStore = defineStore('messages', {
   state: () => ({
     items: [] as ConversationItemResponse[],
-    /** Whether the player is in a guild, as far as this client knows: null until it has been asked (guild chat in the list, or the group candidates). */
-    inGuild: null as boolean | null,
     /** Ids of the rows the Messages window paged in below the newest page (`loadMore`); the poll keeps those. */
     olderIds: [] as string[],
     /** Conversations that were in the newest page and are not any more (a group left on another device): open threads close. */
@@ -42,6 +40,15 @@ export const useMessagesStore = defineStore('messages', {
   }),
   getters: {
     unreadCount: (state): number => state.unread,
+    /**
+     * Whether the player is in a guild, as far as the list shows: yes with a guild chat in it; no once every conversation is
+     * loaded and none is a guild chat; null while the guild chat may still be on an older page. (No request: the answer comes
+     * from the list the window already has.)
+     */
+    knownInGuild: (state): boolean | null => {
+      if (state.items.some((c) => c.kind === 'guild')) return true;
+      return state.loaded && !state.hasMore ? false : null;
+    },
   },
   actions: {
     /**
@@ -79,7 +86,6 @@ export const useMessagesStore = defineStore('messages', {
         const slid = checked.filter((c) => !c.gone);
         this.olderIds = [...this.olderIds, ...slid.map((c) => c.id)];
         this.items = sortConversations([...result.items, ...kept, ...slid.map((c) => c.item)]);
-        if (this.items.some((c) => c.kind === 'guild')) this.inGuild = true;
         this.unread = unread.unread;
         if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
         this.failed = false;
@@ -107,16 +113,6 @@ export const useMessagesStore = defineStore('messages', {
         this.failed = true;
       } finally {
         this.loadingMore = false;
-      }
-    },
-    /** Asks the server whether the player is in a guild (the group candidates answer 403 without one), once. */
-    async probeGuild() {
-      if (this.inGuild !== null) return;
-      try {
-        await api.getGroupCandidates();
-        this.inGuild = true;
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 403) this.inGuild = false;
       }
     },
     /** Puts a conversation the list may not hold yet (a new group, a first direct chat) into it. */
