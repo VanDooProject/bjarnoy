@@ -235,12 +235,9 @@ describe('worldLayerOrder', () => {
     }
   });
 
-  it('puts the bog lake gust above the ground art and below the tall art in settlement mode', () => {
-    // So lily pads, boats and the fish weir (terrainTop) draw over the gust.
-    expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'bogLake'));
-    // Regression: drawn after the bog edge fringe, the gust shaded the moss the fringe paints over the lake tile's rim.
-    expect(indexIn('settlement', 'bogLake')).toBeLessThan(indexIn('settlement', 'bogEdges'));
-    expect(indexIn('settlement', 'bogLake')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+  it('has no slot of its own for the bog lake gust: it shades with the water', () => {
+    // The gust is a mesh in the water slot's cache; the bog edge fringe is cut out of its mask instead of the gust sitting under it.
+    for (const mode of ['world', 'settlement'] as const) expect(indexIn(mode, 'bogLake')).toBe(-1);
   });
 
   it('keeps the foam’s inward bleed clipped by real land geometry', () => {
@@ -271,7 +268,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 15, settlement: 14 } as const;
+    const expectedLength = { world: 14, settlement: 13 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -282,9 +279,7 @@ describe('worldLayerOrder', () => {
   it('draws the bog/grass edge right over the ground art, under everything else in settlement mode', () => {
     // bogEdge.ts: the border only touches the ground, so the water mesh, realm
     // borders, hover outline and every topping (reeds, trees, buildings) draw over it.
-    // Only the bog lake gust sits between: it shades the ground art itself, and the fringe must cover it.
-    expect(indexIn('settlement', 'bogEdges')).toBe(indexIn('settlement', 'bogLake') + 1);
-    expect(indexIn('settlement', 'bogLake')).toBe(indexIn('settlement', 'terrainBase') + 1);
+    expect(indexIn('settlement', 'bogEdges')).toBe(indexIn('settlement', 'terrainBase') + 1);
     for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
       expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
     }

@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SOURCE_H, SOURCE_W } from './dryMaskCore';
-import { Texture } from 'pixi.js';
-import { DRY_RT_MAX_SIDE, DRY_RT_PIXELS_PER_UNIT, artCanvasWorldRect, dryCellWorldRect, dryRenderTargetSize, maskEntries } from './waterDryMask';
+import { Container, Graphics, Texture, type Renderer } from 'pixi.js';
+import { DRY_RT_MAX_SIDE, DRY_RT_PIXELS_PER_UNIT, MaskRenderTarget, artCanvasWorldRect, dryCellWorldRect, dryRenderTargetSize, maskEntries, maskWorldToTexture } from './waterDryMask';
 
 describe('dryCellWorldRect', () => {
   it('puts the cell at the art sprite origin plus its source rect scaled to the tile width', () => {
@@ -62,5 +62,42 @@ describe('maskEntries', () => {
       origin,
     );
     expect(entries).toEqual([]);
+  });
+});
+
+describe('cutting into a mask render target', () => {
+  const rect = { minX: 100, minY: -40, maxX: 500, maxY: 260 };
+
+  it('maps the rect onto the texture: its top-left to the origin, one texel per world unit', () => {
+    const m = maskWorldToTexture(rect);
+    expect(m.apply({ x: rect.minX, y: rect.minY })).toMatchObject({ x: 0, y: 0 });
+    expect(m.apply({ x: rect.maxX, y: rect.maxY })).toMatchObject({ x: 400, y: 300 });
+  });
+
+  it('erases the fringe with the transform the mask was drawn with, without clearing it', () => {
+    const render = vi.fn();
+    const renderer = { render } as unknown as Renderer;
+    const target = new MaskRenderTarget();
+    target.render(renderer, rect, []);
+    const fringe = new Container();
+    const shape = new Graphics().rect(120, 0, 30, 30).fill(0xffffff);
+    shape.blendMode = 'erase';
+    fringe.addChild(shape);
+    target.cut(renderer, rect, fringe);
+
+    const [drawn, cut] = render.mock.calls.map(([options]) => options);
+    expect(drawn.clear).toBe(true);
+    expect(cut.clear).toBe(false);
+    expect(cut.target).toBe(drawn.target);
+    expect(cut.container).toBe(fringe);
+    expect(cut.transform.toArray()).toEqual(drawn.transform.toArray());
+    expect(shape.blendMode).toBe('erase');
+    target.destroy();
+  });
+
+  it('does nothing before the mask was drawn', () => {
+    const render = vi.fn();
+    new MaskRenderTarget().cut({ render } as unknown as Renderer, rect, new Container());
+    expect(render).not.toHaveBeenCalled();
   });
 });
