@@ -16,7 +16,7 @@ public sealed class UserPlayerDirectory(GameDbContext db) : IPlayerDirectory
 
         var rows = await db.Users.AsNoTracking()
             .Where(u => ids.Contains(u.Id))
-            .Select(u => new PlayerInfo(u.Id, u.UserName, u.DisplayName, u.IsSystem, u.IsPremium, u.PremiumUntil))
+            .Select(u => new PlayerInfo(u.Id, u.UserName, u.DisplayName, u.IsSystem, u.IsPremium, u.PremiumUntil, u.ExtraQueueSlots))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return rows.ToDictionary(p => p.UserId);
     }

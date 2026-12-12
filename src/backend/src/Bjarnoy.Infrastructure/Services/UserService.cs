@@ -331,4 +331,23 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return (UserEditOutcome.Success, user);
     }
+
+    /// <summary>Sets the account's extra waiting-queue slots (admin-granted paid add-on, see <see cref="UserEntity.ExtraQueueSlots"/>).</summary>
+    public async Task<(UserEditOutcome Outcome, UserEntity? User)> SetExtraQueueSlotsAsync(
+        Guid id, int extraQueueSlots, CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == id && !u.IsSystem, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (user is null)
+        {
+            return (UserEditOutcome.NotFound, null);
+        }
+
+        user.ExtraQueueSlots = extraQueueSlots;
+
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return (UserEditOutcome.Success, user);
+    }
 }

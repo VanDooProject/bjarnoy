@@ -69,6 +69,12 @@ public class UserEntity
     /// </summary>
     public DateTimeOffset? PremiumUntil { get; set; }
 
+    /// <summary>
+    /// Admin-set paid add-on: extra places in the waiting build queue of every settlement the account owns. Counts with and
+    /// without premium (see <c>Settlement.MaxWaitingOrdersFor</c>).
+    /// </summary>
+    public int ExtraQueueSlots { get; set; }
+
     /// <summary>Whether the account is premium at <paramref name="now"/>: the permanent flag or an unexpired <see cref="PremiumUntil"/>.</summary>
     public bool IsPremiumAt(DateTimeOffset now) => IsPremiumAt(IsPremium, PremiumUntil, now);
 
