@@ -6,19 +6,26 @@ const inVisualImage = !!process.env.BJARNOY_VISUAL_IMAGE;
 if (!inVisualImage && process.argv.some((arg) => arg.includes('visual-'))) {
   throw new Error('visual tests run only inside the pinned Playwright image: use npm run test:visual / test:visual:update');
 }
+// Two Chromium behaviours made the same screen differ from one shot to the next:
+// - it defers decoding large images (the 2048px atlas pages behind the docs' building and tile art) and paints them in
+//   later frames ("checker imaging"), so two screenshots in a row caught a different set of pictures. Off, a frame is
+//   only drawn once its pictures are decoded;
+// - subpixel (LCD) text antialiasing coloured the edge column of a glyph differently from run to run. Grayscale text
+//   antialiasing draws it the same every time.
+const visualLaunchOptions = { args: ['--disable-checker-imaging', '--disable-lcd-text', '--disable-partial-raster'] };
 const visualProjects = [
   {
     name: 'visual-desktop',
     testDir: './e2e/visual',
     testMatch: '*.visual.spec.ts',
-    use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, launchOptions: visualLaunchOptions },
   },
   {
     name: 'visual-phone',
     testDir: './e2e/visual',
     testMatch: '*.visual.spec.ts',
     // Scale 1: same CSS layout as the device, a seventh of the pixels; colours compare the same (user decision, PR #770).
-    use: { ...devices['Pixel 7'], deviceScaleFactor: 1 },
+    use: { ...devices['Pixel 7'], deviceScaleFactor: 1, launchOptions: visualLaunchOptions },
   },
 ];
 

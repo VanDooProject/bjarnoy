@@ -23,6 +23,12 @@ are folded into the tokens in `src/frontend/src/style.css`, and stay afterwards.
   pixel specs. Chart.js canvases stay visible.
 - The clock is pinned (`page.clock.setFixedTime`, not `install`, which would stop `requestAnimationFrame`). Settlement
   screens pin it after founding: a frozen `Date` during founding breaks the HUD's Settlement navigation.
+- The visual projects launch Chromium with `--disable-checker-imaging` (a frame waits for its large images to decode
+  instead of filling them in later frames), `--disable-lcd-text` (grayscale text antialiasing; the subpixel one coloured
+  a glyph's edge column differently from run to run) and `--disable-partial-raster` (an element's edge column depended
+  on what the tile held before). Each of these made the same screen differ between two runs.
+- Docs screens wait for every atlas manifest the page fetches before the shot (`DocsPage`): the art fills in as each
+  one arrives, so an earlier shot catches fallbacks or missing pictures.
 - Water and fog are off (`mapLayers`), HUD motion off. `e2eWaterOptOut.test.ts` allows this for `e2e/visual/` because
   the canvas is never in the shot, and checks every visual spec goes through `expectScreen`.
 

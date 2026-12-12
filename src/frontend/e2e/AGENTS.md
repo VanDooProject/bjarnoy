@@ -131,9 +131,9 @@ one-off abstraction inside the spec.
 | `QueueDrawerComponent` | The phone queue drawer: `handle` / `body` / `rows` / `cancelButtons` / `error`, `seed()`, `open()`. |
 | `ArmyPanelComponent` / `MobileDispatchSheet` | Desktop army card (`seedArmy()`); phone dispatch sheet with `moveTab` / `attackTab` / `supportTab` / `note`, `openFromRing(settlement, hex)`. |
 | `RegisterPage` | `/register` and `/login`: `openRegister()` / `openLogin()`, `seedPlayerId()`, `mockRegister()`, `fill()`, `submit()`. |
-| `MessagesPage` | Messages: `mockApi({ unread, thread })`, `openList()`, `openConversation()`, `bubbles`. |
+| `MessagesPage` | The Messages window (`?messages`): `mockApi({ unread, thread })`, `openList()`, `openConversation()`, `dialog`, `conversations`, `bubbles`. |
 | `LeaderboardPage` | Leaderboards: `mockApi()`, `goto()`, `seedWorld()`, `scoreTabs`, `firstScoreBoard`, `boardsNav`, `dialog`; `scoreEntry()` builds a row. |
-| `DocsPage` | `/docs`: `openHub()`, `openTechTree()`, `openTiles()`, `artLoaded()`. |
+| `DocsPage` | `/docs`: `openHub()`, `openTechTree()`, `openTiles()` (wait for every atlas manifest, then the art), `artLoaded()`. |
 | `LandingPage` | `/` with the intro skipped: `open()`. |
 | `BuildingHudComponent` | The building HUD of the settlement view: `markers` / `dialOnlyMarkers` / `toggle`, `marker(hex)` / `dialOnly(hex)` / `dial(hex)` / `dialLabel(hex)` / `box(hex)`, `ownedBuildings()`, `standBuildingAt(hex, type, level)`, `startUpgrade(hex, type, targetLevel)`, `dialOnlyKeys()`, `elementTagAt(point)`, `cameraZoom()`. |
 | `ScrollableView` | The "does this view scroll inside its own box" check (#101): `metrics()`, `wheel(delta)`, `noHorizontalOverflow()`. |
