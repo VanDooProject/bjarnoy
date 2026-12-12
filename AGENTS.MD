@@ -159,8 +159,9 @@
   worth it when you're actually lost
 - a failure that a rerun clears counts as **flaky**, not "unrelated" —
   flaky still means broken and gets fixed like any other bug (same
-  ask-first + dedupe-check + own-PR flow above), it does not stand down
-  just because a rerun happened to pass
+  dedupe-check + own-PR flow above, but without asking me first, see
+  "orchestrating other sessions"), it does not stand down just because a
+  rerun happened to pass
 
 # orchestrating other sessions
 - when I ask you to orchestrate work (fan out, hand off, drive several
@@ -199,6 +200,12 @@
   implemented and done: its part of the agreed plan is built, the review has no open blocking findings, and CI is green
   on the current head (squash rules above). Don't ask me "merge now?" for such a PR. A PR that isn't done yet, or a
   merge that changes the agreed plan or scope, still waits for me
+- when an implementing session asks whether its PR should be merged and the work is done (all fixed or implemented, CI green
+  on the current head, no open blocking review findings), the orchestrator/project session squash-merges it without asking
+  me. Exception: a change that could break something because it is big or a database refactor (schema, migrations, data
+  layout) waits for me
+- a flake found anywhere can always be handed to a session for the fix and its PR squash-merged once done, without asking me
+  first (the dedupe check still applies: if a session or PR already covers it, send it what you found instead)
 
 # scheduled check-ins / send_later
 - don't poll on a fixed timer for something only I can unblock. A recurring
