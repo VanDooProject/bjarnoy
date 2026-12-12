@@ -83,12 +83,13 @@ Docker (for Postgres), Node (for the frontend), and Playwright's browser
 installed once: `pwsh bin/Debug/net10.0/playwright.ps1 install --with-deps
 chromium` from the test project's directory after a build.
 
-Every page a test opens in one browser draws its map on that browser's one GPU
-process, software GL in CI. A page left open keeps drawing and slows every other
-page's frames, most of all the ones that compile shaders and upload textures (a
-founding, a map that mounted under a cover). A test with several players or
-phases therefore closes a page's context once it is done with it, before the
-next page loads (`FoundingSettlementPersistenceTests`, `ReportsModalTests`).
+All pages a test opens in one browser that show a map draw it on that browser's
+one GPU process, software GL in CI. A page left open keeps drawing and slows the
+other pages' frames, most of all the ones that compile shaders and upload
+textures (a founding, a map that mounted under a cover). A test with several
+players or phases should close a page's context once it is done with it, before
+the next page with a map loads (`FoundingSettlementPersistenceTests`,
+`ReportsModalTests`).
 
 ## Database
 

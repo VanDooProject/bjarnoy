@@ -93,9 +93,10 @@ public class FoundingSettlementPersistenceTests(AppHostFixture fixture)
         // the second player's loads. Left open, it keeps drawing its map on the
         // browser's one GPU process (software GL in CI), and the second
         // founding's first settled frames compile shaders and upload textures
-        // through that same process, behind it: the founding camera ease ran
-        // past FoundStartingSettlementAsync's 15 s settled-camera wait on CI.
-        // Two real players never share a GPU. ReportsModalTests closes each
+        // through that same process. With it open, the second founding's camera
+        // ease took about twice as long locally, and on CI it ran past
+        // FoundStartingSettlementAsync's 15 s settled-camera wait (always the
+        // second player, never the first). ReportsModalTests closes each
         // phase's context for the same reason.
         await page.Context.CloseAsync();
 
