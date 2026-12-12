@@ -1609,7 +1609,11 @@ export class WorldModel {
     const server = this.serverRealms.get(settlement.id);
     if (server) return server.realm;
     const resolution = this.localClaims();
-    return realmFromDiscs(this.realmMembers(settlement).map((m) => ({ settlementId: m.id, discs: resolution.discsOf(m.id) })));
+    const members = this.realmMembers(settlement);
+    return realmFromDiscs(
+      members.map((m) => ({ settlementId: m.id, discs: resolution.discsOf(m.id) })),
+      (at) => this.holdsAmong(members.map((m) => m.id), at),
+    );
   }
 
   /**
@@ -1652,8 +1656,13 @@ export class WorldModel {
 
   /** Whether `at` is held by `settlement`'s realm: the one question placement asks (`holderOf`'s answer is a member of the realm). */
   private realmHolds(settlement: Settlement, at: AxialCoord): boolean {
+    return this.holdsAmong(this.realmMembers(settlement).map((m) => m.id), at);
+  }
+
+  /** Whether one of the settlements `ids` holds `at` (read live, so a later holders answer is seen). */
+  private holdsAmong(ids: readonly string[], at: AxialCoord): boolean {
     const holder = this.holders.get(coordKey(at));
-    return holder !== undefined && this.realmMembers(settlement).some((m) => m.id === holder);
+    return holder !== undefined && ids.includes(holder);
   }
 
   /** The settlement that holds this hex (own or rival), `undefined` when no realm does. The one place ground ownership is read from. */
@@ -2029,7 +2038,7 @@ export class WorldModel {
         const oldIds = old?.ids ?? [];
         for (const id of oldIds) this.serverRealms.delete(id);
         const ids = snapshot.realm.map((m) => m.settlementId);
-        const entry = { ids, realm: realmFromDiscs(snapshot.realm), signature };
+        const entry = { ids, realm: realmFromDiscs(snapshot.realm, (at) => this.holdsAmong(ids, at)), signature };
         for (const id of ids) this.serverRealms.set(id, entry);
         leftRealm = oldIds.filter((id) => !ids.includes(id));
       }
