@@ -18,6 +18,7 @@ import {
   maxLevelFor,
   maxTowers,
   RADIUS_BOOST_TARGETS,
+  towerBorderRadius,
   towerExploredRadius,
   towerVisibleRadius,
   radiusBoostPercent,
@@ -153,8 +154,8 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     }
   });
 
-  it('the Longhouse costs no brick at levels 1-10, the other start buildings at 1-8 (Clay Brickworks: level 1), the normal brick after', () => {
-    for (const [type, free] of [['longhouse', 10], ['tower', 8], ['lumberjack', 8], ['reindeerherder', 8]] as const) {
+  it('the Longhouse costs no brick at levels 1-10, the Tower at 1-5, the Lumberjack and Reindeer Herder at 1-8 (Clay Brickworks: level 1), the normal brick after', () => {
+    for (const [type, free] of [['longhouse', 10], ['tower', 5], ['lumberjack', 8], ['reindeerherder', 8]] as const) {
       const max = Math.min(free, maxLevelFor(type));
       for (let level = 1; level <= max; level++) expect(buildingUpgradeCost(type, level).stone, `${type} ${level}`).toBe(0);
       if (maxLevelFor(type) > free) expect(buildingUpgradeCost(type, free + 1).stone, `${type} ${free + 1}`).toBeGreaterThan(0);
@@ -165,6 +166,8 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     expect([9, 10, 11, 12, 13].map((l) => brickShareAt('lumberjack', l))).toEqual([0.25, 0.5, 0.75, 1, 1]);
     expect([10, 11, 12, 13, 14].map((l) => brickShareAt('longhouse', l))).toEqual([0, 0.25, 0.5, 0.75, 1]);
     expect(brickShareAt('claybrickworks', 2)).toBe(1);
+    // The Tower pays the full brick from level 6, without phasing in.
+    expect([5, 6, 7].map((l) => brickShareAt('tower', l))).toEqual([0, 1, 1]);
     expect(buildingUpgradeCost('lumberjack', 1)).toEqual({ wood: 10, stone: 0, food: 18, iron: 0 });
   });
 
@@ -187,7 +190,7 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
     expect(maxLevelFor('storagehouse')).toBe(25);
     expect(maxLevelFor('barracks')).toBe(20);
     expect(maxLevelFor('sawmill')).toBe(20);
-    expect(maxLevelFor('tower')).toBe(5);
+    expect(maxLevelFor('tower')).toBe(25);
     expect(maxLevelFor('greatstorehouse')).toBe(10);
     expect(maxLevelFor('shrineofthor')).toBe(5);
   });
@@ -202,14 +205,18 @@ describe('economy curves (mirror BuildingCatalogue.cs, docs/design/economy.md)',
 
 describe('tower vision (mirrors FogVisionRadii.TowerVisibleRadius/TowerExploredRadius)', () => {
   it('shows the visible radius level + 1 and the explored radius level + 3, not the bare level', () => {
-    // FogVisionRadii.cs: TowerBorderRadius = level; visible = +1; explored = + ScoutRingHexes (3).
-    for (const level of [1, 5, 10]) {
-      expect(buildingStatsFor('tower', level).output).toEqual({
+    // FogVisionRadii.cs: TowerBorderRadius = level up to 5, then +1 every third level; visible = +1; explored = + ScoutRingHexes (3).
+    const border: Record<number, number> = { 1: 1, 5: 5, 6: 5, 7: 5, 8: 6, 10: 6, 11: 7, 23: 11, 25: 11 };
+    for (const [level, radius] of Object.entries(border)) {
+      expect(towerBorderRadius(Number(level)), `level ${level}`).toBe(radius);
+      expect(buildingStatsFor('tower', Number(level)).output).toEqual({
         kind: 'visionRing',
-        amount: level + 1,
-        explored: level + 3,
+        amount: radius + 1,
+        explored: radius + 3,
       });
     }
+    expect(towerVisibleRadius(25)).toBe(12);
+    expect(towerExploredRadius(25)).toBe(14);
     expect(towerVisibleRadius(0)).toBe(1);
     expect(towerExploredRadius(0)).toBe(3);
   });

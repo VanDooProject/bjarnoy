@@ -165,18 +165,31 @@ public static class WorldEndpoints
     /// The player-facing listing for the "join another world" flow: anonymous
     /// (a player browsing worlds to join has no settlement, and so no owner
     /// id, yet), and deliberately narrower than <see cref="ListWorlds"/> —
-    /// see <see cref="JoinableWorldResponse"/>.
+    /// see <see cref="JoinableWorldResponse"/>. A world closed to new players
+    /// stays in the list for a caller who already has a settlement there
+    /// (resolved per world like <see cref="GetMembership"/>), so they can
+    /// still switch back to it.
     /// </summary>
     private static async Task<Ok<IReadOnlyList<JoinableWorldResponse>>> ListJoinableWorlds(
-        ClaimsPrincipal user,
+        HttpContext httpContext,
         WorldService worlds,
+        SettlementService settlements,
+        RealmDirectory realms,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var isAdmin = user.IsInRole(nameof(UserRole.Admin));
-        var entities = (await worlds.GetWorldsAsync(cancellationToken))
-            .Where(w => isAdmin || (!w.Hidden && !w.JoinsClosed && w.IsProvisioned))
-            .ToList();
+        var isAdmin = httpContext.User.IsInRole(nameof(UserRole.Admin));
+        var entities = new List<WorldEntity>();
+        foreach (var w in await worlds.GetWorldsAsync(cancellationToken))
+        {
+            if (isAdmin
+                || (!w.Hidden && w.IsProvisioned
+                    && (!w.JoinsClosed || await CallerHasSettlementAsync(httpContext, w.Id, settlements, realms, cancellationToken))))
+            {
+                entities.Add(w);
+            }
+        }
+
         var playerCounts = await worlds.GetPlayerCountsAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
 
@@ -186,6 +199,18 @@ public static class WorldEndpoints
         ];
 
         return TypedResults.Ok(response);
+    }
+
+    private static async Task<bool> CallerHasSettlementAsync(
+        HttpContext httpContext,
+        Guid worldId,
+        SettlementService settlements,
+        RealmDirectory realms,
+        CancellationToken cancellationToken)
+    {
+        var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
+        return realm.Outcome == CallerRealmOutcome.Resolved
+            && await settlements.FindByOwnerAsync(worldId, realm.OwnerId!, cancellationToken) is not null;
     }
 
     /// <summary>
@@ -301,7 +326,7 @@ public static class WorldEndpoints
     private static async Task<Results<Ok<TerrainChunkManifestResponse>, NotFound<ProblemDetails>>> GetTerrainChunkManifest(
         Guid worldId,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -321,7 +346,7 @@ public static class WorldEndpoints
         int chunk,
         HttpContext httpContext,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -351,7 +376,7 @@ public static class WorldEndpoints
     private static async Task<IResult> GetStartPositions(
         Guid worldId,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -439,7 +464,7 @@ public static class WorldEndpoints
         WorldService worlds,
         ForeignArmyService foreignArmies,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -471,7 +496,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -521,7 +546,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -836,7 +861,7 @@ public static class WorldEndpoints
         PlotReservationService reservations,
         SettlementService settlements,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);

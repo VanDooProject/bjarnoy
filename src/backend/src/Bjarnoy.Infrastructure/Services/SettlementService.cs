@@ -6,6 +6,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Microsoft.EntityFrameworkCore;
@@ -203,12 +204,13 @@ public sealed record CompleteQueuesResult(
 /// that pausing exists.
 /// </remarks>
 public sealed class SettlementService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     IPlotReservationStore reservations,
     CampService campService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     LinkedGroupLoader groups,
+    IPlayerDirectory players,
     ILogger<SettlementService> logger)
 {
     /// <summary>
@@ -218,10 +220,10 @@ public sealed class SettlementService(
     /// (<see cref="FoundAsync"/>'s "phase 2", below) without loading anyone's
     /// building list. A fixed design figure, not derived from
     /// <see cref="Settlement.MaxClaimRadius"/>: the Longhouse's own disc
-    /// stops growing at radius 3 (docs/design/economy.md, "Territory and
+    /// stops growing at radius 5 (docs/design/economy.md, "Territory and
     /// towers"), and from there territory grows only through towers, so
     /// settlements need room between them for their towers — deriving the
-    /// spacing from the centre disc (<c>2 × 3 + 1 = 7</c>) would pack them
+    /// spacing from the centre disc (<c>2 × 5 + 1 = 11</c>) would pack them
     /// together. 15 is the spacing the game had while the centre disc grew
     /// to radius 7, and keeps world density unchanged.
     /// </summary>
@@ -253,12 +255,13 @@ public sealed class SettlementService(
     /// </summary>
     public const int FoundingSafetyMargin = 2;
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IPlotReservationStore _reservations = reservations;
     private readonly CampService _campService = campService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
     private readonly LinkedGroupLoader _groups = groups;
+    private readonly IPlayerDirectory _players = players;
     private readonly ILogger<SettlementService> _logger = logger;
 
     /// <summary>
@@ -1161,10 +1164,10 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // The premium waiting queue is gated server-side, from the
-        // settlement's owning user (the anchor load includes Owner) — Anonymous
+        // settlement's owning user (the session loads it from the player directory) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
@@ -1253,7 +1256,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);
@@ -1431,7 +1434,7 @@ public sealed class SettlementService(
             .Any(sampler.IsShoreline);
 
         var decision = settled.PlanTrain(
-            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, settlement.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
+            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
             hasShoreline, session.SpeedFactor);
 
         if (!decision.Accepted)
@@ -1528,16 +1531,16 @@ public sealed class SettlementService(
         }
 
         session.Apply(settlementId, settled.ClaimQuest(decision.Quest!, now));
-        if (decision.Quest!.PremiumDays > 0 && session.Anchor.Owner is { } owner)
-        {
-            // Stacks on whatever premium is left; real time, since premium is not part of the game clock.
-            var realNow = _timeProvider.GetUtcNow();
-            var from = owner.PremiumUntil is { } current && current > realNow ? current : realNow;
-            owner.PremiumUntil = from.AddDays(decision.Quest.PremiumDays);
-        }
-
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (decision.Quest!.PremiumDays > 0)
+        {
+            // The account lives on the account context, which saves on its own; real time, since premium is not part
+            // of the game clock. Saved after the quest claim, the order the unit of work commits in (world, then account).
+            await _players.AddPremiumDaysAsync(
+                session.Anchor.UserId, decision.Quest.PremiumDays, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        }
 
         _logger.LogInformation("Settlement {Id} claimed quest {Quest}.", settlementId, decision.Quest!.Id);
 

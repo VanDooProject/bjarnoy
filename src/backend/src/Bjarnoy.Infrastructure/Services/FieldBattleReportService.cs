@@ -11,9 +11,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// battle resolves, and never change afterward, so this is plain queries with
 /// no settle-on-read step, exactly like <see cref="BattleReportService"/>.
 /// </summary>
-public sealed class FieldBattleReportService(GameDbContext dbContext)
+public sealed class FieldBattleReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     public Task<FieldBattleReportEntity?> GetAsync(Guid reportId, CancellationToken cancellationToken = default) =>
         _dbContext.FieldBattleReports

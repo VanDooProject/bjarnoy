@@ -20,7 +20,7 @@ internal static class PushCapture
     /// settlement the army is bound to as a guest or a target (its guests list and garrison changed), and
     /// <see cref="PushKind.Settlement"/> with <see cref="PushKind.Renown"/> for every changed settlement's owner.
     /// </summary>
-    public static async Task ArmyAndSettlementChangesAsync(GameDbContext db, CancellationToken cancellationToken)
+    public static async Task ArmyAndSettlementChangesAsync(WorldDbContext db, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
 

@@ -34,7 +34,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
     public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        if (eventData.Context is GameDbContext db)
+        if (eventData.Context is BjarnoyDbContext db)
         {
             db.Outbox.Bus = _bus;
 
@@ -61,7 +61,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
     private void Stage(DbContext? context)
     {
-        if (context is not GameDbContext db)
+        if (context is not BjarnoyDbContext db)
         {
             return;
         }
@@ -72,7 +72,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
     private static void Saved(DbContext? context)
     {
-        if (context is GameDbContext db)
+        if (context is BjarnoyDbContext db)
         {
             db.Outbox.OnSaved(commitPending: db.UnitOfWorkActive);
         }
@@ -219,7 +219,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
         }
 
         /// <summary>Looks up (one query per kind, not tracked) the settlements and islands that changed rows name but the context does not hold.</summary>
-        public static async Task<SettlementLookup> ResolveMissingAsync(ChangeTracker tracker, GameDbContext db, CancellationToken cancellationToken)
+        public static async Task<SettlementLookup> ResolveMissingAsync(ChangeTracker tracker, BjarnoyDbContext db, CancellationToken cancellationToken)
         {
             var lookup = new SettlementLookup(tracker);
             var settlementIds = new HashSet<Guid>();
@@ -254,7 +254,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
             if (settlementIds.Count > 0)
             {
-                var found = await db.Settlements.AsNoTracking()
+                var found = await db.Set<SettlementEntity>().AsNoTracking()
                     .Where(s => settlementIds.Contains(s.Id))
                     .Select(s => new { s.Id, s.WorldId, s.OwnerId })
                     .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -266,7 +266,7 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
 
             if (islandIds.Count > 0)
             {
-                var found = await db.Islands.AsNoTracking()
+                var found = await db.Set<IslandEntity>().AsNoTracking()
                     .Where(i => islandIds.Contains(i.Id))
                     .Select(i => new { i.Id, i.WorldId })
                     .ToListAsync(cancellationToken).ConfigureAwait(false);

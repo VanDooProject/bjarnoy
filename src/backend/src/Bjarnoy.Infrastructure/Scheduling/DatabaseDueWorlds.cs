@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Bjarnoy.Infrastructure.Scheduling;
 
 /// <summary>Every world in the database, with its clock.</summary>
-public sealed class DatabaseDueWorlds(GameDbContext dbContext) : IDueWorlds
+public sealed class DatabaseDueWorlds(WorldDbContext dbContext) : IDueWorlds
 {
     public async Task<IReadOnlyList<DueWorld>> ListAsync(CancellationToken cancellationToken)
     {

@@ -18,7 +18,7 @@ namespace Bjarnoy.Infrastructure.Scheduling;
 /// disagree; the events come from that code's own publishing. Each army is its own unit of work (<see cref="ConcurrentWriteExecutor"/>).
 /// </summary>
 public sealed class ArmyDueSource(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     ArmyService armies,
     CampService camps,
     ArmyDueCache cache,

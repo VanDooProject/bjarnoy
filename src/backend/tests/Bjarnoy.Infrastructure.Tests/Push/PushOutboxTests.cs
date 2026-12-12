@@ -18,7 +18,8 @@ public sealed class PushOutboxTests : IDisposable
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
     private readonly RecordingEventBus _bus = new();
-    private readonly GameDbContext _db;
+    private readonly WorldDbContext _db;
+    private readonly GameDbContext _account;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -26,7 +27,11 @@ public sealed class PushOutboxTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
+        _db = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>()
+            .UseNpgsql(_connectionString)
+            .AddInterceptors(new PushOutboxInterceptor(_bus))
+            .Options);
+        _account = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
             .UseNpgsql(_connectionString)
             .AddInterceptors(new PushOutboxInterceptor(_bus))
             .Options);
@@ -35,13 +40,14 @@ public sealed class PushOutboxTests : IDisposable
     public void Dispose()
     {
         _db.Dispose();
+        _account.Dispose();
         _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 
     private static WorldEntity NewWorld(string name) => new() { Name = name, MaxPlayers = 10, CreatedAt = DateTimeOffset.UnixEpoch };
 
-    private ConcurrentWriteExecutor Executor() => new(_db, NullLogger<ConcurrentWriteExecutor>.Instance);
+    private ConcurrentWriteExecutor Executor() => new(_db, _account, NullLogger<ConcurrentWriteExecutor>.Instance);
 
     [Fact]
     public async Task Events_are_published_after_a_successful_save_and_not_before()
@@ -123,6 +129,38 @@ public sealed class PushOutboxTests : IDisposable
 
         Assert.Equal(0, publishedAtSave);
         Assert.Equal(PushKind.Armies, Assert.Single(_bus.Published).Kind);
+    }
+
+    [Fact]
+    public async Task The_account_context_has_its_own_outbox_that_waits_for_its_commit_and_is_dropped_on_rollback()
+    {
+        var publishedAtSave = -1;
+        await Executor().ExecuteAsync(
+            async ct =>
+            {
+                _account.Users.Add(new UserEntity { UserName = "u-a", NormalizedUserName = "U-A", PasswordHash = "h" });
+                _account.Outbox.Add(World, "mine", PushKind.Renown);
+                await _account.SaveChangesAsync(ct);
+                publishedAtSave = _bus.Published.Count;
+                return 0;
+            },
+            Ct);
+
+        Assert.Equal(0, publishedAtSave);
+        Assert.Equal(PushKind.Renown, Assert.Single(_bus.Published).Kind);
+        _bus.Clear();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Executor().ExecuteAsync<int>(
+            async ct =>
+            {
+                _account.Users.Add(new UserEntity { UserName = "u-b", NormalizedUserName = "U-B", PasswordHash = "h" });
+                _account.Outbox.Add(World, "mine", PushKind.Renown);
+                await _account.SaveChangesAsync(ct);
+                throw new InvalidOperationException("after the save");
+            },
+            Ct));
+
+        Assert.Empty(_bus.Published);
     }
 
     [Fact]

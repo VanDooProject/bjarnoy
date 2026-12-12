@@ -52,7 +52,7 @@ public static class SettlementDueKinds
 /// that code's own publishing. Camps write nothing: the change is time alone, so the item only announces it.
 /// </summary>
 public sealed class SettlementDueSource(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     SettlementService settlements,
     TradeService trade,
     CampService camps,

@@ -75,7 +75,7 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
     private async Task<Plant> PlantWorldAsync(params CampRecord[] camps)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var world = new WorldEntity { Name = $"w-{Guid.CreateVersion7():N}", MaxPlayers = 100 };
         world.ApplyGenerationOptions(LandOptions);
         db.Worlds.Add(world);
@@ -151,10 +151,10 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
 
     private static DateTimeOffset ArrivesAt(ArmyEntity army) => army.DepartedAt + TimeSpan.FromHours(army.CumulativeHours[^1]);
 
-    private async Task SaveAsync(Action<GameDbContext> plant)
+    private async Task SaveAsync(Action<WorldDbContext> plant)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         plant(db);
         await db.SaveChangesAsync(Ct);
     }
@@ -166,10 +166,10 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
         db.AddArmyRows(armies);
     });
 
-    private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> query)
+    private async Task<T> WithDbAsync<T>(Func<WorldDbContext, Task<T>> query)
     {
         await using var scope = Factory.Services.CreateAsyncScope();
-        return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
     }
 
     /// <summary>Settles what is due in <paramref name="worldId"/> now, through the scheduler's own service and no player read.</summary>
@@ -628,7 +628,7 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
 
         // One writer has read the army as it stood on arrival; another one settles the hunt and commits first.
         await using var staleScope = Factory.Services.CreateAsyncScope();
-        var stale = staleScope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var stale = staleScope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var staleArmy = await stale.Armies.SingleAsync(a => a.Id == army.Id, Ct);
         Assert.Equal(1, await SettleOnceAsync(plant.WorldId, army.Id));
 
@@ -702,7 +702,7 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
         Assert.Equal(1, await SettleOnceAsync(plant.WorldId, second.Id));
 
         await staleCamps.UpsertStateAsync(plant.WorldId, new HexCoord(0, 0), stale!.State.AfterFight(stale.Camp, now, new CampGarrison(0, 0, 0)), Ct);
-        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleScope.ServiceProvider.GetRequiredService<GameDbContext>().SaveChangesAsync(Ct));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => staleScope.ServiceProvider.GetRequiredService<WorldDbContext>().SaveChangesAsync(Ct));
         var after = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == plant.WorldId && s.Q == 0 && s.R == 0, Ct));
         Assert.NotEqual(before.Version, after.Version);
     }
