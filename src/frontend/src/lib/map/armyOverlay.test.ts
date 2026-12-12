@@ -34,6 +34,8 @@ describe('foreignArmyMarker', () => {
     const marker = foreignArmyMarker(army);
 
     expect(marker).toMatchObject({ id: 'army-x', foreign: true, selected: false, returning: false, isFleet: true, position: { q: 3, r: 0 } });
+    // The units it is made of pick its figures (unitFigures.ts's armyFigure).
+    expect(marker.stacks).toEqual([{ unit: 'ship', count: 2 }]);
     expect(marker.movement).toEqual({
       path: [
         { q: 3, r: 0 },

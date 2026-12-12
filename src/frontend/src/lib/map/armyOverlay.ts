@@ -37,6 +37,7 @@ export function foreignArmyMarker(army: ForeignArmyResponse): ArmyOverlayMarker 
     selected: false,
     returning: false,
     isFleet: army.isFleet,
+    stacks: army.stacks,
     // Only a guildmate's army carries a radius; for any other foreign army it is never read.
     visionRadius: army.visionRadius ?? 0,
     sharesVision: army.visionRadius != null,

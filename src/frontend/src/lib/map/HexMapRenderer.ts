@@ -674,6 +674,11 @@ export interface ArmyOverlayMarker {
    */
   isFleet: boolean;
   /**
+   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as the figures of
+   * its most numerous land unit type (`armyFigure`, unitFigures.ts); without stacks, or with "Simple troops" on, as the flag.
+   */
+  stacks?: ReadonlyArray<{ unit: string; count: number }>;
+  /**
    * Rings this army sees around itself while marching (`ArmyResponse.visionRadius`, computed by the backend: its best-sighted unit type plus
    * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants vision only when it `sharesVision`, so otherwise its value is never read.
    */
