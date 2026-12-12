@@ -150,6 +150,10 @@ sprite in the water's layer slot instead of running both shaders again.
 - Cost: one extra RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes, about 30 MB on a 1440x900 screen at 2x.
 - The debug flag `waterCache` (Water debug panel, "Cached water texture") switches it off: the meshes then sit in the world container and
   run on every drawn frame, as before.
+- Measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each), cache on vs
+  off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle 36.5 → 29.3 ms;
+  the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no shades
+  while the camera stands still.
 
 ## Hidden tabs and covered maps
 
