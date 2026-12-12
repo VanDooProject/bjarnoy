@@ -151,9 +151,9 @@ export type RenderMode = 'world' | 'settlement';
 const GOLD = 0xffc55c;
 /** The send picker (ArmyOverlayMarker.pick): how faded an army that cannot go is drawn, the radius of the ring round a marker and of its tap target. */
 const PICK_FADED_ALPHA = 0.35;
+const PICK_RING_RADIUS = 24;
 /** Time constant of the marker layer's fade under an open ring: the 0.25-per-frame ease it replaced, at 60 fps. */
 const MARKER_FADE_MS = 58;
-const PICK_RING_RADIUS = 24;
 /** The furthest `frameHexes` zooms out, so the markers it frames stay tappable. */
 const MIN_FRAME_ZOOM = 0.3;
 // Distinct from OWN_REALM_COLOR / RIVAL_REALM_COLOR (see realmColours.ts) — trade
@@ -3473,7 +3473,7 @@ export class HexMapRenderer {
     // already the "a ring is open" signal (see setInteractionLocked); ease the
     // whole marker layer's alpha, and the label overlay's opacity with it, toward
     // hidden/shown off that same flag rather than snapping.
-    // easeAlpha lands exactly on the target: an ease that only ever gets closer changes the stage, and so redraws it, every tick.
+    // easeAlpha (alphaEase.ts) lands exactly on the target, so the map stops redrawing once the fade is done.
     const targetMarkerAlpha = this.interactionLocked ? 0 : 1;
     this.markerLayer.alpha = easeAlpha(this.markerLayer.alpha, targetMarkerAlpha, this.app!.ticker.deltaMS, MARKER_FADE_MS);
     this.labelOverlay?.setOpacity(this.markerLayer.alpha);

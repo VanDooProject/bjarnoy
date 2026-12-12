@@ -31,6 +31,7 @@ describe('easeAlpha', () => {
 
   it('only snaps where the jump is below one 8-bit alpha step', () => {
     expect(SNAP_ALPHA).toBeLessThan(1 / 255);
+    expect(easeAlpha(0.0025, 0, 1000 / 60, 58)).toBe(0);
     expect(easeAlpha(0.01, 0, 1000 / 60, 58)).toBeGreaterThan(0);
   });
 
