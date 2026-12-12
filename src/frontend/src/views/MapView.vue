@@ -506,6 +506,7 @@ const armyOverlayData = computed<ArmyOverlayData>(() => {
     // the army, its land units are passengers), flag for a land army — the
     // same classification dispatch relies on.
     isFleet: isFleetArmy(a),
+    stacks: a.stacks,
     // The backend's own figure: best-sighted unit type plus the home settlement's Ravens.
     visionRadius: a.visionRadius,
     // An `atHome`/`supporting` army has no movement at all and keeps sitting on its authoritative hex.

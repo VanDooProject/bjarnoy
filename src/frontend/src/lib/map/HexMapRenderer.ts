@@ -70,6 +70,9 @@ import { buildingName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { settlementBadgeSuffix } from './settlementBadge';
 import { loadMarkerIcons, type MarkerIconName, type MarkerIcons } from './markerIcons';
+import { armyFigure, figureCamera, unitFrameName } from './unitFigures';
+import { legBlend } from './troopShade';
+import { TroopFigureLayer, loadUnitFigureAtlas, type TroopFigureDraw, type UnitFigureAtlas } from './troopFigureLayer';
 import { FogField } from './fog/FogField';
 import { FogMaskLayer, FOG_MIST_OPAQUE_AT_RAMP, armyFogClearReachHexes, type ArmyVisionSource } from './fog/FogMaskLayer';
 import { FOG_DESATURATE_DEFAULTS, FogDesaturateFilter, fogFilterArea } from './fog/FogDesaturateFilter';
@@ -673,6 +676,11 @@ export interface ArmyOverlayMarker {
    * (docs/design/ship-movement.md §4).
    */
   isFleet: boolean;
+  /**
+   * The units the army is made of (`ArmyResponse.stacks`, `ForeignArmyResponse.stacks`). A land army is drawn as the figures of
+   * its most numerous land unit type (`armyFigure`, unitFigures.ts); without stacks, or with "Simple troops" on, as the flag.
+   */
+  stacks?: ReadonlyArray<{ unit: string; count: number }>;
   /**
    * Rings this army sees around itself while marching (`ArmyResponse.visionRadius`, computed by the backend: its best-sighted unit type plus
    * its home settlement's Odin's Ravens). Drawn as is by the live fog. A `foreign` army grants vision only when it `sharesVision`, so otherwise its value is never read.
@@ -2144,6 +2152,7 @@ export type WorldLayerName =
   | 'realmWash'
   | 'borders'
   | 'hover'
+  | 'troopPools'
   | 'terrainTop'
   | 'range'
   | 'millReach'
@@ -2189,7 +2198,11 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
-  const settlementRest = rest.filter((name) => name !== 'hover');
+  // The troop figures' ground pools (troopFigureLayer.ts) lie on the ground right under the tops, so every building and tree covers
+  // them; the world map draws flags instead of figures (docs/design/ship-movement.md §4), so it has no such layer.
+  const settlementRest = rest
+    .filter((name) => name !== 'hover')
+    .flatMap((name): WorldLayerName[] => (name === 'terrainTop' ? ['troopPools', name] : [name]));
   // Rivers only get their own vector-line layer in world mode — settlement
   // mode already draws them as sprite tile art baked into terrainBase/
   // terrainTop (see riverTexturesFor), so riverLayer is simply never added
@@ -2682,6 +2695,12 @@ export class HexMapRenderer {
   // frame (markers, pick rings, the split route leg) is redrawn each time, the static part (routes, pins, targets) only when
   // `armyStaticCache` says it changed, and a pan is a single position write on its container.
   private armyOverlay: ArmyOverlayData | null = null;
+  // The armies drawn as 3D figures and their ground shade (troopFigureLayer.ts): a pool layer under the tops plus one part per
+  // army inside terrainTop, synced by drawArmyOverlay every tick. `simpleTroops` draws flags instead (setSimpleTroops).
+  private troops = new TroopFigureLayer(TILE_W, TILE_H);
+  private simpleTroops = false;
+  private unitAtlas: UnitFigureAtlas | null = null;
+  private unitAtlasRequested = false;
   // Issue #93/#94: the SVG marker icon set (see markerIcons.ts), drawn as
   // pooled Sprites parented to markerLayer — `Graphics` is a `Container`, so
   // they pan/zoom and fade with the rest of the marker chrome for free.
@@ -3137,6 +3156,7 @@ export class HexMapRenderer {
       realmWash: this.realmWashLayer,
       borders: this.borderLayer,
       hover: this.hoverLayer,
+      troopPools: this.troops.ground,
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
       millReach: this.millReachLayer,
@@ -7421,6 +7441,8 @@ export class HexMapRenderer {
     heading: { x: number; y: number } | null;
     /** The hexes the point lies between: both ends of the current leg, or the one hex it stands on. */
     hexes: AxialCoord[];
+    /** How far along the leg between `hexes` it is (0-1); 0 for an army that stands. */
+    t: number;
   } {
     const movement = army.movement;
     const progress = movement
@@ -7438,6 +7460,7 @@ export class HexMapRenderer {
     let interpolated = false;
     let heading: { x: number; y: number } | null = null;
     let hexes: AxialCoord[];
+    let t = 0;
     if (progress && !progress.arrived) {
       const display = this.routeDisplayWorld(movement!.path);
       const from = display[progress.legIndex];
@@ -7446,6 +7469,7 @@ export class HexMapRenderer {
       interpolated = progress.t > 0;
       heading = { x: to.x - from.x, y: to.y - from.y };
       hexes = [progress.from, progress.to];
+      t = progress.t;
     } else {
       target = this.hexCenterWorld(army.position);
       hexes = [army.position];
@@ -7472,7 +7496,75 @@ export class HexMapRenderer {
     state.y = point.y;
     this.armyPoints.set(army.id, state);
 
-    return { ...point, interpolated, heading, hexes };
+    return { ...point, interpolated, heading, hexes, t };
+  }
+
+  /**
+   * How `army` is drawn as 3D figures this frame (docs/design/ship-movement.md §4), or null for the flag or ship marker: the world map,
+   * "Simple troops" on, a fleet, an army without land units, and the moments before the unit art has loaded. The figures of its most
+   * numerous land unit type, the squad tier by its size, facing its direction of march, the banner bearer only on the selected army.
+   * On a building hex the squad stands at the front spot, on a building or forest hex it gets the ground shade; on the march both
+   * blend from one end of the leg to the other.
+   */
+  private troopFigureOf(army: ArmyOverlayMarker, point: ReturnType<HexMapRenderer['resolveArmyPoint']>): TroopFigureDraw | null {
+    if (this.options.mode !== 'settlement' || this.simpleTroops || army.isFleet || !army.stacks) return null;
+    const figure = armyFigure(army.stacks);
+    if (!figure) return null;
+    const atlas = this.unitFigureAtlas();
+    const frame = atlas?.frame(unitFrameName(figure.family, figureCamera(point.heading, TILE_W, TILE_H), figure.tier, army.selected));
+    if (!frame) return null;
+    const from = point.hexes[0]!;
+    const to = point.hexes[point.hexes.length - 1]!;
+    const blend = legBlend(this.troopGroundAt(from), this.troopGroundAt(to), point.t);
+    const { worldModel } = this.options;
+    const land = (c: AxialCoord) => {
+      const terrain = worldModel.getTile(c.q, c.r).terrain;
+      return !drawsAsSea(terrain) && terrain !== 'lake';
+    };
+    const poolHexes = new Map<string, AxialCoord>();
+    for (const h of point.hexes) {
+      for (const c of [h, ...neighbors(h)]) if (land(c)) poolHexes.set(coordKey(c), c);
+    }
+    return {
+      id: army.id,
+      x: point.x,
+      y: point.y + (blend.frontPx * TILE_W) / TILE_ART_NATIVE_W,
+      texture: frame.texture,
+      meta: frame.meta,
+      alpha: army.pick === 'ineligible' ? PICK_FADED_ALPHA : 1,
+      shade: blend.shade,
+      hex: point.t >= 0.5 ? to : from,
+      poolHexes: [...poolHexes.values()],
+    };
+  }
+
+  /** A hex's part in a squad's look: a building stands it at the front spot, a building or a forest gives it the ground shade. */
+  private troopGroundAt(c: AxialCoord): { shaded: boolean; frontSpot: boolean } {
+    const tile = this.options.worldModel.getTile(c.q, c.r);
+    const building = !!tile.buildingType || !!drawnCampOf(tile);
+    return { shaded: building || tile.terrain === 'forest', frontSpot: building };
+  }
+
+  /** The `units` atlas, loaded the first time an army is drawn as figures; null until it is in (the armies keep their flags). */
+  private unitFigureAtlas(): UnitFigureAtlas | null {
+    if (!this.unitAtlas && !this.unitAtlasRequested) {
+      this.unitAtlasRequested = true;
+      loadUnitFigureAtlas().then(
+        (atlas) => {
+          if (this.destroyed) return;
+          this.unitAtlas = atlas;
+          this.renderRequested = true;
+        },
+        (err) => console.warn('HexMapRenderer: the unit figure art failed to load', err),
+      );
+    }
+    return this.unitAtlas;
+  }
+
+  /** "Simple troops" (Settings → Graphics, simpleTroopsPreference.ts): armies as the flag and ship markers instead of figures. */
+  setSimpleTroops(enabled: boolean) {
+    this.simpleTroops = enabled;
+    this.renderRequested = true;
   }
 
   /**
@@ -7662,6 +7754,7 @@ export class HexMapRenderer {
       this.syncArmyHover(frame);
       this.clearArmyStatic();
       this.syncArmyCullSources([]);
+      this.troops.clear();
       return;
     }
 
@@ -7731,6 +7824,7 @@ export class HexMapRenderer {
     // heading home.
     const armyVisionSources: ArmyVisionSource[] = [];
     const armyVisionLegs: { hexes: AxialCoord[]; visionRadiusHexes: number }[] = [];
+    const troopDraws: TroopFigureDraw[] = [];
     for (const army of overlay.armies) {
       const point = this.resolveArmyPoint(army, now);
       // §1c: only a travelling army grants live vision — one standing at
@@ -7743,7 +7837,11 @@ export class HexMapRenderer {
         armyVisionSources.push({ x: vision.x, y: vision.y, radiusHexes: vision.radiusHexes });
         armyVisionLegs.push({ hexes: vision.hexes, visionRadiusHexes: vision.radiusHexes });
       }
-      const p = this.toScreen(point);
+      // An army drawn as figures is placed where its squad stands (the front spot on a building hex), so its tap target and rings
+      // are on the figures.
+      const troop = this.troopFigureOf(army, point);
+      if (troop) troopDraws.push(troop);
+      const p = this.toScreen(troop ?? point);
       frame.armies.push({ id: army.id, x: p.x, y: p.y, interpolated: point.interpolated });
       const color = armyMarkerColor(army);
       const size = army.selected ? 40 : 32;
@@ -7751,7 +7849,9 @@ export class HexMapRenderer {
       // README — so a plain heading-sign flip orients either one with no
       // per-icon correction.
       const flipX = (point.heading?.x ?? 0) < 0;
-      if (army.isFleet) {
+      if (troop) {
+        // Drawn by `troops` below, at its hex's depth.
+      } else if (army.isFleet) {
         // ship.svg's waterline sits at the sprite's vertical centre (unlike
         // the flag's pole-foot anchor), so the hull floats on the army's
         // position rather than standing on it.
@@ -7828,6 +7928,7 @@ export class HexMapRenderer {
       }
     }
 
+    this.troops.sync(troopDraws, this.terrainTop.container, isoDepthKey, (c) => this.terrainTop.active.get(coordKey(c)));
     this.syncArmyHover(frame);
 
     // §1c: pushed every tick, independent of any mask fetch — see
@@ -8062,6 +8163,7 @@ export class HexMapRenderer {
     this.app?.ticker.remove(this.onTick);
     this.app?.ticker.remove(this.renderIfChanged);
     this.shaderWatch.destroy();
+    this.troops.destroy();
     this.detachFramePacing?.();
     this.detachFramePacing = undefined;
     // app.destroy({ children: true }) destroys everything still attached to

@@ -15,6 +15,7 @@ const instances: Array<{
   setHudMotion: ReturnType<typeof vi.fn>;
   setLakeMotion: ReturnType<typeof vi.fn>;
   setCovered: ReturnType<typeof vi.fn>;
+  setSimpleTroops: ReturnType<typeof vi.fn>;
 }> = [];
 
 vi.mock("../lib/map/HexMapRenderer", () => ({
@@ -32,6 +33,7 @@ vi.mock("../lib/map/HexMapRenderer", () => ({
     setHudMotion = vi.fn();
     setLakeMotion = vi.fn();
     setCovered = vi.fn();
+    setSimpleTroops = vi.fn();
     constructor() {
       instances.push(this);
     }
@@ -40,6 +42,7 @@ vi.mock("../lib/map/HexMapRenderer", () => ({
 
 import { useHexMapRenderer } from "./useHexMapRenderer";
 import { motionPreferences } from "../lib/perf/motionPreferences";
+import { simpleTroopsPreference } from "../lib/perf/simpleTroopsPreference";
 import { effectScope } from "vue";
 import { useCoversMap } from "./useMapCover";
 
@@ -116,6 +119,18 @@ describe("useHexMapRenderer mount failure + retry", () => {
     await flush();
     await api.retry();
     expect(api.mountError.value).toBe(second);
+    wrapper.unmount();
+  });
+
+  it("wires the Simple troops setting onto the renderer and follows later changes", async () => {
+    simpleTroopsPreference.setting = "on";
+    const { wrapper } = mountHost();
+    await flush();
+    expect(instances[0]!.setSimpleTroops).toHaveBeenLastCalledWith(true);
+
+    simpleTroopsPreference.setting = "off";
+    await flush();
+    expect(instances[0]!.setSimpleTroops).toHaveBeenLastCalledWith(false);
     wrapper.unmount();
   });
 
