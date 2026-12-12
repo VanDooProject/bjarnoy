@@ -44,7 +44,7 @@ public sealed class RealmClaims
         Coverage = coverage;
     }
 
-    /// <summary>One row per (realm, hex) the realm reaches now; store these and pass them back as <c>previous</c>.</summary>
+    /// <summary>One row per (realm, hex) the realm's connected claim covers now, held or not; store these and pass them back as <c>previous</c>.</summary>
     public IReadOnlyCollection<ClaimCoverage> Coverage { get; }
 
     /// <summary>The realm holding <paramref name="hex"/> and the oldest of its settlements whose active disc covers it.</summary>
@@ -238,9 +238,16 @@ public sealed class RealmClaims
         {
             var st = states[i];
             reachByRealm[st.Realm.Key] = st.Reach;
-            foreach (var h in st.Reach)
+
+            // Coverage runs on every hex the realm's connected claim covers, held or not: a realm that covers a hex another
+            // realm holds keeps its own start time, so "covered longest" can pick it when the holder lets go.
+            foreach (var h in st.Covered)
             {
                 coverage.Add(new ClaimCoverage(st.Realm.Key, h, SinceOf(st, h)));
+            }
+
+            foreach (var h in st.Reach)
+            {
                 var key = RankKey(st, h, i);
                 if (!ranked.TryGetValue(h, out var best) || key.CompareTo(best) < 0)
                 {

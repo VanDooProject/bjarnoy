@@ -98,7 +98,9 @@ public class RealmClaimsTests
         Assert.True(claims.Holds(KeyA, H(0, 0)));
 
         claims = run.Step(1, a, B(5, Tower(-2, 0, 1)));
-        Assert.DoesNotContain(claims.Coverage, c => c.Realm == KeyB && c.Hex.Q < -1);
+        // B's disc covers ground beyond the band (and keeps a coverage row there), but no path of B's hexes reaches it.
+        Assert.Contains(claims.Coverage, c => c.Realm == KeyB && c.Hex.Q < -1);
+        Assert.DoesNotContain(claims.Coverage.Where(c => c.Realm == KeyB && c.Hex.Q < -1), c => claims.Holds(KeyB, c.Hex));
         Assert.False(claims.IsTowerConnected(IdB, H(-2, 0)));
         Assert.True(claims.IsTowerConnected(IdB, H(3, 0)));
     }
@@ -137,8 +139,9 @@ public class RealmClaimsTests
     {
         var run = new Run();
         ClaimRealm A(int level) => Realm(KeyA, IdA, H(0, 0), level);
-        ClaimRealm B(int level) => Realm(KeyB, IdB, H(6, 0), level);
-        ClaimRealm C(int level) => Realm(KeyC, IdC, H(3, 3), level);
+        // C is the older settlement of the two, so only "covered longest" (B covers first) can pick B.
+        ClaimRealm B(int level) => Realm(KeyB, IdC, H(6, 0), level);
+        ClaimRealm C(int level) => Realm(KeyC, IdB, H(3, 3), level);
         var contested = H(3, 0);
 
         var claims = run.Step(0, A(2), B(1), C(1));
@@ -152,7 +155,7 @@ public class RealmClaimsTests
         claims = run.Step(3, destroyed, B(2), C(2));
         Assert.True(claims.TryGetHolder(contested, out var holder, out var settlement));
         Assert.Equal(KeyB, holder);
-        Assert.Equal(IdB, settlement);
+        Assert.Equal(IdC, settlement);
     }
 
     [Theory]
