@@ -319,6 +319,7 @@ development.
 | `GET /api/v1/conversations/unread-count` | unread messages over all conversations |
 | `POST /api/v1/conversations/direct` | the direct chat with another player, created on first use |
 | `POST /api/v1/conversations/groups` | start a group (members of the caller's guild and of allied guilds, at most 20 with the caller), or get the existing one for the same members |
+| `GET /api/v1/conversations/group-candidates` | the players a group may be started with: members of the caller's guild and of guilds allied to it, with their guild's tag; 403 without a guild |
 | `GET /api/v1/conversations/{id}` | one conversation, with every member |
 | `DELETE /api/v1/conversations/{id}/members/me` | leave a group |
 | `GET /api/v1/conversations/{id}/messages` | the messages, newest first, with shared report cards |
