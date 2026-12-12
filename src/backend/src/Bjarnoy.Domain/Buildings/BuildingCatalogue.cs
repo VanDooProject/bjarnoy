@@ -1213,7 +1213,7 @@ public static class BuildingCatalogue
 
     /// <summary>
     /// Trains the basic melee slice of the land roster — Spearman, Axeman,
-    /// Berserker — in place of the Longhouse (see
+    /// Shieldman, Berserker — in place of the Longhouse (see
     /// <see cref="Units.UnitDefinition.RequiredBuildingType"/>);
     /// <see cref="ArcheryRange"/> keeps the archer/siege slice. Otherwise a
     /// garrison building with no production/storage of its own and no combat

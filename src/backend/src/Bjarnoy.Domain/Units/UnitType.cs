@@ -84,6 +84,12 @@ public enum UnitType
     /// <summary>Cheap fire craft: fifty burn one building level in the water. Trained at the Shipyard.</summary>
     FireRaft = 18,
 
+    /// <summary>
+    /// Barracks infantry that holds against the volley: it loses half the share of the volley that every other unit type loses
+    /// (see <c>docs/design/units-and-ships.md</c> section 4 and <see cref="UnitDefinition.VolleyLossFactor"/>).
+    /// </summary>
+    Shieldman = 19,
+
 }
 
 public static class UnitTypeExtensions
@@ -109,6 +115,7 @@ public static class UnitTypeExtensions
         UnitType.Skeid => "skeid",
         UnitType.FireRaft => "fireraft",
         UnitType.Skirmisher => "skirmisher",
+        UnitType.Shieldman => "shieldman",
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown unit type"),
     };
 }

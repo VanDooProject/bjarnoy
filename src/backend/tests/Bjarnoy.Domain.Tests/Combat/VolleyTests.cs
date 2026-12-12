@@ -383,4 +383,93 @@ public class VolleyTests
         Assert.Equal(1, report.BeastLines.Single(l => l.Tier == BeastTier.Young).VolleyLost);
         Assert.Equal(2, report.BeastLines.Single(l => l.Tier == BeastTier.Adult).VolleyLost);
     }
+
+    // ---- the Shieldman's share of the volley -----------------------------------------------------------------
+
+    private static VolleyOutcome Exchange(UnitStack[] sideA, UnitStack[] sideB, int seed) =>
+        Volley.Exchange(sideA, 0, 0, sideB, 0, 0, new Random(seed));
+
+    [Fact]
+    public void A_capped_volley_takes_a_third_of_the_spearmen_and_a_sixth_of_the_shieldmen()
+    {
+        UnitStack[] shield = [new(UnitType.Shieldman, 60), new(UnitType.Spearman, 60)];
+        UnitStack[] archers = [new(UnitType.Bowman, 1_000)];
+
+        var outcome = Exchange(shield, archers, seed: 3);
+
+        Assert.Equal(
+            [new UnitStack(UnitType.Shieldman, 10), new UnitStack(UnitType.Spearman, 20)],
+            outcome.LossesA);
+        Assert.Equal(
+            [new UnitStack(UnitType.Shieldman, 50), new UnitStack(UnitType.Spearman, 40)],
+            outcome.SurvivorsA);
+    }
+
+    [Fact]
+    public void The_merged_losses_and_survivors_keep_the_order_of_the_side()
+    {
+        UnitStack[] side = [new(UnitType.Spearman, 60), new(UnitType.Shieldman, 60), new(UnitType.Axeman, 30)];
+        UnitStack[] archers = [new(UnitType.Bowman, 1_000)];
+
+        var outcome = Exchange(side, archers, seed: 3);
+
+        Assert.Equal(
+            [new UnitStack(UnitType.Spearman, 20), new UnitStack(UnitType.Shieldman, 10), new UnitStack(UnitType.Axeman, 10)],
+            outcome.LossesA);
+        Assert.Equal(
+            [new UnitStack(UnitType.Spearman, 40), new UnitStack(UnitType.Shieldman, 50), new UnitStack(UnitType.Axeman, 20)],
+            outcome.SurvivorsA);
+    }
+
+    [Fact]
+    public void An_uncapped_fraction_takes_half_of_itself_from_the_shieldmen()
+    {
+        // 33 Bowmen throw 660 against 200 Shieldmen's 6600 defence: a fraction of 0.1, so the Shieldmen lose 0.05 of 200.
+        UnitStack[] shield = [new(UnitType.Shieldman, 200)];
+        UnitStack[] archers = [new(UnitType.Bowman, 33)];
+
+        Assert.Equal(0.1, Volley.LossFraction(Volley.Power(archers), Volley.TotalDefence(shield)), 9);
+
+        var outcome = Exchange(shield, archers, seed: 3);
+
+        Assert.Equal([new UnitStack(UnitType.Shieldman, 10)], outcome.LossesA);
+        Assert.Equal([new UnitStack(UnitType.Shieldman, 190)], outcome.SurvivorsA);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(7)]
+    [InlineData(42)]
+    public void Without_shieldmen_the_volley_is_the_plain_proportional_loss_of_each_side(int seed)
+    {
+        UnitStack[] sideA = [new(UnitType.Spearman, 37), new(UnitType.Axeman, 23), new(UnitType.Bowman, 11)];
+        UnitStack[] sideB = [new(UnitType.Skirmisher, 19), new(UnitType.Berserker, 13), new(UnitType.Thrall, 5)];
+
+        var outcome = Exchange(sideA, sideB, seed);
+
+        // The plan before the Shieldman: one proportional-loss call per side, A before B, on one rng.
+        var rng = new Random(seed);
+        var fractionA = Volley.LossFraction(Volley.Power(sideB), Volley.TotalDefence(sideA));
+        var fractionB = Volley.LossFraction(Volley.Power(sideA), Volley.TotalDefence(sideB));
+        var (lossesA, survivorsA) = BattleResolver.ApplyProportionalLossesInternal(sideA, fractionA, rng);
+        var (lossesB, survivorsB) = BattleResolver.ApplyProportionalLossesInternal(sideB, fractionB, rng);
+
+        Assert.Equal(lossesA, outcome.LossesA);
+        Assert.Equal(survivorsA, outcome.SurvivorsA);
+        Assert.Equal(lossesB, outcome.LossesB);
+        Assert.Equal(survivorsB, outcome.SurvivorsB);
+    }
+
+    [Fact]
+    public void Shieldmen_count_their_full_defence_in_the_sides_total_and_so_in_the_fraction()
+    {
+        UnitStack[] shield = [new(UnitType.Shieldman, 10)];
+        UnitStack[] spears = [new(UnitType.Spearman, 10)];
+
+        Assert.Equal(330, Volley.TotalDefence(shield));
+        Assert.Equal(330 * 1.5, Volley.TotalDefence(shield, 50), 9);
+        // 5 Bowmen throw 100: 100 / 330 before the factor, 100 / 350 for the Spearmen.
+        Assert.Equal(100.0 / 330, Volley.LossFraction(100, Volley.TotalDefence(shield)), 9);
+        Assert.True(Volley.LossFraction(100, Volley.TotalDefence(shield)) > Volley.LossFraction(100, Volley.TotalDefence(spears)));
+    }
 }
