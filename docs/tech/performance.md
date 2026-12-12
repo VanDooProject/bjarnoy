@@ -45,6 +45,23 @@ draws the static frame.
 - **Animations on auto** (see below): the anim categories are not loaded at
   all until the device has shown it can afford them.
 
+### Mipmaps
+
+Every atlas page is uploaded with GPU mipmaps (`enableAtlasMipmaps` in `atlas.ts`). Zoomed out, a tile is drawn at a third of
+its art size or less; without mipmaps each screen pixel reads one texel of the full-size page, which aliases and costs fill:
+20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine ("Rendering baseline" below). No change at
+zoom 0.81. The mip chain adds a third to each page's GPU memory (the "Decoded" column above, times 4/3).
+
+Mipmaps need the atlas packed for them (`3D_assets` `build_atlas.py`, default since VanDooProject/3D_assets#236):
+
+- an 8 px gutter between cells, so mip levels down to 2–3 (zoom 0.22) don't pull a neighbouring cell's pixels into a sprite's
+  edge;
+- base cells grown 4 px past their hex (edge bleed), so neighbouring ground tiles overlap. Without it the hex's soft edge
+  widens in the smaller mip levels and the tile behind shows through as a thin grey seam.
+
+A grown base cell can start left of or above its 200x300 canvas (negative `spriteSourceSize` offsets). The water dry masks
+clip such a cell to the canvas (`cellSourceRect`, `build/waterDryMasks.ts`).
+
 ## Packs
 
 `build_atlas.py` splits the art into a core pack and one pack per family

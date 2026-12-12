@@ -17,7 +17,7 @@
 // `buildings-anim` page's manifest additionally carries a `clips` block
 // (playback/fps/pause per clip) alongside the frames Spritesheet already
 // understands — read directly off the raw manifest, not through Spritesheet.
-import { Assets, Spritesheet, Texture } from 'pixi.js';
+import { Assets, Spritesheet, Texture, type TextureSource } from 'pixi.js';
 import {
   MANIFESTS,
   PAGE_NAME_RE,
@@ -588,6 +588,7 @@ async function loadPages(
 
   for (const [i, { manifest, webpUrl }] of pages.entries()) {
     const pageTexture = await (prefetched ? prefetched[i] : Assets.load<Texture>(webpUrl));
+    enableAtlasMipmaps(pageTexture.source);
     const sheet = new Spritesheet(pageTexture, manifest);
     await sheet.parse();
     Object.assign(textures, sheet.textures);
@@ -611,6 +612,18 @@ async function loadPages(
 
   await resolveAliases(aliases, textures, frameMeta);
   return { textures, frameMeta, clips };
+}
+
+/**
+ * Turns on GPU mipmaps for an atlas page, before its first upload. Zoomed out, a tile is drawn at a third of its art size
+ * or less: without mipmaps every screen pixel samples a sparse grid of texels (aliasing, and a fill cost of reading the
+ * full-size page — 20 ms against 8.5 ms GPU per frame at zoom 0.38 on the 2026-12-12 test machine). The atlas build leaves
+ * an 8 px gutter between cells and grows base cells by 4 px, so mip levels down to 2–3 neither leak a neighbour cell
+ * nor open seams between tiles (`3D_assets` `build_atlas.py`). Costs a third more GPU memory per page.
+ */
+export function enableAtlasMipmaps(source: Pick<TextureSource, 'autoGenerateMipmaps' | 'mipmapFilter'>): void {
+  source.autoGenerateMipmaps = true;
+  source.mipmapFilter = 'linear';
 }
 
 /** The category's loaded pages. Only meaningful once its manifests are in (`loadAtlasManifests`). */

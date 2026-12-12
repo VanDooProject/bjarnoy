@@ -190,6 +190,10 @@ describe('cell rect', () => {
     expect(cellSourceRect({ x: 0, y: 150, w: 200, h: 150 })).toEqual({ sx: 0, sy: 150, sw: 200, sh: 150 });
   });
 
+  it('clips a cell grown past the canvas (edge bleed) to the canvas', () => {
+    expect(cellSourceRect({ x: -4, y: 135, w: 208, h: 169 })).toEqual({ sx: 0, sy: 134, sw: 200, sh: 166 });
+  });
+
   it('crops the half mask to the cell', () => {
     const art = canvas(WATER);
     paint(art, { x: 60, y: 200, w: 40, h: 40 }, [120, 120, 120]);

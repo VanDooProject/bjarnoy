@@ -264,13 +264,15 @@ export interface SourceRect {
 
 /**
  * The even-aligned source rect covering `trim`, so a half-resolution cell maps
- * onto it exactly (2 source px per texel).
+ * onto it exactly (2 source px per texel), clipped to the source canvas: a base
+ * cell's edge bleed (the atlas build grows base cells past the hex for mipmaps)
+ * can start left of or above the canvas, where there is no mask.
  */
 export function cellSourceRect(trim: SourceRect): { sx: number; sy: number; sw: number; sh: number } {
-  const sx = trim.x & ~1;
-  const sy = trim.y & ~1;
-  const ex = (trim.x + trim.w + 1) & ~1;
-  const ey = (trim.y + trim.h + 1) & ~1;
+  const sx = Math.max(0, trim.x) & ~1;
+  const sy = Math.max(0, trim.y) & ~1;
+  const ex = (Math.min(SOURCE_W, trim.x + trim.w) + 1) & ~1;
+  const ey = (Math.min(SOURCE_H, trim.y + trim.h) + 1) & ~1;
   return { sx, sy, sw: ex - sx, sh: ey - sy };
 }
 

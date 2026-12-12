@@ -92,9 +92,13 @@ async function readBaseCanvases(): Promise<Map<string, { canvas: Uint8Array; tri
     for (const [name, f] of names) {
       const canvas = new Uint8Array(SOURCE_W * SOURCE_H * 4);
       const { frame: src, spriteSourceSize: trim } = f;
-      for (let y = 0; y < src.h; y++) {
-        const from = ((src.y + y) * info.width + src.x) * 4;
-        canvas.set(data.subarray(from, from + src.w * 4), ((trim.y + y) * SOURCE_W + trim.x) * 4);
+      // A base cell's edge bleed can reach past the canvas (negative offsets, or past the right/bottom): copy only what lies on it.
+      const x0 = Math.max(0, -trim.x);
+      const x1 = Math.min(src.w, SOURCE_W - trim.x);
+      for (let y = Math.max(0, -trim.y); y < Math.min(src.h, SOURCE_H - trim.y); y++) {
+        if (x1 <= x0) break;
+        const from = ((src.y + y) * info.width + src.x + x0) * 4;
+        canvas.set(data.subarray(from, from + (x1 - x0) * 4), ((trim.y + y) * SOURCE_W + trim.x + x0) * 4);
       }
       result.set(name, { canvas, trim });
     }
