@@ -57,6 +57,7 @@ builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<Bjarnoy.Api.Chat.SharedReportRenderer>();
+builder.Services.AddScoped<GuestIslandClaim>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<TwoFactorService>();
 // Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
