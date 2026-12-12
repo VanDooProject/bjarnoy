@@ -13,8 +13,11 @@ namespace Bjarnoy.Infrastructure.Push;
 /// world broadcasts that clients answer with a large refetch are throttled per (world, kind), and the <see cref="PushKind.ForeignArmies"/>
 /// events per (world, owner): the first goes out at once, the ones that follow inside the window are folded into a single trailing
 /// one at its end (<see cref="ThrottleFor"/>, <see cref="OwnerThrottleFor"/>). Other events addressed to one owner are never throttled.
+/// Behind the pg_notify bus this is the receiving side: every node runs what it hears through its own copy, which is why the throttle
+/// sits here and not with the publisher. That bus counts <c>events_published</c> itself (<paramref name="countPublished"/> false), once
+/// per event in the cluster rather than once per node.
 /// </remarks>
-public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudges? nudges = null) : IEventBus
+public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudges? nudges = null, bool countPublished = true) : IEventBus
 {
     /// <summary>Events a subscription queues before it falls back to a resync.</summary>
     public const int SubscriberCapacity = 64;
@@ -51,6 +54,11 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     public void Publish(PushEvent pushEvent)
     {
         ArgumentNullException.ThrowIfNull(pushEvent);
+
+        if (countPublished)
+        {
+            PushMetrics.EventPublished(pushEvent.Kind);
+        }
 
         // The schedulers hear of every event, throttled or not, unless the publisher is a scheduler itself.
         if (pushEvent.Nudge)
@@ -118,6 +126,24 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         Deliver(toSend);
     }
 
+    /// <summary>
+    /// Offers every open subscription a <see cref="PushKind.Resync"/> at once, bypassing the throttle: for when this node may have
+    /// missed events (the listener of the pg_notify bus lost its connection).
+    /// </summary>
+    public void ResyncAll()
+    {
+        Subscription[] targets;
+        lock (_gate)
+        {
+            targets = [.. _byWorld.Values.SelectMany(list => list)];
+        }
+
+        foreach (var target in targets)
+        {
+            target.Offer(new PushEvent(target.WorldId, target.OwnerId, PushKind.Resync));
+        }
+    }
+
     private void Deliver(PushEvent pushEvent)
     {
         Subscription[] targets;
@@ -125,14 +151,19 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         {
             if (!_byWorld.TryGetValue(pushEvent.WorldId, out var list))
             {
-                PushMetrics.EventPublished(pushEvent.Kind);
                 return;
             }
 
             targets = [.. list.Where(s => pushEvent.OwnerId is null || string.Equals(s.OwnerId, pushEvent.OwnerId, StringComparison.Ordinal))];
         }
 
-        PushMetrics.EventPublished(pushEvent.Kind);
+        if (targets.Length == 0)
+        {
+            return;
+        }
+
+        PushMetrics.EventDelivered(pushEvent.Kind);
+
         foreach (var target in targets)
         {
             target.Offer(pushEvent);

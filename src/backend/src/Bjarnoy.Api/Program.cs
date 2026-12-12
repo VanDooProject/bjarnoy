@@ -9,6 +9,7 @@ using Bjarnoy.Api.Hosting;
 using Bjarnoy.Api.Json;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Scheduling;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
@@ -40,6 +41,11 @@ builder.AddServiceDefaults();
 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddGameDatabase(builder.Configuration);
+if (builder.Configuration.GetSection("Push").Get<PushBusOptions>()?.Bus == PushBusMode.PgNotify)
+{
+    builder.Services.AddHealthChecks().AddCheck<PushBusHealthCheck>("push-bus");
+}
+
 builder.Services.AddScoped<WorldService>();
 builder.Services.AddScoped<CampService>();
 builder.Services.AddScoped<LinkedGroupLoader>();

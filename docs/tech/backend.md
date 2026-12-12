@@ -324,7 +324,7 @@ only and is not refreshed by the stream.
 
 How an event gets out:
 
-- `IEventBus` (`InProcessEventBus`, singleton) routes by world and owner; a `null` owner is a world broadcast.
+- `IEventBus` routes by world and owner; a `null` owner is a world broadcast. `Push:Bus` picks the implementation (below).
 - Services never publish straight to the bus. They add events to the context's `db.Outbox`. A `PushOutboxInterceptor`
   (an EF `SaveChangesInterceptor`) hands them over after a successful `SaveChanges`; inside a unit of work they wait for
   the commit and are dropped on rollback; a failed save keeps them for the save that follows (a caller may catch the
@@ -334,6 +334,34 @@ How an event gets out:
 - `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
 - The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
   finds nothing to settle must publish nothing, otherwise the client's refetch would trigger itself.
+
+Bus (`Push:Bus`): `PgNotify` (default in `Bjarnoy.Api/appsettings.json`) or `InProcess` (the API integration test factory and
+the unit tests; synchronous delivery, `RecordingEventBus` decorates whichever bus is registered).
+
+- `PgNotifyEventBus.Publish` only queues: one sender loop (`PgNotifySender`, bounded queue of 10,000) sends the events with
+  `SELECT pg_notify(@c, @p)` in an `NpgsqlBatch` on a pooled connection (`Application Name=bjarnoy-push-send`), after the
+  commit that made them true (outbox semantics unchanged). The publisher delivers nothing locally.
+- `PgNotifyListener` holds a dedicated, unpooled connection (`bjarnoy-push-listen`, keepalive 15 s) that `LISTEN`s on the
+  channel `bjarnoy_push` (`Push:Channel`) and runs every received event through the node's `InProcessEventBus`: nudges for the
+  due schedulers (`DueNudges`, so a nudge from one node reaches the schedulers of every node; the `Nudge` flag travels in the
+  payload), the throttles (receiving side only: a client gets at most one leading and one trailing event per window however
+  many nodes publish) and delivery to the local streams. Stream limits stay per node.
+- Payload: `{"v":1,"n":"<node>","t":<unixMs>,"e":[["<world>","<owner|null>","<kind>",1|0],...]}`, packed below 7,500 bytes
+  (PostgreSQL refuses 8,000), split above. An unknown `v` or an unreadable payload is counted, logged and answered with a
+  `resync` for the worlds it names (all local worlds when none can be read) and a rescan by the schedulers.
+- Failures: the listener reconnects at once, then with a backoff of 1 s doubling to 30 s; once LISTEN is back after a failure
+  the schedulers rescan every world (`DueNudges.NotifyAllWorlds`, still held to the scan interval) and every local stream gets
+  a `resync`. The first successful LISTEN raises the same signal, because streams can open before it completes. When a send fails the sender retries the batch with the same
+  backoff while the queue fills; what overflows is dropped and, after the next successful send, one `resync` broadcast per lost
+  world is sent. On shutdown the queue is flushed for up to 2 s. A crash between commit and NOTIFY loses those events; the next
+  event, a reconnect `resync` or the 10-minute reconcile covers it.
+- LISTEN needs a direct or session-pooled connection: behind a transaction-pooling PgBouncer the listener would never hear
+  anything. The listener must use the primary (a NOTIFY can beat a read replica's replay).
+- Metrics (meter `Bjarnoy.Push`): `notify_sent`, `notify_bytes`, `notify_failures`, `send_queue`, `events_lost`,
+  `listener_connected`, `listener_reconnects`, `notify_received`, `payload_rejected`, `notify_lag` (`origin` self or other),
+  `events_delivered`; `events_published` is counted once per event in the cluster, by the publishing node.
+- Health: the check `push-bus` is Degraded (not Unhealthy, not tagged `live`) when the listener has been down for more than 30 s.
+- Until the `world-worker` exists, extra API replicas set `DueSchedulers__Enabled=false`; one node runs the schedulers.
 
 Adding a publisher: call `db.Outbox.Add(worldId, ownerId, PushKind.X)` (or `AddBroadcast`) in the service method that
 writes. Every mutating endpoint needs a test that the event is published: use `RecordingEventBus` (`factory.Events`) in the

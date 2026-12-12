@@ -144,8 +144,8 @@ Euclidean test `≤ disc.Radius + armyRadius + ArmyMistOpaqueMargin + ε`. Islan
 - Large guilds: per-edge refresh to every member (D4: full route for guildmates, a §1g rule change).
 - Guild membership changes take effect with up to 10 s lag.
 - Camp beasts: **[uncertain]** whether camp aggression creates marching armies.
-- Multi-node (phase 4): events from the scheduler must reach API nodes through pg_notify; nudges from API nodes must
-  reach the worker the same way.
+- Multi-node (phase 4, done): events from the scheduler reach API nodes through pg_notify; nudges from API nodes reach the
+  worker the same way (`docs/plans/push-channel-phase4.md`).
 
 ## Open owner decisions
 D1 (stretch + per-edge refresh vs longer stretch), D2 (own trail fog: client timer vs server events),

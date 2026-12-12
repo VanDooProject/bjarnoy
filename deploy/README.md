@@ -73,6 +73,11 @@ the service's `expose:`. A `:8080` suffix is allowed and does the same thing.
 Nothing else needs configuring; the environment variables below generate
 themselves.
 
+The server-sent event stream runs on PostgreSQL NOTIFY/LISTEN (`Push__Bus=PgNotify`, set in the compose file), so
+every `app` replica hears every event. The database connection has to be direct or session-pooled (not a
+transaction-pooling PgBouncer). Until a separate world worker exists, set `DueSchedulers__Enabled=false` on every
+replica but one.
+
 ### What Coolify generates
 
 | Variable | What it is |
