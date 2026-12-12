@@ -1056,7 +1056,7 @@ phase(x, t) = t * 6 / 16 - (x / (TILE_W / 2)) / 6        t = animClockMs / 1000,
 
 It is the one function `gustPhase` in `bogLakeGust.ts`, mirrored in GLSL; `bogLakeGust.test.ts` checks it equals the sway formula for every
 column and global frame (it also places the frame through the real `sharedClockPlayback`), and that the constants match
-`swayPeriodFrames`/`swayFramesPerColumn` of the clips' `sway` metadata. Unlike the forest it is continuous in time (no 6 fps stepping). The
+`swayPeriodFrames`/`swayFramesPerColumn` of the clips' `sway` metadata. Unlike the forest it is not stepped at 6 fps; it is sampled at the map's 10 fps slow-motion steps. The
 shader gets only the time term wrapped to one period (`uGustTime`, from `gustTime`), so float32 keeps its precision however long the clock
 has run. The gust moves 6 * TILE_W / 2 * 6 / 16 = 189 world units per second, one wavelength (504 units, three hexes) per 2.7 s.
 
@@ -1089,7 +1089,7 @@ weir, which sit in the top layer, draw over it. World mode never shows it. Outpu
 
 **Switches.** Hidden with `waterDebugFlags.water` (this is what the e2e `mapLayers: { water: false }` opt-out flips), follows
 `setSuppressed` (landing preview, `deepFogOnly`) and is **hidden** while the player's own "Lake motion" setting is off (`motionPreferences.lakes`, `setLakeMotion`; storage key `bjarnoy.motion.lakes`; under 'auto' it follows the device's reduced-motion setting). The setting covers all lake motion: the gusts and the blops. Water motion does not affect it. Unlike the sea it is not frozen: a still gust band reads as a fault, not as calm water. The
-clock is `animClockMs`, passed in from the renderer's tick (not `performance.now()`), so the gust shares the forest's clock. No environment
+clock is `animClockMs`, passed in from the renderer's tick (not `performance.now()`) and sampled at each 10 fps slow-motion step (`lakeClockMs`), so the gust shares the forest's clock. No environment
 checks.
 
 | Uniform | Meaning |

@@ -129,12 +129,13 @@ texture or a shader uniform. Its motion steps at capped rates, each a `MotionClo
 
 | Motion | Steps per second |
 | --- | ---: |
-| Water: sea, river flow, the world map's wave squiggles (`WATER_MOTION_STEP_MS`) | 10 |
-| Fog drift, lake gusts, building clips (`MOTION_STEP_MS`) | 30 |
+| Slow motion: sea, river flow, the world map's wave squiggles, lake gusts, fog drift (`SLOW_MOTION_STEP_MS`) | 10 |
+| Building clips, the fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
 
-The water runs the most expensive shader on the map and moves slowly (the river's ripples at 0.4 periods per second),
-so 10 steps a second read as smooth. A frame drawn for another reason (a pan, a fog step) still draws the water as of its
-last step.
+Every step that changes something on screen redraws the whole map, so the rate of the motion that is always on decides how often
+an untouched map redraws. All of the slow motion moves slowly (the river's ripples at 0.4 periods per second, the lake gust once
+every 2.7 s, the forest it follows steps at 6 fps), so 10 steps a second read as smooth. A frame drawn for another reason (a pan,
+a hover) still draws it as of its last step.
 
 ## Water texture cache
 
