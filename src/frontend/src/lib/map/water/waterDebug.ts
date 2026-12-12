@@ -111,6 +111,8 @@ export interface WaterDebugFlags {
   waterCache: boolean;
   /** Shade the ground art and the bog edge fringe into a cached texture (layerCache.ts), settlement view. Off draws them directly. */
   groundCache: boolean;
+  /** Shade the realm wash, borders and buildings into a cached texture (layerCache.ts), settlement view, while no building clip plays. Off draws them directly. */
+  topCache: boolean;
 }
 
 /** The on/off switches among the flags (the panel draws a checkbox for each). */
@@ -137,6 +139,7 @@ export const waterDebugFlags: WaterDebugFlags = {
   bogLakeBlops: true,
   waterCache: true,
   groundCache: true,
+  topCache: true,
 };
 
 /**

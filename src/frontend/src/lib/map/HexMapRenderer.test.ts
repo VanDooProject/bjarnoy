@@ -204,7 +204,7 @@ describe('worldLayerOrder', () => {
     // water: anything routed to terrainTop draws above the mesh by
     // construction, whatever the art's height (see legacyTileSplit.ts).
     expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', 'water'));
-    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'top'));
   });
 
   it('draws the hover outline under the water mesh in settlement mode, the pinned highlight and reach wash over it', () => {
@@ -245,7 +245,7 @@ describe('worldLayerOrder', () => {
     // channel), and in *both* views the land art draws above the mesh, so that
     // bleed is clipped for free rather than needing shader work.
     for (const mode of ['world', 'settlement'] as const) {
-      const land = mode === 'world' ? 'terrainFlat' : 'terrainTop';
+      const land = mode === 'world' ? 'terrainFlat' : 'top';
       expect(indexIn(mode, 'water')).toBeLessThan(indexIn(mode, land));
     }
   });
@@ -268,7 +268,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 14, settlement: 12 } as const;
+    const expectedLength = { world: 14, settlement: 10 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -282,16 +282,24 @@ describe('worldLayerOrder', () => {
     // In settlement mode it shares the cached ground slot with terrainBase, bog edges on top; world mode lists it right after terrainBase.
     expect(worldLayerOrder('settlement')).not.toContain('bogEdges');
     expect(indexIn('world', 'bogEdges')).toBe(indexIn('world', 'terrainBase') + 1);
-    for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
+    for (const above of ['water', 'hover', 'top']) {
       expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', above));
     }
   });
 
-  it('draws the realm wash right before the borders in both modes', () => {
-    for (const mode of ['world', 'settlement'] as const) {
-      expect(indexIn(mode, 'realmWash')).toBeGreaterThanOrEqual(0);
-      expect(indexIn(mode, 'realmWash')).toBe(indexIn(mode, 'borders') - 1);
-    }
+  it('draws the realm wash right before the borders in world mode', () => {
+    expect(indexIn('world', 'realmWash')).toBeGreaterThanOrEqual(0);
+    expect(indexIn('world', 'realmWash')).toBe(indexIn('world', 'borders') - 1);
+  });
+
+  it('has one top slot above the water in settlement mode, holding the realm wash, borders and buildings', () => {
+    // LayerCache: shaded into one texture while no building clip plays. World mode lists the three directly.
+    const order = worldLayerOrder('settlement');
+    expect(order.filter((name) => name === 'top')).toHaveLength(1);
+    for (const node of ['realmWash', 'borders', 'terrainTop']) expect(order).not.toContain(node);
+    expect(order[indexIn('settlement', 'water') + 1]).toBe('top');
+    expect(indexIn('settlement', 'top')).toBeLessThan(indexIn('settlement', 'range'));
+    expect(worldLayerOrder('world')).not.toContain('top');
   });
 
   it('draws rivers above the terrain fill and below realm borders in world mode', () => {
