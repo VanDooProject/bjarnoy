@@ -8,7 +8,7 @@ preview; see "Phases".
 | Topic | Decision |
 |---|---|
 | Transport | SSE, read with `fetch()` + `ReadableStream` so the bearer token, `X-Owner-Id` and the 401 → refresh path go through `api/client.ts` like REST. Commands stay REST |
-| Server | `TypedResults.ServerSentEvents` (.NET 10). A `ping` event every 25 s (Cloudflare's proxy read timeout is 125 s). A stream opened with a JWT closes at the token's `exp`, one opened with an API key at the key's expiry; a JWT that has already expired gets a 401. At most 5 streams per realm and 32 per client address, then 429. Headers `text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no` |
+| Server | `TypedResults.ServerSentEvents` (.NET 10). A `ping` event every 25 s, and the `resync`, carry the server's time (unix ms) as data so the client can correct its clock (Cloudflare's proxy read timeout is 125 s). A stream opened with a JWT closes at the token's `exp`, one opened with an API key at the key's expiry; a JWT that has already expired gets a 401. At most 5 streams per realm and 32 per client address, then 429. Headers `text/event-stream`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no` |
 | Client | Reconnects with jittered backoff. Treats 45 s without a byte as a dead stream. Reconnects when the page becomes visible again. Coalesces refetches of the same kind (~250 ms) |
 | Events | Invalidations only: the event names what changed, the data comes from the existing read endpoints, so visibility rules stay in one place |
 | Resume | `resync` on every (re)connect: the client refetches everything it shows once. No event ids, no server-side buffer |

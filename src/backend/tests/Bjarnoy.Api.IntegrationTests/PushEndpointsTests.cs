@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using Bjarnoy.Api.Contracts;
@@ -39,20 +40,28 @@ public sealed class PushEndpointsTests : IAsyncLifetime
     private static Task<HttpResponseMessage> OpenAsync(HttpClient client, Guid worldId, CancellationToken ct) =>
         client.GetAsync($"/api/v1/worlds/{worldId}/events", HttpCompletionOption.ResponseHeadersRead, ct);
 
-    /// <summary>Reads the stream's events one by one; each is its event name (the data is always empty).</summary>
+    /// <summary>Reads the stream's events one by one; each is its event name; the data of the last one read is in <see cref="LastData"/>.</summary>
     private sealed class EventReader(StreamReader reader)
     {
+        public string LastData { get; private set; } = string.Empty;
+
         public async Task<string?> NextAsync(CancellationToken ct)
         {
             string? name = null;
+            var data = string.Empty;
             while (await reader.ReadLineAsync(ct) is { } line)
             {
                 if (line.StartsWith("event:", StringComparison.Ordinal))
                 {
                     name = line["event:".Length..].Trim();
                 }
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    data = line["data:".Length..].Trim();
+                }
                 else if (line.Length == 0 && name is not null)
                 {
+                    LastData = data;
                     return name;
                 }
             }
@@ -136,6 +145,7 @@ public sealed class PushEndpointsTests : IAsyncLifetime
         Assert.Equal("no", Assert.Single(response.Headers.GetValues("X-Accel-Buffering")));
         var events = await EventReader.OpenAsync(response, cts.Token);
         Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the first event"));
+        Assert.Equal(_factory.Time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture), events.LastData);
         await cts.CancelAsync();
     }
 
@@ -178,6 +188,7 @@ public sealed class PushEndpointsTests : IAsyncLifetime
         using var response = await OpenAsync(client, worldId, cts.Token);
         var events = await EventReader.OpenAsync(response, cts.Token);
         Assert.Equal("resync", await WithinAsync(events.NextAsync(cts.Token), "the resync"));
+        var resyncMs = long.Parse(events.LastData, CultureInfo.InvariantCulture);
 
         // The server arms its ping timer after the resync went out, so keep advancing until the ping arrives.
         var next = events.NextAsync(cts.Token);
@@ -188,6 +199,9 @@ public sealed class PushEndpointsTests : IAsyncLifetime
         }
 
         Assert.Equal("ping", await next);
+        // The ping carries the server's clock, which has moved on from the resync's by at least the ping interval.
+        var pingMs = long.Parse(events.LastData, CultureInfo.InvariantCulture);
+        Assert.True(pingMs >= resyncMs + (long)PushEndpoints.PingInterval.TotalMilliseconds);
         await cts.CancelAsync();
     }
 
