@@ -182,4 +182,79 @@ describe('resolveClaims (port of RealmClaims)', () => {
     expect(digest(one.last)).toBe(digest(two.last));
     expect(row(-8, 8).map((h) => holderOf(one.last, h))).toEqual(row(-8, 8).map((h) => holderOf(two.last, h)));
   });
+
+  it('crossed since values on contested hexes end in one deterministic answer (oscillation case)', () => {
+    const R0 = () => realm('R0', ID_A, H(1, -2), 1, tower(3, 0, 2), tower(2, -3, 2));
+    const R1 = () => realm('R1', ID_B, H(3, -1), 1, tower(5, -4, 2), tower(4, -3, 2));
+    const previous: ClaimCoverage[] = [];
+    // Crossed start times: each realm is older on the hexes around the other's towers.
+    for (let q = -6; q <= 8; q++) {
+      for (let r = -8; r <= 4; r++) {
+        previous.push({ realm: 'R0', q, r, since: (q + 2 * r) % 2 === 0 ? 1 : 5 });
+        previous.push({ realm: 'R1', q, r, since: (q + 2 * r) % 2 === 0 ? 5 : 1 });
+      }
+    }
+    const digest = (c: ClaimResolution) =>
+      [...c.holders].map(([k, h]) => `${k}=${h.realm}/${h.settlementId}`).sort().join(';');
+    const one = resolveClaims([R0(), R1()], previous, 10);
+    const two = resolveClaims([R1(), R0()], [...previous].reverse(), 10);
+    expect(one.holders.size).toBeGreaterThan(0);
+    expect(digest(one)).toBe(digest(two));
+    expect(digest(resolveClaims([R0(), R1()], previous, 10))).toBe(digest(one));
+  });
+
+  it('property: always ends, held hexes are covered by the holder and connected to a centre through held hexes', () => {
+    let seed = 12345;
+    const rnd = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    };
+    const int = (lo: number, hi: number) => lo + Math.floor(rnd() * (hi - lo + 1));
+    for (let n = 0; n < 300; n++) {
+      const realmCount = int(1, 3);
+      const realms: ClaimRealmInput[] = [];
+      for (let i = 0; i < realmCount; i++) {
+        const settlements = Array.from({ length: int(1, 2) }, (_, j) => {
+          const q = int(-6, 6);
+          const r = int(-6, 6);
+          return {
+            id: `00000000-0000-0000-0000-${String(i * 10 + j + 1).padStart(12, '0')}`,
+            q,
+            r,
+            level: int(1, 3),
+            towers: Array.from({ length: int(0, 3) }, () => tower(q + int(-5, 5), r + int(-5, 5), int(1, 4))),
+          };
+        });
+        realms.push({ key: `r${i}`, settlements });
+      }
+      const previous: ClaimCoverage[] = [];
+      for (const rm of realms) for (let k = 0; k < 20; k++) previous.push({ realm: rm.key, q: int(-8, 8), r: int(-8, 8), since: int(0, 5) });
+      const res = resolveClaims(realms, previous, 6);
+      const centres = new Map(realms.map((rm) => [rm.key, new Set(rm.settlements.map((s) => `${s.q},${s.r}`))] as const));
+      const covered = new Map<string, Set<string>>();
+      for (const c of res.coverage) {
+        if (!covered.has(c.realm)) covered.set(c.realm, new Set());
+        covered.get(c.realm)!.add(`${c.q},${c.r}`);
+      }
+      for (const rm of realms) {
+        const held = [...res.holders].filter(([, h]) => h.realm === rm.key).map(([k]) => k);
+        const heldSet = new Set(held);
+        for (const k of held) expect(covered.get(rm.key)?.has(k)).toBe(true);
+        const seen = new Set<string>();
+        const stack = held.filter((k) => centres.get(rm.key)!.has(k));
+        for (const k of stack) seen.add(k);
+        while (stack.length > 0) {
+          const [q, r] = stack.pop()!.split(',').map(Number);
+          for (const d of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]] as const) {
+            const k = `${q! + d[0]},${r! + d[1]}`;
+            if (heldSet.has(k) && !seen.has(k)) {
+              seen.add(k);
+              stack.push(k);
+            }
+          }
+        }
+        expect(seen.size).toBe(heldSet.size);
+      }
+    }
+  });
 });

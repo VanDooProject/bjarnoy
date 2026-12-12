@@ -73,28 +73,80 @@ export function expandRuns(runs: ReadonlyArray<HexRun>): Set<string> {
   return keys;
 }
 
-const MAX_ITERATIONS = 64;
-
-type Rank = readonly [number, number, number];
-
 interface RealmState {
   realm: ClaimRealmInput;
   age: string;
   centreDiscs: ClaimDisc[];
   centreHexes: AxialCoord[];
   beachCamps: Set<string>;
-  towers: { id: string; q: number; r: number; level: number }[];
+  towersByHex: Map<string, { id: string; q: number; r: number; level: number }>;
   activeTowers: Set<string>;
   covered: Set<string>;
-  reach: Set<string>;
+}
+
+/** One queue entry: the rank key of (realm, hex) — camp, since, settlement age, realm key, hex — and the realm it is for. */
+interface Candidate {
+  camp: number;
+  since: number;
+  age: string;
+  realmKey: string;
+  q: number;
+  r: number;
+  state: RealmState;
 }
 
 const hexKey = (q: number, r: number) => `${q},${r}`;
 const towerKey = (id: string, q: number, r: number) => `${id}|${q},${r}`;
 const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-function compareRank(a: Rank, b: Rank): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+function compareCandidates(a: Candidate, b: Candidate): number {
+  return (
+    a.camp - b.camp ||
+    a.since - b.since ||
+    compareStrings(a.age, b.age) ||
+    compareStrings(a.realmKey, b.realmKey) ||
+    a.q - b.q ||
+    a.r - b.r
+  );
+}
+
+/** A binary min-heap over `compareCandidates`. */
+class CandidateQueue {
+  private readonly items: Candidate[] = [];
+  get size(): number {
+    return this.items.length;
+  }
+  push(item: Candidate): void {
+    const items = this.items;
+    let i = items.length;
+    items.push(item);
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (compareCandidates(items[i]!, items[parent]!) >= 0) break;
+      [items[i], items[parent]] = [items[parent]!, items[i]!];
+      i = parent;
+    }
+  }
+  pop(): Candidate {
+    const items = this.items;
+    const top = items[0]!;
+    const last = items.pop()!;
+    if (items.length > 0) {
+      items[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < items.length && compareCandidates(items[l]!, items[m]!) < 0) m = l;
+        if (r < items.length && compareCandidates(items[r]!, items[m]!) < 0) m = r;
+        if (m === i) break;
+        [items[i], items[m]] = [items[m]!, items[i]!];
+        i = m;
+      }
+    }
+    return top;
+  }
 }
 
 /** The hexes of `discs` as a set of keys, minus the ones of a giant whose 7 hexes are not all inside the discs. */
@@ -117,13 +169,16 @@ function coveredHexes(discs: readonly ClaimDisc[], giantAt: (c: AxialCoord) => A
 
 function discsOfState(st: RealmState): ClaimDisc[] {
   const list = [...st.centreDiscs];
-  for (const t of st.towers) {
+  for (const t of st.towersByHex.values()) {
     if (st.activeTowers.has(towerKey(t.id, t.q, t.r))) list.push({ q: t.q, r: t.r, radius: towerClaimRadiusForLevel(t.level) });
   }
   return list;
 }
 
-/** Resolves every realm of the island (or world) at once. */
+/**
+ * Resolves every realm of the island (or world) at once: a best-first flood (docs/tech/realm-claims.md, "Calculation"). Hexes
+ * are handed out in rank order and never taken back, so it ends after one pass.
+ */
 export function resolveClaims(
   realms: readonly ClaimRealmInput[],
   previous: readonly ClaimCoverage[],
@@ -138,10 +193,9 @@ export function resolveClaims(
       centreDiscs: [],
       centreHexes: [],
       beachCamps: new Set<string>(),
-      towers: [],
+      towersByHex: new Map<string, { id: string; q: number; r: number; level: number }>(),
       activeTowers: new Set<string>(),
       covered: new Set<string>(),
-      reach: new Set<string>(),
     }))
     .sort((a, b) => compareStrings(a.age, b.age) || compareStrings(a.realm.key, b.realm.key));
 
@@ -149,7 +203,7 @@ export function resolveClaims(
   for (const row of previous) prevSince.set(`${row.realm}|${hexKey(row.q, row.r)}`, row.since);
 
   for (const st of states) {
-    for (const s of st.realm.settlements) {
+    for (const s of [...st.realm.settlements].sort((a, b) => compareStrings(a.id, b.id))) {
       const camp = s.isBeachCamp === true;
       const discs = centreClaimDiscs({ q: s.q, r: s.r }, s.level, camp);
       if (discs.length > 0) {
@@ -157,105 +211,89 @@ export function resolveClaims(
         st.centreHexes.push({ q: s.q, r: s.r });
         if (camp) st.beachCamps.add(hexKey(s.q, s.r));
       }
-      for (const t of s.towers) if (t.level >= 1) st.towers.push({ id: s.id, q: t.q, r: t.r, level: t.level });
+      for (const t of s.towers) {
+        const key = hexKey(t.q, t.r);
+        if (t.level >= 1 && !st.towersByHex.has(key)) st.towersByHex.set(key, { id: s.id, q: t.q, r: t.r, level: t.level });
+      }
     }
+    st.covered = coveredHexes(discsOfState(st), giantAt);
   }
 
   const sinceOf = (st: RealmState, key: string) => prevSince.get(`${st.realm.key}|${key}`) ?? now;
-  // Rank on a hex: beach camp on its own hex, then covered longest, then older settlement (the realms are ordered by age).
-  const rankKey = (st: RealmState, key: string, index: number): Rank => [st.beachCamps.has(key) ? 0 : 1, sinceOf(st, key), index];
+  const candidate = (st: RealmState, q: number, r: number): Candidate => {
+    const key = hexKey(q, r);
+    return { camp: st.beachCamps.has(key) ? 0 : 1, since: sinceOf(st, key), age: st.age, realmKey: st.realm.key, q, r, state: st };
+  };
 
-  let firstIteration = true;
-  for (let iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-    for (const st of states) st.covered = coveredHexes(discsOfState(st), giantAt);
+  const holderRealm = new Map<string, RealmState>();
+  const assigned = new Map<RealmState, Set<string>>(states.map((st) => [st, new Set<string>()] as const));
+  const queue = new CandidateQueue();
+  for (const st of states) for (const c of st.centreHexes) queue.push(candidate(st, c.q, c.r));
 
-    const coverers = new Map<string, number[]>();
-    states.forEach((st, i) => {
-      for (const key of st.covered) {
-        const list = coverers.get(key);
-        if (list) list.push(i);
-        else coverers.set(key, [i]);
-      }
-    });
+  while (queue.size > 0) {
+    const { state: st, q, r } = queue.pop();
+    const key = hexKey(q, r);
+    if (holderRealm.has(key) || !st.covered.has(key)) continue;
 
-    const newReach: Set<string>[] = [];
-    states.forEach((st, i) => {
-      const forbidden = new Set<string>();
-      let reach: Set<string>;
-      for (;;) {
-        reach = flood(st, i, coverers, states, forbidden, firstIteration, rankKey);
-        let dropped = false;
-        for (const key of [...reach]) {
-          const [q, r] = key.split(',').map(Number);
-          const anchor = giantAt({ q, r });
-          if (anchor && !giantCoverage(anchor).every((g) => reach.has(hexKey(g.coord.q, g.coord.r)))) {
-            for (const g of giantCoverage(anchor)) {
-              const k = hexKey(g.coord.q, g.coord.r);
-              if (!forbidden.has(k)) {
-                forbidden.add(k);
-                dropped = true;
-              }
-            }
-          }
+    const anchor = giantAt({ q, r });
+    const group = anchor ? giantCoverage(anchor).map((g) => g.coord) : [{ q, r }];
+    if (group.some((g) => holderRealm.has(hexKey(g.q, g.r)) || !st.covered.has(hexKey(g.q, g.r)))) continue;
+
+    const mine = assigned.get(st)!;
+    for (const g of group) {
+      const gk = hexKey(g.q, g.r);
+      holderRealm.set(gk, st);
+      mine.add(gk);
+    }
+
+    for (const g of group) {
+      const gk = hexKey(g.q, g.r);
+      const tower = st.towersByHex.get(gk);
+      const towerId = tower ? towerKey(tower.id, tower.q, tower.r) : null;
+      if (tower && towerId && !st.activeTowers.has(towerId)) {
+        // The tower is connected: its disc becomes active; the newly covered hexes that touch the realm's ground join the queue.
+        st.activeTowers.add(towerId);
+        const before = st.covered;
+        st.covered = coveredHexes(discsOfState(st), giantAt);
+        for (const k of st.covered) {
+          if (before.has(k)) continue;
+          const c = parseHex(k);
+          if (neighbors(c).some((n) => mine.has(hexKey(n.q, n.r)))) queue.push(candidate(st, c.q, c.r));
         }
-        if (!dropped) break;
       }
-      newReach.push(reach);
-    });
-
-    let changed = false;
-    states.forEach((st, i) => {
-      const active = new Set(st.towers.filter((t) => newReach[i]!.has(hexKey(t.q, t.r))).map((t) => towerKey(t.id, t.q, t.r)));
-      if (!setEquals(active, st.activeTowers) || !setEquals(newReach[i]!, st.reach)) changed = true;
-      st.activeTowers = active;
-      st.reach = newReach[i]!;
-    });
-    firstIteration = false;
-    if (!changed) break;
+      for (const n of neighbors(g)) if (st.covered.has(hexKey(n.q, n.r))) queue.push(candidate(st, n.q, n.r));
+    }
   }
 
-  for (const st of states) st.covered = coveredHexes(discsOfState(st), giantAt);
-
-  const holderRealm = new Map<string, string>();
-  const ranked = new Map<string, Rank>();
   const coverage: ClaimCoverage[] = [];
   const discs = new Map<string, ClaimDisc[]>();
   const connected = new Set<string>();
 
-  states.forEach((st, i) => {
+  for (const st of states) {
     // Coverage runs on every hex the realm's connected claim covers, held or not: a realm that covers a hex another realm holds
     // keeps its own start time, so "covered longest" can pick it when the holder lets go.
     for (const key of st.covered) {
       const [q, r] = key.split(',').map(Number);
-      coverage.push({ realm: st.realm.key, q, r, since: sinceOf(st, key) });
-    }
-    for (const key of st.reach) {
-      const rank = rankKey(st, key, i);
-      const best = ranked.get(key);
-      if (!best || compareRank(rank, best) < 0) {
-        ranked.set(key, rank);
-        holderRealm.set(key, st.realm.key);
-      }
+      coverage.push({ realm: st.realm.key, q: q!, r: r!, since: sinceOf(st, key) });
     }
     for (const s of st.realm.settlements) {
       const list = centreClaimDiscs({ q: s.q, r: s.r }, s.level, s.isBeachCamp === true);
-      for (const t of st.towers) {
+      for (const t of st.towersByHex.values()) {
         if (t.id !== s.id || !st.activeTowers.has(towerKey(t.id, t.q, t.r))) continue;
         list.push({ q: t.q, r: t.r, radius: towerClaimRadiusForLevel(t.level) });
         connected.add(towerKey(t.id, t.q, t.r));
       }
       discs.set(s.id, list);
     }
-  });
+  }
 
   // Holder settlement: the realm's oldest member whose active discs claim the hex.
-  const stateByKey = new Map(states.map((s) => [s.realm.key, s] as const));
   const holders = new Map<string, ClaimHolder>();
-  for (const [key, realm] of holderRealm) {
+  for (const [key, st] of holderRealm) {
     const [q, r] = key.split(',').map(Number);
-    const members = [...stateByKey.get(realm)!.realm.settlements].sort((a, b) => compareStrings(a.id, b.id));
-    const owner = members.find((m) => claimsWithGiants(discs.get(m.id) ?? [], { q, r }, giantAt)) ?? members[0]!;
-    holders.set(key, { realm, settlementId: owner.id });
+    const members = [...st.realm.settlements].sort((a, b) => compareStrings(a.id, b.id));
+    const owner = members.find((m) => claimsWithGiants(discs.get(m.id) ?? [], { q: q!, r: r! }, giantAt)) ?? members[0]!;
+    holders.set(key, { realm: st.realm.key, settlementId: owner.id });
   }
 
   const heldBy = new Map<string, AxialCoord[]>();
@@ -278,51 +316,4 @@ export function resolveClaims(
 function parseHex(key: string): AxialCoord {
   const [q, r] = key.split(',').map(Number);
   return { q: q!, r: r! };
-}
-
-function setEquals(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
-  if (a.size !== b.size) return false;
-  for (const x of a) if (!b.has(x)) return false;
-  return true;
-}
-
-/** The hexes `st` reaches: a flood fill from its longhouse centres through covered hexes no better-ranked realm present there takes. */
-function flood(
-  st: RealmState,
-  index: number,
-  coverers: ReadonlyMap<string, number[]>,
-  states: readonly RealmState[],
-  forbidden: ReadonlySet<string>,
-  firstIteration: boolean,
-  rankKey: (st: RealmState, key: string, index: number) => Rank,
-): Set<string> {
-  const passable = (key: string): boolean => {
-    if (forbidden.has(key) || !st.covered.has(key)) return false;
-    const mine = rankKey(st, key, index);
-    for (const other of coverers.get(key) ?? []) {
-      if (other === index) continue;
-      const present = firstIteration || states[other]!.reach.has(key);
-      if (present && compareRank(rankKey(states[other]!, key, other), mine) < 0) return false;
-    }
-    return true;
-  };
-
-  const reach = new Set<string>();
-  const queue: AxialCoord[] = [];
-  for (const c of st.centreHexes) {
-    if (!reach.has(hexKey(c.q, c.r))) {
-      reach.add(hexKey(c.q, c.r));
-      queue.push(c);
-    }
-  }
-  for (let head = 0; head < queue.length; head++) {
-    for (const n of neighbors(queue[head]!)) {
-      const key = hexKey(n.q, n.r);
-      if (!reach.has(key) && passable(key)) {
-        reach.add(key);
-        queue.push(n);
-      }
-    }
-  }
-  return reach;
 }
