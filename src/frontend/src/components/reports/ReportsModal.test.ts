@@ -393,4 +393,31 @@ describe('ReportsModal', () => {
       expect(wrapper.findAll('[data-testid="report-row"]')).toHaveLength(1);
     });
   });
+
+  describe('sharing', () => {
+    it('ticking reports shows "N selected" and a pluralised Share button, × clears, and switching the tab starts over', async () => {
+      getWorldCampReports.mockResolvedValue([campReport()]);
+      const router = testRouter();
+      await router.push('/settlement');
+      await router.push('/settlement?reports');
+      await router.isReady();
+      const wrapper = await mountModal(router);
+      expect(wrapper.find('[data-testid="reports-share-bar"]').exists()).toBe(false);
+
+      const boxes = wrapper.findAll('[data-testid="report-row-select"]');
+      await boxes[0]!.trigger('change');
+      expect(wrapper.get('[data-testid="reports-share-bar"]').text()).toContain('1 selected');
+      expect(wrapper.get('[data-testid="reports-share"]').text()).toBe('Share 1 report');
+      await boxes[1]!.trigger('change');
+      expect(wrapper.get('[data-testid="reports-share"]').text()).toBe('Share 2 reports');
+
+      await wrapper.get('[data-testid="reports-share-clear"]').trigger('click');
+      expect(wrapper.find('[data-testid="reports-share-bar"]').exists()).toBe(false);
+
+      await wrapper.findAll('[data-testid="report-row-select"]')[0]!.trigger('change');
+      expect(wrapper.find('[data-testid="reports-share-bar"]').exists()).toBe(true);
+      await wrapper.get('[data-testid="report-kind-tab-camp"]').trigger('click');
+      expect(wrapper.find('[data-testid="reports-share-bar"]').exists()).toBe(false);
+    });
+  });
 });
