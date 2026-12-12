@@ -26,7 +26,10 @@ function giantsAt(...anchors: AxialCoord[]): (c: AxialCoord) => AxialCoord | nul
 class Run {
   private previous: readonly ClaimCoverage[] = [];
   last!: ClaimResolution;
-  constructor(private readonly giantAt?: (c: AxialCoord) => AxialCoord | null) {}
+  private readonly giantAt?: (c: AxialCoord) => AxialCoord | null;
+  constructor(giantAt?: (c: AxialCoord) => AxialCoord | null) {
+    this.giantAt = giantAt;
+  }
   step(minutes: number, ...realms: ClaimRealmInput[]): ClaimResolution {
     this.last = resolveClaims(realms, this.previous, minutes, this.giantAt);
     this.previous = this.last.coverage;

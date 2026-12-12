@@ -1,8 +1,9 @@
-// A rival's realm as the client draws it (docs/design/map-fog-v2.md section 1h): its Longhouse disc plus the full disc of every
-// tower the server delivered, with no chain check; where two rivals' discs overlap the oldest settlement (smallest UUIDv7 id)
-// wins; and a hex outside every claim disc of its realm (a stray building, a wall outside the realm) has no border at all.
+// A rival's realm as the client draws it (docs/design/map-fog-v2.md section 1h): the hexes the server says it holds
+// (`claim-holders`), whoever is older; a hex nobody holds (a stray building, a wall outside the realm) has no border at all. Its
+// claim discs (Longhouse disc plus the discs of the towers the server delivered) are only what founding spacing is measured against.
 import { describe, expect, it } from 'vitest';
 import { hexDistance, hexesInRadius, type AxialCoord } from '../hex/coords';
+import { holderOfDiscs, holderOfHexes } from '../../test/claimHolders';
 import { WorldModel } from './WorldModel';
 import type { Settlement } from './types';
 
@@ -37,9 +38,9 @@ function modelWith(...settlements: Settlement[]): WorldModel {
 }
 
 describe('a rival\'s claim', () => {
-  it('is its Longhouse disc plus the full disc of every delivered tower, with no chain check', () => {
+  it('draws the hexes the server says it holds, and has its Longhouse disc plus the disc of every delivered tower as discs', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }));
-    // A level 2 tower 6 hexes from the Longhouse (radius 2): well outside its disc, so a chain rule would cut it off.
+    // A level 2 tower 6 hexes from the Longhouse (radius 2): the server delivers it, so its disc is listed.
     model.applyRivalBuildings([building(OLDER, 6, 0, 'tower', 2)]);
     model.claimAllTerritory();
 
@@ -48,6 +49,7 @@ describe('a rival\'s claim', () => {
       { q: 0, r: 0, radius: 2 },
       { q: 6, r: 0, radius: 2 },
     ]);
+    model.applyClaimHolders([holderOfDiscs(OLDER, discs)]);
     for (const c of hexesInRadius({ q: 6, r: 0 }, 2)) expect(model.realmBorderOwnerAt(c.q, c.r)).toBe(OLDER);
     for (const c of hexesInRadius({ q: 0, r: 0 }, 2)) expect(model.realmBorderOwnerAt(c.q, c.r)).toBe(OLDER);
     expect(model.realmBorderOwnerAt(3, 0)).toBeUndefined();
@@ -108,30 +110,34 @@ describe('a rival\'s claim', () => {
     expect(model.claimDiscsOf(OLDER)).toEqual([{ q: 0, r: 0, radius: 2 }]);
   });
 
-  it('gives the oldest settlement a hex two rivals\' discs both cover, whatever the order they were registered or claimed in', () => {
+  it('draws the holder the server names for a hex two rivals\' discs both cover, not the older settlement', () => {
     const model = modelWith(rival(NEWER, { q: 0, r: 0 }), rival(OLDER, { q: 3, r: 0 }));
-    model.claimAllTerritory();
-
+    const newerDisc = { q: 0, r: 0, radius: 2 };
     const shared = hexesInRadius({ q: 0, r: 0 }, 2).filter((c) => hexDistance(c, { q: 3, r: 0 }) <= 2);
     expect(shared.length).toBeGreaterThan(0);
-    for (const c of shared) expect(model.realmBorderOwnerAt(c.q, c.r)).toBe(OLDER);
-    // Hexes only the newer one covers stay its own.
-    expect(model.realmBorderOwnerAt(-2, 0)).toBe(NEWER);
+    // The newer realm claimed the shared ground first: the server gives it to NEWER.
+    const olderOnly = hexesInRadius({ q: 3, r: 0 }, 2).filter((c) => !shared.some((s) => s.q === c.q && s.r === c.r));
+    model.applyClaimHolders([holderOfDiscs(NEWER, [newerDisc]), holderOfHexes(OLDER, olderOnly)]);
+
+    for (const c of shared) expect(model.realmBorderOwnerAt(c.q, c.r)).toBe(NEWER);
+    expect(model.realmBorderOwnerAt(5, 0)).toBe(OLDER);
   });
 
-  it('keeps one owner per hex when a delivered tower of the newer rival reaches into the older one\'s disc', () => {
+  it('moves a hex to the new holder when a later answer names another settlement for it, whatever the order of the entries', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }), rival(NEWER, { q: 12, r: 0 }));
-    model.applyRivalBuildings([building(NEWER, 4, 0, 'tower', 2)]);
-    model.claimAllTerritory();
-
+    model.applyClaimHolders([holderOfDiscs(OLDER, [{ q: 0, r: 0, radius: 2 }]), holderOfDiscs(NEWER, [{ q: 12, r: 0, radius: 2 }])]);
     expect(model.realmBorderOwnerAt(2, 0)).toBe(OLDER);
-    expect(model.realmBorderOwnerAt(5, 0)).toBe(NEWER);
+
+    model.applyClaimHolders([holderOfDiscs(NEWER, [{ q: 12, r: 0, radius: 2 }, { q: 2, r: 0, radius: 0 }]), holderOfDiscs(OLDER, [{ q: 0, r: 0, radius: 1 }])]);
+    expect(model.realmBorderOwnerAt(2, 0)).toBe(NEWER);
+    expect(model.realmBorderOwnerAt(1, 0)).toBe(OLDER);
+    expect(model.realmBorderOwnerAt(-2, 0)).toBeUndefined();
   });
 
   it('gives a building that lies outside every claim disc of its realm no border, while the building itself stays', () => {
     const model = modelWith(rival(OLDER, { q: 0, r: 0 }));
     model.applyRivalBuildings([building(OLDER, 9, 0, 'palisade', 1, true), building(OLDER, 1, 0, 'farm')]);
-    model.claimAllTerritory();
+    model.applyClaimHolders([holderOfDiscs(OLDER, [{ q: 0, r: 0, radius: 2 }])]);
 
     expect(model.getTile(9, 0)).toMatchObject({ buildingType: 'palisade', ownerId: OLDER });
     expect(model.realmBorderOwnerAt(9, 0)).toBeUndefined();
@@ -144,13 +150,20 @@ describe('a rival\'s claim', () => {
 describe('a rival\'s linked realm border', () => {
   it('shares the realm key between linked members and keeps it apart from another realm', () => {
     const linked = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: OLDER });
-    linked.claimAllTerritory();
+    const hexesOf = (centre: AxialCoord, others: AxialCoord[]) => hexesInRadius(centre, 2).filter((c) => others.every((o) => hexDistance(o, c) > 2));
+    linked.applyClaimHolders([
+      holderOfHexes(OLDER, hexesOf({ q: 0, r: 0 }, [])),
+      holderOfHexes(NEWER, hexesOf({ q: 4, r: 0 }, [{ q: 0, r: 0 }]), OLDER),
+    ]);
     expect(linked.realmBorderOwnerAt(2, 0)).toBe(OLDER);
     expect(linked.realmBorderOwnerAt(3, 0)).toBe(NEWER);
     expect(linked.realmBorderKeyAt(2, 0)).toBe(linked.realmBorderKeyAt(3, 0));
 
     const apart = modelWith({ ...rival(OLDER, { q: 0, r: 0 }), realmId: OLDER }, { ...rival(NEWER, { q: 4, r: 0 }), realmId: NEWER });
-    apart.claimAllTerritory();
+    apart.applyClaimHolders([
+      holderOfHexes(OLDER, hexesInRadius({ q: 0, r: 0 }, 2)),
+      holderOfHexes(NEWER, hexesInRadius({ q: 4, r: 0 }, 2).filter((c) => hexDistance(c, { q: 0, r: 0 }) > 2)),
+    ]);
     expect(apart.realmBorderKeyAt(2, 0)).not.toBe(apart.realmBorderKeyAt(3, 0));
   });
 });

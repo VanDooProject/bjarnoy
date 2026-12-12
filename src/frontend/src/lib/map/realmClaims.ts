@@ -59,6 +59,20 @@ export interface ClaimResolution {
   heldHexesOf(settlementId: string): AxialCoord[];
 }
 
+/** Hexes `(q .. q + length - 1, r)`: the compact way the server sends a set of hexes. */
+export interface HexRun {
+  q: number;
+  r: number;
+  length: number;
+}
+
+/** The hex keys (`"q,r"`) of a list of runs. */
+export function expandRuns(runs: ReadonlyArray<HexRun>): Set<string> {
+  const keys = new Set<string>();
+  for (const run of runs) for (let i = 0; i < run.length; i++) keys.add(hexKey(run.q + i, run.r));
+  return keys;
+}
+
 const MAX_ITERATIONS = 64;
 
 type Rank = readonly [number, number, number];
