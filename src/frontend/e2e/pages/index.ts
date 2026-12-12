@@ -19,6 +19,7 @@ export { ArmyPanelComponent, MobileDispatchSheet } from './ArmyPanelComponent';
 export { HudBarComponent } from './HudBarComponent';
 export { QueueDrawerComponent } from './QueueDrawerComponent';
 export { BuildingHudComponent, type OwnedBuilding } from './BuildingHudComponent';
+export { OnboardingComponent } from './OnboardingComponent';
 export { RingMenuComponent } from './RingMenuComponent';
 export { ScrollableView } from './ScrollableView';
 export {

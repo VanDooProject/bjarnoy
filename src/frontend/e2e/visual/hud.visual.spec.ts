@@ -222,10 +222,10 @@ test('onboarding-checklist', async ({ page }) => {
   // Right after landfall: the step-2 checklist, the landfall banner and the pointer to the next build.
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
   const settlement = await SettlementPage.openLanding(page);
-  await settlement.claimLandfall();
-  await expect(settlement.checklist).toHaveAttribute('aria-label', 'Step 2 of 3');
-  await expect(settlement.banner).toBeVisible();
-  await expect(settlement.guidancePointer).toBeVisible();
+  await settlement.onboarding.claimLandfall();
+  await expect(settlement.onboarding.checklist).toHaveAttribute('aria-label', 'Step 2 of 3');
+  await expect(settlement.onboarding.banner).toBeVisible();
+  await expect(settlement.onboarding.guidancePointer).toBeVisible();
   await settle(page);
   await parkPointer(page);
   await expectScreen(page, 'onboarding-checklist');
