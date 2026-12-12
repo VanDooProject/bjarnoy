@@ -2186,6 +2186,8 @@ export interface UnitDefinitionResponse {
   upkeepPerHour: number;
   /** True for the units that strike in the volley before a land fight (Bowman, Skirmisher). */
   ranged: boolean;
+  /** The share of the volley's loss fraction this unit takes: 1 for every unit, 0.5 for the Shieldman. */
+  volleyLossFactor: number;
   trainingCost: ResourceLine;
   trainingSeconds: number;
   requiredLonghouseLevel: number;
