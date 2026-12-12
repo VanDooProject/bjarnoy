@@ -5,6 +5,7 @@ import {
   closeWindow,
   guildLocation,
   leaderboardsLocation,
+  messagesLocation,
   openWindow,
   profileLocation,
   reportsLocation,
@@ -35,6 +36,8 @@ describe('openWindow', () => {
   it('reads every key, valueless ones as a null value', () => {
     expect(openWindow({ report: 'r1' })).toEqual({ kind: 'report', id: 'r1' });
     expect(openWindow({ reports: null })).toEqual({ kind: 'reports' });
+    expect(openWindow({ messages: null })).toEqual({ kind: 'messages', userId: null });
+    expect(openWindow({ messages: 'u-1' })).toEqual({ kind: 'messages', userId: 'u-1' });
     expect(openWindow({ profile: null })).toEqual({ kind: 'profile', userName: null });
     expect(openWindow({ profile: 'floki' })).toEqual({ kind: 'profile', userName: 'floki' });
     expect(openWindow({ leaderboards: null })).toEqual({ kind: 'leaderboards' });
@@ -59,11 +62,30 @@ describe('openWindow', () => {
 });
 
 describe('windowRequiresAuth', () => {
-  it('is true only for the own profile', () => {
+  it('is true for Messages and the own profile only', () => {
+    expect(windowRequiresAuth({ messages: null })).toBe(true);
+    expect(windowRequiresAuth({ messages: 'u-1' })).toBe(true);
     expect(windowRequiresAuth({ profile: null })).toBe(true);
     expect(windowRequiresAuth({ profile: 'floki' })).toBe(false);
     expect(windowRequiresAuth({ settings: null })).toBe(false);
     expect(windowRequiresAuth({})).toBe(false);
+  });
+});
+
+describe('messagesLocation', () => {
+  it('opens the window with no conversation, or with one', async () => {
+    const router = testRouter();
+    await router.push('/settlement#q=1&r=2');
+    expect(messagesLocation(router)).toMatchObject({ path: '/settlement', hash: '#q=1&r=2', query: { messages: null } });
+    expect(messagesLocation(router, 'u-1')).toMatchObject({ query: { messages: 'u-1' } });
+  });
+
+  it('swaps the conversation in place and replaces another window', async () => {
+    const router = testRouter();
+    await router.push('/settlement?messages=u-1');
+    expect(messagesLocation(router, 'u-2')).toMatchObject({ query: { messages: 'u-2' } });
+    await router.push('/settlement?reports');
+    expect(messagesLocation(router)).toMatchObject({ query: { messages: null } });
   });
 });
 

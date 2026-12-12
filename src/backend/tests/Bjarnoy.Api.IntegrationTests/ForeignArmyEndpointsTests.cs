@@ -19,7 +19,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -114,7 +114,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-Owner-Id", scene.ViewerOwnerId);
         var raw = await client.GetStringAsync($"/api/v1/worlds/{scene.WorldId}/foreign-armies", Ct);
         var armies = await client.GetFromJsonAsync<List<ForeignArmyResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/foreign-armies", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/foreign-armies", ApiFixture.StrictJson, Ct);
         return (raw, armies!);
     }
 
@@ -263,7 +263,7 @@ public sealed class ForeignArmyEndpointsTests : IAsyncLifetime
 
         client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", viewerUser.AccessToken);
         var armies = await client.GetFromJsonAsync<List<ForeignArmyResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/foreign-armies", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/foreign-armies", ApiFixture.StrictJson, Ct);
 
         var seen = Assert.Single(armies!);
         Assert.Null(seen.SettlementId);

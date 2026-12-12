@@ -12,5 +12,6 @@
   "return": "Return",
   "joining": "Joining…",
   "joinError": "Couldn't join that world — try again in a moment.",
-  "loginNudge": "Log in to keep your settlements across devices."
+  "loginNudge": "Log in to keep your settlements across devices.",
+  "hiddenAdmin": "Hidden from players"
 }

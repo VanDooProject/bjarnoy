@@ -55,9 +55,9 @@ public sealed record TradeOfferResponse(
 
 public sealed record ShipmentResponse(
     Guid Id,
-    Guid OfferId,
-    Guid FromSettlementId,
-    Guid ToSettlementId,
+    Guid? OfferId,
+    Guid? FromSettlementId,
+    Guid? ToSettlementId,
     string CargoResource,
     double CargoAmount,
     int Carts,

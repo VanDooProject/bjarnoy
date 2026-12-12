@@ -113,9 +113,7 @@ public class ArmyEntity
     /// <summary>
     /// Navigation for <see cref="TargetSettlementId"/> — loaded where a
     /// caller needs the target/host's own hex (e.g. to display a supporting
-    /// guest's current position). No <c>OnDelete</c> cascade concern in
-    /// practice since settlements are never deleted today; see
-    /// <see cref="Settlement"/>'s own FK for the same posture.
+    /// guest's current position). Restricted: the code that deletes a settlement lets every army row go of it first.
     /// </summary>
     public SettlementEntity? TargetSettlement { get; set; }
 

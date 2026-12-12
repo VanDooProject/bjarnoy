@@ -36,6 +36,7 @@ API legible from other tools (OpenAPI, tests) without a glossary.
   `ProposedByUserId`, `Status` (`Proposed`/`Active`/`Rejected`/`Withdrawn`/
   `Broken`), `ProposedAt`, `RespondedAt`, `RespondedByUserId`. Purely
   informational: there is no combat system yet for it to gate.
+- **Guild chat** — one chat per guild in Messages; see [messages.md](messages.md).
 
 ## 3. Core rules
 
@@ -167,8 +168,6 @@ Deferred, roughly in the order they'd likely be wanted next:
   deleted, not soft-left).
 - **Guild bank / shared resources** — no shared resources yet. A natural next step once this is wanted.
 - **Guild-level buildings, tech, or points/ranking**.
-- **Real-time guild chat** — the board (topics + replies) is the only
-  communication surface.
 - **Report embeds** — a `Report`-kind topic is just a flagged topic; there is
   no reports feature yet to render inside it.
 - **Extended diplomacy** — no NAP-vs-peace distinction, no war declarations,

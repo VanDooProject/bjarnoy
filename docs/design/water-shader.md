@@ -1140,8 +1140,9 @@ The river overlay is drawn over that.
 `riverMaskCore.ts` decides per full-resolution pixel: opaque and `b > r + 40 && b >= g`. River and creek water is navy (about
 16,48..64,96..128), stream water cyan (about 64..80,144..160,160..192); grass, sand, rock and cliff skirts are red- or green-led and
 fail it. The 0/1 map is closed (grow 1, shrink 1) to fill the pinholes of the dithered render, then box-downsampled 2x2. Only
-`_base` frames of `^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids|otterslide)(_|$)`
-get a mask, and only with at least 50 water texels at full resolution. A texel is water at mask value 128.
+`_base` frames of `^(rivertile|bogcreek|boglake_mouth|sawmill|sawmillriver|sawmillbend|sawmillbend60|cropmill|cropmillbend|hammerschmiede|riverbridge|bearrapids|otterslide|peakspring|peakt|peakfall)(_|$)`
+get a mask (the last three are the peak mountains' water looks: their spring outflow, tarn outflow, gorge and waterfall pool bases
+carry the stream of the river hex they stand on), and only with at least 50 water texels at full resolution. A texel is water at mask value 128.
 
 **Downstream: from the data.** A river tile flows towards its `outDirection` and takes its `inDirections` as inflows; a `mouth`
 without an out direction flows towards `WorldModel.seaFacingDirectionOf`; a bog tile of kind `creek`, `creekspring` or `mouth`

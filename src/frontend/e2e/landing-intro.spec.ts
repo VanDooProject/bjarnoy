@@ -234,6 +234,9 @@ test.describe('landing intro', { tag: '@g3' }, () => {
       const playIntro = page.getByTestId('play-intro');
       await expect(intro(page)).toBeVisible();
       await expect(playIntro).toHaveCount(0);
+      // the replay below expects skip at once, which needs the tiles: wait for them here, while the landing page
+      // still shows the load (closing the intro does not stop the download, but leaves nothing to wait on)
+      await expect(mapButton(page)).toHaveAttribute('data-load-state', 'ready', TILES_LOADED);
 
       await page.keyboard.press('Escape');
       await expect(intro(page)).toHaveCount(0);

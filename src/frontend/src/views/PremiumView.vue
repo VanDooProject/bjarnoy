@@ -13,6 +13,9 @@ import PremiumArmyDetail from '../components/docs/premium/PremiumArmyDetail.vue'
 import PremiumRealmPicker from '../components/docs/premium/PremiumRealmPicker.vue';
 import PremiumLeaderboardWeek from '../components/docs/premium/PremiumLeaderboardWeek.vue';
 import PremiumWorldMap from '../components/docs/premium/PremiumWorldMap.vue';
+import PremiumUpgradeScene from '../components/docs/premium/PremiumUpgradeScene.vue';
+import PremiumBuildScene from '../components/docs/premium/PremiumBuildScene.vue';
+import PremiumWallScene from '../components/docs/premium/PremiumWallScene.vue';
 import QuestReward from '../components/onboarding/QuestReward.vue';
 import BattleReportCard from '../components/battle/BattleReportCard.vue';
 import TrainingSplitPicker from '../components/hud/TrainingSplitPicker.vue';
@@ -86,6 +89,9 @@ const tocLinks = computed(() =>
       <section id="quick" class="block">
         <h2>{{ $t('docs.premium.quick.heading') }}</h2>
         <p class="text">{{ $t('docs.premium.quick.body') }}</p>
+        <PremiumCompare :premium-caption="$t('docs.premium.quick.sceneCaption')">
+          <template #premium><PremiumUpgradeScene /></template>
+        </PremiumCompare>
         <p class="text">{{ $t('docs.premium.quick.free') }}</p>
         <PremiumCompare>
           <template #free>
@@ -112,8 +118,17 @@ const tocLinks = computed(() =>
         <h2>{{ $t('docs.premium.quickBuild.heading') }}</h2>
         <p class="text">{{ $t('docs.premium.quickBuild.shift') }}</p>
         <p class="text"><strong>{{ $t('docs.premium.quickBuild.againLabel') }}</strong> {{ $t('docs.premium.quickBuild.again') }}</p>
+        <PremiumCompare :premium-caption="$t('docs.premium.quickBuild.againCaption')">
+          <template #premium><PremiumBuildScene mode="again" /></template>
+        </PremiumCompare>
         <p class="text"><strong>{{ $t('docs.premium.quickBuild.modeLabel') }}</strong> {{ $t('docs.premium.quickBuild.mode') }}</p>
+        <PremiumCompare :premium-caption="$t('docs.premium.quickBuild.modeCaption')">
+          <template #premium><PremiumBuildScene mode="mode" /></template>
+        </PremiumCompare>
         <p class="text"><strong>{{ $t('docs.premium.quickBuild.wallsLabel') }}</strong> {{ $t('docs.premium.quickBuild.walls') }}</p>
+        <PremiumCompare :premium-caption="$t('docs.premium.quickBuild.wallsCaption')">
+          <template #premium><PremiumWallScene /></template>
+        </PremiumCompare>
         <p class="text">{{ $t('docs.premium.quickBuild.refused') }}</p>
         <p class="text">{{ $t('docs.premium.quickBuild.free') }}</p>
       </section>

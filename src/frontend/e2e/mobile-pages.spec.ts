@@ -204,21 +204,52 @@ test.describe('account pages on a phone', { tag: '@g2' }, () => {
 test.describe('messages on a phone', { tag: '@g2' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
-  // /messages had no link back into the game at all, and a conversation
-  // that failed to load dropped its "Back to messages" with the rest of the
-  // thread — dead ends on a phone with no browser back button on screen.
-  test('the inbox and a failed conversation both offer a way back', async ({ page, adminAuth }) => {
-    await adminAuth.loginAsPlayer('e2e-player');
-    await page.goto('/messages/someone-else');
-    const toInbox = page.getByRole('link', { name: 'Back to messages' });
-    await expectFullyInViewport(page, toInbox, 'Back to messages');
-    await toInbox.click();
-    await expect(page).toHaveURL(/\/messages$/);
+  const conversation = {
+    otherUserId: 'someone-else',
+    otherUserName: 'floki',
+    otherDisplayName: null,
+    unreadCount: 0,
+    lastMessage: { id: 'm1', senderUserId: 'someone-else', recipientUserId: 'user-1', body: 'hey there', sentAt: '2026-01-16T12:00:00Z', readAt: null, readReceiptVisible: false },
+  };
 
-    const toGame = page.getByRole('link', { name: '← Back' });
-    await expectFullyInViewport(page, toGame, 'Back to the game');
-    await toGame.click();
-    await expect(page).not.toHaveURL(/\/messages/);
+  // Messages is a window over the game (`?messages`): on a phone it shows the list first, a picked conversation replaces it, and
+  // the header's back chevron steps from the thread to the list and only from the list out of the window - no dead end with no
+  // browser back button on screen.
+  test('the list comes first, a thread has a way back to it, and the list has one back to the game', async ({ page, adminAuth }) => {
+    await adminAuth.loginAsPlayer('e2e-player');
+    // A selected world, as the leaderboards spec seeds it. Nothing is founded, so the window opens over the landing page.
+    await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
+    await page.route('**/api/v1/messages/conversations?*', (route) => route.fulfill({ json: { items: [conversation], page: 1, pageSize: 20 } }));
+    await page.route('**/api/v1/messages/conversations/someone-else**', (route) => {
+      if (route.request().method() === 'POST') return route.fulfill({ json: { markedRead: 0 } });
+      return route.fulfill({ json: { items: [conversation.lastMessage], totalCount: 1, page: 1, pageSize: 50 } });
+    });
+    await page.route('**/api/v1/profiles/someone-else', (route) =>
+      route.fulfill({ json: { id: 'someone-else', userName: 'floki', displayName: null, bio: null, createdAt: '2026-01-15T00:00:00Z', settlementCount: 1 } }),
+    );
+    // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
+    await page.goto('/messages');
+    await expect(page).toHaveURL(/\/\?messages$/);
+
+    const dialog = page.getByTestId('messages-modal');
+    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
+
+    await dialog.getByTestId('conversation-row').click();
+    await expect(page).toHaveURL(/\/\?messages=someone-else$/);
+    await expect(dialog.getByTestId('conversation-thread')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row')).toBeHidden();
+    await expectFullyInViewport(page, dialog.locator('textarea'), 'composer');
+
+    const back = dialog.getByRole('button', { name: 'Back' });
+    await expectFullyInViewport(page, back, 'back chevron');
+    await back.click();
+    await expect(page).toHaveURL(/\/\?messages$/);
+    await expect(dialog.getByTestId('conversation-row')).toBeVisible();
+
+    await back.click();
+    await expect(page).not.toHaveURL(/messages/);
+    await expect(dialog).toHaveCount(0);
   });
 });
 

@@ -71,7 +71,8 @@ export function useRealmPicker(fallbackName: () => string) {
             : {
                 queue: world.otherBuildOrders.find((o) => o.settlementId === realm.id)?.queue ?? null,
                 queueFetchedAt: world.otherBuildOrdersFetchedAt,
-                armies: snapshot?.armies ?? null,
+                // Every realm's armies come with the one armies read; null until it has answered once.
+                armies: world.armiesFetchedAt > 0 ? world.ownArmies.filter((a) => a.settlementId === realm.id) : null,
                 garrison: snapshot?.garrison ?? null,
               },
           now.value,

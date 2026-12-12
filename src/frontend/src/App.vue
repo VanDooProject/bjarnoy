@@ -8,6 +8,7 @@ import ProfileModal from './components/profile/ProfileModal.vue';
 import LeaderboardModal from './components/leaderboard/LeaderboardModal.vue';
 import GuildModal from './components/guild/GuildModal.vue';
 import ReportsModal from './components/reports/ReportsModal.vue';
+import MessagesModal from './components/messages/MessagesModal.vue';
 import SettingsModal from './components/settings/SettingsModal.vue';
 import { useActivityHeartbeat } from './composables/useActivityHeartbeat';
 import { openWindow } from './lib/modalRoute';
@@ -36,6 +37,8 @@ const ModalComponent = computed(() => {
     case 'report':
     case 'reports':
       return ReportsModal;
+    case 'messages':
+      return MessagesModal;
     case 'settings':
       return SettingsModal;
     default:

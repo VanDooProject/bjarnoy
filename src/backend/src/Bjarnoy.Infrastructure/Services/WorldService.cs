@@ -62,11 +62,11 @@ public sealed record ReseedResult(
 /// derive, and answers terrain queries from the stored seed.
 /// </summary>
 public sealed class WorldService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<WorldService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<WorldService> _logger = logger;
 
@@ -269,7 +269,7 @@ public sealed class WorldService(
     /// </summary>
     public async Task FailInterruptedWorldCreationsAsync(DateTimeOffset startedAt, CancellationToken cancellationToken = default)
     {
-        // Filtered in memory: SQLite cannot compare DateTimeOffset columns in a query.
+        // Filtered in memory (a leftover from SQLite support; can move into SQL).
         var creating = await _dbContext.Worlds.AsNoTracking()
             .Where(w => w.Status == WorldStatus.Creating)
             .Select(w => new { w.Id, w.CreatedAt })
@@ -410,7 +410,7 @@ public sealed class WorldService(
     /// orders, garrison stacks, training orders) do cascade, but armies,
     /// trades and shipments are deliberately <c>Restrict</c> — "nothing should
     /// delete a settlement out from under an army still travelling", see
-    /// <c>GameDbContext</c> — precisely because no ordinary code path deletes a
+    /// <c>WorldDbContext</c> — precisely because no ordinary code path deletes a
     /// settlement. That posture is left as-is: this one admin path names the
     /// rows it destroys instead of loosening a constraint that protects every
     /// other path.
@@ -521,7 +521,8 @@ public sealed class WorldService(
         // everything before the settlements themselves. Reports (battle, field
         // battle, camp, trade) are not deleted: they belong to the players.
         await _dbContext.Shipments
-            .Where(s => settlementIds.Contains(s.FromSettlementId) || settlementIds.Contains(s.ToSettlementId))
+            .Where(s => (s.FromSettlementId != null && settlementIds.Contains(s.FromSettlementId.Value))
+                || (s.ToSettlementId != null && settlementIds.Contains(s.ToSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         await _dbContext.TradeOffers
@@ -651,9 +652,7 @@ public sealed class WorldService(
     /// <summary>Worlds in creation order.</summary>
     /// <remarks>
     /// Ordered by id, not by <see cref="WorldEntity.CreatedAt"/>: ids are
-    /// UUIDv7, so they already sort by creation time in both providers' storage
-    /// forms, whereas SQLite cannot order by a <see cref="DateTimeOffset"/> at
-    /// all (it has no native type for one).
+    /// UUIDv7, so they already sort by creation time.
     /// </remarks>
     public Task<List<WorldEntity>> GetWorldsAsync(CancellationToken cancellationToken = default) =>
         _dbContext.Worlds

@@ -7,6 +7,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
 import { useMillReachOverlay } from '../composables/useMillReachOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
+import { lowestOnScreen } from '../composables/useMapAnchor';
 import { openWindow } from '../lib/modalRoute';
 import { useRendererFollowsRealm } from '../composables/useRendererFollowsRealm';
 import SettlementCanvas from '../components/map/SettlementCanvas.vue';
@@ -22,11 +23,13 @@ import HudPanelColumn from '../components/hud/HudPanelColumn.vue';
 import HudPanelDock from '../components/hud/HudPanelDock.vue';
 import QuestTray from '../components/onboarding/QuestTray.vue';
 import QueueDrawer from '../components/hud/QueueDrawer.vue';
+import MessagesChip from '../components/hud/MessagesChip.vue';
 import ReportsChip from '../components/hud/ReportsChip.vue';
 import ReportsSheet from '../components/hud/ReportsSheet.vue';
 import ArmyPanel from '../components/hud/ArmyPanel.vue';
 import HexTooltip from '../components/hud/HexTooltip.vue';
 import ArmyHoverCard from '../components/hud/ArmyHoverCard.vue';
+import MillBoostTooltip from '../components/hud/MillBoostTooltip.vue';
 import ArmyPhoneSheet from '../components/hud/ArmyPhoneSheet.vue';
 import ArmyRingMenu from '../components/hud/ArmyRingMenu.vue';
 import HoldProgress from '../components/hud/HoldProgress.vue';
@@ -89,7 +92,7 @@ import { razeBlock, razeRefund, razeSeconds } from '../lib/map/raze';
 import { formatBuildTime, formatMissingResources, longhouseLock, scaledBuildSeconds } from '../lib/map/ringCatalogue';
 import { boundsClearOfDock, ringDockFor } from '../lib/map/ringDock';
 import { ringShapes } from '../lib/map/ringLayout';
-import { buildingEntryId, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
+import { buildingEntryId, cancelLabelKey, cancellableOrder, offersUpgradeAndRaze, primaryActionFirst } from '../lib/map/ringActions';
 import { placeRing, type RingPlacement } from '../lib/map/ringPlacement';
 import { useRingMaxScale } from '../composables/useRingMaxScale';
 import type { Tile } from '../lib/map/types';
@@ -886,7 +889,7 @@ onUnmounted(() => stageObserver?.disconnect());
 // the panels' widths:
 //   columns         full height: top:76 (TopBar .hud-bar height 64, plus a 12px gap), bottom:16, left/right 16
 //   icon rail       left 16, or right of the left panel columns when they reach down to it (HudPanelColumn)
-//   panel widths    Construction 240, Garrison 240, Armies 260, Quests 280, Reports 280
+//   panel widths    Construction 240, Garrison 240, Armies 260, Quests 280, Reports 280, Messages 280
 // The left edge stays at the default Construction column (left 16 + 240 + 12 -> 268). The right edge is set by the widest
 // panel that can sit in the ring's way: Armies (260 wide, runs down to the bottom bound) beats Garrison (240) ->
 // right = stage width - (16 + 260 + 16), floored at 420. These are constants, not the live layout: every panel is treated
@@ -955,6 +958,8 @@ const hasActiveDraft = useHasActiveDraft();
 // The phone's Reports chip: in the settlement view, with reports to list and no order being composed. Without it the sheet closes too.
 const panelContent = useHudPanelContent();
 const showReportsChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.reports.value);
+// The phone's Messages chip: the same places and rule as the Reports chip (only while there are conversations to list).
+const showMessagesChip = computed(() => mode.value === 'settlement' && !hasActiveDraft.value && panelContent.messages.value);
 watch(showReportsChip, (shown) => {
   if (!shown) reportsSheetOpen.value = false;
 });
@@ -987,6 +992,23 @@ watch(isHudDrawerOpen, (open) => {
 // immediately — otherwise the player would need a second, separate
 // mousedown just to start panning after dismissing the ring.
 function onRingOutsidePointerDown(e: PointerEvent) {
+  // Phone, selected producer: a first tap on one of its boosting mills' marks keeps the ring and shows that mill's share; a second
+  // tap on the same one closes the ring and selects the mill, as a click on its hex would.
+  if (ringDock.value && e.pointerType !== 'mouse') {
+    const renderer = canvasRef.value?.renderer;
+    const mill = renderer?.millSourceAt({ x: e.clientX, y: e.clientY }) ?? null;
+    if (renderer && mill) {
+      const again = tappedMill.value && tappedMill.value.q === mill.q && tappedMill.value.r === mill.r;
+      if (!again) {
+        tappedMill.value = mill;
+        return;
+      }
+      const anchor = renderer.hexCenterScreen(mill);
+      closeRing();
+      void onHexClick(mill, world.model.getTile(mill.q, mill.r), anchor);
+      return;
+    }
+  }
   closeRing();
   // suppressClick: this same gesture already closed the ring — a stationary
   // release shouldn't also be treated as a map click that opens a new one
@@ -1010,8 +1032,8 @@ const {
   formatModifier,
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
-// The selected own mill shows its reach on the settlement map.
-useMillReachOverlay(
+// The selected own mill shows its reach on the settlement map; a selected boosted producer marks the mills that boost it.
+const { boostingMills, boostResource } = useMillReachOverlay(
   () => canvasRef.value?.renderer,
   selectedCoord,
   selectedTile,
@@ -1286,6 +1308,12 @@ function razeActionFor(tile: Tile): RingAction {
   };
 }
 
+/** The Cancel bubble for the newest order still queued on the hex (build, upgrade or raze), or `undefined` when it has none. */
+function cancelActionFor(tile: Tile): RingAction | undefined {
+  const order = cancellableOrder(world.hud.queue, tile);
+  return order ? { id: 'cancel-build', label: t(cancelLabelKey(order)) } : undefined;
+}
+
 const { foundingBubbleAt } = useArmyFoundingOffers();
 const rootActions = computed<RingAction[]>(() => primaryActionFirst(rootActionList()));
 // Set up a beach camp: offered on a sand shore hex with nothing on it (an enemy realm's included), live mode only. Locked with
@@ -1359,22 +1387,7 @@ function rootActionList(): RingAction[] {
     // used for Raze/Train/Attack above, not a new affordance.
     // An order still in the queue (under construction or waiting for a slot) takes Upgrade's place: the hex takes no further
     // order then (one per hex), and Cancel takes it back.
-    const cancellable = cancellableOrder(world.hud.queue, tile);
-    const actions: RingAction[] = [
-      cancellable
-        ? {
-            id: 'cancel-build',
-            label: t(
-              cancellable.kind === 'raze'
-                ? 'hud.ringMenu.actions.cancelRaze'
-                : cancellable.targetLevel <= 1
-                  ? 'hud.ringMenu.actions.cancelBuild'
-                  : 'hud.ringMenu.actions.cancelUpgrade',
-            ),
-          }
-        : upgradeActionFor(tile),
-      razeActionFor(tile),
-    ];
+    const actions: RingAction[] = [cancelActionFor(tile) ?? upgradeActionFor(tile), razeActionFor(tile)];
     // Training belongs to a building: every building any UnitDefinition.RequiredBuildingType
     // points at offers the action, which opens that building's own TrainingModal; a finished Town Square
     // offers Feasts, which opens its BuildingModal (the feast lives there). The longhouse trains no unit.
@@ -1389,8 +1402,11 @@ function rootActionList(): RingAction[] {
     // A hex that offers no category at all (bog shore, mouth or spring, a mountain while quarries are off, a lake, open water)
     // has no Build action — nothing in the ring that could only fail (docs/design/ui-guidelines.md, rule 1). A giant, a guarded
     // camp or an endgame site keeps Build, locked with the reason (useBuildRing's buildAction, shared with the onboarding ring).
+    // A new building still in the queue (waiting for a slot or under construction, not standing yet) takes Build's place the
+    // same way: the hex takes no second order, and Cancel takes the queued one back.
+    const primary = cancelActionFor(tile) ?? buildAction.value;
     return [
-      ...(buildAction.value ? [buildAction.value] : []),
+      ...(primary ? [primary] : []),
       ...huntActions(tile),
       ...campActions(tile),
       sendArmyAction(tile),
@@ -1535,12 +1551,52 @@ function onWaypointTap(index: number) {
 // While the ring is open the renderer fades out the canvas markers (dials, the
 // realm badge) beneath its footprint; lifted again as soon as the ring unmounts.
 function onRingFootprint(circle: { x: number; y: number; r: number }) {
+  ringFootprint.value = circle;
   canvasRef.value?.renderer?.setMarkerOcclusion(circle);
 }
 function clearRingFootprint() {
   // A ring reopened during the retract animation has already re-set it.
-  if (!ringOpen.value) canvasRef.value?.renderer?.setMarkerOcclusion(null);
+  if (!ringOpen.value) {
+    ringFootprint.value = null;
+    canvasRef.value?.renderer?.setMarkerOcclusion(null);
+  }
 }
+
+// The "Mill boost" card of the selected producer (MillBoostTooltip): one mill's share while the mouse is on its mark (desktop) or after
+// a first tap on it (phone), else the breakdown of all of them beside the ring while the mouse is on the hub, or docked on a phone.
+const ringFootprint = ref<{ x: number; y: number; r: number } | null>(null);
+const hoveredMill = ref<AxialCoord | null>(null);
+const tappedMill = ref<AxialCoord | null>(null);
+const hubHovered = ref(false);
+const sameCoord = (a: AxialCoord | null, b: AxialCoord | null) => a?.q === b?.q && a?.r === b?.r;
+const millTip = computed(() => {
+  const mills = boostingMills.value;
+  if (!ringOpen.value || !selectedTile.value || mills.length === 0) return null;
+  const focus = tappedMill.value ?? hoveredMill.value;
+  const single = focus ? mills.find((m) => sameCoord(m.coord, focus)) : undefined;
+  if (single) return { mode: 'single' as const, mills: [single], coord: single.coord };
+  if (ringDock.value || hubHovered.value) return { mode: 'breakdown' as const, mills, coord: null };
+  return null;
+});
+const MILL_TIP_W = 208;
+const MILL_TIP_GAP = 12;
+/** The breakdown's spot beside the ring: on its right, or on its left when the map ends there. */
+const millTipAt = computed(() => {
+  const ring = ringFootprint.value;
+  if (!ring) return null;
+  const right = ring.x + ring.r + MILL_TIP_GAP;
+  return { x: right + MILL_TIP_W > stage.value.w - 8 ? ring.x - ring.r - MILL_TIP_GAP - MILL_TIP_W : right, y: ring.y };
+});
+function onRingOutsidePointerMove(e: PointerEvent) {
+  const mill = canvasRef.value?.renderer?.millSourceAt({ x: e.clientX, y: e.clientY }) ?? null;
+  if (!sameCoord(mill, hoveredMill.value)) hoveredMill.value = mill;
+}
+function resetMillTip() {
+  hoveredMill.value = null;
+  tappedMill.value = null;
+  hubHovered.value = false;
+}
+watch([ringOpen, selectedCoord], resetMillTip);
 
 function closeRing() {
   ringStartPath.value = [];
@@ -1877,6 +1933,7 @@ function fitOf(type: BuildableType): QuickBuildFit | null {
   return quickBuildFit({
     type,
     ownGround: isOwnBareGround(at.tile),
+    hexBusy: !!cancellableOrder(world.hud.queue, at.coord),
     buildAction: probeRing.buildAction.value,
     categories: probeRing.categories.value,
     stock: world.hud.available,
@@ -2042,11 +2099,11 @@ watch([mode, () => world.selectedSettlementId], cancelWallPaint);
 const wallPaintRequest = computed(() => {
   const paint = wallPaint.value;
   if (paint?.phase !== 'confirm' || !paint.line.hexes.length) return null;
-  const renderer = canvasRef.value?.renderer;
-  const lowest = paint.line.hexes.reduce((low, h) =>
-    renderer && renderer.hexCenterScreen(h.coord).y > renderer.hexCenterScreen(low.coord).y ? h : low,
-  );
-  return { coord: lowest.coord, count: paint.line.count, cost: paint.line.cost };
+  const lowest = lowestOnScreen(
+    paint.line.hexes.map((h) => h.coord),
+    canvasRef.value?.renderer,
+  )!;
+  return { coord: lowest, count: paint.line.count, cost: paint.line.cost };
 });
 
 const quickChipMode = computed(() => (quickUpgrade.buildActive ? 'build' : quickUpgrade.active ? 'upgrade' : null));
@@ -2133,6 +2190,7 @@ useQuickUpgradeInput({
       <BuildingHudLayer :renderer="canvasRef?.renderer" @update:hovering="hudHovering = $event">
         <template v-if="isMobile" #phone-corner>
           <ReportsChip v-if="showReportsChip" />
+          <MessagesChip v-if="showMessagesChip" />
         </template>
       </BuildingHudLayer>
       <template v-if="isMobile">
@@ -2175,6 +2233,10 @@ useQuickUpgradeInput({
           @pick="onRingPick"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
+          @outside-pointer-move="onRingOutsidePointerMove"
+          @outside-pointer-leave="hoveredMill = null"
+          @hub-enter="hubHovered = true"
+          @hub-leave="hubHovered = false"
           @footprint="onRingFootprint"
         />
         <ArmyRingMenu
@@ -2237,6 +2299,10 @@ useQuickUpgradeInput({
           @select="onRingSelect"
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
+          @outside-pointer-move="onRingOutsidePointerMove"
+          @outside-pointer-leave="hoveredMill = null"
+          @hub-enter="hubHovered = true"
+          @hub-leave="hubHovered = false"
           @footprint="onRingFootprint"
         />
         <ArmyRingMenu
@@ -2257,6 +2323,15 @@ useQuickUpgradeInput({
         />
       </RingMenuHost>
     </template>
+    <MillBoostTooltip
+      :mode="millTip?.mode ?? null"
+      :mills="millTip?.mills ?? []"
+      :resource="boostResource"
+      :renderer="canvasRef?.renderer"
+      :coord="millTip?.coord"
+      :at="millTipAt"
+      :dock="ringDock"
+    />
     <ArmyHoverCard
       :army-id="hoverCardArmyId"
       :x="hoveredArmy?.x ?? 0"

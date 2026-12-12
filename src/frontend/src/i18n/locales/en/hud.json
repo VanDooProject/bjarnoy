@@ -31,8 +31,6 @@
   "nav": {
     "settlement": "Settlement",
     "leaderboards": "Leaderboards",
-    "messages": "Messages",
-    "reports": "Reports",
     "alliance": "Guild",
     "docs": "Docs",
     "landing": "Landing",
@@ -50,7 +48,10 @@
   "accountMenu": {
     "profile": "Profile",
     "settings": "Settings",
-    "logout": "Log out"
+    "logout": "Log out",
+    "switchWorld": "Switch world",
+    "worldLine": "{world} · @:worlds.speed",
+    "worldKeepsSettlement": "Your settlement in {world} stays as it is."
   },
   "resourceBar": {
     "capSuffix": "/{n}",
@@ -168,7 +169,6 @@
       "sendSettlers": "Send settlers",
       "foundNeedsSettlers": "{have} / {need} settlers at home",
       "foundNeedsRenown": "Renown {total} / {required}",
-      "foundTooClose": "Too close to a realm. A settlement needs {hexes} hexes beyond every claim border.",
       "foundRenownUnknown": "Checking your renown…",
       "setUpCamp": "Set up camp",
       "campNeedsBuilders": "{have} / {need} camp builders at home",
@@ -717,6 +717,7 @@
     "needsLonghouse": "Longhouse {level}",
     "needsBuilding": "{building} {level}",
     "storage": "Storage too small",
+    "startsIn": "Starts in {time}",
     "max": "Max",
     "more": "+{n} more",
     "moreShort": "+{n}",
@@ -743,7 +744,9 @@
     "constructionEmpty": "Nothing under construction",
     "withCount": "{panel} ({count})",
     "collapse": "Collapse {panel}",
-    "expand": "Expand {panel}"
+    "expand": "Expand {panel}",
+    "reportsEmpty": "No reports yet",
+    "messagesEmpty": "No messages yet"
   },
   "quickUpgrade": {
     "chipTitle": "Quick upgrade",
@@ -829,5 +832,16 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "millBoost": {
+    "title": "Mill boost",
+    "millLevel": "{mill} · level {level}",
+    "share": "+{percent}%",
+    "resourceInline": {
+      "wood": "wood",
+      "food": "food",
+      "iron": "iron"
+    },
+    "shareResource": "+{percent}% {resource}"
   }
 }

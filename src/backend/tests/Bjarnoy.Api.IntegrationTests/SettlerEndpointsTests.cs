@@ -28,7 +28,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SettlerEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -59,19 +59,10 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A land hex reachable overland from <paramref name="settlement"/>'s own
-    /// hex (a real BFS over the world's actual generated terrain, not a
-    /// guessed coordinate) that clears the founding minimum-spacing rule
-    /// (issue #55 §4). <c>SettlementService.MinimumSpacing</c> is sized off
-    /// the *maximum possible* claim radius (<c>2 * Settlement.MaxClaimRadius
-    /// + 1</c> — a level-10 Longhouse's radius of 7, so 15), not the
-    /// dispatching settlement's current one, so the real minimum distance
-    /// here is <c>currentClaimRadius (level 5) + MinimumSpacing</c>, not just
-    /// <c>currentClaimRadius + currentClaimRadius</c>.
-    /// <c>island.StartPositions</c> alone can't be trusted for this: they're
-    /// curated "good building spot" tiles and can all sit well inside that
-    /// radius of each other. Picks the *closest* qualifying hex, to keep the
-    /// convoy's food/travel-time budget small.
+    /// A land hex reachable overland from <paramref name="settlement"/>'s own hex (a real BFS over the world's actual generated
+    /// terrain, not a guessed coordinate), at least a level-5 claim radius plus <c>MinimumSpacing</c> away: a convenient founding
+    /// target well outside the home claim (settlers need no spacing, so the distance only keeps the tests clear of it).
+    /// The *closest* qualifying hex, to keep the convoy's food/travel-time budget small.
     /// </summary>
     private async Task<TileCoordinate> FindOverlandFoundingTargetAsync(
         HttpClient client, Guid worldId, SettlementResponse settlement, params string[] grounds)
@@ -82,7 +73,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         var start = (settlement.Q, settlement.R);
@@ -122,7 +113,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             }
         }
 
-        Assert.True(best is not null, "No land hex reachable overland clears the founding minimum-spacing rule within the sampled window.");
+        Assert.True(best is not null, "No land hex reachable overland lies far enough from home within the sampled window.");
         return new TileCoordinate(best!.Value.Q, best.Value.R);
     }
 
@@ -223,7 +214,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         // UnitCatalogue.RequiredBuildingType) at level 10 (the Camp Builder's level) — grant one before
         // TrainFiveSettlersAsync below.
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grassHex = layout!.Hexes.First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
         await client.PutJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/buildings/{grassHex.Q}/{grassHex.R}",
@@ -244,7 +235,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     private async Task<AuthResponse> TrainFiveSettlersAsync(HttpClient client, Guid settlementId, string refreshToken)
     {
         var current = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         var workshop = current!.Buildings.First(b => b.Type == "cartworkshop");
         var response = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("settler", 5, workshop.Q, workshop.R), Ct);
@@ -256,7 +247,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var refreshed = await RefreshAsync(client, refreshToken);
 
         var settled = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         Assert.Contains(settled!.Garrison, g => g.Unit == "settler" && g.Count == 5);
 
         return refreshed;
@@ -266,7 +257,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     private async Task<AuthResponse> TrainCampBuildersAsync(HttpClient client, Guid settlementId, string refreshToken)
     {
         var current = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         var workshop = current!.Buildings.First(b => b.Type == "cartworkshop");
         var response = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("campbuilder", BeachCamp.RequiredBuilders, workshop.Q, workshop.R), Ct);
@@ -277,7 +268,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var refreshed = await RefreshAsync(client, refreshToken);
 
         var settled = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         Assert.Contains(settled!.Garrison, g => g.Unit == "campbuilder" && g.Count == BeachCamp.RequiredBuilders);
         return refreshed;
     }
@@ -292,8 +283,8 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
         return to => HexPathfinder.FindPath(from, to, sampler.TerrainAt, true, rivers.IsRiver, rivers.IsWide) is { } path && path.Count <= maxSteps;
     }
 
@@ -309,7 +300,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var occupied = settlement.Buildings.Select(b => (b.Q, b.R)).ToHashSet();
 
@@ -360,7 +351,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var tokens = await TrainCampBuildersAsync(client, settlement.Id, player.RefreshToken);
         var site = await FindSandShoreTargetAsync(client, worldId, settlement, siteMinDistance);
         var before = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
 
         var dispatch = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/armies",
@@ -371,7 +362,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
         var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
         var after = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         return (worldId, settlement, player, site, army, tokens, before!, after!);
     }
 
@@ -381,7 +372,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<UnitDefinitionResponse>>(
-            "/api/v1/units", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/units", ApiFixture.StrictJson, Ct);
 
         Assert.Contains(catalogue!, u => u.Type == "settler" && u.Class == "civilian");
     }
@@ -394,7 +385,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Authorize(client, player.AccessToken);
 
         var renown = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(1, renown!.SettlementCount);
         Assert.Equal(80_000, renown.RequiredForNextSettlement);
@@ -430,14 +421,14 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         Authorize(client, player.AccessToken);
         var renown = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(1, renown!.SettlementCount);
         Assert.Equal(RenownThresholds.RequiredFor(2), renown.RequiredForNextSettlement);
 
         // The settlement list says which row is the camp: the flag, not the missing Longhouse level, tells.
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, mine!.Count);
         Assert.True(mine.Single(r => r.Name == "Strandlager").IsBeachCamp);
         Assert.False(mine.Single(r => r.Name != "Strandlager").IsBeachCamp);
@@ -456,7 +447,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, player.RefreshToken);
 
         var renown = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         Assert.True(renown!.Total >= 500);
         Assert.True(renown.Total < 80_000);
@@ -473,7 +464,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var adminToken = await CreateAdminTokenAsync(client);
 
         var current = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         var levels = current!.Buildings.Sum(b => b.Level);
 
         Authorize(client, adminToken);
@@ -486,7 +477,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         Authorize(client, player.AccessToken);
         var renown = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(levels * RenownAccount.PointsPerLevelPerHour * expectedFactor, renown!.PerHour);
     }
@@ -500,7 +491,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         Authorize(client, adminToken);
         var worlds = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
 
         Assert.False(worlds!.Single(w => w.Id == worldId).RenownFollowsSpeed);
     }
@@ -514,9 +505,9 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await PlaceTownSquareAsync(client, settlement.Id, adminToken, player.AccessToken);
 
         var before = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
         var current = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
 
         // One renown per standing building level per hour.
         Assert.Equal(current!.Buildings.Sum(b => b.Level) * RenownAccount.PointsPerLevelPerHour, before!.PerHour);
@@ -527,13 +518,13 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
 
         var during = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
         Assert.Equal(Feasts.RenownFor(3), during!.PendingFeastRenown, 3);
 
         _factory.Time.Advance(TimeSpan.FromHours(13));
         var auth = await RefreshAsync(client, player.RefreshToken);
         var after = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
         Assert.Equal(0, after!.PendingFeastRenown);
         Assert.True(after.Total >= Feasts.RenownFor(3));
         Assert.NotNull(auth);
@@ -553,7 +544,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     {
         Authorize(client, adminToken);
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlementId}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlementId}/layout", ApiFixture.StrictJson, Ct);
         var hex = layout!.Hexes.Last(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
         var placed = await client.PutJsonAsync(
             $"/api/v1/admin/settlements/{settlementId}/buildings/{hex.Q}/{hex.R}",
@@ -584,7 +575,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await PlaceTownSquareAsync(client, settlement.Id, adminToken, player.AccessToken);
 
         var before = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Null(before!.Feast);
         Assert.Equal(3, before.NextFeast!.TownSquareLevel);
         Assert.Equal(1250, before.NextFeast.Cost.Wood, 3);
@@ -594,7 +585,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Accepted, started.StatusCode);
 
         var during = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.NotNull(during!.Feast);
         Assert.Equal(before.NextFeast.RenownGain, during.Feast!.RenownGain, 3);
         Assert.True(during.Resources.Stock.Wood <= before.Resources.Stock.Wood - 1250 + 1);
@@ -620,19 +611,19 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(6));
         var auth = await RefreshAsync(client, player.RefreshToken);
         var midway = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
         Assert.True(midway!.Total < gain);
 
         _factory.Time.Advance(TimeSpan.FromHours(7));
         await RefreshAsync(client, auth.RefreshToken);
         var settledRead = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Null(settledRead!.Feast);
 
         var after = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
         var again = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         // 13 hours of building renown is at most a few hundred; the feast adds its gain once.
         Assert.InRange(after!.Total - midway.Total, gain, gain + 500);
@@ -653,7 +644,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         // Only the renown endpoint is read: it must find the finished feast itself.
         var renown = await client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         Assert.True(renown!.Total >= Feasts.RenownFor(3));
     }
@@ -693,7 +684,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
         _factory.Time.Advance(TimeSpan.FromHours(100));
         var afterRenownWait = await RefreshAsync(client, afterTraining.RefreshToken);
-        await client.GetFromJsonAsync<RenownResponse>($"/api/v1/worlds/{worldId}/renown", SqliteApiFixture.StrictJson, Ct);
+        await client.GetFromJsonAsync<RenownResponse>($"/api/v1/worlds/{worldId}/renown", ApiFixture.StrictJson, Ct);
 
         // See FindOverlandFoundingTargetAsync's remarks: the target must
         // clear 16 hexes from the founding settlement, not just its own
@@ -725,7 +716,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(2, mine!.Count);
         Assert.Contains(mine, s => s.Q == target.Q && s.R == target.R);
@@ -770,7 +761,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
         var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
 
-        // The ground under the target changes before the convoy arrives (the same re-check as for the spacing).
+        // The ground under the target changes before the convoy arrives (the same re-check as for the placement).
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
@@ -790,22 +781,81 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_claim_discs_of_a_world_hold_every_realms_tower_discs_next_to_its_longhouse_disc()
+    public async Task The_foreign_claim_discs_hold_another_realms_tower_discs_next_to_its_longhouse_disc_and_none_of_the_founders_own()
     {
         using var client = Client();
-        var (worldId, settlement, _, _) = await SetUpPlayerReadyToExpandAsync(client);
-        var towerHex = await FindGrassNeighbourAsync(client, worldId, settlement);
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        var land = await LandHexesAroundAsync(client, worldId, settlement, "grass");
+        var foreignCentre = land.First(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 20);
+        var foreignTower = land.First(h => h.DistanceTo(foreignCentre) is > 0 and <= 2);
+        await AddForeignRealmAsync(settlement.Id, foreignCentre, longhouseLevel: 3, (foreignTower, 1));
+        await using var scope = _factory.Services.CreateAsyncScope();
+
+        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetForeignClaimDiscsAsync(worldId, player.User.Id, string.Empty, Ct);
+
+        Assert.Contains(discs, d => d.Centre == foreignCentre && d.Radius == Settlement.ClaimRadiusForLonghouseLevel(3));
+        Assert.Contains(discs, d => d.Centre == foreignTower && d.Radius > 0);
+        Assert.DoesNotContain(discs, d => d.Centre == new HexCoord(settlement.Q, settlement.R));
+
+        // Anonymous players all share the Abandoned user: another anonymous player's realm is still foreign, the own one is not.
+        var service = scope.ServiceProvider.GetRequiredService<SettlementService>();
+        var otherAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "another-owner", Ct);
+        Assert.Contains(otherAnonymous, d => d.Centre == foreignCentre);
+        var sameAnonymous = await service.GetForeignClaimDiscsAsync(worldId, SystemUserIds.Abandoned, "foreign-owner", Ct);
+        Assert.DoesNotContain(sameAnonymous, d => d.Centre == foreignCentre);
+    }
+
+    /// <summary>
+    /// Adds another player's realm next to the world of <paramref name="homeSettlementId"/>: a settlement owned by the shared
+    /// <see cref="SystemUserIds.Abandoned"/> user (anything but the founding player counts as foreign) with a Longhouse of
+    /// <paramref name="longhouseLevel"/> at <paramref name="centre"/> and a tower per <paramref name="towers"/> entry.
+    /// </summary>
+    private async Task AddForeignRealmAsync(
+        Guid homeSettlementId, HexCoord centre, int longhouseLevel, params (HexCoord Hex, int Level)[] towers)
+    {
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var home = await db.Settlements.SingleAsync(s => s.Id == settlement.Id, Ct);
-        home.Buildings.Add(new PlacedBuildingEntity { Q = towerHex.Q, R = towerHex.R, Type = BuildingType.Tower, Level = 1 });
+        var homeRow = await db.Settlements.AsNoTracking().SingleAsync(x => x.Id == homeSettlementId, Ct);
+        var foreign = new SettlementEntity
+        {
+            WorldId = homeRow.WorldId,
+            IslandId = homeRow.IslandId,
+            UserId = SystemUserIds.Abandoned,
+            Name = "Fremde",
+            OwnerName = "Fremde",
+            OwnerId = "foreign-owner",
+            CentreQ = centre.Q,
+            CentreR = centre.R,
+            FoundedAt = homeRow.FoundedAt,
+        };
+        foreign.Buildings.Add(new PlacedBuildingEntity { Q = centre.Q, R = centre.R, Type = BuildingType.Longhouse, Level = longhouseLevel });
+        foreach (var (hex, level) in towers)
+        {
+            foreign.Buildings.Add(new PlacedBuildingEntity { Q = hex.Q, R = hex.R, Type = BuildingType.Tower, Level = level });
+        }
+
+        db.Settlements.Add(foreign);
         await db.SaveChangesAsync(Ct);
-
-        var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
-
-        Assert.Contains(discs, d => d.Centre == new HexCoord(settlement.Q, settlement.R));
-        Assert.Contains(discs, d => d.Centre == new HexCoord(towerHex.Q, towerHex.R) && d.Radius > 0);
     }
+
+    /// <summary>What the founding tests dispatch: five settlers from the home settlement to <paramref name="target"/>.</summary>
+    private static Task<HttpResponseMessage> DispatchFoundingAsync(HttpClient client, SettlementResponse home, HexCoord target) =>
+        client.PostJsonAsync(
+            $"/api/v1/settlements/{home.Id}/armies",
+            new DispatchArmyRequest([new(home.Spot(), [new UnitCountRequest("settler", 5)])], null,
+                new HexPointRequest(target.Q, target.R), 200, "found"),
+            Ct);
+
+    /// <summary>The coordinates of every building and settlement centre in the world, as the founding rule sees "not free".</summary>
+    private async Task<HashSet<HexCoord>> OccupiedHexesAsync(Guid worldId) =>
+        await WithDbAsync(async db =>
+        {
+            var buildings = await db.PlacedBuildings.AsNoTracking().Where(b => b.Island!.WorldId == worldId)
+                .Select(b => new HexCoord(b.Q, b.R)).ToListAsync(Ct);
+            var centres = await db.Settlements.AsNoTracking().Where(x => x.WorldId == worldId)
+                .Select(x => new HexCoord(x.CentreQ, x.CentreR)).ToListAsync(Ct);
+            return buildings.Concat(centres).ToHashSet();
+        });
 
     /// <summary>Every land hex of the sampled window around <paramref name="settlement"/> whose terrain is one of <paramref name="grounds"/>.</summary>
     private async Task<List<HexCoord>> LandHexesAroundAsync(HttpClient client, Guid worldId, SettlementResponse settlement, params string[] grounds)
@@ -814,70 +864,109 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         return [.. chunk!.Tiles.Where(t => grounds.Contains(t.Terrain)).Select(t => new HexCoord(t.Q, t.R))];
     }
 
     [Fact]
-    public async Task A_found_dispatch_on_a_ruins_centre_or_within_the_spacing_of_it_is_refused_not_a_server_error()
+    public async Task A_found_dispatch_on_the_centre_of_a_settlement_is_refused_and_accepted_once_that_settlement_has_ended()
     {
         using var client = Client();
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
         Authorize(client, player.AccessToken);
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
         await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
-        var home = new HexCoord(settlement.Q, settlement.R);
-        var ruinSpot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
-        var ruinCentre = new HexCoord(ruinSpot.Q, ruinSpot.R);
+        var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var centre = new HexCoord(spot.Q, spot.R);
 
-        // A ruin: a settlement whose Longhouse is destroyed (level 0), so it claims no disc at all.
-        await using (var scope = _factory.Services.CreateAsyncScope())
+        // A settlement with its Longhouse on the hex: not free.
+        await AddForeignRealmAsync(settlement.Id, centre, longhouseLevel: 1);
+        var refused = await DispatchFoundingAsync(client, settlement, centre);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await refused.RejectionAsync(Ct));
+
+        // Its Longhouse is destroyed: the settlement and its centre building are gone and the hex is an ordinary free hex again.
+        await WithDbAsync(async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var homeRow = await db.Settlements.AsNoTracking().SingleAsync(x => x.Id == settlement.Id, Ct);
-            var ruin = new SettlementEntity
-            {
-                WorldId = worldId,
-                IslandId = homeRow.IslandId,
-                UserId = SystemUserIds.Abandoned,
-                Name = "Ruine",
-                OwnerName = "Ruine",
-                OwnerId = "ruin-owner",
-                CentreQ = ruinCentre.Q,
-                CentreR = ruinCentre.R,
-                FoundedAt = homeRow.FoundedAt,
-            };
-            ruin.Buildings.Add(new PlacedBuildingEntity { Q = ruinCentre.Q, R = ruinCentre.R, Type = BuildingType.Longhouse, Level = 0 });
-            db.Settlements.Add(ruin);
+            var ended = await db.Settlements.SingleAsync(x => x.WorldId == worldId && x.CentreQ == centre.Q && x.CentreR == centre.R, Ct);
+            db.Settlements.Remove(ended);
             await db.SaveChangesAsync(Ct);
+            return 0;
+        });
+        Assert.DoesNotContain(centre, await OccupiedHexesAsync(worldId));
 
-            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
-            Assert.Contains(discs, d => d.Centre == ruinCentre && d.Radius == 0);
-        }
+        var accepted = await DispatchFoundingAsync(client, settlement, centre);
+        Assert.True(accepted.IsSuccessStatusCode, $"dispatch onto the free former centre was refused: {await accepted.Content.ReadAsStringAsync(Ct)}");
+    }
 
-        var homeRadius = Settlement.ClaimRadiusForLonghouseLevel(10);
-        var nearRuin = (await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand"))
-            .Where(h => h != ruinCentre && h.DistanceTo(ruinCentre) <= SettlementService.MinimumSpacing - 1 && h.DistanceTo(home) - homeRadius >= SettlementService.MinimumSpacing)
-            .OrderBy(h => h.DistanceTo(ruinCentre)).ThenBy(h => h.Q).ThenBy(h => h.R)
-            .Select(h => (HexCoord?)h)
-            .FirstOrDefault();
-        Assert.True(nearRuin is not null, "no grass or sand hex within the spacing of the ruin clears the home claim");
-
-        foreach (var target in new[] { ruinCentre, nearRuin!.Value })
-        {
-            var dispatch = await client.PostJsonAsync(
-                $"/api/v1/settlements/{settlement.Id}/armies",
-                new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
-                    new HexPointRequest(target.Q, target.R), 200, "found"),
-                Ct);
-
-            Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
-            Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
-        }
+    /// <summary>
+    /// A foreign realm (Longhouse level 3) whose centre is a free land hex a founding convoy can reach, plus a free land hex inside
+    /// its claim and one right outside it: the setup the "foreign claim" tests share.
+    /// </summary>
+    private async Task<(HexCoord Centre, HexCoord Inside, HexCoord JustOutside)> AddForeignRealmNearAsync(
+        HttpClient client, Guid worldId, SettlementResponse settlement)
+    {
+        var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var centre = new HexCoord(spot.Q, spot.R);
+        var radius = Settlement.ClaimRadiusForLonghouseLevel(3);
+        var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
+        var inside = land.Where(h => h.DistanceTo(centre) == 1).OrderBy(h => h.Q).ThenBy(h => h.R).First();
+        // A river hex is never foundable whatever the claims, so the hex just outside the border must not be one.
+        var rivers = await WithWorldDbAsync(db => WorldRivers.IndexAsync(db, worldId, Ct));
+        var outside = land.Where(h => h.DistanceTo(centre) == radius + 1 && h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 8
+                && !rivers.IsRiver(h))
+            .OrderBy(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R))).ThenBy(h => h.Q).ThenBy(h => h.R).First();
+        await AddForeignRealmAsync(settlement.Id, centre, longhouseLevel: 3);
+        return (centre, inside, outside);
     }
 
     [Fact]
-    public async Task A_found_dispatch_within_the_spacing_of_a_connected_tower_disc_is_refused_though_the_longhouse_disc_alone_clears_it()
+    public async Task A_found_dispatch_inside_a_foreign_claim_is_refused_but_right_next_to_its_border_it_founds()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        var (_, inside, justOutside) = await AddForeignRealmNearAsync(client, worldId, settlement);
+
+        var refused = await DispatchFoundingAsync(client, settlement, inside);
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await refused.RejectionAsync(Ct));
+
+        var accepted = await DispatchFoundingAsync(client, settlement, justOutside);
+        Assert.True(accepted.IsSuccessStatusCode, $"dispatch next to the border was refused: {await accepted.Content.ReadAsStringAsync(Ct)}");
+    }
+
+    [Fact]
+    public async Task A_found_dispatch_inside_a_foreign_towers_disc_is_refused_though_its_longhouse_disc_alone_clears_it()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        var spot = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var centre = new HexCoord(spot.Q, spot.R);
+        var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
+        var longhouseRadius = Settlement.ClaimRadiusForLonghouseLevel(3);
+        const int TowerLevel = 10;
+        var towerRadius = Settlement.TowerClaimRadius(TowerLevel);
+        var towerHex = land.Where(h => h.DistanceTo(centre) == longhouseRadius).OrderBy(h => h.Q).ThenBy(h => h.R).First();
+        var target = land
+            .Where(h => h.DistanceTo(centre) > longhouseRadius && h.DistanceTo(towerHex) <= towerRadius
+                && h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 8)
+            .OrderBy(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R))).ThenBy(h => h.Q).ThenBy(h => h.R).First();
+        await AddForeignRealmAsync(settlement.Id, centre, longhouseLevel: 3, (towerHex, TowerLevel));
+
+        var dispatch = await DispatchFoundingAsync(client, settlement, target);
+
+        Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_found_dispatch_on_a_free_hex_inside_the_founders_own_claim_is_accepted_but_not_on_a_building()
     {
         using var client = Client();
         var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
@@ -885,44 +974,48 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
         await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
         var home = new HexCoord(settlement.Q, settlement.R);
-        var homeRadius = Settlement.ClaimRadiusForLonghouseLevel(10);
-        var spacing = SettlementService.MinimumSpacing;
+        var occupied = await OccupiedHexesAsync(worldId);
+        var ownClaim = (await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand"))
+            .Where(h => h.DistanceTo(home) <= Settlement.ClaimRadiusForLonghouseLevel(10)).OrderBy(h => h.DistanceTo(home)).ThenBy(h => h.Q).ThenBy(h => h.R)
+            .ToList();
+        var built = ownClaim.First(h => occupied.Contains(h));
+        var free = ownClaim.First(h => !occupied.Contains(h));
 
-        // The nearest grass or sand hex the Longhouse disc alone clears by the spacing, and the free grass hex of the home claim
-        // closest to it: a tower there reaches towards the target.
+        var onBuilding = await DispatchFoundingAsync(client, settlement, built);
+        Assert.Equal(HttpStatusCode.Conflict, onBuilding.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await onBuilding.RejectionAsync(Ct));
+
+        var onFree = await DispatchFoundingAsync(client, settlement, free);
+        Assert.True(onFree.IsSuccessStatusCode, $"dispatch on a free hex of the own claim was refused: {await onFree.Content.ReadAsStringAsync(Ct)}");
+    }
+
+    [Fact]
+    public async Task A_convoy_whose_target_fell_into_a_foreign_claim_on_the_way_does_not_found_and_stands_there()
+    {
+        using var client = Client();
+        var (worldId, settlement, player, _) = await SetUpPlayerReadyToExpandAsync(client);
+        Authorize(client, player.AccessToken);
+        var afterTraining = await TrainFiveSettlersAsync(client, settlement.Id, player.RefreshToken);
+        await GrantRenownAsync(player.User.Id, RenownThresholds.RequiredFor(2));
+        _factory.Time.Advance(TimeSpan.FromHours(100));
+        var tokens = await RefreshAsync(client, afterTraining.RefreshToken);
+        var target = await FindOverlandFoundingTargetAsync(client, worldId, settlement);
+        var targetHex = new HexCoord(target.Q, target.R);
+
+        var dispatch = await DispatchFoundingAsync(client, settlement, targetHex);
+        Assert.True(dispatch.IsSuccessStatusCode, $"dispatch was refused: {await dispatch.Content.ReadAsStringAsync(Ct)}");
+        var army = await dispatch.ReadStrictAsync<ArmyResponse>(Ct);
+
+        // Another realm's claim reaches the target before the convoy does: its Longhouse stands next to it.
         var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
-        var target = land
-            .Where(h => h.DistanceTo(home) - homeRadius >= spacing)
-            .OrderBy(h => h.DistanceTo(home)).ThenBy(h => h.Q).ThenBy(h => h.R)
-            .First();
-        var occupied = settlement.Buildings.Select(b => new HexCoord(b.Q, b.R)).ToHashSet();
-        var towerHex = (await LandHexesAroundAsync(client, worldId, settlement, "grass"))
-            .Where(h => h.DistanceTo(home) <= homeRadius && !occupied.Contains(h) && h != home)
-            .OrderBy(h => h.DistanceTo(target)).ThenBy(h => h.Q).ThenBy(h => h.R)
-            .First();
-        const int TowerLevel = 10;
-        var towerRadius = Settlement.TowerClaimRadius(TowerLevel);
-        Assert.True(towerHex.DistanceTo(target) - towerRadius < spacing, "the tower disc does not reach the target's spacing");
+        var neighbour = land.Where(h => h.DistanceTo(targetHex) == 1).OrderBy(h => h.Q).ThenBy(h => h.R).First();
+        await AddForeignRealmAsync(settlement.Id, neighbour, longhouseLevel: 3);
 
-        await using (var scope = _factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var home2 = await db.Settlements.SingleAsync(x => x.Id == settlement.Id, Ct);
-            home2.Buildings.Add(new PlacedBuildingEntity { Q = towerHex.Q, R = towerHex.R, Type = BuildingType.Tower, Level = TowerLevel });
-            await db.SaveChangesAsync(Ct);
+        _factory.Time.Advance(OutboundTime(army) + TimeSpan.FromMinutes(5));
+        await RefreshAsync(client, tokens.RefreshToken);
 
-            var discs = await scope.ServiceProvider.GetRequiredService<SettlementService>().GetClaimDiscsAsync(worldId, Ct);
-            Assert.Contains(discs, d => d.Centre == towerHex && d.Radius == towerRadius);
-        }
-
-        var dispatch = await client.PostJsonAsync(
-            $"/api/v1/settlements/{settlement.Id}/armies",
-            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("settler", 5)])], null,
-                new HexPointRequest(target.Q, target.R), 200, "found"),
-            Ct);
-
-        Assert.Equal(HttpStatusCode.Conflict, dispatch.StatusCode);
-        Assert.Equal("TargetHexNotFoundable", await dispatch.RejectionAsync(Ct));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.UserId == player.User.Id, Ct)));
     }
 
     [Fact]
@@ -931,7 +1024,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<UnitDefinitionResponse>>(
-            "/api/v1/units", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/units", ApiFixture.StrictJson, Ct);
 
         var builder = Assert.Single(catalogue!, u => u.Type == "campbuilder");
         Assert.Equal("civilian", builder.Class);
@@ -962,7 +1055,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var entity = await db.Armies.AsNoTracking().Include(a => a.Stacks).SingleAsync(a => a.Id == army.Id, Ct);
         Assert.Equal(BeachCamp.Cost, entity.ToDomain().Loot);
         var home = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.DoesNotContain(home!.Garrison, g => g.Unit == "campbuilder");
         Assert.NotNull(player);
     }
@@ -999,7 +1092,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
     private async Task<List<SettlementSummary>> MySettlementsAsync(HttpClient client, Guid worldId) =>
         (await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task Camp_builders_standing_on_their_site_for_the_build_time_set_up_a_camp_with_the_troops_and_the_leftover_food()
@@ -1025,7 +1118,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(0, summary.LonghouseLevel);
 
         var camp = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{summary.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{summary.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal($"{home.OwnerName}'s Camp", camp!.Name);
         var centre = Assert.Single(camp.Buildings);
         Assert.Equal("beachcamp", centre.Type);
@@ -1086,7 +1179,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var campId = await scope.ServiceProvider.GetRequiredService<GameDbContext>().Settlements.AsNoTracking()
             .Where(s => s.WorldId == worldId && s.CentreQ == site.Q && s.CentreR == site.R).Select(s => s.Id).SingleAsync(Ct);
-        var camp = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{campId}", SqliteApiFixture.StrictJson, Ct);
+        var camp = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{campId}", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(home.Id, camp!.RealmId);
         Assert.Equal(2, camp.LinkedMemberIds.Count);
@@ -1102,7 +1195,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(1, await SettlementCountAsync(worldId));
 
         var back = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{home.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{home.Id}", ApiFixture.StrictJson, Ct);
         Assert.Contains(back!.Garrison, g => g.Unit == "campbuilder" && g.Count == BeachCamp.RequiredBuilders);
         // Production only adds to the stock and the storage cap only clamps it, so "the 200 / 100 are back" holds either way.
         Assert.True(back.Resources.Stock.Wood >= afterDispatch.Resources.Stock.Wood + 199, "the 200 wood did not come home");
@@ -1171,7 +1264,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     {
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - 2}&qMax={settlement.Q + 2}&rMin={settlement.R - 2}&rMax={settlement.R + 2}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var occupied = settlement.Buildings.Select(b => (b.Q, b.R)).ToHashSet();
         var neighbour = AxialNeighbourOffsets
@@ -1227,7 +1320,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         _factory.Time.Advance(TimeSpan.FromHours(1));
         var tokens = await RefreshAsync(client, player.RefreshToken);
-        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(_factory.Time.GetUtcNow() >= standing!.Movement!.ArrivesAt, "the army should be standing at its destination");
         return (worldId, settlement, player, standing, foundable, tokens);
     }
@@ -1251,7 +1344,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal("found", army.Mission);
         Assert.NotEqual(standing.Id, army.Id);
         // The two axemen that stayed behind keep standing.
-        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", SqliteApiFixture.StrictJson, Ct);
+        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, remainder!.Stacks.Single(u => u.Unit == "axeman").Count);
 
         _factory.Time.Advance(TimeSpan.FromDays(2));
@@ -1259,9 +1352,9 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         var founded = Assert.Single(mine!, s => s.Q == target.Q && s.R == target.R);
-        var settlement = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(1, settlement!.Garrison.Single(g => g.Unit == "settler").Count);
         Assert.Equal(1, settlement.Garrison.Single(g => g.Unit == "axeman").Count);
         Assert.NotEqual(home.Id, founded.Id);
@@ -1290,9 +1383,9 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, tokens.RefreshToken);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode); // consumed by founding
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         var founded = Assert.Single(mine!, s => s.Q == target.Q && s.R == target.R);
-        return (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct))!;
+        return (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct))!;
     }
 
     [Fact]
@@ -1331,8 +1424,44 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         await RefreshAsync(client, tokens.RefreshToken);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Contains(mine!, s => s.Q == target.Q && s.R == target.R);
+    }
+
+    [Fact]
+    public async Task A_found_order_on_the_hex_the_army_stands_on_founds_there_at_once()
+    {
+        using var client = Client();
+        var (worldId, _, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
+        var here = standing.Movement!.Path[^1];
+
+        var ordered = await FoundOrderAsync(client, standing.Id, new TileCoordinate(here.Q, here.R));
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var army = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal(standing.Id, army.Id);
+        Assert.Equal("found", army.Mission);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{standing.Id}", Ct)).StatusCode);
+        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
+    }
+
+    [Fact]
+    public async Task A_split_ordered_to_found_on_the_hex_it_stands_on_founds_there_at_once_and_the_rest_keeps_standing()
+    {
+        using var client = Client();
+        var (worldId, _, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 6, axemen: 3);
+        var here = standing.Movement!.Path[^1];
+
+        var ordered = await FoundOrderAsync(client, standing.Id, new TileCoordinate(here.Q, here.R), [new UnitCountRequest("settler", 5)]);
+
+        Assert.True(ordered.IsSuccessStatusCode, await ordered.Content.ReadAsStringAsync(Ct));
+        var left = await ordered.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.NotEqual(standing.Id, left.Id);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{left.Id}", Ct)).StatusCode);
+        var remainder = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{standing.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal(1, remainder!.Stacks.Single(u => u.Unit == "settler").Count);
+        Assert.Equal(3, remainder.Stacks.Single(u => u.Unit == "axeman").Count);
+        Assert.Equal(1, await WithDbAsync(db => db.Settlements.CountAsync(x => x.WorldId == worldId && x.CentreQ == here.Q && x.CentreR == here.R, Ct)));
     }
 
     [Fact]
@@ -1360,16 +1489,18 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_found_order_on_a_hex_inside_the_homes_claim_is_refused_for_spacing()
+    public async Task A_found_order_on_a_hex_inside_a_foreign_claim_is_refused_but_next_to_its_border_it_is_accepted()
     {
         using var client = Client();
         var (worldId, home, _, standing, _, _) = await StandingSettlersAsync(client, settlers: 5, axemen: 0);
-        var tooClose = await FindGrassNeighbourAsync(client, worldId, home);
+        var (_, inside, justOutside) = await AddForeignRealmNearAsync(client, worldId, home);
 
-        var ordered = await FoundOrderAsync(client, standing.Id, tooClose);
+        var refused = await FoundOrderAsync(client, standing.Id, new TileCoordinate(inside.Q, inside.R));
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        Assert.Equal("TargetHexNotFoundable", await refused.RejectionAsync(Ct));
 
-        Assert.Equal(HttpStatusCode.Conflict, ordered.StatusCode);
-        Assert.Equal("TargetHexNotFoundable", await ordered.RejectionAsync(Ct));
+        var accepted = await FoundOrderAsync(client, standing.Id, new TileCoordinate(justOutside.Q, justOutside.R));
+        Assert.True(accepted.IsSuccessStatusCode, $"order next to the border was refused: {await accepted.Content.ReadAsStringAsync(Ct)}");
     }
 
     [Fact]
@@ -1421,13 +1552,19 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         return await query(scope.ServiceProvider.GetRequiredService<GameDbContext>());
     }
 
+    private async Task<T> WithWorldDbAsync<T>(Func<WorldDbContext, Task<T>> query)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        return await query(scope.ServiceProvider.GetRequiredService<WorldDbContext>());
+    }
+
     [Fact]
     public async Task A_move_with_four_camp_builders_takes_two_camp_costs_out_of_the_stock_into_its_loot()
     {
         using var client = Client();
         var (worldId, settlement, _) = await CampPartyAtHomeAsync(client, builders: 4, thralls: 10);
         var to = await FindGrassNeighbourAsync(client, worldId, settlement);
-        var before = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+        var before = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
 
         var sent = await SendPartyAsync(client, settlement, 4, 10, to);
 
@@ -1436,7 +1573,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal("move", army.Mission);
         Assert.Equal(BeachCamp.Cost * 2, await LootOfAsync(army.Id));
         Assert.Equal(new ResourceAmountsResponse(400, 200, 0, 0), army.Loot);
-        var after = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+        var after = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.InRange(before!.Resources.Stock.Wood - after!.Resources.Stock.Wood, 399, 401);
         Assert.InRange(before.Resources.Stock.Stone - after.Resources.Stock.Stone, 199, 201);
     }
@@ -1472,7 +1609,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var site = await FindSandShoreTargetAsync(client, worldId, settlement, UnlinkedSiteDistance);
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={site.Q - 1}&qMax={site.Q + 1}&rMin={site.R - 1}&rMax={site.R + 1}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrainAt = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var canWalk = await WalkabilityAsync(worldId, new HexCoord(settlement.Q, settlement.R));
         var beside = AxialNeighbourOffsets
@@ -1485,7 +1622,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
 
         _factory.Time.Advance(OutboundTime(army) + TimeSpan.FromMinutes(1));
         var tokens = await RefreshAsync(client, player.RefreshToken);
-        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var standing = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.False(standing!.Movement!.IsReturning);
         return (worldId, settlement, site, standing, tokens);
     }
@@ -1516,7 +1653,7 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
 
         var summary = Assert.Single(await MySettlementsAsync(client, worldId), s => s.Q == site.Q && s.R == site.R);
-        var camp = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{summary.Id}", SqliteApiFixture.StrictJson, Ct);
+        var camp = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{summary.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, camp!.Garrison.Single(g => g.Unit == "campbuilder").Count);
         Assert.Equal(10, camp.Garrison.Single(g => g.Unit == "thrall").Count);
         // One camp cost was used up; the second set's materials are in the camp's piles.

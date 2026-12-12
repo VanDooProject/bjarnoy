@@ -1,18 +1,20 @@
 import { stringifyQuery, type LocationQuery, type LocationQueryRaw, type RouteLocationRaw, type Router } from 'vue-router';
 
 /**
- * The modal windows (reports, one report, profiles, leaderboards, guild, settings) are not routes: each is a query key on
+ * The modal windows (reports, one report, messages, profiles, leaderboards, guild, settings) are not routes: each is a query key on
  * whatever page it sits over, so the URL holds the page underneath and its camera hash
  * (`/settlement?report=01a2…#q=3&r=4&z=0.40`). App.vue renders the page through its one `<router-view>` and the window
  * from `openWindow(route.query)` on top. This file is the one place that knows the keys.
  */
 
 /** The window keys, in the order the first present one wins when a URL carries several. */
-export const WINDOW_KEYS = ['report', 'reports', 'profile', 'leaderboards', 'guild', 'settings'] as const;
+export const WINDOW_KEYS = ['report', 'reports', 'messages', 'profile', 'leaderboards', 'guild', 'settings'] as const;
 
 export type OpenWindow =
   | { kind: 'report'; id: string }
   | { kind: 'reports' }
+  /** `userId` null: the conversation list with nothing selected. */
+  | { kind: 'messages'; userId: string | null }
   /** `userName` null: the own profile. */
   | { kind: 'profile'; userName: string | null }
   | { kind: 'leaderboards' }
@@ -35,6 +37,8 @@ export function openWindow(query: LocationQuery): OpenWindow | null {
         break;
       case 'profile':
         return { kind: 'profile', userName: value || null };
+      case 'messages':
+        return { kind: 'messages', userId: value || null };
       default:
         return { kind: key };
     }
@@ -42,10 +46,10 @@ export function openWindow(query: LocationQuery): OpenWindow | null {
   return null;
 }
 
-/** Whether the window needs a signed-in user: only the own profile (someone else's is public). */
+/** Whether the window needs a signed-in user: Messages, and the own profile (someone else's is public). */
 export function windowRequiresAuth(query: LocationQuery): boolean {
   const window = openWindow(query);
-  return window?.kind === 'profile' && window.userName === null;
+  return window?.kind === 'messages' || (window?.kind === 'profile' && window.userName === null);
 }
 
 function windowQuery(window: OpenWindow): LocationQueryRaw {
@@ -54,6 +58,8 @@ function windowQuery(window: OpenWindow): LocationQueryRaw {
       return { report: window.id };
     case 'profile':
       return { profile: window.userName };
+    case 'messages':
+      return { messages: window.userId };
     default:
       return { [window.kind]: null };
   }
@@ -82,6 +88,11 @@ export function windowLocation(router: Router, window: OpenWindow | null): Route
 /** The reports inbox (the list, or with `reportId` the list with that report's row open) over the current page. */
 export function reportsLocation(router: Router, reportId?: string): RouteLocationRaw {
   return windowLocation(router, reportId ? { kind: 'report', id: reportId } : { kind: 'reports' });
+}
+
+/** The Messages window (the conversation list, or with `userId` that conversation open) over the current page. */
+export function messagesLocation(router: Router, userId?: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'messages', userId: userId || null });
 }
 
 /** A profile (someone's by user name, the own one without) over the current page. */

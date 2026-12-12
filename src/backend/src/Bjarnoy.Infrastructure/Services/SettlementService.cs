@@ -6,6 +6,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -202,12 +203,13 @@ public sealed record CompleteQueuesResult(
 /// that pausing exists.
 /// </remarks>
 public sealed class SettlementService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     IPlotReservationStore reservations,
     CampService campService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     LinkedGroupLoader groups,
+    IPlayerDirectory players,
     ILogger<SettlementService> logger)
 {
     /// <summary>
@@ -217,10 +219,10 @@ public sealed class SettlementService(
     /// (<see cref="FoundAsync"/>'s "phase 2", below) without loading anyone's
     /// building list. A fixed design figure, not derived from
     /// <see cref="Settlement.MaxClaimRadius"/>: the Longhouse's own disc
-    /// stops growing at radius 3 (docs/design/economy.md, "Territory and
+    /// stops growing at radius 5 (docs/design/economy.md, "Territory and
     /// towers"), and from there territory grows only through towers, so
     /// settlements need room between them for their towers — deriving the
-    /// spacing from the centre disc (<c>2 × 3 + 1 = 7</c>) would pack them
+    /// spacing from the centre disc (<c>2 × 5 + 1 = 11</c>) would pack them
     /// together. 15 is the spacing the game had while the centre disc grew
     /// to radius 7, and keeps world density unchanged.
     /// </summary>
@@ -252,12 +254,13 @@ public sealed class SettlementService(
     /// </summary>
     public const int FoundingSafetyMargin = 2;
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IPlotReservationStore _reservations = reservations;
     private readonly CampService _campService = campService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
     private readonly LinkedGroupLoader _groups = groups;
+    private readonly IPlayerDirectory _players = players;
     private readonly ILogger<SettlementService> _logger = logger;
 
     /// <summary>
@@ -642,26 +645,25 @@ public sealed class SettlementService(
             cancellationToken);
 
     /// <summary>
-    /// Every claim disc of every realm in <paramref name="worldId"/> — yours or another player's, Longhouse discs and tower discs
-    /// alike (connected towers, as <see cref="PlayerRealms"/> resolves them) — as (centre, radius) pairs, for
-    /// <c>Settlers.Founding.IsHexFoundable</c>'s spacing check (issue #55 §4). Every settlement's centre also counts as a
-    /// (centre, 0) entry: a ruin (Longhouse destroyed) claims no disc, but its centre hex stays taken, so it still blocks founding.
+    /// Every claim disc in <paramref name="worldId"/> that belongs to a realm other than the founding player's (<paramref name="foundingUserId"/> and <paramref name="foundingOwnerId"/>, see <see cref="PlayerRealms.PlayerKey"/>) —
+    /// another player's, allies included: Longhouse discs and tower discs alike (connected towers, as <see cref="PlayerRealms"/>
+    /// resolves them) — as (centre, radius) pairs, for <c>Settlers.Founding.IsHexFoundable</c> (issue #55 §4). The founding
+    /// player's own discs are left out: settlers may found on a free hex inside their own claim.
     /// </summary>
-    public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetClaimDiscsAsync(
-        Guid worldId, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
+        Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
     {
         var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        var centres = await _dbContext.Settlements
+        // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
+        var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
+        var owners = await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.CentreQ, s.CentreR })
+            .Select(s => new { s.Id, s.UserId, s.OwnerId })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return
-        [
-            .. realms.SelectMany(r => r.Value.DiscsOf(r.Key)),
-            .. centres.Select(c => (new HexCoord(c.CentreQ, c.CentreR), 0)),
-        ];
+        var own = owners.Where(o => PlayerRealms.PlayerKey(o.UserId, o.OwnerId) == founder).Select(o => o.Id).ToHashSet();
+        return [.. realms.Where(r => !own.Contains(r.Key)).SelectMany(r => r.Value.DiscsOf(r.Key))];
     }
 
     /// <summary>
@@ -1161,10 +1163,10 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // The premium waiting queue is gated server-side, from the
-        // settlement's owning user (the anchor load includes Owner) — Anonymous
+        // settlement's owning user (the session loads it from the player directory) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
@@ -1253,7 +1255,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Anchor.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);
@@ -1431,7 +1433,7 @@ public sealed class SettlementService(
             .Any(sampler.IsShoreline);
 
         var decision = settled.PlanTrain(
-            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, settlement.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
+            unitType, count, now, Guid.CreateVersion7, buildingCoord, split, session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false,
             hasShoreline, session.SpeedFactor);
 
         if (!decision.Accepted)
@@ -1528,16 +1530,16 @@ public sealed class SettlementService(
         }
 
         session.Apply(settlementId, settled.ClaimQuest(decision.Quest!, now));
-        if (decision.Quest!.PremiumDays > 0 && session.Anchor.Owner is { } owner)
-        {
-            // Stacks on whatever premium is left; real time, since premium is not part of the game clock.
-            var realNow = _timeProvider.GetUtcNow();
-            var from = owner.PremiumUntil is { } current && current > realNow ? current : realNow;
-            owner.PremiumUntil = from.AddDays(decision.Quest.PremiumDays);
-        }
-
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+        if (decision.Quest!.PremiumDays > 0)
+        {
+            // The account lives on the account context, which saves on its own; real time, since premium is not part
+            // of the game clock. Saved after the quest claim, the order the unit of work commits in (world, then account).
+            await _players.AddPremiumDaysAsync(
+                session.Anchor.UserId, decision.Quest.PremiumDays, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
+        }
 
         _logger.LogInformation("Settlement {Id} claimed quest {Quest}.", settlementId, decision.Quest!.Id);
 
@@ -1602,7 +1604,7 @@ public sealed class SettlementService(
         var clock = world.ToClock();
         var now = clock.ToGameTime(_timeProvider.GetUtcNow());
 
-        // Ordered client-side: SQLite cannot order by a DateTimeOffset.
+        // Ordered client-side (a leftover from SQLite support; can move into SQL).
         var ids = (await _dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
@@ -1761,7 +1763,7 @@ public sealed class SettlementService(
         Guid islandId, Guid settlementId, HexCoord coord, CancellationToken cancellationToken)
     {
         var shrineTypesOnIsland = await _dbContext.PlacedBuildings
-            .Where(b => b.Settlement!.IslandId == islandId
+            .Where(b => b.IslandId == islandId
                 && (b.SettlementId != settlementId || b.Q != coord.Q || b.R != coord.R))
             .Select(b => b.Type)
             .ToListAsync(cancellationToken)
@@ -1848,8 +1850,64 @@ public sealed class SettlementService(
     /// its linked realm's shared stock. One group load and one save. Call it after the change is saved.
     /// </summary>
     /// <returns>How many settlements changed.</returns>
-    public async Task<int> ReconcileRealmAsync(Guid settlementId, CancellationToken cancellationToken = default) =>
-        (await ApplyRealmStateAsync(settlementId, cancellationToken).ConfigureAwait(false))?.ChangedMembers.Count ?? 0;
+    public async Task<int> ReconcileRealmAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    {
+        // A realm that just grew may reach a building that belongs to no one: that settlement takes it now, not at the next sweep.
+        var takers = await TakeOverOwnerlessBuildingsOfWorldOfAsync(settlementId, cancellationToken).ConfigureAwait(false);
+
+        var session = await ApplyRealmStateAsync(settlementId, cancellationToken).ConfigureAwait(false);
+        var changed = session?.ChangedMembers.Count ?? 0;
+        var handled = session?.Members.Select(m => m.Id).ToHashSet() ?? [];
+
+        // The taker may be another player's settlement (any realm that reaches the building takes it): its realm step re-rates it.
+        foreach (var taker in takers.Where(t => !handled.Contains(t)))
+        {
+            var takerSession = await ApplyRealmStateAsync(taker, cancellationToken).ConfigureAwait(false);
+            changed += takerSession?.ChangedMembers.Count ?? 0;
+            handled.UnionWith(takerSession?.Members.Select(m => m.Id) ?? []);
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// The takeover half of <see cref="OwnerlessBuildingSweep"/> for the world of <paramref name="settlementId"/> (no decay): the
+    /// settlements that took a building over, empty when the world has none that belongs to no one.
+    /// </summary>
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsOfWorldOfAsync(Guid settlementId, CancellationToken cancellationToken = default)
+    {
+        var worldId = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.Id == settlementId)
+            .Select(s => (Guid?)s.WorldId)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        return worldId is { } id
+            ? await TakeOverOwnerlessBuildingsAsync(id, cancellationToken).ConfigureAwait(false)
+            : [];
+    }
+
+    /// <summary>
+    /// Hands the buildings of <paramref name="worldId"/> that belong to no one to the settlement whose realm reaches them
+    /// (<see cref="OwnerlessBuildingSweep.RunAsync"/>, no decay) and brings those settlements' realm state up to date.
+    /// </summary>
+    /// <returns>The settlements that took a building over.</returns>
+    public async Task<IReadOnlyList<Guid>> TakeOverOwnerlessBuildingsAsync(Guid worldId, CancellationToken cancellationToken = default)
+    {
+        if (!await OwnerlessBuildingSweep.AnyAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false))
+        {
+            return [];
+        }
+
+        var world = await _dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return [];
+        }
+
+        var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var now = world.ToClock().ToGameTime(_timeProvider.GetUtcNow());
+        return await OwnerlessBuildingSweep.RunAsync(_dbContext, worldId, giants, now, world.SpeedFactor, decay: false, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>
     /// The periodic sweep: for every world that accepts commands, applies the realm state to the settlements that have a step due
@@ -1881,6 +1939,18 @@ public sealed class SettlementService(
             try
             {
                 var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
+
+                // Buildings that belong to no one first: the ones a realm reaches go to the oldest settlement covering them (its realm step
+                // is due below, so it is applied in this same pass), the others lose a level per interval.
+                if (await OwnerlessBuildingSweep.AnyAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false))
+                {
+                    await _concurrentWriteExecutor.ExecuteAsync(
+                        async ct => (await OwnerlessBuildingSweep.RunAsync(
+                            _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, decay: true, ct).ConfigureAwait(false)).Count,
+                        cancellationToken).ConfigureAwait(false);
+                    _dbContext.ChangeTracker.Clear();
+                }
+
                 var due = await PlayerRealms.DueForRealmStepAsync(
                     _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, cancellationToken).ConfigureAwait(false);
                 var handled = new HashSet<Guid>();

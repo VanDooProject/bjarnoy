@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "Wie schnell Siedler jedes Feld überqueren.",
         "wildlifeCamps": "Starke Reviere können Siedler unterwegs überfallen.",
-        "realm": "Eine neue Siedlung hält Abstand zu deinem Reich, Wachtürme eingerechnet."
+        "realm": "Siedler gründen auf einem freien Feld außerhalb jedes Reichs."
       },
       "beachCamp": {
         "founding": "Lagerbauer bildest du in derselben Wagnerei aus wie Siedler.",
@@ -78,7 +78,7 @@
         "realm": "Ein Lager beansprucht ein Feld und schließt sich deinem Reich an, wenn es es berührt."
       },
       "realm": {
-        "founding": "Wo eine neue Siedlung landen darf, wird von jeder Reichsgrenze aus gemessen, Wachtürme eingerechnet.",
+        "founding": "Siedler gründen auf einem freien Feld.",
         "walls": "Auch Mauern stehen innerhalb deines Reichs und brauchen einen Wachturm der Stufe 5.",
         "wildlifeCamps": "Starke Reviere greifen Wachtürme an."
       },
@@ -321,7 +321,7 @@
       "reindeerherder": "Eine Hirtenhütte mit Rentiergehege auf offenem Grasland. Es ist das erste Nahrungsgebäude der Siedlung und von Anfang an verfügbar.",
       "farm": "Baut auf offenem Grasland Nahrung an und hält den Tisch des Langhauses gefüllt. Den Bauernhof baust du nur auf einer Insel mit Weizenboden (auf Kürbisboden wächst stattdessen die Kürbisfarm). Er wird ab Langhaus 4 hinter einem Rentierhirten der Stufe 3 freigeschaltet (Bauernhof und Kürbisfarm teilen sich eine Karte im Techbaum).",
       "storagehouse": "Schafft auf Gras zusätzlichen Platz für die Ernte. Erreicht ein Rohstoff das Lagerlimit, stoppt seine Produktion – ein volles Lager verschenkt also Ertrag.",
-      "tower": "Ein Wachturm an der Grenze, der dein Reich weiter nach außen schiebt. Ein Turm beansprucht Land und sieht nur dann etwas, wenn er mit einem deiner Langhäuser verbunden ist: Er muss auf Land stehen, das ein Langhaus oder ein anderer verbundener Turm beansprucht. Fällt ein Turm der Kette, sind alle Türme dahinter abgeschnitten und beanspruchen nichts, bis du die Verbindung wieder aufbaust. Abgeschnittene Türme zählen nicht zu deinem Turmlimit. Du baust ihn auf Gras, Sand, Wald oder schlichtem Moorboden. Gebäude, die dein Reich nicht mehr erreicht, arbeiten nicht mehr und verlieren mit der Zeit Stufen, bis dein Reich sie wieder erreicht. Auf Stufe 0 sind sie weg.",
+      "tower": "Ein Wachturm an der Grenze, der dein Reich weiter nach außen schiebt: pro Stufe ein Ring, bis Stufe 5. Danach geben ihm seine Stufen (bis 25) mehr Sicht und je 1 % Verteidigung. Ein Turm beansprucht Land und sieht nur dann etwas, wenn er mit einem deiner Langhäuser verbunden ist: Er muss auf Land stehen, das ein Langhaus oder ein anderer verbundener Turm beansprucht. Fällt ein Turm der Kette, sind alle Türme dahinter abgeschnitten und beanspruchen nichts, bis du die Verbindung wieder aufbaust. Abgeschnittene Türme zählen nicht zu deinem Turmlimit. Du baust ihn auf Gras, Sand, Wald oder schlichtem Moorboden. Gebäude, die dein Reich nicht mehr erreicht, arbeiten nicht mehr und verlieren mit der Zeit Stufen, bis dein Reich sie wieder erreicht. Auf Stufe 0 sind sie weg.",
       "fishinghut": "Ein Steg über flachem Wasser, von dem aus du Untiefen befischst, die ein Bauernhof nie erreichen könnte. Die Hütte steht auch auf Pfählen am Ufer eines Moorsees, auf einem Feld, das an einer, zwei oder drei Seiten ans Wasser grenzt.",
       "pumpkinfarm": "Kürbisse statt Getreide auf Gras, ertragreicher als der Bauernhof. Du baust sie nur auf einer Insel mit Kürbisboden (den Boden jeder Insel bestimmt das Spiel, nicht du). Dort ersetzt sie den Bauernhof.",
       "shrineofthor": "Für Thor auf Gras errichtet, hinter einer Waffenschmiede der Stufe 5. Die Gunst des Kriegsgottes stärkt den Angriff deiner Landeinheiten (+10 % auf Stufe 1, +22 % auf Stufe 5). Eine Siedlung kann insgesamt nur einen Schrein haben, gleich welches Gottes, und jeder Gott höchstens einen Schrein pro Insel.",
@@ -1508,6 +1508,7 @@
     "mills": {
       "heading": "Mühlen",
       "body": "Eine Mühle liefert selbst nichts. Sie steigert jedes Gebäude ihrer Art in Reichweite um 5 % pro Stufe: auf Stufe 10 um 50 %, auf Stufe {max} um 100 %. Ihre Reichweite beginnt bei einem Ring, den sechs Feldern um sie herum, und wächst alle vier Stufen um einen Ring. Mehrere Mühlen addieren sich.",
+      "onMap": "Wählst du einen Holzfäller, einen Bauernhof oder eine Raseneisenerz-Grube aus, zeigt die Karte, welche deiner Mühlen sie steigern, jede mit ihrem Anteil. Fahr mit der Maus über die Markierung einer Mühle oder tipp sie an, um ihre Stufe zu sehen. Zeigst du auf das ausgewählte Gebäude, siehst du alle Mühlen und die Summe; auf dem Handy öffnet sich die Liste zusammen mit dem Ring.",
       "columns": {
         "mill": "Mühle",
         "raises": "Steigert",
@@ -1708,7 +1709,7 @@
       "heading": "Wo eine Siedlung landen kann",
       "land": "Auf einem Gras- oder Sandfeld, das deine Siedler erreichen können, nur nicht auf einem Riesen oder einem Flussfeld.",
       "sea": "Über das Meer auf einem Sandfeld direkt am Meer.",
-      "spacing": "Mindestens {hexes} Felder jenseits jeder Reichsgrenze der Welt, Wachtürme eingerechnet, egal ob deiner eigenen oder der anderer Spieler.",
+      "spacing": "Auf einem freien Feld.",
       "twice": "Das wird beim Aufbruch geprüft und noch einmal bei der Ankunft.",
       "taken": "Hat inzwischen jemand anderes den Platz besetzt, warten die Siedler dort. Du kannst sie weiterschicken oder zurückrufen, und sie kehren von allein heim, wenn ihnen die Nahrung ausgeht."
     },
@@ -1777,12 +1778,13 @@
     "intro": "Alles Land, das du beanspruchst, ist dein Reich. Auf der Karte umgibt es eine blaue Grenze. Andere Reiche erkennst du an ihrer Farbe: Grün gehört Mitgliedern deiner Gilde, Lila Gilden mit Friedensvertrag und Rot allen anderen. Wo zwei Reiche aneinanderstoßen, siehst du beide Grenzen nebeneinander. Das Langhaus beansprucht die ersten Ringe um sich herum. Darüber hinaus wächst dein Reich nur durch Wachtürme an seiner Grenze.",
     "claim": {
       "heading": "Der Anspruch deines Langhauses",
-      "body": "Dein {longhouse} beansprucht auf Stufe 1 alle Felder im Umkreis von {level1}, ab Stufe 2 im Umkreis von {level2}. Weiter reicht es nie: Höhere Langhaus-Stufen schieben die Grenze nicht weiter hinaus.",
-      "destroyed": "Wird das Langhaus einer Siedlung zerstört, beansprucht diese Siedlung gar kein Land mehr. Ihre Wachtürme behalten ihren Anspruch nur, wenn sie im Reich eines anderen deiner Langhäuser stehen. Auch die Sicht ist weg: Rund um den Siedlungsmittelpunkt siehst du nichts mehr. Wachtürme im Reich eines anderen deiner Langhäuser behalten ihre Sicht."
+      "body": "Dein {longhouse} beansprucht auf Stufe 1 alle Felder im Umkreis von {level1}, auf Stufe 2 von {level2}, auf Stufe 3 von {level3} und ab Stufe 4 von {level4}. Weiter reicht es nie: Höhere Langhaus-Stufen schieben die Grenze nicht weiter hinaus.",
+      "destroyed": "Wird das Langhaus einer Siedlung zerstört, ist die Siedlung weg. Ihre übrigen Gebäude, auch die Wachtürme, gehören dann niemandem mehr. Sie beanspruchen kein Land und verfallen langsam. Reicht dein Reich oder das eines anderen Spielers bis zu ihnen, übernimmt es sie."
     },
     "towers": {
       "heading": "Wachtürme schieben die Grenze hinaus",
-      "body": "Ab Langhaus-Stufe {level} kannst du einen {tower} bauen. Er beansprucht die Felder rund um sich selbst, so viele Ringe wie seine Stufe: Stufe 1 seine Nachbarfelder, Stufe 2 zwei Ringe und so weiter.",
+      "body": "Ab Langhaus-Stufe {level} kannst du einen {tower} bauen. Er beansprucht die Felder rund um sich selbst, so viele Ringe wie seine Stufe, bis Stufe {maxRings}: Stufe 1 seine Nachbarfelder, Stufe 2 zwei Ringe und so weiter.",
+      "levels": "Ab Stufe {from} beansprucht ein Wachturm kein weiteres Land, wächst aber bis Stufe {max} weiter: Er sieht weiter und gibt der Siedlung bei einem Angriff {percent} % Verteidigung pro Stufe dazu.",
       "rules": {
         "inside": "Ein Wachturm muss innerhalb deines Reichs stehen. Baust du ihn an der Grenze, rückt die Grenze rund um ihn nach außen.",
         "chain": "Er darf auch auf Boden stehen, den erst ein anderer Wachturm beansprucht. Seine Ringe reichen dann noch weiter, und dein Reich wächst Turm für Turm über die Insel.",
@@ -2145,7 +2147,8 @@
       "cardFreeCaption": "Die Karte nennt, was fehlt.",
       "cardPremiumCaption": "Die Karte nennt zusätzlich die Zeit und wie du den Schnellausbau einschaltest.",
       "shortLabel": "Rohstoffe fehlen",
-      "shiftLabel": "Umschalt gedrückt"
+      "shiftLabel": "Umschalt gedrückt",
+      "sceneCaption": "Halte Umschalt gedrückt: Ein Gebäude, das du jetzt ausbauen kannst, zeigt einen goldenen Pfeil, eines, das du dir noch nicht leisten kannst, eine Uhr. Klick es an, um es auszubauen."
     },
     "quickBuild": {
       "heading": "Schnellbau",
@@ -2157,7 +2160,10 @@
       "wallsLabel": "Palisaden",
       "walls": "Ist die Palisade dein zuletzt gebautes Gebäude oder hast du sie im Ringmenü mit Strg+Klick oder Umschalt+Klick auf ihre Blase ausgewählt, halte Strg gedrückt (am Mac Cmd) und zieh vom Anfang der Mauer bis zu ihrem Ende. Sie verläuft gerade oder mit einem Knick. Lass los und bestätige, dann wird sie gebaut.",
       "refused": "Passt ein Gebäude nicht auf ein Feld oder fehlt dir etwas, wird nichts gebaut, und du erfährst, warum.",
-      "free": "Ohne Premium baust du über das Ringmenü."
+      "free": "Ohne Premium baust du über das Ringmenü.",
+      "againCaption": "Halte Strg gedrückt: Der Bauernhof, den du zuletzt gebaut hast, folgt deiner Maus – grün, wo er passt, rot auf dem Berg. Ein Klick gibt ihn in Auftrag.",
+      "modeCaption": "Baumodus für den Bauernhof: Jeder Tipp gibt einen in Auftrag.",
+      "wallsCaption": "Halte Strg gedrückt und zieh: Auf jedem Feld der Mauer erscheint eine Palisade, grün, wo sie stehen kann, rot, wo nicht. Rote Felder bleiben frei. Lass los und bestätige den Auftrag."
     },
     "army": {
       "heading": "Armeebefehle",
@@ -2198,6 +2204,12 @@
       "premiumCaption": "Eine Pfote auf jedem bestehenden Revier.",
       "loading": "Karte wird geladen…",
       "techNote": "Die Pfoten zeichnet der Weltkarten-Renderer unter dem Nebel. Die Lagerdaten erreichen den Client nur für Inseln, die der Spieler gesehen hat."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Strg",
+        "shift": "Umschalt"
+      }
     }
   },
   "historyNotes": {

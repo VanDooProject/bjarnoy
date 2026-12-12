@@ -245,6 +245,31 @@ describe('MapView quick upgrade', () => {
     expect(wrapper.findComponent(RingMenu).exists()).toBe(true);
   });
 
+  it('a click on a hex with a queued new building opens the ring with Cancel in Build\'s place, and Cancel takes the order back', async () => {
+    const world = seedWorld({ premium: true });
+    useQuickUpgradeStore().start();
+    // Nothing stands on the hex yet: the order is waiting for a slot, so the tile itself still reads empty.
+    world.hud.queue = [
+      { id: 'o1', q: EMPTY.q, r: EMPTY.r, building: 'farm', kind: 'build', targetLevel: 1, state: 'waiting', slotCost: 1, completesAtGameTime: null, completesInSeconds: null, totalSeconds: 60 },
+    ];
+    const cancel = vi.spyOn(world, 'cancelBuildLive').mockResolvedValue(undefined);
+    const canvas = await mountView();
+
+    click(canvas, EMPTY);
+    await flushPromises();
+
+    expect(queueBuild).not.toHaveBeenCalled();
+    const ring = wrapper.getComponent(RingMenu);
+    const ids = ring.props('actions').map((a: { id: string }) => a.id);
+    expect(ids[0]).toBe('cancel-build');
+    expect(ids).not.toContain('build');
+    expect(ring.props('actions')[0].label).toBe('Cancel build');
+
+    ring.vm.$emit('select', 'cancel-build');
+    await flushPromises();
+    expect(cancel).toHaveBeenCalledWith('o1');
+  });
+
   it('a free account clicking with Shift held gets the ring, not an order', async () => {
     seedWorld({ premium: false });
     useQuickUpgradeStore().setShift(true);

@@ -19,41 +19,35 @@ public class FoundingTests
     }
 
     [Fact]
-    public void IsHexFoundable_is_true_when_no_settlement_is_claimed_nearby()
+    public void IsHexFoundable_is_true_when_nothing_is_claimed_nearby()
     {
-        var target = new HexCoord(50, 50);
-
-        Assert.True(Founding.IsHexFoundable(target, [], minimumSpacing: 3));
+        Assert.True(Founding.IsHexFoundable(new HexCoord(50, 50), []));
     }
 
     [Fact]
-    public void IsHexFoundable_is_false_on_a_giant_hex_regardless_of_spacing()
+    public void IsHexFoundable_is_false_on_a_giant_hex()
     {
         var target = new HexCoord(50, 50);
         var giants = new GiantIndex([new Giant(target, "giantmountain", TileOrientation.E)]);
 
-        // No claimed settlements anywhere nearby — spacing alone would allow
-        // it — but the giant rule refuses it outright.
-        Assert.False(Founding.IsHexFoundable(target, [], minimumSpacing: 3, giants));
+        Assert.False(Founding.IsHexFoundable(target, [], giants: giants));
     }
 
     [Fact]
-    public void IsHexFoundable_is_false_on_a_river_hex_regardless_of_spacing_and_ground()
+    public void IsHexFoundable_is_false_on_a_river_hex()
     {
         var target = new HexCoord(50, 50);
 
-        // The river replaces the ground under it: any river tile refuses, a neighbouring hex does not.
-        Assert.False(Founding.IsHexFoundable(target, [], minimumSpacing: 3, isRiver: hex => hex == target));
-        Assert.True(Founding.IsHexFoundable(target, [], minimumSpacing: 3, isRiver: hex => hex == new HexCoord(51, 50)));
+        Assert.False(Founding.IsHexFoundable(target, [], isRiver: hex => hex == target));
+        Assert.True(Founding.IsHexFoundable(target, [], isRiver: hex => hex == new HexCoord(51, 50)));
     }
 
     [Fact]
     public void IsHexFoundable_is_true_for_a_non_giant_hex_when_a_giant_index_is_supplied()
     {
-        var target = new HexCoord(50, 50);
         var giants = new GiantIndex([new Giant(new HexCoord(0, 0), "giantmountain", TileOrientation.E)]);
 
-        Assert.True(Founding.IsHexFoundable(target, [], minimumSpacing: 3, giants));
+        Assert.True(Founding.IsHexFoundable(new HexCoord(50, 50), [], giants: giants));
     }
 
     [Theory]
@@ -72,55 +66,52 @@ public class FoundingTests
     }
 
     [Fact]
+    public void IsHexFoundable_is_false_inside_another_realms_claim()
+    {
+        var foreign = new[] { (Centre: new HexCoord(0, 0), Radius: 3) };
+
+        Assert.False(Founding.IsHexFoundable(new HexCoord(2, 0), foreign));
+        Assert.False(Founding.IsHexFoundable(new HexCoord(3, 0), foreign));
+    }
+
+    [Fact]
+    public void IsHexFoundable_is_true_right_next_to_another_realms_border()
+    {
+        var foreign = new[] { (Centre: new HexCoord(0, 0), Radius: 3) };
+
+        Assert.True(Founding.IsHexFoundable(new HexCoord(4, 0), foreign));
+    }
+
+    [Fact]
     public void IsHexFoundable_counts_a_tower_disc_the_longhouse_disc_alone_would_clear()
     {
         var longhouse = (Centre: new HexCoord(0, 0), Radius: 3);
         var tower = (Centre: new HexCoord(10, 0), Radius: 2);
-        var target = new HexCoord(14, 0);
+        var target = new HexCoord(11, 0);
 
-        // 11 hexes beyond the Longhouse border: clear of 3. The tower disc ends at 12, leaving only 2.
-        Assert.True(Founding.IsHexFoundable(target, [longhouse], minimumSpacing: 3));
-        Assert.False(Founding.IsHexFoundable(target, [longhouse, tower], minimumSpacing: 3));
+        Assert.True(Founding.IsHexFoundable(target, [longhouse]));
+        Assert.False(Founding.IsHexFoundable(target, [longhouse, tower]));
     }
 
     [Fact]
-    public void IsHexFoundable_is_false_inside_another_settlements_claim()
+    public void IsHexFoundable_checks_every_foreign_disc_not_just_the_nearest()
     {
-        var settlements = new[] { (Centre: new HexCoord(0, 0), ClaimRadius: 3) };
-
-        // Distance 2, inside the claim radius entirely.
-        Assert.False(Founding.IsHexFoundable(new HexCoord(2, 0), settlements, minimumSpacing: 3));
-    }
-
-    [Fact]
-    public void IsHexFoundable_is_false_within_the_spacing_buffer_past_the_border()
-    {
-        var settlements = new[] { (Centre: new HexCoord(0, 0), ClaimRadius: 3) };
-
-        // Distance 5: 2 hexes clear of the border, less than the required 3.
-        Assert.False(Founding.IsHexFoundable(new HexCoord(5, 0), settlements, minimumSpacing: 3));
-    }
-
-    [Fact]
-    public void IsHexFoundable_is_true_exactly_at_the_spacing_buffer()
-    {
-        var settlements = new[] { (Centre: new HexCoord(0, 0), ClaimRadius: 3) };
-
-        // Distance 6: exactly 3 hexes clear of the border.
-        Assert.True(Founding.IsHexFoundable(new HexCoord(6, 0), settlements, minimumSpacing: 3));
-    }
-
-    [Fact]
-    public void IsHexFoundable_checks_every_settlement_not_just_the_nearest()
-    {
-        var settlements = new[]
+        var foreign = new[]
         {
-            (Centre: new HexCoord(0, 0), ClaimRadius: 1),
-            (Centre: new HexCoord(20, 0), ClaimRadius: 3),
+            (Centre: new HexCoord(0, 0), Radius: 1),
+            (Centre: new HexCoord(20, 0), Radius: 3),
         };
 
-        // Clear of the first settlement but inside the spacing buffer of the second.
-        Assert.False(Founding.IsHexFoundable(new HexCoord(18, 0), settlements, minimumSpacing: 3));
+        Assert.False(Founding.IsHexFoundable(new HexCoord(18, 0), foreign));
+    }
+
+    [Fact]
+    public void IsHexFoundable_is_false_on_an_occupied_hex_even_outside_every_claim()
+    {
+        var target = new HexCoord(50, 50);
+
+        Assert.False(Founding.IsHexFoundable(target, [], isOccupied: hex => hex == target));
+        Assert.True(Founding.IsHexFoundable(target, [], isOccupied: hex => hex == new HexCoord(51, 50)));
     }
 
     // CheckSpacing mirrors FoundAsync's own two-phase check byte-for-byte —

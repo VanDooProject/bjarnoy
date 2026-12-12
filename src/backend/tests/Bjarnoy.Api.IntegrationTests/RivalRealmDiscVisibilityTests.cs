@@ -21,7 +21,7 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
 {
     private const int LastVisible = 16;
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -79,13 +79,13 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
     }
 
     private static Task<List<RivalBuildingResponse>?> BuildingsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<RivalBuildingResponse>>($"/api/v1/worlds/{worldId}/rival-buildings", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<RivalBuildingResponse>>($"/api/v1/worlds/{worldId}/rival-buildings", ApiFixture.StrictJson, Ct);
 
     private static Task<List<WallResponse>?> WallsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", ApiFixture.StrictJson, Ct);
 
     private static Task<List<SettlementSummary>?> SettlementsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<SettlementSummary>>($"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<SettlementSummary>>($"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
     private static HexCoord At(SettlementResponse own, int dq, int dr = 0) => new(own.Q + dq, own.R + dr);
 
@@ -132,7 +132,7 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
             worldId, own.IslandId, At(own, 19), 2, (At(own, 21), BuildingType.Tower, 5), (At(own, 20), BuildingType.Farm, 1));
 
         var view = await client.GetFromJsonAsync<SettlementViewResponse>(
-            $"/api/v1/settlements/{rivalId}/view", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{rivalId}/view", ApiFixture.StrictJson, Ct);
 
         Assert.Equivalent(
             new[] { "longhouse", "tower" },

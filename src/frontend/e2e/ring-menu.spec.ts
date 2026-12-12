@@ -564,20 +564,20 @@ test.describe('ring menu availability', () => {
     await expect(page.getByTestId('ring-hint')).toHaveText("Can't raze the longhouse");
   });
 
-  test('an unclaimed hex next to the realm offers Send settlers locked with the spacing reason', { tag: '@g2' }, async ({ page }) => {
-    // A hex this close to a claim border can never be founded on, whatever the garrison holds: the spacing reason wins over the
-    // settlers / renown lock (those are covered by the unit tests of `foundingLock` and the army ring).
+  test('an unclaimed hex outside the realm offers Send settlers, an own hex of the realm offers no founding bubble', { tag: '@g2' }, async ({ page }) => {
+    // Settlers found on a free hex outside other realms' claims: no spacing to the own border, and no bubble at all on a claimed hex.
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
-    const target = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
-    const tooClose = 'Too close to a realm. A settlement needs 15 hexes beyond every claim border.';
+    const outside = await settlement.findHex({ unclaimed: true, terrain: 'grass', shoreline: false, reach: 6 });
 
-    await settlement.clickHex(target);
-    const send = settlement.ring.action('Send settlers').first();
-    await expect(send).toHaveClass(/disabled/);
-    await expect(send).toHaveAttribute('aria-description', tooClose);
-    await settlement.ring.hover(send);
-    await expect(page.getByTestId('ring-hint')).toHaveText(tooClose);
+    await settlement.clickHex(outside);
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+
+    const inside = await settlement.findHex({ terrain: 'grass', shoreline: false });
+    await settlement.clickHex(inside);
+    await expect(settlement.ring.action('Build').first()).toBeVisible();
+    await expect(settlement.ring.action('Send settlers')).toHaveCount(0);
   });
 });
 

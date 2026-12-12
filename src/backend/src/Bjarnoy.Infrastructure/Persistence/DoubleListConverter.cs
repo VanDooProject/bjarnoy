@@ -7,7 +7,7 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <summary>
 /// Stores a list of doubles as a space-separated string, round-trip exact
 /// ("R" format). Same reasoning as <see cref="HexListConverter"/>: a compact
-/// text encoding that reads the same on SQLite and PostgreSQL — used for an
+/// text encoding that stays legible in a database client — used for an
 /// <c>Army</c>'s <c>Movement.CumulativeHours</c>/<c>ReturnCumulativeHours</c>.
 /// </summary>
 public sealed class DoubleListConverter : ValueConverter<List<double>, string>

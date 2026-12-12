@@ -109,7 +109,6 @@ services:
     healthcheck:
       disable: true
     environment: &database
-      Database__Provider: PostgreSql
       # A preview deployment renames every service — Coolify appends `-pr-<id>`
       # (addPreviewDeploymentSuffix) — and a service's name is its DNS name, so
       # `postgres` does not resolve inside a preview. Coolify injects the
@@ -151,11 +150,6 @@ services:
     # the compose network, from the domain configured on this service.
     expose:
       - '8080'
-    volumes:
-      # Unused under the PostgreSql provider, but the image declares
-      # `VOLUME /data` for its SQLite mode; naming it here keeps redeploys
-      # from leaving an anonymous volume behind every time.
-      - app-data:/data
     depends_on:
       postgres:
         condition: service_healthy
@@ -164,4 +158,3 @@ services:
 
 volumes:
   gamedb-data:
-  app-data:

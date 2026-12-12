@@ -1,0 +1,102 @@
+import { defineStore } from 'pinia';
+import { api } from '../api/client';
+import type { ConversationResponse } from '../api/types';
+
+// How often the unread count and the conversation list re-poll while the HUD is mounted: other players write at unpredictable
+// times, so this is a light poll like stores/reports.ts's.
+const MESSAGE_POLL_MS = 15000;
+/** Conversations per page (the Messages panel shows the newest few, the Messages window pages through the rest). */
+export const CONVERSATIONS_PAGE_SIZE = 20;
+
+/**
+ * The signed-in player's conversations, newest first: the first page, polled while the HUD is mounted (HudNav.vue starts and
+ * stops it next to the reports store's), and any older pages the Messages window loaded on top. `unreadCount` is the sum over
+ * the loaded conversations and drives the Messages icon's badge and the phone chip's.
+ */
+export const useMessagesStore = defineStore('messages', {
+  state: () => ({
+    items: [] as ConversationResponse[],
+    /** The newest page was fetched at least once (the empty list is then a real answer, not a pending one). */
+    loaded: false,
+    /** The last page fetched held a full page, so an older one may exist. */
+    hasMore: false,
+    /** The highest page fetched so far (the poll only refreshes page 1). */
+    page: 1,
+    loading: false,
+    loadingMore: false,
+    /** The last fetch failed (the Messages UI words it, see `messages.loadError`). */
+    failed: false,
+    /** Newest `load()` call; an older response arriving later is dropped. */
+    loadSeq: 0,
+    pollHandle: null as ReturnType<typeof setInterval> | null,
+  }),
+  getters: {
+    unreadCount: (state): number => state.items.reduce((sum, c) => sum + c.unreadCount, 0),
+  },
+  actions: {
+    /**
+     * Fetches the newest page and merges it over the older pages already loaded (a conversation keeps one row, the newest data
+     * wins). Only the newest call counts: a response that arrives after a later call started is dropped.
+     */
+    async load() {
+      const seq = ++this.loadSeq;
+      this.loading = true;
+      try {
+        const result = await api.listConversations({ page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+        if (seq !== this.loadSeq) return;
+        const fresh = new Set(result.items.map((c) => c.otherUserId));
+        this.items = [...result.items, ...this.items.filter((c) => !fresh.has(c.otherUserId))];
+        if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
+        this.failed = false;
+        this.loaded = true;
+      } catch {
+        if (seq === this.loadSeq) this.failed = true;
+      } finally {
+        if (seq === this.loadSeq) this.loading = false;
+      }
+    },
+    /** The next older page, appended. */
+    async loadMore() {
+      if (this.loadingMore || !this.hasMore) return;
+      this.loadingMore = true;
+      try {
+        const next = this.page + 1;
+        const result = await api.listConversations({ page: next, pageSize: CONVERSATIONS_PAGE_SIZE });
+        const known = new Set(this.items.map((c) => c.otherUserId));
+        this.items = [...this.items, ...result.items.filter((c) => !known.has(c.otherUserId))];
+        this.page = next;
+        this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
+      } catch {
+        this.failed = true;
+      } finally {
+        this.loadingMore = false;
+      }
+    },
+    /** Marks one conversation read: the count drops at once, then the list is refreshed from the server. */
+    async markRead(otherUserId: string) {
+      const row = this.items.find((c) => c.otherUserId === otherUserId);
+      if (row) row.unreadCount = 0;
+      try {
+        await api.markConversationRead(otherUserId);
+      } catch {
+        // The next poll brings the real count back.
+      }
+      await this.load();
+    },
+    /** Starts (or restarts) the light background poll the Messages icon's badge relies on. */
+    startPolling() {
+      this.stopPolling();
+      void this.load();
+      this.pollHandle = setInterval(() => void this.load(), MESSAGE_POLL_MS);
+    },
+    stopPolling() {
+      if (this.pollHandle) clearInterval(this.pollHandle);
+      this.pollHandle = null;
+    },
+    /** Forgets everything (logout, or another account signing in). */
+    reset() {
+      this.stopPolling();
+      this.$reset();
+    },
+  },
+});

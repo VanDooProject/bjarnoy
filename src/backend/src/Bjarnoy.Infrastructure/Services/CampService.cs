@@ -17,9 +17,9 @@ public sealed record WorldCamp(Camp Camp, Guid IslandId, CampState State);
 /// has, their lazily settled garrisons, and the realm/building facts the camp rules need. Every question
 /// about a camp is a pure function in the domain (<see cref="CampState"/>); this only loads the inputs.
 /// </summary>
-public sealed class CampService(GameDbContext dbContext)
+public sealed class CampService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>
     /// Every camp of <paramref name="worldId"/> (optionally one island's), joined with its state row.
@@ -104,6 +104,14 @@ public sealed class CampService(GameDbContext dbContext)
         {
             realm.Add(realms[row.Id].DiscsOf(row.Id), row.Buildings);
         }
+
+        // A building that belongs to no one still stands on its hex (and claims nothing).
+        var ownerless = await _dbContext.PlacedBuildings
+            .AsNoTracking()
+            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Select(b => new { b.Q, b.R, b.Type, b.Level })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        realm.Add([], [.. ownerless.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]);
 
         return realm;
     }

@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../api/client';
 import type { ProfileResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
-import { openWindow } from '../lib/modalRoute';
+import { messagesLocation, openWindow } from '../lib/modalRoute';
 import { useAuthStore } from '../stores/auth';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import { usePhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -159,7 +160,7 @@ function joinedDate(iso: string): string {
           <p v-if="profile.displayName" class="muted">{{ `@${profile.userName}` }}</p>
         </div>
         <div class="head-actions">
-          <router-link v-if="canReport" class="secondary" :to="`/messages/${profile.id}`">
+          <router-link v-if="canReport" class="secondary" :to="messagesLocation(router, profile.id)">
             {{ $t('profile.message') }}
           </router-link>
           <button v-if="canReport && !reportDone" class="secondary" @click="openReport">

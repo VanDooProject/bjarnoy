@@ -26,7 +26,7 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "linked-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -117,8 +117,8 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
     private async Task<HexCoord> FindNewestCentreAsync(GameDbContext db, Guid worldId, HexCoord oldestCentre, int reach)
     {
         var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
         bool Plain(HexCoord c) => sampler.TerrainAt(c) is Terrain.Grass or Terrain.Sand or Terrain.Forest && !rivers.IsRiver(c);
 
         var distance = (2 * reach) + 1;
@@ -202,7 +202,7 @@ public sealed class LinkedRealmEndpointsTests : IAsyncLifetime
         client.DefaultRequestHeaders.Add("X-Owner-Id", OwnerId);
 
         var orders = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/own-build-orders", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{scene.WorldId}/own-build-orders", ApiFixture.StrictJson, Ct))!;
 
         // Three settlements, two realms: the linked pair answers once (named by its oldest member, holding the build booked on the
         // newer one), the unlinked one on the other island answers with an empty queue.

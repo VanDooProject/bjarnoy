@@ -165,18 +165,31 @@ public static class WorldEndpoints
     /// The player-facing listing for the "join another world" flow: anonymous
     /// (a player browsing worlds to join has no settlement, and so no owner
     /// id, yet), and deliberately narrower than <see cref="ListWorlds"/> —
-    /// see <see cref="JoinableWorldResponse"/>.
+    /// see <see cref="JoinableWorldResponse"/>. A world closed to new players
+    /// stays in the list for a caller who already has a settlement there
+    /// (resolved per world like <see cref="GetMembership"/>), so they can
+    /// still switch back to it.
     /// </summary>
     private static async Task<Ok<IReadOnlyList<JoinableWorldResponse>>> ListJoinableWorlds(
-        ClaimsPrincipal user,
+        HttpContext httpContext,
         WorldService worlds,
+        SettlementService settlements,
+        RealmDirectory realms,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
-        var isAdmin = user.IsInRole(nameof(UserRole.Admin));
-        var entities = (await worlds.GetWorldsAsync(cancellationToken))
-            .Where(w => isAdmin || (!w.Hidden && !w.JoinsClosed && w.IsProvisioned))
-            .ToList();
+        var isAdmin = httpContext.User.IsInRole(nameof(UserRole.Admin));
+        var entities = new List<WorldEntity>();
+        foreach (var w in await worlds.GetWorldsAsync(cancellationToken))
+        {
+            if (isAdmin
+                || (!w.Hidden && w.IsProvisioned
+                    && (!w.JoinsClosed || await CallerHasSettlementAsync(httpContext, w.Id, settlements, realms, cancellationToken))))
+            {
+                entities.Add(w);
+            }
+        }
+
         var playerCounts = await worlds.GetPlayerCountsAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
 
@@ -186,6 +199,18 @@ public static class WorldEndpoints
         ];
 
         return TypedResults.Ok(response);
+    }
+
+    private static async Task<bool> CallerHasSettlementAsync(
+        HttpContext httpContext,
+        Guid worldId,
+        SettlementService settlements,
+        RealmDirectory realms,
+        CancellationToken cancellationToken)
+    {
+        var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
+        return realm.Outcome == CallerRealmOutcome.Resolved
+            && await settlements.FindByOwnerAsync(worldId, realm.OwnerId!, cancellationToken) is not null;
     }
 
     /// <summary>
@@ -301,7 +326,7 @@ public static class WorldEndpoints
     private static async Task<Results<Ok<TerrainChunkManifestResponse>, NotFound<ProblemDetails>>> GetTerrainChunkManifest(
         Guid worldId,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -321,7 +346,7 @@ public static class WorldEndpoints
         int chunk,
         HttpContext httpContext,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -351,7 +376,7 @@ public static class WorldEndpoints
     private static async Task<IResult> GetStartPositions(
         Guid worldId,
         WorldService worlds,
-        DbContextOptions<GameDbContext> dbOptions,
+        DbContextOptions<WorldDbContext> dbOptions,
         IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json,
         CancellationToken cancellationToken)
     {
@@ -439,7 +464,7 @@ public static class WorldEndpoints
         WorldService worlds,
         ForeignArmyService foreignArmies,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -456,13 +481,7 @@ public static class WorldEndpoints
         }
 
         var now = world.ToClock().ToGameTime(timeProvider.GetUtcNow());
-        var seen = await foreignArmies.GetAsync(worldId, realm.OwnerId!, now, cancellationToken);
-        var callerIdClaim = httpContext.User.Identity?.IsAuthenticated == true
-            ? httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
-            : null;
-        var callerUserId = Guid.TryParse(callerIdClaim, out var parsedCallerId) ? parsedCallerId : (Guid?)null;
-        var relationOf = await SettlementRelations.OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
-        return TypedResults.Ok<IReadOnlyList<ForeignArmyResponse>>([.. seen.Select(a => ForeignArmyResponse.From(a, relationOf(a.UserId)))]);
+        return TypedResults.Ok(await ForeignArmyReads.ForCallerAsync(httpContext, worldId, realm.OwnerId!, now, foreignArmies, db, cancellationToken));
     }
 
     /// <summary>
@@ -477,6 +496,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -505,13 +525,16 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+                .Where(b => b.Level >= 1 && b.Type is BuildingType.Palisade or BuildingType.PalisadeGate)
+                .Select(b => new WallResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
 
         return TypedResults.Ok(response);
     }
 
     /// <summary>
-    /// Every building of the world's rival settlements, any type and level (a level-0 construction site included), that stands on a hex
+    /// Every building of the world's rival settlements and every building that belongs to no one, any type and level (a level-0 construction site included), that stands on a hex
     /// in the caller's visible area, one row per hex, so a live client can draw what it sees of a rival it never fetched a settlement for. Gated per hex
     /// like <see cref="GetWalls"/> (<see cref="RivalVisibility"/>): nothing about a hex out of sight is sent, with one exception: a
     /// rival's towers and Longhouse are sent when any hex of their claim disc is visible, wherever they stand themselves (the client
@@ -523,6 +546,7 @@ public static class WorldEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -550,6 +574,8 @@ public static class WorldEndpoints
                     b.Q, b.R, b.Type.ToWireName(), b.Level, sight.Settlement.Id,
                     sight.Settlement.UserId == SystemUserIds.Abandoned ? null : sight.Settlement.UserId,
                     b.OutsideRealmSince is not null))),
+            .. (await RivalVisibility.OwnerlessVisibleAsync(db, exploredArea, area, worldId, cancellationToken))
+                .Select(b => new RivalBuildingResponse(b.Q, b.R, b.Type.ToWireName(), b.Level, null, null, b.OutsideRealmSince is not null)),
         ];
 
         return TypedResults.Ok(response);
@@ -835,7 +861,7 @@ public static class WorldEndpoints
         PlotReservationService reservations,
         SettlementService settlements,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -973,7 +999,7 @@ public static class WorldEndpoints
     /// drop the stale id instead of retrying it forever — see
     /// `stores/world.ts`'s `recoverFromMissingWorld`.
     /// </summary>
-    private static ProblemDetails WorldNotFoundProblem()
+    internal static ProblemDetails WorldNotFoundProblem()
     {
         var problem = new ProblemDetails
         {

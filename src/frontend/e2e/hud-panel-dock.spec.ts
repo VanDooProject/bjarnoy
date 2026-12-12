@@ -68,6 +68,9 @@ test.describe('HUD panel dock', { tag: '@g2' }, () => {
     await expect(toggle(page, 'construction')).toBeDisabled();
     await expect(toggle(page, 'garrison')).toHaveCount(0);
     const buttons = page.getByTestId('hud-panel-column').locator('button');
+    // Reports and Messages need a backend (and Messages an account): the demo has neither icon.
+    await expect(toggle(page, 'reports')).toHaveCount(0);
+    await expect(toggle(page, 'messages')).toHaveCount(0);
     await expect(buttons).toHaveCount(4);
     await expect(buttons.nth(0)).toHaveAttribute('data-testid', 'building-info-toggle');
     await expect(buttons.nth(1)).toHaveAttribute('data-testid', 'hud-panel-toggle-construction');

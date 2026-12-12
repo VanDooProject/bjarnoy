@@ -46,6 +46,7 @@
   "markRead": "Mark read",
   "allReports": "All reports",
   "panel": {
-    "unread": "{count} unread"
+    "unread": "{count} unread",
+    "open": "Open reports"
   }
 }

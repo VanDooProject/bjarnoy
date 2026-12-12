@@ -122,7 +122,7 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
     await expect(page).toHaveURL(/\/settlement\?debug=1#world(&.*)?$/);
   });
 
-  test('opening Reports from the world map keeps the world map behind the modal', async ({ page }) => {
+  test('opening a window from the world map keeps the world map behind the modal', async ({ page }) => {
     test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
     const world = await WorldMapPage.open(page);
     const rendererMode = () =>
@@ -132,9 +132,9 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
       });
     expect(await rendererMode()).toBe('world');
 
-    await clickHudMenuEntry(page, 'Reports');
-    await expect(page).toHaveURL(/\/settlement\?reports#world(&.*)?$/);
-    await expect(page.getByTestId('reports-modal')).toBeVisible();
+    await clickHudMenuEntry(page, 'Guild');
+    await expect(page).toHaveURL(/\/settlement\?guild#world(&.*)?$/);
+    await expect(page.getByRole('dialog')).toBeVisible();
     // Give a wrong mode switch the frames it would need to happen.
     await page.waitForTimeout(500);
     expect(await rendererMode()).toBe('world');

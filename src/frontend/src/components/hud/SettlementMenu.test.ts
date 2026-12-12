@@ -245,7 +245,7 @@ describe('SettlementMenu', () => {
       world.armies = [{ id: 'a1', atHome: false }, { id: 'a2', atHome: true }] as never;
       world.otherBuildOrders = [{ settlementId: 's2', queue: [] }];
       world.otherBuildOrdersFetchedAt = Date.now();
-      world.otherRealms = [{ realmId: 's2', name: 'Nyhavn', garrison: [{ unit: 'spear', count: 9 }], garrisonSpots: [], buildings: [], availableFood: 0, available: { wood: 0, stone: 0, food: 0, iron: 0 }, armies: [] }];
+      world.otherRealms = [{ realmId: 's2', name: 'Nyhavn', garrison: [{ unit: 'spear', count: 9 }], garrisonSpots: [], buildings: [], availableFood: 0, available: { wood: 0, stone: 0, food: 0, iron: 0 } }];
     });
 
     it("shows the realm's coordinates in the detail", async () => {
@@ -286,6 +286,23 @@ describe('SettlementMenu', () => {
       expect(detail.querySelector('.line dd.gold')!.textContent).toBe('Build queue empty');
       expect([...detail.querySelectorAll('.line dt')].map((n) => n.textContent)).toEqual(['Coordinates', 'Building']);
       expect(detail.querySelector('[data-action="switch"]')!.textContent!.trim()).toBe('Switch to Nyhavn');
+    });
+
+    it("another realm's armies out are its share of the one armies read", async () => {
+      const world = useWorldStore();
+      world.ownArmies = [
+        { id: 'a1', settlementId: 's1', atHome: false },
+        { id: 'b1', settlementId: 's2', atHome: false },
+        { id: 'b2', settlementId: 's2', atHome: false },
+      ] as never;
+      world.armiesFetchedAt = Date.now();
+      const wrapper = mountMenu();
+      await openMenu(wrapper);
+      rowOf('Arnes').dispatchEvent(new Event('mouseenter'));
+      await flushPromises();
+      const detail = body('[data-testid="realm-detail"]')!;
+      const lines = [...detail.querySelectorAll('.line')].map((l) => `${l.querySelector('dt')!.textContent}|${l.querySelector('dd')!.textContent}`);
+      expect(lines).toContain('Armies out|2');
     });
 
     it('the detail button switches to the realm', async () => {

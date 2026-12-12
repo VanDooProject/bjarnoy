@@ -6,34 +6,35 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Camps;
 
 /// <summary>
-/// <see cref="CampService"/> against a real (in-memory SQLite) model: the camp/state join, the realm and
+/// <see cref="CampService"/> against a real PostgreSQL model: the camp/state join, the realm and
 /// building facts, the blocking index for the build rule, and the upsert. Plus the entities' domain round trips.
 /// </summary>
 public sealed class CampServiceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public CampServiceTests()
+    public CampServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static WorldEntity NewWorld() => new() { Name = $"w-{Guid.NewGuid():N}", MaxPlayers = 100 };
 
@@ -180,7 +181,7 @@ public sealed class CampServiceTests : IDisposable
         var (home, homeUser) = NewSettlement(world.Id, island.Id, 0, 0,
             new PlacedBuildingEntity { Q = 1, R = 0, Type = BuildingType.Farm, Level = 1 });
         var (far, farUser) = NewSettlement(world.Id, island.Id, 100, 0);
-        db.Users.AddRange(homeUser, farUser);
+        db.AddUsers(homeUser, farUser);
         db.Settlements.AddRange(home, far);
         await db.SaveChangesAsync(Ct);
 
@@ -202,7 +203,7 @@ public sealed class CampServiceTests : IDisposable
         db.Worlds.Add(world);
         db.Islands.Add(island);
         var (home, user) = NewSettlement(world.Id, island.Id, 0, 0);
-        db.Users.Add(user);
+        db.AddUsers(user);
         db.Settlements.Add(home);
         db.CampStates.Add(CampStateEntity.FromDomain(
             world.Id, new HexCoord(1, 0), new CampState(CampGarrison.Empty, T0, T0, T0.AddHours(24), 1)));
@@ -279,7 +280,7 @@ public sealed class CampServiceTests : IDisposable
         {
             db.Worlds.Add(world);
             db.Islands.Add(island);
-            db.Users.Add(user);
+            db.AddUsers(user);
             db.Settlements.Add(home);
             var reportEntity = CampReportEntity.FromDomain(report);
             reportEntity.OwnerId = home.OwnerId;

@@ -13,9 +13,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// Round trips through the real HTTP stack, the real EF model and a real
 /// database.
 /// </summary>
-public sealed class WorldEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class WorldEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -49,14 +49,14 @@ public sealed class WorldEndpointsTests(SqliteApiFixture fixture) : IClassFixtur
         var created = await CreateWorldAsync();
 
         var fetched = await client.GetFromJsonAsync<WorldResponse>(
-            $"/api/v1/worlds/{created.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{created.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(fetched);
         Assert.Equal(created.Id, fetched.Id);
         Assert.Equal(created.Islands.Count, fetched.IslandCount);
 
         var all = await client.GetFromJsonAsync<List<WorldSummaryResponse>>(
-            "/api/v1/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/worlds", ApiFixture.StrictJson, Ct);
 
         Assert.Contains(all!, w => w.Id == created.Id);
     }
@@ -312,7 +312,7 @@ public sealed class WorldEndpointsTests(SqliteApiFixture fixture) : IClassFixtur
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin=-5&qMax=5&rMin=-5&rMax=5",
-            SqliteApiFixture.StrictJson,
+            ApiFixture.StrictJson,
             Ct);
 
         Assert.NotNull(chunk);
@@ -334,9 +334,9 @@ public sealed class WorldEndpointsTests(SqliteApiFixture fixture) : IClassFixtur
         const string url = "/api/v1/worlds/{0}/tiles?qMin=-8&qMax=8&rMin=-8&rMax=8";
 
         var first = await client.GetFromJsonAsync<TileChunkResponse>(
-            string.Format(null, url, world.Id), SqliteApiFixture.StrictJson, Ct);
+            string.Format(null, url, world.Id), ApiFixture.StrictJson, Ct);
         var second = await client.GetFromJsonAsync<TileChunkResponse>(
-            string.Format(null, url, world.Id), SqliteApiFixture.StrictJson, Ct);
+            string.Format(null, url, world.Id), ApiFixture.StrictJson, Ct);
 
         // Terrain is regenerated from the stored seed on each call rather than
         // read from a table, so this is the test that the seed round trips.

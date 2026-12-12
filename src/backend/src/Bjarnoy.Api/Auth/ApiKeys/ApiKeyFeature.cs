@@ -42,7 +42,7 @@ public static class ApiKeyFeature
         new(Guilds, true, false, "Guilds: directory, membership, board, fees and peace treaties."),
         new(Trade, true, false, "Trade: offers, the board, shipments and trade reports."),
         new(Leaderboards, true, false, "Leaderboards: boards, own rank and weekly stat cards."),
-        new(Chat, false, false, "Direct messages between users."),
+        new(Chat, false, false, "Chat: direct, group and guild conversations and the reports shared in them (opening or sharing a report also needs the armies or trade feature)."),
         new(Profiles, false, false, "Player profiles: reading them, editing the owner's bio and locale, reporting a profile."),
         new(Simulator, false, false, "The premium battle simulator."),
         new(AdminWorlds, true, true, "Admin: create, configure, reseed and run-state of worlds."),

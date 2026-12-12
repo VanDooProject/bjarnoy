@@ -22,7 +22,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -136,7 +136,7 @@ public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
     }
 
     private static Task<SettlementResponse?> GetSettlementAsync(HttpClient client, Guid id) =>
-        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
     private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> body)
     {
@@ -250,7 +250,7 @@ public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var armies = scope.ServiceProvider.GetRequiredService<ArmyService>();
-            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
             await armies.RehomeArmiesAsync(settlementId, tower, _factory.Time.GetUtcNow(), Ct);
             await db.SaveChangesAsync(Ct);
         }
@@ -359,7 +359,7 @@ public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
         Assert.Equal(new HexPointResponse(hostTower.Q, hostTower.R), army.Movement!.Path[^1]);
 
         _factory.Time.Advance(TimeSpan.FromHours(army.Movement.CumulativeHours[^1] + 0.1));
-        var arrived = await guestClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var arrived = await guestClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.True(arrived!.Supporting);
         Assert.Equal(new HexPointResponse(hostTower.Q, hostTower.R), arrived.Position);
 

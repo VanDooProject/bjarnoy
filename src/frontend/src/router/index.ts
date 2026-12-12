@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { updateNavigationGuard } from '../lib/appUpdate';
 import { resolveAuthGuard } from './authGuard';
+import { resolveFoundingGuard } from './foundingGuard';
 import { awaitShowcaseManifests, startAtlasManifestLoad } from './atlasGuard';
 import { useAuthStore } from '../stores/auth';
 import { usePlayerStore } from '../stores/player';
@@ -64,18 +65,10 @@ export const router = createRouter({
       component: () => import('../views/SimulatorView.vue'),
       meta: { requiresAuth: true },
     },
-    {
-      path: '/messages',
-      name: 'messages',
-      component: () => import('../views/MessagesView.vue'),
-      meta: { requiresAuth: true },
-    },
-    {
-      path: '/messages/:userId',
-      name: 'conversation',
-      component: () => import('../views/ConversationView.vue'),
-      meta: { requiresAuth: true },
-    },
+    // Messages is a window over the game now (lib/modalRoute.ts); the old pages' links keep working. The auth guard asks for a
+    // login on the way (`windowRequiresAuth`).
+    { path: '/messages', redirect: { path: '/settlement', query: { messages: null } } },
+    { path: '/messages/:userId', redirect: (to) => ({ path: '/settlement', query: { messages: String(to.params.userId) } }) },
     {
       path: '/impressum',
       name: 'impressum',
@@ -333,17 +326,5 @@ router.beforeEach(async (to) => {
   const authRedirect = resolveAuthGuard(to, auth);
   if (authRedirect !== true) return authRedirect;
 
-  const player = usePlayerStore();
-  // zip 6a: founding (and the guided build-2-more-buildings onboarding that
-  // follows it) only ever happens on the landing page now — the world map
-  // never founds a settlement. So `/settlement` (world mode included) requires an
-  // already-founded settlement, and `/` itself is done being the founding
-  // surface once onboarding is complete.
-  if (to.name === 'landing' && player.hasFoundedSettlement && player.onboardingComplete) {
-    return { name: 'settlement', query: to.query, hash: to.hash };
-  }
-  if (to.name === 'settlement' && !player.hasFoundedSettlement) {
-    return { name: 'landing', query: to.query, hash: to.hash };
-  }
-  return true;
+  return resolveFoundingGuard(to, usePlayerStore());
 });

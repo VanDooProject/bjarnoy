@@ -65,16 +65,9 @@ public sealed record SiegeOutcome(
 /// </summary>
 /// <remarks>
 /// <para>
-/// Settlement conquest/capture is explicitly out of scope for issue #40
-/// phase 5 — razing (reducing the Longhouse to 0, which ends the
-/// settlement's own claim — <see cref="Settlement.LonghouseDisc"/>) is as far as
-/// this goes. Forcibly recalling guest (<see cref="Armies.ArmyMission.Support"/>)
-/// armies from a settlement razed out from under them is reasonable future
-/// polish, deliberately not implemented here — a razed settlement with no
-/// Longhouse is a slightly unusual state (no anchor, but still a settlement
-/// with a garrison, guests, and a resource stock) that the rest of the system
-/// needs to tolerate defensively rather than assume can never happen, not a
-/// new mechanic in its own right.
+/// Settlement conquest/capture is out of scope — razing (reducing the Longhouse to 0, <see cref="SiegeOutcome.SettlementRazed"/>)
+/// is as far as this goes. It ends the settlement: the caller deletes it, its other buildings belong to no one and the units and
+/// guests in them stand down (<c>docs/design/economy.md</c> section 5). This resolver only reports that the Longhouse fell.
 /// </para>
 /// </remarks>
 public static class SiegeResolver

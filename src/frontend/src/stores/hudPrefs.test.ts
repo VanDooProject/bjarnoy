@@ -123,8 +123,10 @@ describe('hudPrefs store', () => {
 
     // Reports sits above the quests and starts closed: its icon carries the unread count until the player opens it.
     const reportsDef = { open: false, collapsed: false, side: 'left', column: 0, align: 'bottom', order: 1 };
+    // Messages sits above the reports, closed the same way.
+    const messagesDef = { open: false, collapsed: false, side: 'left', column: 0, align: 'bottom', order: 2 };
 
-    it('defaults to every panel but reports open and expanded in the first spots', () => {
+    it('defaults to every panel but reports and messages open and expanded in the first spots', () => {
       stubLocalStorage();
       expect(useHudPrefsStore().panels).toEqual({
         construction: def('left', 'top'),
@@ -132,6 +134,7 @@ describe('hudPrefs store', () => {
         armies: def('right', 'bottom'),
         quests: def('left', 'bottom'),
         reports: reportsDef,
+        messages: messagesDef,
       });
     });
 
@@ -188,7 +191,26 @@ describe('hudPrefs store', () => {
         armies: def('right', 'bottom'),
         quests: def('left', 'bottom'),
         reports: reportsDef,
+        messages: messagesDef,
       });
+    });
+
+    it('gives a stored layout from before Messages existed its default Messages entry and keeps the rest', () => {
+      const backing = stubLocalStorage();
+      backing.set(
+        'bjarnoy.hudPanels',
+        JSON.stringify({
+          construction: def('left', 'top'),
+          garrison: def('right', 'top'),
+          armies: def('right', 'bottom'),
+          quests: { ...def('left', 'bottom'), open: false },
+          reports: { ...reportsDef, open: true },
+        }),
+      );
+      const panels = useHudPrefsStore().panels;
+      expect(panels.messages).toEqual(messagesDef);
+      expect(panels.quests.open).toBe(false);
+      expect(panels.reports.open).toBe(true);
     });
 
     it('drops entries in the old corner format back to their defaults', () => {

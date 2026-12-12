@@ -205,13 +205,17 @@ them. Foothills are single peaks on a hex touching a range (12% of those hexes),
   draws as Cone, a crest (any hex of a 1- or 2-hex piece, a hex carrying an exit) as Saddleback, a shoulder (every other hex)
   as Table or Corrie (hashed, half and half).
 - The placements (`PeakPlan`: pieces with name, anchor, rotation, cells, exits, range and kind, the 1-hex pieces' own bases,
-  spring slots, gorges) for the peak renderer (`TerrainSampler.PeakPlanFor/PeakPlanAt`, `peakPlanFor/peakPlanAt`).
+  spring slots, gorges) for the peak renderer (`TerrainSampler.PeakPlanFor/PeakPlanAt`, `peakPlanFor/peakPlanAt`). Every
+  other hex with open edges (its exits and its seams onto the piece's own hexes) draws a side base in place of the grass
+  base: the base with rock on the whole side of exactly those edges, turned to fit (`peakSideBase`, catalogue `sideBases`:
+  one per set of open edges up to rotation, thirteen in all). The rock below the grass is base art, so a piece's top sprite
+  never draws over a neighbour's base, and a hex drawn on its own shows rock down to the block's bottom on every open side.
 - Rivers ([river generation](./river-generation.md#rivers-on-generation-version-2-green-islands)): springs only on the
   pieces' water slots (a look of the slot that reads full or good in the placed rotation, `peakfall_ribbon7` only at full;
   else a plain spring of the shape; else none), picked by the usual K, spacing and farthest-point rule; mountains are closed
   to water except a 1-hex bend crossed straight as a gorge (`peakt_gorge1`); valleys are not carved.
 - The mountain giant: a range core of at least 7 hexes is its slot (footprint inside the core, off rivers), largest first; no
-  separate `giantmountain` search.
+  separate `giantmountain` search. On a `peak`-style world its hexes draw the core piece's peak parts, not the 7-hex giant art.
 - The eagle eyrie and start positions read the terrain as before.
 
 **Golden.** `src/shared/mountain-gen-v2-golden.json` (`scripts/mountain-gen-v2/regen-golden.sh`: island inputs from

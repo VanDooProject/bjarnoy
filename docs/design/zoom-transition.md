@@ -343,6 +343,15 @@ does.
   this repo's Node-environment Vitest setup (no DOM/Pixi), so it's covered
   by `e2e/pinch-zoom.spec.ts` instead, driving real two-finger touch via
   CDP's `Input.dispatchTouchEvent`.
+- Trackpad pinch: Chrome, Edge and Firefox send it as a wheel event with
+  `ctrlKey` set and small deltas; `wheelZoomFactor` zooms it 1:1 with the
+  fingers (capped per event at one zoom-button step, so ctrl + mouse wheel
+  doesn't jump). Safari on macOS sends `gesturestart`/`gesturechange`/
+  `gestureend` instead (cumulative `scale`); the renderer zooms on the change
+  in `scale` through the same `zoomBy()` (`gestureZoomFactor`) and follows the
+  same page-scroll rule as ctrl + wheel. iOS Safari also sends these for a
+  touch pinch, which the pointer handlers already zoom, so while a pointer is
+  down the gesture events only cancel the page zoom.
 
 ### 9.3 One route, zoom is the only switch
 

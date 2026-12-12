@@ -21,7 +21,7 @@ public sealed class FleetRisenLandEndpointsTests : IAsyncLifetime
 {
     private const string Owner = "sailing-owner";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -164,10 +164,10 @@ public sealed class FleetRisenLandEndpointsTests : IAsyncLifetime
     }
 
     private async Task<ArmyResponse> ArmyAsync(HttpClient client, Guid armyId) =>
-        (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct))!;
 
     private async Task<List<ArmyReportResponse>> ReportsAsync(HttpClient client, Guid worldId) =>
-        (await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<List<ArmyReportResponse>>($"/api/v1/worlds/{worldId}/army-reports", ApiFixture.StrictJson, Ct))!;
 
     private static HexPointResponse P(HexCoord hex) => new(hex.Q, hex.R);
 

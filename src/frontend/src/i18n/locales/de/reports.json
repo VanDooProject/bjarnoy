@@ -46,6 +46,7 @@
   "markRead": "Als gelesen markieren",
   "allReports": "Alle Berichte",
   "panel": {
-    "unread": "{count} ungelesen"
+    "unread": "{count} ungelesen",
+    "open": "Berichte öffnen"
   }
 }

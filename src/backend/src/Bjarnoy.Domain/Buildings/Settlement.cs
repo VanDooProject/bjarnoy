@@ -59,6 +59,13 @@ public sealed record Settlement
     public int MaxWaitingOrders => Math.Max(MinWaitingOrders, ConstructionSlots);
 
     /// <summary>
+    /// The waiting-queue cap for the owning account: <see cref="MaxWaitingOrders"/> when it is premium, else 0, plus the
+    /// <paramref name="extraQueueSlots"/> an admin granted the account, which count with and without premium. This is the one
+    /// rule; every caller that hands a cap to <c>PlanBuild</c>/<c>PlanRaze</c> or a response goes through it.
+    /// </summary>
+    public int MaxWaitingOrdersFor(bool premium, int extraQueueSlots) => (premium ? MaxWaitingOrders : 0) + extraQueueSlots;
+
+    /// <summary>
     /// Default cap on simultaneously queued/building orders on one hex
     /// (issue #158 stage 1d). The domain supports a level chain per hex from
     /// day one, but the capability ships switched off — every call site
@@ -1388,10 +1395,9 @@ public sealed record Settlement
     /// Only a <see cref="BuildingDefinition.AlsoOnInlandLakeShore"/> building (the fishing hut) cares.
     /// </param>
     /// <param name="maxWaitingOrders">
-    /// How many orders may sit in the waiting queue at once — 0 for
-    /// non-premium/anonymous play, <see cref="MaxWaitingOrders"/> for premium
-    /// (<c>SettlementService.QueueBuildAsync</c> decides which, from the
-    /// settlement's owning user).
+    /// How many orders may sit in the waiting queue at once — 0 without premium and without extra queue slots
+    /// (also for anonymous play), see <see cref="MaxWaitingOrdersFor"/> (<c>SettlementService.QueueBuildAsync</c>
+    /// passes it, from the settlement's owning user).
     /// </param>
     /// <param name="maxOrdersPerHex">
     /// How many orders (building + waiting) may target one hex at once —

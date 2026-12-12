@@ -70,7 +70,7 @@
       "founding": {
         "landMovement": "How fast settlers cross each ground.",
         "wildlifeCamps": "Strong camps can ambush settlers on the way.",
-        "realm": "A new settlement keeps its distance from your claim, towers included."
+        "realm": "Settlers found on a free spot outside every realm."
       },
       "beachCamp": {
         "founding": "Camp builders are trained at the same Cart Workshop as settlers.",
@@ -78,7 +78,7 @@
         "realm": "A camp claims one hex and joins your realm when it touches it."
       },
       "realm": {
-        "founding": "Where a new settlement may land is measured from every claim border, towers included.",
+        "founding": "Settlers found on a free spot.",
         "walls": "Walls stand inside your realm too, and need a level-5 Tower.",
         "wildlifeCamps": "Strong camps attack towers."
       },
@@ -323,7 +323,7 @@
       "reindeerherder": "A herder's hut and a pen of reindeer on open grassland — the settlement's first food building, available from the start.",
       "farm": "Grows food on open grassland, keeping the longhouse table full. Only buildable on a Wheat-soil island (a Pumpkin-soil island grows Pumpkin Farms instead), from Longhouse 4 behind a level-3 Reindeer Herder (it and Pumpkin Farm share one tech-tree card).",
       "storagehouse": "Extra room for the harvest, on grass. A resource stops being produced once it reaches the storage limit, so a full store wastes output.",
-      "tower": "A watch built on grass, sand, forest or plain bog moss at the border, pushing the claimed ground further out. A tower only claims ground, and only sees, while it is chained to one of your longhouses: it has to stand on ground that a longhouse or another connected tower claims. If a tower in the chain falls, every tower beyond it is cut off and claims nothing until the link is rebuilt. Cut-off towers do not count against your tower limit. Buildings the realm no longer reaches stop working and lose levels over time until your realm reaches them again; at level 0 they are gone.",
+      "tower": "A watch built on grass, sand, forest or plain bog moss at the border, pushing the claimed ground further out: one ring per level up to level 5, after that its levels (up to 25) add sight and 1% defence each. A tower only claims ground, and only sees, while it is chained to one of your longhouses: it has to stand on ground that a longhouse or another connected tower claims. If a tower in the chain falls, every tower beyond it is cut off and claims nothing until the link is rebuilt. Cut-off towers do not count against your tower limit. Buildings the realm no longer reaches stop working and lose levels over time until your realm reaches them again; at level 0 they are gone.",
       "fishinghut": "A dock over shallow water, fishing the shallows a farm never could. It also stands on stilts on a bog-lake shore, on a field with water on one, two or three sides.",
       "pumpkinfarm": "Pumpkins instead of grain on grass, yielding more than Farm. Only buildable on a Pumpkin-soil island (the game picks each island's soil, not the player); there it replaces the Farm.",
       "shrineofthor": "Raised to Thor on grass, behind a level-5 Smithy — the war god's favour raises the attack of your land units (+10% at level 1, +22% at level 5). A settlement holds only one shrine in total, of any god, and each god has at most one shrine on an island.",
@@ -1508,6 +1508,7 @@
     "mills": {
       "heading": "Mills",
       "body": "A mill makes nothing itself. It raises every building of its kind within reach by 5% per level: 50% at level 10 and 100% at level {max}. Its reach starts at one ring, the six hexes around it, and grows by one ring every four levels. Several mills add up.",
+      "onMap": "Select a Lumberjack, Farm or Bog-Ore Works to see which of your mills raise it: each one shows its share on the map. Point at a mill's mark or tap it for that mill's level; point at the selected building for all of them and the sum, which on a phone opens together with its ring.",
       "columns": {
         "mill": "Mill",
         "raises": "Raises",
@@ -1708,7 +1709,7 @@
       "heading": "Where a settlement can land",
       "land": "On a grass or sand hex your settlers can reach, except a giant's or a river hex.",
       "sea": "By sea, on a sand hex next to the sea.",
-      "spacing": "At least {hexes} hexes beyond every claim border in the world, towers included, yours and other players'.",
+      "spacing": "On a free spot.",
       "twice": "This is checked when the settlers set out and again when they arrive.",
       "taken": "If someone else took the spot meanwhile, the settlers wait there. You can send them on or recall them, and they head home on their own when their food runs low."
     },
@@ -1777,12 +1778,13 @@
     "intro": "The ground you hold is your realm, drawn on the map with a blue border. Other realms show their own colour: green for members of your guild, purple for guilds at peace with yours, red for everyone else. Where two realms meet, you see both borders side by side. The longhouse claims the first rings round itself; beyond them your realm only grows through towers at its border.",
     "claim": {
       "heading": "Your longhouse's claim",
-      "body": "The {longhouse} claims every hex up to {level1} hexes away from it at level 1, and up to {level2} hexes from level 2 on. That is as far as it reaches: higher longhouse levels do not move the border any further.",
-      "destroyed": "Once a settlement's longhouse is destroyed, that settlement claims nothing at all. Its towers keep their claim only if they stand within the claim of another longhouse of yours. Its centre no longer sees anything either: the ground around it is no longer in view. Towers still within the claim of another longhouse of yours keep their view."
+      "body": "The {longhouse} claims every hex up to {level1} hexes away from it at level 1, {level2} at level 2, {level3} at level 3 and {level4} from level 4 on. That is as far as it reaches: higher longhouse levels do not move the border any further.",
+      "destroyed": "Once a settlement's longhouse is destroyed, the settlement is gone. Its other buildings, towers included, belong to no one: they claim nothing and slowly decay. A realm that reaches them, yours or another player's, takes them over."
     },
     "towers": {
       "heading": "Towers push the border out",
-      "body": "From Longhouse level {level} you can build a {tower}. It claims the hexes around itself, as many rings as its level: level 1 claims its neighbours, level 2 two rings, and so on.",
+      "body": "From Longhouse level {level} you can build a {tower}. It claims the hexes around itself, as many rings as its level up to level {maxRings}: level 1 claims its neighbours, level 2 two rings, and so on.",
+      "levels": "From level {from} on a tower claims no more ground, but it keeps growing up to level {max}: it sees further and adds {percent}% defence per level when a settlement is attacked.",
       "rules": {
         "inside": "A tower has to stand inside your realm. Build one at the border and the border moves out round it.",
         "chain": "A tower may also stand on ground only another tower has claimed. Its rings then reach further still, so a realm grows tower by tower across an island.",
@@ -2145,7 +2147,8 @@
       "cardFreeCaption": "The card names what is missing.",
       "cardPremiumCaption": "The card adds the time, and how to turn on quick upgrade.",
       "shortLabel": "Short of resources",
-      "shiftLabel": "Holding Shift"
+      "shiftLabel": "Holding Shift",
+      "sceneCaption": "Hold Shift: a building you can upgrade now shows a gold arrow, one you can’t afford yet a clock. Click it to upgrade it."
     },
     "quickBuild": {
       "heading": "Quick build",
@@ -2157,7 +2160,10 @@
       "wallsLabel": "Walls",
       "walls": "With the Palisade in hand (your last building, or picked with Ctrl+click or Shift+click on its bubble in the ring menu), hold Ctrl (Cmd on a Mac) and drag from where the wall should start to where it should end. It runs straight, or with one bend. Let go and confirm to build it.",
       "refused": "If a building doesn't fit a field or you're short of something, nothing is built and you're told why.",
-      "free": "Without Premium you build through the ring menu."
+      "free": "Without Premium you build through the ring menu.",
+      "againCaption": "Hold Ctrl: the Farm you built last follows your mouse, green where it fits, red on the mountain. A click orders it.",
+      "modeCaption": "Build mode for the Farm: every tap orders one.",
+      "wallsCaption": "Hold Ctrl and drag: each field of the wall shows a Palisade, green where it can go, red where it can’t. Red fields are left out. Let go and confirm the order."
     },
     "army": {
       "heading": "Army orders",
@@ -2198,6 +2204,12 @@
       "premiumCaption": "A paw on every standing camp.",
       "loading": "Loading the map…",
       "techNote": "The paws are drawn by the world map renderer under the fog. The camp data only reaches the client for islands the player has seen."
+    },
+    "scene": {
+      "keys": {
+        "ctrl": "Ctrl",
+        "shift": "Shift"
+      }
     }
   },
   "historyNotes": {

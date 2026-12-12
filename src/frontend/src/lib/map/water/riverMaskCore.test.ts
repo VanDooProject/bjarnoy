@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { loadBaseCanvases } from '../../../../build/waterDryMasks';
 import { SOURCE_H, SOURCE_W, type Canvas } from './dryMaskCore';
 import { CAMP_FAMILIES } from '../campPlacement';
+import { TILE_ORIENTATIONS } from '../types';
+import peakCatalogue from '../../../../../shared/peak-catalogue.json';
 import { hasRiverWater, isRiverWater, RIVER_MASK_MIN_TEXELS, riverMaskHalf, riverTexelCount } from './riverMaskCore';
 
 const HALF_W = SOURCE_W / 2;
@@ -92,6 +94,18 @@ describe('hasRiverWater', () => {
   });
 });
 
+// The bases a peak water look draws under the river hex it stands on: every look's outflow base (springs, tarns, waterfall
+// pools) and the gorge base. The river flow runs on that hex, so each needs a river mask, or its stream stays flat.
+const PEAK_WATER_BASES = [...peakCatalogue.looks.map((look) => look.base), peakCatalogue.gorge.base];
+
+describe('hasRiverWater of peak water bases', () => {
+  it('lets every peak water look base in and keeps the plain range bases out', () => {
+    expect(PEAK_WATER_BASES.length).toBeGreaterThan(1);
+    for (const base of PEAK_WATER_BASES) expect(hasRiverWater(`${base}_E_base`), base).toBe(true);
+    for (const piece of peakCatalogue.pieces) if (piece.base) expect(hasRiverWater(`${piece.base}_E_base`), piece.base).toBe(false);
+  });
+});
+
 // The vendored atlas is a gitignored submodule: absent where it was not checked out, then the check is skipped.
 const vendored = existsSync(resolve(__dirname, '../../../../vendor/bg_assets_hextile/atlas/terrain-4.json'));
 
@@ -119,6 +133,20 @@ describe('river masks of the vendored art', () => {
       expect(riverTexelCount(canvas), name).toBeGreaterThanOrEqual(RIVER_MASK_MIN_TEXELS);
       const water = riverMaskHalf(canvas).reduce((n, v) => n + (v >= 128 ? 1 : 0), 0);
       expect(water, name).toBeGreaterThan(200);
+    }
+  }, 120_000);
+
+  it.skipIf(!vendored)('cover the stream of every peak water look base, from every camera', async () => {
+    const bases = await loadBaseCanvases();
+    for (const base of PEAK_WATER_BASES) {
+      for (const orientation of TILE_ORIENTATIONS) {
+        const name = `${base}_${orientation}_base`;
+        const frame = bases.get(name);
+        expect(frame, name).toBeDefined();
+        expect(riverTexelCount(frame!.canvas), name).toBeGreaterThanOrEqual(RIVER_MASK_MIN_TEXELS);
+        const water = riverMaskHalf(frame!.canvas).reduce((n, v) => n + (v >= 128 ? 1 : 0), 0);
+        expect(water, name).toBeGreaterThan(100);
+      }
     }
   }, 120_000);
 });

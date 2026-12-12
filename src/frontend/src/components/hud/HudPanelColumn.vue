@@ -1,20 +1,20 @@
 <script setup lang="ts">
 // Desktop settlement view: the vertical icon column at the map's bottom left. Top to bottom: the building info switch, then
-// one icon per dockable panel (Construction, Garrison, Armies, Quests, Reports) that has something to show right now (Construction is
-// the exception: its icon is always there, dimmed and disabled while nothing is being built). A panel icon
+// one icon per dockable panel (Construction, Garrison, Armies, Quests, Reports, Messages) that has something to show right now (Construction
+// and Reports are the exceptions, and Messages for a signed-in player: their icons are always there, dimmed and disabled while there is nothing to list). A panel icon
 // collapses its panel to just the icon and opens it again (pressed = open), and a collapsed icon carries a count badge for
 // what waits in its panel; the panels themselves are HudPanelDock's.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
-import { useHudPanelContent, useHudPanelCounts } from '../../composables/useHudPanelContent';
+import { useHudPanelContent, useHudPanelCounts, useHudPanelIconShown } from '../../composables/useHudPanelContent';
 import { useHudPanelShown } from '../../composables/useHudPanelShown';
 import { useHudRail } from '../../composables/useHudRail';
 import { animate, motionEnabled } from '../../lib/motion';
 import { useQuests } from '../../composables/useQuests';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
 import { COLUMN_BUTTON_GAP, HUD_PANEL_IDS, HUD_PANEL_LABEL_KEYS, type HudPanelId } from '../../lib/hud/hudPanelDock';
-import { CROSSED_SWORDS_PATHS } from '../../lib/hud/iconPaths';
+import { CROSSED_SWORDS_PATHS, SPEECH_BUBBLE_PATH } from '../../lib/hud/iconPaths';
 import ReportKindIcon from '../battle/ReportKindIcon.vue';
 import QuestIcon from '../onboarding/QuestIcon.vue';
 import BuildingInfoToggle from './BuildingInfoToggle.vue';
@@ -24,14 +24,24 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const prefs = useHudPrefsStore();
 const content = useHudPanelContent();
 const counts = useHudPanelCounts();
+const iconShown = useHudPanelIconShown();
 const { shown, heldOpen } = useHudPanelShown();
 const { hasNew } = useQuests();
 
 const label = (id: HudPanelId) => t(HUD_PANEL_LABEL_KEYS[id] as 'hud.buildQueue.title');
 
-// Construction is always in the column; the others only while their panel has something to show.
-const icons = computed(() => HUD_PANEL_IDS.filter((id) => id === 'construction' || content[id].value));
-const isEmpty = (id: HudPanelId) => id === 'construction' && !content.construction.value;
+// Which icons the column has (useHudPanelContent.ts); an always-there icon is dimmed and disabled while its panel has nothing.
+const icons = computed(() => HUD_PANEL_IDS.filter((id) => iconShown[id].value));
+const isEmpty = (id: HudPanelId) => !content[id].value;
+const EMPTY_TITLE_KEYS: Partial<Record<HudPanelId, 'hud.panelColumn.constructionEmpty' | 'hud.panelColumn.reportsEmpty' | 'hud.panelColumn.messagesEmpty'>> = {
+  construction: 'hud.panelColumn.constructionEmpty',
+  reports: 'hud.panelColumn.reportsEmpty',
+  messages: 'hud.panelColumn.messagesEmpty',
+};
+const title = (id: HudPanelId) => {
+  const key = EMPTY_TITLE_KEYS[id];
+  return isEmpty(id) && key ? t(key) : t('hud.panelColumn.toggle', { panel: label(id) });
+};
 // The badge: only on a collapsed icon (panel closed, not held open) and only for a count above zero.
 const badge = (id: HudPanelId) => (!prefs.panels[id].open && !shown[id].value && counts[id].value > 0 ? counts[id].value : 0);
 const ariaLabel = (id: HudPanelId) => (badge(id) ? t('hud.panelColumn.withCount', { panel: label(id), count: badge(id) }) : label(id));
@@ -75,7 +85,7 @@ onUnmounted(() => observer?.disconnect());
       :class="{ 'hud-panel-column__button--empty': isEmpty(id) }"
       :disabled="heldOpen[id].value || isEmpty(id)"
       :aria-label="ariaLabel(id)"
-      :title="isEmpty(id) ? t('hud.panelColumn.constructionEmpty') : t('hud.panelColumn.toggle', { panel: label(id) })"
+      :title="title(id)"
       @click="prefs.togglePanel(id)"
     >
       <!-- Construction: a hammer. -->
@@ -93,6 +103,10 @@ onUnmounted(() => observer?.disconnect());
         <path v-for="d in CROSSED_SWORDS_PATHS" :key="d" :d="d" />
       </svg>
       <ReportKindIcon v-else-if="id === 'reports'" kind="letter" />
+      <!-- Messages: a speech bubble. -->
+      <svg v-else-if="id === 'messages'" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+        <path :d="SPEECH_BUBBLE_PATH" />
+      </svg>
       <QuestIcon v-else />
       <span v-if="badge(id)" class="hud-count-badge" :data-testid="`hud-panel-badge-${id}`" aria-hidden="true">{{ badge(id) }}</span>
       <!-- A collapsed tray cannot show its "new" dot itself; the quest count badge wins over it. -->

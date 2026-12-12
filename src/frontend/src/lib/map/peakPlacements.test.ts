@@ -1,11 +1,12 @@
 // The peak plan turned into renderer placements (`peakPlacements.ts`): every piece is covered, springs and gorges become their
 // water looks from the river tiles alone.
 import { describe, expect, it } from 'vitest';
+import catalogueJson from '../../../../shared/peak-catalogue.json';
 import mountainGoldenJson from '../../../../shared/mountain-gen-v2-golden.json';
 import { coordKey } from '../hex/coords';
 import { PEAK_ROTATION_ORIENTATION } from './peakPieces';
 import { peakPlacementsFor } from './peakPlacements';
-import { PEAK_GORGE_LOOK, peakKey, type PeakPiece, type PeakPlan } from './peakRule';
+import { PEAK_DIRS, PEAK_GORGE_LOOK, peakKey, peakSideBase, type PeakPiece, type PeakPlan } from './peakRule';
 import { emptyRiverStats, generateRiversWithBogs } from './riverGenerator';
 import {
   COMPACT_GENERATION,
@@ -52,9 +53,25 @@ function build(g: GoldenIsland) {
   return { world, plan, rivers, riverAt: (q: number, r: number) => byKey.get(coordKey({ q, r })) };
 }
 
+/** Every hex of `piece` with open edges, in cell order, with the side base of its open edges (computed here, not via openSides). */
+function expectedSideBases(piece: PeakPiece) {
+  const out = [];
+  for (const [q, r] of piece.cells) {
+    const dirs = new Set(piece.exits.filter((e) => e.q === q && e.r === r).map((e) => e.dir));
+    PEAK_DIRS.forEach(([dq, dr], k) => {
+      if (piece.cells.some(([cq, cr]) => cq === q + dq && cr === r + dr)) dirs.add(k);
+    });
+    if (dirs.size === 0) continue;
+    const side = peakSideBase([...dirs])!;
+    out.push({ cell: { q, r }, family: side.base, orientation: PEAK_ROTATION_ORIENTATION[side.rot] });
+  }
+  return out;
+}
+
 describe('peakPlacementsFor on version-2 compact islands', () => {
-  it('places every piece on mountain terrain, turned as the plan says', () => {
+  it('places every piece on mountain terrain, turned as the plan says, with a side base under every exit hex', () => {
     expect(islands.length).toBeGreaterThan(0);
+    let sided = 0;
     for (const g of islands) {
       const { world, plan, riverAt } = build(g);
       const placements = peakPlacementsFor(plan, riverAt);
@@ -76,11 +93,13 @@ describe('peakPlacementsFor on version-2 compact islands', () => {
               },
             ]);
           } else {
-            expect(p.bases).toEqual([]);
+            expect(p.bases).toEqual(expectedSideBases(piece));
+            if (piece.cells.length > 1) sided++;
           }
         }
       });
     }
+    expect(sided).toBeGreaterThan(0);
   }, 60_000);
 
   it('draws every river spring on a slot as the slot look, its water leaving where the river does', () => {
@@ -97,7 +116,11 @@ describe('peakPlacementsFor on version-2 compact islands', () => {
         expect(p.anchor).toEqual({ q: slot.anchorQ, r: slot.anchorR });
         expect(p.orientation).toBe(PEAK_ROTATION_ORIENTATION[slot.rotation]);
         expect(p.outflow).toEqual({ cell: { q: t.q, r: t.r }, direction: t.outDirection });
-        expect(p.bases).toEqual([{ cell: { q: t.q, r: t.r }, family: slot.base, orientation: PEAK_ROTATION_ORIENTATION[slot.rotation] }]);
+        const piece = plan.pieces.find((x) => x.cells.some(([q, r]) => q === t.q && r === t.r))!;
+        expect(p.bases).toEqual([
+          { cell: { q: t.q, r: t.r }, family: slot.base, orientation: PEAK_ROTATION_ORIENTATION[slot.rotation] },
+          ...expectedSideBases(piece).filter((b) => b.cell.q !== t.q || b.cell.r !== t.r),
+        ]);
       }
       // a slot without a river spring stays the plain piece
       const springCells = new Set(rivers.filter((t) => t.shape === 'spring').map((t) => coordKey(t)));
@@ -150,5 +173,53 @@ describe('peakPlacementsFor at a gorge', () => {
     const [p] = peakPlacementsFor(plan, () => undefined);
     expect(p!.piece).toBe('peaksc_bend');
     expect(p!.bases).toEqual([{ cell: { q: 0, r: 3 }, family: 'peaksc_bend_base', orientation: PEAK_ROTATION_ORIENTATION[3] }]);
+  });
+});
+
+describe('peakSideBase', () => {
+  const catalogue = catalogueJson as unknown as {
+    pieces: Array<{ name: string; cells: number[][]; exits: Array<[number[], number]>; base?: string; baseRot?: number }>;
+    looks: Array<{ name: string; cells: number[][]; exits: Array<[number[], number]> }>;
+    sideBases: Array<{ base: string; edges: number[] }>;
+  };
+  const turned = (ks: number[], by: number) => ks.map((k) => (((k + by) % 6) + 6) % 6).sort();
+
+  it('has one base per set of open edges up to rotation: thirteen, all distinct', () => {
+    expect(catalogue.sideBases).toHaveLength(13);
+    const seen = new Set<string>();
+    for (let mask = 1; mask < 64; mask++) {
+      const dirs = [0, 1, 2, 3, 4, 5].filter((k) => mask & (1 << k));
+      const side = peakSideBase(dirs)!;
+      const edges = catalogue.sideBases.find((b) => b.base === side.base)!.edges;
+      expect(turned(edges, side.rot)).toEqual(dirs);
+      seen.add(side.base);
+    }
+    expect(seen.size).toBe(13);
+  });
+
+  it('has a side base for every hex of every piece and look in the catalogue, in every rotation', () => {
+    for (const p of [...catalogue.pieces, ...catalogue.looks]) {
+      for (const [q, r] of p.cells) {
+        const ks = p.exits.filter(([c]) => c[0] === q && c[1] === r).map(([, k]) => k);
+        PEAK_DIRS.forEach(([dq, dr], k) => {
+          if (p.cells.some(([cq, cr]) => cq === q! + dq && cr === r! + dr)) ks.push(k);
+        });
+        if (ks.length === 0) continue;
+        for (let rot = 0; rot < 6; rot++) expect(peakSideBase(ks.map((k) => (k + rot) % 6)), `${p.name} ${q},${r}`).toBeDefined();
+      }
+    }
+  });
+
+  it("gives every 1-hex piece, in every rotation, its own base with rock under its exits", () => {
+    const own = catalogue.pieces.filter((p) => p.base);
+    expect(own).toHaveLength(6);
+    for (const p of own) {
+      for (let rot = 0; rot < 6; rot++) {
+        const side = peakSideBase(p.exits.map(([, k]) => (k + rot) % 6))!;
+        expect(side.base).toBe(p.base);
+        const edges = catalogue.sideBases.find((b) => b.base === side.base)!.edges;
+        expect(turned(edges, side.rot)).toEqual(turned(p.exits.map(([, k]) => k), rot));
+      }
+    }
   });
 });

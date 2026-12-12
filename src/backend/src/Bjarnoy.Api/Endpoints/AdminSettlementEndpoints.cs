@@ -7,6 +7,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Shrines;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -113,7 +114,8 @@ public static class AdminSettlementEndpoints
     private static async Task<Results<Ok<SettlementResponse>, NotFound>> Get(
         Guid settlementId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -124,14 +126,15 @@ public static class AdminSettlementEndpoints
         }
 
         var (entity, clock) = found.Value;
-        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound>> GrantResources(
         Guid settlementId,
         GrantResourcesRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -145,14 +148,15 @@ public static class AdminSettlementEndpoints
         }
 
         var clock = result.Clock!.Value;
-        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<CompleteQueuesResponse>, NotFound>> CompleteQueues(
         Guid settlementId,
         CompleteQueuesRequest? request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -169,13 +173,13 @@ public static class AdminSettlementEndpoints
         return TypedResults.Ok(new CompleteQueuesResponse(
             result.CompletedBuilds,
             result.CompletedTraining,
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
     }
 
     private static async Task<Results<Ok<AdminSettlementLayoutResponse>, NotFound>> GetLayout(
         Guid settlementId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -249,7 +253,8 @@ public static class AdminSettlementEndpoints
         int r,
         PlaceBuildingRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -267,7 +272,7 @@ public static class AdminSettlementEndpoints
             settlementId, new HexCoord(q, r), type, request.Level, cancellationToken);
 
         return await BuildingEditResult(
-            result, request.Level, db, time,
+            result, request.Level, db, players, time,
             settlement => new AdminPlaceBuildingResponse(
                 settlement,
                 result.Warning == AdminBuildingEditWarning.PlacedOnRiverHex ? ["placedOnRiverHex"] : []),
@@ -279,20 +284,22 @@ public static class AdminSettlementEndpoints
         int q,
         int r,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         var result = await settlements.RazeBuildingAsync(settlementId, new HexCoord(q, r), cancellationToken);
 
-        return await BuildingEditResult(result, level: null, db, time, settlement => settlement, cancellationToken);
+        return await BuildingEditResult(result, level: null, db, players, time, settlement => settlement, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> AdjustGarrison(
         Guid settlementId,
         AdjustGarrisonRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -330,12 +337,12 @@ public static class AdminSettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     /// <summary>Shared shaping of a <see cref="AdminBuildingEditServiceResult"/> into the two rejection HTTP shapes and the happy one.</summary>
     private static async Task<Results<Ok<T>, NotFound, ValidationProblem>> BuildingEditResult<T>(
-        AdminBuildingEditServiceResult result, int? level, GameDbContext db, TimeProvider time, Func<SettlementResponse, T> shape,
+        AdminBuildingEditServiceResult result, int? level, WorldDbContext db, IPlayerDirectory players, TimeProvider time, Func<SettlementResponse, T> shape,
         CancellationToken cancellationToken)
     {
         switch (result.Outcome)
@@ -367,7 +374,7 @@ public static class AdminSettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(shape(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken)));
     }
 
     /// <summary>Wire name (or enum name) to <see cref="BuildingType"/> — same lookup <see cref="SettlementEndpoints"/> uses for a player's build.</summary>
@@ -409,7 +416,8 @@ public static class AdminSettlementEndpoints
         int r,
         SetBuildingLevelRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -435,14 +443,15 @@ public static class AdminSettlementEndpoints
         }
 
         var clock = result.Clock!.Value;
-        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, ValidationProblem>> GrantRune(
         Guid settlementId,
         GrantRuneRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -477,7 +486,7 @@ public static class AdminSettlementEndpoints
         }
 
         var clock = result.Clock!.Value;
-        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+        return TypedResults.Ok(await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static bool TryParseRuneType(string value, out RuneType type)

@@ -345,7 +345,7 @@ test('the pre-founding view has no header band or dead in-game nav, only How to 
 });
 
 // Returning-player nav work: Leaderboards requires `auth.isAuthenticated`
-// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Reports/Guild stay
+// (useHudNavEntries.ts), so an anonymous founder still doesn't get it; Guild stays
 // unconditioned, and the returning-player menu doesn't disappear once
 // founded — it just moves from being the pre-founding header's only content
 // into HudNav's own anonymous-state slot (HudNav.vue's `v-else`).
@@ -354,12 +354,12 @@ test('founding a settlement swaps the pre-founding header for the real in-game n
   const settlement = await SettlementPage.openLanding(page);
   await settlement.claimLandfall();
 
-  // Reports/Guild live in the returning-player menu, not inline.
+  // Guild lives in the returning-player menu, not inline; Reports has its icon in the panel column.
   await expect(page.getByRole('link', { name: 'Reports', exact: true })).toHaveCount(0);
   await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
   await page.getByTestId('returning-player-trigger').click();
   const menu = page.getByTestId('returning-player-menu');
-  await expect(menu.getByRole('menuitem', { name: 'Reports', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Reports', exact: true })).toHaveCount(0);
   await expect(menu.getByRole('menuitem', { name: 'Guild', exact: true })).toBeVisible();
   await expect(menu.getByRole('menuitem', { name: 'Leaderboards', exact: true })).toHaveCount(0);
   // Founded: the landing page is no destination any more.

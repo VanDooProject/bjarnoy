@@ -53,6 +53,11 @@
   damage to buildings on land") in the MD design docs under `docs/design/` — the doc for that topic, or a new one if none fits
 - only things that make sense and are settled (a closed rule, not a half-thought or a question still being discussed)
 - ask me before saving: name the doc and the exact text, and write it only after I say yes
+- show proposed doc text (dev docs, player docs, AGENTS.MD) as a Markdown blockquote (`> ...`) under a line naming the doc and
+  the place it goes (`path:line`, which bullet it replaces), one quote per doc; a change inside a sentence is written as
+  the quoted words being added or removed
+- when asking about that text with `AskUserQuestion`, put the same blockquote into the option's `preview` too: while the
+  question dialog is open, chat text written before it may not be visible
 - write down only what I asked for or decided: no "not planned" / "won't do" entries unless I explicitly list something as a
   don't or no-go
 
@@ -190,6 +195,10 @@
 - a session started for side work runs the same check itself before it
   changes anything, and reports back instead of duplicating the work when
   something already covers it
+- an orchestrator squash-merges the PRs of the work it orchestrates itself, without asking me, once a PR's goal is
+  implemented and done: its part of the agreed plan is built, the review has no open blocking findings, and CI is green
+  on the current head (squash rules above). Don't ask me "merge now?" for such a PR. A PR that isn't done yet, or a
+  merge that changes the agreed plan or scope, still waits for me
 
 # scheduled check-ins / send_later
 - don't poll on a fixed timer for something only I can unblock. A recurring
@@ -329,6 +338,9 @@
   `.waterEnabled`, `.lakesEnabled`, `.fogEnabled`, or `animationPreference.effective` for buildings), never the raw device
   flag or a direct `matchMedia('(prefers-reduced-motion: reduce)')` / CSS `@media (prefers-reduced-motion)`. New motion that
   fits no existing kind gets its own row in that settings screen first, so the player can override it there
+- reduced motion is for big motions (things that travel across the screen, spin, zoom or move the view), not for small
+  animations and eye candy (a box changing its size in place, a short fade, a number ticking). Those stay the same under
+  reduced motion; don't add a separate reduced variant for them
 
 # interaction between u (AI) and user (me)
 
@@ -349,6 +361,10 @@
 - if u take screenshots always show the in chat to me too
 - a question that refers to text, a list or a proposal ("as shown", "the text above", "save this") comes after that text in the
   chat: write it out in full first, then ask. Never ask about content the chat doesn't show
+- a question or decision about PRs (which to merge, which to merge `main` into, which to close, which order) never names them
+  by number alone. For each PR give its title or what it does in a few words, say what the question is actually about
+  (e.g. why `main` has to go in, what conflicts or blocks), and give the trade-off of each option (what it costs, what it
+  risks, what it unblocks). Same for branches, sessions and issues: a bare `#772 or #608?` is not a question I can answer
 - for planning u can use a opus or fable subtask/subagent
 - a request for an artifact means UI or other design work: show what it looks like (mockups on real screenshots
   of the game, the variants side by side, how each state and entry point looks on desktop and phone), not a plan
@@ -387,9 +403,9 @@
   Do this before claiming backend changes are unverified — `dotnet build`/
   `dotnet test` against `src/backend/Bjarnoy.slnx` should run for real, not
   be skipped with a "no SDK in this sandbox, please let CI confirm" note.
-  (The PostgreSQL half of the integration suite and `Bjarnoy.AppHost.Tests`
-  need a working Docker daemon — which this sandbox has, see the Docker
-  bullet below.)
+  (The Infrastructure and Api integration test projects, which run on
+  PostgreSQL, and `Bjarnoy.AppHost.Tests` need a working Docker daemon —
+  which this sandbox has, see the Docker bullet below.)
 - Blender is installable the same way (`sudo apt-get install -y blender`)
   for anything touching 3D/tile-art asset work.
 - **short version (vendored art, needed for `npm run build`/vite/tests): not a plain `git clone`.** `add_repo`
@@ -446,11 +462,11 @@
   `postgres:18-alpine`, `testcontainers/ryuk` all pull and run), so the
   Docker-dependent suites run for real here — "no Docker in the sandbox" is
   not a valid reason to skip them or defer them to CI:
-  - `dotnet test --project tests/Bjarnoy.Api.IntegrationTests` (from
-    `src/backend`) — Testcontainers starts a real PostgreSQL container.
-    `PostgreSqlFixture` silently **skips** its tests instead of failing when
-    the container can't start, so check the summary says `skipped: 0`
-    before claiming the Postgres half was covered.
+  - `dotnet test --project tests/Bjarnoy.Infrastructure.Tests` and
+    `dotnet test --project tests/Bjarnoy.Api.IntegrationTests` (from
+    `src/backend`) — Testcontainers starts a real PostgreSQL container
+    (`PostgresTestServer`, one per test run). Every test there needs it:
+    without a working Docker daemon the fixture fails and so does every test.
   - `Bjarnoy.AppHost.Tests` (full Aspire orchestration: Postgres container +
     API + Vite dev server + .NET Playwright Chromium) also passes, but needs
     the same prep as CI's `aspire-e2e.yml`, otherwise it just hangs until

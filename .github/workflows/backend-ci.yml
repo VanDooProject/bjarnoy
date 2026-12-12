@@ -49,8 +49,9 @@ jobs:
       - name: Infrastructure tests
         run: dotnet test --project tests/Bjarnoy.Infrastructure.Tests --configuration Release --no-build --report-xunit-trx --report-xunit-trx-filename infrastructure.trx --results-directory ${{ runner.temp }}/test-results
 
-      # Runs the SQLite suite and, because GitHub runners have Docker, the
-      # Testcontainers PostgreSQL suite as well.
+      # Every test project that touches the database runs against a
+      # Testcontainers PostgreSQL server (GitHub runners have Docker); the
+      # run fails, rather than skips, when the container cannot start.
       #
       # appsettings.Development.json turns EF Core's per-command SQL logging
       # up to Information, which the test host inherits (WebApplicationFactory
@@ -76,7 +77,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
-  # The migration sets are generated from the model, so they can silently fall
+  # The migration set is generated from the model, so it can silently fall
   # out of step with it. This fails the build when they have.
   migrations-up-to-date:
     runs-on: ubuntu-latest
@@ -103,15 +104,11 @@ jobs:
       - name: Check for model changes with no migration
         run: |
           set -euo pipefail
-          for provider in Sqlite PostgreSql; do
-            echo "::group::$provider"
-            # `migrations has-pending-model-changes` exits non-zero when the
-            # model has moved on from the last migration.
-            dotnet ef migrations has-pending-model-changes \
-              --project "src/Bjarnoy.Migrations.$provider" \
-              --startup-project "src/Bjarnoy.Migrations.$provider"
-            echo "::endgroup::"
-          done
+          # `migrations has-pending-model-changes` exits non-zero when the
+          # model has moved on from the last migration.
+          dotnet ef migrations has-pending-model-changes \
+            --project src/Bjarnoy.Migrations.PostgreSql \
+            --startup-project src/Bjarnoy.Migrations.PostgreSql
 
   # `has-pending-model-changes` above only compares the model against the
   # model snapshot, which is kept in sync with whatever a migration file
