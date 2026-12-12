@@ -3678,4 +3678,31 @@ describe('WorldModel first claim (holders)', () => {
     expect(model.holderOf(contested.q, contested.r)).toBe(own.id);
     expect(model.holderOf(at.q + 4, at.r)).toBe(rival.id);
   });
+
+  it('moves a hex from one holder to the next: the previous holder no longer counts it and the tile belongs to the new holder', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    own.level = 2;
+    const rival = rivalAt(model, '01900000-0000-7000-8000-0000000000bb', at.q + 5, at.r);
+    const moving = { q: at.q + 3, r: at.r };
+    const ownDisc = hexesOfDiscs([{ ...at, radius: 3 }]);
+
+    // The own ground arrives with the snapshot (not through a holders answer), then an answer names only the rival.
+    model.applyServerSnapshot(own.id, {
+      level: own.level,
+      resources: own.resources,
+      rates: own.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [],
+      realm: [{ settlementId: own.id, discs: [{ ...at, radius: 3 }], held: runsOf(ownDisc) }],
+    });
+    expect(model.holderOf(moving.q, moving.r)).toBe(own.id);
+    expect(model.claimedHexCount(own.id)).toBe(ownDisc.length);
+
+    model.applyClaimHolders([holderOfHexes(rival.id, [moving])]);
+    expect(model.holderOf(moving.q, moving.r)).toBe(rival.id);
+    expect(model.getTile(moving.q, moving.r).ownerId).toBe(rival.id);
+    expect(model.claimedHexCount(own.id)).toBe(ownDisc.length - 1);
+    expect(model.claimedHexCount(rival.id)).toBe(1);
+  });
 });
