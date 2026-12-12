@@ -128,6 +128,10 @@ public class GameDbContext(DbContextOptions<GameDbContext> options)
 
     public DbSet<PlayerExploredChunkEntity> PlayerExploredChunks => Set<PlayerExploredChunkEntity>();
 
+    public DbSet<RealmClaimCoverageEntity> RealmClaimCoverage => Set<RealmClaimCoverageEntity>();
+
+    public DbSet<IslandClaimStateEntity> IslandClaimStates => Set<IslandClaimStateEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);

@@ -106,6 +106,17 @@ public sealed class ConcurrentWriteExecutor(
         "IX_build_orders_SettlementId_Q_R_TargetLevel",
     };
 
+    /// <summary>
+    /// The primary keys of an island's stored claim coverage (<c>docs/tech/realm-claims.md</c>): two requests recomputing the same island
+    /// from the same stored state insert the same new rows (or the island's first state row), and PostgreSQL aborts the batch at the
+    /// INSERT before EF inspects the version check. The re-run reads what the winner stored.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> IslandClaimPrimaryKeys = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "PK_realm_claim_coverage",
+        "PK_island_claim_state",
+    };
+
     /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
     internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
 
@@ -128,7 +139,7 @@ public sealed class ConcurrentWriteExecutor(
     /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
-    /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
+    /// which is the same lost race seen through a different error, one on <see cref="IslandClaimPrimaryKeys"/> (a concurrent recompute of the island's coverage), and one on <see cref="ExploredChunkPrimaryKey"/>
     /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row).
     /// </summary>
     internal static bool IsRetryable(Exception exception)
@@ -142,7 +153,7 @@ public sealed class ConcurrentWriteExecutor(
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || IslandClaimPrimaryKeys.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
                     return true;
             }
         }
