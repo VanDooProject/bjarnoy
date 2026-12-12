@@ -66,6 +66,9 @@ test.describe('settlement view interactions', { tag: '@g2' }, () => {
     await page.keyboard.down('ArrowRight');
     await page.waitForTimeout(600);
     await page.keyboard.up('ArrowRight');
+    // A released key still finishes the rest of its press step, so the camera can keep moving after the keyup:
+    // read the hover only once the pan has come to rest, not on its first change.
+    await expect.poll(() => page.evaluate(() => window.__settlementRenderer().keyPanning)).toBe(false);
     await expect.poll(hovered).not.toBe(before);
     const afterPan = await hovered();
 

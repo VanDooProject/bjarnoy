@@ -4965,8 +4965,12 @@ export class HexMapRenderer {
     return this.dragging || !!this.cameraAnim || this.wheeling || this.keyPanning;
   }
 
-  /** Arrow keys are panning the camera: a gesture like a drag (see isInteracting), ended by tickKeyPan's rebuild. */
-  private get keyPanning(): boolean {
+  /**
+   * Arrow keys are panning the camera: a gesture like a drag (see isInteracting), ended by tickKeyPan's rebuild.
+   * Stays true after the keyup while the press still owes part of its `KEY_STEP_PX` step, so e2e waits for this to
+   * clear before reading where the pan ended.
+   */
+  get keyPanning(): boolean {
     return this.heldArrowKeys.size > 0;
   }
 
