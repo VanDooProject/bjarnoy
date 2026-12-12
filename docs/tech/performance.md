@@ -480,6 +480,28 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Intro smoke (measured 2026-12-12)
+
+The landing intro's smoke columns were a flat colour masked by the rising fog texture, masked again by the swaying
+puffs. Both masks have moving content, so Chrome re-rasters both mask regions on the CPU every frame. They are now
+drawn into one small canvas per layer (`src/frontend/src/intro/smokeCanvas.ts`, `IntroSmoke.vue`): puffs as alpha,
+the texture kept where they are (`source-in`), then tinted (`source-atop`); half the screen resolution, at most
+0.5 canvas px per scene unit (the texture's own), at most 30 redraws a second. The picture is the same (screenshots
+at a fixed animation time differ only in the loading button).
+
+Headless Chromium (software raster), 5 s of tracing, summed thread time in ms:
+
+| Scene, window | Raster before | Raster after | Main frame before | Main frame after |
+|---|---|---|---|---|
+| Hall behind the landing page, 1440×900 @1 | 9322 | 31 | 727 | 1326 |
+| Hall behind the landing page, 412×915 @2.6 | 9422 | 19 | 964 | 1811 |
+| Sending beat, 1440×900 @1 | 2214 | 1036 | 618 | 1213 |
+| Sending beat, 412×915 @2.6 | 7065 | 2806 | 2310 | 3464 |
+
+The main-frame time that comes back is mostly `Commit` (the canvas bitmaps handed to the compositor), which software
+compositing pays in copies; on a GPU it is a texture handoff. The sending beat keeps its other masks (the horizon and
+shore fog bands), which is the raster left there. Desktop GPU numbers: pending.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,
