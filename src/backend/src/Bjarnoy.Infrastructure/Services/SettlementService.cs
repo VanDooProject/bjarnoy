@@ -375,7 +375,7 @@ public sealed class SettlementService(
         // Only a candidate clearing both phases against every neighbour is
         // accepted.
         var neighbours = await _dbContext.Settlements
-            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
+            .Where(s => s.WorldId == worldId)
             .Select(s => new
             {
                 s.Id,
@@ -395,11 +395,12 @@ public sealed class SettlementService(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
+        // The claims resolve over the whole world (realms of other islands compete too); only this island's settlements are neighbours.
         var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
             _dbContext, worldId, neighbourRows,
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
             giants: null, cancellationToken).ConfigureAwait(false)).Realms;
-        var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
+        var snapshots = neighbourRows.Where(n => n.IslandId == islandId).Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
         switch (Founding.CheckSpacing(coord, snapshots, MinimumSpacing, FoundingSafetyMargin))

@@ -4,7 +4,8 @@ namespace Bjarnoy.Infrastructure.Entities;
 /// One row of a realm's stored claim coverage (<c>docs/tech/realm-claims.md</c>, "Storage"): the realm of
 /// <see cref="PlayerKey"/> on <see cref="IslandId"/> covers the hex (<see cref="Q"/>, <see cref="R"/>) with its connected claim and
 /// has done so since <see cref="Since"/>, whether it holds the hex or not. The primary key is
-/// <c>(WorldId, Q, R, PlayerKey)</c>: a hex has at most one row per realm of the island it lies on.
+/// <c>(WorldId, IslandId, Q, R, PlayerKey)</c>: a hex has at most one row per realm (a player's realms on different islands can
+/// both cover the same sea hex).
 /// </summary>
 public class RealmClaimCoverageEntity
 {
@@ -26,18 +27,16 @@ public class RealmClaimCoverageEntity
 }
 
 /// <summary>
-/// The concurrency token of one island's coverage rows (<c>docs/tech/realm-claims.md</c>, "Storage"). Every write of the island's
+/// The concurrency token of a world's coverage rows (<c>docs/tech/realm-claims.md</c>, "Storage"). Every write of the world's
 /// <see cref="RealmClaimCoverageEntity"/> rows gives it a fresh <see cref="Version"/>, so two requests that recompute the same
-/// island from the same stored state cannot both save: the loser gets a <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>
+/// world from the same stored state cannot both save: the loser gets a <see cref="Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException"/>
 /// and <c>ConcurrentWriteExecutor</c> re-runs it.
 /// </summary>
-public class IslandClaimStateEntity
+public class WorldClaimStateEntity
 {
     public Guid WorldId { get; set; }
 
     public WorldEntity? World { get; set; }
-
-    public Guid IslandId { get; set; }
 
     public Guid Version { get; set; }
 }

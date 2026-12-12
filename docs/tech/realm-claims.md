@@ -6,8 +6,8 @@ settlement) and `docs/design/economy.md` (towers connect through hexes the realm
 ## Domain
 
 `RealmClaims.Resolve(realms, previous, now, giants)` (`Bjarnoy.Domain/Buildings/RealmClaims.cs`) is the one place the rule
-lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of the island
-and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
+lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of the world
+(all islands: realms of different islands simply compete like any other realms, also over sea hexes) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
 - A coverage row `(realm, hex, since)` exists for every hex the realm's *connected* discs cover, held or not.
 - Rank on a hex: own beach camp, then earliest `since`, then older settlement. The holder is the best-ranked realm whose
@@ -24,29 +24,31 @@ order of events.
 
 ## Storage
 
-- `realm_claim_coverage (world_id, island_id, player_key, q, r, since)`, primary key `(world_id, q, r, player_key)`.
-- `island_claim_state (world_id, island_id, version)`: the concurrency token of one island's coverage. Every write of an
-  island's rows bumps it; two requests recomputing the same island conflict and `ConcurrentWriteExecutor` retries the loser.
-- Existing worlds: a migration creates the tables empty. The first recompute of an island fills them with `since` = the
+- `realm_claim_coverage (world_id, island_id, player_key, q, r, since)`, primary key `(world_id, island_id, q, r, player_key)`
+  (`island_id` is the island of the realm; a player's realms on two islands can cover the same sea hex).
+- `world_claim_state (world_id, version)`: the concurrency token of one world's coverage. Every write of a world's rows bumps
+  it; two requests recomputing the same world conflict and `ConcurrentWriteExecutor` retries the loser.
+- Existing worlds: a migration creates the tables empty. The first recompute of a world fills them with `since` = the
   time of that recompute, settlement age deciding every overlap once (the old rule), first claim from then on.
 
 ## Reading
 
-`ConnectedRealm` becomes a view over one realm of a resolved island (`ConnectedRealm.FromClaims`): `Holds(hex)` replaces
+`ConnectedRealm` becomes a view over one realm of a resolved world (`ConnectedRealm.FromClaims`): `Holds(hex)` replaces
 "inside a disc" for placement, the tower limit, decay (`OutsideRealmSince`), ownerless takeover, `TerritoryHolders`, link
 detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only) and founding spacing.
 
 ## Wiring (settle path)
 
-- `IslandClaims` (`Bjarnoy.Infrastructure/Services/IslandClaims.cs`) loads an island's settlements of all players (grouped by
-  `PlayerRealms.PlayerKey` and island) plus its coverage rows. `ResolveAsync` is read-only; `RecomputeAsync` also writes.
-- `LinkedGroupLoader.LoadAsync` loads the island's other realms and the coverage once and gives them to `LinkedStore`
+- `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) loads a world's settlements of all players and islands (grouped by
+  `PlayerRealms.PlayerKey` and island; only the columns the claims need: id, owner, island, centre, building type/level/coord) plus
+  its coverage rows. `ResolveAsync` is read-only; `RecomputeAsync` also writes.
+- `LinkedGroupLoader.LoadAsync` loads the world's other realms and the coverage once and gives them to `LinkedStore`
   (`RealmClaimContext`). Every `Relink` resolves `RealmClaims` with the store's current settlements as the own realm and `now` = the
   instant being stepped (completion instant during `SettleTo`, the cursor otherwise), and keeps the latest coverage.
   `LinkedGroupSession.WriteBackAsync` stores it: removed rows deleted, new rows inserted, unchanged rows kept, and
-  `island_claim_state.version` replaced when anything changed. A concurrent writer of the same island from the same stored state
+  `world_claim_state.version` replaced when anything changed. A concurrent writer of the same world from the same stored state
   fails the `UPDATE ... WHERE version = old` (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key
-  violation, listed in `ConcurrentWriteExecutor.IslandClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
+  violation, listed in `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
 - `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
   stored coverage with `now` = the game time of the request.
 - `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
@@ -55,7 +57,9 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
 ## Readers (who asks "who holds this hex")
 
 Every reader resolves once per request against the stored coverage, read-only, `now` = game time of the request
-(`PlayerRealms.ResolveWorldAsync` -> `ResolvedClaims(Realms, Holders)`; `Holders` is a `ClaimHolders`, the claims of every island).
+(`PlayerRealms.ResolveWorldAsync` -> `ResolvedClaims(Realms, Holders)`; one `RealmClaims.Resolve` over every realm of the world;
+`Holders` is a `ClaimHolders`, a thin wrapper over that one `RealmClaims`). A hex covered by realms of different islands goes by the
+same first-claim rule as any overlap; there is no tie rule across islands.
 
 - `TerritoryHolders.HolderOf` / `WorldTerritory`: the holder of a hex is `RealmClaims.TryGetHolder` (realm + settlement); the defence bonus is
   `FieldBattleResolver.ClaimAt` for that settlement. There is no "oldest settlement id wins" any more; a beach camp's hex is the camp's

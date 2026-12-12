@@ -9,11 +9,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Bjarnoy.Infrastructure.Tests.Services;
 
 /// <summary>
-/// <see cref="IslandClaims"/> against PostgreSQL: two players on one island keep the claim they made first across recomputes
-/// (<c>docs/design/combat.md</c> section 1), the coverage rows survive in the database, and a second write of the same island
+/// <see cref="WorldClaims"/> against PostgreSQL: two players on one island keep the claim they made first across recomputes
+/// (<c>docs/design/combat.md</c> section 1), the coverage rows survive in the database, and a second write of the same world
 /// from the same stored state is refused (<c>docs/tech/realm-claims.md</c>, "Storage").
 /// </summary>
-public sealed class IslandClaimsTests : IDisposable
+public sealed class WorldClaimsTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
@@ -27,7 +27,7 @@ public sealed class IslandClaimsTests : IDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public IslandClaimsTests(PostgresTestServer postgres)
+    public WorldClaimsTests(PostgresTestServer postgres)
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
@@ -78,10 +78,10 @@ public sealed class IslandClaimsTests : IDisposable
         await db.SaveChangesAsync(Ct);
     }
 
-    private async Task RecomputeAsync(Guid worldId, Guid islandId, DateTimeOffset now)
+    private async Task RecomputeAsync(Guid worldId, DateTimeOffset now)
     {
         await using var db = NewContext();
-        await IslandClaims.RecomputeAsync(db, worldId, islandId, now, GiantIndex.Empty, cancellationToken: Ct);
+        await WorldClaims.RecomputeAsync(db, worldId, now, GiantIndex.Empty, cancellationToken: Ct);
         await db.SaveChangesAsync(Ct);
     }
 
@@ -92,13 +92,13 @@ public sealed class IslandClaimsTests : IDisposable
         var a = new RealmKey(KeyOf("owner-a"), islandId);
         var b = new RealmKey(KeyOf("owner-b"), islandId);
 
-        await RecomputeAsync(worldId, islandId, T0);
+        await RecomputeAsync(worldId, T0);
         await GiveBATowerAsync(worldId);
-        await RecomputeAsync(worldId, islandId, T0.AddMinutes(10));
+        await RecomputeAsync(worldId, T0.AddMinutes(10));
 
         // A second context stands in for the next request: everything it knows comes from the stored rows.
         await using var db = NewContext();
-        var claims = await IslandClaims.ResolveAsync(db, worldId, islandId, T0.AddMinutes(20), GiantIndex.Empty, cancellationToken: Ct);
+        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, cancellationToken: Ct);
         Assert.True(claims.Holds(a, Contested), "A claimed the hex first and keeps it although B's settlement is older");
         Assert.False(claims.Holds(b, Contested));
         Assert.True(claims.Holds(b, new HexCoord(0, 0)), "ground only B covers is B's");
@@ -108,35 +108,63 @@ public sealed class IslandClaimsTests : IDisposable
         Assert.Equal(
             T0.AddMinutes(10),
             rows.Single(r => r.PlayerKey == b.Player && r.Q == Contested.Q && r.R == Contested.R).Since);
-        Assert.Single(await db.IslandClaimStates.AsNoTracking().Where(s => s.WorldId == worldId).ToListAsync(Ct));
+        Assert.Single(await db.WorldClaimStates.AsNoTracking().Where(s => s.WorldId == worldId).ToListAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Realms_of_two_islands_overlapping_over_sea_follow_the_first_claim()
+    {
+        // B (smaller id, on the second island) reaches the shared sea hex with a tower only after A (first island) covers it.
+        var (worldId, islandId) = await SeedAsync();
+        var otherIsland = Guid.CreateVersion7();
+        await using (var setup = NewContext())
+        {
+            setup.Islands.Add(new IslandEntity { Id = otherIsland, WorldId = worldId, Name = "Far Isle", Index = 1 });
+            var b = await setup.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdB, Ct);
+            b.IslandId = otherIsland;
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var bKey = new RealmKey(KeyOf("owner-b"), otherIsland);
+
+        await RecomputeAsync(worldId, T0);
+        await GiveBATowerAsync(worldId);
+        await RecomputeAsync(worldId, T0.AddMinutes(10));
+
+        await using var db = NewContext();
+        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, cancellationToken: Ct);
+        Assert.True(claims.Holds(a, Contested), "A's realm covered the sea hex first although B's settlement is older and on another island");
+        Assert.False(claims.Holds(bKey, Contested));
+        Assert.Equal(2, (await db.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId && r.Q == Contested.Q && r.R == Contested.R).ToListAsync(Ct)).Count);
     }
 
     [Fact]
     public async Task A_recompute_that_changes_nothing_writes_nothing()
     {
         var (worldId, islandId) = await SeedAsync();
-        await RecomputeAsync(worldId, islandId, T0);
+        await RecomputeAsync(worldId, T0);
 
         await using var db = NewContext();
-        var before = (await db.IslandClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
-        await IslandClaims.RecomputeAsync(db, worldId, islandId, T0.AddHours(1), GiantIndex.Empty, cancellationToken: Ct);
+        var before = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+        await WorldClaims.RecomputeAsync(db, worldId, T0.AddHours(1), GiantIndex.Empty, cancellationToken: Ct);
         Assert.Equal(0, await db.SaveChangesAsync(Ct));
 
         await using var after = NewContext();
-        Assert.Equal(before, (await after.IslandClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+        Assert.Equal(before, (await after.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
     }
 
     [Fact]
-    public async Task A_second_write_of_the_same_island_version_is_refused()
+    public async Task A_second_write_of_the_same_world_version_is_refused()
     {
         var (worldId, islandId) = await SeedAsync();
-        await RecomputeAsync(worldId, islandId, T0);
+        await RecomputeAsync(worldId, T0);
         var a = new RealmKey(KeyOf("owner-a"), islandId);
 
         await using var first = NewContext();
         await using var second = NewContext();
-        var firstSnapshot = await IslandClaims.LoadAsync(first, worldId, islandId, tracked: true, cancellationToken: Ct);
-        var secondSnapshot = await IslandClaims.LoadAsync(second, worldId, islandId, tracked: true, cancellationToken: Ct);
+        var firstSnapshot = await WorldClaims.LoadAsync(first, worldId, tracked: true, cancellationToken: Ct);
+        var secondSnapshot = await WorldClaims.LoadAsync(second, worldId, tracked: true, cancellationToken: Ct);
 
         var kept = firstSnapshot.Coverage.Where(c => c.Realm == a).ToList();
         Assert.True(firstSnapshot.Write([.. kept, new ClaimCoverage(a, new HexCoord(-7, 0), T0.AddMinutes(1))]));
@@ -147,13 +175,13 @@ public sealed class IslandClaimsTests : IDisposable
     }
 
     [Fact]
-    public async Task Two_snapshots_of_one_island_in_one_context_write_the_same_rows_once()
+    public async Task Two_snapshots_of_one_world_in_one_context_write_the_same_rows_once()
     {
-        // An arrival settles attacker and defender in one context: both sessions load and write the island.
+        // An arrival settles attacker and defender in one context: both sessions load and write the world.
         var (worldId, islandId) = await SeedAsync();
         await using var db = NewContext();
-        var first = await IslandClaims.LoadAsync(db, worldId, islandId, tracked: true, cancellationToken: Ct);
-        var second = await IslandClaims.LoadAsync(db, worldId, islandId, tracked: true, cancellationToken: Ct);
+        var first = await WorldClaims.LoadAsync(db, worldId, tracked: true, cancellationToken: Ct);
+        var second = await WorldClaims.LoadAsync(db, worldId, tracked: true, cancellationToken: Ct);
         var claims = RealmClaims.Resolve(first.Realms, first.Coverage, T0, GiantIndex.Empty);
 
         Assert.True(first.Write(claims.Coverage));

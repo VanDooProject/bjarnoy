@@ -33,7 +33,7 @@ public class TerritoryHoldersTests
             s => new TerritoryClaimant(
                 s.Id, s.Centre, s.Buildings,
                 ConnectedRealm.FromClaims(claims, KeyOf(s.Id), [new RealmSettlement(s.Id, s.Centre, s.Buildings)])));
-        return (new ClaimHolders([claims]), claimants);
+        return (new ClaimHolders(claims), claimants);
     }
 
     private static TerritoryHolder? HolderOf(HexCoord hex, params (Guid Id, HexCoord Centre, PlacedBuilding[] Buildings)[] settlements)
@@ -97,21 +97,25 @@ public class TerritoryHoldersTests
     }
 
     [Fact]
-    public void Hexes_of_two_islands_are_looked_up_in_both_claims()
+    public void Realms_of_two_islands_overlapping_over_sea_follow_the_first_claim_not_the_settlement_id()
     {
+        // Older has the smaller id, but Newer's realm (on another island) covered the shared sea hex first.
         var otherIsland = Guid.Parse("00000000-0000-0000-0000-0000000000f2");
-        var a = RealmClaims.Resolve(
-            [new ClaimRealm(KeyOf(Older), [new RealmSettlement(Older, new HexCoord(0, 0), [new(new HexCoord(0, 0), BuildingType.Longhouse, 3)])])],
-            [], T0, GiantIndex.Empty);
-        var b = RealmClaims.Resolve(
-            [new ClaimRealm(new RealmKey("b", otherIsland), [new RealmSettlement(Newer, new HexCoord(50, 0), [new(new HexCoord(50, 0), BuildingType.Longhouse, 3)])])],
-            [], T0, GiantIndex.Empty);
-        var holders = new ClaimHolders([a, b]);
+        var older = new ClaimRealm(KeyOf(Older), [new RealmSettlement(Older, new HexCoord(0, 0), [new(new HexCoord(0, 0), BuildingType.Longhouse, 3)])]);
+        var newerKey = new RealmKey("b", otherIsland);
+        var newer = new ClaimRealm(newerKey, [new RealmSettlement(Newer, new HexCoord(1, 0), [new(new HexCoord(1, 0), BuildingType.Longhouse, 3)])]);
+        var shared = new HexCoord(1, 0);
+        var previous = new[]
+        {
+            new ClaimCoverage(newerKey, shared, T0.AddHours(-2)),
+            new ClaimCoverage(KeyOf(Older), shared, T0.AddHours(-1)),
+        };
 
-        Assert.True(holders.TryGetHolder(new HexCoord(0, 0), out _, out var first));
-        Assert.True(holders.TryGetHolder(new HexCoord(50, 0), out _, out var second));
-        Assert.Equal(Older, first);
-        Assert.Equal(Newer, second);
-        Assert.False(holders.IsHeld(new HexCoord(25, 0)));
+        var holders = new ClaimHolders(RealmClaims.Resolve([older, newer], previous, T0, GiantIndex.Empty));
+
+        Assert.True(holders.TryGetHolder(shared, out var realm, out var settlement));
+        Assert.Equal(newerKey, realm);
+        Assert.Equal(Newer, settlement);
+        Assert.False(holders.IsHeld(new HexCoord(40, 0)));
     }
 }

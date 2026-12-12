@@ -1489,23 +1489,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.ToTable("guild_peace_treaties", (string)null);
                 });
 
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandClaimStateEntity", b =>
-                {
-                    b.Property<Guid>("WorldId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("IslandId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("Version")
-                        .IsConcurrencyToken()
-                        .HasColumnType("uuid");
-
-                    b.HasKey("WorldId", "IslandId");
-
-                    b.ToTable("island_claim_state", (string)null);
-                });
-
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1808,6 +1791,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("WorldId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("Q")
                         .HasColumnType("integer");
 
@@ -1818,15 +1804,10 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("character varying(250)");
 
-                    b.Property<Guid>("IslandId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTimeOffset>("Since")
                         .HasColumnType("timestamp with time zone");
 
-                    b.HasKey("WorldId", "Q", "R", "PlayerKey");
-
-                    b.HasIndex("WorldId", "IslandId");
+                    b.HasKey("WorldId", "IslandId", "Q", "R", "PlayerKey");
 
                     b.ToTable("realm_claim_coverage", (string)null);
                 });
@@ -2636,6 +2617,20 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.ToTable("weekly_stats", (string)null);
                 });
 
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.WorldClaimStateEntity", b =>
+                {
+                    b.Property<Guid>("WorldId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid");
+
+                    b.HasKey("WorldId");
+
+                    b.ToTable("world_claim_state", (string)null);
+                });
+
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.WorldEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3107,17 +3102,6 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Navigation("TargetGuild");
                 });
 
-            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandClaimStateEntity", b =>
-                {
-                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
-                        .WithMany()
-                        .HasForeignKey("WorldId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("World");
-                });
-
             modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.IslandEntity", b =>
                 {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
@@ -3430,6 +3414,17 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("World");
+                });
+
+            modelBuilder.Entity("Bjarnoy.Infrastructure.Entities.WorldClaimStateEntity", b =>
+                {
                     b.HasOne("Bjarnoy.Infrastructure.Entities.WorldEntity", "World")
                         .WithMany()
                         .HasForeignKey("WorldId")

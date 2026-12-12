@@ -24,7 +24,7 @@ public sealed class RealmIndex
         var settlement = new RealmSettlement(Guid.NewGuid(), centre, buildings);
         var claims = RealmClaims.Resolve(
             [new ClaimRealm(new RealmKey("realm-index", Guid.Empty), [settlement])], [], DateTimeOffset.UnixEpoch, GiantIndex.Empty);
-        return Add(new ClaimHolders([claims]), buildings);
+        return Add(new ClaimHolders(claims), buildings);
     }
 
     /// <summary>Adds the world's resolved holders (<see cref="ClaimHolders"/>) and the standing <paramref name="buildings"/>.</summary>

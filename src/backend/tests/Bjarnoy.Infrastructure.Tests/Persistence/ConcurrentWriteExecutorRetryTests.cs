@@ -24,11 +24,11 @@ public sealed class ConcurrentWriteExecutorRetryTests
         Assert.True(ConcurrentWriteExecutor.IsRetryable(new DbUpdateException("wrapped", UniqueViolation(constraint))));
     }
 
-    public static TheoryData<string> IslandClaimKeys() => new(ConcurrentWriteExecutor.IslandClaimPrimaryKeys);
+    public static TheoryData<string> WorldClaimKeys() => new(ConcurrentWriteExecutor.WorldClaimPrimaryKeys);
 
     [Theory]
-    [MemberData(nameof(IslandClaimKeys))]
-    public void A_unique_violation_on_an_islands_claim_rows_is_a_lost_race(string constraint)
+    [MemberData(nameof(WorldClaimKeys))]
+    public void A_unique_violation_on_a_worlds_claim_rows_is_a_lost_race(string constraint)
     {
         Assert.True(ConcurrentWriteExecutor.IsRetryable(new DbUpdateException("wrapped", UniqueViolation(constraint))));
 

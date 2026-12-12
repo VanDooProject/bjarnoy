@@ -18,7 +18,7 @@ public static class LinkedRealmNames
     /// <summary>
     /// Each settlement of <paramref name="settlements"/> (with its <see cref="SettlementEntity.Buildings"/> loaded) mapped to its realm.
     /// A realm's members are all in the list (it is the player-and-island group), so the oldest member's name is always at hand.
-    /// Links are detected over the stored claims of the islands (<see cref="PlayerRealms.ResolveWorldAsync"/>, read-only),
+    /// Links are detected over the stored claims of the world (<see cref="PlayerRealms.ResolveWorldAsync"/>, read-only),
     /// <paramref name="utcNow"/> being the wall-clock instant of the request.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, RealmLabel>> ForAsync(
@@ -31,13 +31,12 @@ public static class LinkedRealmNames
         var giants = await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var now = await PlayerRealms.GameNowAsync(dbContext, worldId, utcNow, cancellationToken).ConfigureAwait(false);
         var resolved = await PlayerRealms.ResolveWorldAsync(
-            dbContext, worldId, now, giants, [.. settlements.Select(s => s.IslandId).Distinct()], cancellationToken).ConfigureAwait(false);
+            dbContext, worldId, now, giants, cancellationToken).ConfigureAwait(false);
         return For(settlements, resolved, giants);
     }
 
     /// <summary>
-    /// <see cref="ForAsync"/> over claims the caller resolved already (<see cref="PlayerRealms.ResolveWorldAsync"/>, which must cover
-    /// the islands of <paramref name="settlements"/>), so a request resolves its claims once.
+    /// <see cref="ForAsync"/> over claims the caller resolved already (<see cref="PlayerRealms.ResolveWorldAsync"/>), so a request resolves its claims once.
     /// </summary>
     public static IReadOnlyDictionary<Guid, RealmLabel> For(
         IReadOnlyCollection<SettlementEntity> settlements, PlayerRealms.ResolvedClaims resolved, IGiantIndex giants)

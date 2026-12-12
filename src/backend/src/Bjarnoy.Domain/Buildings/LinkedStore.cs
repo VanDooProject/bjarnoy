@@ -18,8 +18,8 @@ public sealed record LinkedMemberOutcome(
     IReadOnlyList<UnitStack> GuestDeaths);
 
 /// <summary>
-/// What a <see cref="LinkedStore"/> needs to resolve its realm against the rest of the island (<see cref="RealmClaims"/>): the key of
-/// its own realm, the island's other realms as stored, and the stored coverage rows of the whole island.
+/// What a <see cref="LinkedStore"/> needs to resolve its realm against the rest of the world (<see cref="RealmClaims"/>): the key of
+/// its own realm, the world's other realms as stored (every island), and the stored coverage rows of the whole world.
 /// </summary>
 public sealed record RealmClaimContext(
     RealmKey Key, IReadOnlyList<ClaimRealm> OtherRealms, IReadOnlyCollection<ClaimCoverage> Coverage);

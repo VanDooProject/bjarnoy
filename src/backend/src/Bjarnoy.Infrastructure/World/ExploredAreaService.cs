@@ -201,9 +201,9 @@ public sealed class ExploredAreaService(WorldDbContext dbContext, TimeProvider t
 
         // A tower that is cut off from every longhouse of the player's realm on its island sees nothing: only connected towers add
         // vision and explored rings, the way only they claim ground. The connection is the stored claims' (RealmClaims, read-only):
-        // a tower connects through hexes its realm holds, so the other players' realms on the island are resolved with them.
+        // a tower connects through hexes its realm holds, so the other realms of the world are resolved with them.
         var realms = (await PlayerRealms.ResolveWorldAsync(
-            _dbContext, worldId, gameNow, islandIds: [.. allSettlements.Select(s => s.IslandId).Distinct()], cancellationToken: cancellationToken)
+            _dbContext, worldId, gameNow, cancellationToken: cancellationToken)
             .ConfigureAwait(false)).Realms;
 
         var sources = new List<FogVisionSource>();

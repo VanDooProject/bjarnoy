@@ -21,7 +21,7 @@ public class OwnerlessBuildingsTests
         new(KeyOf(id), [new RealmSettlement(id, centre, [new PlacedBuilding(centre, BuildingType.Longhouse, 2)])]);
 
     private static ClaimHolders Holders(IReadOnlyCollection<ClaimCoverage>? previous, params ClaimRealm[] realms) =>
-        new([RealmClaims.Resolve(realms, previous ?? [], T0, GiantIndex.Empty)]);
+        new(RealmClaims.Resolve(realms, previous ?? [], T0, GiantIndex.Empty));
 
     [Fact]
     public void NoRealmReachesIt_NoOneTakesIt() =>

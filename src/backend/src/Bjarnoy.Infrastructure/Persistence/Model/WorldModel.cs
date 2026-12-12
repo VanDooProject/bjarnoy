@@ -839,24 +839,22 @@ internal static class WorldModel
         modelBuilder.Entity<RealmClaimCoverageEntity>(row =>
         {
             row.ToTable("realm_claim_coverage");
-            row.HasKey(c => new { c.WorldId, c.Q, c.R, c.PlayerKey });
+            row.HasKey(c => new { c.WorldId, c.IslandId, c.Q, c.R, c.PlayerKey });
             row.Property(c => c.PlayerKey).HasMaxLength(250).IsRequired();
 
-            // One island's rows are read and rewritten together.
-            row.HasIndex(c => new { c.WorldId, c.IslandId });
-
+            // A world's rows are read and rewritten together (the primary key starts with the world).
             row.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<IslandClaimStateEntity>(state =>
+        modelBuilder.Entity<WorldClaimStateEntity>(state =>
         {
-            state.ToTable("island_claim_state");
-            state.HasKey(s => new { s.WorldId, s.IslandId });
+            state.ToTable("world_claim_state");
+            state.HasKey(s => s.WorldId);
 
-            // Bumped with every write of the island's coverage rows: two recomputes of one island conflict.
+            // Bumped with every write of the world's coverage rows: two recomputes of one world conflict.
             state.Property(s => s.Version).IsConcurrencyToken();
 
             state.HasOne(s => s.World)

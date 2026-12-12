@@ -97,7 +97,7 @@ public class WorldDbContext(DbContextOptions<WorldDbContext> options) : BjarnoyD
 
     public DbSet<RealmClaimCoverageEntity> RealmClaimCoverage => Set<RealmClaimCoverageEntity>();
 
-    public DbSet<IslandClaimStateEntity> IslandClaimStates => Set<IslandClaimStateEntity>();
+    public DbSet<WorldClaimStateEntity> WorldClaimStates => Set<WorldClaimStateEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
