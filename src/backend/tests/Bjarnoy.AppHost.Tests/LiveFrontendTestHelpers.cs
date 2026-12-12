@@ -83,6 +83,13 @@ public static class LiveFrontendTestHelpers
     /// <see cref="FoundingSettlementPersistenceTests"/>'s own click-retry loop
     /// and its reasoning — see that file for why the retry exists).
     /// </summary>
+    /// <remarks>
+    /// Close any other page of the same browser that still draws a map before
+    /// calling this: the founding's first settled frames compile shaders and
+    /// upload textures on the browser's one GPU process (software GL in CI),
+    /// behind every other page's frames, and the settled-camera wait below can
+    /// run out before they land.
+    /// </remarks>
     public static async Task FoundStartingSettlementAsync(IPage page, string frontendUrl)
     {
         await page.GotoAsync($"{frontendUrl}#no-intro", new PageGotoOptions { Timeout = 120_000 });

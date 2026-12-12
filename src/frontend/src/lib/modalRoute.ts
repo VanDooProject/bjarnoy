@@ -13,8 +13,8 @@ export const WINDOW_KEYS = ['report', 'reports', 'messages', 'profile', 'leaderb
 export type OpenWindow =
   | { kind: 'report'; id: string }
   | { kind: 'reports' }
-  /** `userId` null: the conversation list with nothing selected. */
-  | { kind: 'messages'; userId: string | null }
+  /** `conversationId` null: the conversation list with nothing selected; `NEW_GROUP_ID`: the new-group screen. */
+  | { kind: 'messages'; conversationId: string | null }
   /** `userName` null: the own profile. */
   | { kind: 'profile'; userName: string | null }
   | { kind: 'leaderboards' }
@@ -38,7 +38,7 @@ export function openWindow(query: LocationQuery): OpenWindow | null {
       case 'profile':
         return { kind: 'profile', userName: value || null };
       case 'messages':
-        return { kind: 'messages', userId: value || null };
+        return { kind: 'messages', conversationId: value || null };
       default:
         return { kind: key };
     }
@@ -59,7 +59,7 @@ function windowQuery(window: OpenWindow): LocationQueryRaw {
     case 'profile':
       return { profile: window.userName };
     case 'messages':
-      return { messages: window.userId };
+      return { messages: window.conversationId };
     default:
       return { [window.kind]: null };
   }
@@ -90,9 +90,17 @@ export function reportsLocation(router: Router, reportId?: string): RouteLocatio
   return windowLocation(router, reportId ? { kind: 'report', id: reportId } : { kind: 'reports' });
 }
 
-/** The Messages window (the conversation list, or with `userId` that conversation open) over the current page. */
-export function messagesLocation(router: Router, userId?: string): RouteLocationRaw {
-  return windowLocation(router, { kind: 'messages', userId: userId || null });
+/** The `?messages=` value of the new-group screen (a conversation id is a GUID, so it never collides). */
+export const NEW_GROUP_ID = 'new';
+
+/** The Messages window (the conversation list, or with `conversationId` that conversation open) over the current page. */
+export function messagesLocation(router: Router, conversationId?: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'messages', conversationId: conversationId || null });
+}
+
+/** The Messages window on the new-group screen. */
+export function newGroupLocation(router: Router): RouteLocationRaw {
+  return messagesLocation(router, NEW_GROUP_ID);
 }
 
 /** A profile (someone's by user name, the own one without) over the current page. */

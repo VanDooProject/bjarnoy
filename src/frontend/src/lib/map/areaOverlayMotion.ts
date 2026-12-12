@@ -1,18 +1,18 @@
-// Timing of the mill reach overlay (HexMapRenderer.setMillReach): a pure function of the elapsed time, so it is unit-testable and
+// Timing of the area overlay (HexMapRenderer.setAreaOverlay: a mill's reach, a tower's claim): a pure function of the elapsed time, so it is unit-testable and
 // the renderer only draws what it returns.
 //
 // IN: the border draws from its bottom-most vertex up both sides at once and meets at the top; the tint and outlines fade in under
 // it; each arrow (and the label) pops when the drawing line passes it. OUT: arrows and label pop away, the border pulls back to
 // its start, tint and outlines fade out. Reduced motion (the HUD motion setting off): fades only.
 
-export type MillReachPhase = 'in' | 'out';
+export type AreaOverlayPhase = 'in' | 'out';
 
-export interface MillReachItem {
+export interface AreaOverlayItem {
   /** How far along each half of the border (0..1) the line is when it passes this arrow's nearest boundary point. */
   at: number;
 }
 
-export interface MillReachFrame {
+export interface AreaOverlayFrame {
   /** How much of each half of the border is drawn (0..1). */
   border: number;
   tintAlpha: number;
@@ -91,7 +91,7 @@ const appearsAt = (fraction: number) => borderReachedAt(clamp01(fraction));
  * The state `elapsedMs` into `phase`. `items` are the arrows in any order; the label pops when the two halves meet. With
  * `reduced` (HUD motion off) nothing is drawn or popped: everything fades over `REDUCED_FADE_MS`.
  */
-export function millReachFrame(elapsedMs: number, phase: MillReachPhase, items: readonly MillReachItem[], reduced = false): MillReachFrame {
+export function areaOverlayFrame(elapsedMs: number, phase: AreaOverlayPhase, items: readonly AreaOverlayItem[], reduced = false): AreaOverlayFrame {
   const t = Math.max(0, elapsedMs);
   if (reduced) {
     const k = clamp01(t / REDUCED_FADE_MS);
