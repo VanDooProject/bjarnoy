@@ -46,6 +46,7 @@
   "units": {
     "thrall": "Thrall",
     "spearman": "Spearman",
+    "shieldman": "Shieldman",
     "axeman": "Axeman",
     "bowman": "Bowman",
     "berserker": "Berserker",

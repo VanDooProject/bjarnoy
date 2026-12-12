@@ -1582,6 +1582,7 @@
       "body": "Bogenschützen und Speerwerfer sind Fernkämpfer. In jedem Landkampf schlagen sie zuerst zu: Bevor der eigentliche Kampf beginnt, werfen die Fernkämpfer beider Seiten gleichzeitig einmal ihre Geschosse. Jede Seite verliert dabei einen Teil ihrer Einheiten, von jeder Art aber höchstens ein Drittel. Je stärker der Fernangriff gegenüber der Verteidigung des Gegners ist, desto mehr trifft er.",
       "after": "Danach läuft der Kampf wie gewohnt mit dem, was übrig ist, und die Fernkämpfer kämpfen darin wie alle anderen mit. Weil sie zuerst zuschlagen, sind sie im eigentlichen Kampf schwach.",
       "garrison": "Auch die Fernkämpfer einer verteidigenden Besatzung schlagen zuerst zu: Wer angreift, bekommt ihre Salve ab, bevor der Kampf beginnt.",
+      "shield": "Schildkämpfer decken sich mit ihren Schilden: Die Salve nimmt dir von ihnen anteilig nur halb so viele wie von deinen anderen Einheiten.",
       "report": "Der Kampfbericht zeigt, wie viele Einheiten jede Seite durch die Salve und wie viele im Kampf verloren hat."
     },
     "adminNote": {
@@ -1605,11 +1606,12 @@
         "food": "Proviant",
         "upkeep": "Unterhalt/h",
         "slots": "Schiffsplätze",
-        "ranged": "Fernkampf",
+        "volley": "Salve",
         "cost": "Kosten",
         "time": "Ausbildung"
       },
-      "ranged": "✓",
+      "volleyStrikes": "schlägt zu",
+      "volleyFactor": "Verluste ×{factor}",
       "melee": "–"
     },
     "ships": {
@@ -1633,7 +1635,7 @@
       "where": "Wo gekämpft wird, entscheidet, wie du kämpfst. In deinem Reich oder im Reich deiner Gilde verteidigen deine Einheiten: Sie kämpfen mit ihrer Verteidigung, dazu kommt der Bonus deiner Türme. Außerhalb kämpfen sie mit ihrem Angriff. Beansprucht keine oder jede Seite das Feld, kämpfen beide mit ihrem Angriff.",
       "winner": "Die stärkere Seite gewinnt. Steht es bei deinem Angriff auf eine Siedlung gleich, gewinnt der Verteidiger. Endet ein Kampf unterwegs unentschieden, ziehen beide Seiten heim.",
       "losses": "Am Ziel eines Angriffs verliert der Verlierer alles, der Sieger einen Teil seiner Truppen – je knapper der Kampf, desto mehr. Bei einer Plünderung und bei jedem Kampf unterwegs verliert keine Seite mehr als die Hälfte.",
-      "volley": "Vor einem Landkampf schlagen die Bogenschützen und Speerwerfer beider Seiten einmal zu. Mehr dazu unter {training}.",
+      "volley": "Vor einem Landkampf schlagen die Bogenschützen und Speerwerfer beider Seiten einmal zu; Schildkämpfer verlieren dabei anteilig nur halb so viele. Mehr dazu unter {training}.",
       "trainingLink": "Truppen ausbilden",
       "ships": "Schiffe kämpfen gegen Schiffe, Landtruppen gegen Landtruppen, die Schiffe zuerst. Mehr dazu unter {ships}.",
       "shipsLink": "Schiffe und Wasser",

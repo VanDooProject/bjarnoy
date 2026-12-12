@@ -188,7 +188,7 @@ public class UnitCatalogueTests
         // so a future roster change updates this test deliberately rather
         // than by accident.
         Assert.Equal(
-            [UnitType.Thrall, UnitType.Spearman, UnitType.Axeman, UnitType.Berserker],
+            [UnitType.Thrall, UnitType.Spearman, UnitType.Axeman, UnitType.Berserker, UnitType.Shieldman],
             Enum.GetValues<UnitType>()
                 .Where(type => UnitCatalogue.Get(type).RequiredBuildingType == BuildingType.Barracks)
                 .ToArray());
@@ -246,6 +246,7 @@ public class UnitCatalogueTests
     [InlineData(UnitType.Thrall, 1)]
     [InlineData(UnitType.Spearman, 5)]
     [InlineData(UnitType.Axeman, 5)]
+    [InlineData(UnitType.Shieldman, 5)]
     [InlineData(UnitType.Bowman, 9)]
     [InlineData(UnitType.Skirmisher, 9)]
     [InlineData(UnitType.Provisioner, 10)]
@@ -479,5 +480,57 @@ public class UnitCatalogueTests
         Assert.Equal(2, bowman.CarryCapacity);
         Assert.Equal(new ResourceAmounts(Wood: 80, Stone: 50, Food: 20, Iron: 35), bowman.TrainingCost);
         Assert.Equal(TimeSpan.FromMinutes(15), bowman.TrainingDuration);
+    }
+
+    [Fact]
+    public void The_shieldman_is_barracks_infantry_that_takes_half_the_volley()
+    {
+        var shieldman = UnitCatalogue.Get(UnitType.Shieldman);
+
+        Assert.Equal(19, (int)UnitType.Shieldman);
+        Assert.Equal("shieldman", UnitType.Shieldman.ToWireName());
+        Assert.Equal(UnitClass.Infantry, shieldman.Class);
+        Assert.Equal(BuildingType.Barracks, shieldman.RequiredBuildingType);
+        Assert.Equal(8, shieldman.RequiredBuildingLevel);
+        Assert.Equal(5, shieldman.RequiredLonghouseLevel);
+        Assert.Null(shieldman.RequiredUnitType);
+        Assert.Equal(10, shieldman.Attack);
+        Assert.Equal(33, shieldman.Defense);
+        Assert.Equal(4, shieldman.Speed);
+        Assert.Equal(2, shieldman.VisionRadius);
+        Assert.Equal(15, shieldman.CarryCapacity);
+        Assert.Equal(24, shieldman.FoodCarryCapacity);
+        Assert.Equal(0.25, shieldman.UpkeepPerHour);
+        Assert.Equal(1, shieldman.CargoSlots);
+        Assert.False(shieldman.Ranged);
+        Assert.Equal(0.5, shieldman.VolleyLossFactor);
+        Assert.Equal(new ResourceAmounts(Wood: 100, Stone: 40, Food: 20, Iron: 35), shieldman.TrainingCost);
+        Assert.Equal(TimeSpan.FromMinutes(18), shieldman.TrainingDuration);
+    }
+
+    [Fact]
+    public void The_spearman_keeps_the_best_defence_per_resource_among_the_fighters()
+    {
+        static double DefencePerResource(UnitDefinition d) =>
+            d.Defense / (d.TrainingCost.Wood + d.TrainingCost.Stone + d.TrainingCost.Food + (4 * d.TrainingCost.Iron));
+
+        var fighters = UnitCatalogue.AllTypes
+            .Select(UnitCatalogue.Get)
+            .Where(d => d.Class == UnitClass.Infantry && (d.Attack > 0 || d.Defense > 0))
+            .ToList();
+
+        Assert.Contains(fighters, d => d.Type == UnitType.Shieldman);
+        Assert.Equal(UnitType.Spearman, fighters.MaxBy(DefencePerResource)!.Type);
+    }
+
+    [Fact]
+    public void Only_the_shieldman_takes_less_than_the_full_volley_fraction()
+    {
+        Assert.Equal(
+            [UnitType.Shieldman],
+            UnitCatalogue.AllTypes.Where(t => UnitCatalogue.Get(t).VolleyLossFactor < 1.0).ToArray());
+        Assert.All(
+            UnitCatalogue.AllTypes.Where(t => t != UnitType.Shieldman),
+            t => Assert.Equal(1.0, UnitCatalogue.Get(t).VolleyLossFactor));
     }
 }

@@ -46,6 +46,7 @@
   "units": {
     "thrall": "Knecht",
     "spearman": "Speerkämpfer",
+    "shieldman": "Schildkämpfer",
     "axeman": "Axtkämpfer",
     "bowman": "Bogenschütze",
     "berserker": "Berserker",

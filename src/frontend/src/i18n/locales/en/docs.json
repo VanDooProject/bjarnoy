@@ -1582,6 +1582,7 @@
       "body": "Bowmen and Skirmishers are ranged units. In a land fight they strike first: before the main fight, the ranged units of both sides throw once, at the same time. Each side loses part of its units, at most a third of every unit type, and the stronger the ranged attack is against the other side's defence, the more it takes.",
       "after": "Then the fight runs as usual with what is left, and the ranged units fight in it like everyone else. That first strike is why they are weak fighters.",
       "garrison": "The ranged units of a defending garrison strike first too: an attacker meets their volley before the fight begins.",
+      "shield": "Shieldmen cover themselves with their shields: the volley takes only half as large a share of them as of your other units.",
       "report": "The battle report shows how many units each side lost to the volley and how many in the fight."
     },
     "adminNote": {
@@ -1605,11 +1606,12 @@
         "food": "Provisions",
         "upkeep": "Upkeep/h",
         "slots": "Ship slots",
-        "ranged": "Ranged",
+        "volley": "Volley",
         "cost": "Cost",
         "time": "Training"
       },
-      "ranged": "✓",
+      "volleyStrikes": "strikes",
+      "volleyFactor": "losses ×{factor}",
       "melee": "–"
     },
     "ships": {
@@ -1633,7 +1635,7 @@
       "where": "Where the fight happens decides how you fight. Inside your realm or your guild's realms your units defend: they fight with their defence, plus the bonus of your towers. Outside it they fight with their attack. If neither side or both sides hold the hex, both fight with their attack.",
       "winner": "The stronger side wins. When you attack a settlement and it is a tie, the defender wins. A tie on the road sends both sides home.",
       "losses": "On the target of an Attack, the loser loses everything and the winner loses a share that grows the closer the fight was. On a Raid, and in every fight on the way, neither side loses more than half.",
-      "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once. See {training}.",
+      "volley": "Before a land fight, the Bowmen and Skirmishers of both sides strike once, and Shieldmen lose only half as large a share to it. See {training}.",
       "trainingLink": "Training troops",
       "ships": "Ships fight ships and land troops fight land troops, ships first. See {ships}.",
       "shipsLink": "Ships",

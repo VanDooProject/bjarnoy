@@ -69,6 +69,7 @@ const maxPercent = percentPerLevel * maxLevel;
       <ul class="rules">
         <li>{{ $t('docs.training.ranged.after') }}</li>
         <li>{{ $t('docs.training.ranged.garrison') }}</li>
+        <li>{{ $t('docs.training.ranged.shield') }}</li>
         <li>{{ $t('docs.training.ranged.report') }}</li>
       </ul>
     </section>

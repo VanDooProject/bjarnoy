@@ -85,7 +85,7 @@ public enum BuildingType
 
     /// <summary>
     /// Trains the basic melee slice of the land roster (Spearman, Axeman,
-    /// Berserker) in place of the Longhouse — <see cref="ArcheryRange"/>
+    /// Shieldman, Berserker) in place of the Longhouse — <see cref="ArcheryRange"/>
     /// keeps the archer/siege units (Bowman, Catapult). A garrison building
     /// on land otherwise: no production/storage of its own, and no combat
     /// bonus (deferred: a garrison capacity, once one exists to hang it off).

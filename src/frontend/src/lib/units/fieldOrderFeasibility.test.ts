@@ -16,6 +16,7 @@ function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): Un
     shipSlots: 0,
     upkeepPerHour: 1,
     ranged: false,
+    volleyLossFactor: 1,
     trainingCost: { wood: 0, stone: 0, food: 0, iron: 0 },
     trainingSeconds: 0,
     requiredLonghouseLevel: 1,

@@ -105,6 +105,12 @@ public sealed record UnitDefinition
     /// </summary>
     public bool Ranged { get; init; }
 
+    /// <summary>
+    /// The share of the volley's loss fraction this unit type takes (<see cref="Bjarnoy.Domain.Combat.Volley"/>): 1.0 loses the full
+    /// fraction, the Shieldman's 0.5 half of it. Defence is untouched by it.
+    /// </summary>
+    public double VolleyLossFactor { get; init; } = 1.0;
+
     public required ResourceAmounts TrainingCost { get; init; }
 
     /// <summary>Time to train one unit. A batch drips out one at a time — see <see cref="Bjarnoy.Domain.Buildings.TrainingOrder"/>.</summary>

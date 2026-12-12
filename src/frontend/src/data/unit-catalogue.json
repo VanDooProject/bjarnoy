@@ -17,6 +17,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 60,
         "stone": 30,
@@ -44,6 +45,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 80,
         "stone": 40,
@@ -55,6 +57,34 @@
       "requiredUnitType": null,
       "requiredBuildingType": "barracks",
       "requiredBuildingLevel": 3,
+      "siegeTargets": [],
+      "fireCraftPerLevel": 0
+    },
+    {
+      "type": "shieldman",
+      "class": "infantry",
+      "attack": 10,
+      "defense": 33,
+      "speed": 4,
+      "visionRadius": 2,
+      "carryCapacity": 15,
+      "foodCarryCapacity": 24,
+      "cargoSlots": 1,
+      "shipSlots": 0,
+      "upkeepPerHour": 0.25,
+      "ranged": false,
+      "volleyLossFactor": 0.5,
+      "trainingCost": {
+        "wood": 100,
+        "stone": 40,
+        "food": 20,
+        "iron": 35
+      },
+      "trainingSeconds": 1080,
+      "requiredLonghouseLevel": 5,
+      "requiredUnitType": null,
+      "requiredBuildingType": "barracks",
+      "requiredBuildingLevel": 8,
       "siegeTargets": [],
       "fireCraftPerLevel": 0
     },
@@ -71,6 +101,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 100,
         "stone": 30,
@@ -98,6 +129,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.5,
       "ranged": true,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 80,
         "stone": 50,
@@ -125,6 +157,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 1,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 140,
         "stone": 60,
@@ -152,6 +185,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 90,
         "stone": 40,
@@ -179,6 +213,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 1.5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 300,
         "stone": 200,
@@ -209,6 +244,7 @@
       "shipSlots": 10,
       "upkeepPerHour": 1.5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 250,
         "stone": 100,
@@ -236,6 +272,7 @@
       "shipSlots": 20,
       "upkeepPerHour": 2,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 400,
         "stone": 200,
@@ -263,6 +300,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 120,
         "stone": 90,
@@ -290,6 +328,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 1.5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 400,
         "stone": 100,
@@ -320,6 +359,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 300,
         "stone": 60,
@@ -347,6 +387,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 80,
         "stone": 40,
@@ -374,6 +415,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": true,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 60,
         "stone": 25,
@@ -401,6 +443,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.25,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 40,
         "stone": 10,
@@ -428,6 +471,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 0.5,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 120,
         "stone": 50,
@@ -455,6 +499,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 1,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 300,
         "stone": 120,
@@ -482,6 +527,7 @@
       "shipSlots": 30,
       "upkeepPerHour": 3,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 550,
         "stone": 250,
@@ -509,6 +555,7 @@
       "shipSlots": 0,
       "upkeepPerHour": 1,
       "ranged": false,
+      "volleyLossFactor": 1,
       "trainingCost": {
         "wood": 50,
         "stone": 10,
