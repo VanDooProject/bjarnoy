@@ -536,4 +536,65 @@ public static class LiveFrontendTestHelpers
                 response.StatusCode);
         }
     }
+
+    /// <summary>
+    /// Waits for the HUD's construction card (<c>.status-card</c>) to hide. It only hides once a settlement poll
+    /// answer with the finished queue is applied (<c>applySettlementResponse</c> in <c>stores/world.ts</c>), so when
+    /// it doesn't, the failure carries what the page asked the API (see <see cref="PageApiRequests"/>) and the HUD
+    /// state it is drawing from (<see cref="HudStateScript"/>): enough to tell a poll that never went out from one that
+    /// never came back or one that came back with the old queue.
+    /// </summary>
+    public static async Task ExpectStatusCardHiddenAsync(IPage page, PageApiRequests apiRequests, float timeout)
+    {
+        try
+        {
+            await Assertions.Expect(page.Locator(".status-card")).ToBeHiddenAsync(new() { Timeout = timeout });
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            string hud;
+            try
+            {
+                hud = await page.EvaluateAsync<string>(HudStateScript);
+            }
+            catch (PlaywrightException readFailure)
+            {
+                hud = $"(could not read: {readFailure.Message})";
+            }
+            throw new InvalidOperationException(
+                $"The construction card did not hide within {timeout / 1000:0.#} s.\n"
+                + $"HUD state: {hud}\n"
+                + $"API requests: {apiRequests.Describe()}",
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// The world store's HUD queue and the connection store's failing polls, read through the Pinia instance the app
+    /// already hangs off its root element (<c>#app.__vue_app__</c>, set by Vue's <c>mount</c> in every build). The poll
+    /// in-flight set (<c>pollsInFlight</c>) is module-private and not readable here; a settlement request still pending
+    /// in the API request list is its trace.
+    /// </summary>
+    private const string HudStateScript = """
+        () => {
+          const pinia = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$pinia;
+          const world = pinia?.state.value.world;
+          const issues = pinia?.state.value.connectionStatus?.issues ?? {};
+          const now = Date.now();
+          return JSON.stringify({
+            now,
+            url: location.pathname,
+            hidden: document.hidden,
+            pinia: !!pinia,
+            selectedSettlementId: world?.selectedSettlementId ?? null,
+            queueFetchedAt: world?.hud?.queueFetchedAt ?? null,
+            queueAgeMs: world?.hud?.queueFetchedAt ? now - world.hud.queueFetchedAt : null,
+            queue: world?.hud?.queue ?? null,
+            buildings: (world?.hud?.buildings ?? []).map((b) => `${b.type}@${b.q},${b.r} L${b.level}`),
+            failingPolls: Object.fromEntries(Object.entries(issues).map(([key, issue]) =>
+              [key, { at: issue.at, failures: issue.failures, error: String(issue.error) }])),
+            statusCards: [...document.querySelectorAll('.status-card')].map((el) => el.innerText.replace(/\s+/g, ' ').trim()),
+          });
+        }
+        """;
 }

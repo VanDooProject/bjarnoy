@@ -60,6 +60,7 @@ public class LandingBuildQueueTests(AppHostFixture fixture)
         await using var browser = await playwright.Chromium.LaunchAsync();
         var page = await browser.NewPageAsync();
         var consoleErrors = page.CollectConsoleErrors();
+        var apiRequests = PageApiRequests.Record(page);
 
         await LiveFrontendTestHelpers.FoundStartingSettlementAsync(page, frontendUrl);
 
@@ -156,7 +157,7 @@ public class LandingBuildQueueTests(AppHostFixture fixture)
         // story — the construction panel must clear itself once the order
         // completes, and the "Building 2" step stays ticked, purely from the
         // landing page's existing poll (no reload, no extra click).
-        await Assertions.Expect(statusCard).ToBeHiddenAsync(new() { Timeout = 60_000 }); // rest of the 40 s order + the poll that sees it finished
+        await LiveFrontendTestHelpers.ExpectStatusCardHiddenAsync(page, apiRequests, 60_000); // rest of the 40 s order + the poll that sees it finished
         await Assertions.Expect(page.Locator("[data-testid=\"onboarding-checklist\"] .step").Nth(1)).ToHaveClassAsync(new System.Text.RegularExpressions.Regex(@"\bdone\b"));
 
         var settlementAfterCompletion = await apiClient.GetFromJsonAsync<SettlementResponse>(
