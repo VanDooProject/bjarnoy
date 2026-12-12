@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -220,6 +221,7 @@ public sealed class CampAggressionService(
         reportEntity.OwnerId = (await ReportOwners.OfAsync(_dbContext, tower.SettlementId, cancellationToken).ConfigureAwait(false)).OwnerId;
         _dbContext.CampReports.Add(reportEntity);
 
+        await PushCapture.ArmyAndSettlementChangesAsync(_dbContext, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The burnt tower no longer claims its ground: buildings it chained into the realm stop working at once, in every

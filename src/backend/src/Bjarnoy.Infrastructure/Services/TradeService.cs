@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Trade;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -137,6 +138,7 @@ public sealed class TradeService(
             State = TradeOfferState.Open,
         };
         _dbContext.TradeOffers.Add(entity);
+        _dbContext.Outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -181,6 +183,7 @@ public sealed class TradeService(
         };
         session.Apply(settlementId, refunded);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -264,6 +267,8 @@ public sealed class TradeService(
         var toAcceptorEntity = ToEntity(decision.ToAcceptor!);
         var toPosterEntity = ToEntity(decision.ToPoster!);
         _dbContext.Shipments.AddRange(toAcceptorEntity, toPosterEntity);
+        _dbContext.Outbox.Add(acceptorSession.Anchor.WorldId, acceptorSession.Anchor.OwnerId, PushKind.Trade);
+        _dbContext.Outbox.Add(posterSession.Anchor.WorldId, posterSession.Anchor.OwnerId, PushKind.Trade);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -461,6 +466,19 @@ public sealed class TradeService(
             offer.Version = Guid.NewGuid();
         }
 
+        // The receiver's shipments list changed, and so did the sender's (its cargo is now delivered).
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
+        var senderIds = due.Select(s => s.FromSettlementId).Distinct().ToList();
+        var senderOwners = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => senderIds.Contains(s.Id))
+            .Select(s => s.OwnerId)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var senderOwner in senderOwners)
+        {
+            _dbContext.Outbox.Add(session.Anchor.WorldId, senderOwner, PushKind.Trade);
+        }
+
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Settlement {Id} received {Count} shipment(s).", settlementId, due.Count);
@@ -578,6 +596,7 @@ public sealed class TradeService(
 
         session.Apply(settlementId, settled);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
+        _dbContext.Outbox.Add(session.Anchor.WorldId, session.Anchor.OwnerId, PushKind.Trade);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
