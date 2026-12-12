@@ -129,9 +129,11 @@ export interface QueuePlanOrder {
  * Estimated seconds until the waiting order `orderId` starts, replaying the queue the way the server promotes it
  * (`Settlement.NextPromotable`): strictly first in, first out, the oldest waiting order starts once its slots are free and no
  * earlier order on its hex is unfinished. Waiting orders ahead run their `totalSeconds`. Null when the order is not waiting or
- * a running order reports no time. An estimate: new orders, cancels and raids change it.
+ * a running order reports no time, or when `slotsUsed` counts more slots than the listed running orders take (a linked realm's
+ * other members build on the pooled slots, and their orders are not in this queue). An estimate: new orders, cancels and
+ * raids change it.
  */
-export function waitingOrderStartsInSeconds(queue: readonly QueuePlanOrder[], slots: number, orderId: string): number | null {
+export function waitingOrderStartsInSeconds(queue: readonly QueuePlanOrder[], slots: number, slotsUsed: number, orderId: string): number | null {
   const target = queue.find((o) => o.id === orderId);
   if (!target || target.state !== 'waiting') return null;
   // Orders under construction, each with the moment it frees its slots.
@@ -141,6 +143,7 @@ export function waitingOrderStartsInSeconds(queue: readonly QueuePlanOrder[], sl
     if (o.completesInSeconds === null) return null;
     running.push({ q: o.q, r: o.r, slotCost: o.slotCost, endsAt: Math.max(0, o.completesInSeconds) });
   }
+  if (slotsUsed > running.reduce((sum, r) => sum + r.slotCost, 0)) return null;
   let now = 0;
   for (const o of queue) {
     if (o.state !== 'waiting') continue;

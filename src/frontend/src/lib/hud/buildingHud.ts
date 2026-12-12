@@ -16,6 +16,7 @@ import {
 } from '../map/ringAvailability';
 import { isWallBuilding, scaledBuildSeconds } from '../map/ringCatalogue';
 import { MAX_TRAINING_ORDERS_PER_BUILDING } from '../units/trainingEconomy';
+import { isPendingOrder } from './pendingBuild';
 import { upgradeVerdict } from './upgradeRules';
 
 // ---- zoom tiers -------------------------------------------------------------------------------------------------------
@@ -352,12 +353,14 @@ function standingViewModel(input: BuildingHudInput): BuildingHudViewModel {
   }
 
   // An upgrade of this building waiting for slots: the marker is about that order, not the level after it.
+  // A just-clicked order (not accepted yet) has no place in the server's queue: no estimate for it, and it delays nothing.
   const waiting = input.queue.find((o) => sameHex(o, coord) && (o.kind ?? 'build') === 'build' && o.state === 'waiting' && o.targetLevel > level);
+  const accepted = input.queue.filter((o) => !isPendingOrder(o));
   if (waiting) {
     vm.upgrade = {
       state: 'queued',
       targetLevel: waiting.targetLevel,
-      startsInSeconds: waitingOrderStartsInSeconds(input.queue, input.construction.slots, waiting.id),
+      startsInSeconds: isPendingOrder(waiting) ? null : waitingOrderStartsInSeconds(accepted, input.construction.slots, input.construction.slotsUsed, waiting.id),
       crown,
     };
     vm.dial = { kind: 'state', ring: 'upgrading' };

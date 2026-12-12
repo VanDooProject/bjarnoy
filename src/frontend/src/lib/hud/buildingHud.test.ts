@@ -17,6 +17,7 @@ import {
   type BuildingHudInput,
   type HudRow,
 } from './buildingHud';
+import { makePendingOrder } from './pendingBuild';
 import { DIAL_FINISH_MS, DIAL_MIN_LABEL_PX, DIAL_REJECT_MS, dialLevelFontPx, dialRadiusPx, dialScale, type ConstructionDial } from '../map/constructionDial';
 
 const stock = (o: Partial<Record<'wood' | 'stone' | 'food' | 'iron', number>> = {}) => ({ wood: 0, stone: 0, food: 0, iron: 0, ...o });
@@ -158,6 +159,12 @@ describe('upgrade state', () => {
     expect(rowsFor(vm, 'near', { premium: true })[0]).toMatchObject({ kind: 'upgrade', state: 'queued', targetLevel: 12, startsInSeconds: 21 });
     // The estimate counts down between polls.
     expect(ageViewModel(vm, { queue: 5, training: 0, feast: 0 }).upgrade.startsInSeconds).toBe(16);
+  });
+
+  it('gives no start time for a just-clicked order the server has not accepted yet', () => {
+    const pending = makePendingOrder('lumberjack', { q: 1, r: 2 }, 'build', 3);
+    const vm = buildingHudViewModel(input({ definitions: [def(1), def(2), def(3), def(4)], queue: [pending] }));
+    expect(vm.upgrade).toMatchObject({ state: 'queued', targetLevel: 3, startsInSeconds: null });
   });
 
   it('wears the crown only on a maxed Longhouse', () => {

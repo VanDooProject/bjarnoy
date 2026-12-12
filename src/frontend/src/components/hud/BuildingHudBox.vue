@@ -29,8 +29,8 @@ function eta(seconds: number | null | undefined): string {
 }
 
 /** "starts in 0:21": the estimated start of a waiting upgrade, as exact as the dials' countdowns. */
-function startsIn(seconds: number | null): string {
-  return t('hud.buildingHud.startsIn', { time: seconds === null ? '–' : formatCountdownShort(seconds) });
+function startsIn(seconds: number): string {
+  return t('hud.buildingHud.startsIn', { time: formatCountdownShort(seconds) });
 }
 
 function requirementText(req: HudRequirement): string {
@@ -91,10 +91,10 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
             <span v-else class="hud-num">{{ eta(row.affordableInSeconds) }}</span>
           </span>
           <span v-else-if="row.state === 'storage'" class="hud-chip hud-chip--blocked"><BuildingHudIcon name="lock" />{{ t('hud.buildingHud.storage') }}</span>
-          <span v-else-if="row.state === 'upgrading' || row.state === 'queued'" class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
-          <span v-if="row.state === 'queued' && row.startsInSeconds !== undefined" class="hud-muted">{{
-            startsIn(row.startsInSeconds)
-          }}</span>
+          <template v-else-if="row.state === 'upgrading' || row.state === 'queued'">
+            <span class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
+            <span v-if="typeof row.startsInSeconds === 'number'" class="hud-muted">{{ startsIn(row.startsInSeconds) }}</span>
+          </template>
           <span v-else-if="row.state === 'max'" class="hud-chip hud-chip--max"><BuildingHudIcon v-if="row.crown" name="crown" />{{ t('hud.buildingHud.max') }}</span>
         </div>
       </template>
