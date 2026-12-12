@@ -335,12 +335,15 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
 
         var rows = await _db.GuildMemberships.AsNoTracking()
             .Where(m => allowedGuilds.Contains(m.GuildId) && m.UserId != userId)
-            .Select(m => new { m.User!.Id, m.User.UserName, m.User.DisplayName, m.Guild!.Tag })
+            .Select(m => new { m.UserId, m.Guild!.Tag })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+        // Accounts live elsewhere than the world's rows: the names come from the player directory, in one batch.
+        var players = await _players.GetAsync([.. rows.Select(r => r.UserId).Distinct()], cancellationToken).ConfigureAwait(false);
         return
         [
             .. rows
-                .Select(r => new GroupCandidate(new UserBrief(r.Id, r.UserName, r.DisplayName), r.Tag))
+                .Where(r => players.ContainsKey(r.UserId))
+                .Select(r => new GroupCandidate(new UserBrief(r.UserId, players[r.UserId].UserName, players[r.UserId].DisplayName), r.Tag))
                 .OrderBy(c => c.User.DisplayName ?? c.User.UserName, StringComparer.CurrentCultureIgnoreCase),
         ];
     }
