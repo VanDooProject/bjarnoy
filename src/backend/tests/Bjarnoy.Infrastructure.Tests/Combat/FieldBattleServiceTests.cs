@@ -188,7 +188,6 @@ public sealed class FieldBattleServiceTests : IDisposable
         db.Armies
             .Include(a => a.Stacks)
             .Include(a => a.Settlement!).ThenInclude(s => s.World)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Owner)
             .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
             .FirstOrDefaultAsync(a => a.Id == armyId, ct);
 

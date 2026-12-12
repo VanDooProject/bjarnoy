@@ -25,7 +25,7 @@ public enum UserStatus
 /// Before this, a settlement's owner was just a client-generated localStorage
 /// id (<see cref="SettlementEntity.OwnerId"/>). <see cref="SettlementEntity.UserId"/>
 /// is the real, relational ownership column this account gets: one user can
-/// own several settlements (<see cref="Settlements"/>), and registering with
+/// own several settlements, and registering with
 /// the local id already on the client claims whatever settlements it founded
 /// — see <c>AuthService.RegisterAsync</c>. The old string columns stay as-is
 /// for settlements nobody has claimed yet.
@@ -160,14 +160,6 @@ public class UserEntity
     public Guid? GuildId { get; set; }
 
     public List<RefreshTokenEntity> RefreshTokens { get; set; } = [];
-
-    /// <summary>
-    /// Settlements this user owns via <see cref="SettlementEntity.UserId"/> —
-    /// one user, many settlements. Populated by claiming (at registration) or,
-    /// in future, by founding while logged in; unrelated to the legacy
-    /// <see cref="SettlementEntity.OwnerId"/> string a settlement may also carry.
-    /// </summary>
-    public List<SettlementEntity> Settlements { get; set; } = [];
 }
 
 /// <summary>

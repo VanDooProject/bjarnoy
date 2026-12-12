@@ -136,15 +136,25 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
 
         var bySettlement = await _dbContext.Settlements.AsNoTracking()
             .Include(s => s.World)
-            .Include(s => s.Owner)
-            .Where(s => !s.Owner!.IsSystem
+            .Where(s => !SystemUserIds.All.Contains(s.UserId)
                 && (s.Name.ToLower().Contains(term) || s.OwnerName.ToLower().Contains(term)))
             .OrderBy(s => s.Id)
             .Take(limit * 3)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        // Settlements only carry the owner's id; the account itself is resolved here in one batch.
+        var ownerIds = bySettlement.Select(s => s.UserId).Distinct().ToList();
+        var owners = await _dbContext.Users.AsNoTracking()
+            .Where(u => ownerIds.Contains(u.Id) && !u.IsSystem)
+            .ToDictionaryAsync(u => u.Id, cancellationToken)
+            .ConfigureAwait(false);
         foreach (var settlement in bySettlement)
         {
+            if (!owners.TryGetValue(settlement.UserId, out var owner))
+            {
+                continue;
+            }
+
             if (matches.Count >= limit)
             {
                 break;
@@ -156,7 +166,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             var label = via == UserLookupVia.Settlement ? settlement.Name : settlement.OwnerName;
             if (!matches.TryGetValue(settlement.UserId, out var existing))
             {
-                matches[settlement.UserId] = new UserLookupMatch(settlement.Owner!, via, label, settlement.World?.Name);
+                matches[settlement.UserId] = new UserLookupMatch(owner, via, label, settlement.World?.Name);
             }
             else if (existing.Via == UserLookupVia.Jarl && via == UserLookupVia.Settlement)
             {
