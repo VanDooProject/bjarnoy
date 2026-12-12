@@ -11,12 +11,13 @@ import adminUsers from '../../i18n/locales/en/adminUsers.json';
 
 const global = { plugins: [createTestI18n({ adminUsers })] };
 
-const { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminResetUserTwoFactor } = vi.hoisted(() => ({
+const { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor } = vi.hoisted(() => ({
   adminListUsers: vi.fn(),
   adminUpdateUser: vi.fn(),
   adminSetUserStatus: vi.fn(),
   adminSetUserPremium: vi.fn(),
   adminSetUserRenown: vi.fn(),
+  adminSetUserExtraQueueSlots: vi.fn(),
   adminResetUserTwoFactor: vi.fn(),
 }));
 
@@ -24,7 +25,7 @@ vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminResetUserTwoFactor },
+    api: { adminListUsers, adminUpdateUser, adminSetUserStatus, adminSetUserPremium, adminSetUserRenown, adminSetUserExtraQueueSlots, adminResetUserTwoFactor },
   };
 });
 
@@ -43,6 +44,7 @@ function user(overrides: Partial<AdminUserResponse> = {}): AdminUserResponse {
     isPremium: false,
     renown: 0,
     twoFactorEnabled: false,
+    extraQueueSlots: 0,
     ...overrides,
   };
 }
@@ -166,6 +168,49 @@ describe('AdminUsersView renown', () => {
 
     expect(adminSetUserRenown).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('Renown must be a number of zero or more.');
+  });
+});
+
+describe('AdminUsersView extra queue slots', () => {
+  it('sets the typed extra queue slots and shows the value the server returns', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player', extraQueueSlots: 1 })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+    adminSetUserExtraQueueSlots.mockResolvedValue(user({ id: 'player-1', userName: 'someone', role: 'player', extraQueueSlots: 4 }));
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    const input = wrapper.find('input.extra-queue-slots-input');
+    expect((input.element as HTMLInputElement).value).toBe('1');
+    await input.setValue('4');
+    await wrapper.find('button.extra-queue-slots-set').trigger('click');
+    await flushPromises();
+
+    expect(adminSetUserExtraQueueSlots).toHaveBeenCalledWith('player-1', { extraQueueSlots: 4 });
+    expect((wrapper.find('input.extra-queue-slots-input').element as HTMLInputElement).value).toBe('4');
+  });
+
+  it('does not call the API for a negative value and shows a row error', async () => {
+    adminListUsers.mockResolvedValue({
+      items: [user({ id: 'player-1', userName: 'someone', role: 'player' })],
+      totalCount: 1,
+      page: 1,
+      pageSize: 25,
+    });
+
+    const wrapper = mount(AdminUsersView, { global });
+    await flushPromises();
+
+    await wrapper.find('input.extra-queue-slots-input').setValue('-1');
+    await wrapper.find('button.extra-queue-slots-set').trigger('click');
+    await flushPromises();
+
+    expect(adminSetUserExtraQueueSlots).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('Extra queue slots must be a whole number of zero or more.');
   });
 });
 

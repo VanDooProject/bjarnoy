@@ -25,6 +25,7 @@ interface Draft {
   displayName: string;
   role: string;
   renown: number;
+  extraQueueSlots: number;
   saving: boolean;
   error: string | null;
 }
@@ -36,6 +37,7 @@ function draftFor(user: AdminUserResponse): Draft {
     displayName: user.displayName ?? '',
     role: user.role,
     renown: Math.floor(user.renown),
+    extraQueueSlots: user.extraQueueSlots,
     saving: false,
     error: null,
   };
@@ -170,25 +172,49 @@ async function resetTwoFactor(user: AdminUserResponse) {
   }
 }
 
-async function saveRenown(user: AdminUserResponse) {
+// Both numeric account fields (renown, extra queue slots) save the same way: validate the draft, call the endpoint,
+// show the server's row back or the row error.
+async function saveNumberField(
+  user: AdminUserResponse,
+  value: number,
+  messages: { invalid: string; error: string; wholeNumber?: boolean },
+  save: (userId: string, value: number) => Promise<AdminUserResponse>,
+) {
   const draft = drafts[user.id];
   if (!draft || draft.saving) return;
 
-  if (!Number.isFinite(draft.renown) || draft.renown < 0) {
-    draft.error = t('adminUsers.renownInvalid');
+  if (!Number.isFinite(value) || value < 0 || (messages.wholeNumber && !Number.isInteger(value))) {
+    draft.error = messages.invalid;
     return;
   }
 
   draft.saving = true;
   draft.error = null;
   try {
-    const updated = await api.adminSetUserRenown(user.id, { renown: draft.renown });
-    applyUpdated(updated);
+    applyUpdated(await save(user.id, value));
   } catch (err) {
-    draft.error = err instanceof ApiError ? err.message : t('adminUsers.renownError');
+    draft.error = err instanceof ApiError ? err.message : messages.error;
   } finally {
     draft.saving = false;
   }
+}
+
+function saveRenown(user: AdminUserResponse) {
+  return saveNumberField(
+    user,
+    drafts[user.id]?.renown ?? Number.NaN,
+    { invalid: t('adminUsers.renownInvalid'), error: t('adminUsers.renownError') },
+    (id, renown) => api.adminSetUserRenown(id, { renown }),
+  );
+}
+
+function saveExtraQueueSlots(user: AdminUserResponse) {
+  return saveNumberField(
+    user,
+    drafts[user.id]?.extraQueueSlots ?? Number.NaN,
+    { invalid: t('adminUsers.extraQueueSlotsInvalid'), error: t('adminUsers.extraQueueSlotsError'), wholeNumber: true },
+    (id, extraQueueSlots) => api.adminSetUserExtraQueueSlots(id, { extraQueueSlots }),
+  );
 }
 </script>
 
@@ -220,6 +246,7 @@ async function saveRenown(user: AdminUserResponse) {
             <th>{{ $t('adminUsers.columns.status') }}</th>
             <th>{{ $t('adminUsers.columns.premium') }}</th>
             <th>{{ $t('adminUsers.columns.renown') }}</th>
+            <th>{{ $t('adminUsers.columns.extraQueueSlots') }}</th>
             <th>{{ $t('adminUsers.columns.settlements') }}</th>
             <th>{{ $t('adminUsers.columns.created') }}</th>
             <th>{{ $t('adminUsers.columns.lastLogin') }}</th>
@@ -268,6 +295,25 @@ async function saveRenown(user: AdminUserResponse) {
                 @click="saveRenown(user)"
               >
                 {{ $t('adminUsers.actions.setRenown') }}
+              </button>
+            </td>
+            <td class="renown">
+              <input
+                v-model.number="drafts[user.id].extraQueueSlots"
+                type="number"
+                min="0"
+                step="1"
+                class="cell-input extra-queue-slots-input"
+                :aria-label="$t('adminUsers.columns.extraQueueSlots')"
+                @keyup.enter="saveExtraQueueSlots(user)"
+              />
+              <button
+                type="button"
+                class="extra-queue-slots-set"
+                :disabled="drafts[user.id]?.saving"
+                @click="saveExtraQueueSlots(user)"
+              >
+                {{ $t('adminUsers.actions.setExtraQueueSlots') }}
               </button>
             </td>
             <td>{{ user.settlementCount }}</td>
@@ -360,7 +406,8 @@ async function saveRenown(user: AdminUserResponse) {
   display: flex;
   gap: 6px;
 }
-.renown-input {
+.renown-input,
+.extra-queue-slots-input {
   width: 110px;
 }
 .status {
