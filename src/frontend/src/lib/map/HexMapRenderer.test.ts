@@ -228,7 +228,7 @@ describe('worldLayerOrder', () => {
     }
   });
 
-  it('has one water slot, which holds the sea and the river flow together (WaterCache)', () => {
+  it('has one water slot, which holds the sea and the river flow together (LayerCache)', () => {
     for (const mode of ['world', 'settlement'] as const) {
       expect(worldLayerOrder(mode).filter((name) => name === 'water')).toHaveLength(1);
       expect(indexIn(mode, 'riverFlow')).toBe(-1);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  WATER_CACHE_ZOOM_RESHADE_MS,
+  LAYER_CACHE_ZOOM_RESHADE_MS,
   cacheMargin,
   cacheTextureSize,
   coveredWorldRect,
@@ -10,7 +10,7 @@ import {
   worldToTexturePixel,
   zoomNeedsShade,
   type WorldTransform,
-} from './waterCache';
+} from './layerCache';
 
 describe('water cache geometry', () => {
   it('uses 10% of the longer viewport side as margin on each side', () => {
@@ -72,7 +72,7 @@ describe('zoomNeedsShade', () => {
   });
 
   it('shades at most every 100 ms while the zoom keeps changing', () => {
-    expect(zoomNeedsShade(1, 1.1, true, WATER_CACHE_ZOOM_RESHADE_MS - 1)).toBe(false);
-    expect(zoomNeedsShade(1, 1.1, true, WATER_CACHE_ZOOM_RESHADE_MS)).toBe(true);
+    expect(zoomNeedsShade(1, 1.1, true, LAYER_CACHE_ZOOM_RESHADE_MS - 1)).toBe(false);
+    expect(zoomNeedsShade(1, 1.1, true, LAYER_CACHE_ZOOM_RESHADE_MS)).toBe(true);
   });
 });

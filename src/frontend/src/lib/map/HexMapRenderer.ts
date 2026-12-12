@@ -80,7 +80,7 @@ import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
-import { WaterCache } from './water/waterCache';
+import { LayerCache } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
@@ -2177,7 +2177,7 @@ export type WorldLayerName =
  * reach wash stay above it.
  *
  * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
- * shaded into one cached texture (WaterCache). The river only has anything to draw in settlement mode.
+ * shaded into one cached texture (LayerCache). The river only has anything to draw in settlement mode.
  *
  * Note what is deliberately *not* here: `terrainBase` is not split into sea and
  * land halves with the mesh between them. Every tile in the pack, water
@@ -2478,7 +2478,7 @@ export class HexMapRenderer {
   // here because which view this is decides whether it draws a sea body at all
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
-  private waterCache: WaterCache;
+  private waterCache: LayerCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2955,7 +2955,7 @@ export class HexMapRenderer {
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
-    this.waterCache = new WaterCache(this.waterLayer.mesh, this.waterLayer.river.mesh);
+    this.waterCache = new LayerCache([this.waterLayer.mesh, this.waterLayer.river.mesh], [this.waterLayer.mesh, this.waterLayer.river.mesh], () => waterDebugFlags.waterCache, 'nearest');
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
