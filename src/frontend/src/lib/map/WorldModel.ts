@@ -1609,7 +1609,11 @@ export class WorldModel {
     const server = this.serverRealms.get(settlement.id);
     if (server) return server.realm;
     const resolution = this.localClaims();
-    return realmFromDiscs(this.realmMembers(settlement).map((m) => ({ settlementId: m.id, discs: resolution.discsOf(m.id) })));
+    const members = this.realmMembers(settlement);
+    return realmFromDiscs(
+      members.map((m) => ({ settlementId: m.id, discs: resolution.discsOf(m.id) })),
+      (at) => this.holdsAmong(members.map((m) => m.id), at),
+    );
   }
 
   /**
@@ -1652,8 +1656,13 @@ export class WorldModel {
 
   /** Whether `at` is held by `settlement`'s realm: the one question placement asks (`holderOf`'s answer is a member of the realm). */
   private realmHolds(settlement: Settlement, at: AxialCoord): boolean {
+    return this.holdsAmong(this.realmMembers(settlement).map((m) => m.id), at);
+  }
+
+  /** Whether one of the settlements `ids` holds `at` (read live, so a later holders answer is seen). */
+  private holdsAmong(ids: readonly string[], at: AxialCoord): boolean {
     const holder = this.holders.get(coordKey(at));
-    return holder !== undefined && this.realmMembers(settlement).some((m) => m.id === holder);
+    return holder !== undefined && ids.includes(holder);
   }
 
   /** The settlement that holds this hex (own or rival), `undefined` when no realm does. The one place ground ownership is read from. */
@@ -1665,12 +1674,23 @@ export class WorldModel {
    * Sets the hexes `settlementId` holds (replacing its previous set). Returns whether anything changed. A hex that moved to another
    * settlement in the meantime is left alone when releasing, so the order the holders of one answer are applied in does not matter.
    */
-  private setHeld(settlementId: string, keys: ReadonlySet<string>): boolean {
+  private setHeld(settlementId: string, keys: ReadonlySet<string>, losers?: Set<string>): boolean {
     const old = this.heldKeys.get(settlementId);
     if (old && old.size === keys.size && [...keys].every((k) => old.has(k))) return false;
     if (!old && keys.size === 0) return false;
     for (const key of old ?? []) if (!keys.has(key) && this.holders.get(key) === settlementId) this.holders.delete(key);
-    for (const key of keys) this.holders.set(key, settlementId);
+    for (const key of keys) {
+      // A hex that moves to this settlement leaves the previous holder's set, so `heldKeys` stays the reverse of `holders`.
+      const previous = this.holders.get(key);
+      if (previous && previous !== settlementId) {
+        const theirs = this.heldKeys.get(previous);
+        if (theirs?.delete(key)) {
+          losers?.add(previous);
+          if (theirs.size === 0) this.heldKeys.delete(previous);
+        }
+      }
+      this.holders.set(key, settlementId);
+    }
     if (keys.size === 0) this.heldKeys.delete(settlementId);
     else this.heldKeys.set(settlementId, new Set(keys));
     return true;
@@ -1691,14 +1711,16 @@ export class WorldModel {
     this.useServerClaims();
     const changed: string[] = [];
     const named = new Set<string>();
+    const losers = new Set<string>();
     for (const h of holders) {
       named.add(h.settlementId);
-      if (this.setHeld(h.settlementId, expandRuns(h.runs))) changed.push(h.settlementId);
+      if (this.setHeld(h.settlementId, expandRuns(h.runs), losers)) changed.push(h.settlementId);
     }
     for (const id of this.claimHolderIds) {
-      if (!named.has(id) && this.setHeld(id, new Set())) changed.push(id);
+      if (!named.has(id) && this.setHeld(id, new Set(), losers)) changed.push(id);
     }
     this.claimHolderIds = named;
+    for (const id of losers) if (!changed.includes(id)) changed.push(id);
     for (const id of changed) {
       const settlement = this.settlements.get(id);
       if (settlement) this.syncOwnClaim(settlement);
@@ -1830,9 +1852,11 @@ export class WorldModel {
     if (!this.serverClaims) {
       // Without a server every realm is resolved together: one realm's change can move another's ground.
       const resolution = this.commitLocalClaims();
+      const losers = new Set<string>();
       for (const s of this.settlements.values()) {
-        if (this.setHeld(s.id, new Set(resolution.heldHexesOf(s.id).map(coordKey)))) touched.add(s.id);
+        if (this.setHeld(s.id, new Set(resolution.heldHexesOf(s.id).map(coordKey)), losers)) touched.add(s.id);
       }
+      for (const id of losers) touched.add(id);
     }
     for (const id of touched) {
       const member = this.settlements.get(id);
@@ -1999,8 +2023,13 @@ export class WorldModel {
     if (snapshot.realm) {
       // The server decided who holds what: the realm's own ground comes with it, no local resolution from here on.
       this.useServerClaims();
+      const losers = new Set<string>();
       for (const m of snapshot.realm) {
-        if (m.held && this.setHeld(m.settlementId, expandRuns(m.held))) heldChanged = true;
+        if (m.held && this.setHeld(m.settlementId, expandRuns(m.held), losers)) heldChanged = true;
+      }
+      for (const id of losers) {
+        const loser = this.settlements.get(id);
+        if (loser) this.syncOwnClaim(loser);
       }
       const signature = JSON.stringify(snapshot.realm.map((m) => ({ settlementId: m.settlementId, discs: m.discs })));
       const old = this.serverRealms.get(settlementId);
@@ -2009,7 +2038,7 @@ export class WorldModel {
         const oldIds = old?.ids ?? [];
         for (const id of oldIds) this.serverRealms.delete(id);
         const ids = snapshot.realm.map((m) => m.settlementId);
-        const entry = { ids, realm: realmFromDiscs(snapshot.realm), signature };
+        const entry = { ids, realm: realmFromDiscs(snapshot.realm, (at) => this.holdsAmong(ids, at)), signature };
         for (const id of ids) this.serverRealms.set(id, entry);
         leftRealm = oldIds.filter((id) => !ids.includes(id));
       }

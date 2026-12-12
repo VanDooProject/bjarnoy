@@ -13,7 +13,7 @@
 // of `SettlementResponse.realm`); without one the model resolves every realm
 // together with the first-claim rule of `realmClaims.ts` and reads each realm's
 // view from that. `resolveRealm` is that rule for one realm alone.
-import { hexDistance, type AxialCoord } from '../hex/coords';
+import type { AxialCoord } from '../hex/coords';
 import type { ClaimDisc } from './shoreline';
 import { resolveClaims } from './realmClaims';
 
@@ -36,17 +36,10 @@ export interface ConnectedRealm {
   discsOf(settlementId: string): ClaimDisc[];
   /** Whether the standing tower (level 1 or more) of `settlementId` on `at` is connected. */
   isTowerConnected(settlementId: string, at: AxialCoord): boolean;
-  /** Whether `at` lies inside a connected disc of the realm (plain distance test; a tower is never on a giant). */
-  covers(at: AxialCoord): boolean;
-  /** Number of distinct hexes of `towerHexes` (standing towers and queued tower orders) that are connected — the ones that count against the tower limit. */
+  /** Whether the realm HOLDS `at` (the claims resolve: first claim, not just inside a disc). */
+  holds(at: AxialCoord): boolean;
+  /** Number of distinct hexes of `towerHexes` (standing towers and queued tower orders) the realm holds — the ones that count against the tower limit (the backend's `Holds`). */
   countConnected(towerHexes: Iterable<AxialCoord>): number;
-}
-
-function coveredBy(discs: readonly ClaimDisc[], at: AxialCoord): boolean {
-  for (const disc of discs) {
-    if (hexDistance({ q: disc.q, r: disc.r }, at) <= disc.radius) return true;
-  }
-  return false;
 }
 
 /**
@@ -57,16 +50,20 @@ function coveredBy(discs: readonly ClaimDisc[], at: AxialCoord): boolean {
  */
 export function resolveRealm(settlements: readonly RealmSettlementInput[]): ConnectedRealm {
   const resolution = resolveClaims([{ key: 'realm', settlements }], [], 0);
-  return realmFromDiscs(settlements.map((s) => ({ settlementId: s.id, discs: resolution.discsOf(s.id) })));
+  return realmFromDiscs(
+    settlements.map((s) => ({ settlementId: s.id, discs: resolution.discsOf(s.id) })),
+    (at) => resolution.holds('realm', at),
+  );
 }
 
 /**
  * The realm the server resolved: each member's connected discs, longhouse disc first (none when its Longhouse is destroyed),
  * then one per connected tower. A tower is connected when a disc of its settlement is centred on its hex (a tower never
- * stands on the longhouse's own hex).
+ * stands on the longhouse's own hex). `holds` answers whether the realm holds a hex (the claims resolve).
  */
 export function realmFromDiscs(
   members: ReadonlyArray<{ settlementId: string; discs: readonly ClaimDisc[] }>,
+  holds: (at: AxialCoord) => boolean,
 ): ConnectedRealm {
   const discsBySettlement = new Map<string, ClaimDisc[]>();
   const reached: ClaimDisc[] = [];
@@ -74,28 +71,32 @@ export function realmFromDiscs(
     discsBySettlement.set(m.settlementId, m.discs.map((d) => ({ q: d.q, r: d.r, radius: d.radius })));
     reached.push(...(discsBySettlement.get(m.settlementId) ?? []));
   }
-  return buildRealm(reached, discsBySettlement, (id, at) =>
-    (discsBySettlement.get(id) ?? []).some((d) => d.q === at.q && d.r === at.r),
+  return buildRealm(
+    reached,
+    discsBySettlement,
+    (id, at) => (discsBySettlement.get(id) ?? []).some((d) => d.q === at.q && d.r === at.r),
+    holds,
   );
 }
 
-/** The `ConnectedRealm` over resolved discs — the one place `covers`, `countConnected` and `discsOf` are built. */
+/** The `ConnectedRealm` over resolved discs — the one place `holds`, `countConnected` and `discsOf` are built. */
 function buildRealm(
   reached: ClaimDisc[],
   discsBySettlement: ReadonlyMap<string, ClaimDisc[]>,
   isTowerConnected: (settlementId: string, at: AxialCoord) => boolean,
+  holds: (at: AxialCoord) => boolean,
 ): ConnectedRealm {
   return {
     allDiscs: reached,
     discsOf: (id) => discsBySettlement.get(id) ?? [],
     isTowerConnected,
-    covers: (at) => coveredBy(reached, at),
+    holds,
     countConnected(towerHexes) {
       const seen = new Set<string>();
       for (const h of towerHexes) {
         const key = `${h.q},${h.r}`;
         if (seen.has(key)) continue;
-        if (coveredBy(reached, h)) seen.add(key);
+        if (holds(h)) seen.add(key);
       }
       return seen.size;
     },
