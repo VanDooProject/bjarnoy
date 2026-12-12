@@ -2140,6 +2140,7 @@ export type WorldLayerName =
   | 'water'
   | 'terrainBase'
   | 'bogEdges'
+  | 'ground'
   | 'waves'
   | 'terrainFlat'
   | 'rivers'
@@ -2167,7 +2168,8 @@ export type WorldLayerName =
  * cover, and the opaque island polygons in `terrainFlat` cover it wherever there
  * is land.
  *
- * **Settlement mode**: between `terrainBase` and `borderLayer` — above all the
+ * **Settlement mode**: `terrainBase` and `bogEdges` are not entries of their own: they are the two nodes of the `ground` slot (a LayerCache,
+ * shaded into one texture while nothing on them changes; world mode lists them directly). The water sits between the ground and `borderLayer` — above all the
  * ground art (the painted water tiles included; the shader composites over
  * them rather than replacing them), below the tall art in `terrainTop`, which
  * therefore draws over the water. No container split, so the coastline's
@@ -2203,7 +2205,7 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   // itself (cutBogEdgesFromLakeMask) instead of the gust being drawn under it.
   return mode === 'world'
     ? ['water', 'terrainBase', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
-    : ['terrainBase', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', ...settlementRest];
+    : ['ground', 'waves', 'terrainFlat', 'hover', 'water', ...settlementRest];
 }
 
 /**
@@ -2482,6 +2484,9 @@ export class HexMapRenderer {
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
   private waterCache: LayerCache;
+  // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
+  // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
+  private groundCache: LayerCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2963,6 +2968,8 @@ export class HexMapRenderer {
     // place of its own under the fringe. It is empty in world mode.
     const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
     this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
+    // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
+    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear');
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
     this.camera =
@@ -3152,6 +3159,7 @@ export class HexMapRenderer {
       water: this.waterCache.slot,
       terrainBase: this.terrainBase.container,
       bogEdges: this.bogEdgeLayer,
+      ground: this.groundCache.slot,
       waves: this.waveLayer,
       terrainFlat: this.terrainFlat,
       rivers: this.riverLayer,
@@ -3358,6 +3366,7 @@ export class HexMapRenderer {
     // Resizing clears the canvas.
     this.renderRequested = true;
     this.waterCache.invalidate();
+    this.groundCache.invalidate();
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     // The fog filter's target follows the canvas; the old size's targets are freed.
@@ -3400,6 +3409,16 @@ export class HexMapRenderer {
     this.fogField.setCamera(this.camera, this.viewport);
     this.notifyFogViewport();
     this.options.onCameraChange?.();
+  }
+
+  /** Once a tick, after the layers' own ticks, and on a mode switch: re-shades the cached layers that need it. True when a draw is due. */
+  private updateLayerCaches(): boolean {
+    if (!this.app) return false;
+    const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
+    // Every cache updates, whatever the others return.
+    const water = this.waterCache.update(frame);
+    const ground = this.groundCache.update(frame);
+    return water || ground;
   }
 
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
@@ -3501,7 +3520,7 @@ export class HexMapRenderer {
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
     this.bogLakeLayer.tick(this.lakeClockMs);
-    if (this.waterCache.update({ renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() })) this.renderRequested = true;
+    if (this.updateLayerCaches()) this.renderRequested = true;
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -4404,6 +4423,11 @@ export class HexMapRenderer {
   /** How many times the sea and river were shaded into the cached water texture. Read-only, for perf checks. */
   get waterShadeCount(): number {
     return this.waterCache.shadeCount;
+  }
+
+  /** How many times the ground art and bog edges were shaded into the cached ground texture. Read-only, for perf checks. */
+  get groundShadeCount(): number {
+    return this.groundCache.shadeCount;
   }
 
   /**
@@ -8125,6 +8149,10 @@ export class HexMapRenderer {
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.waterCache.invalidate();
+    this.groundCache.invalidate();
+    // Hands the nodes the new mode's cache setting asks for to the right parent (a cache's nodes sit in its slot or in its detached
+    // root, never in `world` directly) before the order below is applied: in world mode `world` takes them itself.
+    this.updateLayerCaches();
     this.syncSeaBackdrop();
     // World mode draws no sea tiles, so nothing is dry there.
     this.waterDryEntries = [];
@@ -8200,6 +8228,7 @@ export class HexMapRenderer {
     this.whiteMistLayer.destroy();
     this.fogField.destroy();
     this.waterCache.destroy();
+    this.groundCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();
     this.riverFlow.destroy();

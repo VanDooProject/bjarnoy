@@ -139,8 +139,8 @@ export class LayerCache {
     this.sprite.eventMode = 'none';
     this.sprite.visible = false;
     this.slot.eventMode = 'none';
-    this.root.addChild(...nodes);
-    this.slot.addChild(this.sprite);
+    this.cacheOn = isCacheOn();
+    this.placeNodes();
     for (const mesh of shaderMeshes) this.watch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
   }
 
@@ -239,7 +239,11 @@ export class LayerCache {
   private setPath(cacheOn: boolean): void {
     this.cacheOn = cacheOn;
     this.wasVisible = false;
-    if (cacheOn) {
+    this.placeNodes();
+  }
+
+  private placeNodes(): void {
+    if (this.cacheOn) {
       this.root.addChild(...this.nodes);
       this.slot.addChild(this.sprite);
     } else {

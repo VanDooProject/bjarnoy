@@ -203,7 +203,7 @@ describe('worldLayerOrder', () => {
     // §3.3. The second half is what keeps a magictower's spire out of the
     // water: anything routed to terrainTop draws above the mesh by
     // construction, whatever the art's height (see legacyTileSplit.ts).
-    expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'water'));
+    expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', 'water'));
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'terrainTop'));
   });
 
@@ -256,11 +256,11 @@ describe('worldLayerOrder', () => {
     // water included, has a 68px skirt, and a land tile's skirt reaches into
     // the top face of the water hex diagonally in front of it. Grouping all
     // the sea before all the land breaks that occlusion along every shore —
-    // which is exactly where the foam is.
-    for (const mode of ['world', 'settlement'] as const) {
-      const order = worldLayerOrder(mode);
-      expect(order.filter((name) => name === 'terrainBase')).toHaveLength(1);
-    }
+    // which is exactly where the foam is. In settlement mode terrainBase is
+    // one node of the cached ground slot ('ground'), in world mode its own entry.
+    expect(worldLayerOrder('world').filter((name) => name === 'terrainBase')).toHaveLength(1);
+    expect(worldLayerOrder('settlement').filter((name) => name === 'ground')).toHaveLength(1);
+    expect(worldLayerOrder('settlement')).not.toContain('terrainBase');
   });
 
   it('contains every layer exactly once in both modes', () => {
@@ -268,7 +268,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 14, settlement: 13 } as const;
+    const expectedLength = { world: 14, settlement: 12 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -276,12 +276,14 @@ describe('worldLayerOrder', () => {
     }
   });
 
-  it('draws the bog/grass edge right over the ground art, under everything else in settlement mode', () => {
+  it('draws the bog/grass edge with the ground art, under everything else in settlement mode', () => {
     // bogEdge.ts: the border only touches the ground, so the water mesh, realm
     // borders, hover outline and every topping (reeds, trees, buildings) draw over it.
-    expect(indexIn('settlement', 'bogEdges')).toBe(indexIn('settlement', 'terrainBase') + 1);
+    // In settlement mode it shares the cached ground slot with terrainBase, bog edges on top; world mode lists it right after terrainBase.
+    expect(worldLayerOrder('settlement')).not.toContain('bogEdges');
+    expect(indexIn('world', 'bogEdges')).toBe(indexIn('world', 'terrainBase') + 1);
     for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
-      expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
+      expect(indexIn('settlement', 'ground')).toBeLessThan(indexIn('settlement', above));
     }
   });
 

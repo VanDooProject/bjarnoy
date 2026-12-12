@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { Container, type Renderer } from 'pixi.js';
+import { describe, expect, it, vi } from 'vitest';
 import {
   LAYER_CACHE_ZOOM_RESHADE_MS,
+  LayerCache,
   cacheMargin,
   cacheTextureSize,
   coveredWorldRect,
@@ -74,5 +76,51 @@ describe('zoomNeedsShade', () => {
   it('shades at most every 100 ms while the zoom keeps changing', () => {
     expect(zoomNeedsShade(1, 1.1, true, LAYER_CACHE_ZOOM_RESHADE_MS - 1)).toBe(false);
     expect(zoomNeedsShade(1, 1.1, true, LAYER_CACHE_ZOOM_RESHADE_MS)).toBe(true);
+  });
+});
+
+describe('LayerCache paths', () => {
+  const frame = () => ({
+    renderer: { render: vi.fn(), resolution: 1 } as unknown as Renderer,
+    world: new Container(),
+    viewport: { width: 800, height: 600 },
+    nowMs: 0,
+  });
+
+  it('holds its nodes in the slot while the cache is off and shows the cached sprite while it is on', () => {
+    const [a, b] = [new Container(), new Container()];
+    let on = false;
+    const cache = new LayerCache([a, b], [], () => on, 'linear');
+    expect(a.parent).toBe(cache.slot);
+    expect(cache.slot.children).toEqual([a, b]);
+
+    const f = frame();
+    cache.update(f);
+    expect(cache.update(f)).toBe(false);
+    expect(cache.shadeCount).toBe(0);
+
+    // Switching on shades in the same update: the next draw never meets an empty slot.
+    on = true;
+    expect(cache.update(f)).toBe(true);
+    expect(cache.shadeCount).toBe(1);
+    expect(a.parent).not.toBe(cache.slot);
+    expect(a.parent).toBe(b.parent);
+    expect(cache.slot.children).toHaveLength(1);
+    expect(cache.slot.children[0].visible).toBe(true);
+
+    // Switching off puts the nodes back, in order, and asks for a draw.
+    on = false;
+    expect(cache.update(f)).toBe(true);
+    expect(cache.slot.children).toEqual([a, b]);
+    expect(cache.shadeCount).toBe(1);
+  });
+
+  it('shades nothing and shows nothing while every node is hidden', () => {
+    const node = new Container();
+    node.visible = false;
+    const cache = new LayerCache([node], [], () => true, 'nearest');
+    expect(cache.update(frame())).toBe(false);
+    expect(cache.shadeCount).toBe(0);
+    expect(cache.slot.children[0].visible).toBe(false);
   });
 });
