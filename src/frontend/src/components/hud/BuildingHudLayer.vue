@@ -938,6 +938,7 @@ onUnmounted(() => {
                 :urgent="d.urgent"
                 :order="d.dial"
                 :label-visible="tierOf(d.key) !== 'far'"
+                :counter-clockwise="d.dial.raze === true"
               />
             </span>
           </div>
