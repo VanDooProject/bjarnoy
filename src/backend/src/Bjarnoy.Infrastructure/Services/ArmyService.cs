@@ -584,7 +584,10 @@ public sealed class ArmyService(
             }
         }
 
-        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(_dbContext, targetId, cancellationToken).ConfigureAwait(false);
+        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
+            _dbContext, targetId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         return (
             DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm?.DiscsOf(targetId) ?? [],
             target.ToDomain(terrainAt).GarrisonSpots);

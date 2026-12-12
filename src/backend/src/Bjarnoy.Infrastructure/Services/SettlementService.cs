@@ -653,7 +653,10 @@ public sealed class SettlementService(
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
         Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
     {
-        var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var realms = await PlayerRealms.ForWorldAsync(
+            _dbContext, worldId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
         var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
         var owners = await _dbContext.Settlements
@@ -1129,9 +1132,12 @@ public sealed class SettlementService(
     /// The chain-rule realm (<see cref="ConnectedRealm"/>) of <paramref name="settled"/> and the same player's other
     /// settlements on its island: which towers are connected and which ground the player's realm covers.
     /// </summary>
-    public Task<ConnectedRealm> LoadRealmAsync(
+    public async Task<ConnectedRealm> LoadRealmAsync(
         SettlementEntity entity, Settlement settled, CancellationToken cancellationToken = default) =>
-        PlayerRealms.ForSettlementAsync(_dbContext, entity, settled, cancellationToken);
+        await PlayerRealms.ForSettlementAsync(
+            _dbContext, entity, settled,
+            await PlayerRealms.GameNowAsync(_dbContext, entity.WorldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
 
     /// <summary>Queues a build, charging for it up front.</summary>
     public async Task<BuildResult> QueueBuildAsync(

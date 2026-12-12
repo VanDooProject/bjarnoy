@@ -35,3 +35,19 @@ order of events.
 `ConnectedRealm` becomes a view over one realm of a resolved island (`ConnectedRealm.FromClaims`): `Holds(hex)` replaces
 "inside a disc" for placement, the tower limit, decay (`OutsideRealmSince`), ownerless takeover, `TerritoryHolders`, link
 detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only) and founding spacing.
+
+## Wiring (settle path)
+
+- `IslandClaims` (`Bjarnoy.Infrastructure/Services/IslandClaims.cs`) loads an island's settlements of all players (grouped by
+  `PlayerRealms.PlayerKey` and island) plus its coverage rows. `ResolveAsync` is read-only; `RecomputeAsync` also writes.
+- `LinkedGroupLoader.LoadAsync` loads the island's other realms and the coverage once and gives them to `LinkedStore`
+  (`RealmClaimContext`). Every `Relink` resolves `RealmClaims` with the store's current settlements as the own realm and `now` = the
+  instant being stepped (completion instant during `SettleTo`, the cursor otherwise), and keeps the latest coverage.
+  `LinkedGroupSession.WriteBackAsync` stores it: removed rows deleted, new rows inserted, unchanged rows kept, and
+  `island_claim_state.version` replaced when anything changed. A concurrent writer of the same island from the same stored state
+  fails the `UPDATE ... WHERE version = old` (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key
+  violation, listed in `ConcurrentWriteExecutor.IslandClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
+- `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
+  stored coverage with `now` = the game time of the request.
+- `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
+  `RealmDecay.IsInside` and the tower limit (`Settlement.TowersHeld`).

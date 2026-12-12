@@ -508,4 +508,35 @@ public sealed class LinkedStoreTests
         var rate = store.Outcome(a.Id).Settlement.Resources.RatePerHour + store.Outcome(b.Id).Settlement.Resources.RatePerHour;
         AssertNear((Rate(a) + Rate(b)) * 2, rate);
     }
+
+    [Fact]
+    public void A_store_with_a_claim_context_resolves_its_realm_against_the_other_realms_at_the_instant_it_steps()
+    {
+        var island = Guid.CreateVersion7();
+        var mine = new RealmKey("me", island);
+        var theirs = new RealmKey("them", island);
+
+        // The other realm's longhouse (older settlement) is eight hexes away: its radius-2 disc stops at x = 6, mine at x = 2.
+        var other = new ClaimRealm(
+            theirs,
+            [new RealmSettlement(Guid.Parse("00000000-0000-0000-0000-000000000001"), new HexCoord(8, 0), [new PlacedBuilding(new HexCoord(8, 0), BuildingType.Longhouse, 1)])]);
+        var tower = new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 4);
+        var done = T0.AddMinutes(10);
+        var member = Member(
+            CentreA, ResourceAmounts.Zero, extra: [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)],
+            queue: [Order(BuildingType.Tower, new HexCoord(2, 0), level: 4, minutes: 10)]);
+        var store = LinkedStore.Create(
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(mine, [other], []));
+
+        Assert.False(store.Realm.Holds(new HexCoord(6, 0)));
+
+        store.SettleTo(T0.AddMinutes(30));
+
+        // The tower completed at T0 + 10 min: the rows it created carry that time, not the settle target.
+        var reached = store.Realm.Holds(new HexCoord(6, 0));
+        Assert.Contains(store.Coverage, c => c.Realm == mine && c.Hex == new HexCoord(5, 0) && c.Since == done);
+        Assert.True(store.Realm.IsTowerConnected(member.Id, tower.Coord));
+        Assert.False(reached, "the other realm's longhouse hex stays the other realm's");
+        Assert.True(store.Realm.Holds(new HexCoord(4, 0)));
+    }
 }

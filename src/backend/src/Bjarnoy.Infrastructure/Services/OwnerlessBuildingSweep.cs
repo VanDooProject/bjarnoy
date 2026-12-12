@@ -40,7 +40,7 @@ public static class OwnerlessBuildingSweep
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToLookup(r => r.BuildingId!.Value);
 
-        var realms = await PlayerRealms.ForWorldAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var realms = await PlayerRealms.ForWorldAsync(dbContext, worldId, now, cancellationToken).ConfigureAwait(false);
         var founded = await dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
