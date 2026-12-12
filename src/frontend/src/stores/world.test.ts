@@ -4964,6 +4964,22 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
+  it('a worldSettlements event refetches the claim holders', async () => {
+    const { store, options, refreshes, warn } = await started();
+    refreshes.worldSettlements.mockRestore();
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
+    expect(getClaimHolders).not.toHaveBeenCalled();
+
+    options.onEvent('worldSettlements');
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'player-1');
+    expect(store.worldId).toBe('world-1');
+    warn.mockRestore();
+  });
+
   it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
     const { options, refreshes, reportsRefresh, warn } = await started();
     options.onEvent('settlement');
