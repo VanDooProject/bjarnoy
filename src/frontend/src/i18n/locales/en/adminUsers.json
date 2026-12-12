@@ -7,6 +7,8 @@
   "premiumError": "Could not update premium status.",
   "renownError": "Could not update renown.",
   "renownInvalid": "Renown must be a number of zero or more.",
+  "extraQueueSlotsError": "Could not update extra queue slots.",
+  "extraQueueSlotsInvalid": "Extra queue slots must be a whole number of zero or more.",
   "searchPlaceholder": "Search username or display name",
   "search": "Search",
   "filters": {
@@ -22,6 +24,7 @@
     "status": "Status",
     "premium": "Premium",
     "renown": "Renown",
+    "extraQueueSlots": "Extra queue slots",
     "settlements": "Settlements",
     "created": "Created",
     "lastLogin": "Last login",
@@ -43,6 +46,7 @@
   "actions": {
     "save": "Save",
     "setRenown": "Set",
+    "setExtraQueueSlots": "Set",
     "unlockUnban": "Unlock/unban",
     "lock": "Lock",
     "ban": "Ban",

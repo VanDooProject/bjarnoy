@@ -63,6 +63,10 @@ public static class AdminUserEndpoints
             .WithName("AdminSetUserRenown")
             .WithSummary("Sets a user's renown total (the account-level figure that gates founding more settlements).");
 
+        users.MapPost("/{userId:guid}/extra-queue-slots", SetExtraQueueSlots)
+            .WithName("AdminSetUserExtraQueueSlots")
+            .WithSummary("Sets a user's extra waiting-queue slots: places added to the waiting build queue of every settlement the user owns, with or without premium.");
+
         return app;
     }
 
@@ -248,6 +252,33 @@ public static class AdminUserEndpoints
         }
 
         var (outcome, user) = await userService.SetRenownAsync(userId, request.Renown, cancellationToken);
+
+        if (outcome == UserEditOutcome.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var settlementCount = await userService.GetSettlementCountAsync(userId, cancellationToken);
+        return TypedResults.Ok(AdminUserResponse.From(user!, settlementCount));
+    }
+
+    private static async Task<Results<Ok<AdminUserResponse>, NotFound, ValidationProblem>> SetExtraQueueSlots(
+        Guid userId,
+        SetUserExtraQueueSlotsRequest request,
+        UserService userService,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.ExtraQueueSlots < 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(request.ExtraQueueSlots)] = ["Extra queue slots must be a whole number of zero or more."],
+            });
+        }
+
+        var (outcome, user) = await userService.SetExtraQueueSlotsAsync(userId, request.ExtraQueueSlots, cancellationToken);
 
         if (outcome == UserEditOutcome.NotFound)
         {

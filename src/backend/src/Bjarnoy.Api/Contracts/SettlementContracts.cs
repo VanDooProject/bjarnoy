@@ -226,10 +226,9 @@ public sealed record TrainingOrderResponse(
 }
 
 /// <param name="MaxWaitingOrders">
-/// Zero means the waiting queue is premium-locked for this settlement — the
-/// client's only signal that premium is required, so it never needs its own
-/// premium flag. Non-zero (<c>Settlement.MaxWaitingOrders</c>: the construction slots, at least 3)
-/// means the player can queue behind a full set of slots.
+/// Zero means the account has no premium and no extra queue slots, so it cannot wait behind full slots. Non-zero
+/// (<c>Settlement.MaxWaitingOrdersFor</c>: premium gives the construction slots, at least 3; extra queue slots
+/// an admin granted add on top, with or without premium) means the player can queue behind a full set of slots.
 /// </param>
 /// <param name="MaxOrdersPerHex">
 /// Always 1 today (<c>Settlement.DefaultMaxOrdersPerHex</c>) — the same
@@ -359,7 +358,7 @@ public sealed record SettlementResponse(
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
         var speedFactor = session.SpeedFactor;
-        var maxWaitingOrders = session.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? domain.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(domain, TimeProvider.System.GetUtcNow()) ?? 0;
 
         // Only a fishing hut needs its own orientation (see PlacedBuildingResponse), read off its own member's shore.
         string? OrientationFor(SettlementEntity member, BuildingType type, HexCoord coord) =>

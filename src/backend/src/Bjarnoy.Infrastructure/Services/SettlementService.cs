@@ -1166,7 +1166,7 @@ public sealed class SettlementService(
         // settlement's owning user (the session loads it from the player directory) — Anonymous
         // settlements are owned by SystemUserIds.Abandoned and are simply not
         // premium (issue #158).
-        var maxWaitingOrders = (session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var terrain = sampler.TerrainAt(coord);
         var (riverShapeAt, onRiverTile, riverVariantAt, bridgeSite) =
@@ -1255,7 +1255,7 @@ public sealed class SettlementService(
         var booked = session.View(bookingId);
 
         // Same premium waiting-room gate as a build.
-        var maxWaitingOrders = (session.Owner?.IsPremiumAt(_timeProvider.GetUtcNow()) ?? false) ? booked.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(booked, _timeProvider.GetUtcNow()) ?? 0;
 
         var decision = booked.PlanRaze(
             coord, now, Guid.CreateVersion7(), session.SpeedFactor, maxWaitingOrders, Settlement.DefaultMaxOrdersPerHex);

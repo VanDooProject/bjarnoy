@@ -95,6 +95,7 @@ import type {
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
   SetUserRenownRequest,
+  SetUserExtraQueueSlotsRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
   SettlementResponse,
@@ -635,6 +636,11 @@ export const api = {
     }),
   adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminSetUserExtraQueueSlots: (userId: string, body: SetUserExtraQueueSlotsRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/extra-queue-slots`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

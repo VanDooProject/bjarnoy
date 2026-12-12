@@ -1,15 +1,20 @@
+using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Infrastructure.Entities;
 
 namespace Bjarnoy.Infrastructure.Players;
 
 /// <summary>What world code needs to know about an account: names and premium state. Never the account entity itself.</summary>
-public sealed record PlayerInfo(Guid UserId, string UserName, string? DisplayName, bool IsSystem, bool IsPremium, DateTimeOffset? PremiumUntil)
+public sealed record PlayerInfo(Guid UserId, string UserName, string? DisplayName, bool IsSystem, bool IsPremium, DateTimeOffset? PremiumUntil, int ExtraQueueSlots)
 {
     /// <summary>The name shown to other players: the display name, else the user name.</summary>
     public string Name => DisplayName ?? UserName;
 
     /// <summary>Same rule as <see cref="UserEntity.IsPremiumAt(DateTimeOffset)"/>.</summary>
     public bool IsPremiumAt(DateTimeOffset now) => UserEntity.IsPremiumAt(IsPremium, PremiumUntil, now);
+
+    /// <summary>The waiting-queue cap this account gives <paramref name="settlement"/>: <see cref="Settlement.MaxWaitingOrdersFor"/>.</summary>
+    public int MaxWaitingOrdersFor(Settlement settlement, DateTimeOffset now) =>
+        settlement.MaxWaitingOrdersFor(IsPremiumAt(now), ExtraQueueSlots);
 }
 
 /// <summary>
