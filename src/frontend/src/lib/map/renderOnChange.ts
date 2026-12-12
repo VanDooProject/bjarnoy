@@ -208,6 +208,18 @@ export const MOTION_STEP_MS = 1000 / 30 - 3;
  */
 export const CLIP_MOTION_STEP_MS = 1000 / 12 - 3;
 
+/** The nominal length of one step while clips play (12 fps, without the tolerance): what one step advances the clips by. */
+export const CLIP_STEP_NOMINAL_MS = 1000 / 12;
+
+/**
+ * `deltaMs` rounded to whole nominal steps (at least one). Fed to the clips instead of the measured time, so a 6 fps clip changes frame
+ * on exactly every second step: with the measured time (83 ms one step, 100 ms the next when a vsync slips), a clip whose frame boundary
+ * sits close to a step's end flips after one step now and then, and after three the next time.
+ */
+export function wholeSteps(deltaMs: number, stepMs: number = CLIP_STEP_NOMINAL_MS): number {
+  return Math.max(1, Math.round(deltaMs / stepMs)) * stepMs;
+}
+
 /** The same step while no building clip plays (animations off, the world map, no animated building in view): 10 fps. */
 export const SLOW_MOTION_STEP_MS = 1000 / 10 - 3;
 

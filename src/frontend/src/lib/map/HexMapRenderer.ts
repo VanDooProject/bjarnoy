@@ -78,7 +78,7 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { CLIP_MOTION_STEP_MS, MotionClock, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -3425,7 +3425,9 @@ export class HexMapRenderer {
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
     if (motionDelta !== null) this.motionNowMs = performance.now();
     if (waterDelta !== null) {
-      this.advanceTopAnimations(clampAnimationDeltaMs(waterDelta) * waterDebugTuning.mapAnimationSpeed);
+      // While clips play, they advance by whole 12 fps steps (wholeSteps), so a 6 fps clip changes frame on every second step.
+      const clipDelta = clampAnimationDeltaMs(waterDelta);
+      this.advanceTopAnimations((this.topAnimState.size > 0 ? wholeSteps(clipDelta) : clipDelta) * waterDebugTuning.mapAnimationSpeed);
       this.lakeClockMs = this.animClockMs;
       this.slowMotionNowMs = performance.now();
     }

@@ -1,7 +1,8 @@
 import { Container, Graphics, Sprite, Texture, TextureSource, UniformGroup } from 'pixi.js';
 import type { RenderGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { CLIP_MOTION_STEP_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, CLIP_STEP_NOMINAL_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage, wholeSteps } from './renderOnChange';
+import { advanceClipFrame } from './clipPlayback';
 
 /**
  * Clears the bookkeeping the way Pixi's RenderGroupSystem does at the end of a render (updateRenderGroupTransforms, the renderable
@@ -252,5 +253,26 @@ describe('MotionClock', () => {
     expect(clock.step(16)).toBeNull();
     expect(clock.step(17)).toBe(33);
     expect(MOTION_STEP_MS).toBeLessThan(1000 / 30);
+  });
+});
+
+describe('wholeSteps', () => {
+  it('rounds a measured step to whole 12 fps steps, at least one', () => {
+    expect(wholeSteps(83.4)).toBe(CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(100)).toBe(CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(170)).toBe(2 * CLIP_STEP_NOMINAL_MS);
+    expect(wholeSteps(10)).toBe(CLIP_STEP_NOMINAL_MS);
+  });
+
+  it('makes a 6 fps clip change frame on every second step however the measured steps jitter', () => {
+    const clip = { frameCount: 16, fps: 6, playback: 'loop' as const, pause: 0 };
+    // Start right on a frame boundary, the worst case for float error.
+    const state = { playedMs: 5 * (1000 / 6), frame: 5 };
+    const measured = [83.3, 100, 83.3, 83.4, 100, 83.2, 83.3, 100, 100, 83.3, 83.3, 83.3];
+    const changedAt: number[] = [];
+    measured.forEach((ms, step) => {
+      if (advanceClipFrame(clip, state, wholeSteps(ms)) !== undefined) changedAt.push(step);
+    });
+    expect(changedAt).toEqual([1, 3, 5, 7, 9, 11]);
   });
 });
