@@ -18,28 +18,24 @@ public readonly record struct ClaimCoverage(RealmKey Realm, HexCoord Hex, DateTi
 /// connected: a path of hexes its own realm <em>holds</em> leads from one of its longhouses to the tower.
 /// </summary>
 /// <remarks>
-/// Pure and order-independent. The caller stores <see cref="Coverage"/> and hands it back as <c>previous</c> on the next
-/// <see cref="Resolve"/>; nothing else is state.
+/// Pure and order-independent. One best-first pass (<c>docs/tech/realm-claims.md</c>, "Calculation"): hexes are handed out in rank
+/// order and never taken back, so it always ends. The caller stores <see cref="Coverage"/> and hands it back as <c>previous</c> on
+/// the next <see cref="Resolve"/>; nothing else is state.
 /// </remarks>
 public sealed class RealmClaims
 {
-    private const int MaxIterations = 64;
-
     private readonly Dictionary<HexCoord, (RealmKey Realm, Guid SettlementId)> _holders;
-    private readonly Dictionary<RealmKey, HashSet<HexCoord>> _reach;
     private readonly Dictionary<Guid, List<(HexCoord Centre, int Radius)>> _discs;
     private readonly HashSet<(Guid SettlementId, HexCoord Tower)> _connectedTowers;
     private readonly Lazy<ILookup<Guid, HexCoord>> _heldBy;
 
     private RealmClaims(
         Dictionary<HexCoord, (RealmKey, Guid)> holders,
-        Dictionary<RealmKey, HashSet<HexCoord>> reach,
         Dictionary<Guid, List<(HexCoord, int)>> discs,
         HashSet<(Guid, HexCoord)> connectedTowers,
         IReadOnlyCollection<ClaimCoverage> coverage)
     {
         _holders = holders;
-        _reach = reach;
         _discs = discs;
         _connectedTowers = connectedTowers;
         _heldBy = new Lazy<ILookup<Guid, HexCoord>>(() => holders.ToLookup(h => h.Value.Item2, h => h.Key));
@@ -77,6 +73,9 @@ public sealed class RealmClaims
     /// <summary>Whether the standing tower of <paramref name="settlementId"/> on <paramref name="tower"/> is connected.</summary>
     public bool IsTowerConnected(Guid settlementId, HexCoord tower) => _connectedTowers.Contains((settlementId, tower));
 
+    /// <summary>Every standing tower that is connected, with the settlement it belongs to.</summary>
+    public IEnumerable<(Guid SettlementId, HexCoord Tower)> ConnectedTowers() => _connectedTowers;
+
     /// <summary>The settlement's centre disc (none for a destroyed longhouse) followed by its connected towers' discs.</summary>
     public IReadOnlyList<(HexCoord Centre, int Radius)> ActiveDiscsOf(Guid settlementId) =>
         _discs.TryGetValue(settlementId, out var d) ? d : [];
@@ -85,13 +84,46 @@ public sealed class RealmClaims
     {
         public required ClaimRealm Realm { get; init; }
         public required Guid Age { get; init; }
-        public List<(HexCoord Centre, int Radius)> CentreDiscs { get; } = [];
+        public int Index { get; set; }
         public List<HexCoord> CentreHexes { get; } = [];
         public HashSet<HexCoord> BeachCamps { get; } = [];
-        public List<(Guid Id, HexCoord Coord, int Level)> Towers { get; } = [];
-        public HashSet<(Guid, HexCoord)> ActiveTowers { get; set; } = [];
-        public HashSet<HexCoord> Covered { get; set; } = [];
-        public HashSet<HexCoord> Reach { get; set; } = [];
+
+        /// <summary>Standing towers (level 1+) not connected yet, by hex.</summary>
+        public Dictionary<HexCoord, List<(Guid Id, int Level)>> PendingTowers { get; } = [];
+
+        /// <summary>Active discs per settlement: its centre disc, then its connected towers' discs.</summary>
+        public Dictionary<Guid, List<(HexCoord Centre, int Radius)>> DiscsBySettlement { get; } = [];
+
+        public HashSet<(Guid Id, HexCoord Tower)> ConnectedTowers { get; } = [];
+
+        /// <summary>Every hex the active discs cover (a giant's hexes are in it individually; the giant rule is checked on pop).</summary>
+        public HashSet<HexCoord> Raw { get; } = [];
+
+        /// <summary>Hexes this realm was handed.</summary>
+        public HashSet<HexCoord> Assigned { get; } = [];
+
+        /// <summary>Candidates in the queue and not popped yet.</summary>
+        public HashSet<HexCoord> Pending { get; } = [];
+    }
+
+    /// <summary>Queue priority of a realm on a hex: own beach camp, covered since, realm (age, key), hex.</summary>
+    private readonly record struct Rank(int Camp, DateTimeOffset Since, int RealmIndex, HexCoord Hex);
+
+    private sealed class RankComparer : IComparer<Rank>
+    {
+        public static readonly RankComparer Instance = new();
+
+        public int Compare(Rank x, Rank y)
+        {
+            var c = x.Camp.CompareTo(y.Camp);
+            if (c != 0) { return c; }
+            c = x.Since.CompareTo(y.Since);
+            if (c != 0) { return c; }
+            c = x.RealmIndex.CompareTo(y.RealmIndex);
+            if (c != 0) { return c; }
+            c = x.Hex.Q.CompareTo(y.Hex.Q);
+            return c != 0 ? c : x.Hex.R.CompareTo(y.Hex.R);
+        }
     }
 
     /// <summary>Resolves every realm of the world (or island) at once.</summary>
@@ -112,6 +144,10 @@ public sealed class RealmClaims
             .ThenBy(s => s.Realm.Key.Player, StringComparer.Ordinal)
             .ThenBy(s => s.Realm.Key.IslandId)
             .ToList();
+        for (var i = 0; i < states.Count; i++)
+        {
+            states[i].Index = i;
+        }
 
         var prevSince = new Dictionary<(RealmKey, HexCoord), DateTimeOffset>();
         foreach (var row in previous)
@@ -119,180 +155,170 @@ public sealed class RealmClaims
             prevSince[(row.Realm, row.Hex)] = row.Since;
         }
 
-        foreach (var state in states)
+        var queue = new PriorityQueue<(RealmState Realm, HexCoord Hex), Rank>(RankComparer.Instance);
+
+        Rank RankOf(RealmState st, HexCoord h) =>
+            new(st.BeachCamps.Contains(h) ? 0 : 1, prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now, st.Index, h);
+
+        void Push(RealmState st, HexCoord h)
         {
-            foreach (var s in state.Realm.Settlements)
+            if (st.Assigned.Contains(h) || !st.Pending.Add(h))
             {
+                return;
+            }
+
+            queue.Enqueue((st, h), RankOf(st, h));
+        }
+
+        void AddDisc(RealmState st, HexCoord centre, int radius)
+        {
+            for (var dq = -radius; dq <= radius; dq++)
+            {
+                for (var dr = Math.Max(-radius, -dq - radius); dr <= Math.Min(radius, -dq + radius); dr++)
+                {
+                    var h = new HexCoord(centre.Q + dq, centre.R + dr);
+                    st.Raw.Add(h);
+
+                    // Only a hex that touches ground the realm already got is a candidate; the rest waits for its neighbour.
+                    if (st.Assigned.Count > 0 && h.Neighbours().Any(st.Assigned.Contains))
+                    {
+                        Push(st, h);
+                    }
+                }
+            }
+        }
+
+        // 1. Every realm starts with its centre discs active and its centre hexes as seeds.
+        foreach (var st in states)
+        {
+            foreach (var s in st.Realm.Settlements.OrderBy(s => s.Id))
+            {
+                var discs = new List<(HexCoord, int)>();
                 var lhLevel = s.Buildings.FirstOrDefault(b => b.Type == BuildingType.Longhouse).Level;
                 var camp = Settlement.HasBeachCampAt(s.Buildings, s.Centre);
                 if (Settlement.CentreDisc(s.Centre, lhLevel, camp) is { } disc)
                 {
-                    state.CentreDiscs.Add(disc);
-                    state.CentreHexes.Add(s.Centre);
+                    discs.Add(disc);
+                    st.CentreHexes.Add(s.Centre);
                     if (camp)
                     {
-                        state.BeachCamps.Add(s.Centre);
+                        st.BeachCamps.Add(s.Centre);
                     }
+
+                    AddDisc(st, disc.Centre, disc.Radius);
                 }
+
+                st.DiscsBySettlement[s.Id] = discs;
 
                 foreach (var b in s.Buildings)
                 {
                     if (b.Type == BuildingType.Tower && b.Level >= 1)
                     {
-                        state.Towers.Add((s.Id, b.Coord, b.Level));
-                    }
-                }
-            }
-        }
-
-        DateTimeOffset SinceOf(RealmState st, HexCoord h) =>
-            prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now;
-
-        // Rank key: beach camp on its own hex first, then covered longest, then older settlement.
-        (int, DateTimeOffset, int) RankKey(RealmState st, HexCoord h, int index) =>
-            (st.BeachCamps.Contains(h) ? 0 : 1, SinceOf(st, h), index);
-
-        var firstIteration = true;
-        for (var iteration = 0; iteration < MaxIterations; iteration++)
-        {
-            // a. covered
-            foreach (var st in states)
-            {
-                st.Covered = CoveredHexes(DiscsOf(st), giants);
-            }
-
-            // Hex -> covering realms (indices into states, which is ordered by age).
-            var coverers = new Dictionary<HexCoord, List<int>>();
-            for (var i = 0; i < states.Count; i++)
-            {
-                foreach (var h in states[i].Covered)
-                {
-                    if (!coverers.TryGetValue(h, out var list))
-                    {
-                        coverers[h] = list = [];
-                    }
-
-                    list.Add(i);
-                }
-            }
-
-            // d. reach, with blockers = realms ranked before on the hex that are present there.
-            var newReach = new HashSet<HexCoord>[states.Count];
-            for (var i = 0; i < states.Count; i++)
-            {
-                var st = states[i];
-                var forbidden = new HashSet<HexCoord>();
-                HashSet<HexCoord> reach;
-                while (true)
-                {
-                    reach = Flood(st, i, coverers, states, forbidden, firstIteration, RankKey);
-                    var dropped = false;
-                    foreach (var h in reach.ToList())
-                    {
-                        if (giants.TryGetGiant(h, out var giant) && !Giant.Footprint(giant.Anchor).All(reach.Contains))
+                        if (!st.PendingTowers.TryGetValue(b.Coord, out var at))
                         {
-                            foreach (var f in Giant.Footprint(giant.Anchor))
-                            {
-                                dropped |= forbidden.Add(f);
-                            }
+                            st.PendingTowers[b.Coord] = at = [];
                         }
-                    }
 
-                    if (!dropped)
-                    {
-                        break;
+                        at.Add((s.Id, b.Level));
                     }
                 }
-
-                newReach[i] = reach;
             }
 
-            // e. towers
-            var changed = false;
-            for (var i = 0; i < states.Count; i++)
+            foreach (var c in st.CentreHexes)
             {
-                var st = states[i];
-                var active = st.Towers.Where(t => newReach[i].Contains(t.Coord)).Select(t => (t.Id, t.Coord)).ToHashSet();
-                if (!active.SetEquals(st.ActiveTowers) || !newReach[i].SetEquals(st.Reach))
-                {
-                    changed = true;
-                }
-
-                st.ActiveTowers = active;
-                st.Reach = newReach[i];
-            }
-
-            firstIteration = false;
-            if (!changed)
-            {
-                break;
+                Push(st, c);
             }
         }
 
-        // Final covered must match the final active towers (last iteration changed nothing, or cap reached).
-        foreach (var st in states)
+        // 2. Pop the smallest candidate; hand the hex out unless it is taken or no longer covered.
+        var holderOf = new Dictionary<HexCoord, RealmState>();
+        while (queue.TryDequeue(out var item, out _))
         {
-            st.Covered = CoveredHexes(DiscsOf(st), giants);
+            var (st, hex) = item;
+            st.Pending.Remove(hex);
+            if (holderOf.ContainsKey(hex) || !st.Raw.Contains(hex))
+            {
+                continue;
+            }
+
+            IReadOnlyList<HexCoord> taking = [hex];
+            if (giants.TryGetGiant(hex, out var giant))
+            {
+                var footprint = Giant.Footprint(giant.Anchor);
+                if (!footprint.All(f => st.Raw.Contains(f) && !holderOf.ContainsKey(f)))
+                {
+                    continue;
+                }
+
+                taking = footprint;
+            }
+
+            foreach (var h in taking)
+            {
+                holderOf[h] = st;
+                st.Assigned.Add(h);
+            }
+
+            foreach (var h in taking)
+            {
+                // A standing tower on a hex the realm got is connected: its disc becomes active.
+                if (st.PendingTowers.Remove(h, out var towers))
+                {
+                    foreach (var (id, level) in towers)
+                    {
+                        var radius = Settlement.TowerClaimRadius(level);
+                        st.DiscsBySettlement[id].Add((h, radius));
+                        st.ConnectedTowers.Add((id, h));
+                        AddDisc(st, h, radius);
+                    }
+                }
+            }
+
+            foreach (var h in taking)
+            {
+                foreach (var n in h.Neighbours())
+                {
+                    if (st.Raw.Contains(n))
+                    {
+                        Push(st, n);
+                    }
+                }
+            }
         }
 
-        // 3. holders + coverage
+        // 3. Holders, connected towers, active discs and the coverage rows.
         var holders = new Dictionary<HexCoord, (RealmKey, Guid)>();
-        var ranked = new Dictionary<HexCoord, (int, DateTimeOffset, int)>();
-        var reachByRealm = new Dictionary<RealmKey, HashSet<HexCoord>>();
         var coverage = new List<ClaimCoverage>();
-        var discs = new Dictionary<Guid, List<(HexCoord, int)>>();
+        var discsOut = new Dictionary<Guid, List<(HexCoord, int)>>();
         var connected = new HashSet<(Guid, HexCoord)>();
 
-        for (var i = 0; i < states.Count; i++)
+        foreach (var st in states)
         {
-            var st = states[i];
-            reachByRealm[st.Realm.Key] = st.Reach;
-
-            // Coverage runs on every hex the realm's connected claim covers, held or not: a realm that covers a hex another
-            // realm holds keeps its own start time, so "covered longest" can pick it when the holder lets go.
-            foreach (var h in st.Covered)
+            foreach (var h in st.Raw)
             {
-                coverage.Add(new ClaimCoverage(st.Realm.Key, h, SinceOf(st, h)));
-            }
-
-            foreach (var h in st.Reach)
-            {
-                var key = RankKey(st, h, i);
-                if (!ranked.TryGetValue(h, out var best) || key.CompareTo(best) < 0)
+                if (giants.TryGetGiant(h, out var giant) && !Giant.Footprint(giant.Anchor).All(st.Raw.Contains))
                 {
-                    ranked[h] = key;
-                    holders[h] = (st.Realm.Key, default);
+                    continue;
                 }
+
+                coverage.Add(new ClaimCoverage(st.Realm.Key, h, prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now));
             }
 
             foreach (var s in st.Realm.Settlements)
             {
-                var list = new List<(HexCoord, int)>();
-                var lhLevel = s.Buildings.FirstOrDefault(b => b.Type == BuildingType.Longhouse).Level;
-                if (Settlement.CentreDisc(s.Centre, lhLevel, Settlement.HasBeachCampAt(s.Buildings, s.Centre)) is { } d)
-                {
-                    list.Add(d);
-                }
-
-                foreach (var t in st.Towers.Where(t => t.Id == s.Id && st.ActiveTowers.Contains((t.Id, t.Coord))))
-                {
-                    list.Add((t.Coord, Settlement.TowerClaimRadius(t.Level)));
-                    connected.Add((t.Id, t.Coord));
-                }
-
-                discs[s.Id] = list;
+                var list = st.DiscsBySettlement[s.Id];
+                discsOut[s.Id] = list;
             }
-        }
 
-        // Holder settlement: the realm's oldest member whose active discs claim the hex.
-        var stateByKey = states.ToDictionary(s => s.Realm.Key);
-        foreach (var h in holders.Keys.ToList())
-        {
-            var realm = holders[h].Item1;
-            var st = stateByKey[realm];
+            connected.UnionWith(st.ConnectedTowers);
+
+            // Holder settlement: the realm's oldest member whose active discs claim the hex.
             var members = st.Realm.Settlements.OrderBy(s => s.Id).ToList();
-            var owner = members.FirstOrDefault(m => Territory.Claims(discs[m.Id], h, giants));
-            holders[h] = (realm, (owner.Id == default ? members[0] : owner).Id);
+            foreach (var h in st.Assigned)
+            {
+                var owner = members.FirstOrDefault(m => Territory.Claims(discsOut[m.Id], h, giants));
+                holders[h] = (st.Realm.Key, (owner.Id == default ? members[0] : owner).Id);
+            }
         }
 
         coverage.Sort(static (a, b) =>
@@ -305,108 +331,6 @@ public sealed class RealmClaims
             return c != 0 ? c : a.Hex.R.CompareTo(b.Hex.R);
         });
 
-        return new RealmClaims(holders, reachByRealm, discs, connected, coverage);
-    }
-
-    private static List<(HexCoord Centre, int Radius)> DiscsOf(RealmState st)
-    {
-        var list = new List<(HexCoord, int)>(st.CentreDiscs);
-        foreach (var t in st.Towers)
-        {
-            if (st.ActiveTowers.Contains((t.Id, t.Coord)))
-            {
-                list.Add((t.Coord, Settlement.TowerClaimRadius(t.Level)));
-            }
-        }
-
-        return list;
-    }
-
-    private static HashSet<HexCoord> CoveredHexes(List<(HexCoord Centre, int Radius)> discs, IGiantIndex giants)
-    {
-        var raw = new HashSet<HexCoord>();
-        foreach (var (centre, radius) in discs)
-        {
-            for (var dq = -radius; dq <= radius; dq++)
-            {
-                for (var dr = Math.Max(-radius, -dq - radius); dr <= Math.Min(radius, -dq + radius); dr++)
-                {
-                    raw.Add(new HexCoord(centre.Q + dq, centre.R + dr));
-                }
-            }
-        }
-
-        var result = new HashSet<HexCoord>();
-        foreach (var h in raw)
-        {
-            if (giants.TryGetGiant(h, out var giant) && !Giant.Footprint(giant.Anchor).All(raw.Contains))
-            {
-                continue;
-            }
-
-            result.Add(h);
-        }
-
-        return result;
-    }
-
-    private static HashSet<HexCoord> Flood(
-        RealmState st,
-        int index,
-        Dictionary<HexCoord, List<int>> coverers,
-        List<RealmState> states,
-        HashSet<HexCoord> forbidden,
-        bool firstIteration,
-        Func<RealmState, HexCoord, int, (int, DateTimeOffset, int)> rankKey)
-    {
-        bool Passable(HexCoord h)
-        {
-            if (forbidden.Contains(h) || !st.Covered.Contains(h))
-            {
-                return false;
-            }
-
-            var mine = rankKey(st, h, index);
-            foreach (var other in coverers[h])
-            {
-                if (other == index)
-                {
-                    continue;
-                }
-
-                var present = firstIteration || states[other].Reach.Contains(h);
-                if (present && rankKey(states[other], h, other).CompareTo(mine) < 0)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        var reach = new HashSet<HexCoord>();
-        var queue = new Queue<HexCoord>();
-        foreach (var c in st.CentreHexes)
-        {
-            if (reach.Add(c))
-            {
-                queue.Enqueue(c);
-            }
-        }
-
-        while (queue.Count > 0)
-        {
-            var cur = queue.Dequeue();
-            foreach (var n in cur.Neighbours())
-            {
-                if (!reach.Contains(n) && Passable(n))
-                {
-                    reach.Add(n);
-                    queue.Enqueue(n);
-                }
-            }
-        }
-
-        return reach;
+        return new RealmClaims(holders, discsOut, connected, coverage);
     }
 }

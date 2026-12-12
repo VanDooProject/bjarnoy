@@ -227,4 +227,112 @@ public class RealmClaimsTests
             RowRing(-8, 8).Select(h => one.Last.TryGetHolder(h, out var r, out var s) ? (r, s) : default),
             RowRing(-8, 8).Select(h => two.Last.TryGetHolder(h, out var r, out var s) ? (r, s) : default));
     }
+
+    private static string Fingerprint(RealmClaims c) =>
+        string.Join(
+            ";",
+            c.Holders().OrderBy(h => h.Hex.Q).ThenBy(h => h.Hex.R).Select(h => $"{h.Hex.Q},{h.Hex.R}={h.Realm.Player}/{h.SettlementId}")
+            .Concat(c.Coverage.Select(x => $"c{x.Realm.Player}{x.Hex.Q},{x.Hex.R}@{x.Since:O}")));
+
+    [Fact]
+    public void Crossed_start_times_of_two_realms_with_two_towers_each_end_in_one_pass()
+    {
+        // The review's case: each realm's towers sit in the other realm's reach, and each realm covered some of the shared
+        // hexes first and others later. The old fixed-point loop flipped between two answers.
+        var s0 = Guid.Parse("00000000-0000-0000-0000-0000000000a0");
+        var s1 = Guid.Parse("00000000-0000-0000-0000-0000000000a1");
+        var r0 = new RealmKey("r0", Island);
+        var r1 = new RealmKey("r1", Island);
+        ClaimRealm R0() => Realm(r0, s0, H(1, -2), 1, Tower(3, 0, 2), Tower(2, -3, 2));
+        ClaimRealm R1() => Realm(r1, s1, H(3, -1), 1, Tower(5, -4, 2), Tower(4, -3, 2));
+
+        // Every hex of the area gets a row for both realms; r0 is earlier on even q, r1 earlier on odd q.
+        List<ClaimCoverage> previous = [];
+        for (var q = -4; q <= 9; q++)
+        {
+            for (var r = -9; r <= 6; r++)
+            {
+                var even = (q & 1) == 0;
+                previous.Add(new ClaimCoverage(r0, H(q, r), T0.AddMinutes(even ? 1 : 5)));
+                previous.Add(new ClaimCoverage(r1, H(q, r), T0.AddMinutes(even ? 5 : 1)));
+            }
+        }
+
+        var now = T0.AddMinutes(10);
+        var one = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty);
+        var again = RealmClaims.Resolve([R0(), R1()], previous, now, GiantIndex.Empty);
+        var swapped = RealmClaims.Resolve([R1(), R0()], [.. Enumerable.Reverse(previous)], now, GiantIndex.Empty);
+
+        Assert.Equal(Fingerprint(one), Fingerprint(again));
+        Assert.Equal(Fingerprint(one), Fingerprint(swapped));
+        Assert.True(one.Holds(r0, H(1, -2)));
+        Assert.True(one.Holds(r1, H(3, -1)));
+    }
+
+    [Fact]
+    public void Random_worlds_end_with_held_hexes_that_are_covered_and_connected()
+    {
+        var rng = new Random(20260101);
+        for (var round = 0; round < 300; round++)
+        {
+            var realmCount = rng.Next(2, 5);
+            var realms = new List<ClaimRealm>();
+            var next = 1;
+            for (var i = 0; i < realmCount; i++)
+            {
+                var settlements = new List<RealmSettlement>();
+                for (var k = 0; k < rng.Next(1, 3); k++)
+                {
+                    var centre = H(rng.Next(-8, 9), rng.Next(-8, 9));
+                    List<PlacedBuilding> buildings = [new PlacedBuilding(centre, BuildingType.Longhouse, rng.Next(1, 4))];
+                    for (var t = 0; t < rng.Next(0, 5); t++)
+                    {
+                        buildings.Add(Tower(centre.Q + rng.Next(-5, 6), centre.R + rng.Next(-5, 6), rng.Next(1, 4)));
+                    }
+
+                    settlements.Add(new RealmSettlement(new Guid(next++, 0, 0, new byte[8]), centre, buildings));
+                }
+
+                realms.Add(new ClaimRealm(new RealmKey("p" + i, Island), settlements));
+            }
+
+            List<ClaimCoverage> previous = [];
+            foreach (var realm in realms)
+            {
+                for (var n = 0; n < rng.Next(0, 80); n++)
+                {
+                    previous.Add(new ClaimCoverage(realm.Key, H(rng.Next(-14, 15), rng.Next(-14, 15)), T0.AddMinutes(rng.Next(0, 4))));
+                }
+            }
+
+            previous = [.. previous.GroupBy(c => (c.Realm, c.Hex)).Select(g => g.First())];
+            var now = T0.AddMinutes(10);
+            var claims = RealmClaims.Resolve(realms, previous, now, GiantIndex.Empty);
+            var shuffled = RealmClaims.Resolve([.. realms.OrderBy(_ => rng.Next())], [.. previous.OrderBy(_ => rng.Next())], now, GiantIndex.Empty);
+            Assert.Equal(Fingerprint(claims), Fingerprint(shuffled));
+
+            foreach (var realm in realms)
+            {
+                var discs = realm.Settlements.SelectMany(s => claims.ActiveDiscsOf(s.Id)).ToList();
+                var held = claims.Holders().Where(h => h.Realm == realm.Key).Select(h => h.Hex).ToHashSet();
+                Assert.All(held, h => Assert.True(Territory.Claims(discs, h, GiantIndex.Empty), $"round {round}: {realm.Key.Player} holds {h} outside its discs"));
+
+                var centres = realm.Settlements.Select(s => s.Centre).Where(held.Contains).ToList();
+                var seen = new HashSet<HexCoord>(centres);
+                var stack = new Stack<HexCoord>(centres);
+                while (stack.Count > 0)
+                {
+                    foreach (var n in stack.Pop().Neighbours())
+                    {
+                        if (held.Contains(n) && seen.Add(n))
+                        {
+                            stack.Push(n);
+                        }
+                    }
+                }
+
+                Assert.True(held.SetEquals(seen), $"round {round}: {realm.Key.Player}'s held hexes are not connected to a centre");
+            }
+        }
+    }
 }
