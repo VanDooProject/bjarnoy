@@ -10,17 +10,55 @@ lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, I
 (all islands: realms of different islands simply compete like any other realms, also over sea hexes) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
 - A coverage row `(realm, hex, since)` exists for every hex the realm's *connected* discs cover, held or not.
-- Rank on a hex: own beach camp, then earliest `since`, then older settlement. The holder is the best-ranked realm whose
-  flood fill (from its longhouses, through hexes it may pass) reaches the hex.
-- The result depends only on the input, never on the order of recomputes.
+- Rank of a realm on a hex: own beach camp first, then earliest `since`, then older settlement (smallest settlement id), then
+  the realm key. `since` is the stored row's, else `now`.
+
+### Calculation (one pass, always ends)
+
+Hexes are handed out in rank order and never taken back (a best-first flood, like Dijkstra):
+
+1. Every realm starts with its centre discs active (longhouse or beach camp of each member) and its centre hexes as seeds.
+2. A priority queue holds candidates `(rank key, realm, hex)`. Seeds go in first. Pop the smallest:
+   - the hex is already handed out, or the realm's active discs do not cover it: skip;
+   - else the hex goes to the realm. A giant goes whole: only if the realm's active discs cover all 7 hexes and none of them
+     is handed out yet; all 7 go to it at once.
+   - If the hex is one of the realm's standing towers (level 1+), the tower is connected: its disc becomes active. Every hex
+     the new disc covers that touches a hex the realm already got goes into the queue.
+   - The hex's neighbours that the realm's active discs cover go into the queue.
+3. When the queue is empty: holders, connected towers, active discs and the coverage rows (every hex each realm's active
+   discs cover, with its `since`) are the result.
+
+The same input gives the same output (ties end on realm key, then hex `(q, r)`), and every hex is handed out at most once, so
+it ends after one pass. A tower's disc covers the hexes between the tower and a far hex at the same or a lower level, so a
+realm's path to a hex is handed out before the hex in the usual case. The TS port (`src/frontend/src/lib/map/realmClaims.ts`)
+is the same algorithm and shares the golden cases.
 
 ## Time of a coverage row
 
-`now` passed to `Resolve` is the time of the event that changed the claim: the completion instant of a build or upgrade
-while a settlement is stepped through its completions (`LinkedStore.SettleTo`), otherwise the time of the request. Settling
-is lazy, so a realm can be settled after another realm that completed later. Its rows then carry the earlier time and it
-outranks the later claimant: the hex moves to it when it settles. The final state is the one the rule gives for the real
-order of events.
+A row is written by the settle that makes the claim change, at the instant of the event: the due scheduler
+(`SettlementDueSource`, `ArmyDueSource`, `docs/tech/backend.md` "Due schedulers") settles build and upgrade completions, raze,
+decay steps and sieges at their due instant, in instant order per world, without anyone reading. `now` passed to `Resolve` is
+that instant (`LinkedStore.SettleTo` steps through completions; an army settle uses the battle instant). Founding writes the
+new realm's rows at the founding instant (`FoundAsync`, `FoundFromConvoyAsync`, `FoundCampFromConvoyAsync`).
+
+A resolve that only reads (the initial `Relink` of `LinkedStore.Create`, every reader) never writes rows.
+
+## Per request
+
+One request can settle more than one group (trade accept: acceptor and poster; world speed retune: every realm). All of
+them share one claims state per world and request (`WorldClaims` is scoped): the second group sees the first group's
+settled realm, and the coverage is written once, at the end, as one diff against the stored rows.
+
+## Cache
+
+Readers do not resolve the world on every request. The resolved claims of a world are kept in memory with the
+`world_claim_state.version` they were resolved from; a reader loads the version (one row) and resolves only when it changed.
+
+## Push
+
+A write that changes a holder publishes `worldSettlements` (world broadcast) and `settlement` to the owners whose held hexes
+changed, through `db.Outbox` (`docs/tech/backend.md`, "How an event gets out"). The client refetches `claim-holders` on
+`worldSettlements`.
 
 ## Storage
 
@@ -28,8 +66,8 @@ order of events.
   (`island_id` is the island of the realm; a player's realms on two islands can cover the same sea hex).
 - `world_claim_state (world_id, version)`: the concurrency token of one world's coverage. Every write of a world's rows bumps
   it; two requests recomputing the same world conflict and `ConcurrentWriteExecutor` retries the loser.
-- Existing worlds: a migration creates the tables empty. The first recompute of a world fills them with `since` = the
-  time of that recompute, settlement age deciding every overlap once (the old rule), first claim from then on.
+- Existing worlds: the tables start empty. The first write of a world fills them with `since` = that instant for every
+  realm, so settlement age decides every overlap once; first claim from then on.
 
 ## Reading
 
