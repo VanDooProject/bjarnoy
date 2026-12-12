@@ -1285,7 +1285,8 @@ public sealed class ArmyService(
 
         if (stacks is not null)
         {
-            var kept = stacks.Where(s => s.Count > 0).ToList();
+            // Same-type lines are summed, as a dispatch does, not overwritten.
+            var kept = Army.MergeStacksByType(stacks, []).Where(s => s.Count > 0).ToList();
             if (kept.Count == 0)
             {
                 return await RejectAsync(AdminArmyEditOutcome.NoUnitsLeft).ConfigureAwait(false);
