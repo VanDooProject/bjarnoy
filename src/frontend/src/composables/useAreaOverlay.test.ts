@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The mill reach as the map view wires it: selecting one of the player's own mills hands the renderer its reach, anything else
-// (another building, a rival's mill, closing the ring, the world map) clears it.
+// (another building, a rival's mill, closing the ring, the world map) clears it. A selected own producer marks the mills that boost it.
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, nextTick, ref } from 'vue';
@@ -28,7 +28,7 @@ function setup() {
   );
   vi.spyOn(world.model, 'isTowerConnected').mockImplementation(() => connected.value);
   vi.spyOn(world.model, 'ravensRingsFor').mockReturnValue(2);
-  const renderer = { setAreaOverlay: vi.fn() };
+  const renderer = { setAreaOverlay: vi.fn(), setMillSources: vi.fn() };
   const coord = ref<AxialCoord | null>(null);
   const tile = ref<Tile | null>(null);
   const settlement = ref(true);
@@ -79,6 +79,49 @@ describe('useAreaOverlay', () => {
     settlement.value = false;
     await nextTick();
     expect(renderer.setAreaOverlay).toHaveBeenLastCalledWith(null);
+  });
+
+  it('marks the mills that boost a selected own lumberjack, with each mill\'s own share, and clears when it is deselected', async () => {
+    const { renderer, coord, tile } = setup();
+    // The mocked world holds a level-2 lumberjack at 4,3 and (below) the sawmill at 3,3 beside it.
+    const getTile = vi.mocked(useWorldStore().model.getTile);
+    getTile.mockImplementation(
+      (q, r) =>
+        (q === 3 && r === 3
+          ? sawmill
+          : q === 4 && r === 3
+            ? { q, r, terrain: 'grass', ownerId: 'mine', buildingType: 'lumberjack', buildingLevel: 2 }
+            : { q, r, terrain: 'grass' }) as Tile,
+    );
+    coord.value = { q: 4, r: 3 };
+    tile.value = getTile(4, 3);
+    await flushPromises();
+    expect(renderer.setAreaOverlay).toHaveBeenLastCalledWith(null);
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith({ sources: [{ coord: { q: 3, r: 3 }, label: '+25%' }] });
+
+    coord.value = origin;
+    tile.value = sawmill;
+    await flushPromises();
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+    expect(renderer.setAreaOverlay.mock.lastCall![0]).not.toBeNull();
+
+    coord.value = null;
+    tile.value = null;
+    await flushPromises();
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+  });
+
+  it('marks no mills for a rival producer or a building no mill boosts', async () => {
+    const { renderer, coord, tile } = setup();
+    coord.value = { q: 4, r: 3 };
+    for (const selected of [
+      { q: 4, r: 3, terrain: 'grass', ownerId: 'rival', buildingType: 'lumberjack', buildingLevel: 2 },
+      { q: 4, r: 3, terrain: 'grass', ownerId: 'mine', buildingType: 'longhouse', buildingLevel: 2 },
+    ] as Tile[]) {
+      tile.value = selected;
+      await flushPromises();
+      expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+    }
   });
 
   describe('an own tower', () => {
