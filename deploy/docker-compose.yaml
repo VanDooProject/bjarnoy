@@ -46,6 +46,18 @@ services:
       # one every run. Magic variables like this must be referenced bare:
       # a `:-default` would end up as part of the generated variable's name.
       POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    # pg_stat_statements keeps per-query-shape totals (calls, total and mean
+    # time, rows) — what the database itself spends its time on, which the
+    # app's traces only show per request. It must be preloaded at server start;
+    # the migration AddPgStatStatements creates the extension's view. Statements
+    # slower than 200 ms are also written to this container's log.
+    # docs/tech/db-telemetry.md has the queries.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - log_min_duration_statement=200
     volumes:
       # /var/lib/postgresql, not the /var/lib/postgresql/data of 17 and older.
       # 18 moved its data one level down into a major-version subdirectory
@@ -145,6 +157,12 @@ services:
       # /api/v1/info prefers a commit baked into the image (that one describes
       # the bits actually running) and falls back to this.
       Build__RuntimeCommit: ${SOURCE_COMMIT:-unknown}
+      # Traces (with one span per SQL command), metrics and logs go to the
+      # `dashboard` service below. SERVICE_NAME_DASHBOARD for the same reason
+      # as SERVICE_NAME_POSTGRES above: a preview renames the service.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://${SERVICE_NAME_DASHBOARD}:18889
+      OTEL_EXPORTER_OTLP_HEADERS: x-otlp-api-key=${SERVICE_PASSWORD_OTLP}
+      OTEL_SERVICE_NAME: bjarnoy-api
     # Not `ports:` — publishing a fixed host port is exactly what stops a
     # second branch from starting. Coolify's proxy routes to this port over
     # the compose network, from the domain configured on this service.
@@ -155,6 +173,27 @@ services:
         condition: service_healthy
       migrator:
         condition: service_completed_successfully
+
+  # The standalone Aspire dashboard: the same UI Bjarnoy.AppHost shows
+  # locally, here as the app's OTLP receiver. It keeps telemetry in memory
+  # only (bounded, oldest dropped first) and loses it on restart — it is for
+  # looking at the last hours, not an archive.
+  #
+  # The UI (18888) is reached through Coolify's proxy from a domain set on
+  # this service, like `app`; it asks for SERVICE_PASSWORD_DASHBOARD as its
+  # login token. OTLP (18889) is only exposed on the compose network and
+  # still requires SERVICE_PASSWORD_OTLP as API key.
+  dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6.5
+    restart: unless-stopped
+    environment:
+      DASHBOARD__FRONTEND__AUTHMODE: BrowserToken
+      DASHBOARD__FRONTEND__BROWSERTOKEN: ${SERVICE_PASSWORD_DASHBOARD}
+      DASHBOARD__OTLP__AUTHMODE: ApiKey
+      DASHBOARD__OTLP__PRIMARYAPIKEY: ${SERVICE_PASSWORD_OTLP}
+    expose:
+      - '18888'
+      - '18889'
 
 volumes:
   gamedb-data:

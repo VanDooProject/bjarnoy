@@ -70,6 +70,13 @@ check the deployment succeeded before chasing the domain.
 `https://bjarnoy.example.com` is enough — Coolify reads the target port from
 the service's `expose:`. A `:8080` suffix is allowed and does the same thing.
 
+To reach the telemetry dashboard, also set a domain on the `dashboard` service,
+**with** the port: `https://telemetry.bjarnoy.example.com:18888`. That service
+exposes two ports (18888 UI, 18889 OTLP), so Coolify cannot pick one itself.
+Log in with `SERVICE_PASSWORD_DASHBOARD`. Without a domain the dashboard still
+collects; it just is not reachable from outside. See
+[db-telemetry.md](../docs/tech/db-telemetry.md).
+
 Nothing else needs configuring; the environment variables below generate
 themselves.
 
@@ -81,6 +88,8 @@ themselves.
 | `SERVICE_BASE64_64_JWT` | `Jwt__SigningKey`. Generated once and kept, so access tokens issued before a redeploy stay valid after it. |
 | `SERVICE_PASSWORD_ADMIN` | The bootstrap Admin's password. Read it from Coolify's environment variables to log in. |
 | `ADMIN_BOOTSTRAP_USERNAME` | Defaults to `admin`; editable in Coolify. |
+| `SERVICE_PASSWORD_DASHBOARD` | Login token of the `dashboard` service's UI (telemetry, see [db-telemetry.md](../docs/tech/db-telemetry.md)). |
+| `SERVICE_PASSWORD_OTLP` | API key the app sends with its telemetry to `dashboard`. |
 
 Each of these is generated on first deployment and stored with the resource, so
 they are stable across redeploys and different per deployment. The Admin seed

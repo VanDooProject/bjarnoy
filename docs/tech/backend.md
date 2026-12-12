@@ -589,6 +589,10 @@ docker compose -f deploy/docker-compose.yaml --project-directory . \
 `deploy/README.md` covers the Coolify settings, the generated secrets, and what
 must stay unnamed in that file for parallel branch deployments to keep working.
 
+The stack also runs the standalone Aspire dashboard as the app's telemetry
+receiver, and Postgres with `pg_stat_statements` loaded; see
+[db-telemetry.md](./db-telemetry.md).
+
 Known rough edge: assets are served with `cache-control: no-cache`, so a browser
 revalidates and gets a 304 rather than skipping the request entirely.
 `MapStaticAssets` only marks a file immutable when it recognises the fingerprint
