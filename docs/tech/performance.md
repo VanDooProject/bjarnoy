@@ -480,6 +480,52 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Rendering baseline (measured 2026-12-12)
+
+The same desktop as the 2026-11-26 baseline, measured again after the map started drawing only on change and the fog target
+became screen-sized, this time with GPU time per frame instead of frame intervals alone.
+
+### Setup
+
+| | |
+| --- | --- |
+| Machine | Windows 11, Intel UHD Graphics (0x46D1), driver 32.0.101.7088 |
+| Browser | Edge 158, headed, driven by Playwright; WebGL 2 via ANGLE (Direct3D 11) |
+| Viewport | 1440 × 900 CSS px, device pixel ratio 1 |
+| Build | Production build (`vite build` + `vite preview`) of `main` at about 07:00 CET (after `ef4f46f`; no rendering change since), demo mode, `?debug=1`, art `ca75daf` |
+| Settings | Defaults (building animations on Auto), or water motion Off (`bjarnoy.motion.water` = `off`) |
+
+Each row is one 10 s window. Settlement is the default settlement view after the art loaded. World is the same island zoomed out
+until the view switched to the world map (z = 0.38), with `idleDrift` off. The drag is a scripted mouse drag back and forth
+(±250 px, 40 steps per leg), which also triggers rebuilds. GPU time comes from `EXT_disjoint_timer_query_webgl2` wrapped
+around every `app.renderer.render` call, summed per tick; there were no disjoint events.
+
+### Results
+
+| Settings | Scene | Frames drawn per 10 s | Frame interval, median / p95 (ms) | GPU per drawn frame, median / p95 (ms) | GPU busy (ms per s) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Default | Settlement, idle | 214 | 33.9 / 56.2 | 32.8 / 47.5 | 733 |
+| Default | Settlement, drag | 203 | 34.0 / 101.5 | 37.0 / 56.3 | 751 |
+| Default | World, idle | 291 | 17.0 / 34.3 | 22.2 / 35.1 | 676 |
+| Default | World, drag | 293 | 33.9 / 51.3 | 22.3 / 37.1 | 691 |
+| Water motion Off | Settlement, idle | 216 | 33.8 / 66.9 | 31.9 / 47.4 | 727 |
+| Water motion Off | Settlement, drag | 206 | 33.8 / 101.4 | 36.8 / 54.0 | 741 |
+| Water motion Off | World, idle | 292 | 17.0 / 34.3 | 21.2 / 34.9 | 678 |
+| Water motion Off | World, drag | 292 | 33.9 / 51.5 | 22.5 / 36.8 | 683 |
+
+### Reading
+
+- The settlement view is GPU-bound on this machine: about 32–37 ms of GPU per drawn frame, the GPU busy 70–75 % of the time,
+  about 21 frames drawn per second even while nothing is touched. Idle does not mean cheap: fog drift and the other 30 fps
+  motion keep asking for frames, and each one pays the whole stage.
+- The world map costs about 22 ms per frame and draws about 29 frames per second when idle.
+- Water motion Off changes nothing: the frozen water is still shaded on every drawn frame.
+- The frame-interval median flips between about 34 and 50 ms from run to run (frame pacer state), so compare GPU time,
+  not intervals.
+- Single windows: treat differences under about 5 % as noise.
+
+The measuring script is not in the repo; it lives with the run's raw numbers on the measuring machine.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,
