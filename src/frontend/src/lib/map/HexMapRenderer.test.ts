@@ -271,12 +271,21 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 16, settlement: 15 } as const;
+    const expectedLength = { world: 16, settlement: 16 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
       expect(order).toHaveLength(expectedLength[mode]);
     }
+  });
+
+  it('draws the troop figure ground pools right under the tops in settlement mode, over the water and the borders', () => {
+    // troopFigureLayer.ts: every building and tree covers a pool, the pool covers the ground and what lies on it.
+    expect(indexIn('settlement', 'troopPools')).toBe(indexIn('settlement', 'terrainTop') - 1);
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'troopPools'));
+    expect(indexIn('settlement', 'borders')).toBeLessThan(indexIn('settlement', 'troopPools'));
+    // The world map draws flags, not figures.
+    expect(indexIn('world', 'troopPools')).toBe(-1);
   });
 
   it('draws the bog/grass edge right over the ground art, under everything else in settlement mode', () => {
