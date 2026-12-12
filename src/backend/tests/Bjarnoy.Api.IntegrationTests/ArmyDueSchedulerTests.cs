@@ -81,8 +81,11 @@ public sealed class ArmyDueSchedulerTests : IAsyncLifetime
         db.Worlds.Add(world);
         var island = new IslandEntity { WorldId = world.Id, Name = "Island", CentreQ = 0, CentreR = 0, Camps = [.. camps] };
         db.Islands.Add(island);
+        // Accounts live in the account context; the world rows only carry the user id.
         var other = new UserEntity { UserName = $"u{Guid.CreateVersion7():N}"[..20], NormalizedUserName = $"U{Guid.CreateVersion7():N}"[..20], PasswordHash = "hash" };
-        db.Users.Add(other);
+        var accounts = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        accounts.Users.Add(other);
+        await accounts.SaveChangesAsync(Ct);
         await db.SaveChangesAsync(Ct);
         return new Plant(world.Id, island.Id, other.Id, Factory.Time.GetUtcNow());
     }
