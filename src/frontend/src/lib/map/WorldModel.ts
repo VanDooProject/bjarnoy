@@ -2091,6 +2091,12 @@ export class WorldModel {
     return this.realmOf(settlement).countConnected([...this.towerCoords(settlementId), ...queuedHexes]);
   }
 
+  /** Whether the standing tower of `settlementId` on `at` is connected to a longhouse (`realmOf`): only a connected tower claims and sees. */
+  isTowerConnected(settlementId: string, at: AxialCoord): boolean {
+    const settlement = this.settlements.get(settlementId);
+    return !!settlement && this.realmOf(settlement).isTowerConnected(settlementId, at);
+  }
+
   /** Where this settlement's shrines (of any god) stand — at most one is allowed. */
   shrineCoords(settlementId: string): { q: number; r: number }[] {
     const coords: { q: number; r: number }[] = [];
