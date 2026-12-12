@@ -58,6 +58,7 @@ import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, ret
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
+import { easeAlpha } from './alphaEase';
 import { CoveredWarmup } from './coveredWarmup';
 import { clippedStrokePieces } from './convexPolygon';
 import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } from './loweredHexOutline';
@@ -151,6 +152,8 @@ const GOLD = 0xffc55c;
 /** The send picker (ArmyOverlayMarker.pick): how faded an army that cannot go is drawn, the radius of the ring round a marker and of its tap target. */
 const PICK_FADED_ALPHA = 0.35;
 const PICK_RING_RADIUS = 24;
+/** Time constant of the marker layer's fade under an open ring: the 0.25-per-frame ease it replaced, at 60 fps. */
+const MARKER_FADE_MS = 58;
 /** The furthest `frameHexes` zooms out, so the markers it frames stay tappable. */
 const MIN_FRAME_ZOOM = 0.3;
 // Distinct from OWN_REALM_COLOR / RIVAL_REALM_COLOR (see realmColours.ts) — trade
@@ -3482,17 +3485,14 @@ export class HexMapRenderer {
     // already the "a ring is open" signal (see setInteractionLocked); ease the
     // whole marker layer's alpha, and the label overlay's opacity with it, toward
     // hidden/shown off that same flag rather than snapping.
+    // easeAlpha (alphaEase.ts) lands exactly on the target, so the map stops redrawing once the fade is done.
     const targetMarkerAlpha = this.interactionLocked ? 0 : 1;
-    this.markerLayer.alpha += (targetMarkerAlpha - this.markerLayer.alpha) * 0.25;
+    this.markerLayer.alpha = easeAlpha(this.markerLayer.alpha, targetMarkerAlpha, this.app!.ticker.deltaMS, MARKER_FADE_MS);
     this.labelOverlay?.setOpacity(this.markerLayer.alpha);
     // Crossfade back in after a zoom-driven mode switch dropped this.world
-    // to alpha 0 (see zoomBy) — time-constant based so the fade actually
-    // takes zoomTransitionTuning.fadeMs regardless of frame rate, rather
-    // than the fixed-per-frame factor markerLayer uses above.
+    // to alpha 0 (see zoomBy), with zoomTransitionTuning.fadeMs as its time constant.
     if (this.world.alpha < 1) {
-      const fadeMs = Math.max(1, zoomTransitionTuning.fadeMs);
-      const k = 1 - Math.exp(-this.app!.ticker.deltaMS / fadeMs);
-      this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
+      this.world.alpha = easeAlpha(this.world.alpha, 1, this.app!.ticker.deltaMS, zoomTransitionTuning.fadeMs);
     }
     if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
       if (motionDelta !== null) this.drawWaves();
