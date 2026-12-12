@@ -83,14 +83,6 @@ Docker (for Postgres), Node (for the frontend), and Playwright's browser
 installed once: `pwsh bin/Debug/net10.0/playwright.ps1 install --with-deps
 chromium` from the test project's directory after a build.
 
-All pages a test opens in one browser that show a map draw it on that browser's
-one GPU process, software GL in CI. A page left open keeps drawing and slows the
-other pages' frames, most of all the ones that compile shaders and upload
-textures (a founding, a map that mounted under a cover). A test with several
-players or phases should close a page's context once it is done with it, before
-the next page with a map loads (`FoundingSettlementPersistenceTests`,
-`ReportsModalTests`).
-
 ## Database
 
 One EF Core model on PostgreSQL, the only supported provider. The connection
@@ -301,6 +293,43 @@ terms, and production resumes only once the credited time is served. It does
 the last settled stock when asked for an earlier instant, so a player never
 watches resources disappear. Grace is a delay, not a confiscation.
 
+## Push stream
+
+`GET /api/v1/worlds/{worldId}/events` is a server-sent event stream per (world, owner). It carries invalidations only,
+never data: the client refetches through the existing endpoints. The caller is resolved like the report endpoints
+(`X-Owner-Id` or the signed-in account's realm; 400 / 403 / 404 otherwise). It starts with `resync`, sends a `ping` after
+25 s of quiet, and ends when the JWT or the API key it was opened with expires (a request whose JWT has already run out
+gets a 401 before streaming; the client refreshes the token once and reconnects). Limits: 5 streams per realm and 32 per
+client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
+revoked while its stream is open is not noticed; the stream ends at the key's expiry.
+
+Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`
+and `resync` ("refresh everything", also sent when a subscriber's queue of 64 overflowed). `foreignArmies` has no publisher
+until the foreign-army poll goes away.
+
+Phase 1 removed only the reports poll. The trade, world settlements and camps polls stay in `pollLive`: trade deliveries
+and offer expiry settle only on trade reads, the world settlements also carry rival and own buildings, orders and
+exploration, and camps regrow by time, none of which publish yet. Their events make updates faster; the polls go when the
+schedulers cover them (see `docs/plans/push-channel.md`, "Phases"). The reports badge on the `/docs` pages loads on mount
+only and is not refreshed by the stream.
+
+How an event gets out:
+
+- `IEventBus` (`InProcessEventBus`, singleton) routes by world and owner; a `null` owner is a world broadcast.
+- Services never publish straight to the bus. They add events to the context's `db.Outbox`. A `PushOutboxInterceptor`
+  (an EF `SaveChangesInterceptor`) hands them over after a successful `SaveChanges`; inside a unit of work they wait for
+  the commit and are dropped on rollback; a failed save keeps them for the save that follows (a caller may catch the
+  failure and save again), and a context disposed with events waiting takes them along. After a commit they are published
+  before the after-commit actions run. Row changes that always mean an event (new reports, settlements, trade offers,
+  camp rows) are derived from the change tracker in the same interceptor.
+- `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
+- The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
+  finds nothing to settle must publish nothing, otherwise the client's refetch would trigger itself.
+
+Adding a publisher: call `db.Outbox.Add(worldId, ownerId, PushKind.X)` (or `AddBroadcast`) in the service method that
+writes. Every mutating endpoint needs a test that the event is published: use `RecordingEventBus` (`factory.Events`) in the
+integration tests, see `PushPublishTests`. Metrics are in the `Bjarnoy.Push` meter.
+
 ## API
 
 `/api/v1/…`, with an OpenAPI document and a Scalar UI at `/scalar` in
@@ -327,6 +356,7 @@ development.
 | `GET /api/v1/conversations/unread-count` | unread messages over all conversations |
 | `POST /api/v1/conversations/direct` | the direct chat with another player, created on first use |
 | `POST /api/v1/conversations/groups` | start a group (members of the caller's guild and of allied guilds, at most 20 with the caller), or get the existing one for the same members |
+| `POST /api/v1/conversations/report-previews` | the cards a message with these reports would show (same builder as the message list, same checks as sending, at most 10); nothing is sent |
 | `GET /api/v1/conversations/group-candidates` | the players a group may be started with: members of the caller's guild and of guilds allied to it, with their guild's tag; 403 without a guild |
 | `GET /api/v1/conversations/{id}` | one conversation, with every member |
 | `DELETE /api/v1/conversations/{id}/members/me` | leave a group |

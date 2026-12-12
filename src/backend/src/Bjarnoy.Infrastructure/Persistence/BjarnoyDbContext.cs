@@ -1,4 +1,5 @@
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -9,8 +10,25 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// (<see cref="ConcurrentWriteExecutor"/>) and the SaveChanges hooks every
 /// settlement write depends on.
 /// </summary>
-public abstract class BjarnoyDbContext(DbContextOptions options) : DbContext(options)
+public abstract class BjarnoyDbContext : DbContext
 {
+    protected BjarnoyDbContext(DbContextOptions options)
+        : base(options)
+    {
+        // Writes that bypass SaveChanges (ExecuteUpdate) publish through the bus the interceptor was registered with.
+        Outbox.Bus = options.Extensions.OfType<Microsoft.EntityFrameworkCore.Infrastructure.CoreOptionsExtension>()
+            .SelectMany(e => e.Interceptors ?? [])
+            .OfType<PushOutboxInterceptor>()
+            .FirstOrDefault()?.Bus;
+    }
+
+    /// <summary>
+    /// The push events this context's writes want to publish; see <see cref="PushOutbox"/>. Published by
+    /// <see cref="PushOutboxInterceptor"/> after a successful save, or after the unit of work's commit.
+    /// One per context: the world and the account side each hold back their own until their own commit.
+    /// </summary>
+    public PushOutbox Outbox { get; } = new();
+
     /// <summary>
     /// Set by <see cref="ConcurrentWriteExecutor"/> while it runs a request as
     /// one unit of work. While set, the first <c>SaveChanges</c> lazily opens
@@ -51,7 +69,7 @@ public abstract class BjarnoyDbContext(DbContextOptions options) : DbContext(opt
         }
     }
 
-    /// <summary>Commits the unit of work's transaction, if this context began one, then runs the <see cref="OnCommitted"/> actions.</summary>
+    /// <summary>Commits the unit of work's transaction, if this context began one, then publishes the push outbox and runs the <see cref="OnCommitted"/> actions.</summary>
     internal async Task CommitUnitOfWorkAsync(CancellationToken cancellationToken)
     {
         var transaction = _unitOfWorkTransaction;
@@ -63,6 +81,9 @@ public abstract class BjarnoyDbContext(DbContextOptions options) : DbContext(opt
                 await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
         }
+
+        // First: an after-commit action that throws must not drop the events of changes that are committed.
+        Outbox.OnCommitted();
 
         var actions = _afterCommit.ToArray();
         _afterCommit.Clear();
@@ -76,6 +97,7 @@ public abstract class BjarnoyDbContext(DbContextOptions options) : DbContext(opt
     internal async Task RollbackUnitOfWorkAsync()
     {
         _afterCommit.Clear();
+        Outbox.OnRolledBack();
         var transaction = _unitOfWorkTransaction;
         _unitOfWorkTransaction = null;
         if (transaction is not null)

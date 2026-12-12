@@ -42,6 +42,10 @@ const getWorldCamps = vi.fn();
 const queueBuild = vi.fn();
 const razeBuilding = vi.fn();
 const getRenown = vi.fn();
+// The push stream needs `document` and `fetch`, which the node test environment lacks: stubbed at the module boundary.
+// `openEventStream` records its options so a test can play server events into the store; eventStream.test.ts covers the real one.
+const openEventStream = vi.fn();
+const closeEventStream = vi.fn();
 
 // The test environment is `node` (see vitest.config.ts), not `jsdom` — world.ts
 // reads `localStorage.getItem('bjarnoy.worldId')` at module-level state-init
@@ -153,6 +157,11 @@ async function loadStoreModule(demoMode: boolean) {
     decodeChunkPng: (...args: unknown[]) => decodeChunkPng(...args),
     decodeMaskPng: (...args: unknown[]) => decodeMaskPng(...args),
     pixelsToBitmap: (...args: unknown[]) => pixelsToBitmap(...args),
+  }));
+  openEventStream.mockReset().mockImplementation(() => ({ close: closeEventStream }));
+  closeEventStream.mockReset();
+  vi.doMock('../api/eventStream', () => ({
+    openEventStream: (...args: unknown[]) => openEventStream(...args),
   }));
   const { useWorldStore } = await import('./world');
   setActivePinia(createPinia());
@@ -4772,5 +4781,159 @@ describe('useWorldStore setFieldOrderMission', () => {
     store.setFieldOrderMission('found');
 
     expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+});
+
+describe('useWorldStore push stream', () => {
+  async function started() {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers();
+    const store = await loadStoreModule(false);
+    const { useConnectionStatusStore } = await import('./connectionStatus');
+    const refreshes = {
+      armies: vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined),
+      settlement: vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined),
+      otherRealms: vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined),
+      worldSettlements: vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined),
+      trade: vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined),
+      camps: vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined),
+      renown: vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined),
+    };
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    const reportsRefresh = vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.startEventStream();
+    const options = openEventStream.mock.calls[0][0] as {
+      worldId: string;
+      ownerId: string;
+      onEvent: (kind: string) => void;
+      onConnected: () => void;
+      onConnectFailed: (err: unknown) => void;
+    };
+    return { store, options, refreshes, reportsRefresh, connection: useConnectionStatusStore(), warn };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('opens the stream for the current world and owner', async () => {
+    const { options, warn } = await started();
+    expect(options.worldId).toBe('world-1');
+    expect(options.ownerId).toBe('player-1');
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['settlement', 'settlement'],
+    ['armies', 'armies'],
+    ['foreignArmies', 'armies'],
+    ['renown', 'renown'],
+    ['trade', 'trade'],
+    ['worldSettlements', 'worldSettlements'],
+    ['camps', 'camps'],
+  ] as const)('a %s event refreshes only %s', async (kind, target) => {
+    const { options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent(kind);
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === target ? 1 : 0);
+    }
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a reports event reloads the reports', async () => {
+    const { options, reportsRefresh, warn } = await started();
+    options.onEvent('reports');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reportsRefresh).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a burst of the same event is one refresh', async () => {
+    const { options, refreshes, warn } = await started();
+    for (let i = 0; i < 5; i++) options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('resync refreshes everything', async () => {
+    const { store, options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).toHaveBeenCalledTimes(1);
+    expect(reportsRefresh).toHaveBeenCalledTimes(1);
+    expect(store.fetchFogMask).toHaveBeenCalled();
+    expect(store.fetchFogOverview).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('an event that arrives while its refresh runs triggers one more refresh', async () => {
+    const { store, options, refreshes, warn } = await started();
+    let finish!: () => void;
+    refreshes.trade.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshes.trade).toHaveBeenCalledTimes(2);
+    store.stopEventStream();
+    warn.mockRestore();
+  });
+
+  it('reports the stream health under the key stream', async () => {
+    const { options, connection, warn } = await started();
+    const failure = new Error('down');
+    options.onConnectFailed(failure);
+    expect(connection.issues.stream?.error).toBe(failure);
+    options.onConnected();
+    expect(connection.issues.stream).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('stopEventStream closes the stream and clears its health', async () => {
+    const { store, options, connection, refreshes, warn } = await started();
+    options.onConnectFailed(new Error('down'));
+    store.stopEventStream();
+    expect(closeEventStream).toHaveBeenCalledTimes(1);
+    expect(connection.issues.stream).toBeUndefined();
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('startHudSync opens the stream and stopHudSync closes it; the live poll still reads trade, world settlements and camps', async () => {
+    const { store, refreshes, warn } = await started();
+    store.stopEventStream();
+    openEventStream.mockClear();
+    store.startHudSync();
+    expect(openEventStream).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(refreshes.settlement).toHaveBeenCalled();
+    expect(refreshes.otherRealms).toHaveBeenCalled();
+    expect(refreshes.trade).toHaveBeenCalled();
+    expect(refreshes.worldSettlements).toHaveBeenCalled();
+    expect(refreshes.camps).toHaveBeenCalled();
+    store.stopHudSync();
+    expect(closeEventStream).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('opens no stream in demo mode', async () => {
+    const store = await loadStoreModule(true);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.startEventStream();
+    expect(openEventStream).not.toHaveBeenCalled();
   });
 });

@@ -4,6 +4,7 @@ using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -479,6 +480,10 @@ public sealed class WorldService(
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+
+        // The reseed replaced the world's islands (and removed its settlements): published only now the transaction committed.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
+        _dbContext.Outbox.PublishNow();
 
         // The old islands' bog, rivers and start positions are gone with them.
         WorldIslandCaches.Invalidate(worldId);
@@ -963,6 +968,9 @@ public sealed class WorldService(
             world.EndbossAt = endbossAt;
         }
 
+        // Speed, clock and tuning changes alter what every player of the world sees.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
+
         try
         {
             await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1001,6 +1009,8 @@ public sealed class WorldService(
         var after = before.TransitionTo(state, _timeProvider.GetUtcNow(), grace);
         world.ApplyClock(after);
 
+        // Pausing or resuming moves every countdown of the world.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
