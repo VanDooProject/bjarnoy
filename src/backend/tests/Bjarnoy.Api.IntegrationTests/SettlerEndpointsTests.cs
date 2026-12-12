@@ -911,7 +911,10 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
         var radius = Settlement.ClaimRadiusForLonghouseLevel(3);
         var land = await LandHexesAroundAsync(client, worldId, settlement, "grass", "sand");
         var inside = land.Where(h => h.DistanceTo(centre) == 1).OrderBy(h => h.Q).ThenBy(h => h.R).First();
-        var outside = land.Where(h => h.DistanceTo(centre) == radius + 1 && h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 8)
+        // A river hex is never foundable whatever the claims, so the hex just outside the border must not be one.
+        var rivers = await WithDbAsync(db => WorldRivers.IndexAsync(db, worldId, Ct));
+        var outside = land.Where(h => h.DistanceTo(centre) == radius + 1 && h.DistanceTo(new HexCoord(settlement.Q, settlement.R)) > 8
+                && !rivers.IsRiver(h))
             .OrderBy(h => h.DistanceTo(new HexCoord(settlement.Q, settlement.R))).ThenBy(h => h.Q).ThenBy(h => h.R).First();
         await AddForeignRealmAsync(settlement.Id, centre, longhouseLevel: 3);
         return (centre, inside, outside);
