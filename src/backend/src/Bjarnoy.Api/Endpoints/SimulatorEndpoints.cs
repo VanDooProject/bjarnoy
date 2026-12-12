@@ -107,10 +107,15 @@ public static class SimulatorEndpoints
         return TypedResults.Ok(response);
     }
 
+    /// <summary>
+    /// Parses a side's unit entries, summing entries of the same unit into one stack (in first-appearance order) because the fight code
+    /// expects one stack per type.
+    /// </summary>
     private static bool TryParseStacks(
         IReadOnlyList<UnitCountRequest> requested, out List<UnitStack> stacks, out string? badUnit)
     {
-        stacks = [];
+        var parsed = new List<UnitStack>();
+        stacks = parsed;
         foreach (var unit in requested)
         {
             if (!ArmyEndpoints.TryParseUnit(unit.Unit, out var type))
@@ -119,9 +124,10 @@ public static class SimulatorEndpoints
                 return false;
             }
 
-            stacks.Add(new UnitStack(type, unit.Count));
+            parsed.Add(new UnitStack(type, unit.Count));
         }
 
+        stacks = [.. parsed.GroupBy(s => s.Type).Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))];
         badUnit = null;
         return true;
     }
