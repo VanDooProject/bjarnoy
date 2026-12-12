@@ -107,11 +107,16 @@ public static class FogVisionRadii
     /// <see cref="Buildings.Settlement.TowerClaimRadius"/>, kept as its own
     /// formula rather than reading that one directly (see this class's own
     /// remarks on why fog vision and building-claim radius are deliberately
-    /// separate). One hex of reach per tower level, starting at level 1, with
+    /// separate). One hex of reach per tower level for levels 1 to 5, then one
+    /// more ring every third level (6 at level 8, 7 at level 11, 11 at level 23 to 25), with
     /// no "+1" floor: a non-positive level (no tower, or a level-0 foundation
     /// stub) contributes nothing.
     /// </summary>
-    public static int TowerBorderRadius(int towerLevel) => Math.Max(0, towerLevel);
+    public static int TowerBorderRadius(int towerLevel) =>
+        towerLevel <= TowerLinearSightLevels ? Math.Max(0, towerLevel) : TowerLinearSightLevels + ((towerLevel - TowerLinearSightLevels) / 3);
+
+    /// <summary>The tower levels up to which sight grows one ring per level; after them one ring every third level.</summary>
+    public const int TowerLinearSightLevels = 5;
 
     /// <summary>A tower's own line-of-sight reach — mirrors <see cref="VisibleRadius"/>.</summary>
     public static int TowerVisibleRadius(int towerLevel) => TowerBorderRadius(towerLevel) + 1;

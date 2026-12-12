@@ -219,10 +219,10 @@ public sealed class SettlementService(
     /// (<see cref="FoundAsync"/>'s "phase 2", below) without loading anyone's
     /// building list. A fixed design figure, not derived from
     /// <see cref="Settlement.MaxClaimRadius"/>: the Longhouse's own disc
-    /// stops growing at radius 3 (docs/design/economy.md, "Territory and
+    /// stops growing at radius 5 (docs/design/economy.md, "Territory and
     /// towers"), and from there territory grows only through towers, so
     /// settlements need room between them for their towers — deriving the
-    /// spacing from the centre disc (<c>2 × 3 + 1 = 7</c>) would pack them
+    /// spacing from the centre disc (<c>2 × 5 + 1 = 11</c>) would pack them
     /// together. 15 is the spacing the game had while the centre disc grew
     /// to radius 7, and keeps world density unchanged.
     /// </summary>
