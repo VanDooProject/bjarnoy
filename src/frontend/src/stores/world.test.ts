@@ -3448,7 +3448,7 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
     expect(store.hud.queue[0]).toMatchObject({ q: 3, r: -2, building: 'lumberjack', state: 'waiting', completesInSeconds: null });
     // The dial for it has no timing and is `pending` (the renderer draws the sweep and dots, not a queue number).
     expect(constructionDialsFromQueue(store.hud.queue, Date.now())).toEqual([
-      { coord: at, startMs: null, endMs: null, state: 'pending', queuePosition: null },
+      { coord: at, startMs: null, endMs: null, state: 'pending', queuePosition: null, raze: false },
     ]);
 
     getSettlement.mockResolvedValue(settlementResponse({ queue: [realOrder] }));

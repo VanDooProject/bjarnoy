@@ -279,9 +279,12 @@ public static class ArmyEndpoints
             var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
             var (entity, clock) = found!.Value;
 
+            // A move without provisions onto the spot it leaves from is home again at once and folded into the garrison by the
+            // read above: the answer is the army as it was dispatched.
+            var army = entity ?? result.Army!;
             return TypedResults.Created(
-                $"/api/v1/armies/{entity!.Id}",
-                ArmyResponse.From(entity, clock.ToGameTime(time.GetUtcNow())));
+                $"/api/v1/armies/{army.Id}",
+                ArmyResponse.From(army, clock.ToGameTime(time.GetUtcNow())));
         }
 
         var problem = Problem(result.Rejection, result.RouteProgress);
@@ -316,7 +319,7 @@ public static class ArmyEndpoints
         ArmyService armies,
         ForeignArmyService foreignArmies,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -659,7 +662,10 @@ public static class ArmyEndpoints
         // The army that left: the new army when only part of a standing one was sent.
         var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
         var (entity, clock) = found!.Value;
-        return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+
+        // A founding ordered onto the hex the army already stands on founds at once, consuming the army in the read above: the
+        // answer is the army as it was ordered.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 
     /// <summary>Why an attack or raid on a friend is refused.</summary>

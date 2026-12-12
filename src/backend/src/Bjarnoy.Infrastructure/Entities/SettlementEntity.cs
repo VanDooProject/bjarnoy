@@ -68,8 +68,6 @@ public class SettlementEntity
     /// </summary>
     public Guid UserId { get; set; }
 
-    public UserEntity? Owner { get; set; }
-
     /// <summary>Hex the longhouse stands on.</summary>
     public int CentreQ { get; set; }
 

@@ -645,7 +645,13 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
     /// takes for <c>Role</c>, rather than going through the admin premium
     /// endpoint), and returns a client authorized as that account.
     /// </summary>
-    private async Task<HttpClient> MakePremiumAsync(string ownerId)
+    private Task<HttpClient> MakePremiumAsync(string ownerId) => MakeAccountAsync(ownerId, premium: true, extraQueueSlots: 0);
+
+    /// <summary>
+    /// <see cref="MakePremiumAsync"/>'s account setup with the premium flag and the admin-granted
+    /// <see cref="UserEntity.ExtraQueueSlots"/> as parameters (set directly in the DB, like the premium flag).
+    /// </summary>
+    private async Task<HttpClient> MakeAccountAsync(string ownerId, bool premium, int extraQueueSlots)
     {
         var client = _factory.CreateClient();
         var userName = Unique("premium");
@@ -658,7 +664,8 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.IsPremium = true;
+            user.IsPremium = premium;
+            user.ExtraQueueSlots = extraQueueSlots;
             await db.SaveChangesAsync(Ct);
         }
 
@@ -752,6 +759,41 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MinWaitingOrders (2 slots at longhouse level 1)
         Assert.True(after.Resources.Reserved.Wood > 0);
         Assert.Equal(after.Resources.Stock.Wood - after.Resources.Reserved.Wood, after.Resources.Available.Wood, 0);
+    }
+
+    /// <summary>
+    /// A non-premium account with one admin-granted extra queue slot gets a waiting-queue depth of exactly that one:
+    /// the third build is accepted as waiting instead of 409/NoFreeSlot.
+    /// </summary>
+    [Fact]
+    public async Task Non_premium_account_with_one_extra_queue_slot_queues_a_third_build_as_waiting()
+    {
+        using var anon = Client();
+        var (_, settlement) = await FoundAsync(anon);
+
+        using var client = await MakeAccountAsync(OwnerId, premium: false, extraQueueSlots: 1);
+        var usedHexes = new HashSet<(int, int)>();
+
+        await QueueDistinctFarmsAsync(client, settlement, count: 2, usedHexes);
+        var third = await QueueDistinctFarmsAsync(client, settlement, count: 1, usedHexes);
+        Assert.Equal("waiting", third[0].State);
+
+        var after = await GetAsync(client, settlement.Id);
+        Assert.Equal(1, after!.Construction.MaxWaitingOrders);
+        Assert.Equal(1, after.Construction.WaitingOrders);
+    }
+
+    /// <summary>A premium account's extra queue slots add to the premium depth, max(3, slots) + extra.</summary>
+    [Fact]
+    public async Task Premium_account_with_extra_queue_slots_gets_the_premium_depth_plus_the_extra()
+    {
+        using var anon = Client();
+        var (_, settlement) = await FoundAsync(anon);
+
+        using var client = await MakeAccountAsync(OwnerId, premium: true, extraQueueSlots: 2);
+
+        var after = await GetAsync(client, settlement.Id);
+        Assert.Equal(5, after!.Construction.MaxWaitingOrders); // max(3, 2 slots at longhouse level 1) + 2
     }
 
     /// <summary>Cancelling a still-waiting order drops it with no refund (nothing was ever deducted) and it disappears from the queue.</summary>

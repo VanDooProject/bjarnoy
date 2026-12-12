@@ -46,7 +46,7 @@ public sealed record PlotSuggestionResult(
 /// race, not by the two rules disagreeing.
 /// </remarks>
 public sealed class PlotReservationService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     IPlotReservationStore store,
     TimeProvider timeProvider,
     IOptions<PlotReservationOptions> options)
@@ -64,7 +64,7 @@ public sealed class PlotReservationService(
 
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> WorldLocks = new();
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly IPlotReservationStore _store = store;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly PlotReservationOptions _options = options.Value;

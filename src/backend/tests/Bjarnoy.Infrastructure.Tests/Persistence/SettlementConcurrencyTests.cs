@@ -19,7 +19,8 @@ public sealed class SettlementConcurrencyTests : IDisposable
 {
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _db;
+    private readonly WorldDbContext _db;
+    private readonly GameDbContext _account;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -28,18 +29,20 @@ public sealed class SettlementConcurrencyTests : IDisposable
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
         _db = NewContext();
+        _account = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
     {
         _db.Dispose();
+        _account.Dispose();
         _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 
     /// <summary>A second context on the same database — stands in for a concurrent request.</summary>
-    private GameDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private async Task<Guid> SeedSettlementAsync()
     {
@@ -76,7 +79,7 @@ public sealed class SettlementConcurrencyTests : IDisposable
     };
 
     private ConcurrentWriteExecutor Executor() =>
-        new(_db, NullLogger<ConcurrentWriteExecutor>.Instance);
+        new(_db, _account, NullLogger<ConcurrentWriteExecutor>.Instance);
 
     [Fact]
     public async Task Adding_only_a_child_row_bumps_the_settlements_version()

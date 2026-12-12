@@ -9,9 +9,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// and never changed — plain queries, no settle-on-read step, like <see cref="BattleReportService"/>.
 /// A camp report belongs to the player's settlement only.
 /// </summary>
-public sealed class CampReportService(GameDbContext dbContext)
+public sealed class CampReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     public Task<CampReportEntity?> GetAsync(Guid reportId, CancellationToken cancellationToken = default) =>
         _dbContext.CampReports

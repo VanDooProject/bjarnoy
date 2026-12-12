@@ -250,7 +250,7 @@ public sealed class IslandTerrainEndpointsTests(ApiFixture fixture) : IClassFixt
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var hiddenWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
-            var hidden = await WorldTerrain.SamplerAsync(db, hiddenWorld, Ct);
+            var hidden = await WorldTerrain.SamplerAsync(db.AsWorld(), hiddenWorld, Ct);
             Assert.All(wastedTiles, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
             Assert.All(lakes, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
         }
@@ -261,7 +261,7 @@ public sealed class IslandTerrainEndpointsTests(ApiFixture fixture) : IClassFixt
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var revealedWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
-            var revealed = await WorldTerrain.SamplerAsync(db, revealedWorld, Ct);
+            var revealed = await WorldTerrain.SamplerAsync(db.AsWorld(), revealedWorld, Ct);
             var lakeSet = lakes.ToHashSet();
             foreach (var tile in wastedTiles.Where(t => !lakeSet.Contains(t)))
             {

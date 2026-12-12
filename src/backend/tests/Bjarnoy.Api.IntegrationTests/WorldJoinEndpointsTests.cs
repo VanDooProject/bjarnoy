@@ -149,6 +149,76 @@ public sealed class WorldJoinEndpointsTests(ApiFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task A_world_closed_to_new_players_stays_listed_for_a_player_with_a_settlement_there()
+    {
+        using var admin = _fixture.CreateClient();
+        var world = await CreateWorldAsync();
+        var ownerId = UniqueName("owner");
+        await FoundSettlementAsync(admin, world, ownerId);
+        Authorize(admin, await CreateAdminTokenAsync(admin));
+        var patched = await admin.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { JoinsClosed = true },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+
+        using var founder = _fixture.CreateClient();
+        founder.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var founderWorlds = await (await founder.GetAsync("/api/v1/worlds/joinable", Ct))
+            .ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+        var listed = Assert.Single(founderWorlds, w => w.Id == world.Id);
+        Assert.False(listed.Joinable);
+        Assert.Equal("joinsclosed", listed.JoinableReason);
+
+        using var stranger = _fixture.CreateClient();
+        stranger.DefaultRequestHeaders.Add("X-Owner-Id", UniqueName("stranger"));
+        var strangerWorlds = await (await stranger.GetAsync("/api/v1/worlds/joinable", Ct))
+            .ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+        Assert.DoesNotContain(strangerWorlds, w => w.Id == world.Id);
+
+        using var anonymous = _fixture.CreateClient();
+        var anonymousWorlds = await (await anonymous.GetAsync("/api/v1/worlds/joinable", Ct))
+            .ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+        Assert.DoesNotContain(anonymousWorlds, w => w.Id == world.Id);
+    }
+
+    [Fact]
+    public async Task A_world_closed_to_new_players_stays_listed_for_the_account_that_claimed_its_settlement()
+    {
+        using var admin = _fixture.CreateClient();
+        var world = await CreateWorldAsync();
+        var ownerId = UniqueName("owner");
+        await FoundSettlementAsync(admin, world, ownerId);
+
+        // Claim the settlement with an account, then close the world.
+        using var registrar = _fixture.CreateClient();
+        var registered = await registrar.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(UniqueName("player"), "correct-horse-battery", ownerId), Ct);
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        var auth = await registered.ReadStrictAsync<AuthResponse>(Ct);
+        Authorize(admin, await CreateAdminTokenAsync(admin));
+        var patched = await admin.PatchJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/settings",
+            new UpdateWorldSettingsRequest { JoinsClosed = true },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, patched.StatusCode);
+
+        // A new browser: the account's token, no owner header.
+        using var account = _fixture.CreateClient();
+        Authorize(account, auth.AccessToken);
+        var accountWorlds = await (await account.GetAsync("/api/v1/worlds/joinable", Ct))
+            .ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+        Assert.Contains(accountWorlds, w => w.Id == world.Id);
+
+        // The bare owner id of the now-claimed settlement, without the account, no longer lists it.
+        using var bareHeader = _fixture.CreateClient();
+        bareHeader.DefaultRequestHeaders.Add("X-Owner-Id", ownerId);
+        var bareWorlds = await (await bareHeader.GetAsync("/api/v1/worlds/joinable", Ct))
+            .ReadStrictAsync<IReadOnlyList<JoinableWorldResponse>>(Ct);
+        Assert.DoesNotContain(bareWorlds, w => w.Id == world.Id);
+    }
+
+    [Fact]
     public async Task Founding_a_settlement_shrinks_the_worlds_free_slots()
     {
         using var client = _fixture.CreateClient();

@@ -18,7 +18,7 @@ internal static class ForeignArmyReads
         string ownerId,
         DateTimeOffset gameNow,
         ForeignArmyService foreignArmies,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var seen = await foreignArmies.GetAsync(worldId, ownerId, gameNow, cancellationToken);

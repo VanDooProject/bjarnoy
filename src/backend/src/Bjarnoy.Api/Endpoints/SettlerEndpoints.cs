@@ -68,7 +68,7 @@ public static class SettlerEndpoints
     private static async Task<Ok<IReadOnlyList<SettlementSummary>>> ListOwnSettlements(
         Guid worldId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
         ClaimsPrincipal principal,
         CancellationToken cancellationToken)
     {

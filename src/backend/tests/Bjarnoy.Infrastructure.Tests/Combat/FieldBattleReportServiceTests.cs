@@ -15,7 +15,7 @@ public sealed class FieldBattleReportServiceTests : IDisposable
 {
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -23,7 +23,7 @@ public sealed class FieldBattleReportServiceTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        _dbContext = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
@@ -137,7 +137,8 @@ public sealed class FieldBattleReportServiceTests : IDisposable
         };
         var alpha = Settle("Alpha", "Ann", 0);
         var beta = Settle("Beta", "Ben", 5);
-        _dbContext.AddRange(world, user, island, alpha, beta);
+        _dbContext.AddUsers(user);
+        _dbContext.AddRange(world, island, alpha, beta);
         var report = MakeReport(alpha.Id, beta.Id);
         var orphan = MakeReport(alpha.Id, Guid.NewGuid());
         _dbContext.FieldBattleReports.AddRange(report, orphan);

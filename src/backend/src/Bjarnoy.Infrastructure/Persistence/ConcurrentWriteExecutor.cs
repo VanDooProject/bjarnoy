@@ -14,7 +14,7 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <para>
 /// Works together with <see cref="SettlementEntity.Version"/>'s concurrency
 /// token, which turns a lost update into a <see cref="DbUpdateConcurrencyException"/>,
-/// and with <see cref="GameDbContext"/>'s lazy transaction, which makes a
+/// and with the lazy transaction of <see cref="WorldDbContext"/> and <see cref="GameDbContext"/> (the unit of work covers both: world commits first, then account), which makes a
 /// request that saves more than once (army arrival, trade, founding, renown
 /// collection) commit all-or-nothing when the attempt ends. A request that
 /// only reads never opens a transaction.
@@ -26,7 +26,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// is left alone — this only commits a transaction it began itself.
 /// </para>
 /// </remarks>
-public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<ConcurrentWriteExecutor> logger)
+public sealed class ConcurrentWriteExecutor(
+    WorldDbContext worldDb, GameDbContext accountDb, ILogger<ConcurrentWriteExecutor> logger)
 {
     /// <summary>Attempts before giving up with <see cref="ConcurrentUpdateException"/>.</summary>
     public const int MaxAttempts = 3;
@@ -37,17 +38,26 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
 
         for (var attempt = 1; ; attempt++)
         {
-            dbContext.UnitOfWorkActive = true;
+            worldDb.UnitOfWorkActive = true;
+            accountDb.UnitOfWorkActive = true;
+            var worldCommitted = false;
             try
             {
                 var result = await action(cancellationToken).ConfigureAwait(false);
-                await dbContext.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+
+                // World first, then account: the world rows are the ones a lost write race is about, so a retry
+                // is still possible while nothing has been committed. Once the world side is committed the request
+                // cannot be re-run safely any more, so a failing account commit is not retried.
+                await worldDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+                worldCommitted = true;
+                await accountDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
                 return result;
             }
-            catch (Exception ex) when (IsRetryable(ex))
+            catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
-                dbContext.ChangeTracker.Clear();
+                await RollbackAsync().ConfigureAwait(false);
+                worldDb.ChangeTracker.Clear();
+                accountDb.ChangeTracker.Clear();
 
                 if (attempt >= MaxAttempts)
                 {
@@ -62,14 +72,22 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             }
             catch
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+                await RollbackAsync().ConfigureAwait(false);
                 throw;
             }
             finally
             {
-                dbContext.UnitOfWorkActive = false;
+                worldDb.UnitOfWorkActive = false;
+                accountDb.UnitOfWorkActive = false;
             }
         }
+    }
+
+    /// <summary>Rolls back both contexts' transactions and drops their queued after-commit actions.</summary>
+    private async Task RollbackAsync()
+    {
+        await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+        await accountDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
     }
 
     /// <summary>

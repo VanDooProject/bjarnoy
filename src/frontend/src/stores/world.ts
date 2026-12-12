@@ -266,8 +266,8 @@ export const useWorldStore = defineStore('world', {
       available: emptyResources() as Resources,
       // Issue #158: construction-slot summary for BuildQueuePanel's header
       // and BuildingModal's affordability/queue-state copy.
-      // `maxWaitingOrders === 0` doubles as "not premium" — no separate
-      // premium flag needed. Demo mode reports a fixed 2-slot, no-waiting
+      // `maxWaitingOrders === 0` means no waiting queue (no premium and no
+      // extra queue slots on the account). Demo mode reports a fixed 2-slot, no-waiting
       // `towerLimit`/`towersHeld` are the server's realm numbers for the tower
       // lock; demo mode reads its local model instead.
       // settlement (longhouse level 1, non-premium) since the local

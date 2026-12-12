@@ -1124,6 +1124,29 @@ describe('BuildingHudLayer', () => {
       expect(marker.get('text').text()).toBe('5:00');
     });
 
+    it('runs the arc of a dial-only raze counter-clockwise, and of a dial-only build clockwise', async () => {
+      const world = seedBuildings();
+      const now = Date.now();
+      world.hud.queueFetchedAt = now;
+      world.hud.queue = [
+        waiting(9, { state: 'building', kind: 'raze', completesInSeconds: 300, totalSeconds: 600 }),
+        waiting(10, { state: 'building', completesInSeconds: 300, totalSeconds: 600 }),
+      ];
+      const renderer = fakeRenderer();
+      wrapper = mountLayer(renderer);
+      runFrame();
+      await setDials(renderer, constructionDialsFromQueue(world.hud.queue, now));
+      runFrame();
+      await wrapper.vm.$nextTick();
+      // Pointy-top hex from the top vertex: the second point lies left of it counter-clockwise, right of it clockwise.
+      const firstTwoX = (hexKey: string) =>
+        [...wrapper!.get(`[data-dial-only="${hexKey}"] .hud-dial__arc`).attributes('d')!.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].slice(0, 2).map((m) => Number(m[1]));
+      const [razeTop, razeNext] = firstTwoX('9,0');
+      expect(razeNext!).toBeLessThan(razeTop!);
+      const [buildTop, buildNext] = firstTwoX('10,0');
+      expect(buildNext!).toBeGreaterThan(buildTop!);
+    });
+
     it('turns the countdown of a dial-only marker yellow in its last minute and shows #place for a queued one', async () => {
       const world = seedBuildings();
       const now = Date.now();

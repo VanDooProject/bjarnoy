@@ -15,7 +15,7 @@ public sealed class ReportReadServiceTests : IDisposable
 
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _db;
+    private readonly WorldDbContext _db;
     private readonly TestTimeProvider _clock = new(T0);
     private readonly ReportReadService _service;
 
@@ -25,7 +25,7 @@ public sealed class ReportReadServiceTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        _db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        _db = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
         _db.Worlds.AddRange(
             new WorldEntity { Id = WorldId, Name = "w1" },
             new WorldEntity { Id = OtherWorldId, Name = "w2" });

@@ -62,11 +62,11 @@ public sealed record ReseedResult(
 /// derive, and answers terrain queries from the stored seed.
 /// </summary>
 public sealed class WorldService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<WorldService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<WorldService> _logger = logger;
 
@@ -410,7 +410,7 @@ public sealed class WorldService(
     /// orders, garrison stacks, training orders) do cascade, but armies,
     /// trades and shipments are deliberately <c>Restrict</c> — "nothing should
     /// delete a settlement out from under an army still travelling", see
-    /// <c>GameDbContext</c> — precisely because no ordinary code path deletes a
+    /// <c>WorldDbContext</c> — precisely because no ordinary code path deletes a
     /// settlement. That posture is left as-is: this one admin path names the
     /// rows it destroys instead of loosening a constraint that protects every
     /// other path.

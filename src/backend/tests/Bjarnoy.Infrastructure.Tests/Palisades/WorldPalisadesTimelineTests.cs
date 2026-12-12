@@ -30,8 +30,8 @@ public sealed class WorldPalisadesTimelineTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static BuildOrderEntity Order(
         int q, BuildingType type, int targetLevel, DateTimeOffset completesAt, BuildOrderKind kind = BuildOrderKind.Build) => new()
@@ -49,7 +49,7 @@ public sealed class WorldPalisadesTimelineTests : IDisposable
         var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0 };
         db.Islands.Add(island);
         var user = new UserEntity { UserName = "u", NormalizedUserName = "U", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         var settlement = new SettlementEntity
         {
             WorldId = world.Id, IslandId = island.Id, Name = "H", OwnerName = "O", OwnerId = user.Id.ToString(), UserId = user.Id, CentreQ = 0, CentreR = 0,
@@ -89,7 +89,7 @@ public sealed class WorldPalisadesTimelineTests : IDisposable
         var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "I", CentreQ = 0, CentreR = 0 };
         db.Islands.Add(island);
         var user = new UserEntity { UserName = "u", NormalizedUserName = "U", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         var settlement = new SettlementEntity
         {
             WorldId = world.Id, IslandId = island.Id, Name = "H", OwnerName = "O", OwnerId = user.Id.ToString(), UserId = user.Id, CentreQ = 0, CentreR = 0,

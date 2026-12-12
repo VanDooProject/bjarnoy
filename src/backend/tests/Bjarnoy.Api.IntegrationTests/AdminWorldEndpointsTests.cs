@@ -388,7 +388,7 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
-    public async Task A_world_closed_to_new_players_is_missing_only_from_the_joinable_list_for_players()
+    public async Task A_world_closed_to_new_players_is_missing_only_from_the_joinable_list_for_players_without_a_settlement_there()
     {
         using var client = _fixture.CreateClient();
         var visible = await CreateWorldAsync(client);
@@ -917,8 +917,8 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
             var islands = await db.Islands.AsNoTracking().Where(i => i.WorldId == world.Id).ToListAsync(Ct);
             var storedRivers = islands.SelectMany(i => i.RiverTiles).Select(t => new HexCoord(t.Q, t.R)).ToHashSet();
             var storedBog = islands.SelectMany(i => i.BogTiles).Select(t => new HexCoord(t.Q, t.R)).ToHashSet();
-            var index = await WorldRivers.IndexAsync(db, world.Id, Ct);
-            var overlay = await WorldTerrain.OverlayAsync(db, world.Id, Ct);
+            var index = await WorldRivers.IndexAsync(db.AsWorld(), world.Id, Ct);
+            var overlay = await WorldTerrain.OverlayAsync(db.AsWorld(), world.Id, Ct);
             return (storedRivers, [.. storedRivers.Concat(probe).Where(index.IsRiver)], storedBog, [.. overlay.Keys]);
         }
 

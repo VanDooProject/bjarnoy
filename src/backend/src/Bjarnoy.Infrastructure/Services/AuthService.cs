@@ -56,6 +56,7 @@ public sealed record RefreshResult(RefreshOutcome Outcome, UserEntity? User, str
 /// </remarks>
 public sealed class AuthService(
     GameDbContext dbContext,
+    GuestIslandClaim guestIslandClaim,
     TimeProvider timeProvider,
     IUserActivityTracker activityTracker,
     ILogger<AuthService> logger)
@@ -64,6 +65,7 @@ public sealed class AuthService(
     public static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(30);
 
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly GuestIslandClaim _guestIslandClaim = guestIslandClaim;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IUserActivityTracker _activityTracker = activityTracker;
     private readonly ILogger<AuthService> _logger = logger;
@@ -88,8 +90,8 @@ public sealed class AuthService(
     }
 
     /// <summary>
-    /// The one account-creation path (password register and external signup): user row, guest-island claim, first
-    /// refresh token, one SaveChanges. <paramref name="password"/> null creates a provider-only account.
+    /// The one account-creation path (password register and external signup): user row and first refresh token in one
+    /// SaveChanges, then the guest-island claim on the world side. <paramref name="password"/> null creates a provider-only account.
     /// <paramref name="beforeSave"/> adds rows that must commit atomically with the account (the external identity).
     /// </summary>
     public async Task<AuthResult> CreateAccountAsync(
@@ -127,8 +129,6 @@ public sealed class AuthService(
 
         _dbContext.Users.Add(user);
 
-        var claimedWorldIds = await ClaimGuestIslandAsync(user, existingOwnerId, cancellationToken);
-
         beforeSave?.Invoke(user);
 
         var (raw, token) = IssueRefreshToken(user.Id);
@@ -136,61 +136,13 @@ public sealed class AuthService(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // RealmDirectory's per-settlement and per-(world,owner) cache entries
-        // for every settlement just claimed above are stale once this commits
-        // (UserId changed from Abandoned to this new account) — flush each
-        // affected world so the next lookup re-reads the real, now-claimed row
-        // rather than serving the unclaimed one for up to RealmDirectory's
-        // sliding expiration. Deferred to after the commit, not run right after
-        // SaveChangesAsync: /auth/register runs in a unit of work that commits
-        // only after this method returns, and a concurrent read in between
-        // would re-cache the stale Abandoned ownership. A failed or retried
-        // attempt drops the callback, so it never invalidates for nothing.
-        foreach (var worldId in claimedWorldIds)
-        {
-            _dbContext.OnCommitted(() => RealmDirectory.InvalidateWorld(worldId));
-        }
+        // The guest island's settlements point at this user with a foreign key and are saved by the world context on
+        // its own connection, so the account has to be committed for real before the claim runs. Inside a unit of
+        // work that means committing the account's transaction now instead of at the end of the request.
+        await _dbContext.CommitUnitOfWorkAsync(cancellationToken);
+        await _guestIslandClaim.ClaimAsync(user.Id, existingOwnerId, cancellationToken);
 
         return new AuthResult(AuthOutcome.Success, user, raw);
-    }
-
-    /// <summary>
-    /// Hands every unclaimed settlement and army still carrying <paramref name="existingOwnerId"/> to
-    /// <paramref name="user"/> (tracked, saved by the caller). Returns the worlds touched.
-    /// </summary>
-    private async Task<IReadOnlyList<Guid>> ClaimGuestIslandAsync(
-        UserEntity user, string? existingOwnerId, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(existingOwnerId))
-        {
-            return [];
-        }
-
-        // Tracked updates, not ExecuteUpdateAsync: that issues its UPDATE
-        // immediately, ahead of the user row's own INSERT below (which
-        // only happens at SaveChangesAsync), and would violate the
-        // UserId foreign key. Letting the change tracker hold both means
-        // SaveChangesAsync orders the insert before the update itself.
-        var toClaim = await _dbContext.Settlements
-            .Where(s => s.OwnerId == existingOwnerId && s.UserId == SystemUserIds.Abandoned)
-            .ToListAsync(cancellationToken);
-
-        foreach (var settlement in toClaim)
-        {
-            settlement.UserId = user.Id;
-        }
-
-        // An army carries its owner itself (it can outlive its home), so it is claimed with the settlements.
-        var armiesToClaim = await _dbContext.Armies
-            .Where(a => a.OwnerId == existingOwnerId && a.UserId == SystemUserIds.Abandoned)
-            .ToListAsync(cancellationToken);
-
-        foreach (var army in armiesToClaim)
-        {
-            army.UserId = user.Id;
-        }
-
-        return [.. toClaim.Select(s => s.WorldId).Distinct()];
     }
 
     /// <summary>

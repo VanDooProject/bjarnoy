@@ -44,6 +44,7 @@ declare global {
     forceRebuild(opts?: { transition?: { durationMs: number; delayMs?: (coord: AxialCoord) => number } }): void;
     lastArmyOverlayFrame(): ArmyOverlayFrameSnapshot;
     readonly renderedFrames: number;
+    readonly drawnFrames: number;
     readonly cameraZoom: number;
     readonly cameraView: { coord: AxialCoord; zoom: number };
     readonly cameraAnimating: boolean;

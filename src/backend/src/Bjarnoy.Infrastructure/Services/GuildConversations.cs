@@ -12,7 +12,7 @@ namespace Bjarnoy.Infrastructure.Services;
 internal static class GuildConversations
 {
     /// <summary>Stages the channel of a new guild with its founder as the only member.</summary>
-    public static ConversationEntity AddChannel(GameDbContext db, GuildEntity guild, Guid founderUserId, DateTimeOffset now)
+    public static ConversationEntity AddChannel(WorldDbContext db, GuildEntity guild, Guid founderUserId, DateTimeOffset now)
     {
         var channel = new ConversationEntity
         {
@@ -33,7 +33,7 @@ internal static class GuildConversations
     /// A guild that has no channel yet gets one here.
     /// </summary>
     public static async Task<ConversationMemberEntity> AddMemberAsync(
-        GameDbContext db, Guid guildId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
+        WorldDbContext db, Guid guildId, Guid userId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var channel = await db.Conversations
             .FirstOrDefaultAsync(c => c.GuildId == guildId, cancellationToken).ConfigureAwait(false);
@@ -69,7 +69,7 @@ internal static class GuildConversations
 
     /// <summary>Stages the removal of a member row (leave, kick or disband): a former member has no access at all.</summary>
     public static async Task RemoveMemberAsync(
-        GameDbContext db, Guid guildId, Guid userId, CancellationToken cancellationToken)
+        WorldDbContext db, Guid guildId, Guid userId, CancellationToken cancellationToken)
     {
         var member = await db.ConversationMembers
             .FirstOrDefaultAsync(m => m.UserId == userId && m.Conversation!.GuildId == guildId, cancellationToken)

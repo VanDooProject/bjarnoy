@@ -22,7 +22,7 @@ public static class WorldBridges
     /// </list>
     /// A world with no bridge returns an empty list.
     /// </summary>
-    public static async Task<IReadOnlyList<TimedBridge>> TimelineAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<TimedBridge>> TimelineAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         var rows = await db.PlacedBuildings
@@ -81,7 +81,7 @@ public static class WorldBridges
     /// palisade gates'.
     /// </summary>
     public static async Task<BridgeIndex> IndexAsync(
-        GameDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, DateTimeOffset now, CancellationToken cancellationToken = default)
+        WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
         var timeline = await TimelineAsync(db, worldId, cancellationToken).ConfigureAwait(false);
         return await IndexAtAsync(db, worldId, timeline, now, terrainAt, cancellationToken).ConfigureAwait(false);
@@ -89,7 +89,7 @@ public static class WorldBridges
 
     /// <summary>The bridges of <paramref name="timeline"/> standing at <paramref name="at"/> as a <see cref="BridgeIndex"/>, with the world's friendships for its guarded ones and its bear rapids fords.</summary>
     public static async Task<BridgeIndex> IndexAtAsync(
-        GameDbContext db, Guid worldId, IReadOnlyList<TimedBridge> timeline, DateTimeOffset at, Func<HexCoord, Terrain> terrainAt,
+        WorldDbContext db, Guid worldId, IReadOnlyList<TimedBridge> timeline, DateTimeOffset at, Func<HexCoord, Terrain> terrainAt,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -111,7 +111,7 @@ public static class WorldBridges
     /// and binds to the army's owner with <see cref="LandRouteIndex.ForOwner"/>.
     /// </summary>
     public static async Task<LandRouteIndex> RouteIndexAsync(
-        GameDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
+        WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
         var walls = await WorldPalisades.IndexAsync(db, worldId, terrainAt, isWideRiver, now, cancellationToken).ConfigureAwait(false);

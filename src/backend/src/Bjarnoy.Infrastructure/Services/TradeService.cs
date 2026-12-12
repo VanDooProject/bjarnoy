@@ -72,12 +72,12 @@ public sealed record TradeCancelResult(TradeCancelOutcome Outcome, TradeOfferEnt
 /// </para>
 /// </remarks>
 public sealed class TradeService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     LinkedGroupLoader groups,
     ILogger<TradeService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly LinkedGroupLoader _groups = groups;
     private readonly ILogger<TradeService> _logger = logger;

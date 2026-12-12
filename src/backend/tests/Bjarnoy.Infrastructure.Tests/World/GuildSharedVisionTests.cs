@@ -28,7 +28,7 @@ public class GuildSharedVisionTests : IDisposable
 
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
     private readonly Guid _worldId = Guid.NewGuid();
     private readonly Dictionary<string, Guid> _users = [];
@@ -39,7 +39,7 @@ public class GuildSharedVisionTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        _dbContext = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+        _dbContext = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
         _dbContext.Worlds.Add(new WorldEntity { Id = _worldId, Name = "Test", Radius = Radius });
         _dbContext.Islands.Add(new IslandEntity { Id = _worldId, WorldId = _worldId, Name = "Isle", FogChunks = [FogChunkLayout.ChunkOf(MateHome)] });
     }
@@ -59,7 +59,7 @@ public class GuildSharedVisionTests : IDisposable
         {
             id = Guid.NewGuid();
             _users[owner] = id;
-            _dbContext.Users.Add(new UserEntity { Id = id, UserName = owner, NormalizedUserName = owner.ToUpperInvariant(), PasswordHash = "x" });
+            _dbContext.AddUsers(new UserEntity { Id = id, UserName = owner, NormalizedUserName = owner.ToUpperInvariant(), PasswordHash = "x" });
         }
 
         return id;

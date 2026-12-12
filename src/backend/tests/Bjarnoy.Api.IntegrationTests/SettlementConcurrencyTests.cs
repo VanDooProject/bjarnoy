@@ -39,7 +39,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         await _baseFactory.MigrateAsync(Ct);
         _factory = _baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-                services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(_injector))));
+                services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(_injector))));
     }
 
     public async ValueTask DisposeAsync()

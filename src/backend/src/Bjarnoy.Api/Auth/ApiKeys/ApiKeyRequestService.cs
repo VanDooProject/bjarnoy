@@ -94,6 +94,7 @@ public sealed record ApprovalOverrides(
 /// </remarks>
 public sealed class ApiKeyRequestService(
     GameDbContext dbContext,
+    WorldDbContext worldDb,
     ApiKeyService keyService,
     TimeProvider timeProvider,
     IOptions<ApiKeyOptions> options,
@@ -762,7 +763,7 @@ public sealed class ApiKeyRequestService(
             return new ResolvedAccount(byUserName, null);
         }
 
-        var hits = await dbContext.Settlements.AsNoTracking()
+        var hits = await worldDb.Settlements.AsNoTracking()
             .Where(s => s.OwnerName.ToLower() == normalised || s.Name.ToLower() == normalised)
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.UserId, s.OwnerId })
