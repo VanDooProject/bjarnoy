@@ -2976,12 +2976,13 @@ export class HexMapRenderer {
     const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
     this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
     // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
-    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear');
+    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear', () => antialiasPreference.enabled);
     this.topCache = new LayerCache(
       [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
       [],
       () => this.options.mode === 'settlement' && waterDebugFlags.topCache && this.topAnimState.size === 0,
       'linear',
+      () => antialiasPreference.enabled,
     );
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;

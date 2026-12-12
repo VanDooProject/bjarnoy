@@ -153,24 +153,56 @@ Measured 2026-12-12 (same machine and method as "Rendering baseline" below, sett
 A drawn frame costs the same (about 31 ms GPU on that machine); the saving is entirely fewer frames. With the clips on the 30 fps
 grid, about 1 clip frame in 10 came early (133 ms instead of 167); on the shared step 6 fps clips hold for 167 ms.
 
-## Water texture cache
+## Cached layers
 
-The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. They are shaded into one texture that covers the
-viewport plus a 10% margin on each side (`water/waterCache.ts`), and every frame that does not need new water pixels draws that texture as a
-sprite in the water's layer slot instead of running both shaders again.
+The settlement view is fill-bound, and most of what is drawn is static between camera moves. A `LayerCache` (`layerCache.ts`) shades a
+group of nodes into one texture that covers the viewport plus a 10% margin on each side, and every frame that does not need new pixels
+draws that texture as one sprite in the group's layer slot. There are three, in this order (bottom to top; world mode has none of the
+ground and top caches and keeps its own order):
 
-- The texture is re-shaded on a water motion step, a shader or mask change (a uniform, a bound texture, rebuilt geometry), a pan past the
-  margin, and a zoom: while zooming at most 10 times a second (the old texture is shown stretched in between), and once more when the zoom
-  settles.
-- Every other frame (a hover change, a fog drift step, a building clip step, a pan inside the margin) draws the texture: one texture copy.
-- With water motion Off the clock stands still, so the shader only runs on a camera move past the margin or a zoom.
-- Cost: one extra RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes, about 30 MB on a 1440x900 screen at 2x.
-- The debug flag `waterCache` (Water debug panel, "Cached water texture") switches it off: the meshes then sit in the world container and
-  run on every drawn frame, as before.
-- Measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each), cache on vs
-  off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle 36.5 → 29.3 ms;
-  the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no shades
-  while the camera stands still.
+| Cache | Nodes | Slot | On when | Debug flag (Water debug panel) | Texture sampling |
+|---|---|---|---|---|---|
+| ground | `terrainBase`, bog edge fringe | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
+| water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
+| top | `realmWash`, `borders`, `terrainTop` | `top` | settlement mode and no building clip plays | `topCache`, "Cached buildings texture" | linear |
+
+Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
+ghost stay live, as do the fog filter, the mist and the markers.
+
+- A cache is shaded again when its output can have changed: Pixi reports a pending change in one of its nodes (a texture swap, a
+  sprite's visibility or alpha, a Graphics redraw), a shader or mask it watches changed (a uniform, a bound texture), `invalidate()` (a
+  resize, a mode switch, a mask redrawn in place), a pan past the margin, and a zoom: while zooming at most 10 times a second (the old
+  texture is shown stretched in between), and once more when the zoom settles.
+- Every other frame (a hover change, a fog drift step, a pan inside the margin) draws the textures: one texture copy each.
+- The top cache is off while a building clip plays (`topAnimState` not empty: animations on and something animated in view), because a
+  clip frame changes the nodes on every step and the texture would be shaded as often as it would be drawn. The nodes then sit in the slot
+  and are drawn directly, as before; the switch in either direction happens in the tick, in the same update that decides it, so no frame
+  shows an empty slot. With animations off, or nothing animated in view, it is on.
+- With a flag off (or in world mode for ground and top) the nodes sit in the slot, in the world container, and are drawn directly.
+- The caches' textures are multisampled when the canvas is (`antialiasPreference`), so vector strokes (borders, bog edges) keep their
+  edges; the water texture has none.
+- Memory: one RGBA texture of (w+2m)(h+2m)·DPR²·4 bytes per cache, three in all, about 30 MB each on a 1440x900 screen at 2x (more with
+  multisampling).
+- `HexMapRenderer` exposes `waterShadeCount`, `groundShadeCount` and `topShadeCount` for benchmarks.
+
+### Bog edges cut out of the lake mask
+
+The bog lake gust used to sit under the bog edge fringe (`bogEdges`), because the fringe paints moss over a lake tile's rim and the lake
+mask is baked from the tile art alone. That kept the gust out of the water cache. Now `refreshBogLake` draws the lake wet masks and then
+erases the fringe (both halves, peat rims and moss) from the same render texture (`MaskRenderTarget.cut`: `blendMode: 'erase'`, no
+clear, the transform the mask was drawn with), so the gust is the first mesh in the water cache. It runs from `rebuildAll` after
+`rebuildBogEdges`, so it follows both changes of lake entries and of bog edges.
+
+### Measurements
+
+- Water cache alone, measured on the 2026-12-12 baseline machine (Intel UHD, 1440 × 900, DPR 1, GPU timer query, one 10 s window each),
+  cache on vs off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle
+  36.5 → 29.3 ms; the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no
+  shades while the camera stands still.
+- Ground and top caches: pending (desktop GPU run).
+- Visual parity (software renderer, flags on vs off, fog off, water clock frozen): mean difference below 0.3 of 255 per channel, from 8-bit
+  rounding of the extra render pass; stroke edges (realm border, river banks) differ by up to 40 on a few hundred pixels (multisample
+  resolve pattern), nothing else above 10.
 
 ## Hidden tabs and covered maps
 

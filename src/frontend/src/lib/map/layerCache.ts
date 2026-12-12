@@ -127,13 +127,15 @@ export class LayerCache {
   private readonly nodes: readonly Container[];
   private readonly isCacheOn: () => boolean;
   private readonly scaleMode: 'nearest' | 'linear';
+  private readonly antialias: () => boolean;
 
   /**
    * `nodes`: what the cache owns, bottom to top. `shaderMeshes`: the nodes' custom shaders (the cache re-shades when their uniforms or
-   * textures change); may be empty. `isCacheOn`: read every update. `scaleMode`: how the texture is sampled while it is stretched during a zoom.
+   * textures change); may be empty. `isCacheOn`: read every update. `scaleMode`: how the texture is sampled while it is stretched during a zoom. `antialias`: whether the texture is multisampled, read when it is created (vector strokes in the nodes need what the canvas has; sprites and shaders don't).
    */
-  constructor(nodes: readonly Container[], shaderMeshes: readonly Mesh<MeshGeometry, Shader>[], isCacheOn: () => boolean, scaleMode: 'nearest' | 'linear') {
+  constructor(nodes: readonly Container[], shaderMeshes: readonly Mesh<MeshGeometry, Shader>[], isCacheOn: () => boolean, scaleMode: 'nearest' | 'linear', antialias: () => boolean = () => false) {
     this.nodes = nodes;
+    this.antialias = antialias;
     this.isCacheOn = isCacheOn;
     this.scaleMode = scaleMode;
     this.sprite.eventMode = 'none';
@@ -204,7 +206,7 @@ export class LayerCache {
   private shade(frame: LayerCacheFrame, t: WorldTransform, size: { width: number; height: number }, resolution: number): void {
     const { renderer, viewport } = frame;
     if (!this.texture) {
-      this.texture = RenderTexture.create({ width: size.width, height: size.height, resolution, antialias: false, scaleMode: this.scaleMode });
+      this.texture = RenderTexture.create({ width: size.width, height: size.height, resolution, antialias: this.antialias(), scaleMode: this.scaleMode });
       this.sprite.texture = this.texture;
     } else if (size.width !== this.textureWidth || size.height !== this.textureHeight || resolution !== this.textureResolution) {
       this.texture.resize(size.width, size.height, resolution);
