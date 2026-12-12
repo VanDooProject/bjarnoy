@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Scheduling;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -37,7 +38,9 @@ public static class DatabaseServiceCollectionExtensions
         ValidateConnectionString(connectionString);
 
         // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it.
-        services.TryAddSingleton<IEventBus, InProcessEventBus>();
+        services.TryAddSingleton<DueNudges>();
+        services.TryAddSingleton<IEventBus>(provider => new InProcessEventBus(
+            provider.GetService<TimeProvider>() ?? TimeProvider.System, provider.GetRequiredService<DueNudges>()));
         services.TryAddSingleton<PushOutboxInterceptor>();
 
         services.AddDbContext<GameDbContext>((provider, builder) =>

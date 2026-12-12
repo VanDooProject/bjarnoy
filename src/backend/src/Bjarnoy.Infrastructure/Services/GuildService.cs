@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Guilds;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -240,6 +241,7 @@ public sealed class GuildService(
         };
 
         _dbContext.GuildMemberships.Add(membership);
+        _dbContext.Outbox.AddBroadcast(guild.WorldId, PushKind.WorldSettlements);
         var channelMember = await GuildConversations.AddMemberAsync(
             _dbContext, guildId, userId, membership.JoinedAt, cancellationToken).ConfigureAwait(false);
 
@@ -294,6 +296,7 @@ public sealed class GuildService(
         }
 
         _dbContext.GuildMemberships.Remove(membership);
+        await AddWorldSettlementsEventAsync([guildId], cancellationToken).ConfigureAwait(false);
         await GuildConversations.RemoveMemberAsync(_dbContext, guildId, userId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -331,6 +334,7 @@ public sealed class GuildService(
         }
 
         _dbContext.GuildMemberships.Remove(target);
+        await AddWorldSettlementsEventAsync([guildId], cancellationToken).ConfigureAwait(false);
         await GuildConversations.RemoveMemberAsync(_dbContext, guildId, targetUserId, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -589,6 +593,8 @@ public sealed class GuildService(
         treaty.RespondedAt = _timeProvider.GetUtcNow();
         treaty.RespondedByUserId = respondingUserId;
 
+        // An accepted treaty makes the two guilds' settlements allies of each other in the world list.
+        await AddWorldSettlementsEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return new GuildTreatyResult(GuildRejection.None, treaty);
     }
@@ -622,6 +628,7 @@ public sealed class GuildService(
         treaty.RespondedAt = _timeProvider.GetUtcNow();
         treaty.RespondedByUserId = actingUserId;
 
+        await AddWorldSettlementsEventAsync([treaty.ProposerGuildId, treaty.TargetGuildId], cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Treaty {TreatyId} broken by {ActingUserId}.", treatyId, actingUserId);
@@ -660,6 +667,25 @@ public sealed class GuildService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return levels.Count == 0 ? 0 : levels.Max();
+    }
+
+    /// <summary>
+    /// Membership and treaties decide the relation (guild mate, ally) the world's settlement list shows for every settlement of the
+    /// affected guilds, to every viewer in the guild's world. Per-owner events would have to name every member of both guilds and
+    /// everyone who sees them, so the world list is announced to the whole world; the bus folds a burst of these into one.
+    /// </summary>
+    private async Task AddWorldSettlementsEventAsync(IReadOnlyList<Guid> guildIds, CancellationToken cancellationToken)
+    {
+        var worlds = await _dbContext.Guilds
+            .AsNoTracking()
+            .Where(g => guildIds.Contains(g.Id))
+            .Select(g => g.WorldId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var world in worlds)
+        {
+            _dbContext.Outbox.AddBroadcast(world, PushKind.WorldSettlements);
+        }
     }
 
     private Task<bool> IsActiveMemberAsync(Guid guildId, Guid userId, CancellationToken cancellationToken) =>

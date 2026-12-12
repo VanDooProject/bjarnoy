@@ -54,7 +54,8 @@ public static class Extensions
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()
                 .AddRuntimeInstrumentation()
-                .AddMeter("Bjarnoy.Push"))
+                .AddMeter("Bjarnoy.Push")
+                .AddMeter("Bjarnoy.Scheduling"))
             .WithTracing(tracing => tracing
                 .AddSource(builder.Environment.ApplicationName)
                 .AddAspNetCoreInstrumentation(options =>

@@ -1,13 +1,20 @@
 using System.Collections.Concurrent;
 using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Scheduling;
 
 namespace Bjarnoy.TestSupport;
 
 /// <summary>An <see cref="IEventBus"/> that remembers what was published and still delivers it, for tests that assert on it.</summary>
+/// <remarks>
+/// What is recorded is what was published, before the bus' broadcast throttle; subscribers see the throttled stream, as in
+/// production.
+/// </remarks>
 public sealed class RecordingEventBus : IEventBus
 {
-    private readonly InProcessEventBus _inner = new();
+    private readonly InProcessEventBus _inner;
     private readonly ConcurrentQueue<PushEvent> _published = new();
+
+    public RecordingEventBus(TimeProvider? timeProvider = null, DueNudges? nudges = null) => _inner = new InProcessEventBus(timeProvider, nudges);
 
     /// <summary>Everything published since the last <see cref="Clear"/>, in order.</summary>
     public IReadOnlyList<PushEvent> Published => [.. _published];

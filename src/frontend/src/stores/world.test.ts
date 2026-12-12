@@ -41,6 +41,8 @@ const fieldOrderArmy = vi.fn();
 const getWorldCamps = vi.fn();
 const queueBuild = vi.fn();
 const razeBuilding = vi.fn();
+/** The clock block every settlement response carries. */
+const RUNNING_WORLD = { state: 'running', running: true, acceptsCommands: true, gameTime: '2026-01-01T00:00:00Z' };
 const getRenown = vi.fn();
 // The push stream needs `document` and `fetch`, which the node test environment lacks: stubbed at the module boundary.
 // `openEventStream` records its options so a test can play server events into the store; eventStream.test.ts covers the real one.
@@ -944,6 +946,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: FAR_ISLAND.at.q,
@@ -981,6 +984,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: NEAR_ISLAND.at.q,
@@ -1051,6 +1055,7 @@ describe('useWorldStore founding a settlement (L6b: persist before reconciling)'
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: ISLAND.at.q,
@@ -1355,6 +1360,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 15,
       resources: {
         stock: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -1456,6 +1462,7 @@ describe('useWorldStore refreshLiveSettlement (storage capacity)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: 750, stone: 0, food: 0, iron: 0 },
@@ -2926,6 +2933,7 @@ describe('useWorldStore joinWorld', () => {
       id: 'settlement-42',
       realmId: 'settlement-42',
       linkedMemberIds: ['settlement-42'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: 3,
@@ -3105,23 +3113,86 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
-  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
-  // "Checking your renown…" for anyone who had not opened it.
-  it('startHudSync loads the renown so the founding lock does not stay unknown', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('syncHud grows the shown renown by the reported rate and unlocks the founding once the threshold is reached', async () => {
+    vi.useFakeTimers();
     const { store } = await loadWithConnection();
-    const renown = { total: 400, requiredForNextSettlement: 300, canFoundAnother: true };
     const { useAuthStore } = await import('./auth');
     useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
-    getRenown.mockReset().mockResolvedValue(renown);
+    getRenown.mockReset().mockResolvedValue({
+      total: 100,
+      settlementCount: 1,
+      requiredForNextSettlement: 130,
+      canFoundAnother: false,
+      perHour: 20,
+      pendingFeastRenown: 0,
+    });
     store.worldId = 'world-1';
-    store.ownerId = 'player-1';
+    await store.refreshRenown();
+    expect(store.hud.renown?.total).toBe(100);
 
-    store.startHudSync();
-    await vi.waitFor(() => expect(store.hud.renown).toEqual(renown));
-    expect(getRenown).toHaveBeenCalledWith('world-1');
-    store.stopHudSync();
-    warn.mockRestore();
+    vi.setSystemTime(Date.now());
+    const base = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(base + 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(120);
+    expect(store.hud.renown?.canFoundAnother).toBe(false);
+
+    vi.spyOn(performance, 'now').mockReturnValue(base + 2 * 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(140);
+    expect(store.hud.renown?.canFoundAnother).toBe(true);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('syncHud freezes the shown renown while the world is paused and goes on from there when it runs again', async () => {
+    vi.useFakeTimers();
+    const { store } = await loadWithConnection();
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    getRenown.mockReset().mockResolvedValue({
+      total: 100,
+      settlementCount: 1,
+      requiredForNextSettlement: 1000,
+      canFoundAnother: false,
+      perHour: 20,
+      pendingFeastRenown: 0,
+    });
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'settlement-1';
+    await store.refreshRenown();
+
+    const base = performance.now();
+    const hour = 3_600_000;
+    const now = vi.spyOn(performance, 'now');
+    const settlement = {
+      id: 'settlement-1', realmId: 'settlement-1', linkedMemberIds: ['settlement-1'], longhouseLevel: 1, buildings: [], queue: [],
+      garrison: [], garrisonSpots: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
+      resources: { stock: {}, ratePerHour: {}, capacity: {}, reserved: {} },
+      construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
+    };
+    const apply = (running: boolean) =>
+      store.applySettlementResponse({
+        ...settlement,
+        world: { ...RUNNING_WORLD, state: running ? 'running' : 'paused', running },
+      } as never);
+
+    // Half an hour runs, then the world is paused for ten hours: the shown figure stays where the pause caught it.
+    now.mockReturnValue(base + hour / 2);
+    apply(false);
+    now.mockReturnValue(base + 10 * hour);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(110);
+
+    // It runs again: only the time that really ran counts.
+    apply(true);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(110);
+    now.mockReturnValue(base + 11 * hour);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(130);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('drops a renown answer that lands after the player switched worlds', async () => {
@@ -3184,6 +3255,7 @@ describe('useWorldStore claimQuest (onboarding quests)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 2,
       resources: {
         stock: { wood, stone: 0, food: 0, iron: 0 },
@@ -3413,6 +3485,7 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: overrides.wood ?? 500, stone: 300, food: 200, iron: 0 },
@@ -3742,6 +3815,7 @@ describe('useWorldStore live realm membership', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -3772,7 +3846,7 @@ describe('useWorldStore linked realms', () => {
   const emptyRes = { wood: 0, stone: 0, food: 0, iron: 0 };
   function response(id: string, realmId: string, linkedMemberIds: string[]) {
     return {
-      id, realmId, linkedMemberIds, name: 'Realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1',
+      id, realmId, linkedMemberIds, world: RUNNING_WORLD, name: 'Realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1',
       resources: { stock: { ...emptyRes }, ratePerHour: { ...emptyRes }, capacity: { ...emptyRes }, reserved: { ...emptyRes } },
       construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
       buildings: [], queue: [], garrison: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
@@ -4828,7 +4902,6 @@ describe('useWorldStore push stream', () => {
   });
 
   it.each([
-    ['settlement', 'settlement'],
     ['armies', 'armies'],
     ['foreignArmies', 'armies'],
     ['renown', 'renown'],
@@ -4843,6 +4916,27 @@ describe('useWorldStore push stream', () => {
       expect(spy, name).toHaveBeenCalledTimes(name === target ? 1 : 0);
     }
     expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
+    const { options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('settlement');
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' ? 1 : 0);
+    }
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
+  // "Checking your renown…" for anyone who had not opened it. The stream's resync on connect loads it now (no poll).
+  it('the stream loads the renown so the founding lock does not stay unknown', async () => {
+    const { options, refreshes, warn } = await started();
+    options.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.renown).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
@@ -4912,7 +5006,7 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync opens the stream and stopHudSync closes it; the live poll still reads trade, world settlements and camps', async () => {
+  it('startHudSync opens the stream and stopHudSync closes it; the live poll keeps the world settlements, camps and other realms but no longer reads trade or renown', async () => {
     const { store, refreshes, warn } = await started();
     store.stopEventStream();
     openEventStream.mockClear();
@@ -4921,9 +5015,10 @@ describe('useWorldStore push stream', () => {
     await vi.advanceTimersByTimeAsync(20_000);
     expect(refreshes.settlement).toHaveBeenCalled();
     expect(refreshes.otherRealms).toHaveBeenCalled();
-    expect(refreshes.trade).toHaveBeenCalled();
     expect(refreshes.worldSettlements).toHaveBeenCalled();
     expect(refreshes.camps).toHaveBeenCalled();
+    expect(refreshes.trade).not.toHaveBeenCalled();
+    expect(refreshes.renown).not.toHaveBeenCalled();
     store.stopHudSync();
     expect(closeEventStream).toHaveBeenCalled();
     warn.mockRestore();

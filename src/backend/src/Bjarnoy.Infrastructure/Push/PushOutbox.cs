@@ -29,7 +29,14 @@ public sealed class PushOutbox
     internal IEventBus? Bus { get; set; }
 
     /// <summary>Queues an invalidation for <paramref name="ownerId"/>, or for everyone in the world when it is null.</summary>
-    public void Add(Guid worldId, string? ownerId, PushKind kind)
+    /// <param name="worldId">The world.</param>
+    /// <param name="ownerId">The realm, or <see langword="null"/> for everyone in the world.</param>
+    /// <param name="kind">What changed.</param>
+    /// <param name="nudge">
+    /// Whether the due schedulers hear of it. Only a due scheduler announcing its own result passes false: it already holds the
+    /// items that follow.
+    /// </param>
+    public void Add(Guid worldId, string? ownerId, PushKind kind, bool nudge = true)
     {
         if (ownerId is { Length: 0 })
         {
@@ -38,12 +45,12 @@ public sealed class PushOutbox
 
         lock (_gate)
         {
-            _pending.Add(new PushEvent(worldId, ownerId, kind));
+            _pending.Add(new PushEvent(worldId, ownerId, kind, nudge));
         }
     }
 
     /// <summary>Queues an invalidation for the world's every subscriber.</summary>
-    public void AddBroadcast(Guid worldId, PushKind kind) => Add(worldId, null, kind);
+    public void AddBroadcast(Guid worldId, PushKind kind, bool nudge = true) => Add(worldId, null, kind, nudge);
 
     /// <summary>A save succeeded: what was added is now saved. Publishes it unless a commit is still to come.</summary>
     internal void OnSaved(bool commitPending)

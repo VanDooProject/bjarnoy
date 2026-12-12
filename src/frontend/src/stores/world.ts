@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
 import { openEventStream, type EventStream } from '../api/eventStream';
+import { createRenownProjection } from '../lib/economy/renown';
 import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
 import { useReportsStore } from './reports';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
@@ -103,6 +104,8 @@ const pollsStale = new Set<string>();
 // The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
 let eventStream: EventStream | null = null;
 let pushDispatcher: PushDispatcher | null = null;
+/** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
+const renownProjection = createRenownProjection();
 
 // The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
 // map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
@@ -1278,6 +1281,8 @@ export const useWorldStore = defineStore('world', {
       if (DEMO_MODE || !useAuthStore().isAuthenticated || !worldId) return;
       const renown = await api.getRenown(worldId);
       if (this.worldId !== worldId) return;
+      // The server's figure is the base `syncHud` projects from until the next `renown` / `resync` event refetches it.
+      renownProjection.set(renown, performance.now());
       this.hud.renown = renown;
     },
     /**
@@ -1318,6 +1323,8 @@ export const useWorldStore = defineStore('world', {
     applySettlementResponse(response: SettlementResponse) {
       // A poll that was in flight when the player switched realms answers for the old one: drop it.
       if (response.id !== this.selectedSettlementId) return;
+      // A paused or maintenance world accrues no renown: the projection stands still until it runs again.
+      renownProjection.setRunning(response.world.running, performance.now());
       this.linkedMemberIds = [...response.linkedMemberIds];
       this.model.applyServerSnapshot(response.id, {
         level: response.longhouseLevel,
@@ -1626,6 +1633,7 @@ export const useWorldStore = defineStore('world', {
       this.hud.nextFeast = null;
       this.hud.quests = [];
       this.demoClaimedQuests = 0;
+      renownProjection.clear();
       this.hud.renown = null;
       this.hud.tradeBoard = [];
       this.hud.myTradeOffers = [];
@@ -2555,6 +2563,8 @@ export const useWorldStore = defineStore('world', {
       }
     },
     syncHud() {
+      const renown = renownProjection.project(performance.now());
+      if (renown) this.hud.renown = renown;
       const settlement = this.selectedSettlementId
         ? this.model.getSettlement(this.selectedSettlementId)
         : undefined;
@@ -2625,8 +2635,13 @@ export const useWorldStore = defineStore('world', {
       const connection = useConnectionStatusStore();
       const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
       const armies = refresh('armies', () => this.refreshArmies());
-      const settlement = refresh('settlement', () => this.refreshLiveSettlement());
+      const refreshSettlement = refresh('settlement', () => this.refreshLiveSettlement());
       const otherRealms = refresh('otherRealms', () => this.refreshOtherRealms());
+      // A settled build, training or decay changes the own realm and what the world map shows of it.
+      const settlement = () => {
+        refreshSettlement();
+        otherRealms();
+      };
       const worldSettlements = refresh('worldSettlements', () => this.refreshWorldSettlements());
       const trade = refresh('trade', () => this.refreshTradeAsync());
       const camps = refresh('camps', () => this.refreshCampStates());
@@ -2644,7 +2659,6 @@ export const useWorldStore = defineStore('world', {
         camps,
         resync: () => {
           settlement();
-          otherRealms();
           armies();
           worldSettlements();
           trade();
@@ -2683,18 +2697,15 @@ export const useWorldStore = defineStore('world', {
         // in-flight logic and never rejects), the rest go through trackPoll.
         const pollLive = () => {
           void this.trackPoll('settlement', () => this.refreshLiveSettlement());
-          // Time and rows that publish no event also change these (trade deliveries and expiry settle on a trade read, the
+          // Time and rows that publish no event also change these (the
           // world's settlements carry rival and own buildings, orders and exploration, camps regrow), so the push stream only
           // makes them faster, it does not replace the poll. Slow-changing, so they ride the live poll, not the army poll.
           void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
-          void this.trackPoll('trade', () => this.refreshTradeAsync());
           // Every army the player can see: one read, settling each of their own as it goes.
           void this.trackPoll('armies', () => this.refreshArmies());
           // Slow-changing: the other realms' snapshots and the camps' live state (hunts, ambushes and regrowth).
           void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
           void this.trackPoll('camps', () => this.refreshCampStates());
-          // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
-          void this.trackPoll('renown', () => this.refreshRenown());
           void this.fetchFogMask();
         };
         pollLive();
