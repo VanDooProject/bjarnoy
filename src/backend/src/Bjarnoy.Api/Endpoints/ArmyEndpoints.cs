@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using Asp.Versioning.Builder;
 using Bjarnoy.Api.Auth.ApiKeys;
@@ -9,6 +10,7 @@ using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -95,6 +97,15 @@ public static class ArmyEndpoints
             .AddEndpointFilter<UserActivityEndpointFilter>()
             .WithConcurrencyRetry();
 
+        armies.MapPost("/{armyId:guid}/halt", Halt)
+            .WithName("HaltArmy")
+            .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
+            .WithSummary("Stops an army on the move at the centre of the next hex on its route: it stands there, can be recalled or given a field order, and loses its attack, raid, hunt, support or founding target.")
+            .AddEndpointFilter<ActiveUserEndpointFilter>()
+            .RequireArmyOwner()
+            .AddEndpointFilter<UserActivityEndpointFilter>()
+            .WithConcurrencyRetry();
+
         armies.MapPost("/{armyId:guid}/orders", FieldOrder)
             .WithName("FieldOrderArmy")
             .RequireRateLimiting(RoutePlanningRateLimitOptions.PolicyName)
@@ -110,6 +121,17 @@ public static class ArmyEndpoints
             .WithSummary("Redirects an in-transit or parked founding convoy to a different target hex (issue #55).")
             .AddEndpointFilter<ActiveUserEndpointFilter>()
             .RequireArmyOwner()
+            .WithConcurrencyRetry();
+
+        var worldArmies = app.MapGroup("/api/v1/worlds")
+            .WithApiVersionSet(versionSet)
+            .WithTags("Armies")
+            .WithApiKeyFeature(ApiKeyFeature.Armies);
+
+        worldArmies.MapGet("/{worldId:guid}/armies", GetVisibleArmies)
+            .WithName("GetVisibleArmies")
+            .WithSummary("Every army the caller can see in the world in one read: all their own (each settled as of now, like GetArmy), the guests stationed at their settlements and the foreign armies in their sight.")
+            .RequireCallerRealm()
             .WithConcurrencyRetry();
 
         var reports = app.MapGroup("/api/v1")
@@ -162,6 +184,10 @@ public static class ArmyEndpoints
 
         return app;
     }
+
+    /// <summary>One camp cost as the problem texts name it, built from <see cref="BeachCamp.Cost"/>.</summary>
+    private static readonly string CampCostText = string.Create(
+        CultureInfo.InvariantCulture, $"{BeachCamp.Cost.Wood} wood, {BeachCamp.Cost.Stone} brick");
 
     private static async Task<Results<Created<ArmyResponse>, NotFound, Conflict<ProblemDetails>, BadRequest<ProblemDetails>>> Dispatch(
         Guid settlementId,
@@ -253,12 +279,15 @@ public static class ArmyEndpoints
             var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
             var (entity, clock) = found!.Value;
 
+            // A move without provisions onto the spot it leaves from is home again at once and folded into the garrison by the
+            // read above: the answer is the army as it was dispatched.
+            var army = entity ?? result.Army!;
             return TypedResults.Created(
-                $"/api/v1/armies/{entity!.Id}",
-                ArmyResponse.From(entity, clock.ToGameTime(time.GetUtcNow())));
+                $"/api/v1/armies/{army.Id}",
+                ArmyResponse.From(army, clock.ToGameTime(time.GetUtcNow())));
         }
 
-        var problem = Problem(result.Rejection);
+        var problem = Problem(result.Rejection, result.RouteProgress);
         return result.Rejection is DispatchRejection.SettlementNotFound or DispatchRejection.TargetSettlementNotFound
             ? TypedResults.NotFound()
             : TypedResults.Conflict(problem);
@@ -281,6 +310,47 @@ public static class ArmyEndpoints
 
         var (entity, clock) = found.Value;
         return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+    }
+
+    private static async Task<Results<Ok<VisibleArmiesResponse>, NotFound<ProblemDetails>>> GetVisibleArmies(
+        Guid worldId,
+        HttpContext httpContext,
+        WorldService worlds,
+        ArmyService armies,
+        ForeignArmyService foreignArmies,
+        RealmDirectory realms,
+        WorldDbContext db,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var world = await worlds.GetWorldAsync(worldId, cancellationToken);
+        if (world is null)
+        {
+            return TypedResults.NotFound(WorldEndpoints.WorldNotFoundProblem());
+        }
+
+        var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
+        if (realm.Outcome != CallerRealmOutcome.Resolved)
+        {
+            return TypedResults.Ok(new VisibleArmiesResponse([], [], []));
+        }
+
+        // Settling every own army is what advances them (battles, arrivals, fold-home) — this read is the poll that does it.
+        var settled = await armies.GetSettledForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
+        if (settled is null)
+        {
+            return TypedResults.NotFound(WorldEndpoints.WorldNotFoundProblem());
+        }
+
+        var (own, clock) = settled.Value;
+        var now = clock.ToGameTime(time.GetUtcNow());
+        var guests = await armies.GetGuestArmiesForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
+        var foreign = await ForeignArmyReads.ForCallerAsync(httpContext, worldId, realm.OwnerId!, now, foreignArmies, db, cancellationToken);
+
+        return TypedResults.Ok(new VisibleArmiesResponse(
+            [.. own.Select(a => ArmyResponse.From(a, now))],
+            [.. guests.Select(GuestArmyAtResponse.From)],
+            foreign));
     }
 
     private static async Task<Ok<IReadOnlyList<ArmySummary>>> ListForSettlement(
@@ -337,8 +407,8 @@ public static class ArmyEndpoints
         var own = new List<GuestArmySummary>();
         foreach (var entity in entities)
         {
-            var guestOwnership = await realms.GetOwnershipAsync(entity.SettlementId, cancellationToken);
-            if (guestOwnership is { } ownership && OwnershipGate.Owns(httpContext, ownership.UserId, ownership.OwnerId))
+            // The guest carries its owner itself (it may have no home).
+            if (OwnershipGate.Owns(httpContext, entity.UserId, entity.OwnerId))
             {
                 own.Add(GuestArmySummary.From(entity));
             }
@@ -383,6 +453,13 @@ public static class ArmyEndpoints
             Detail = "The army cannot be recalled: no route home exists from where it currently is.",
             Status = StatusCodes.Status409Conflict,
             Extensions = { ["rejection"] = nameof(RecallOutcome.NoRouteHome) },
+        },
+        RecallOutcome.NoHome => new ProblemDetails
+        {
+            Title = "No home.",
+            Detail = "The army cannot be recalled: it has no home to return to. Send it to one of your garrison spots instead.",
+            Status = StatusCodes.Status409Conflict,
+            Extensions = { ["rejection"] = nameof(RecallOutcome.NoHome) },
         },
         _ => null,
     };
@@ -429,6 +506,39 @@ public static class ArmyEndpoints
         return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 
+    private static async Task<Results<Ok<ArmyResponse>, NotFound, Conflict<ProblemDetails>>> Halt(
+        Guid armyId,
+        ArmyService armies,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var result = await armies.HaltAsync(armyId, cancellationToken);
+
+        // Unknown, or arrived home during this very settle: no such army to halt.
+        if (result.Outcome == HaltOutcome.ArmyNotFound || (result.Outcome == HaltOutcome.NothingToHalt && result.Army is null))
+        {
+            return TypedResults.NotFound();
+        }
+
+        if (!result.Accepted)
+        {
+            return TypedResults.Conflict(new ProblemDetails
+            {
+                Title = "Nothing to halt.",
+                Detail = "The army is not on the move.",
+                Status = StatusCodes.Status409Conflict,
+                Extensions = { ["rejection"] = nameof(HaltOutcome.NothingToHalt) },
+            });
+        }
+
+        var found = await armies.GetAsync(armyId, cancellationToken);
+        var (entity, clock) = found!.Value;
+
+        // A group of a gathering halted while it stands on its home spot is home again at once and folded into the garrison by the read
+        // above: the answer is the army as it was halted.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
+    }
+
     private static async Task<Results<Ok<ArmyResponse>, NotFound, Conflict<ProblemDetails>>> RetargetFounding(
         Guid armyId,
         RetargetFoundingRequest request,
@@ -455,15 +565,21 @@ public static class ArmyEndpoints
                 RetargetFoundingRejection.TargetNotReachable => NoLandRoute,
                 RetargetFoundingRejection.InsufficientProvisionsForRoundTrip =>
                     "The provisions remaining would not cover the round trip to the new target.",
+                RetargetFoundingRejection.TargetHexNotFoundable =>
+                    "That hex is too close to another settlement (or inside a giant, or on a river) to found a settlement on.",
+                RetargetFoundingRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
                 _ => "Refused.",
             };
 
-            return TypedResults.Conflict(new ProblemDetails
+            var problem = new ProblemDetails
             {
                 Title = "The retarget was refused.",
                 Detail = detail,
                 Status = StatusCodes.Status409Conflict,
-            });
+            };
+            problem.Extensions["rejection"] = result.Rejection.ToString();
+            return TypedResults.Conflict(problem);
         }
 
         var found = await armies.GetAsync(armyId, cancellationToken);
@@ -500,7 +616,7 @@ public static class ArmyEndpoints
             return TypedResults.BadRequest(new ProblemDetails
             {
                 Title = "Unknown mission.",
-                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, hunt.",
+                Detail = $"'{request.Mission}' is not a mission. Valid: move, attack, support, raid, found, hunt, setupcamp.",
                 Status = StatusCodes.Status400BadRequest,
             });
         }
@@ -540,14 +656,21 @@ public static class ArmyEndpoints
 
         if (!result.Accepted)
         {
-            return TypedResults.Conflict(FieldOrderProblem(result.Rejection));
+            return TypedResults.Conflict(FieldOrderProblem(result.Rejection, result.RouteProgress));
         }
 
         // The army that left: the new army when only part of a standing one was sent.
         var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
         var (entity, clock) = found!.Value;
-        return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+
+        // A founding ordered onto the hex the army already stands on founds at once, consuming the army in the read above: the
+        // answer is the army as it was ordered.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
+
+    /// <summary>Why an attack or raid on a friend is refused.</summary>
+    private const string FriendlyTargetMessage =
+        "An army cannot attack or raid a settlement of its own owner, a guildmate or a guild at peace with its guild.";
 
     /// <summary>Why a land army has no route: mountains and wide rivers stop it (streams and open land do not).</summary>
     private const string NoLandRoute = "No land route: mountains and wide rivers can't be crossed.";
@@ -556,9 +679,12 @@ public static class ArmyEndpoints
     private const string NoSeaRoute = "No sea route: the ships can't reach that by water.";
 
     /// <summary>The route search gave up: the trip is too long to plan, so a shorter one has to be picked.</summary>
-    private const string RouteTooLong = "That trip is too long to plan. Choose a closer destination.";
+    private const string RouteTooLong = "This trip exceeded the server's route limit. Planning stopped at {0}% of the straight-line distance.";
 
-    private static ProblemDetails FieldOrderProblem(FieldOrderRejection rejection)
+    /// <summary>The percent of the straight-line distance a refused search got (floored), reported as the <c>routeProgressPercent</c> extension.</summary>
+    private static int RouteProgressPercent(double progress) => (int)Math.Floor(Math.Clamp(progress, 0, 1) * 100);
+
+    private static ProblemDetails FieldOrderProblem(FieldOrderRejection rejection, double routeProgress = 0)
     {
         var problem = new ProblemDetails
         {
@@ -570,15 +696,16 @@ public static class ArmyEndpoints
                 FieldOrderRejection.MissionNotFieldOrderable =>
                     "Only an army on a move (or a founding convoy standing at its target) can take a field order; one that is attacking, hunting, supporting or raiding has to finish that or be recalled.",
                 FieldOrderRejection.MissionNotAllowed =>
-                    "A field order can be a move, attack, support, hunt or raid; a founding convoy is redirected with its own retarget.",
+                    "A field order can be a move, attack, support, hunt, raid, found or setupcamp.",
                 FieldOrderRejection.DestinationRequired => "A move or hunt order requires a destination.",
                 FieldOrderRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 FieldOrderRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 FieldOrderRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                FieldOrderRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 FieldOrderRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 FieldOrderRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 FieldOrderRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
-                FieldOrderRejection.HuntRequiresFleet => "Only ships can hunt a camp at sea (the whale road); land units cannot reach it.",
+                FieldOrderRejection.HuntRequiresFleet => "Only ships can hunt a camp at sea; land units cannot reach it.",
                 FieldOrderRejection.TargetBuildingRequiresAttackMission =>
                     "A target building may only be given for an attack, raid or support mission.",
                 FieldOrderRejection.FleetTargetBuildingRequired =>
@@ -599,10 +726,29 @@ public static class ArmyEndpoints
                 FieldOrderRejection.WaypointNotSea => "A waypoint is not sea; fleets can only path over water.",
                 FieldOrderRejection.UnreachableLeg => NoLandRoute,
                 FieldOrderRejection.NoSeaRoute => NoSeaRoute,
-                FieldOrderRejection.RouteTooLong => RouteTooLong,
+                FieldOrderRejection.RouteTooLong => string.Format(CultureInfo.InvariantCulture, RouteTooLong, RouteProgressPercent(routeProgress)),
                 FieldOrderRejection.TooManyWaypoints => TooManyWaypoints,
                 FieldOrderRejection.InsufficientProvisionsForRoundTrip =>
                     "The provisions remaining (for a split, the share that goes with the leaving units) would not cover the round trip to the new destination.",
+                FieldOrderRejection.WrongSettlerCount =>
+                    $"Founding needs at least {Founding.RequiredSettlers} settlers among the units that leave.",
+                FieldOrderRejection.RenownOrSettlementSlotRequirementNotMet =>
+                    "Your renown does not allow another settlement yet.",
+                FieldOrderRejection.TargetHexNotFoundable =>
+                    "That hex is too close to another settlement (or inside a giant) to found a settlement on.",
+                FieldOrderRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
+                FieldOrderRejection.FoundingRequiresHome =>
+                    "An army without a home settlement cannot found a settlement.",
+                FieldOrderRejection.WrongCampBuilderCount =>
+                    $"Setting up a beach camp needs at least {BeachCamp.RequiredBuilders} camp builders among the units that leave.",
+                FieldOrderRejection.CampCostNotCarried =>
+                    $"The units that leave don't carry a full camp cost ({CampCostText}) in their loot.",
+                FieldOrderRejection.CampSiteNotSandShore => "A beach camp can only be set up on a sand hex on the shore.",
+                FieldOrderRejection.CampSiteNotFree =>
+                    "That hex is taken: a building, a settlement, a wildlife camp or a giant stands on it.",
+                FieldOrderRejection.CampRequiresHome =>
+                    "An army without a home settlement cannot set up a beach camp.",
                 FieldOrderRejection.PremiumRequired =>
                     "Waypoints on a field order, and continuing a march already under way, require a premium account.",
                 _ => "Refused.",
@@ -611,6 +757,10 @@ public static class ArmyEndpoints
         };
 
         problem.Extensions["rejection"] = rejection.ToString();
+        if (rejection == FieldOrderRejection.RouteTooLong)
+        {
+            problem.Extensions["routeProgressPercent"] = RouteProgressPercent(routeProgress);
+        }
         return problem;
     }
 
@@ -798,7 +948,7 @@ public static class ArmyEndpoints
         return false;
     }
 
-    private static ProblemDetails Problem(DispatchRejection rejection)
+    private static ProblemDetails Problem(DispatchRejection rejection, double routeProgress = 0)
     {
         var problem = new ProblemDetails
         {
@@ -816,13 +966,14 @@ public static class ArmyEndpoints
                 DispatchRejection.WaypointNotLand => "A waypoint is not land; sea pathing is not supported yet.",
                 DispatchRejection.UnreachableLeg => NoLandRoute,
                 DispatchRejection.NoSeaRoute => NoSeaRoute,
-                DispatchRejection.RouteTooLong => RouteTooLong,
+                DispatchRejection.RouteTooLong => string.Format(CultureInfo.InvariantCulture, RouteTooLong, RouteProgressPercent(routeProgress)),
                 DispatchRejection.TooManyWaypoints => TooManyWaypoints,
                 DispatchRejection.InsufficientProvisionsForRoundTrip =>
                     "The loaded provisions would not cover the full round trip's upkeep.",
                 DispatchRejection.TargetSettlementRequired => "This mission requires a target settlement.",
                 DispatchRejection.TargetSettlementNotFound => "The target settlement does not exist.",
                 DispatchRejection.CannotAttackOwnSettlement => "An army cannot attack its own settlement.",
+                DispatchRejection.CannotAttackFriendlySettlement => FriendlyTargetMessage,
                 DispatchRejection.CannotSupportOwnSettlement => "An army cannot support its own settlement.",
                 DispatchRejection.DestinationRequired => "A move mission requires a destination.",
                 DispatchRejection.TargetBuildingRequiresAttackMission =>
@@ -841,20 +992,28 @@ public static class ArmyEndpoints
                     "Not enough renown for another settlement yet, or founding requires a real account.",
                 DispatchRejection.TargetHexNotFoundable =>
                     "The target hex is too close to an already-claimed settlement's border.",
+                DispatchRejection.TargetGroundNotFoundable =>
+                    "A settlement can only be founded on grass or sand by land, and on sand by sea.",
                 DispatchRejection.NoCampAtDestination => "No wildlife camp stands on the destination hex.",
                 DispatchRejection.HuntRequiresLandUnits => "A fleet needs land troops aboard to hunt a camp on land.",
-                DispatchRejection.HuntRequiresFleet => "Only ships can hunt a camp at sea (the whale road); land units cannot reach it.",
+                DispatchRejection.HuntRequiresFleet => "Only ships can hunt a camp at sea; land units cannot reach it.",
                 DispatchRejection.WrongCampBuilderCount =>
                     $"A beach camp mission requires exactly {BeachCamp.RequiredBuilders} camp builders, no more, no fewer.",
                 DispatchRejection.CampSiteNotSandShore => "A beach camp can only be set up on a sand hex on the shore.",
                 DispatchRejection.CampSiteNotFree =>
                     "That hex is taken: a building, a settlement, a wildlife camp or a giant stands on it.",
+                DispatchRejection.InsufficientLootCapacityForCampCost =>
+                    $"The camp builders take {CampCostText} per {BeachCamp.RequiredBuilders} builders along in the loot, and these units can't carry that much (on a fleet, the ships carry it).",
                 _ => "Refused.",
             },
             Status = StatusCodes.Status409Conflict,
         };
 
         problem.Extensions["rejection"] = rejection.ToString();
+        if (rejection == DispatchRejection.RouteTooLong)
+        {
+            problem.Extensions["routeProgressPercent"] = RouteProgressPercent(routeProgress);
+        }
         return problem;
     }
 }

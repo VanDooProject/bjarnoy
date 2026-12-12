@@ -1,9 +1,8 @@
 <script setup lang="ts">
-// Reusable dialog chrome for every modal-route page (see lib/modalRoute.ts
-// and App.vue's own comment on the background-route pattern this sits on
-// top of): backdrop, close/back button, desktop vs. mobile layout, focus
-// handling, and the close() = history-back-if-we-came-from-a-backgroundView-
-// else-replace logic. Originally ProfileModal.vue's own template/script;
+// Reusable dialog chrome for every modal window (a query key over the current page, see lib/modalRoute.ts
+// and App.vue): backdrop, close/back button, desktop vs. mobile layout, focus
+// handling, and the close() = history-back-if-the-entry-before-is-the-page-
+// underneath-else-replace logic. Originally ProfileModal.vue's own template/script;
 // extracted so LeaderboardModal.vue/GuildModal.vue can reuse the exact same
 // chrome instead of copy-pasting it. The caller supplies the actual content
 // via the default slot and a `title` (used verbatim on mobile's header bar,
@@ -15,7 +14,7 @@ import { useMediaQuery } from '../../composables/useMediaQuery';
 import { useCoversMap } from '../../composables/useMapCover';
 import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import { MOBILE_MODAL_QUERY } from '../../lib/breakpoints';
-import { closeModalRoute } from '../../lib/modalRoute';
+import { closeWindow } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
 
 const props = defineProps<{
@@ -26,7 +25,7 @@ const props = defineProps<{
    * What mobile's back chevron does. Defaults to `close()`, same as the
    * desktop × and Escape — a modal with its own "up one level" step (e.g.
    * ReportsModal.vue's detail -> list) overrides it instead of closing
-   * straight through to the background route.
+   * straight through to the page underneath.
    */
   onBack?: () => void;
   /** `wide` is the two-pane dialog (rail + content, ~980px by ~700px); `default` is the ~720px reading column. */
@@ -51,9 +50,9 @@ const layer = usePhoneLayer();
 
 const panelEl = ref<HTMLElement | null>(null);
 
-// Closing is lib/modalRoute.ts's closeModalRoute: history-back when we came from the background view, else a replace.
+// Closing is lib/modalRoute.ts's closeWindow: history-back when the entry before is the page underneath, else a replace without the window key.
 function close() {
-  closeModalRoute(router);
+  closeWindow(router);
 }
 
 defineExpose({ close });
@@ -120,7 +119,7 @@ const closeLabel = computed(() => t('profile.close'));
   position: fixed;
   inset: 0;
   /* Above the HUD bar (40), its drawer (39) and the anchored account/
-     returning-player menus (50) — opening any modal-route page from any of
+     returning-player menus (50) — opening any modal window from any of
      those should sit on top of them all. A nested dialog the content
      renders (e.g. ProfileView's report dialog) goes above this again. */
   z-index: 60;

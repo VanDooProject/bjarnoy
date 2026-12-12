@@ -17,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -84,10 +84,10 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
     }
 
     private static Task<List<WallResponse>?> WallsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", ApiFixture.StrictJson, Ct);
 
     private static Task<List<RivalBuildingResponse>?> BuildingsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<RivalBuildingResponse>>($"/api/v1/worlds/{worldId}/rival-buildings", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<RivalBuildingResponse>>($"/api/v1/worlds/{worldId}/rival-buildings", ApiFixture.StrictJson, Ct);
 
     [Fact]
     public async Task Lists_only_the_visible_hexes_of_a_rival_and_its_longhouse_whose_claim_reaches_them_with_type_level_and_owner()
@@ -157,7 +157,7 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
         await PlantAsync(worldId, own.IslandId, SystemUserIds.Abandoned, own.Q + 5, own.R, (own.Q + 4, own.R, BuildingType.Farm, 1));
 
         var buildings = (await client.GetFromJsonAsync<List<RivalBuildingResponse>>(
-            $"/api/v1/worlds/{worldId}/own-buildings", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/own-buildings", ApiFixture.StrictJson, Ct))!;
 
         Assert.NotEmpty(buildings);
         Assert.All(buildings, b => Assert.Equal(own.Id, b.SettlementId));
@@ -174,7 +174,7 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
         Assert.Equal(System.Net.HttpStatusCode.Accepted, queued.StatusCode);
 
         var orders = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
-            $"/api/v1/worlds/{worldId}/own-build-orders", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/own-build-orders", ApiFixture.StrictJson, Ct))!;
 
         var realm = Assert.Single(orders);
         Assert.Equal(own.Id, realm.SettlementId);
@@ -192,7 +192,7 @@ public sealed class RivalBuildingsEndpointsTests : IAsyncLifetime
             $"/api/v1/settlements/{own.Id}/builds", new QueueBuildRequest("longhouse", own.Q, own.R), Ct);
         Assert.Equal(System.Net.HttpStatusCode.Accepted, queued.StatusCode);
         var running = (await client.GetFromJsonAsync<List<OwnBuildOrdersResponse>>(
-            $"/api/v1/worlds/{worldId}/own-build-orders", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/own-build-orders", ApiFixture.StrictJson, Ct))!;
         var order = Assert.Single(Assert.Single(running).Queue);
 
         // The build finishes, so the next read settles it and saves; a concurrent write to the same settlement lands between

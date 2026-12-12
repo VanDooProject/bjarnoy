@@ -13,10 +13,11 @@
 // compares that order directly.
 import { coordKey, neighbors, type AxialCoord } from '../hex/coords';
 import { hash2 } from './worldGenerator';
+import type { PeakPlan } from './peakRule';
 import type { Terrain } from './types';
 
 /** The tile-art family a giant placement uses. Widened to match `Tile.giant.family` — see that field's own doc comment. */
-export type GiantFamily = 'giantmountain' | 'giantshrine' | 'giantvolcano' | 'giantutgard';
+export type GiantFamily = 'giantmountain' | 'giantshrine' | 'giantvolcano' | 'giantutgard' | 'naglfar';
 
 /**
  * No island start position may fall within this many hex-distance steps
@@ -32,6 +33,9 @@ export const MinimumMountainHexes = 3;
 
 /** Two placed giants' anchors must be at least this many hex-distance steps apart. */
 export const MinimumGiantSpacing = 4;
+
+/** A range core needs at least this many cells to hold a mountain giant (generation version 2). */
+export const MinimumCoreCells = 7;
 
 /** An island needs at least this many land tiles to be offered a single mountain giant. */
 export const SmallIslandGiantThreshold = 150;
@@ -184,6 +188,7 @@ export function placeGiants(
   islandIndex: number,
   isRiver: (c: AxialCoord) => boolean = () => false,
   wasted = false,
+  peakPlan: Pick<PeakPlan, 'pieces'> | null = null,
 ): GiantPlacement[] {
   const islandLand = new Set(islandTiles.map((c) => coordKey(c)));
   const placements: GiantPlacement[] = [];
@@ -196,7 +201,32 @@ export function placeGiants(
   const maxGiants = maxGiantsFor(islandTiles.length);
   const mountainAnchors: AxialCoord[] = [];
 
-  if (maxGiants > 0) {
+  if (maxGiants > 0 && peakPlan && !wasted) {
+    // Generation version 2: the mountain giant's slot is a range core, not a scan. A core piece of at least 7
+    // cells whose anchor is an island tile and whose footprint lies in the piece, on island land and off the rivers;
+    // the biggest core first, then the same seed hash as the v1 scan, then (q, r).
+    const cores: { anchor: AxialCoord; cells: number; tieBreak: number }[] = [];
+    for (const piece of peakPlan.pieces) {
+      if (piece.kind !== 'core' || piece.cells.length < MinimumCoreCells) continue;
+      const anchor = { q: piece.anchorQ, r: piece.anchorR };
+      if (!islandLand.has(coordKey(anchor))) continue;
+
+      const cells = new Set(piece.cells.map(([q, r]) => coordKey({ q, r })));
+      if (!footprint(anchor).every((h) => cells.has(coordKey(h)) && islandLand.has(coordKey(h)) && !isRiver(h))) continue;
+
+      cores.push({ anchor, cells: piece.cells.length, tieBreak: hash2(anchor.q, anchor.r, seed + 97) });
+    }
+
+    cores.sort((a, b) => b.cells - a.cells || b.tieBreak - a.tieBreak || a.anchor.q - b.anchor.q || a.anchor.r - b.anchor.r);
+
+    for (const core of cores) {
+      if (mountainAnchors.length >= maxGiants) break;
+      if (mountainAnchors.some((a) => hexDistanceAxial(a, core.anchor) < MinimumGiantSpacing)) continue;
+
+      mountainAnchors.push(core.anchor);
+      placements.push({ anchor: core.anchor, family: MountainFamily });
+    }
+  } else if (maxGiants > 0) {
     const candidates: MountainCandidate[] = [];
     for (const anchor of sortedByQR(islandTiles)) {
       const candidate = scoreMountainCandidate(anchor, islandLand, terrainOf, isRiver, seed);

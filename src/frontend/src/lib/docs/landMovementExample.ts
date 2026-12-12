@@ -232,7 +232,7 @@ export function landExampleContext(tiles: readonly Tile[] = buildLandExampleTile
     rules,
     hexesPerHour: 1,
     restrictions: {
-      ...palisadeRestrictions(walls, terrainAt, isWideRiver, LAND_EXAMPLE_SETTLEMENT),
+      ...palisadeRestrictions(walls, terrainAt, isWideRiver, LAND_EXAMPLE_SETTLEMENT, undefined, (c) => riverAt.has(coordKey(c))),
       ...bridgeRestrictions(bridges, LAND_EXAMPLE_SETTLEMENT),
     },
   };

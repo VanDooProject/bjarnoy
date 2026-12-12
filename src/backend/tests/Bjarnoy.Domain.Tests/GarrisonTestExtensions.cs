@@ -7,7 +7,7 @@ using Bjarnoy.Domain.World;
 namespace Bjarnoy.Domain.Tests;
 
 /// <summary>
-/// Test helpers for garrisons that stand at spots: land units at the centre, ships at the first spot that can hold ships (a Dockyard,
+/// Test helpers for garrisons that stand at spots: land units at the centre, ships at the first spot that can hold ships (a Harbour,
 /// or a harbouring centre), and dispatching from the spot the requested units stand at.
 /// </summary>
 internal static class GarrisonTestExtensions
@@ -85,10 +85,11 @@ internal static class TestArmy
         HexCoord? fromSpot = null,
         bool targetCampIsSand = false,
         int routeSearchBudget = HexPathfinder.MaxExpandedNodes,
-        bool isPremium = false) =>
+        bool isPremium = false,
+        Func<HexCoord, bool>? isUnexplored = null) =>
         Army.PlanDispatch(
             settlement, fromSpot ?? settlement.SpotOf(requestedUnits), requestedUnits, provisions, waypoints, destination, now, armyId,
             terrainAt, mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, isHexFoundable, renownAndSlotAllowed,
             speedFactor, isRiver, isWideRiver, giants, walls, targetCampCoord, targetCampIsWater, targetCampIsSand, targetSpots,
-            routeSearchBudget: routeSearchBudget, isPremium: isPremium);
+            routeSearchBudget: routeSearchBudget, isPremium: isPremium, isUnexplored: isUnexplored);
 }

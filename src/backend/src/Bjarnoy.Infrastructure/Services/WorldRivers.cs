@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
 
-/// <summary>The river tiles a land army's pathfinding needs (wide rivers are impassable, streams cost a flat crossing).</summary>
+/// <summary>The river tiles a land army's pathfinding needs (wide rivers are impassable except at a bear rapids ford, streams cost a flat crossing).</summary>
 public static class WorldRivers
 {
     /// <summary>What is kept per world: the river index, and the hexes of the river tiles that lie on wasted islands.</summary>
@@ -19,26 +19,26 @@ public static class WorldRivers
     /// army order or field battle that asks. <c>RiverTiles</c> is an EF-converted column
     /// (<see cref="RiverTileListConverter"/>), so it can only be flattened client-side once each island's row is materialized.
     /// </summary>
-    public static async Task<RiverIndex> IndexAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
+    public static async Task<RiverIndex> IndexAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).Index;
 
     /// <summary>Whether the river tile on <paramref name="coord"/> (if any) lies on a wasted island.</summary>
-    public static async Task<bool> IsOnWastedIslandAsync(GameDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default) =>
+    public static async Task<bool> IsOnWastedIslandAsync(WorldDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).WastedTiles.Contains(coord);
 
-    private static Task<RiverData> DataAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken)
+    private static Task<RiverData> DataAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         var options = WorldIslandCaches.OptionsOf(db);
         return Cache.GetAsync(worldId, () => WorldIslandCaches.LoadAsync(options, loadDb => LoadAsync(loadDb, worldId)), cancellationToken);
     }
 
-    private static async Task<RiverData> LoadAsync(GameDbContext db, Guid worldId)
+    private static async Task<RiverData> LoadAsync(WorldDbContext db, Guid worldId)
     {
         var islands = await db.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
-            .Select(i => new { i.IsWasted, i.RiverTiles })
+            .Select(i => new { i.IsWasted, i.RiverTiles, i.Camps })
             .ToListAsync(CancellationToken.None).ConfigureAwait(false);
 
         var wasted = islands
@@ -54,7 +54,11 @@ public static class WorldRivers
                 (RiverTileShape)t.Shape,
                 [.. t.InDirections.Select(d => (TileOrientation)d)],
                 t.OutDirection is { } o ? (TileOrientation)o : null,
-                (RiverWidth)t.Width)));
+                (RiverWidth)t.Width)),
+            islands
+                .SelectMany(i => i.Camps)
+                .Where(c => c.Family == CampFamilies.Bearrapids)
+                .Select(c => new HexCoord(c.Q, c.R)));
         return new RiverData(index, wasted);
     }
 }

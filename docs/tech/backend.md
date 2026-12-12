@@ -19,13 +19,14 @@ src/backend/
       Buildings/                  catalogue, build queue, settlement rules
     Bjarnoy.Infrastructure        EF Core model, migrator, world service
     Bjarnoy.Migrations.PostgreSql generated migrations, PostgreSQL dialect
-    Bjarnoy.Migrations.Sqlite     generated migrations, SQLite dialect
     Bjarnoy.ServiceDefaults       telemetry, health checks, resilience
     Bjarnoy.Api                   minimal API + migrator CLI + SPA host
     Bjarnoy.AppHost               Aspire orchestration for local dev
   tests/
     Bjarnoy.Domain.Tests          hex maths, noise, generation
+    Bjarnoy.Infrastructure.Tests  services and EF model over a real database
     Bjarnoy.Api.IntegrationTests  the real app over a real database
+    Bjarnoy.TestSupport           the PostgreSQL test server both of those share
     Bjarnoy.AppHost.Tests         the real Aspire orchestration, driven by a real browser
 ```
 
@@ -43,7 +44,8 @@ cd src/backend
 dotnet run --project src/Bjarnoy.AppHost
 ```
 
-Just the API, against a local SQLite file, migrating itself on startup:
+Just the API, against a PostgreSQL on `localhost:5432` (the connection string in
+`appsettings.Development.json`), migrating itself on startup:
 
 ```bash
 cd src/backend
@@ -55,12 +57,21 @@ Tests:
 ```bash
 cd src/backend
 dotnet test --project tests/Bjarnoy.Domain.Tests
+dotnet test --project tests/Bjarnoy.Infrastructure.Tests
 dotnet test --project tests/Bjarnoy.Api.IntegrationTests
 dotnet test --project tests/Bjarnoy.AppHost.Tests
 ```
 
-The PostgreSQL half of the integration suite needs Docker. Without it those
-tests skip with a stated reason rather than failing.
+`Bjarnoy.Infrastructure.Tests` and `Bjarnoy.Api.IntegrationTests` need Docker:
+each test run starts one `postgres:18-alpine` container (Testcontainers) through
+`PostgresTestServer` in `Bjarnoy.TestSupport`. Without Docker they fail rather
+than skip.
+
+The server migrates a database called `bjarnoy_template` once when it starts;
+every test class then gets its own database as a
+`CREATE DATABASE ... TEMPLATE bjarnoy_template` copy, which is a file copy of an
+already migrated schema and is dropped again when the class is done. Tests of
+the migrations themselves ask for an empty database instead.
 
 `Bjarnoy.AppHost.Tests` starts the exact orchestration `dotnet run --project
 src/Bjarnoy.AppHost` does (Postgres, migrator, API, frontend dev server) via
@@ -74,33 +85,19 @@ chromium` from the test project's directory after a build.
 
 ## Database
 
-One EF Core model, two providers:
+One EF Core model on PostgreSQL, the only supported provider. The connection
+string comes from `Database:ConnectionString` or the `gamedb` connection string
+(which Aspire supplies in an orchestrated run); the named one wins.
 
-| Provider | For |
-|---|---|
-| `Sqlite` (default) | a single-container deployment, and local dev |
-| `PostgreSql` | hosted, multi-world play |
-
-Selected with `Database:Provider`; the connection string comes from
-`Database:ConnectionString` or the `gamedb` connection string (which Aspire
-supplies in an orchestrated run).
-
-Because EF Core migrations are provider-specific SQL, each provider has its own
-migrations assembly. Adding a migration means adding it twice:
+The migrations live in `Bjarnoy.Migrations.PostgreSql`. Adding one:
 
 ```bash
 cd src/backend
-dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.Sqlite      --startup-project src/Bjarnoy.Migrations.Sqlite
-dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.PostgreSql  --startup-project src/Bjarnoy.Migrations.PostgreSql
+dotnet ef migrations add <Name> --project src/Bjarnoy.Migrations.PostgreSql --startup-project src/Bjarnoy.Migrations.PostgreSql
 ```
 
-CI fails the build if the model has moved on from either set, so forgetting the
-second one is caught rather than discovered in production.
-
-Nothing in the model may use a provider-only construct, or the other provider's
-migrations stop building. The integration suite runs the same tests against both
-for that reason — it is how the "SQLite cannot ORDER BY a `DateTimeOffset`" bug
-was found.
+CI fails the build if the model has moved on from the migrations, so forgetting
+one is caught rather than discovered in production.
 
 ## The migrator
 
@@ -138,7 +135,7 @@ duration, so a second runner waits rather than double-applying.
 
 `Database:MigrateOnStartup` migrates in-process instead. It is off by default —
 a failed migration should fail the deploy, not half the replicas — and exists
-for local SQLite runs.
+for local runs.
 
 ## World generation
 
@@ -485,11 +482,13 @@ authorization policy:
 | `GET /admin/activity/users?page=&pageSize=&sort=` | Every non-system user, paged and sorted newest-active-first, including users who have never been tracked (`lastActiveAtUtc: null`). |
 | `GET /admin/activity/users/{userId}?from=&to=` | One user's session windows in the range, plus session count and total active duration. |
 
-### The `DateTimeOffset` translation limitation
+### Comparing `DateTimeOffset` in memory
 
-EF Core's SQLite provider cannot translate a relational comparison (`<`,
-`>=`, `ORDER BY`, ...) on a `DateTimeOffset` column — only equality does. This
-shows up in three places in this area:
+The services here were written when SQLite was still a supported provider,
+whose EF Core provider cannot translate a relational comparison (`<`, `>=`,
+`ORDER BY`, ...) on a `DateTimeOffset` column. PostgreSQL has no such limit; the
+workaround is still in place and can move into SQL. It shows up in three places
+in this area:
 
 - `UserActivityService` orders sessions by `Id` (a UUIDv7, sorting
   chronologically anyway) instead of `LastSeenAtUtc` to find the session to
@@ -505,11 +504,7 @@ shows up in three places in this area:
 
 The same "load, then compare/order in memory" idiom already existed before
 this feature (`WorldService.TriggerDueEndbossesAsync`); it is now used in
-three places here too. It's one code path, identical on SQLite and
-PostgreSQL — worth knowing about up front before adding a fourth service that
-naively puts a `DateTimeOffset` comparison in a LINQ `Where`/`OrderBy` that
-EF is expected to translate to SQL, since that fails silently in some
-provider/query shapes and loudly (`InvalidOperationException`) in others.
+three places here too.
 
 ## The image
 
@@ -525,16 +520,13 @@ hashed asset 404s — and loses its precompressed `.br`/`.gz` variants.
 ```bash
 git submodule update --init            # the tile art the frontend imports
 docker build -f deploy/Dockerfile -t bjarnoy .
-docker run --rm -v bjarnoy-data:/data bjarnoy --migrate
-docker run --rm -p 8080:8080 -v bjarnoy-data:/data bjarnoy
+docker run --rm -e Database__ConnectionString="$db" bjarnoy --migrate
+docker run --rm -p 8080:8080 -e Database__ConnectionString="$db" bjarnoy
 ```
 
-The image defaults to SQLite at `/data/bjarnoy.db`. Point it at PostgreSQL with
-
-```bash
--e Database__Provider=PostgreSql \
--e Database__ConnectionString='Host=…;Database=…;Username=…;Password=…'
-```
+The image has no database of its own: `$db` is a PostgreSQL connection string,
+`Host=…;Database=…;Username=…;Password=…`. `deploy/docker-compose.yaml` wires
+one up.
 
 Two things in the build are easy to miss:
 
@@ -602,6 +594,123 @@ revalidates and gets a 304 rather than skipping the request entirely.
 `MapStaticAssets` only marks a file immutable when it recognises the fingerprint
 in its name, and it does not recognise Vite's `name-HASH.ext` form. Teaching it
 that pattern would earn real immutable caching.
+
+## External login (OAuth)
+
+Players can sign up and log in through an external provider instead of (or next to) a password. Discord and Steam are
+in; itch.io plugs into the same interface. The result of every external login is the existing
+token pair (`AuthResponse` from `/auth/login`); provider tokens are used once to read the identity and thrown away.
+
+- **Providers** implement `IExternalLoginProvider` (`Bjarnoy.Api.Auth.External`), hand-rolled over `HttpClient` (no
+  external cookie scheme, no aspnet-contrib handlers). A provider is *configured* when its credentials are set;
+  unconfigured ones are not listed and `start`/`callback` answer 404. Every provider also needs the public base URL
+  (see **Callback URL**), otherwise it counts as unconfigured. Discord: `Auth:External:Discord:ClientId` and
+  `:ClientSecret` (env `Auth__External__Discord__ClientId`, ...). OAuth2 code + PKCE (S256), scope `identify`,
+  identity from `GET /users/@me` (`global_name`, else `username`).
+- **Steam** (`SteamLoginProvider`) is OpenID 2.0, not OAuth: `Auth:External:Steam:ApiKey` (env
+  `Auth__External__Steam__ApiKey`, a Steam Web API key; configured = key and public base URL set). The authorize URL is
+  `https://steamcommunity.com/openid/login` (`checkid_setup`, `identifier_select`, `realm` = origin of the public base URL,
+  `return_to` = callback + `?state=<state>`); the PKCE values of the shared flow are unused. The callback is accepted
+  only if `openid.mode=id_res`, `openid.return_to` is the exact URL sent, `openid.op_endpoint` is Steam's, `claimed_id`
+  matches `https://steamcommunity.com/openid/id/<17 digits>` (and `identity` equals it), Steam signed those fields
+  (`openid.signed`), and Steam answers `is_valid:true` when every `openid.*` field is posted back with
+  `openid.mode=check_authentication`; anything else is `providerError`. `openid.mode=cancel` is `cancelled` (the
+  provider throws `ExternalLoginCancelledException`). `ProviderUserId` is the SteamID64; the display name is the
+  `personaname` from `ISteamUser/GetPlayerSummaries/v2` and is empty (no name suggestion) when that call fails.
+- **Flow**: `POST /api/v1/auth/external/{provider}/start` (`{intent: login|link, returnUrl?, existingOwnerId?}`;
+  a bearer is required for `link`) stores a single-use `ExternalLoginStateEntity` (10 min, hashed state, PKCE
+  verifier, hash of a browser nonce) and returns `{redirectUrl, browserNonce}`. The browser keeps the nonce. The provider redirects
+  to `GET /api/v1/auth/external/{provider}/callback`, which resolves the identity and redirects the browser to the SPA's
+  `/auth/external/done?code=<code>` (or `?error=cancelled|invalidState|providerError`). The code is an
+  `ExternalLoginCodeEntity` (10 min, hashed, single use, carries the nonce hash). `POST /api/v1/auth/external/complete`
+  (`{code, browserNonce, userName?}`) exchanges it. The nonce must match the one from `start`, otherwise 400
+  `invalidCode` and the code stays usable: whoever merely holds a code (it travels in a URL) cannot complete it, so an
+  authorize URL approved in a victim's browser cannot log the attacker in or link the victim's identity to the
+  attacker's account. A `link` code can additionally only be completed with a bearer of the account it was started for
+  (401 `authentication_required` without one, 403 `forbidden` for another account; the code stays usable).
+  Consumption is atomic (`ConsumedAt` is a concurrency token and `/complete` runs under `WithConcurrencyRetry`), so of
+  parallel calls with one code exactly one succeeds and the rest get `invalidCode`; a lost unique-index race on the
+  identity is `invalidCode` too, on the username `userNameTaken`. Outcomes:
+  - known identity → `{status: "signedIn", auth, returnUrl}`
+  - new identity without `userName` → `{status: "nameRequired", provider, suggestedUserName}`, code not consumed
+  - new identity with `userName` (3–50 chars) → account created, identity linked, guest island claimed → `signedIn`
+  - intent `link` → `{status: "linked", provider, returnUrl}`
+  - errors (`{error}`): 400 `invalidCode`, 400 `invalidUserName`, 409 `userNameTaken`, 409 `identityLinkedElsewhere`,
+    409 `providerAlreadyLinked`, 403 `accountDisabled` (banned; a banned account's link code is consumed), 401
+    `authentication_required` and 403 `forbidden` (link only, see above)
+- **Cleanup**: each `start` deletes expired state and code rows, looking at the oldest 200 rows of each table only
+  (ids are time-ordered, the lifetime is fixed; the expiry is compared in memory).
+- **Callback URL**: `https://<public host>/api/v1/auth/external/<provider>/callback`, built by `ExternalLoginUrls` from
+  `Auth:External:PublicBaseUrl` (env `Auth__External__PublicBaseUrl`, the origin the API is reachable at, e.g.
+  `https://bjarnoy.example`; an absolute http(s) URL, a trailing slash is ignored) and never from the request: the Host
+  header and `X-Forwarded-Proto` are attacker-controlled (`AllowedHosts` is `*`, forwarded headers are trusted from
+  anywhere) and OpenID 2.0 has no registered redirect URI, so a request-derived `return_to` would let an assertion issued
+  for another site be replayed here. Discord's `redirect_uri` and Steam's `return_to` / `realm` all come from there; register
+  the Discord one at Discord. It is a separate setting from `ApiKeys:PublicBaseUrl` (that one only builds the approval
+  link and falls back to the request).
+- **Provider HTTP**: each provider's `HttpClient` has a 10 s timeout (`ExternalLoginHttp.Timeout`); a failure or timeout
+  is `providerError`.
+- **No automatic linking** by email (accounts store none): linking happens only while logged in.
+- **Accounts without a password**: `UserEntity.PasswordHash` is nullable; password login of such an account fails like
+  a wrong password. `POST /api/v1/auth/password` (`{newPassword, currentPassword?}`, bearer) sets one; the current
+  password is required (and checked) only if one is set; 400 `invalidPassword` otherwise.
+- **Links**: `GET /api/v1/auth/external/links` → `{hasPassword, links: [{provider, displayName, linkedAt}]}`;
+  `DELETE /api/v1/auth/external/links/{provider}` → 204, or 409 `lastLoginMethod` when no password is set and it is
+  the only link. The check and the delete run in one transaction that first writes the user row, so parallel
+  unlinks of one account are serialised and cannot remove the last two links.
+- **Guest island**: the claim of unclaimed settlements/armies by the browser's `existingOwnerId` lives in
+  `AuthService.CreateAccountAsync`, shared by password registration and external signup.
+- `returnUrl` must be a relative path starting with `/` (not `//`, not `/\`); anything else becomes `/`.
+- All of it is `ApiKeyForbidden` like the rest of the auth group. Entities: `UserExternalLoginEntity` (unique
+  `(Provider, ProviderUserId)` and `(UserId, Provider)`), `ExternalLoginStateEntity`, `ExternalLoginCodeEntity`.
+
+## Two-factor authentication (TOTP)
+
+Opt-in per account, authenticator app only (`TwoFactorService`, `Totp`, `TwoFactorEndpoints`). RFC 6238: HMAC-SHA1, 6
+digits, 30 s step, a code is accepted one step either side of the app's `TimeProvider` (±1). Codes are compared in
+constant time. The newest accepted step is stored (`UserEntity.TotpLastUsedStep`) and only a later step is accepted
+again, so a code cannot be replayed (nor an older one after a newer one); the store is one conditional UPDATE, so two
+requests racing with one code get one success. The tracker is told about the stored step too, so a later save of a stale
+`UserEntity` copy cannot write an older step over it.
+
+- **When it is asked**: password logins only. `POST /auth/login` with 2FA on answers `200 {status: "twoFactorRequired",
+  challenge}` and no tokens; without 2FA it answers the `AuthResponse` as before. Discord/Steam logins never ask
+  (`AuthService.SignInAsync`). The check is `TwoFactorService.VerifyCodeAsync(user, code)` (authenticator code or an unused
+  recovery code, wrong codes counted), meant to be reused by other flows (e.g. an itch.io login that wants password or TOTP).
+- **Challenge**: random, stored hashed (`TwoFactorChallengeEntity`), single use, valid 5 min, burned after 5 wrong codes.
+  The attempt is reserved before the code is looked at (one conditional UPDATE of `FailedAttempts`), so parallel guesses
+  cannot all get through a check-then-increment: at most 5 per challenge are checked.
+  `POST /auth/login/2fa` `{challenge, code}` → `AuthResponse`. Errors `{error}`: 401 `invalidChallenge` (unknown, used,
+  expired, burned), 401 `invalidCode`, 429 `tooManyAttempts`, 403 `user_banned`. `/auth/login/2fa` is public (before a
+  session exists); everything under `/auth/2fa` needs a bearer. All of it is `ApiKeyForbidden` like the auth group.
+- **Per-account limit**: 10 wrong codes in 15 minutes (`TwoFactorFailureEntity`, every wrong code anywhere: login,
+  enable, disable, recovery codes) → 429 `tooManyAttempts`, even for a right code, until the window has passed. A check
+  first inserts its failure row, then counts, and gives the row back on a right code or a refusal: of any number of parallel
+  requests only the first ten can see a count within the limit. A refused request also gives its challenge attempt back. The
+  window is compared as unix seconds. Each new challenge deletes old
+  failure rows and prunes spent challenges (oldest 200 rows).
+- **Secret**: 20 random bytes, base32 in the QR/otpauth URI (`otpauth://totp/Bjarnøy:<username>?...issuer=Bjarnøy`),
+  stored encrypted with ASP.NET Data Protection (`UserEntity.TotpSecretEncrypted`). The key ring is kept in the
+  database (`PersistKeysToDbContext<GameDbContext>`, table `DataProtectionKeys`), so it survives redeploys and is shared by
+  instances. The keys are not encrypted themselves (no XML encryptor, ASP.NET logs a warning): this protects against partial
+  leaks, not against a dump of the whole database. Do not wipe that table: every stored secret becomes unreadable. The setup is app-wide, so anything else using Data Protection gets the persistent keys too (nothing else in the app did). ASP.NET's eager key-ring read at host start is removed in `Program.cs` (it would query the database before the migrations ran); the ring is read when a secret is first protected.
+- **Recovery codes**: 10 per account, 10 characters of base32 shown as `XXXXX-XXXXX`, stored as `AuthService.HashToken` of
+  the normalized code (spaces, dashes and case ignored), single use (`UserRecoveryCodeEntity.UsedAt`). A six-digit input
+  is an authenticator code, anything else a recovery code.
+- **Endpoints** (bearer): `GET /auth/2fa` → `{enabled, recoveryCodesLeft}`; `POST /auth/2fa/setup` `{password?}` →
+  `{secret, otpauthUri}` (pending until enabled; a repeated setup replaces the pending secret; the current password is
+  required when the account has one, 400 `invalidPassword`; accounts without one need none; 409 `alreadyEnabled`);
+  `POST /auth/2fa/enable` `{code, refreshToken?}` → `{recoveryCodes}` (shown once; 409 `setupRequired`, 400 `invalidCode`;
+  switching on revokes every other refresh token of the account and keeps the one named in `refreshToken`, all of them when
+  it is left out; disabling leaves sessions alone). Setup and enable are conditional writes: a setup racing an enable cannot
+  replace the secret that was confirmed, and recovery-code replacement, enable and disable each run in one transaction;
+  `POST /auth/2fa/disable` `{code}` → 204 (authenticator or recovery code; 409 `notEnabled`);
+  `POST /auth/2fa/recovery-codes` `{code}` → ten new codes, the old ones stop working.
+- **Admin reset**: `POST /api/v1/admin/users/{id}/two-factor/reset` (admin, `ApiKeyForbidden`: a key cannot lower an account's protection)
+  → 204, 404 for an unknown user. Clears secret, step, recovery codes, challenges and failures, revokes all the user's refresh tokens, and logs an information line with the admin and the user id (there
+  is no audit table). `AdminUserResponse.twoFactorEnabled` tells the admin view whether to offer it.
+- Entities and migration: three columns on `users`, tables `user_recovery_codes`, `two_factor_challenges`,
+  `two_factor_failures`, and `DataProtectionKeys`.
 
 ## Not in here yet
 

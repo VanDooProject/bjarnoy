@@ -113,7 +113,7 @@ async function runSimulation() {
       <span class="brand">{{ $t('common.brand.name') }}</span>
       <div class="topbar-actions">
         <LocaleSwitcher />
-        <router-link to="/reports" class="back">{{ $t('simulator.back') }}</router-link>
+        <router-link to="/settlement?reports" class="back">{{ $t('simulator.back') }}</router-link>
       </div>
     </header>
 
@@ -128,7 +128,11 @@ async function runSimulation() {
           <h2>{{ $t('simulator.premium.title') }}</h2>
           <p v-if="premiumRequired">{{ $t('simulator.premium.rejected') }}</p>
           <p v-else>{{ $t('simulator.premium.notPremium') }}</p>
-          <p class="honest-note">{{ $t('simulator.premium.honestNote') }}</p>
+          <i18n-t keypath="simulator.premium.honestNote" tag="p" class="honest-note" scope="global">
+            <template #link>
+              <RouterLink to="/docs/premium">{{ $t('simulator.premium.honestNoteLink') }}</RouterLink>
+            </template>
+          </i18n-t>
         </div>
 
         <form class="sim-form" @submit.prevent="runSimulation">

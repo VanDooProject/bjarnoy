@@ -2,9 +2,6 @@
 // which live in the backend only. Keep these in step with the C# files named on each line.
 import type { ResourceLine } from '../../api/types';
 
-/** `SettlementService.MinimumSpacing`: hexes between a new settlement and every other settlement's claim border. */
-export const MINIMUM_SPACING = 15;
-
 /** `BuildingCatalogue.BaseStorageCapacity`: storage per resource before any storage building. */
 export const BASE_STORAGE = 500;
 

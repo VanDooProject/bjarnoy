@@ -19,7 +19,6 @@ function testRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
-      { path: '/leaderboards', name: 'leaderboards', component: { template: '<div />' } },
     ],
   });
 }
@@ -55,7 +54,7 @@ describe('RouteModal', () => {
   it('covers the map while mounted on a phone-size screen, and releases it on unmount', async () => {
     setIsMobile(true);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
@@ -68,7 +67,7 @@ describe('RouteModal', () => {
   it('does not cover the map on desktop, where it stays visible behind the backdrop', async () => {
     setIsMobile(false);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
@@ -79,55 +78,55 @@ describe('RouteModal', () => {
 
   it('renders the slotted content', async () => {
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
     expect(wrapper.find('.modal-body-content').text()).toBe('content');
   });
 
-  it('closes on backdrop click, going back to the stashed backgroundView', async () => {
+  it('closes on backdrop click, back to the page underneath', async () => {
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/leaderboards', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
     await wrapper.find('.modal-backdrop').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
-  it('closing on a directly-loaded route (no backgroundView) replaces with /settlement', async () => {
+  it('closing on a directly-loaded URL replaces it with the page without the window key', async () => {
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
     await wrapper.find('.modal-backdrop').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('closes on Escape', async () => {
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/leaderboards', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
     await wrapper.find('[role="dialog"]').trigger('keydown', { key: 'Escape' });
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('shows a close (X) button, no back chevron, on desktop', async () => {
     setIsMobile(false);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
@@ -139,7 +138,7 @@ describe('RouteModal', () => {
   it('shows a back chevron and the title, no close button, on mobile', async () => {
     setIsMobile(true);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router, 'Leaderboards');
@@ -154,7 +153,7 @@ describe('RouteModal', () => {
     setIsMobile(true);
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/leaderboards', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mountModal(router);
@@ -162,12 +161,12 @@ describe('RouteModal', () => {
     await wrapper.find('.back-button').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
   it('draws the shared × only when the content does not bring its own header, and hands it `close` otherwise', async () => {
     setIsMobile(false);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mount(RouteModal, {
@@ -182,13 +181,13 @@ describe('RouteModal', () => {
     expect(wrapper.find('.modal-panel--wide').exists()).toBe(true);
     await wrapper.find('.own-close').trigger('click');
     await flushPromises();
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('keeps the shared header bar on a phone even when the content draws its own header on desktop', async () => {
     setIsMobile(true);
     const router = testRouter();
-    await router.push('/leaderboards');
+    await router.push('/settlement?leaderboards');
     await router.isReady();
 
     const wrapper = mount(RouteModal, {

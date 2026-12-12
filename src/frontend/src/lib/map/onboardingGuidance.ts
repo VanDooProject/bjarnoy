@@ -197,6 +197,34 @@ export function snapToOfferedPlot(clicked: AxialCoord, offered: readonly AxialCo
   return adjacent.length === 1 ? adjacent[0] : null;
 }
 
+/**
+ * The plot a live-mode click on the pre-founding preview founds on, or null for a miss: the clicked hex itself when
+ * it is one of the `offered` plots (drawn and highlighted) and still an open start position, else the
+ * `snapToOfferedPlot` near-miss. A start position that isn't offered (outside the drawn crop) never founds.
+ */
+export function foundingPlotForClick(
+  clicked: AxialCoord,
+  offered: readonly AxialCoord[],
+  isOpenStartPosition: (c: AxialCoord) => boolean,
+): AxialCoord | null {
+  const isOffered = offered.some((c) => c.q === clicked.q && c.r === clicked.r);
+  if (isOffered && isOpenStartPosition(clicked)) return clicked;
+  return snapToOfferedPlot(clicked, offered);
+}
+
+/**
+ * The start plots to offer and highlight: the suggested `plot` plus those `alternatives` that lie inside the drawn
+ * preview `crop` (an alternative outside it would be highlighted off the island's drawn tiles).
+ */
+export function offeredPlotsInCrop(
+  plot: AxialCoord,
+  alternatives: readonly AxialCoord[],
+  crop: readonly AxialCoord[],
+): AxialCoord[] {
+  const inCrop = new Set(crop.map((c) => `${c.q},${c.r}`));
+  return [plot, ...alternatives.filter((a) => inCrop.has(`${a.q},${a.r}`))];
+}
+
 export interface GuidedRingStep {
   /** Which bubble the pointer aims at: the Build hub, the category holding the building, or the building itself. */
   kind: 'build' | 'category' | 'building';

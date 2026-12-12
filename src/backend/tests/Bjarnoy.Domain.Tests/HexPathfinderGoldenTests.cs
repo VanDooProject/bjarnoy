@@ -97,6 +97,15 @@ public class HexPathfinderGoldenTests
     }
 
     [Fact]
+    public void The_fixture_covers_a_bear_rapids_ford_a_bridge_on_it_and_a_guarded_bridge_that_shuts_a_stranger_out()
+    {
+        var byName = Fixture.FindPathCases.ToDictionary(c => c.Name);
+        Assert.Equal([0.0, 5.0, 10.0], byName["ford_crosses_a_wide_river_at_9"].ExpectedCumulativeHours);
+        Assert.Equal(1.25, byName["ford_with_a_kings_bridge_costs_the_bridge_price"].ExpectedCumulativeHours![1], 9);
+        Assert.Null(byName["ford_with_a_guarded_bridge_stops_a_stranger"].ExpectedPath);
+    }
+
+    [Fact]
     public void The_fixture_covers_a_half_and_half_step_and_an_origin_that_is_left_at_its_own_price()
     {
         var byName = Fixture.FindPathCases.ToDictionary(c => c.Name);
@@ -122,17 +131,19 @@ public class HexPathfinderGoldenTests
             ?? throw new InvalidOperationException("river-pathing-golden.json deserialized to null.");
 
         var terrain = raw.Terrain.ToDictionary(kv => kv.Key, kv => ParseTerrain(kv.Value));
-        var rivers = new RiverIndex(raw.RiverTiles.Select(ToRiverTile));
+        var rivers = new RiverIndex(raw.RiverTiles.Select(ToRiverTile), raw.Fords.Select(f => new HexCoord(f.Q, f.R)));
         // The wall owner is the one owner key the fixture's walls carry; "enemy" armies walk for someone else.
         var walls = new PalisadeIndex(
             raw.Walls.Select(w => new StandingWall(new HexCoord(w.Q, w.R), w.Gate, Owner)),
             c => terrain.GetValueOrDefault(Key(c), Terrain.Sea),
-            rivers.IsWide);
+            rivers.IsWide,
+            isRiver: rivers.IsRiver);
         // The bridges share the walls' owner; the "friend" army belongs to another owner the bridge owner is friends with.
         var bridges = new BridgeIndex(
             raw.Bridges.Select(b => new StandingBridge(new HexCoord(b.Q, b.R), b.Level, Owner)),
             c => terrain.GetValueOrDefault(Key(c), Terrain.Sea),
-            (a, b) => (a == Owner && b == Friend) || (a == Friend && b == Owner));
+            (a, b) => (a == Owner && b == Friend) || (a == Friend && b == Owner),
+            rivers.Fords);
         return new GoldenFixture(terrain, rivers, new LandRouteIndex(walls, bridges), raw.FindPathCases);
     }
 
@@ -192,6 +203,8 @@ public class HexPathfinderGoldenTests
         public List<RiverTileDto> RiverTiles { get; set; } = [];
 
         public List<WallDto> Walls { get; set; } = [];
+
+        public List<HexCoordDto> Fords { get; set; } = [];
 
         public List<BridgeDto> Bridges { get; set; } = [];
 

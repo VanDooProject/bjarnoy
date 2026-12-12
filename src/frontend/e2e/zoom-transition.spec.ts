@@ -19,7 +19,7 @@ import { DEFAULT_ENTER_SETTLEMENT_ZOOM } from '../src/lib/map/zoomTransition';
 // (player.ts's own remarks — its WorldModel is pure in-memory) — every
 // navigation here that needs to stay founded uses a real client-side click
 // (HudNav), never `page.goto`, for the same reason WorldMapPage.enter now does
-// (see helpers.ts).
+// (see WorldMapPage.ts).
 async function clickNav(page: Page, label: string): Promise<void> {
   await page.locator('.hud-nav a.link', { hasText: label }).click();
 }
@@ -122,7 +122,7 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
     await expect(page).toHaveURL(/\/settlement\?debug=1#world(&.*)?$/);
   });
 
-  test('opening Reports from the world map keeps the world map behind the modal', async ({ page }) => {
+  test('opening a window from the world map keeps the world map behind the modal', async ({ page }) => {
     test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
     const world = await WorldMapPage.open(page);
     const rendererMode = () =>
@@ -132,9 +132,9 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
       });
     expect(await rendererMode()).toBe('world');
 
-    await clickHudMenuEntry(page, 'Reports');
-    await expect(page).toHaveURL(/\/reports$/);
-    await expect(page.getByTestId('reports-modal')).toBeVisible();
+    await clickHudMenuEntry(page, 'Guild');
+    await expect(page).toHaveURL(/\/settlement\?guild#world(&.*)?$/);
+    await expect(page.getByRole('dialog')).toBeVisible();
     // Give a wrong mode switch the frames it would need to happen.
     await page.waitForTimeout(500);
     expect(await rendererMode()).toBe('world');
@@ -160,7 +160,7 @@ test.describe('zoom-driven world/settlement transition', { tag: '@g3' }, () => {
 
     // Navigate away from both map routes entirely — the renderer must tear
     // down, not just sit hidden (see useHexMapRenderer's onBeforeUnmount).
-    // Docs, not a modal route (reports/leaderboards/guild/profile): those
+    // Docs, not a modal window (reports/leaderboards/guild/profile): those
     // open over the map and deliberately keep it mounted underneath.
     await clickHudMenuEntry(page, 'Docs');
     await expect(page).toHaveURL(/\/docs/);

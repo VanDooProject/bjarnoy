@@ -128,11 +128,11 @@ describe('LoginView world linkage', () => {
     await submit(wrapper);
 
     const button = wrapper.find('button[type="submit"]');
-    expect(button.text()).toBe('Loading your realm…');
+    expect(button.text()).toBe('Loading your settlement…');
     expect(button.attributes('disabled')).toBeDefined();
     expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined();
     // The map overlay narrates the restore.
-    expect(wrapper.find('[data-testid="map-status-overlay"]').text()).toContain('Welcome back, ragnar. Loading your realm…');
+    expect(wrapper.find('[data-testid="map-status-overlay"]').text()).toContain('Welcome back, ragnar. Loading your settlement…');
 
     await wrapper.find('form').trigger('submit.prevent');
     await flushPromises();
@@ -157,7 +157,7 @@ describe('LoginView world linkage', () => {
 
     const overlay = wrapper.find('[data-testid="map-status-overlay"]');
     expect(overlay.attributes('data-state')).toBe('error');
-    expect(overlay.text()).toContain("You're logged in, but your realm didn't load");
+    expect(overlay.text()).toContain("You're logged in, but your settlement didn't load");
     expect(router.currentRoute.value.path).toBe('/login');
 
     await overlay.find('button.retry').trigger('click');

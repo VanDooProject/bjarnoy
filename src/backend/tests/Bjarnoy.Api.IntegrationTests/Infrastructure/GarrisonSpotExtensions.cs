@@ -13,7 +13,7 @@ internal static class GarrisonSpotExtensions
     public static async Task<HexPointRequest> SpotOfAsync(this HttpClient client, Guid settlementId, CancellationToken cancellationToken)
     {
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, cancellationToken);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, cancellationToken);
         return settlement!.Spot();
     }
 }

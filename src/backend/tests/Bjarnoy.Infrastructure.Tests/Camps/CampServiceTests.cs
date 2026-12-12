@@ -6,34 +6,35 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Camps;
 
 /// <summary>
-/// <see cref="CampService"/> against a real (in-memory SQLite) model: the camp/state join, the realm and
+/// <see cref="CampService"/> against a real PostgreSQL model: the camp/state join, the realm and
 /// building facts, the blocking index for the build rule, and the upsert. Plus the entities' domain round trips.
 /// </summary>
 public sealed class CampServiceTests : IDisposable
 {
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public CampServiceTests()
+    public CampServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static WorldEntity NewWorld() => new() { Name = $"w-{Guid.NewGuid():N}", MaxPlayers = 100 };
 
@@ -119,11 +120,36 @@ public sealed class CampServiceTests : IDisposable
         await db.SaveChangesAsync(Ct);
         var service = new CampService(db);
 
-        Assert.Equal(2, (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Count);
+        Assert.Equal(2, (await service.LoadCampsAsync(world.Id, T0, includeWasted: true, cancellationToken: Ct)).Count);
         Assert.Equal(a.Id, (await service.LoadCampsAsync(world.Id, T0, a.Id, cancellationToken: Ct)).Single().IslandId);
         Assert.Equal(
             CampFamilies.Wolfden,
             (await service.LoadCampsAsync(world.Id, T0, includeWasted: false, cancellationToken: Ct)).Single().Camp.Family);
+    }
+
+    [Fact]
+    public async Task The_camps_of_wasted_islands_stay_hidden_until_the_endboss_has_triggered()
+    {
+        await using var db = CreateContext();
+        var world = NewWorld();
+        db.Worlds.Add(world);
+        var wasted = NewIsland(world.Id, 0, Record(50, 0, CampFamilies.Naglfar));
+        wasted.IsWasted = true;
+        db.Islands.AddRange(NewIsland(world.Id, 1, Record(10, 0)), wasted);
+        await db.SaveChangesAsync(Ct);
+        var service = new CampService(db);
+
+        // Before the reveal the default load, the single-camp lookup and the building-block index all ignore the hidden island.
+        Assert.Equal(CampFamilies.Wolfden, (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Single().Camp.Family);
+        Assert.Null(await service.FindCampAsync(world.Id, new HexCoord(50, 0), T0, Ct));
+        Assert.False((await service.LoadBlockingIndexAsync(world.Id, T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
+
+        world.EndbossTriggeredAt = T0;
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Equal(2, (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Count);
+        Assert.Equal(CampFamilies.Naglfar, (await service.FindCampAsync(world.Id, new HexCoord(50, 0), T0, Ct))!.Camp.Family);
+        Assert.True((await service.LoadBlockingIndexAsync(world.Id, T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
     }
 
     [Fact]
@@ -155,7 +181,7 @@ public sealed class CampServiceTests : IDisposable
         var (home, homeUser) = NewSettlement(world.Id, island.Id, 0, 0,
             new PlacedBuildingEntity { Q = 1, R = 0, Type = BuildingType.Farm, Level = 1 });
         var (far, farUser) = NewSettlement(world.Id, island.Id, 100, 0);
-        db.Users.AddRange(homeUser, farUser);
+        db.AddUsers(homeUser, farUser);
         db.Settlements.AddRange(home, far);
         await db.SaveChangesAsync(Ct);
 
@@ -177,7 +203,7 @@ public sealed class CampServiceTests : IDisposable
         db.Worlds.Add(world);
         db.Islands.Add(island);
         var (home, user) = NewSettlement(world.Id, island.Id, 0, 0);
-        db.Users.Add(user);
+        db.AddUsers(user);
         db.Settlements.Add(home);
         db.CampStates.Add(CampStateEntity.FromDomain(
             world.Id, new HexCoord(1, 0), new CampState(CampGarrison.Empty, T0, T0, T0.AddHours(24), 1)));
@@ -254,7 +280,7 @@ public sealed class CampServiceTests : IDisposable
         {
             db.Worlds.Add(world);
             db.Islands.Add(island);
-            db.Users.Add(user);
+            db.AddUsers(user);
             db.Settlements.Add(home);
             var reportEntity = CampReportEntity.FromDomain(report);
             reportEntity.OwnerId = home.OwnerId;

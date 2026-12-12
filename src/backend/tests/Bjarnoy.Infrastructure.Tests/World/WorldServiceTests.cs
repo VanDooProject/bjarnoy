@@ -2,7 +2,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -29,24 +29,25 @@ public class WorldServiceTests : IDisposable
     private static WorldGenerationOptions SmallWorld(int seed) =>
         WorldGenerationOptions.Compact(seed, 200) with { IslandChance = 0.3 };
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly GameDbContext _dbContext;
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
+    private readonly WorldDbContext _dbContext;
     private readonly TestTimeProvider _time = new(DateTimeOffset.UtcNow);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldServiceTests()
+    public WorldServiceTests(PostgresTestServer postgres)
     {
-        _connection.Open();
-        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options;
-        _dbContext = new GameDbContext(dbOptions);
-        _dbContext.Database.EnsureCreated();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
+        var dbOptions = new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options;
+        _dbContext = new WorldDbContext(dbOptions);
     }
 
     public void Dispose()
     {
         _dbContext.Dispose();
-        _connection.Dispose();
+        _postgres.DropDatabase(_connectionString);
     }
 
     private WorldService CreateService() =>
@@ -54,8 +55,8 @@ public class WorldServiceTests : IDisposable
 
     /// <summary>
     /// A radius larger than ~300 is used on purpose: at a tiny radius a random seed can
-    /// draw no island at all, which <c>SeedDefaultWorldIfNoneAsync</c> would swallow as a
-    /// lost race and leave this test flaky.
+    /// draw no island at all, which <c>SeedDefaultWorldIfNoneAsync</c> reports as a
+    /// failure and would leave this test flaky.
     /// </summary>
     [Fact]
     public async Task Seeding_the_default_world_with_a_radius_stores_that_radius()
@@ -66,6 +67,24 @@ public class WorldServiceTests : IDisposable
 
         var world = await _dbContext.Worlds.SingleAsync(Ct);
         Assert.Equal(1000, world.Radius);
+    }
+
+    /// <summary>
+    /// Regression test: seeding used to swallow every <see cref="WorldCreationException"/>
+    /// as a race lost to another replica, including "no seed produced islands", so the
+    /// <c>--ensure-world</c> migrator could only say "No world was created" without a reason.
+    /// No world can fit in radius 1, so every auto-drawn seed misses.
+    /// </summary>
+    [Fact]
+    public async Task Seeding_where_no_seed_produces_islands_fails_with_the_reason()
+    {
+        var service = CreateService();
+
+        var ex = await Assert.ThrowsAsync<WorldCreationException>(
+            () => service.SeedDefaultWorldIfNoneAsync("tiny-world", NullLogger.Instance, radius: 1, Ct));
+
+        Assert.Contains("no islands", ex.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.False(await _dbContext.Worlds.AnyAsync(Ct));
     }
 
     [Fact]

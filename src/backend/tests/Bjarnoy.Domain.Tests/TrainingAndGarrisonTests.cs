@@ -56,7 +56,7 @@ public class TrainingAndGarrisonTests
         // The settler price is flat: it does not scale with the settlements a player holds.
         var settlement = Found(
             longhouseLevel: 10, stock: 10_000,
-            extraBuildings: new PlacedBuilding(new HexCoord(8, 8), BuildingType.CartWorkshop, 1));
+            extraBuildings: new PlacedBuilding(new HexCoord(8, 8), BuildingType.CartWorkshop, 5));
         var order = Plan(settlement, UnitType.Settler, 5, T0);
 
         var queued = settlement.EnqueueTraining([order], T0);
@@ -163,7 +163,7 @@ public class TrainingAndGarrisonTests
     }
 
     [Fact]
-    public void A_completed_batch_lands_in_the_garrison_all_at_once()
+    public void A_completed_batch_is_fully_in_the_garrison_and_leaves_the_queue()
     {
         var settlement = Found();
         var order = Plan(settlement, UnitType.Thrall, 3, T0);
@@ -180,22 +180,107 @@ public class TrainingAndGarrisonTests
     }
 
     [Fact]
-    public void A_batch_still_in_progress_shows_partial_progress_but_nothing_in_the_garrison()
+    public void Each_unit_joins_the_garrison_the_instant_it_finishes_while_the_order_stays_queued()
     {
         var settlement = Found();
-        var order = Plan(settlement, UnitType.Thrall, 4, T0);
+        var order = Plan(settlement, UnitType.Thrall, 10, T0);
         var queued = settlement.EnqueueTraining([order], T0);
 
-        var midway = order.StartedAt + TimeSpan.FromTicks(order.PerUnitDuration.Ticks * 2);
-        var result = queued.SettleTo(midway);
+        var at = order.StartedAt + order.PerUnitDuration * 4.5;
+        var result = queued.SettleTo(at);
 
-        // Half the batch's time has passed, so CompletedCount says 2 — purely
-        // a display computation, per TrainingOrder's remarks — but nothing is
-        // due yet, so nothing is written and the garrison is still empty.
-        Assert.False(result.Changed);
-        Assert.Empty(queued.Garrison);
-        var stillQueued = Assert.Single(queued.TrainingQueue);
-        Assert.Equal(2, stillQueued.CompletedCount(midway));
+        Assert.True(result.Changed);
+        Assert.Equal(4, Assert.Single(result.Settlement.Garrison).Count);
+        var stillQueued = Assert.Single(result.Settlement.TrainingQueue);
+        Assert.Equal(order.Id, stillQueued.Id);
+        Assert.Equal(4, stillQueued.Delivered);
+        Assert.Empty(result.TrainingCompleted);
+    }
+
+    [Fact]
+    public void Admin_instant_finish_after_a_partial_delivery_adds_only_the_remaining_units()
+    {
+        var settlement = Found();
+        var order = Plan(settlement, UnitType.Thrall, 10, T0);
+        var at = order.StartedAt + order.PerUnitDuration * 4.5;
+        var partly = settlement.EnqueueTraining([order], T0).SettleTo(at).Settlement;
+
+        var result = partly.WithQueuesDueAt(at).SettleTo(at);
+
+        Assert.Empty(result.Settlement.TrainingQueue);
+        Assert.Equal(10, Assert.Single(result.Settlement.Garrison).Count);
+    }
+
+    [Fact]
+    public void Settling_in_steps_delivers_every_unit_exactly_once_and_then_drops_the_order()
+    {
+        var settlement = Found();
+        var order = Plan(settlement, UnitType.Thrall, 10, T0);
+        var s = settlement.EnqueueTraining([order], T0);
+
+        s = s.SettleTo(order.StartedAt + order.PerUnitDuration * 4.5).Settlement;
+        s = s.SettleTo(order.StartedAt + order.PerUnitDuration * 6.5).Settlement;
+        Assert.Equal(6, Assert.Single(s.Garrison).Count);
+        Assert.Equal(6, Assert.Single(s.TrainingQueue).Delivered);
+
+        // Settling the same instant again changes nothing.
+        Assert.False(s.SettleTo(order.StartedAt + order.PerUnitDuration * 6.5).Changed);
+
+        var final = s.SettleTo(order.CompletesAt);
+
+        Assert.Equal(10, Assert.Single(final.Settlement.Garrison).Count);
+        Assert.Empty(final.Settlement.TrainingQueue);
+        Assert.Equal(order.Id, Assert.Single(final.TrainingCompleted).Id);
+    }
+
+    [Fact]
+    public void Settling_in_one_step_or_in_many_gives_the_same_garrison_and_food_rate()
+    {
+        var settlement = Found();
+        var order = Plan(settlement, UnitType.Thrall, 7, T0);
+        var queued = settlement.EnqueueTraining([order], T0);
+
+        var oneStep = queued.SettleTo(order.CompletesAt).Settlement;
+        var many = queued;
+        for (var i = 1; i <= 7; i++)
+        {
+            many = many.SettleTo(order.StartedAt + order.PerUnitDuration * (i - 0.5)).Settlement;
+        }
+
+        many = many.SettleTo(order.CompletesAt).Settlement;
+
+        Assert.Equal(oneStep.Garrison.Single().Count, many.Garrison.Single().Count);
+        Assert.Equal(oneStep.Resources.RatePerHour.Food, many.Resources.RatePerHour.Food, 6);
+        Assert.Equal(oneStep.Resources.At(order.CompletesAt).Food, many.Resources.At(order.CompletesAt).Food, 6);
+    }
+
+    [Fact]
+    public void Delivered_units_count_for_upkeep_from_the_instant_they_finish()
+    {
+        var settlement = Found(longhouseLevel: 1);
+        var order = Plan(settlement, UnitType.Thrall, 10, T0);
+        var queued = settlement.EnqueueTraining([order], T0);
+        var (grossProduction, _) = BuildingCatalogue.Totals([(BuildingType.Longhouse, 1)]);
+
+        var settled = queued.SettleTo(order.StartedAt + order.PerUnitDuration * 3.5).Settlement;
+
+        Assert.Equal(
+            grossProduction.Food - UnitCatalogue.Get(UnitType.Thrall).UpkeepPerHour * 3,
+            settled.Resources.RatePerHour.Food, 6);
+    }
+
+    [Fact]
+    public void NextUnitAt_is_the_finish_of_the_first_undelivered_unit()
+    {
+        var order = new TrainingOrder
+        {
+            Id = Guid.NewGuid(), BuildingCoord = Centre, UnitType = UnitType.Thrall, Count = 3,
+            StartedAt = T0, PerUnitDuration = TimeSpan.FromMinutes(10),
+        };
+
+        Assert.Equal(T0.AddMinutes(10), order.NextUnitAt);
+        Assert.Equal(T0.AddMinutes(30), (order with { Delivered = 2 }).NextUnitAt);
+        Assert.Null((order with { Delivered = 3 }).NextUnitAt);
     }
 
     [Fact]

@@ -1,29 +1,23 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
-import { useWorldStore } from '../stores/world';
+import { passwordRedirect } from '../lib/externalReturnUrl';
 import { useLoginForm } from '../composables/useLoginForm';
 import { useLoginRestoreOverlay } from '../composables/useLoginRestoreOverlay';
-import { useLoginFlowStore } from '../stores/loginFlow';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
 import type { MessageSchema } from '../i18n/schema';
 import LocaleSwitcher from '../components/LocaleSwitcher.vue';
+import ExternalLoginButtons from '../components/auth/ExternalLoginButtons.vue';
 import LoginFields from '../components/auth/LoginFields.vue';
 import MapStatusOverlay from '../components/map/MapStatusOverlay.vue';
 
-const world = useWorldStore();
 const router = useRouter();
 const route = useRoute();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-const { userName, password, submit, restoreRealmIfAny } = useLoginForm();
+const { userName, password, submit, loginSteps } = useLoginForm();
 const overlay = useLoginRestoreOverlay();
-const flow = useLoginFlowStore();
-// Leaving with a failed restore must not leave the flow busy for the next visit.
-onUnmounted(() => {
-  if (flow.restoreError !== null) flow.reset();
-});
 useUnsavedInput(() => userName.value !== '' || password.value !== '');
 
 // Login↔world linkage (docs/plans/returning-player-world-switching.md):
@@ -39,26 +33,7 @@ const linkedWorldName = computed(() => (typeof route.query.worldName === 'string
 function onSubmit() {
   // Snapshot: the restore and the redirect run after awaits, by when the live
   // route query may already be a different one.
-  const worldId = linkedWorldId.value;
-  const redirect = worldId ? '/' : typeof route.query.redirect === 'string' ? route.query.redirect : '/';
-  return submit({
-    restore: async () => {
-      if (worldId) {
-        // Same mechanism WorldPickerView.vue's own `joinOrReturn` uses: joins
-        // (or returns to) the linked world, then lands in the
-        // founding/settlement flow for it.
-        await world.joinWorld(worldId);
-      } else {
-        // Player logout/login gate: a plain login (no linked world) still needs
-        // this account's realm in whatever world is already loaded restored
-        // before landing back in the game — see useLoginForm's own comment.
-        await restoreRealmIfAny();
-      }
-    },
-    done: async () => {
-      await router.push(redirect);
-    },
-  });
+  return submit(loginSteps({ worldId: linkedWorldId.value, redirect: passwordRedirect(route) }));
 }
 
 // Lets the Aspire dashboard's "Log in as admin" dev-only link carry the
@@ -92,6 +67,7 @@ onMounted(() => {
               : t('login.continueInWorldGeneric')
           }}
         </p>
+        <ExternalLoginButtons />
         <LoginFields
           v-model:user-name="userName"
           v-model:password="password"

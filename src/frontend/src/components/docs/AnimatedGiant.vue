@@ -9,7 +9,7 @@
 // `giantFamilyHasClip` gate decides whether a family gets this treatment at
 // all (today just the wasted volcano; the wasted Utgard ruin has no clips
 // and stays a plain `<AtlasSprite>`).
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed } from 'vue';
 import { isoGridPosition } from '../../lib/hex/geometry';
 import { atlasBackgroundStyle, type AtlasBackgroundStyle } from '../../lib/map/atlas';
 import { giantCoverage, type GiantPart } from '../../lib/map/giantTiles';
@@ -25,6 +25,8 @@ import {
 } from '../../lib/docs/wastedIsland';
 import { clipFrameIndex, clipTimingOf } from '../../lib/map/clipPlayback';
 import { useAnimationClock } from '../../composables/useAnimationClock';
+import { useContainFit } from '../../composables/useContainFit';
+import { boundsOfBoxes } from '../../lib/docs/containBounds';
 
 const props = defineProps<{
   /** The top-part family (e.g. `giantvolcano_wasted`) — whichever state (living/wasted) the card is showing. */
@@ -133,89 +135,28 @@ function topSpriteFor(entry: PartLayout): { box: SpriteGeom; style: AtlasBackgro
   return topSprites.value.get(entry.part) ?? entry.top;
 }
 
-// --- Bounds + contain-fit scale -------------------------------------------
-
-const bounds = computed(() => {
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  const grow = (x: number, y: number) => {
-    if (x < minX) minX = x;
-    if (y < minY) minY = y;
-    if (x > maxX) maxX = x;
-    if (y > maxY) maxY = y;
-  };
-  for (const entry of layout.value) {
-    const clipBoxes = entry.clip ? [...entry.clip.frames.map((f) => f.box), entry.clip.rest?.box] : [];
-    for (const box of [entry.plate?.box, entry.top?.box, ...clipBoxes]) {
-      if (!box) continue;
-      grow(box.left, box.top);
-      grow(box.left + box.width, box.top + box.height);
-    }
-  }
-  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, width: TILE_W, height: TOP_FACE_H };
-  return { minX, minY, width: maxX - minX, height: maxY - minY };
-});
-
-function positionStyle(box: SpriteGeom): {
-  left: string;
-  top: string;
-  width: string;
-  height: string;
-} {
-  const b = bounds.value;
-  return {
-    left: `${box.left - b.minX}px`,
-    top: `${box.top - b.minY}px`,
-    width: `${box.width}px`,
-    height: `${box.height}px`,
-  };
-}
-
-const rootEl = shallowRef<HTMLElement | null>(null);
-const containerSize = ref({ w: 0, h: 0 });
-let resizeObserver: ResizeObserver | null = null;
-
-onMounted(() => {
-  if (rootEl.value && typeof ResizeObserver !== 'undefined') {
-    resizeObserver = new ResizeObserver((entries) => {
-      const entry = entries[0];
-      if (entry)
-        containerSize.value = {
-          w: entry.contentRect.width,
-          h: entry.contentRect.height,
-        };
-    });
-    resizeObserver.observe(rootEl.value);
-    containerSize.value = {
-      w: rootEl.value.clientWidth,
-      h: rootEl.value.clientHeight,
-    };
-  }
-});
-onBeforeUnmount(() => resizeObserver?.disconnect());
-
+// --- Bounds + contain-fit scale (shared with PeakPiece.vue) ----------------
 // Contain-fit (not just width, like WastedIsland's own scale): this sits in
 // a fixed-height card box rather than a full-width page section, so both
 // dimensions can constrain it depending on the giant's own aspect ratio.
-const scale = computed(() => {
-  const { w, h } = containerSize.value;
-  const b = bounds.value;
-  if (!w || !h || !b.width || !b.height) return 1;
-  return Math.min(w / b.width, h / b.height);
-});
+
+const bounds = computed(() =>
+  boundsOfBoxes(
+    layout.value.flatMap((entry) => {
+      const clipBoxes = entry.clip ? [...entry.clip.frames.map((f) => f.box), entry.clip.rest?.box] : [];
+      return [entry.plate?.box, entry.top?.box, ...clipBoxes].filter((box): box is SpriteGeom => !!box);
+    }),
+    { width: TILE_W, height: TOP_FACE_H },
+  ),
+);
+const { worldStyle, positionStyle } = useContainFit(bounds);
 </script>
 
 <template>
-  <div ref="rootEl" class="animated-giant" role="img">
+  <div ref="containRoot" class="animated-giant" role="img">
     <div
       class="world"
-      :style="{
-        width: `${bounds.width}px`,
-        height: `${bounds.height}px`,
-        transform: `translate(-50%, -50%) scale(${scale})`,
-      }"
+      :style="worldStyle"
     >
       <template v-for="entry in layout" :key="entry.part">
         <div

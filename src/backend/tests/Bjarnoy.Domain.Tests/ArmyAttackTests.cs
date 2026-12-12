@@ -2,6 +2,7 @@ using Bjarnoy.Domain.Armies;
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Combat;
 using Bjarnoy.Domain.Economy;
+using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 
@@ -140,6 +141,35 @@ public class ArmyAttackTests
     }
 
     [Fact]
+    public void The_defenders_garrison_right_after_the_fight_is_kept_apart_from_what_starves_on_before_now()
+    {
+        var settlement = Found();
+        var decision = DispatchAttack(settlement, Guid.CreateVersion7(), provisions: 100);
+        var army = decision.Army!;
+        var arrivesAt = ((ArmyLocation.InTransit)army.Location).Movement.ArrivesAt;
+
+        // A beach camp with two docked longships (4 food an hour) and only 5 food left when the attack lands, which the winner
+        // takes to refill its provisions: the ships starve right after the fight.
+        var hours = (arrivesAt - T0).TotalHours;
+        var camp = new Settlement
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Camp",
+            Centre = TargetHex,
+            Buildings = [new PlacedBuilding(TargetHex, BuildingType.BeachCamp, 1)],
+            Resources = ResourcePool.Create(
+                new ResourceAmounts(Wood: 1000, Stone: 1000, Food: (4 * hours) + 5, Iron: 1000),
+                ResourceAmounts.Zero, ResourceAmounts.Uniform(2000), T0),
+        }.WithGarrison([new UnitStack(UnitType.Snekkja, 2)]);
+
+        var arrival = Army.SettleArrival(army, camp, defenderSpeedFactor: 1.0, arrivesAt.AddHours(1), seed: 3, terrainAt: AllGrass());
+
+        Assert.Equal(BattleWinner.Attacker, arrival.Battle!.Winner);
+        Assert.Equal([new UnitStack(UnitType.Snekkja, 2)], arrival.DefenderGarrisonAtBattle);
+        Assert.Empty(arrival.DefenderSettlement.Garrison);
+    }
+
+    [Fact]
     public void A_won_attack_refills_the_provisions_from_the_targets_food_on_top_of_the_loot()
     {
         var settlement = Found();
@@ -151,13 +181,13 @@ public class ArmyAttackTests
 
         var arrival = Army.SettleArrival(army, defender, defenderSpeedFactor: 1.0, movement.ArrivesAt, seed: 7);
 
-        // 20 axemen: food capacity 800, carry 600. They burned some of the 100 on the way; the room is refilled in full.
+        // 20 axemen: food capacity 800, carry 800. They burned some of the 100 on the way; the room is refilled in full.
         var provisionsAtBattle = army.ProvisionsAt(movement.ArrivesAt);
         var refill = 800 - provisionsAtBattle;
         Assert.Equal(800, arrival.Army!.Provisions, 6);
         Assert.Equal(refill, arrival.Attack!.Refill, 6);
         var loot = arrival.Army.Loot;
-        Assert.Equal(600, loot.Wood + loot.Stone + loot.Food + loot.Iron, 6);
+        Assert.Equal(800, loot.Wood + loot.Stone + loot.Food + loot.Iron, 6);
         // The defender lost the loot and the refill, both.
         var stockAfter = arrival.DefenderSettlement.Resources.At(movement.ArrivesAt);
         Assert.Equal(stockBefore.Food - loot.Food - refill, stockAfter.Food, 3);
@@ -388,6 +418,76 @@ public class ArmyAttackTests
 
         Assert.Equal(0.0, BuildingCatalogue.TowerDefenseBonusPercent(0));
         Assert.True(withBonus.Battle!.DefensePower > withoutBonus.Battle!.DefensePower);
+    }
+
+    private static (Army Army, DateTimeOffset At) AttackerOf(UnitType unit = UnitType.Axeman, int count = 10)
+    {
+        var decision = DispatchAttack(Found(), Guid.CreateVersion7(), provisions: 100, requested: [new UnitStack(unit, count)]);
+        return (decision.Army!, ((ArmyLocation.InTransit)decision.Army!.Location).Movement.ArrivesAt);
+    }
+
+    private static readonly UnitStack[] Spearmen = [new UnitStack(UnitType.Spearman, 10)];
+
+    private static double AttackSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Attack * count;
+
+    private static double DefenseSum(UnitType type, int count) => (double)UnitCatalogue.Get(type).Defense * count;
+
+    [Fact]
+    public void The_fight_is_fought_on_the_target_centre_and_the_defender_holding_it_defends_with_its_defense_and_bonus()
+    {
+        var (army, at) = AttackerOf();
+        HexCoord? asked = null;
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: hex =>
+            {
+                asked = hex;
+                return new FightGround(FightHolder.Defender, 20);
+            });
+
+        Assert.Equal(TargetHex, asked);
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(DefenseSum(UnitType.Spearman, 10) * 1.2, arrival.Battle.DefensePower, precision: 6);
+    }
+
+    [Fact]
+    public void An_attacker_holding_the_target_hex_defends_with_its_defense_and_the_defender_attacks()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Attacker, 20));
+
+        Assert.Equal(DefenseSum(UnitType.Axeman, 10) * 1.2, arrival.Battle!.AttackPower, precision: 6);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void When_nobody_holds_the_hex_both_sides_fight_with_their_attack()
+    {
+        var (army, at) = AttackerOf();
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(AttackSum(UnitType.Axeman, 10), arrival.Battle!.AttackPower);
+        Assert.Equal(AttackSum(UnitType.Spearman, 10), arrival.Battle.DefensePower);
+    }
+
+    [Fact]
+    public void A_tie_goes_to_the_defender_even_when_nobody_holds_the_hex()
+    {
+        var (army, at) = AttackerOf(UnitType.Spearman, 10);
+
+        var arrival = Army.SettleArrival(
+            army, Found(centre: TargetHex, garrison: Spearmen), 1.0, at, seed: 1,
+            groundAt: _ => new FightGround(FightHolder.Neither, 0));
+
+        Assert.Equal(arrival.Battle!.AttackPower, arrival.Battle.DefensePower);
+        Assert.Equal(BattleWinner.Defender, arrival.Battle.Winner);
     }
 
     [Fact]
@@ -681,6 +781,33 @@ public class ArmyAttackTests
         Assert.NotNull(arrival.Siege);
         Assert.False(arrival.Siege!.Applied);
         Assert.Equal(defender.Buildings.Count, arrival.DefenderSettlement.Buildings.Count);
+    }
+
+    // --- camp materials ride in the loot through a fight ---
+
+    [Theory]
+    [InlineData(ArmyMission.Attack)]
+    [InlineData(ArmyMission.Raid)]
+    public void Camp_materials_stay_in_the_loot_after_a_won_fight_and_the_plunder_only_fills_the_rest(ArmyMission mission)
+    {
+        var party = new UnitStack[] { new(UnitType.Axeman, 20), new(UnitType.CampBuilder, 2) };
+        var decision = TestArmy.PlanDispatch(
+            Found(garrison: [new UnitStack(UnitType.Axeman, 100), new UnitStack(UnitType.CampBuilder, 4)]),
+            party, 100, [], TargetHex, T0, Guid.CreateVersion7(), AllGrass(), mission, Guid.CreateVersion7());
+        Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
+        var army = decision.Army!;
+        Assert.True(army.Loot.Covers(BeachCamp.Cost));
+        var movement = ((ArmyLocation.InTransit)army.Location).Movement;
+
+        var defender = Found(centre: TargetHex, garrison: []);
+        var arrival = Army.SettleArrival(army, defender, defenderSpeedFactor: 1.0, movement.ArrivesAt, seed: 7);
+
+        Assert.Equal(BattleWinner.Attacker, arrival.Battle!.Winner);
+        var loot = arrival.Army!.Loot;
+        Assert.True(loot.Covers(BeachCamp.Cost), "the camp materials survive the fight");
+        Assert.True(loot.Total > BeachCamp.Cost.Total, "plunder is added on top");
+        Assert.True(loot.Total <= arrival.Army.LootCapacity + 1e-6, "the plunder fills only the remaining capacity");
+        Assert.Equal(army.Loot + arrival.Battle.LootTaken, loot);
     }
 
     // --- Raid mission (issue #40 phase 7) ---

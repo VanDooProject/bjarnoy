@@ -1,4 +1,5 @@
-// Escape cancels an army movement being planned (a dispatch or a field order), the same as the Cancel button in the army's box.
+// Escape cancels an army movement being planned (the send-army picker, a dispatch or a field order), the same as the picker's close
+// button or the Cancel button in the army's box.
 import { onMounted, onUnmounted } from 'vue';
 import { useWorldStore } from '../stores/world';
 
@@ -10,7 +11,8 @@ export function useEscapeCancelsPlanning(): void {
     // Escape inside a text field belongs to that field.
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest('input, textarea, select, [contenteditable]')) return;
-    if (world.fieldOrderDraft) world.cancelFieldOrder();
+    if (world.sendPicker) world.closeSendPicker();
+    else if (world.fieldOrderDraft) world.cancelFieldOrder();
     else if (world.dispatchDraft) world.cancelDispatch();
   }
 

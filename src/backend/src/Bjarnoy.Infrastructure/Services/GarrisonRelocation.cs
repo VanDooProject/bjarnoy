@@ -16,9 +16,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// and an army out in the field getting a new home. One place for the "nearest spot by route" choice and the food a
 /// walk takes from the stock, so the three cases cannot drift apart.
 /// </summary>
-internal sealed class GarrisonRelocation(GameDbContext dbContext)
+internal sealed class GarrisonRelocation(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>What a route over the world needs: terrain, rivers, and the walls of the army's owner.</summary>
     internal sealed record Routing(
@@ -97,7 +97,7 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
     /// holds ships (passengers are shed at a dock), a land army one that holds land units.
     /// </summary>
     public static bool Fits(GarrisonSpot spot, IReadOnlyList<UnitStack> stacks) =>
-        stacks.Any(s => UnitCatalogue.Get(s.Type).Class == UnitClass.Ship) ? spot.HoldsShips : spot.HoldsLand;
+        Army.HoldsShips(stacks) ? spot.HoldsShips : spot.HoldsLand;
 
     /// <summary>
     /// <paramref name="march"/>'s army loaded with the food its walk needs, taken from <paramref name="resources"/> (the
@@ -145,11 +145,10 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
         return best;
     }
 
-    /// <summary>A new army row for <paramref name="army"/>, added to the context (not saved).</summary>
-    public ArmyEntity AddArmy(Army army)
+    /// <summary>A new army row for <paramref name="army"/> of the player who holds <paramref name="owner"/>, added to the context (not saved).</summary>
+    public ArmyEntity AddArmy(Army army, SettlementEntity owner)
     {
-        var entity = new ArmyEntity { Id = army.Id, SettlementId = army.SettlementId };
-        entity.ApplyDomain(army);
+        var entity = ArmyEntity.For(army, owner);
         _dbContext.Armies.Add(entity);
         return entity;
     }
@@ -162,10 +161,16 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
     public async Task RehomeAsync(
         Guid settlementId, HexCoord? spot, IReadOnlyList<Candidate> candidates, DateTimeOffset now, Routing routing, CancellationToken cancellationToken)
     {
-        var armies = await _dbContext.Armies
+        var stored = await _dbContext.Armies
             .Include(a => a.Stacks)
             .Where(a => a.SettlementId == settlementId && (spot == null || (a.HomeSpotQ == spot.Value.Q && a.HomeSpotR == spot.Value.R)))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        // Armies added in this request and not saved yet (the units a destroyed settlement's towers stood down) are rehomed too.
+        var armies = stored
+            .Union(_dbContext.Armies.Local.Where(
+                a => a.SettlementId == settlementId && (spot == null || (a.HomeSpotQ == spot.Value.Q && a.HomeSpotR == spot.Value.R))))
+            .ToList();
 
         // The spot (or the whole settlement) being given up is no candidate.
         var targets = candidates
@@ -175,10 +180,13 @@ internal sealed class GarrisonRelocation(GameDbContext dbContext)
         foreach (var entity in armies)
         {
             var army = entity.ToDomain();
-            var rehomed = Rehome(army, targets, now, routing);
+
+            // An army given an order after `now` (a camp that fell before it was settled) is rehomed from that order on.
+            var rehomed = Rehome(army, targets, army.NotBeforeItsOrder(now), routing);
             if (rehomed is not null)
             {
-                entity.ApplyDomain(rehomed);
+                // A gathering belongs to the settlement its groups set out from: one rehomed to another settlement leaves it.
+                entity.ApplyDomain(rehomed.SettlementId == settlementId ? rehomed : rehomed.LeaveGathering());
             }
         }
     }

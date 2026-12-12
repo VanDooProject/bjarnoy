@@ -32,6 +32,21 @@ export { atlasManifestVersion, loadAtlasManifests };
 export interface AtlasFrameMeta {
   family: string;
   layer: 'base' | 'top' | 'composite';
+  /** Placement of one part of a multi-hex piece (peak mountains): see `AtlasGiantPlacement`. Absent on every ordinary frame. */
+  giant?: AtlasGiantPlacement;
+}
+
+/**
+ * Where one part of a multi-hex piece is drawn, from a part frame's `bjarnoy.giant` (3D_assets "Giant parts of any footprint"):
+ * `part` is the name's `q<dq>_r<dr>` suffix and `axial` its own cell in the piece's unturned footprint; `hex` is the map axial offset from
+ * the anchor to the hex the part is drawn on, already turned for the frame's camera (place parts by this, never by the name); `offset`
+ * is the same offset in pixels, `(150 * dq, round(92 * (dr + dq / 2)))`.
+ */
+export interface AtlasGiantPlacement {
+  part: string;
+  axial: [number, number];
+  hex: [number, number];
+  offset: [number, number];
 }
 
 /**
@@ -187,7 +202,7 @@ const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.w
  * degrades gracefully to "not found" for a pack, same as for any other
  * missing category.
  */
-export const ATLAS_PACKS = ['wasted', 'frozen'] as const;
+export const ATLAS_PACKS = ['wasted', 'frozen', 'peak'] as const;
 export type AtlasPack = (typeof ATLAS_PACKS)[number];
 
 // Exported (only) so atlas.test.ts can build a synthetic index for
@@ -338,6 +353,49 @@ export function findFrameIn(index: AtlasPageIndex, category: string, name: strin
     }
   }
   return undefined;
+}
+
+/** A frame found by name prefix: its pixel rect plus its `bjarnoy` per-frame meta (when the page carries one). */
+export interface AtlasFrameWithMeta {
+  name: string;
+  rect: AtlasFrameRect;
+  meta?: AtlasFrameMeta;
+}
+
+/**
+ * Every frame of `category` (searched like `findFrameIn`: core first, then each pack) whose name starts with `prefix`, in page order.
+ * A name already found on an earlier page of the search is not listed again, so a pack cannot shadow the core.
+ */
+export function findFramesByPrefixIn(index: AtlasPageIndex, category: string, prefix: string): AtlasFrameWithMeta[] {
+  // See findFrameIn: re-runs a computed once more manifests have arrived.
+  void atlasManifestVersion.value;
+  const out: AtlasFrameWithMeta[] = [];
+  const seen = new Set<string>();
+  for (const cat of categorySearchOrder(category, index)) {
+    for (const { manifest, webpUrl } of pagesForIndex(index, cat)) {
+      for (const [name, frame] of Object.entries(manifest.frames)) {
+        if (!name.startsWith(prefix) || seen.has(name)) continue;
+        seen.add(name);
+        out.push({
+          name,
+          meta: frame.bjarnoy,
+          rect: {
+            webpUrl,
+            frame: frame.frame,
+            pageSize: manifest.meta.size,
+            spriteSourceSize: frame.spriteSourceSize,
+            sourceSize: frame.sourceSize,
+          },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** `findFramesByPrefixIn` over the real atlas. */
+export function findAtlasFramesByPrefix(category: string, prefix: string): AtlasFrameWithMeta[] {
+  return findFramesByPrefixIn(REAL_INDEX, category, prefix);
 }
 
 /** Searches the core `category` first, then `${pack}-${category}` for every `AtlasPack` (see `categorySearchOrder`) — so a caller (docs pages, tooltips, HTML overlays) keeps working unchanged once wasted/frozen art moves into pack pages. */
@@ -715,6 +773,17 @@ function manifestPriority(category: string): number {
 }
 
 /** Page-byte order: buildings-anim, then the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
+/**
+ * Packs only some worlds ever draw, so the background warm-up leaves them alone: the `peak` pack belongs to worlds whose
+ * `mountainStyle` is `peak` and is fetched by `HexMapRenderer.maybeLoadPeakPack` there, never on another world.
+ */
+const WORLD_STYLE_PACKS: readonly AtlasPack[] = ['peak'];
+
+// Exported (only) so atlas.test.ts can check it.
+export function isPrefetchedCategory(category: string): boolean {
+  return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
+}
+
 function prefetchPriority(category: string): number {
   if (category === 'buildings-anim') return 0;
   return isShowcaseCategory(category) ? 2 : 1;
@@ -815,7 +884,7 @@ export function startBackgroundAtlasLoad(): Promise<void> {
     } catch (err) {
       console.warn('atlas.ts: background manifest preload failed', err);
     }
-    await prefetchAtlasPages(byPriority(discoveredCategories(), prefetchPriority));
+    await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
   })();
   return backgroundLoad;
 }

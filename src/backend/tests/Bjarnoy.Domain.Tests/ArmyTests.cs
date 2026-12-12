@@ -175,7 +175,9 @@ public class ArmyTests
 
         // Each leg alone fits in the budget, together they do not.
         Assert.True(Math.Max(firstLeg, secondLeg) <= total - 1);
-        Assert.Equal(DispatchRejection.RouteTooLong, PlanWith(total - 1).Rejection);
+        var refused = PlanWith(total - 1);
+        Assert.Equal(DispatchRejection.RouteTooLong, refused.Rejection);
+        Assert.InRange(refused.RouteProgress, 0.01, 1);
         Assert.True(PlanWith(total).Accepted);
     }
 
@@ -359,7 +361,10 @@ public class ArmyTests
 
         var walked = WalkedLeg.Between(army, recalled!);
         Assert.NotNull(walked);
-        Assert.Equal(movement.Path.Take(4), walked!.Hexes);
+        // The way home departs from the centre behind the army (the order takes effect at the next centre), so the old leg ends there;
+        // hex 3, whose edge the army had crossed, is the second hex of the way home and counts when that leg ends.
+        Assert.Equal(movement.Path.Take(3), walked!.Hexes);
+        Assert.Equal(movement.Path[3], ((ArmyLocation.InTransit)recalled!.Location).Movement.Path[1]);
         Assert.Null(WalkedLeg.Between(army, army));
         Assert.Null(WalkedLeg.Between(army with { Location = new ArmyLocation.AtHome() }, army));
     }
@@ -789,8 +794,8 @@ public class ArmyTests
     [Theory]
     [InlineData(UnitType.Karve, 1, 1, true)]
     [InlineData(UnitType.Karve, 1, 2, false)]
-    [InlineData(UnitType.Longship, 1, 2, true)]
-    [InlineData(UnitType.Longship, 1, 3, false)]
+    [InlineData(UnitType.Snekkja, 1, 2, true)]
+    [InlineData(UnitType.Snekkja, 1, 3, false)]
     [InlineData(UnitType.Karve, 2, 2, true)]
     public void Siege_engines_ride_aboard_at_ten_slots_each(UnitType ship, int ships, int rams, bool accepted)
     {
@@ -903,6 +908,7 @@ public class ArmyTests
             requested: [new UnitStack(UnitType.Karve, 5)], terrainAt: TerrainAt);
 
         Assert.Equal(DispatchRejection.RouteTooLong, decision.Rejection);
+        Assert.InRange(decision.RouteProgress, 0.01, 1);
     }
 
     [Fact]
@@ -1015,17 +1021,6 @@ public class ArmyTests
         var move = Army.PlanFieldOrder(asSupport, [], Beyond, Home, now, AllGrass(), isPremium: false);
         Assert.Equal(ArmyMission.Move, move.Army!.Mission);
         Assert.Null(move.Army.TargetSettlementId);
-    }
-
-    [Fact]
-    public void FieldOrder_found_is_not_an_order_mission()
-    {
-        var army = Standing(new HexCoord(10, 0));
-
-        var result = Army.PlanFieldOrder(
-            army, [], Beyond, Home, ArrivedAt(army), AllGrass(), isPremium: true, mission: ArmyMission.Found);
-
-        Assert.Equal(FieldOrderRejection.MissionNotAllowed, result.Rejection);
     }
 
     [Fact]
@@ -1311,7 +1306,7 @@ public class ArmyTests
         Assert.Equal(FieldOrderRejection.InsufficientProvisionsForRoundTrip, split.Rejection);
     }
 
-    // Fleets: a fleet stands at sea hex (5,0) of the Strait (sea in columns 3-8, grass either side); the dockyard home is (3,0).
+    // Fleets: a fleet stands at sea hex (5,0) of the Strait (sea in columns 3-8, grass either side); the harbour home is (3,0).
 
     private static Terrain Strait(HexCoord c) => c.Q is >= 3 and <= 8 ? Terrain.Sea : Terrain.Grass;
 

@@ -22,7 +22,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -64,7 +64,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
         // A grass neighbour: walkable for the hunters and buildable once the camp is gone.
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 2}&qMax={plot.Q + 2}&rMin={plot.R - 2}&rMax={plot.R + 2}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var campHex = NeighbourOffsets
             .Select(o => new HexCoord(plot.Q + o.Dq, plot.R + o.Dr))
@@ -93,7 +93,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
 
     private Task<List<CampStateResponse>?> CampsAsync(HttpClient client, Guid worldId, string query = "") =>
         client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps{query}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/camps{query}", ApiFixture.StrictJson, Ct);
 
     /// <summary>The generated world has camps of its own; this is the one the test planted.</summary>
     private async Task<CampStateResponse> CampAtAsync(HttpClient client, Guid worldId, HexCoord hex) =>
@@ -103,9 +103,9 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
     private async Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId)
     {
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         return await client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", ApiFixture.StrictJson, Ct);
     }
 
     /// <summary>Lets the army arrive, fight and walk home; reading it is what settles it (a folded army is a 404).</summary>
@@ -207,7 +207,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
         using var client = Client();
         var (_, settlement, campHex, _) = await SetUpAsync(client, axemen: 4);
         Task<SettlementResponse?> Get() =>
-            client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         bool Done(SettlementResponse s, string id) => s.Quests.Single(q => q.Id == id).Completed;
         var huntUrl = $"/api/v1/settlements/{settlement.Id}/quests/hunt1/claim";
         var spearmenUrl = $"/api/v1/settlements/{settlement.Id}/quests/spearmen5/claim";
@@ -246,7 +246,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
         // Claims are optional and independent: hunt1 pays once, before spearmen5 is claimed.
         var claim = await client.PostAsync(huntUrl, null, Ct);
         Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
-        var after = (await claim.Content.ReadFromJsonAsync<SettlementResponse>(SqliteApiFixture.StrictJson, Ct))!;
+        var after = (await claim.Content.ReadFromJsonAsync<SettlementResponse>(ApiFixture.StrictJson, Ct))!;
         Assert.True(after.Quests.Single(q => q.Id == "hunt1").Claimed);
         Assert.Equal(
             Math.Min(unlocked.Resources.Stock.Wood + 400, after.Resources.Capacity.Wood), after.Resources.Stock.Wood, 1);
@@ -318,7 +318,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
 
         // The owner reads the same report by id.
         var byId = await client.GetFromJsonAsync<CampReportResponse>(
-            $"/api/v1/camp-reports/{report.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/camp-reports/{report.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(report.Id, byId!.Id);
 
         // The cleared hex is buildable now.
@@ -383,7 +383,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
 
         // The two axemen are gone, not back home.
         var home = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(18, home!.Garrison.Single(g => g.Unit == "axeman").Count);
     }
 
@@ -402,7 +402,7 @@ public sealed class CampFightEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, (await stranger.GetAsync($"/api/v1/camp-reports/{report.Id}", Ct)).StatusCode);
         // The stranger's own inbox in that world is empty — the owner's report is not in it.
         Assert.Empty((await stranger.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/worlds/{settlement.WorldId}/camp-reports", SqliteApiFixture.StrictJson, Ct))!);
+            $"/api/v1/worlds/{settlement.WorldId}/camp-reports", ApiFixture.StrictJson, Ct))!);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/camp-reports/{Guid.NewGuid()}", Ct)).StatusCode);
     }
 }

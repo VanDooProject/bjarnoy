@@ -24,7 +24,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -52,7 +52,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
     /// <summary>
     /// A founded settlement on a coastal grass hex with a Karve, five Settlers, two Spearmen and two Berserkers in its
     /// garrison, owned by a registered player who has the renown for a second settlement, plus the founding target: the
-    /// grass hex next to the sea that clears the founding spacing from the home claim and is nearest to home, among
+    /// sand hex next to the sea that clears the founding spacing from the home claim and is nearest to home, among
     /// those whose adjacent sea is connected to the sea around home (a real flood fill over the fetched terrain).
     /// </summary>
     private async Task<Setup> SetUpConvoyAsync(HttpClient client)
@@ -66,7 +66,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - Window}&qMax={plot.Q + Window}&rMin={plot.R - Window}&rMax={plot.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         var home = terrain
@@ -101,14 +101,14 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         // Home's Longhouse starts at level 1; the level-5 claim radius is the safe upper bound the settler golden path uses too.
         var minDistance = Settlement.ClaimRadiusForLonghouseLevel(5) + SettlementService.MinimumSpacing;
         var targetOrNull = terrain
-            .Where(t => t.Value == "grass")
+            .Where(t => t.Value == "sand")
             .Select(t => new HexCoord(t.Key.Q, t.Key.R))
             .Where(h => h.DistanceTo(home) >= minDistance)
             .Where(h => NeighboursOf(h).Any(n => sea.Contains((n.Q, n.R))))
             .OrderBy(h => h.DistanceTo(home)).ThenBy(h => h.Q).ThenBy(h => h.R)
             .Select(h => (HexCoord?)h)
             .FirstOrDefault();
-        Assert.True(targetOrNull is not null, "no coastal grass hex reachable by sea clears the founding spacing");
+        Assert.True(targetOrNull is not null, "no coastal sand hex reachable by sea clears the founding spacing");
         var target = targetOrNull.Value;
 
         using (var scope = _factory.Services.CreateScope())
@@ -181,12 +181,12 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{s.WorldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{s.WorldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, mine!.Count);
         var founded = Assert.Single(mine, m => m.Q == s.Target.Q && m.R == s.Target.R);
 
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
         Assert.Contains(settlement!.Garrison, g => g.Unit == "karve" && g.Count == 1);
         Assert.Contains(settlement.Garrison, g => g.Unit == "spearman" && g.Count == 2);
         Assert.DoesNotContain(settlement.Garrison, g => g.Unit == "settler");

@@ -25,7 +25,7 @@ public enum UserStatus
 /// Before this, a settlement's owner was just a client-generated localStorage
 /// id (<see cref="SettlementEntity.OwnerId"/>). <see cref="SettlementEntity.UserId"/>
 /// is the real, relational ownership column this account gets: one user can
-/// own several settlements (<see cref="Settlements"/>), and registering with
+/// own several settlements, and registering with
 /// the local id already on the client claims whatever settlements it founded
 /// — see <c>AuthService.RegisterAsync</c>. The old string columns stay as-is
 /// for settlements nobody has claimed yet.
@@ -39,13 +39,16 @@ public class UserEntity
 
     /// <summary>
     /// <see cref="UserName"/> lower-cased, for a case-insensitive unique index —
-    /// SQLite has no case-insensitive collation for arbitrary Unicode that both
-    /// providers agree on, so uniqueness is enforced on this column instead.
+    /// PostgreSQL has no case-insensitive collation by default, so uniqueness is
+    /// enforced on this column instead.
     /// </summary>
     public required string NormalizedUserName { get; set; }
 
-    /// <summary>PBKDF2 hash from <see cref="Microsoft.AspNetCore.Identity.PasswordHasher{TUser}"/>.</summary>
-    public required string PasswordHash { get; set; }
+    /// <summary>
+    /// PBKDF2 hash from <see cref="Microsoft.AspNetCore.Identity.PasswordHasher{TUser}"/>. Null for an account
+    /// created through an external login that has not set a password; password login then fails like a wrong password.
+    /// </summary>
+    public string? PasswordHash { get; set; }
 
     public UserRole Role { get; set; } = UserRole.Player;
 
@@ -66,10 +69,35 @@ public class UserEntity
     /// </summary>
     public DateTimeOffset? PremiumUntil { get; set; }
 
+    /// <summary>
+    /// Admin-set paid add-on: extra places in the waiting build queue of every settlement the account owns. Counts with and
+    /// without premium (see <c>Settlement.MaxWaitingOrdersFor</c>).
+    /// </summary>
+    public int ExtraQueueSlots { get; set; }
+
     /// <summary>Whether the account is premium at <paramref name="now"/>: the permanent flag or an unexpired <see cref="PremiumUntil"/>.</summary>
-    public bool IsPremiumAt(DateTimeOffset now) => IsPremium || (PremiumUntil is { } until && until > now);
+    public bool IsPremiumAt(DateTimeOffset now) => IsPremiumAt(IsPremium, PremiumUntil, now);
+
+    /// <summary>The one premium rule, shared with <c>PlayerInfo</c>: permanent flag or an unexpired <paramref name="premiumUntil"/>.</summary>
+    public static bool IsPremiumAt(bool isPremium, DateTimeOffset? premiumUntil, DateTimeOffset now) =>
+        isPremium || (premiumUntil is { } until && until > now);
 
     public string? DisplayName { get; set; }
+
+    /// <summary>
+    /// The TOTP secret, encrypted with ASP.NET Data Protection. Set by 2FA setup; the account is only protected once
+    /// <see cref="TotpEnabledAt"/> is set too (until then the secret is pending and a new setup replaces it).
+    /// </summary>
+    public string? TotpSecretEncrypted { get; set; }
+
+    /// <summary>When the owner confirmed a code and switched two-factor on; null while off or still pending.</summary>
+    public DateTimeOffset? TotpEnabledAt { get; set; }
+
+    /// <summary>
+    /// The newest TOTP time step already accepted. A code is only taken for a later step, so a code cannot be replayed.
+    /// Stored with a conditional update, so of two parallel uses of one code only one wins.
+    /// </summary>
+    public long? TotpLastUsedStep { get; set; }
 
     /// <summary>
     /// Renown ("culture points" — issue #55 §3): accrues per building level
@@ -138,14 +166,6 @@ public class UserEntity
     public Guid? GuildId { get; set; }
 
     public List<RefreshTokenEntity> RefreshTokens { get; set; } = [];
-
-    /// <summary>
-    /// Settlements this user owns via <see cref="SettlementEntity.UserId"/> —
-    /// one user, many settlements. Populated by claiming (at registration) or,
-    /// in future, by founding while logged in; unrelated to the legacy
-    /// <see cref="SettlementEntity.OwnerId"/> string a settlement may also carry.
-    /// </summary>
-    public List<SettlementEntity> Settlements { get; set; } = [];
 }
 
 /// <summary>
@@ -171,6 +191,12 @@ public static class SystemUserIds
 
     /// <summary>Reserved for a future end-game boss's settlement(s). Unused for now.</summary>
     public static readonly Guid Endboss = new("00000000-0000-0000-0000-000000000003");
+
+    /// <summary>
+    /// Every reserved system account. These three seeded users are exactly the rows with
+    /// <see cref="UserEntity.IsSystem"/> set, so world-side queries filter on this id set instead of joining users.
+    /// </summary>
+    public static readonly IReadOnlyCollection<Guid> All = [Abandoned, Barbarians, Endboss];
 }
 
 /// <summary>

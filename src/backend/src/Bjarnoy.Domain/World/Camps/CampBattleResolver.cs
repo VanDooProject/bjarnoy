@@ -26,6 +26,15 @@ public sealed record CampFightPlan(
 {
     /// <summary>Everything the army took from the camp's pool: the <see cref="Loot"/> and the food that refilled its provisions.</summary>
     public ResourceAmounts Taken => Loot + new ResourceAmounts(0, 0, Refill, 0);
+
+    /// <summary>
+    /// The ranged attack the army's Bowmen and Skirmishers threw at the beasts before the fight (<see cref="Volley"/>; the beasts throw
+    /// nothing back). Zero without ranged units.
+    /// </summary>
+    public double ArmyVolleyPower { get; init; }
+
+    /// <summary>The beasts the volley killed; already part of <see cref="BeastLosses"/>.</summary>
+    public CampGarrison BeastVolleyLosses { get; init; }
 }
 
 /// <summary>
@@ -60,7 +69,8 @@ public static class CampBattleResolver
     /// (<c>min(food, the survivors' food capacity - <paramref name="provisionsAtBattle"/>)</c>, <see cref="CampFightPlan.Refill"/>), then takes
     /// <c>ComputeLootWithCapacity(survivors' carry capacity, what is left)</c>; a fleet's carry capacity is its surviving ships' alone.
     /// An already empty garrison is no fight: a costless army win that takes up to the whole army's
-    /// carry from <paramref name="leftover"/> only (zero when there is none), refill first like any win.
+    /// carry from <paramref name="leftover"/> only (zero when there is none), refill first like any win. What the army already carries
+    /// (<paramref name="alreadyCarried"/>, e.g. camp materials) counts against the capacity.
     /// </remarks>
     public static CampFightPlan Hunt(
         IReadOnlyList<UnitStack> army,
@@ -70,7 +80,8 @@ public static class CampBattleResolver
         int seed,
         double provisionsAtBattle,
         double landAttackBonusPercent = 0,
-        ResourceAmounts leftover = default)
+        ResourceAmounts leftover = default,
+        ResourceAmounts alreadyCarried = default)
     {
         ArgumentNullException.ThrowIfNull(army);
 
@@ -96,7 +107,7 @@ public static class CampBattleResolver
         // land army. The food that refills the provisions of every survivor, passengers included, comes off the top.
         var (loot, refill) = plan.Winner == CampFightWinner.Army
             ? BattleResolver.TakeLootAndRefill(
-                BattleResolver.LootCapacity(survivors),
+                BattleResolver.RemainingLootCapacity(survivors, alreadyCarried),
                 BattleResolver.FoodCapacity(survivors), provisionsAtBattle, plan.LootAvailable)
             : (ResourceAmounts.Zero, 0);
         return plan with { ArmyLosses = losses, ArmySurvivors = survivors, Loot = loot, Refill = refill };
@@ -112,32 +123,46 @@ public static class CampBattleResolver
         double landAttackBonusPercent,
         ResourceAmounts leftover)
     {
-        var strength = camp.Strong ? CampStrength.Strong : CampStrength.Weak;
-        var armyPower = army.Sum(s => UnitCatalogue.Get(s.Type).Attack * s.Count * (1 + (landAttackBonusPercent / 100.0)));
-        var campPower = garrison.DefensePower(strength);
-
         var available = LootAvailable(leftover, camp, effectiveLevel, garrison);
 
         if (garrison.IsEmpty)
         {
+            var emptyArmyPower = army.Sum(s => UnitCatalogue.Get(s.Type).Attack * s.Count * (1 + (landAttackBonusPercent / 100.0)));
             return new CampFightPlan([], [.. army], CampGarrison.Empty, CampGarrison.Empty,
-                CampFightWinner.Army, armyPower, campPower, ResourceAmounts.Zero, available);
+                CampFightWinner.Army, emptyArmyPower, garrison.DefensePower(camp), ResourceAmounts.Zero, available);
         }
 
         var rng = new Random(seed);
+
+        // The army's ranged units volley first (the beasts throw nothing back); the fight is then fought against what is left of
+        // the camp. The loot on offer stays that of the whole garrison: the beasts the volley killed count as cleared.
+        var volleyPower = Volley.Power(army, landAttackBonusPercent);
+        var (volleyLosses, standing) = BeastLosses(
+            garrison, Volley.LossFraction(volleyPower, garrison.DefensePower(camp)), rng);
+
+        var armyPower = army.Sum(s => UnitCatalogue.Get(s.Type).Attack * s.Count * (1 + (landAttackBonusPercent / 100.0)));
+        var campPower = standing.DefensePower(camp);
 
         if (armyPower > campPower)
         {
             var (armyLosses, armySurvivors) = BattleResolver.ApplyProportionalLossesInternal(
                 army, BattleResolver.SafeRatioPowInternal(campPower, armyPower), rng);
             return new CampFightPlan(armyLosses, armySurvivors, garrison, CampGarrison.Empty,
-                CampFightWinner.Army, armyPower, campPower, ResourceAmounts.Zero, available);
+                CampFightWinner.Army, armyPower, campPower, ResourceAmounts.Zero, available)
+            {
+                ArmyVolleyPower = volleyPower,
+                BeastVolleyLosses = volleyLosses,
+            };
         }
 
-        var (beastLosses, beastSurvivors) = BeastLosses(
-            garrison, BattleResolver.SafeRatioPowInternal(armyPower, campPower), rng);
-        return new CampFightPlan([.. army], [], beastLosses, beastSurvivors,
-            CampFightWinner.Camp, armyPower, campPower, ResourceAmounts.Zero, available);
+        var (fightLosses, beastSurvivors) = BeastLosses(
+            standing, BattleResolver.SafeRatioPowInternal(armyPower, campPower), rng);
+        return new CampFightPlan([.. army], [], Add(volleyLosses, fightLosses), beastSurvivors,
+            CampFightWinner.Camp, armyPower, campPower, ResourceAmounts.Zero, available)
+        {
+            ArmyVolleyPower = volleyPower,
+            BeastVolleyLosses = volleyLosses,
+        };
     }
 
     /// <summary>
@@ -146,6 +171,12 @@ public static class CampBattleResolver
     /// </summary>
     internal static ResourceAmounts LootAvailable(ResourceAmounts leftover, Camp camp, int effectiveLevel, CampGarrison garrison)
     {
+        if (camp.IsEndgame)
+        {
+            // The fleet that beats an endgame camp takes the whole fixed pool, not scaled by the crew left; nothing is left over.
+            return garrison.IsEmpty ? ResourceAmounts.Zero : CampRules.LootPool(camp, effectiveLevel).Floor();
+        }
+
         var strength = camp.Strong ? CampStrength.Strong : CampStrength.Weak;
         var fullPower = CampGarrison.Full(strength, effectiveLevel).DefensePower(strength);
         var fraction = fullPower <= 0 ? 0 : Math.Clamp(garrison.DefensePower(strength) / fullPower, 0, 1);
@@ -155,7 +186,8 @@ public static class CampBattleResolver
     /// <summary>
     /// The camp attacks: beast <em>attack</em> against the defenders' <em>defense</em>; a tie goes to the
     /// defenders. Raid-capped like <see cref="BattleResolver"/>'s raid: both loss fractions are at most
-    /// 0.5, so a camp is never cleared by its own attack. No loot either way. Empty defenders: a costless camp win.
+    /// 0.5, so a camp is never cleared by its own attack. An endgame camp (<see cref="CampFamilies.IsEndgame"/>) fights a full
+    /// battle instead: the loser loses everything, the winner <c>(loser/winner)^1.5</c>, no cap. No loot either way. Empty defenders: a costless camp win.
     /// <see cref="CampFightPlan.ArmyPower"/> is the defenders' defense, <see cref="CampFightPlan.CampPower"/> the beasts' attack.
     /// </summary>
     public static CampFightPlan CampAttack(
@@ -166,41 +198,58 @@ public static class CampBattleResolver
     {
         ArgumentNullException.ThrowIfNull(defenders);
 
-        var strength = camp.Strong ? CampStrength.Strong : CampStrength.Weak;
-        var campPower = garrison.AttackPower(strength);
         var defensePower = defenders.Sum(s => (double)UnitCatalogue.Get(s.Type).Defense * s.Count);
 
         if (defenders.Count == 0 || defenders.All(s => s.Count <= 0))
         {
             return new CampFightPlan([], [], CampGarrison.Empty, garrison,
-                CampFightWinner.Camp, defensePower, campPower, ResourceAmounts.Zero);
+                CampFightWinner.Camp, defensePower, garrison.AttackPower(camp), ResourceAmounts.Zero);
         }
 
         var rng = new Random(seed);
 
+        // Raid caps keep a camp from being cleared by its own attack; an endgame camp fights a full battle without them.
+        Func<double, double> loss = camp.IsEndgame ? f => f : BattleResolver.RaidLossFractionInternal;
+
+        // The defenders' ranged units volley first (the beasts throw nothing back); the camp then attacks with what is left.
+        var volleyPower = Volley.Power(defenders);
+        var (volleyLosses, standing) = BeastLosses(
+            garrison, Volley.LossFraction(volleyPower, garrison.DefensePower(camp)), rng);
+        var campPower = standing.AttackPower(camp);
+
         if (campPower > defensePower)
         {
             var (losses, survivors) = BattleResolver.ApplyProportionalLossesInternal(
-                defenders, BattleResolver.RaidLossFractionInternal(1.0), rng);
-            var (beastLosses, beastSurvivors) = BeastLosses(
-                garrison,
-                BattleResolver.RaidLossFractionInternal(BattleResolver.SafeRatioPowInternal(defensePower, campPower)),
+                defenders, loss(1.0), rng);
+            var (fightLosses, beastSurvivors) = BeastLosses(
+                standing,
+                loss(BattleResolver.SafeRatioPowInternal(defensePower, campPower)),
                 rng);
-            return new CampFightPlan(losses, survivors, beastLosses, beastSurvivors,
-                CampFightWinner.Camp, defensePower, campPower, ResourceAmounts.Zero);
+            return new CampFightPlan(losses, survivors, Add(volleyLosses, fightLosses), beastSurvivors,
+                CampFightWinner.Camp, defensePower, campPower, ResourceAmounts.Zero)
+            {
+                ArmyVolleyPower = volleyPower,
+                BeastVolleyLosses = volleyLosses,
+            };
         }
         else
         {
-            var (beastLosses, beastSurvivors) = BeastLosses(
-                garrison, BattleResolver.RaidLossFractionInternal(1.0), rng);
+            var (fightLosses, beastSurvivors) = BeastLosses(
+                standing, loss(1.0), rng);
             var (losses, survivors) = BattleResolver.ApplyProportionalLossesInternal(
                 defenders,
-                BattleResolver.RaidLossFractionInternal(BattleResolver.SafeRatioPowInternal(campPower, defensePower)),
+                loss(BattleResolver.SafeRatioPowInternal(campPower, defensePower)),
                 rng);
-            return new CampFightPlan(losses, survivors, beastLosses, beastSurvivors,
-                CampFightWinner.Army, defensePower, campPower, ResourceAmounts.Zero);
+            return new CampFightPlan(losses, survivors, Add(volleyLosses, fightLosses), beastSurvivors,
+                CampFightWinner.Army, defensePower, campPower, ResourceAmounts.Zero)
+            {
+                ArmyVolleyPower = volleyPower,
+                BeastVolleyLosses = volleyLosses,
+            };
         }
     }
+
+    private static CampGarrison Add(CampGarrison a, CampGarrison b) => new(a.Young + b.Young, a.Adult + b.Adult, a.Alpha + b.Alpha);
 
     /// <summary>Applies the shared floor + largest-remainder loss rounding across the three beast tiers.</summary>
     private static (CampGarrison Losses, CampGarrison Survivors) BeastLosses(CampGarrison garrison, double fraction, Random rng)

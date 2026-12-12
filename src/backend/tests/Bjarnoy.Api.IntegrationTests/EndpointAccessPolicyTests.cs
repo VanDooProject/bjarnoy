@@ -61,9 +61,14 @@ public sealed class EndpointAccessPolicyTests
     {
         // --- Auth: credential exchange has to be reachable before any session exists ---
         ["POST /api/v1/auth/login"] = "Credential exchange — must be callable before a session exists.",
+        ["POST /api/v1/auth/login/2fa"] = "Second step of a password login — exchanged for a session by challenge and code, before a session exists.",
         ["POST /api/v1/auth/register"] = "Account creation — must be callable before a session exists.",
         ["POST /api/v1/auth/refresh"] = "Exchanges a refresh token for a new access token — must be callable without a (possibly expired) access token.",
         ["POST /api/v1/auth/logout"] = "Revokes a caller-supplied refresh token; there is no session left to authorize against once it's revoked.",
+        ["GET /api/v1/auth/external/providers"] = "Lists the configured login providers for the login screen — needed before a session exists.",
+        ["POST /api/v1/auth/external/{provider}/start"] = "Begins an external login before a session exists; a link intent checks the bearer itself and answers 401 without one.",
+        ["GET /api/v1/auth/external/{provider}/callback"] = "Provider-facing redirect target; the browser arrives from the provider with no session, authenticity is the single-use state.",
+        ["POST /api/v1/auth/external/complete"] = "Exchanges the single-use code from the callback for a session — must be callable before one exists.",
 
         // --- Static catalogues: the same data for every player, every world ---
         ["GET /api/v1/buildings"] = "Public catalogue — building costs/durations (BuildingCatalogue.cs) are static game data, not per-player.",
@@ -71,7 +76,7 @@ public sealed class EndpointAccessPolicyTests
 
         // --- Public world/leaderboard/profile surfaces: aggregate or public-by-design ---
         ["GET /api/v1/worlds/"] = "Public world listing (WorldSummaryResponse) — name, joinability and seat counts only, no seed/radius/generation/movement and no per-player data. World creation itself is admin-only (POST /api/v1/admin/worlds).",
-        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse), still no per-player data.",
+        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse). Its one per-caller part: a world closed to new players is kept only for a caller whose realm (CallerRealmResolver) has a settlement there, which GET .../membership already reveals.",
         ["GET /api/v1/worlds/{worldId:guid}"] = "The game client's own world config (seed/radius/generation/movement), deliberately still public: bootstrapLiveWorld builds the local map straight from this seed, including anonymously — the landing page previews terrain before anyone has founded anything — and GET .../tiles already serves the same terrain to any caller anyway, so nothing is gated by hiding this too.",
         ["GET /api/v1/worlds/{worldId:guid}/tiles"] = "Public terrain — derived from the world's public seed on every call (WorldService), not per-player.",
         ["GET /api/v1/worlds/{worldId:guid}/terrain-chunks"] = "Public manifest of the islands' river and bog tiles — the same world-wide generated terrain as GET .../tiles and the island list, identical for every caller, no per-player data.",
@@ -160,7 +165,7 @@ public sealed class EndpointAccessPolicyTests
     /// </summary>
     private static async Task<Dictionary<string, RouteEndpoint>> MapEndpointsAsync()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         var mapped = new Dictionary<string, RouteEndpoint>();

@@ -6,7 +6,6 @@ import { RingMenuComponent } from './pages/RingMenuComponent';
 import { layoutOverflow } from './support/geometry';
 import { hexCenterScreen } from './support/renderer';
 import { loginTestUser } from './support/session';
-import { DOUBLE_TAP_SLOP_PX } from '../src/lib/map/doubleTap';
 
 /**
  * Issue: mobile army dispatch. Phones (<=768px) get no ArmyPanel — a 260px
@@ -36,6 +35,33 @@ function demoWorld(page: Page): Promise<{ dispatchDraft: any; sendPicker: any; s
         selectedArmyId: world.selectedArmyId ?? null,
       }),
     );
+  });
+}
+
+/** A standing army of the open realm on its centre hex: a second source besides the garrison, so the picker stays a choice. */
+async function seedStandingArmy(page: Page) {
+  await page.evaluate(() => {
+    const world = window.__demoWorld() as { model: any; selectedSettlementId: string; armies: unknown[] };
+    const home = world.model.getSettlement(world.selectedSettlementId);
+    const at = { q: home.q, r: home.r };
+    const arrived = new Date(Date.now() - 60_000).toISOString();
+    world.armies = [
+      {
+        id: 'standing-1',
+        settlementId: world.selectedSettlementId,
+        mission: 'move',
+        targetSettlementId: null,
+        atHome: false,
+        supporting: false,
+        position: at,
+        provisions: 1_000_000,
+        totalSpeed: 2,
+        totalUpkeepPerHour: 1,
+        visionRadius: 2,
+        stacks: [{ unit: 'spearman', count: 5 }],
+        movement: { path: [at, at], isReturning: false, departedAt: arrived, arrivesAt: arrived },
+      },
+    ];
   });
 }
 
@@ -76,8 +102,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     await expect(ring.action('Send army here')).toBeVisible();
 
     await ring.action('Send army here').click();
-    // The ring opens the source picker; the garrison is its Home row, which hands over to the dispatch form.
-    await page.locator('.send-picker [data-source^="home:"] .send-row-head').click();
+    // The ring opens the source picker; the garrison is the only source that can go, so it hands over to the dispatch form on its own.
 
     const sheet = page.locator('.dispatch-sheet');
     await expect(sheet).toBeVisible();
@@ -130,6 +155,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
     const settlement = await SettlementPage.found(page);
     await seedGarrison(page);
+    await seedStandingArmy(page);
     const ring = new RingMenuComponent(page);
 
     const first = await settlement.findHex();
@@ -138,13 +164,20 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     await expect(page.locator('.send-picker')).toBeVisible();
     await expect.poll(async () => (await demoWorld(page)).sendPicker?.coord).toEqual(first.hex);
 
-    // A hex near the first one that sits on screen above the picker sheet (it covers the lower half on a phone).
+    // A land hex near the first one that sits on screen above the picker sheet (it covers the lower half on a phone), with no
+    // army marker over it: in the picker a tap on a marker picks that army instead of reaching the hex.
     const second = await page.evaluate((from) => {
       const renderer = window.__settlementRenderer();
-      for (const [dq, dr] of [[1, -2], [2, -2], [-1, -1], [2, -3], [0, -2], [1, -1]]) {
+      const markers = renderer as unknown as { armiesAt(screen: { x: number; y: number }, scope: 'all'): string[] };
+      const world = window.__demoWorld() as { model: { getTile(q: number, r: number): { terrain: string } } };
+      for (const [dq, dr] of [[1, -2], [2, -2], [-1, -1], [2, -3], [0, -2], [1, -1], [-1, -2], [0, -3], [-2, -1], [-2, 0]]) {
         const at = { q: from.q + dq!, r: from.r + dr! };
+        if (['sea', 'lake'].includes(world.model.getTile(at.q, at.r).terrain)) continue;
         const screen = renderer.hexCenterScreen(at);
-        if (screen.x > 40 && screen.x < window.innerWidth - 40 && screen.y > 80 && screen.y < window.innerHeight * 0.45) {
+        if (
+          screen.x > 40 && screen.x < window.innerWidth - 40 && screen.y > 80 && screen.y < window.innerHeight * 0.45
+          && markers.armiesAt(screen, 'all').length === 0
+        ) {
           return { hex: at, screen };
         }
       }
@@ -190,8 +223,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     await expect(ring.action('Attack')).toBeVisible();
 
     await ring.action('Attack').click();
-    // The ring opens the source picker; the garrison is its Home row, which hands over to the dispatch form.
-    await page.locator('.send-picker [data-source^="home:"] .send-row-head').click();
+    // The ring opens the source picker; the garrison is the only source that can go, so it hands over to the dispatch form on its own.
 
     await expect(page.locator('.dispatch-sheet')).toBeVisible();
     const draft = await demoWorld(page).then((w) => w.dispatchDraft);
@@ -225,8 +257,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     const hex = await settlement.findHex();
     await settlement.clickHex(hex);
     await ring.action('Send army here').click();
-    // The ring opens the source picker; the garrison is its Home row, which hands over to the dispatch form.
-    await page.locator('.send-picker [data-source^="home:"] .send-row-head').click();
+    // The ring opens the source picker; the garrison is the only source that can go, so it hands over to the dispatch form on its own.
 
     const sheet = page.locator('.dispatch-sheet');
     await expect(sheet).toBeVisible();
@@ -241,7 +272,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     expect(overflow.offscreen).toEqual([]);
   });
 
-  test('QueueDrawer lists a seeded army with its ETA; a row tap selects it and keeps the drawer open; a double tap closes the drawer and centres the camera', async ({ page }) => {
+  test('QueueDrawer lists a seeded army with its ETA; a row tap selects it and opens its detail; Show on map closes the drawer and centres the camera', async ({ page }) => {
     test.setTimeout(HEAVY_MAP_SPEC_TIMEOUT_MS);
     await SettlementPage.found(page);
 
@@ -291,27 +322,22 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
     expect(Math.hypot(before.x - canvasCentre.x, before.y - canvasCentre.y)).toBeGreaterThan(80);
 
     await page.locator('.queue-drawer-handle').click();
-    const armyRow = page.locator('.army-row', { hasText: 'Spearman' });
+    const armyRow = page.getByTestId('army-row-head').filter({ has: page.locator('[title="Spearman"]') });
     await expect(armyRow).toBeVisible();
-    await expect(armyRow.locator('.status-row-time')).not.toHaveText('—');
+    await expect(armyRow.getByTestId('army-row-time')).not.toHaveText('—');
 
-    // The single tap lands on the row's left end and the double tap below on
-    // its centre, further apart than DOUBLE_TAP_SLOP_PX: the spec runs the two
-    // gestures back to back, often within one double-tap window (DOUBLE_TAP_MS),
-    // so at the same point the double tap's first click could pair with this
-    // tap instead.
-    // The drawer would then close a click early and the double tap's second
-    // click would land on the map underneath, opening a ring menu whose
-    // make-room pan moves the camera off the army.
-    const rowButton = armyRow.locator('.status-row-click');
-    const rowBox = (await rowButton.boundingBox())!;
-    expect(rowBox.width / 2 - 8).toBeGreaterThan(DOUBLE_TAP_SLOP_PX);
-    await rowButton.click({ position: { x: 8, y: rowBox.height / 2 } });
+    await armyRow.click();
 
     await expect.poll(async () => (await demoWorld(page)).selectedArmyId).toBe('army-1');
     await expect(page.locator('#queue-drawer-body')).toHaveAttribute('aria-hidden', 'false');
+    // The detail replaces the list; back returns to it.
+    await expect(page.getByTestId('army-detail')).toBeVisible();
+    await expect(armyRow).toHaveCount(0);
+    await page.getByTestId('army-detail-back').click();
+    await expect(armyRow).toBeVisible();
+    await armyRow.click();
 
-    await rowButton.dblclick();
+    await page.getByTestId('army-show-on-map').click();
 
     await expect(page.locator('#queue-drawer-body')).toHaveAttribute('aria-hidden', 'true');
     await expect.poll(async () => (await demoWorld(page)).selectedArmyId).toBe('army-1');
@@ -321,7 +347,7 @@ test.describe('mobile army dispatch', { tag: '@g3' }, () => {
         return Math.hypot(after.x - canvasCentre.x, after.y - canvasCentre.y);
       })
       .toBeLessThan(40);
-    // Checked once the camera has settled: no click of the double tap reached the map underneath.
+    // Checked once the camera has settled: nothing of the taps reached the map underneath.
     await expect(new RingMenuComponent(page).bubbles).toHaveCount(0);
   });
 });

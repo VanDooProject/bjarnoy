@@ -88,7 +88,7 @@ internal static class GuestArmyAllocation
     /// (the row deletion <see cref="ApplyLosses"/> leaves to its caller).
     /// </summary>
     public static void ApplyLossesAndRemoveEmpty(
-        Bjarnoy.Infrastructure.Persistence.GameDbContext dbContext,
+        Bjarnoy.Infrastructure.Persistence.WorldDbContext dbContext,
         IReadOnlyList<ArmyEntity> guestArmies,
         IReadOnlyList<UnitStack> pooledLosses)
     {

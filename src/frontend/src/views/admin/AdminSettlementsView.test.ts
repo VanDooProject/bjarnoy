@@ -135,10 +135,10 @@ function layout(overrides: Partial<AdminSettlementLayoutResponse> = {}): AdminSe
 }
 
 /** Opens the first row's management panel, with every child panel's fetch stubbed. */
-async function openDetail(detailResponse = detail()) {
+async function openDetail(detailResponse = detail(), layoutResponse = layout()) {
   adminSearchSettlements.mockResolvedValue({ items: [summary()], totalCount: 1, page: 1, pageSize: 25 });
   adminGetSettlement.mockResolvedValue(detailResponse);
-  adminGetSettlementLayout.mockResolvedValue(layout());
+  adminGetSettlementLayout.mockResolvedValue(layoutResponse);
   adminListArmies.mockResolvedValue([]);
   getUnitCatalogue.mockResolvedValue([
     { type: 'spearman' },
@@ -269,9 +269,10 @@ describe('AdminSettlementsView', () => {
   });
 
   it('places a building on a clicked hex and updates the row', async () => {
-    adminPlaceBuilding.mockResolvedValue(
-      detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
-    );
+    adminPlaceBuilding.mockResolvedValue({
+      settlement: detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
+      warnings: [],
+    });
 
     const wrapper = await openDetail();
 
@@ -282,6 +283,34 @@ describe('AdminSettlementsView', () => {
     await flushPromises();
 
     expect(adminPlaceBuilding).toHaveBeenCalledWith('settlement-1', 1, 0, { building: 'farm', level: 5 });
+  });
+
+  it('shows the warning when a placement went through on a river hex', async () => {
+    adminPlaceBuilding.mockResolvedValue({
+      settlement: detail({ buildings: [...detail().buildings, { q: 1, r: 0, type: 'farm', level: 5 }] }),
+      warnings: ['placedOnRiverHex'],
+    });
+
+    const wrapper = await openDetail();
+
+    await wrapper.find('polygon[data-hex="1,0"]').trigger('click');
+    await wrapper.find('.hex-form select').setValue('farm');
+    await wrapper.findAll('.hex-form button').find((b) => b.text() === 'Apply')!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.warning').text()).toBe("Placed on a river hex: the normal rules don't allow this building there.");
+  });
+
+  it('shows no warning for an ordinary placement', async () => {
+    adminPlaceBuilding.mockResolvedValue({ settlement: detail(), warnings: [] });
+
+    const wrapper = await openDetail();
+
+    await wrapper.find('polygon[data-hex="1,0"]').trigger('click');
+    await wrapper.findAll('.hex-form button').find((b) => b.text() === 'Apply')!.trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('.warning').exists()).toBe(false);
   });
 
   it('razes the building standing on a clicked hex', async () => {
@@ -444,6 +473,32 @@ describe('AdminSettlementsView', () => {
 
     await wrapper.findAll('.zoom-controls button').find((b) => b.text() === 'Reset zoom')!.trigger('click');
     expect(widthOf()).toBeCloseTo(initial, 5);
+  });
+
+  it('draws a river path and a lake-shore wedge from the layout\'s water tiles', async () => {
+    const base = layout();
+    const wrapper = await openDetail(
+      detail(),
+      layout({
+        hexes: [
+          base.hexes[0]!,
+          {
+            ...base.hexes[1]!,
+            river: { q: 1, r: 0, shape: 'straight', inDirections: ['W'], outDirection: 'E', width: 'stream' },
+          },
+          {
+            ...base.hexes[2]!,
+            terrain: 'bog',
+            bog: { q: 0, r: 1, kind: 'half', inDirections: [], outDirection: null, waterEdges: ['E', 'NE', 'NW'] },
+          },
+        ],
+      }),
+    );
+    expect(wrapper.findAll('path.river')).toHaveLength(1);
+    expect(wrapper.findAll('polygon.shore-wedge')).toHaveLength(1);
+    // centre + 4 corners for a half shore
+    expect(wrapper.find('polygon.shore-wedge').attributes('points')!.trim().split(' ')).toHaveLength(5);
+    expect(wrapper.findAll('path.creek')).toHaveLength(0);
   });
 
   it('zooms the hex grid with the mouse wheel', async () => {

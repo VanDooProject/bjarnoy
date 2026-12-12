@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { coordKey, type AxialCoord } from '../../src/frontend/src/lib/hex/coords';
 import { findPath, hoursFrom, pathCost, reachableRange, type PathContext } from '../../src/frontend/src/lib/map/hexPath';
-import { bridgeRestrictions, type StandingBridges } from '../../src/frontend/src/lib/map/bridgeMovement';
+import { bridgeRestrictions, type Fords, type StandingBridges } from '../../src/frontend/src/lib/map/bridgeMovement';
 import { palisadeRestrictions, type PalisadeWalls } from '../../src/frontend/src/lib/map/palisadeMovement';
 import { isWideRiverTile } from '../../src/frontend/src/lib/map/riverGenerator';
 import type { RiverTile, Terrain } from '../../src/frontend/src/lib/map/types';
@@ -74,6 +74,18 @@ bridgeCorridor(120, 2, 'grass');
 bridgeCorridor(130, 3, 'forest');
 bridgeCorridor(140, 4, 'sand');
 bridgeCorridor(150, 0, 'grass');
+// Fords (bear rapids): the same corridor shape, the wide river hex (q0+2, 0) a ford. 230 a bare ford (9 for every army); 240 a ford with a level-3
+// king's bridge on it (the bridge's 1.5 wins); 250 a ford with a level-4 guarded bridge (an enemy is shut out: the bridge wins, there is no other way over).
+const fords: { q: number; r: number }[] = [];
+const fordCorridor = (q0: number, bridgeLevel?: number) => {
+  for (const q of [q0, q0 + 1, q0 + 3, q0 + 4]) put(q, 0, 'grass');
+  put(q0 + 2, 0, 'grass');
+  if (bridgeLevel !== undefined) bridges.push({ q: q0 + 2, r: 0, level: bridgeLevel });
+  fords.push({ q: q0 + 2, r: 0 });
+};
+fordCorridor(230);
+fordCorridor(240, 3);
+fordCorridor(250, 4);
 // 160..162: grass, forest, grass in a row (a step is billed half and half). 170: a wall strip like 70/80 whose middle hex (173,0) lies on forest,
 // so an army standing under its own wall leaves it at the forest's price.
 for (const [q, t] of [[160, 'grass'], [161, 'forest'], [162, 'grass']] as const) put(q, 0, t);
@@ -82,6 +94,8 @@ put(173, 0, 'forest');
 // Bridges belong to the same owner as the walls; a "friend" army belongs to another owner whose friends include it.
 const FRIEND = 'owner-friend';
 const bridgeMap: StandingBridges = new Map(bridges.filter((b) => b.level >= 1).map((b) => [coordKey(b), { level: b.level, owner: OWNER }]));
+
+const fordSet: Fords = { hexes: new Set(fords.map(coordKey)), riverCrossingCost: 8.0 };
 
 const tile = (q: number, r: number, shape: RiverTile['shape'], width: RiverTile['width'], inDirections: RiverTile['inDirections'], outDirection: RiverTile['outDirection']): RiverTile => ({
   q, r, shape, width, inDirections, outDirection,
@@ -97,6 +111,8 @@ const riverTiles: RiverTile[] = [
   tile(61, 0, 'confluence', 'riverstream', ['NW', 'SW'], 'E'),
   // The bridge corridors' wide river hexes.
   ...bridges.map((b) => tile(b.q, b.r, 'straight', 'river', ['W'], 'E')),
+  // The ford corridors' wide river hexes (the bridged ones are in the list above already).
+  ...fords.filter((f) => !bridges.some((b) => b.q === f.q && b.r === f.r)).map((f) => tile(f.q, f.r, 'straight', 'river', ['W'], 'E')),
 ];
 
 const riverByKey = new Map(riverTiles.map((t) => [coordKey(t), t]));
@@ -119,8 +135,8 @@ const contextFor = (army: 'friendly' | 'friend' | 'enemy'): PathContext => {
     rules: RULES,
     hexesPerHour: 1,
     restrictions: {
-      ...palisadeRestrictions(wallMap, terrainAt, isWideRiver, walker, friends),
-      ...bridgeRestrictions(bridgeMap, walker, friends),
+      ...palisadeRestrictions(wallMap, terrainAt, isWideRiver, walker, friends, (c) => riverByKey.has(coordKey(c))),
+      ...bridgeRestrictions(bridgeMap, walker, friends, fordSet),
     },
   };
 };
@@ -292,6 +308,27 @@ const caseInputs: CaseInput[] = [
     army: 'friendly',
   },
   {
+    name: 'ford_crosses_a_wide_river_at_9',
+    comment: 'A bear rapids ford on the wide river hex between the endpoints and no way round: every army wades it at the stream price 1.0 + 8.0 = 9.0 (an enemy of any wall owner included), so the two steps (half and half) cost (1.0 + 9.0) / 2 = 5 each: 10.0 in all.',
+    from: { q: 231, r: 0 },
+    to: { q: 233, r: 0 },
+    army: 'enemy',
+  },
+  {
+    name: 'ford_with_a_kings_bridge_costs_the_bridge_price',
+    comment: 'The ford hex carries a level-3 king\'s bridge: a standing bridge wins over the ford, so the hex costs 1.0 + 0.5 = 1.5, not 9.0.',
+    from: { q: 241, r: 0 },
+    to: { q: 243, r: 0 },
+    army: 'enemy',
+  },
+  {
+    name: 'ford_with_a_guarded_bridge_stops_a_stranger',
+    comment: 'The ford hex carries a level-4 guarded bridge of another owner: the bridge wins over the ford and shuts everyone but its owner and their friends, and no other way over exists, so there is no route.',
+    from: { q: 251, r: 0 },
+    to: { q: 253, r: 0 },
+    army: 'enemy',
+  },
+  {
     name: 'a_step_is_billed_half_and_half_over_forest',
     comment: 'Grass, forest, grass in a row: each step is half the hex left plus half the hex entered, (1.0 + 1.3) / 2 = 1.15 into the forest and (1.3 + 1.0) / 2 = 1.15 out of it, 2.3 in all.',
     from: { q: 160, r: 0 },
@@ -345,10 +382,11 @@ const reachableRangeCases = rangeInputs.map((c) => {
 
 const doc = {
   _comment:
-    "Issue #159 part B's anti-drift guard, updated for the movement rules (wide rivers and mountains impassable to land armies, a stream - any river tile that is not wide - walkable at a flat 1.0 + RiverCrossingCost = 9.0 whatever terrain it runs over). HexPathfinderGoldenTests.cs (backend) and hexPath.golden.test.ts (frontend) both compute against this fixture using each side's OWN production cost tables and wide-river rule (RiverArms.cs / riverArms.ts, from the full river tiles below), then assert the frozen results. Either side's cost model drifting from the other turns its own suite red, instead of the client's range tint quietly disagreeing with what the server actually paths over. Generated by scripts/regen-goldens/river-pathing-golden.ts from the frontend pathfinder; never hand-edit. walls are the standing palisade hexes (an army with case.army 'friendly' belongs to the wall owner, 'enemy' to anyone else; the default is friendly): every wall hex blocks, a gate passes only its owner's armies, a land end with one wall neighbour that touches no mountain or wide river is half open and costs the ground plus 3.0 (HexPathfinder.HalfOpenEndCost / HALF_OPEN_END_COST). bridges are the bridge hexes (a level-0 foundation opens nothing; the bridges and the walls share one owner, an army with case.army 'friend' belongs to another owner who is that owner's friend): levels 1 and 2 cost 1.0 + 5.0 and 1.0 + 3.0 for every army, levels 3 and 4 cost 1.0 + 0.5 (the ground under the river never sets the price), level 4 for the owner and friends only (HexPathfinder.CausewayCrossingCost / FootbridgeCrossingCost / KingsBridgeCrossingCost, BridgeIndex.cs; bridgeMovement.ts). terrain omits sea - any (q, r) not listed is sea (impassable to a land unit). A case with expectedPath null has no route. hexesPerHour/speedFactor are always 1.0 in these cases so every hour figure below is a plain sum of step costs. A step is billed half and half: (leave price of the hex left + enter price of the hex entered) / 2 - the leave price is the enter price, except that a wall built under the army does not shut the hex it stands on and a wide river with no bridge costs 1.0 + 11.0 = 12 to leave (HexPathfinder.BurntBridgeLeaveCost).",
+    "Issue #159 part B's anti-drift guard, updated for the movement rules (wide rivers and mountains impassable to land armies, a stream - any river tile that is not wide - walkable at a flat 1.0 + RiverCrossingCost = 9.0 whatever terrain it runs over). HexPathfinderGoldenTests.cs (backend) and hexPath.golden.test.ts (frontend) both compute against this fixture using each side's OWN production cost tables and wide-river rule (RiverArms.cs / riverArms.ts, from the full river tiles below), then assert the frozen results. Either side's cost model drifting from the other turns its own suite red, instead of the client's range tint quietly disagreeing with what the server actually paths over. Generated by scripts/regen-goldens/river-pathing-golden.ts from the frontend pathfinder; never hand-edit. walls are the standing palisade hexes (an army with case.army 'friendly' belongs to the wall owner, 'enemy' to anyone else; the default is friendly): every wall hex blocks, a gate passes only its owner's armies, a land end with one wall neighbour that touches no mountain or wide river is half open and costs the ground plus 3.0 (HexPathfinder.HalfOpenEndCost / HALF_OPEN_END_COST). bridges are the bridge hexes (a level-0 foundation opens nothing; the bridges and the walls share one owner, an army with case.army 'friend' belongs to another owner who is that owner's friend): levels 1 and 2 cost 1.0 + 5.0 and 1.0 + 3.0 for every army, levels 3 and 4 cost 1.0 + 0.5 (the ground under the river never sets the price), level 4 for the owner and friends only (HexPathfinder.CausewayCrossingCost / FootbridgeCrossingCost / KingsBridgeCrossingCost, BridgeIndex.cs; bridgeMovement.ts). fords are the bear rapids hexes (wide river hexes walkable at the stream price 1.0 + 8.0 = 9.0 for every army; a standing bridge on a ford hex wins, a guarded one shutting an enemy out). terrain omits sea - any (q, r) not listed is sea (impassable to a land unit). A case with expectedPath null has no route. hexesPerHour/speedFactor are always 1.0 in these cases so every hour figure below is a plain sum of step costs. A step is billed half and half: (leave price of the hex left + enter price of the hex entered) / 2 - the leave price is the enter price, except that a wall built under the army does not shut the hex it stands on and a wide river with no bridge costs 1.0 + 11.0 = 12 to leave (HexPathfinder.BurntBridgeLeaveCost).",
   terrain,
   riverTiles,
   walls: walls.map((w) => ({ q: w.q, r: w.r, gate: w.gate ?? false, owner: OWNER })),
+  fords,
   bridges: bridges.map((b) => ({ q: b.q, r: b.r, level: b.level, owner: OWNER })),
   findPathCases,
   reachableRangeCases,

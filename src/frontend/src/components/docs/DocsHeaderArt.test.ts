@@ -31,6 +31,6 @@ describe('DocsHeaderArt', () => {
 
   it('shows the still frame of animated art', () => {
     wrapper = mount(DocsHeaderArt, { props: { page: docsPageById('production') } });
-    expect(wrapper.get('[data-testid=docs-header-icon]').attributes('data-art')).toBe('anim:reindeerherder:4');
+    expect(wrapper.get('[data-testid=docs-header-icon]').attributes('data-art')).toBe('anim:reindeerherder:3');
   });
 });

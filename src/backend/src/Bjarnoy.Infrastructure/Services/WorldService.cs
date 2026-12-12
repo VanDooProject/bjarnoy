@@ -62,11 +62,11 @@ public sealed record ReseedResult(
 /// derive, and answers terrain queries from the stored seed.
 /// </summary>
 public sealed class WorldService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<WorldService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<WorldService> _logger = logger;
 
@@ -269,7 +269,7 @@ public sealed class WorldService(
     /// </summary>
     public async Task FailInterruptedWorldCreationsAsync(DateTimeOffset startedAt, CancellationToken cancellationToken = default)
     {
-        // Filtered in memory: SQLite cannot compare DateTimeOffset columns in a query.
+        // Filtered in memory (a leftover from SQLite support; can move into SQL).
         var creating = await _dbContext.Worlds.AsNoTracking()
             .Where(w => w.Status == WorldStatus.Creating)
             .Select(w => new { w.Id, w.CreatedAt })
@@ -410,7 +410,7 @@ public sealed class WorldService(
     /// orders, garrison stacks, training orders) do cascade, but armies,
     /// trades and shipments are deliberately <c>Restrict</c> — "nothing should
     /// delete a settlement out from under an army still travelling", see
-    /// <c>GameDbContext</c> — precisely because no ordinary code path deletes a
+    /// <c>WorldDbContext</c> — precisely because no ordinary code path deletes a
     /// settlement. That posture is left as-is: this one admin path names the
     /// rows it destroys instead of loosening a constraint that protects every
     /// other path.
@@ -521,7 +521,8 @@ public sealed class WorldService(
         // everything before the settlements themselves. Reports (battle, field
         // battle, camp, trade) are not deleted: they belong to the players.
         await _dbContext.Shipments
-            .Where(s => settlementIds.Contains(s.FromSettlementId) || settlementIds.Contains(s.ToSettlementId))
+            .Where(s => (s.FromSettlementId != null && settlementIds.Contains(s.FromSettlementId.Value))
+                || (s.ToSettlementId != null && settlementIds.Contains(s.ToSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         await _dbContext.TradeOffers
@@ -530,8 +531,10 @@ public sealed class WorldService(
 
         // Both ends: an army sent *at* one of these settlements is as dangling
         // as one sent *from* it.
+        // An army without a home has no settlement to match, so the world's own armies all go.
         await _dbContext.Armies
-            .Where(a => settlementIds.Contains(a.SettlementId)
+            .Where(a => a.WorldId == worldId
+                || (a.SettlementId != null && settlementIds.Contains(a.SettlementId.Value))
                 || (a.TargetSettlementId != null && settlementIds.Contains(a.TargetSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
@@ -601,7 +604,10 @@ public sealed class WorldService(
     /// Race-safe the same way <see cref="CreateWorldAsync"/> already is: if
     /// two replicas start at once and both pass the emptiness check, only one
     /// insert wins and the other's resulting <see cref="WorldCreationException"/>
-    /// is swallowed here rather than crashing that replica's startup.
+    /// is swallowed here rather than crashing that replica's startup. Only that
+    /// one: a <see cref="WorldCreationException"/> with still no world in the
+    /// database (every auto-drawn seed produced no islands) is rethrown, so the
+    /// caller learns why there is no world.
     /// </para>
     /// </remarks>
     public async Task SeedDefaultWorldIfNoneAsync(
@@ -633,6 +639,11 @@ public sealed class WorldService(
         }
         catch (WorldCreationException ex)
         {
+            if (!await _dbContext.Worlds.AnyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+
             logger.LogInformation(
                 ex, "Skipped seeding a default world — one already exists (likely another replica's race).");
         }
@@ -641,9 +652,7 @@ public sealed class WorldService(
     /// <summary>Worlds in creation order.</summary>
     /// <remarks>
     /// Ordered by id, not by <see cref="WorldEntity.CreatedAt"/>: ids are
-    /// UUIDv7, so they already sort by creation time in both providers' storage
-    /// forms, whereas SQLite cannot order by a <see cref="DateTimeOffset"/> at
-    /// all (it has no native type for one).
+    /// UUIDv7, so they already sort by creation time.
     /// </remarks>
     public Task<List<WorldEntity>> GetWorldsAsync(CancellationToken cancellationToken = default) =>
         _dbContext.Worlds
@@ -891,6 +900,8 @@ public sealed class WorldService(
         DateTimeOffset? endbossAt,
         string? name = null,
         bool? hidden = null,
+        bool? renownFollowsSpeed = null,
+        MountainStyle? mountainStyle = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -935,6 +946,16 @@ public sealed class WorldService(
         if (frozenIslesEnabled is { } frozenIsles)
         {
             world.FrozenIslesEnabled = frozenIsles;
+        }
+
+        if (mountainStyle is { } style)
+        {
+            world.MountainStyle = style;
+        }
+
+        if (renownFollowsSpeed is { } followsSpeed)
+        {
+            world.RenownFollowsSpeed = followsSpeed;
         }
 
         if (hasEndbossAt)
@@ -1034,6 +1055,7 @@ public sealed class WorldService(
         foreach (var world in due)
         {
             world.EndbossTriggeredAt = now;
+            world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -1112,7 +1134,10 @@ public sealed class WorldService(
         }
     }
 
-    /// <summary>The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/> and the game rules.</summary>
+    /// <summary>
+    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
+    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
+    /// </summary>
     public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 

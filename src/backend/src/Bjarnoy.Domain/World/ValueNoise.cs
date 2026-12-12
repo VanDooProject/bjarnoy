@@ -51,7 +51,14 @@ public static class ValueNoise
     /// is what JavaScript does, and the products overflow 53 bits of mantissa,
     /// so the rounding is part of the function's identity.
     /// </summary>
-    public static double Hash2(int x, int y, int seed)
+    public static double Hash2(int x, int y, int seed) => Hash2Int(x, y, seed) / 100000.0;
+
+    /// <summary>
+    /// <see cref="Hash2"/> before its final division: the roll as an integer in <c>[0, 100000)</c>. The peak rule
+    /// (generation version 2) compares and scales these integers, so no float is involved.
+    /// Mirrors <c>hash2Int</c> in <c>worldGenerator.ts</c>.
+    /// </summary>
+    public static int Hash2Int(int x, int y, int seed)
     {
         var h = ((double)x * 374761393.0) + ((double)y * 668265263.0) + ((double)seed * 2147483647.0);
 
@@ -59,7 +66,7 @@ public static class ValueNoise
         i = ToInt32(unchecked(i ^ (int)(ToUint32(i) >> 13)) * 1274126177.0);
         i = unchecked(i ^ (int)(ToUint32(i) >> 16));
 
-        return ToUint32(i) % 100000 / 100000.0;
+        return (int)(ToUint32(i) % 100000);
     }
 
     private static double Smooth(double t) => t * t * (3.0 - (2.0 * t));

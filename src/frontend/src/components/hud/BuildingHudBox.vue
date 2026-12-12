@@ -4,9 +4,11 @@ import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { buildingName } from '../../i18n/catalogueNames';
 import type { HudRequirement, HudRow } from '../../lib/hud/buildingHud';
-import { coarseDuration, formatCountdown } from '../../lib/hud/countdown';
+import { coarseDuration, formatCountdown, formatCountdownShort } from '../../lib/hud/countdown';
 import { formatFullNumber } from '../../lib/hud/compactNumber';
-import { RESOURCE_TOKENS } from '../../lib/resources/resourceGlyphs';
+import { RING_RESOURCE_KEYS } from '../../lib/map/ringAvailability';
+import { formatBuildTime } from '../../lib/map/ringCatalogue';
+import ResourceIcon from '../ResourceIcon.vue';
 import BuildingHudIcon from './BuildingHudIcon.vue';
 import UnitIcon from '../UnitIcon.vue';
 
@@ -26,10 +28,20 @@ function eta(seconds: number | null | undefined): string {
     : t('hud.buildingHud.duration.minutes', { minutes });
 }
 
+/** "starts in 0:21": the estimated start of a waiting upgrade, as exact as the dials' countdowns. */
+function startsIn(seconds: number): string {
+  return t('hud.buildingHud.startsIn', { time: formatCountdownShort(seconds) });
+}
+
 function requirementText(req: HudRequirement): string {
   return req.kind === 'longhouse'
     ? t('hud.buildingHud.needsLonghouse', { level: req.level })
     : t('hud.buildingHud.needsBuilding', { building: buildingName(req.type), level: req.level });
+}
+
+/** The chips of the quick upgrade line: what is to be paid, rounded up (costs scale by a fractional factor), like the ring's card. */
+function quickCost(cost: Readonly<Record<string, number>> | undefined) {
+  return RING_RESOURCE_KEYS.filter((key) => !!cost?.[key]).map((key) => ({ key, amount: Math.ceil(cost![key]!) }));
 }
 
 const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).toFixed(1)}%`;
@@ -41,7 +53,23 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
     <template v-for="(row, i) in rows" :key="i">
       <template v-if="row.kind === 'upgrade'">
         <!-- Missing requirements: one chip per line, near folds from four on, mid from three on. -->
-        <template v-if="row.requirements.length">
+        <div v-if="row.quick?.mode === 'locked'" class="hud-row" data-testid="hud-quick-upgrade">
+          <span class="hud-chip hud-chip--locked"><BuildingHudIcon name="lock" />{{ t('hud.quickUpgrade.premiumShift') }}</span>
+        </div>
+        <template v-else-if="row.quick && row.state === 'ready'">
+          <div class="hud-row" data-testid="hud-quick-upgrade">
+            <span class="hud-chip hud-chip--ready">
+              <BuildingHudIcon name="up" />{{ row.quick.shift ? t('hud.quickUpgrade.shiftHint', { level: row.targetLevel }) : t('hud.buildingHud.upgrade') }}
+            </span>
+          </div>
+          <div class="hud-row" data-testid="hud-quick-upgrade-cost">
+            <span v-for="chip in quickCost(row.quick.cost)" :key="chip.key" class="hud-chip">
+              <ResourceIcon :kind="chip.key" :size="11" /><span class="hud-num">{{ num(chip.amount) }}</span>
+            </span>
+            <span v-if="row.quick.buildSeconds !== undefined" class="hud-num hud-muted">{{ formatBuildTime(row.quick.buildSeconds) }}</span>
+          </div>
+        </template>
+        <template v-else-if="row.requirements.length">
           <template v-if="tier === 'near'">
             <div v-for="(req, j) in row.requirements" :key="j" class="hud-row">
               <span class="hud-chip hud-chip--blocked"><BuildingHudIcon name="lock" />{{ requirementText(req) }}</span>
@@ -63,14 +91,17 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
             <span v-else class="hud-num">{{ eta(row.affordableInSeconds) }}</span>
           </span>
           <span v-else-if="row.state === 'storage'" class="hud-chip hud-chip--blocked"><BuildingHudIcon name="lock" />{{ t('hud.buildingHud.storage') }}</span>
-          <span v-else-if="row.state === 'upgrading' || row.state === 'queued'" class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
+          <template v-else-if="row.state === 'upgrading' || row.state === 'queued'">
+            <span class="hud-chip hud-chip--work">{{ `→${row.targetLevel}` }}</span>
+            <span v-if="typeof row.startsInSeconds === 'number'" class="hud-muted">{{ startsIn(row.startsInSeconds) }}</span>
+          </template>
           <span v-else-if="row.state === 'max'" class="hud-chip hud-chip--max"><BuildingHudIcon v-if="row.crown" name="crown" />{{ t('hud.buildingHud.max') }}</span>
         </div>
       </template>
 
       <div v-else-if="row.kind === 'production'" class="hud-row">
         <span v-for="p in row.production" :key="p.resource" class="hud-chip">
-          <i class="hud-res" :style="{ background: RESOURCE_TOKENS[p.resource] }" />
+          <ResourceIcon :kind="p.resource" :size="11" />
           <span class="hud-num">{{ signed(p.perHour) }}</span>
         </span>
         <span class="hud-muted">{{ t('hud.buildingHud.perHour') }}</span>
@@ -115,7 +146,7 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
           <span v-if="row.storage !== undefined" class="hud-chip"><BuildingHudIcon name="store" /><span class="hud-num">{{ num(row.storage) }}</span></span>
           <template v-else-if="row.production">
             <span v-for="p in row.production" :key="p.resource" class="hud-chip">
-              <i class="hud-res" :style="{ background: RESOURCE_TOKENS[p.resource] }" /><span class="hud-num">{{ num(p.perHour) }}</span>
+              <ResourceIcon :kind="p.resource" :size="11" /><span class="hud-num">{{ num(p.perHour) }}</span>
             </span>
           </template>
         </template>
@@ -161,6 +192,7 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
 .hud-chip--ready { color: #5fd08a; }
 .hud-chip--short { color: #f0b04a; }
 .hud-chip--blocked { color: #93a3ae; }
+.hud-chip--locked { color: var(--muted); }
 .hud-chip--work { color: #6fb0e0; }
 .hud-chip--max { color: #ffc55c; }
 .hud-premium {
@@ -170,13 +202,6 @@ const pct = (fraction: number) => `${(Math.min(1, Math.max(0, fraction)) * 100).
 }
 .hud-muted { color: var(--muted); }
 .hud-num { font-variant-numeric: tabular-nums; }
-.hud-res {
-  width: 11px;
-  height: 12px;
-  display: inline-block;
-  flex: none;
-  clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
-}
 .hud-troops { gap: 8px; }
 .hud-compact { gap: 6px; }
 .hud-compact > * + * {

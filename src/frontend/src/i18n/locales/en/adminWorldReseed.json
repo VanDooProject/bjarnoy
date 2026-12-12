@@ -49,6 +49,7 @@
   "mountainThresholdLabel": "Mountain threshold",
   "mountainRockinessLabel": "Mountain rockiness",
   "forestRockinessLabel": "Forest rockiness",
+  "generationVersionLabel": "Generation version",
   "minimumIslandTilesLabel": "Minimum island tiles",
   "generationValidationError": "Fix the highlighted generation parameter(s) before previewing."
 }

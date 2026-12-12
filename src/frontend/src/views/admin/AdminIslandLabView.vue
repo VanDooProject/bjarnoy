@@ -5,7 +5,7 @@
 // every variant card below renders straight from a seed + parameter set with
 // no API call — this is what makes a live, multi-variant compare possible.
 import { nextTick, reactive, ref, toRaw } from 'vue';
-import { COMPACT_GENERATION, DEFAULT_GENERATION, terrainAt, type WorldGenerationConstants, type WorldSeed } from '../../lib/map/worldGenerator';
+import { COMPACT_GENERATION, DEFAULT_GENERATION, GENERATION_VERSION_LATEST, terrainAt, type WorldGenerationConstants, type WorldSeed } from '../../lib/map/worldGenerator';
 import { oddQToAxial } from '../../lib/hex/coords';
 import type { Terrain } from '../../lib/map/types';
 
@@ -60,6 +60,7 @@ const GENERATION_FIELDS: {
   { key: 'mountainThreshold', labelKey: 'mountainThresholdLabel', min: 0, max: 1, step: 0.01 },
   { key: 'mountainRockiness', labelKey: 'mountainRockinessLabel', min: 0, max: 1, step: 0.01 },
   { key: 'forestRockiness', labelKey: 'forestRockinessLabel', min: 0, max: 1, step: 0.01 },
+  { key: 'generationVersion', labelKey: 'generationVersionLabel', min: 1, max: GENERATION_VERSION_LATEST, step: 1 },
 ];
 
 // One square dot per hex, same dot-minimap style as the OLD/NEW comparison

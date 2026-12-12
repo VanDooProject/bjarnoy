@@ -9,6 +9,9 @@ flag-marker-vs-ship-marker rendering question.
 
 ## 1. A dock is the existing Dockyard, not a new entity
 
+> Update (2026-11): the Dockyard is split into the **Harbour** and the **Shipyard** ([units-and-ships.md](units-and-ships.md)).
+> Both are docks in the sense of this section: every ship can lie at either one. "Dockyard" below means either building.
+
 There is no new `Dock` building or table. `BuildingType.Dockyard` (coastal-water,
 already required to train `Karve`/`Longship`) *is* the dock. Any settlement with a
 Dockyard is a valid port for that owner's fleets. This removes an entire layer of
@@ -30,8 +33,9 @@ attack or support, never a free stop.
 
 **Sand.** Fleets can enter sand, but only a hex with a beach camp or a wildlife camp, or the hex where its camp builders set up a
 beach camp or its settlers found a settlement, or its home longhouse on sand next to the sea. A settlement can be founded from
-the sea only on a sand hex. They cannot travel over it: from a sand hex a fleet can only leave again. A sand
-hex costs a fleet 2, like bog for a land army; water costs 1. Docks stand in the water, not on
+the sea only on a sand hex (by land: grass or sand). They cannot travel over it: from a sand hex a fleet can only leave again. A sand
+hex costs a fleet 2, like bog for a land army; water costs 1. A river hex is no sand whatever ground is stored under
+it (the river replaces the ground), so as a fleet's endpoint it costs 1. Docks stand in the water, not on
 sand. Who garrisons where: [garrison.md](garrison.md).
 
 ## 3. Refuel is not a separate mechanic

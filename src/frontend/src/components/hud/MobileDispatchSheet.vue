@@ -14,33 +14,41 @@
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useWorldStore } from '../../stores/world';
-import { useUnitCatalogueStore } from '../../stores/unitCatalogue';
 import { useAuthStore } from '../../stores/auth';
 import { DEMO_MODE } from '../../config';
 import type { MessageSchema } from '../../i18n/schema';
 import CampInstructions from './CampInstructions.vue';
+import FieldOrderMissionTabs from './FieldOrderMissionTabs.vue';
 import HuntTargetSummary from './HuntTargetSummary.vue';
 import DispatchSlots from './DispatchSlots.vue';
+import DispatchProvisionsField from './DispatchProvisionsField.vue';
 import { useDispatchUnitPicker } from '../../composables/useDispatchUnitPicker';
+import DispatchCampMaterials from './DispatchCampMaterials.vue';
 import { campName, missionName, unitName } from '../../i18n/catalogueNames';
 import {
   dispatchHasDestination,
   isRouteDestination,
-  maxAffordableProvisions,
 } from '../../lib/units/armyDispatch';
 import DispatchTargetBuildingPicker from './DispatchTargetBuildingPicker.vue';
 import SendArmyPicker from './SendArmyPicker.vue';
 import { useDispatchTargetBuilding } from '../../composables/useDispatchTargetBuilding';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
-import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
+import { useHasActiveDraft } from '../../composables/useHudPanelContent';
+import PhoneSheet from './PhoneSheet.vue';
 
 const world = useWorldStore();
 const auth = useAuthStore();
-const catalogue = useUnitCatalogueStore();
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-// A layer on the phone stack while mounted (MapView mounts it only while an order is being composed).
-const layer = usePhoneLayer();
+// Open while an order is being composed (a dispatch or field-order draft, or the source picker). PhoneSheet owns the phone layer,
+// the slide in and out and the grip / flick / Escape close; closing it that way goes through `close()` like the cancel button.
+const active = useHasActiveDraft();
+const open = computed({
+  get: () => active.value,
+  set: (value) => {
+    if (!value) close();
+  },
+});
 
 const draft = computed(() => world.dispatchDraft);
 const fieldDraft = computed(() => world.fieldOrderDraft);
@@ -62,6 +70,12 @@ watch(
     if (d) expanded.value = true;
   },
 );
+// A fresh order opens the way a freshly mounted sheet would: dispatch expanded, field order collapsed, no stale target search.
+watch(active, (on) => {
+  if (!on) return;
+  expanded.value = !!world.dispatchDraft;
+  targetSearch.value = '';
+});
 function toggleExpanded() {
   expanded.value = !expanded.value;
 }
@@ -78,16 +92,7 @@ function quantityFor(unit: string): number {
   return draft.value?.unitCounts[unit] ?? 0;
 }
 function applyQuantity(unit: string, value: number, max: number) {
-  const clamped = Number.isFinite(value) ? Math.max(0, Math.min(Math.floor(value), max)) : 0;
-  world.setDispatchUnitCount(unit, clamped);
-  // Same re-proposal ArmyPanel's setQuantity does — the carry capacity
-  // changed, so the previous provisions figure may no longer be the
-  // sensible default (the player can still edit it after).
-  if (draft.value) {
-    world.setDispatchProvisions(
-      maxAffordableProvisions(draft.value.unitCounts, catalogue.byType, world.dispatchSource?.availableFood ?? world.hud.available.food),
-    );
-  }
+  world.setDispatchUnitCount(unit, Number.isFinite(value) ? Math.max(0, Math.min(Math.floor(value), max)) : 0);
 }
 function decrement(unit: string, max: number) {
   applyQuantity(unit, quantityFor(unit) - 1, max);
@@ -121,7 +126,7 @@ function setMission(mission: 'move' | 'attack' | 'support' | 'hunt') {
 
 const targetSearch = ref('');
 const attackTargets = computed(() => {
-  const all = world.listAttackableSettlements();
+  const all = world.listAttackableSettlements(draft.value?.mission);
   const query = targetSearch.value.trim().toLowerCase();
   const filtered = query
     ? all.filter((s) => s.name.toLowerCase().includes(query) || s.ownerName.toLowerCase().includes(query))
@@ -130,7 +135,7 @@ const attackTargets = computed(() => {
 });
 const selectedTarget = computed(() =>
   draft.value?.targetSettlementId
-    ? world.listAttackableSettlements().find((s) => s.id === draft.value?.targetSettlementId) ?? null
+    ? world.listAttackableSettlements(draft.value?.mission).find((s) => s.id === draft.value?.targetSettlementId) ?? null
     : null,
 );
 function pickTarget(settlementId: string) {
@@ -165,6 +170,11 @@ function cancel() {
   if (isFieldOrder.value) world.cancelFieldOrder();
   else world.cancelDispatch();
 }
+// The one way out of the sheet: the cancel button, the grip, a flick down and Escape all end up here.
+function close() {
+  if (world.sendPicker) world.closeSendPicker();
+  else cancel();
+}
 function undo() {
   if (isFieldOrder.value) world.removeLastFieldOrderWaypoint();
   else world.removeLastWaypoint();
@@ -187,7 +197,11 @@ const summaryText = computed(() => {
   return t('hud.dispatchSheet.stopsSummary', { count: n, stopWord: t('hud.dispatchSheet.stopWord', n) });
 });
 const missionLabel = computed(() =>
-  isFieldOrder.value ? t('hud.dispatchSheet.fieldOrderTitle') : missionName(draft.value?.mission ?? 'move'),
+  isFieldOrder.value
+    ? fieldDraft.value?.mission === 'found' || fieldDraft.value?.mission === 'setupcamp'
+      ? missionName(fieldDraft.value.mission)
+      : t('hud.dispatchSheet.fieldOrderTitle')
+    : missionName(draft.value?.mission ?? 'move'),
 );
 const undoDisabled = computed(() =>
   isFieldOrder.value ? fieldOrderRouteLength.value === 0 : routeLength.value === 0,
@@ -210,9 +224,9 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
 </script>
 
 <template>
-  <div v-phone-hidden="layer.hidden.value" class="dispatch-sheet" :class="{ 'is-expanded': expanded }">
-    <SendArmyPicker v-if="world.sendPicker" />
-    <div v-else class="dispatch-sheet-collapsed">
+  <PhoneSheet v-model:open="open" :label="missionLabel" layer-id="dispatch-sheet" class="dispatch-sheet">
+    <template #header>
+    <div v-if="!world.sendPicker" class="dispatch-sheet-collapsed">
       <div class="dispatch-sheet-row1">
         <span class="mission-chip">{{ missionLabel }}</span>
         <span class="summary-text">{{ summaryText }}</span>
@@ -232,8 +246,10 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </button>
       </div>
     </div>
+    </template>
 
-    <div v-if="expanded && !world.sendPicker" class="dispatch-sheet-expanded">
+    <SendArmyPicker v-if="world.sendPicker" class="dispatch-sheet-picker" />
+    <div v-else-if="expanded" class="dispatch-sheet-expanded">
       <template v-if="!isFieldOrder && draft">
         <div class="mission-tabs">
           <button type="button" class="mission-tab" :class="{ active: draft.mission === 'move' }" @click="setMission('move')">
@@ -271,7 +287,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
               v-model="targetSearch"
               type="text"
               class="target-search"
-              :placeholder="t('hud.armyPanel.searchSettlements', { mission: draft.mission })"
+              :placeholder="t('hud.armyPanel.searchSettlements', { mission: missionName(draft.mission) })"
             />
             <div v-if="attackTargets.length" class="target-list">
               <button v-for="target in attackTargets" :key="target.id" type="button" class="target-row" @click="pickTarget(target.id)">
@@ -306,26 +322,20 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
               <button type="button" class="stepper-btn" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) === 0" @click="decrement(row.unit, row.available)">{{ t('hud.dispatchSheet.decrement') }}</button>
               <span class="stepper-count">{{ quantityFor(row.unit) }} / {{ row.available }}</span>
               <button type="button" class="stepper-btn" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) >= row.available" @click="increment(row.unit, row.available)">{{ t('hud.dispatchSheet.increment') }}</button>
-              <button type="button" class="stepper-all" :disabled="!isRowSelectable(row.unit)" @click="setAll(row.unit, row.available)">{{ t('hud.dispatchSheet.allButton') }}</button>
+              <button type="button" class="stepper-all" :disabled="!isRowSelectable(row.unit) || quantityFor(row.unit) >= row.available" @click="setAll(row.unit, row.available)">{{ t('hud.dispatchSheet.allButton') }}</button>
             </div>
           </div>
           <div v-if="!garrisonRows.length" class="status-subtext">{{ t('hud.armyPanel.noUnitsAvailable') }}</div>
         </div>
 
         <DispatchSlots :unit-counts="draft.unitCounts" />
+        <DispatchCampMaterials :materials="picker.campMaterials.value" />
 
-        <label class="provisions-field">
-          <span>{{ t('hud.armyPanel.provisions') }}</span>
-          <input
-            type="number"
-            min="0"
-            :value="draft.provisions"
-            @input="world.setDispatchProvisions(Number(($event.target as HTMLInputElement).value))"
-          />
-        </label>
+        <DispatchProvisionsField touch />
       </template>
 
       <template v-else-if="isFieldOrder && fieldDraft">
+        <FieldOrderMissionTabs />
         <p v-if="!auth.isPremium" class="status-subtext waypoint-hint">
           {{ t('hud.armyPanel.freeAccountWaypoints') }}
           <strong>{{ t('hud.armyPanel.premium') }}</strong> {{ t('hud.armyPanel.premiumWaypointsNeeded') }}
@@ -340,7 +350,7 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
         </div>
       </template>
     </div>
-  </div>
+  </PhoneSheet>
 </template>
 
 <style scoped>
@@ -350,20 +360,11 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
   font-weight: 400;
   color: var(--muted);
 }
-.dispatch-sheet {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--hud-inset-bottom, 0px) + env(safe-area-inset-bottom, 0px));
-  z-index: 36;
-  background: var(--panel-bg);
-  border-top: 1px solid var(--panel-border);
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-}
 .dispatch-sheet-collapsed {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  padding: 0 14px 10px;
 }
 .dispatch-sheet-row1 {
   display: flex;
@@ -411,11 +412,11 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
   display: flex;
   flex-direction: column;
   gap: 10px;
-  margin-top: 10px;
-  padding-top: 10px;
+  padding: 10px 14px;
   border-top: 1px solid var(--panel-border);
-  max-height: 55dvh;
-  overflow-y: auto;
+}
+.dispatch-sheet-picker {
+  padding: 0 14px 10px;
 }
 .error-note {
   color: #e08a8a;
@@ -638,22 +639,5 @@ const errorMessage = computed(() => (isFieldOrder.value ? fieldDraft.value?.erro
 .stepper-all:disabled {
   opacity: 0.4;
   cursor: default;
-}
-.provisions-field {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12px;
-  color: var(--text);
-}
-.provisions-field input {
-  width: 90px;
-  padding: 6px;
-  background: transparent;
-  border: 1px solid var(--panel-border);
-  border-radius: 6px;
-  color: var(--text);
-  font: inherit;
-  text-align: center;
 }
 </style>

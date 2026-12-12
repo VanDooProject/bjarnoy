@@ -27,7 +27,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -229,7 +229,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
             var guestHome = await db.Settlements.AsNoTracking().SingleAsync(s => s.Id == guestHomeSettlementId, Ct);
             army.HomeSpotQ = guestHome.CentreQ;
             army.HomeSpotR = guestHome.CentreR;
-            db.Armies.Add(army);
+            db.AddArmyRows(army);
             await db.SaveChangesAsync(Ct);
             return army.Id;
         });
@@ -244,7 +244,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
 
         SetOwner(client, mineOwnerId);
         var response = await client.GetFromJsonAsync<List<GuestArmySummary>>(
-            $"/api/v1/settlements/{mineId}/guests", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{mineId}/guests", ApiFixture.StrictJson, Ct);
 
         Assert.Single(response!);
     }
@@ -269,7 +269,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
 
         SetOwner(client, rivalOwnerId);
         var response = await client.GetFromJsonAsync<List<GuestArmySummary>>(
-            $"/api/v1/settlements/{mineId}/guests", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{mineId}/guests", ApiFixture.StrictJson, Ct);
 
         var only = Assert.Single(response!);
         Assert.Equal(rivalId, only.OwnerSettlementId);
@@ -313,7 +313,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
         };
         return await WithDbAsync(async db =>
         {
-            db.Armies.Add(army);
+            db.AddArmyRows(army);
             await db.SaveChangesAsync(Ct);
             return army.Id;
         });
@@ -444,12 +444,12 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
             Winner = BattleWinner.Attacker,
             Seed = 3,
             ShipFight = new BattleReportShipFight(
-                [new BattleReportAttackerLine(UnitType.FireShip, 30, 4, 26)],
-                [new BattleReportDefenderLine(UnitType.Longship, 2, 0)],
+                [new BattleReportAttackerLine(UnitType.FireHulk, 30, 4, 26)],
+                [new BattleReportDefenderLine(UnitType.Snekkja, 2, 0)],
                 120, 80, BattleWinner.Attacker),
             Drowned = [new UnitStack(UnitType.Spearman, 20)],
             FireShipsBurned = 20,
-            FireSiege = new BattleReportSiegeLine(new HexCoord(5, 0), BuildingType.Dockyard, 3, 1, false),
+            FireSiege = new BattleReportSiegeLine(new HexCoord(5, 0), BuildingType.Harbour, 3, 1, false),
         };
         await WithDbAsync(async db =>
         {
@@ -461,15 +461,15 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
         });
 
         SetOwner(client, mineOwnerId);
-        var response = await client.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{report.Id}", SqliteApiFixture.StrictJson, Ct);
+        var response = await client.GetFromJsonAsync<BattleReportResponse>($"/api/v1/reports/{report.Id}", ApiFixture.StrictJson, Ct);
 
-        Assert.Equal("fireship", response!.ShipFight!.AttackerLines.Single().Unit);
+        Assert.Equal("firehulk", response!.ShipFight!.AttackerLines.Single().Unit);
         Assert.Equal((120d, 80d, "attacker"), (response.ShipFight.AttackPower, response.ShipFight.DefensePower, response.ShipFight.Winner));
-        Assert.Equal("longship", response.ShipFight.DefenderLines.Single().Unit);
+        Assert.Equal("snekkja", response.ShipFight.DefenderLines.Single().Unit);
         Assert.Equal("spearman", response.AttackerLines.Single().Unit);
         Assert.Equal(new ArmyUnitStackResponse("spearman", 20), response.Drowned.Single());
         Assert.Equal(20, response.FireShipsBurned);
-        Assert.Equal("dockyard", response.FireSiege!.TargetType);
+        Assert.Equal("harbour", response.FireSiege!.TargetType);
         Assert.Equal((3, 1), (response.FireSiege.LevelBefore, response.FireSiege.LevelAfter));
         Assert.Null(response.Siege);
     }
@@ -564,15 +564,15 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
         var asDefender = await PlantBattleReportAsync(rivalId, mineId);
 
         SetOwner(client, mineOwnerId);
-        var mine = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+        var mine = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(new[] { asAttacker, asDefender }.Order(), mine!.Select(r => r.Id).Order());
 
         SetOwner(client, Unique("stranger"));
-        var stranger = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+        var stranger = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Empty(stranger!);
 
         SetOwner(client, rivalOwnerId);
-        var rival = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+        var rival = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, rival!.Count);
     }
 
@@ -593,7 +593,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
         var fromSecond = await PlantBattleReportAsync(rivalId, secondId);
 
         SetOwner(client, mineOwnerId);
-        var before = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+        var before = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(new[] { fromFirst, fromSecond }.Order(), before!.Select(r => r.Id).Order());
         Assert.Equal("attacker", before!.Single(r => r.Id == fromFirst).ViewerSide);
         Assert.Equal("defender", before!.Single(r => r.Id == fromSecond).ViewerSide);
@@ -604,15 +604,15 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
             await db.Settlements.Where(s => s.Id == secondId).ExecuteDeleteAsync(Ct);
             return 0;
         });
-        var after = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct);
+        var after = await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, after!.Count);
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/v1/reports/{fromSecond}", Ct)).StatusCode);
 
         // The rival sees its own two reports, and a stranger none.
         SetOwner(client, rivalOwnerId);
-        Assert.Equal(2, (await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct))!.Count);
+        Assert.Equal(2, (await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct))!.Count);
         SetOwner(client, Unique("stranger"));
-        Assert.Empty((await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", SqliteApiFixture.StrictJson, Ct))!);
+        Assert.Empty((await client.GetFromJsonAsync<List<BattleReportResponse>>($"/api/v1/worlds/{worldId}/reports", ApiFixture.StrictJson, Ct))!);
     }
 
     // -------------------------------------------------------- settlements/mine
@@ -656,7 +656,7 @@ public sealed class GateRemainingReadEndpointsTests : IAsyncLifetime
             Ct);
 
         var mine = await mineClient.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{world.Id}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{world.Id}/settlements/mine", ApiFixture.StrictJson, Ct);
 
         var only = Assert.Single(mine!);
         Assert.Equal(mineSettlement.Id, only.Id);

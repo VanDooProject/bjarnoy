@@ -9,9 +9,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// Stores a list of hexes as <c>"q,r q,r ..."</c>.
 /// </summary>
 /// <remarks>
-/// A compact text encoding rather than JSON so the column reads the same on
-/// SQLite and PostgreSQL without either provider's JSON support, and stays
-/// legible in a database client.
+/// A compact text encoding rather than JSON so the column needs no JSON support
+/// from the provider, and stays legible in a database client.
 /// </remarks>
 public sealed class HexListConverter : ValueConverter<List<HexPoint>, string>
 {

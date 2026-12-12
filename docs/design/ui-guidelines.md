@@ -75,11 +75,14 @@ For the words in the UI, see [copy-guidelines.md](copy-guidelines.md).
   shorter name, not a smaller font.
 - Never rely on `hyphens: auto` for this: whether a browser has a dictionary depends on the platform.
 
-## 9. Ring menu: Build and Upgrade at 12 o'clock
+## 9. Ring menu: Build and Upgrade at 12 o'clock, Send army at 6 o'clock
 
 - Build (empty tile) and Upgrade (built tile) always sit straight above the tile (12 o'clock, 0°) on the ring's inner
   lane, on every tile. All other actions follow clockwise at even spacing and never take that spot. The map moves so
   the full circle fits around the tile.
+- Send army (Attack on a rival's tile, Send army here on a rival army's ring) always sits straight below the tile
+  (6 o'clock, 180°). The other actions share the two halves between the fixed spots, the first half of them on the
+  right, the rest on the left, evenly spaced within each half.
 
 ## 10. On phones, one layer at a time
 

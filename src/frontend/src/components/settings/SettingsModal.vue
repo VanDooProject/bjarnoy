@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// The per-device settings as a modal over whatever page was showing before —
-// see lib/modalRoute.ts and App.vue's own comment on the background-route
-// pattern. No account needed: the settings are stored on this device.
+// The per-device settings as a modal over the current page (`?settings`) —
+// see lib/modalRoute.ts and App.vue. No account needed: the settings are stored on this device.
 import { useI18n } from 'vue-i18n';
 import RouteModal from '../modal/RouteModal.vue';
 import DeviceSettings from './DeviceSettings.vue';

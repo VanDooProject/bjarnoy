@@ -21,6 +21,20 @@ export async function waitForMapReady(page: Page): Promise<void> {
 }
 
 /**
+ * Waits until the app is on the settlement route, with or without the camera hash (world mode, `#world...`, does not count).
+ *
+ * MapView writes the camera into the URL (`/settlement#q=61&r=-2&z=0.22`, see
+ * lib/mapCameraHash.ts) a debounce after the view mounts. A bare `'**' + '/settlement'` glob
+ * matches the whole URL, hash included, so once that write has happened it never matches
+ * again and `waitForURL` hangs to the test timeout: a loaded runner that gets to the wait
+ * after the write sees exactly that. The router.push is a same-document navigation, so the
+ * `load` wait `waitForURL` adds is already satisfied and not the part that hangs.
+ */
+export async function waitForSettlementRoute(page: Page): Promise<void> {
+  await page.waitForURL(/\/settlement(#q=[^#]*)?$/);
+}
+
+/**
  * Waits until the settlement renderer (`window.__settlementRenderer`) has run
  * `frames` more frames of its render loop than when this was called.
  *

@@ -1,6 +1,7 @@
 // See RingMenuComponent.ts for why `expect` comes from here, not `../fixtures`.
 import { expect, type Locator, type Page } from '@playwright/test';
-import { captureCanvas, waitForMapReady } from '../support/render';
+import { captureCanvas, waitForMapReady, waitForSettlementRoute } from '../support/render';
+import { hexCenterScreen } from '../support/renderer';
 import { BuildingHudComponent } from './BuildingHudComponent';
 import { OnboardingComponent } from './OnboardingComponent';
 import { RingMenuComponent } from './RingMenuComponent';
@@ -104,7 +105,7 @@ export class SettlementPage {
   readonly returningLoginSubmitButton: Locator;
   /** The panel's login-error text, if any. */
   readonly returningLoginErrorText: Locator;
-  /** The panel's "Start a new realm instead" decline button. */
+  /** The panel's "Start a new settlement instead" decline button. */
   readonly returningLoginNewRealmButton: Locator;
 
   private canvasBoxCache: { x: number; y: number; width: number; height: number } | null = null;
@@ -161,7 +162,7 @@ export class SettlementPage {
     await onboarding.placeGuidedBuildings();
 
     await onboarding.enterSettlement();
-    await page.waitForURL('**/settlement');
+    await waitForSettlementRoute(page);
     // The click navigates to a *new* SettlementCanvas mount (a fresh renderer,
     // not the landing page's preview one) — wait for its own mount-complete
     // signal instead of guessing how long that takes.
@@ -301,6 +302,11 @@ export class SettlementPage {
     });
   }
 
+  /** Where a hex is drawn on the canvas right now (canvas px, like `findHex`'s `screen`). */
+  screenOf(hex: HexCoord): Promise<ScreenPoint> {
+    return hexCenterScreen(this.page, hex);
+  }
+
   /** The longhouse's own hex, and where it is on screen. */
   centreHex(): Promise<HexTarget> {
     return this.page.evaluate(() => {
@@ -371,7 +377,7 @@ export class SettlementPage {
       const settlement = world.model.getSettlement(world.selectedSettlementId);
       settlement.level = value;
       // Border radius grows with level (WorldModel.borderRadius) — re-claim
-      // so the wider territory is actually owned, not just reported by
+      // so the wider realm is actually owned, not just reported by
       // borderRadius(). Without this, a hex a test expects to reach after
       // levelling up (e.g. coastal water just past the level-1 radius)
       // never gets marked as owned, since claimTerritory is what paints
@@ -485,7 +491,7 @@ export class SettlementPage {
         totalSpeed: 10,
         totalUpkeepPerHour: 1,
         visionRadius: 4,
-        stacks: [{ unit: 'longship', count: 1 }],
+        stacks: [{ unit: 'snekkja', count: 1 }],
         movement: { path: [homeOverride ?? { q: home.q, r: home.r }, sea], isReturning: false, departedAt: arrived, arrivesAt: arrived },
       }));
       for (let dq = -3; dq <= 3; dq++) {

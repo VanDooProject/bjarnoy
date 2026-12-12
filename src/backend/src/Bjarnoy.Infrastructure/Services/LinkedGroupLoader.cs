@@ -5,6 +5,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -14,19 +15,19 @@ namespace Bjarnoy.Infrastructure.Services;
 /// every resource or queue write works on (<c>docs/design/economy.md</c> section 5, "Linked realms share their stores").
 /// </summary>
 /// <remarks>
-/// All members are tracked in the same <see cref="GameDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
+/// All members are tracked in the same <see cref="WorldDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
 /// covers every member's concurrency token (<see cref="SettlementEntity.Version"/>) and a retry re-runs the whole body.
 /// </remarks>
 public sealed class LinkedGroupSession
 {
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly Dictionary<Guid, SettlementEntity> _entities;
     private readonly ILookup<Guid, ArmyEntity> _guestArmies;
     private readonly Dictionary<Guid, Dictionary<UnitType, int>> _appliedGuestDeaths = [];
     private IGiantIndex? _giants;
 
     internal LinkedGroupSession(
-        GameDbContext dbContext,
+        WorldDbContext dbContext,
         SettlementEntity anchor,
         IReadOnlyList<SettlementEntity> members,
         IReadOnlyList<ArmyEntity> guestArmies,
@@ -35,9 +36,11 @@ public sealed class LinkedGroupSession
         GameClock clock,
         DateTimeOffset now,
         IGiantIndex? giants,
-        Guid firstSettlementId)
+        Guid firstSettlementId,
+        PlayerInfo? owner)
     {
         _dbContext = dbContext;
+        Owner = owner;
         FirstSettlementId = firstSettlementId;
         Anchor = anchor;
         Members = members;
@@ -56,11 +59,14 @@ public sealed class LinkedGroupSession
     /// </summary>
     public Guid FirstSettlementId { get; }
 
-    /// <summary>The settlement the session was loaded for (tracked, with its world and owner).</summary>
+    /// <summary>The anchor's owning account, from the player directory (gates the premium waiting queue, issue #158); null when it has none.</summary>
+    public PlayerInfo? Owner { get; }
+
+    /// <summary>The settlement the session was loaded for (tracked, with its world).</summary>
     public SettlementEntity Anchor { get; }
 
     /// <summary>Every settlement of the player's island set, oldest first (tracked, full includes).</summary>
-    public IReadOnlyList<SettlementEntity> Members { get; }
+    public IReadOnlyList<SettlementEntity> Members { get; private set; }
 
     public LinkedStore Store { get; }
 
@@ -93,6 +99,16 @@ public sealed class LinkedGroupSession
 
     public void Apply(Guid id, Settlement updated) => Store.Apply(id, updated);
 
+    /// <summary>
+    /// Takes the member <paramref name="id"/> out of the group (a beach camp that was destroyed): <see cref="WriteBackAsync"/> no longer
+    /// writes it, so what its own piles held is lost. Its entity stays tracked for the caller to delete.
+    /// </summary>
+    public void Drop(Guid id)
+    {
+        Members = [.. Members.Where(m => m.Id != id)];
+        _entities.Remove(id);
+    }
+
     /// <summary>The guest armies hosted by <paramref name="id"/> that still hold units.</summary>
     public IReadOnlyList<ArmyEntity> GuestArmiesOf(Guid id) => [.. _guestArmies[id].Where(a => a.Stacks.Count > 0)];
 
@@ -112,7 +128,7 @@ public sealed class LinkedGroupSession
     /// guest deaths of the settle off the hosted armies. Does not save.
     /// </summary>
     /// <remarks>
-    /// The one write path that persists a settlement also finds the garrisons whose Tower or Dockyard is gone
+    /// The one write path that persists a settlement also finds the garrisons whose Tower, Harbour or Shipyard is gone
     /// (<see cref="Settlement.TakeOrphanedGarrisons"/>) and sends them marching to the owner's nearest fitting spot, and gives the
     /// armies that were homed there a new home (<see cref="GarrisonRelocation"/>).
     /// </remarks>
@@ -158,7 +174,7 @@ public sealed class LinkedGroupSession
 
             var spotsNow = outcome.Settlement.GarrisonSpots.Select(s => s.Coord).ToHashSet();
             var lost = member.Buildings
-                .Where(b => b.Type is BuildingType.Tower or BuildingType.Dockyard && b.Level >= 1)
+                .Where(b => b.Type.HoldsGarrison() && b.Level >= 1)
                 .Select(b => new HexCoord(b.Q, b.R))
                 .Where(c => !spotsNow.Contains(c))
                 .ToList();
@@ -188,7 +204,7 @@ public sealed class LinkedGroupSession
 
                 var (army, resources) = GarrisonRelocation.WithWalkFood(found.March, view.Resources, Now);
                 view = view with { Resources = resources };
-                relocation.AddArmy(army);
+                relocation.AddArmy(army, member);
             }
 
             Store.Apply(member.Id, view);
@@ -229,9 +245,10 @@ public sealed class LinkedGroupSession
 }
 
 /// <summary>Loads a <see cref="LinkedGroupSession"/>.</summary>
-public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class LinkedGroupLoader(WorldDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
+    private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     /// <summary>
@@ -249,13 +266,13 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
     {
         var anchor = await Full(_dbContext.Settlements)
             .Include(s => s.World)
-            // Gates the premium waiting queue (issue #158) from the owning user's IsPremium.
-            .Include(s => s.Owner)
             .FirstOrDefaultAsync(s => s.Id == settlementId, ct).ConfigureAwait(false);
         if (anchor?.World is null)
         {
             return null;
         }
+
+        var owner = await _players.FindAsync(anchor.UserId, ct).ConfigureAwait(false);
 
         var members = await Full(PlayerRealms.PlayerIslandSet(_dbContext, anchor, tracked: true)).ToListAsync(ct).ConfigureAwait(false);
         members = [.. members.OrderBy(m => m.FoundedAt).ThenBy(m => m.Id)];
@@ -267,7 +284,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
             .ToListAsync(ct).ConfigureAwait(false);
         var guestsByHost = guestArmies.ToLookup(a => a.TargetSettlementId!.Value);
 
-        // Ordered on the client: SQLite cannot ORDER BY a DateTimeOffset, and one player has few settlements per world.
+        // Ordered on the client: a leftover from SQLite support (can move into SQL); one player has few settlements per world.
         var owned = await _dbContext.Settlements
             .Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId)
             .Select(s => new { s.Id, s.FoundedAt })
@@ -288,7 +305,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
             world.SpeedFactor, sampler.TerrainAt, giants ?? GiantIndex.Empty);
         store.SettleTo(now);
 
-        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId);
+        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId, owner);
         session.ApplyGuestDeaths();
 
         if (forceRealm
@@ -315,5 +332,7 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
         .Include(s => s.Queue)
         .Include(s => s.Garrison)
         .Include(s => s.TrainingQueue)
-        .Include(s => s.Runes);
+        .Include(s => s.Runes)
+        // Five sibling collections in one JOIN multiply into a cartesian product (buildings x queue x garrison x ...).
+        .AsSplitQuery();
 }

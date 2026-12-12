@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushPromises } from '@vue/test-utils';
+import { __resetPhoneLayersForTest, topPhoneLayerId } from '../../composables/usePhoneLayer';
+import { motionPreferences } from '../../lib/perf/motionPreferences';
+import enCommon from '../../i18n/locales/en/common.json';
 import { mount } from '@vue/test-utils';
 import MobileDispatchSheet from './MobileDispatchSheet.vue';
 import { useWorldStore } from '../../stores/world';
@@ -18,13 +22,112 @@ vi.mock('../../config', async (importOriginal) => {
 
 function mountSheet() {
   return mount(MobileDispatchSheet, {
-    global: { plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue })] },
+    attachTo: document.body,
+    global: { stubs: { transition: false }, plugins: [createTestI18n({ hud: enHud, catalogue: enCatalogue, common: enCommon })] },
   });
 }
 
 describe('MobileDispatchSheet', () => {
   beforeEach(() => {
     setActivePinia(createPinia());
+    __resetPhoneLayersForTest();
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+    Element.prototype.hasPointerCapture = () => false;
+  });
+  afterEach(() => {
+    document.body.innerHTML = '';
+    motionPreferences.hud = 'auto';
+  });
+
+  describe('the shared phone sheet', () => {
+    it('is the phone layer "dispatch-sheet" while an order is composed, and leaves the stack when it ends', async () => {
+      const world = useWorldStore();
+      world.hud.garrison = [{ unit: 'spearman', count: 10 }];
+      world.startDispatchAt({ q: 1, r: 1 });
+      const wrapper = mountSheet();
+      await flushPromises();
+      expect(topPhoneLayerId.value).toBe('dispatch-sheet');
+      expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+
+      motionPreferences.hud = 'off';
+      world.cancelDispatch();
+      await flushPromises();
+      expect(topPhoneLayerId.value).toBeNull();
+      expect(wrapper.find('.dispatch-sheet').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('a tap on the grip cancels the dispatch draft like the cancel button', async () => {
+      const world = useWorldStore();
+      world.hud.garrison = [{ unit: 'spearman', count: 10 }];
+      world.startDispatchAt({ q: 1, r: 1 });
+      const wrapper = mountSheet();
+      await wrapper.get('[data-testid="phone-sheet-grip"]').trigger('click');
+      expect(world.dispatchDraft).toBeNull();
+      wrapper.unmount();
+    });
+
+    it('a tap on the grip cancels a field order', async () => {
+      const world = useWorldStore();
+      world.armies = [];
+      world.startFieldOrder('army-1');
+      const wrapper = mountSheet();
+      await wrapper.get('[data-testid="phone-sheet-grip"]').trigger('click');
+      expect(world.fieldOrderDraft).toBeNull();
+      wrapper.unmount();
+    });
+
+    it('a tap on the grip closes the source picker', async () => {
+      const world = useWorldStore();
+      world.openSendPicker({ q: 3, r: -2 });
+      const wrapper = mountSheet();
+      await wrapper.get('[data-testid="phone-sheet-grip"]').trigger('click');
+      expect(world.sendPicker).toBeNull();
+      wrapper.unmount();
+    });
+
+    it('Escape cancels the draft, but not while a text field has it', async () => {
+      const world = useWorldStore();
+      world.hud.garrison = [{ unit: 'spearman', count: 10 }];
+      world.startDispatch();
+      world.setDispatchMission('attack');
+      vi.spyOn(world, 'listAttackableSettlements').mockReturnValue([]);
+      const wrapper = mountSheet();
+      await flushPromises();
+      wrapper.get('.target-search').element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(world.dispatchDraft).not.toBeNull();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      expect(world.dispatchDraft).toBeNull();
+      wrapper.unmount();
+    });
+
+    it('with the HUD motion off, the sheet is gone at once when the order ends', async () => {
+      motionPreferences.hud = 'off';
+      const world = useWorldStore();
+      world.startDispatchAt({ q: 1, r: 1 });
+      const wrapper = mountSheet();
+      world.cancelDispatch();
+      await flushPromises();
+      expect(wrapper.find('.dispatch-sheet').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('a new field order after a dispatch opens collapsed again', async () => {
+      const world = useWorldStore();
+      world.hud.garrison = [{ unit: 'spearman', count: 10 }];
+      world.startDispatchAt({ q: 1, r: 1 });
+      const wrapper = mountSheet();
+      expect(wrapper.find('.dispatch-sheet-expanded').exists()).toBe(true);
+      motionPreferences.hud = 'off';
+      world.cancelDispatch();
+      await flushPromises();
+      world.armies = [];
+      world.startFieldOrder('army-1');
+      await flushPromises();
+      expect(wrapper.find('.dispatch-sheet-expanded').exists()).toBe(false);
+      wrapper.unmount();
+    });
   });
 
   it('shows the demo note and disables Start in demo mode even with a valid draft', async () => {
@@ -51,7 +154,7 @@ describe('MobileDispatchSheet', () => {
     const wrapper = mountSheet();
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get('button.grip').text()).toBe('Units (5)');
+    expect(wrapper.get('.dispatch-sheet-row2 .grip').text()).toBe('Units (5)');
   });
 
   it('names the spot each picked unit type is taken from, and stays sendable when they stand at several spots', async () => {

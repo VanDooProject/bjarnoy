@@ -1783,14 +1783,16 @@ internal sealed class BogGenerator
 
     /// <summary>
     /// Landing-spot candidates by terrain alone (the rules of <c>WorldGenerator.FindStartPositions</c> minus giants, strong camps and the
-    /// bog rule, which do not exist yet at this point): grass with a forest and two grass neighbours and no water within two.
+    /// bog rule, which do not exist yet at this point): grass off any river with a forest and two grass neighbours and no water within two.
+    /// A river replaces the ground under it, so a river neighbour counts as neither forest nor grass.
     /// </summary>
-    private List<HexCoord> GuaranteeCandidates()
+    private List<HexCoord> GuaranteeCandidates(BogPaths bp)
     {
+        var rivers = RiverHexes(bp);
         var result = new List<HexCoord>();
         foreach (var tile in _islandTiles)
         {
-            if (_land[tile] != Terrain.Grass)
+            if (_land[tile] != Terrain.Grass || rivers.Contains(tile))
             {
                 continue;
             }
@@ -1799,7 +1801,7 @@ internal sealed class BogGenerator
             var grass = 0;
             for (var d = 0; d < 6; d++)
             {
-                if (_land.TryGetValue(Nb(tile, d), out var terrain))
+                if (!rivers.Contains(Nb(tile, d)) && _land.TryGetValue(Nb(tile, d), out var terrain))
                 {
                     if (terrain == Terrain.Forest)
                     {
@@ -1836,10 +1838,13 @@ internal sealed class BogGenerator
         return result;
     }
 
-    /// <summary>Whether <paramref name="c"/> is still a candidate with the bog placed so far laid over the terrain.</summary>
-    private bool StillCandidate(HexCoord c)
+    /// <summary>Every tile of the river paths of <paramref name="bp"/> as they stand now.</summary>
+    private static HashSet<HexCoord> RiverHexes(BogPaths bp) => [.. bp.Paths.SelectMany(p => p)];
+
+    /// <summary>Whether <paramref name="c"/> is still a candidate with the bog placed so far laid over the terrain and the river of <paramref name="bp"/> over the ground.</summary>
+    private bool StillCandidate(HexCoord c, HashSet<HexCoord> rivers)
     {
-        if (_bog.Contains(c) || _lake.Contains(c))
+        if (_bog.Contains(c) || _lake.Contains(c) || rivers.Contains(c))
         {
             return false;
         }
@@ -1849,7 +1854,7 @@ internal sealed class BogGenerator
         for (var d = 0; d < 6; d++)
         {
             var n = Nb(c, d);
-            if (!_land.TryGetValue(n, out var terrain) || _lake.Contains(n) || _bog.Contains(n))
+            if (!_land.TryGetValue(n, out var terrain) || _lake.Contains(n) || _bog.Contains(n) || rivers.Contains(n))
             {
                 continue;
             }
@@ -1881,8 +1886,9 @@ internal sealed class BogGenerator
     }
 
     /// <summary>How many of the candidates are still candidates and have plain bog moss within <paramref name="reach"/> of them.</summary>
-    private int CoveredCandidates(List<HexCoord> candidates, int reach)
+    private int CoveredCandidates(List<HexCoord> candidates, int reach, BogPaths bp)
     {
+        var rivers = RiverHexes(bp);
         var reachSet = new HashSet<HexCoord>();
         foreach (var t in _bog)
         {
@@ -1905,7 +1911,7 @@ internal sealed class BogGenerator
         var covered = 0;
         foreach (var c in candidates)
         {
-            if (reachSet.Contains(c) && StillCandidate(c))
+            if (reachSet.Contains(c) && StillCandidate(c, rivers))
             {
                 covered++;
             }
@@ -2039,8 +2045,8 @@ internal sealed class BogGenerator
             return;
         }
 
-        var candidates = GuaranteeCandidates();
-        if (candidates.Count == 0 || CoveredCandidates(candidates, reach) > 0)
+        var candidates = GuaranteeCandidates(bp);
+        if (candidates.Count == 0 || CoveredCandidates(candidates, reach, bp) > 0)
         {
             return;
         }
@@ -2143,7 +2149,7 @@ internal sealed class BogGenerator
             if (site is not null)
             {
                 BuildRegion(bp, site);
-                if (PadOrCount(bp, site) && CoveredCandidates(candidates, _options.BogReach) > 0)
+                if (PadOrCount(bp, site) && CoveredCandidates(candidates, _options.BogReach, bp) > 0)
                 {
                     return true;
                 }
@@ -2204,7 +2210,7 @@ internal sealed class BogGenerator
             var saved = Save(bp);
             if (TrySpawnSite(bp, anchor.Tile, widthTrial, traceRiver))
             {
-                if (PadOrCount(bp, _sites[^1]) && CoveredCandidates(candidates, _options.BogReach) > 0)
+                if (PadOrCount(bp, _sites[^1]) && CoveredCandidates(candidates, _options.BogReach, bp) > 0)
                 {
                     return true;
                 }

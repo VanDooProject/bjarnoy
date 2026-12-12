@@ -11,13 +11,13 @@ Three zip archives were attached to [issue #1](https://github.com/VanDooProject/
 **File:** `Viking Browser Game UI (7).zip`
 https://claude.ai/design/p/b32a5e69-7d7d-449c-a248-23de0551268e?file=Viking+Realm.dc.html
 
-Focus: the **world map** — the high-level sea view showing islands, territories, and fleet movements. This is the "zoomed out" abstraction of the island/village view described in the game mechanics.
+Focus: the **world map** — the high-level sea view showing islands, realms, and fleet movements. This is the "zoomed out" abstraction of the island/village view described in the game mechanics.
 
 ![playful worldmap](img/worldmap.png)
 
 Key design concepts extracted:
 - Islands rendered as small hexes (no images (yet)) on a sea background
-- Territory shown as coloured outlines (per player/clan) (just the hex shapes, the circles around the islands should not be implemented)
+- Realms shown as coloured outlines (per player/clan) (just the hex shapes, the circles around the islands should not be implemented)
 - The pale oval ring drawn around each island in the mockup (the prototype's `sea().foam`, an ellipse traced around the island's bounding radius) is **not wanted** — do not implement it, on any sea style
 - Fleet tracks visible on the map with ETAs
 - Settlement indicators (icons/markers) on each island showing player presence

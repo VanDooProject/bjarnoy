@@ -12,14 +12,24 @@ import { createTestI18n } from '../../test/i18n';
 import { railLeft } from '../../composables/useHudRail';
 import enHud from '../../i18n/locales/en/hud.json';
 import enQuests from '../../i18n/locales/en/quests.json';
+import enMessages from '../../i18n/locales/en/messages.json';
+import enReports from '../../i18n/locales/en/reports.json';
 
-const flags = vi.hoisted(() => ({ draft: undefined as unknown, hasNew: undefined as unknown, content: undefined as unknown, counts: undefined as unknown }));
+const flags = vi.hoisted(() => ({ draft: undefined as unknown, hasNew: undefined as unknown, content: undefined as unknown, counts: undefined as unknown, icons: undefined as unknown }));
 vi.mock('../../composables/useHudPanelContent', async () => {
   const { ref } = await import('vue');
-  flags.content = { construction: ref(true), garrison: ref(true), armies: ref(true), quests: ref(true) };
+  const content = { construction: ref(true), garrison: ref(true), armies: ref(true), quests: ref(true), reports: ref(true), messages: ref(true) };
+  flags.content = content;
   flags.draft = ref(false);
-  flags.counts = { construction: ref(0), garrison: ref(0), armies: ref(0), quests: ref(0) };
-  return { useHudPanelContent: () => flags.content, useHudPanelCounts: () => flags.counts, useHasActiveDraft: () => flags.draft };
+  flags.counts = { construction: ref(0), garrison: ref(0), armies: ref(0), quests: ref(0), reports: ref(0), messages: ref(0) };
+  // The icon rule of useHudPanelContent.ts: Construction and Reports are always there, Messages for a signed-in player.
+  flags.icons = { construction: ref(true), garrison: content.garrison, armies: content.armies, quests: content.quests, reports: ref(true), messages: ref(true) };
+  return {
+    useHudPanelContent: () => flags.content,
+    useHudPanelCounts: () => flags.counts,
+    useHudPanelIconShown: () => flags.icons,
+    useHasActiveDraft: () => flags.draft,
+  };
 });
 vi.mock('../../composables/useQuests', async () => {
   const { ref } = await import('vue');
@@ -27,11 +37,13 @@ vi.mock('../../composables/useQuests', async () => {
   return { useQuests: () => ({ hasNew: flags.hasNew }) };
 });
 
-const counts = () => flags.counts as Record<'construction' | 'garrison' | 'armies' | 'quests', ReturnType<typeof ref<number>>>;
-const content = () => flags.content as Record<'construction' | 'garrison' | 'armies' | 'quests', ReturnType<typeof ref<boolean>>>;
+type PanelId = 'construction' | 'garrison' | 'armies' | 'quests' | 'reports' | 'messages';
+const icons = () => flags.icons as Record<PanelId, ReturnType<typeof ref<boolean>>>;
+const counts = () => flags.counts as Record<PanelId, ReturnType<typeof ref<number>>>;
+const content = () => flags.content as Record<PanelId, ReturnType<typeof ref<boolean>>>;
 
 function mountColumn() {
-  return mount(HudPanelColumn, { global: { plugins: [createTestI18n({ hud: enHud, quests: enQuests })] } });
+  return mount(HudPanelColumn, { global: { plugins: [createTestI18n({ hud: enHud, quests: enQuests, reports: enReports, messages: enMessages })] } });
 }
 
 const labels = (w: ReturnType<typeof mountColumn>) => w.findAll('button').map((b) => b.attributes('aria-label'));
@@ -39,11 +51,14 @@ const labels = (w: ReturnType<typeof mountColumn>) => w.findAll('button').map((b
 describe('HudPanelColumn', () => {
   beforeEach(() => {
     localStorage.clear();
+    // Building info starts off for a player; these tests start from it switched on (levels and details).
+    localStorage.setItem('bjarnoy.hudBuildingInfo', 'full');
     setActivePinia(createPinia());
     for (const flag of Object.values(content())) flag.value = true;
     for (const c of Object.values(counts())) c.value = 0;
     (flags.hasNew as ReturnType<typeof ref<boolean>>).value = false;
     (flags.draft as ReturnType<typeof ref<boolean>>).value = false;
+    icons().messages.value = true;
     railLeft.value = 16;
   });
 
@@ -56,16 +71,38 @@ describe('HudPanelColumn', () => {
     expect(rail.style.left).toBe('308px');
   });
 
-  it('shows the five icons top to bottom: building info, construction, garrison, armies, quests', () => {
-    expect(labels(mountColumn())).toEqual(['Building info (H)', 'Construction', 'Garrison', 'Armies', 'Quests']);
+  it('shows the seven icons top to bottom: building info, construction, garrison, armies, quests, reports, messages', () => {
+    expect(labels(mountColumn())).toEqual(['Building info: levels and details (H)', 'Construction', 'Garrison', 'Armies', 'Quests', 'Reports', 'Messages']);
   });
 
-  it('leaves out the icon of a panel that has nothing to show, but never the building info switch or construction', () => {
+  it('leaves out the icon of a panel that has nothing to show, but never the building info switch, construction or reports', () => {
     content().garrison.value = false;
     content().quests.value = false;
-    expect(labels(mountColumn())).toEqual(['Building info (H)', 'Construction', 'Armies']);
+    content().messages.value = false;
+    expect(labels(mountColumn())).toEqual(['Building info: levels and details (H)', 'Construction', 'Armies', 'Reports', 'Messages']);
     for (const flag of Object.values(content())) flag.value = false;
-    expect(labels(mountColumn())).toEqual(['Building info (H)', 'Construction']);
+    expect(labels(mountColumn())).toEqual(['Building info: levels and details (H)', 'Construction', 'Reports', 'Messages']);
+  });
+
+  it('has no Messages icon for an anonymous player', () => {
+    icons().messages.value = false;
+    expect(labels(mountColumn())).not.toContain('Messages');
+  });
+
+  it.each([
+    ['reports', 'No reports yet'],
+    ['messages', 'No messages yet'],
+  ] as const)('keeps the %s icon with nothing to list, dimmed and disabled, with an empty title', async (id, title) => {
+    content()[id].value = false;
+    const wrapper = mountColumn();
+    const button = wrapper.get(`[data-testid="hud-panel-toggle-${id}"]`);
+    expect(button.attributes('title')).toBe(title);
+    expect(button.attributes('disabled')).toBeDefined();
+    expect(button.classes()).toContain('hud-panel-column__button--empty');
+    content()[id].value = true;
+    await wrapper.vm.$nextTick();
+    expect(button.attributes('disabled')).toBeUndefined();
+    expect(button.classes()).not.toContain('hud-panel-column__button--empty');
   });
 
   it('keeps the construction icon with no build orders, dimmed and disabled, and a click changes nothing', async () => {
@@ -97,6 +134,20 @@ describe('HudPanelColumn', () => {
     counts()[id].value = 0;
     await wrapper.vm.$nextTick();
     expect(badge().exists()).toBe(false);
+  });
+
+  it('shows the unread reports count on the closed reports icon, which starts closed', () => {
+    counts().reports.value = 2;
+    const wrapper = mountColumn();
+    expect(wrapper.get('[data-testid="hud-panel-badge-reports"]').text()).toBe('2');
+    expect(wrapper.get('[data-testid="hud-panel-toggle-reports"]').attributes('aria-label')).toContain('(2)');
+  });
+
+  it('shows the unread messages count on the closed messages icon, which starts closed', () => {
+    counts().messages.value = 4;
+    const wrapper = mountColumn();
+    expect(wrapper.get('[data-testid="hud-panel-badge-messages"]').text()).toBe('4');
+    expect(wrapper.get('[data-testid="hud-panel-toggle-messages"]').attributes('aria-label')).toBe('Messages (4)');
   });
 
   it('never shows a count badge on the garrison icon', async () => {
@@ -132,12 +183,15 @@ describe('HudPanelColumn', () => {
     expect(useHudPrefsStore().panels.armies.open).toBe(true);
   });
 
-  it('toggles the building info from its button', async () => {
+  it('steps the building info through its modes from its button', async () => {
     const wrapper = mountColumn();
     const button = wrapper.get('[data-testid="building-info-toggle"]');
+    expect(button.attributes('data-mode')).toBe('full');
+    await button.trigger('click');
+    expect(useHudPrefsStore().buildingHudMode).toBe('levels');
     expect(button.attributes('aria-pressed')).toBe('true');
     await button.trigger('click');
-    expect(useHudPrefsStore().buildingInfo).toBe(false);
+    expect(useHudPrefsStore().buildingHudMode).toBe('off');
     expect(button.attributes('aria-pressed')).toBe('false');
   });
 

@@ -3,8 +3,9 @@
 // player's realms or an army of one of them already out in the field. The ring's Send army / Attack / Hunt bubbles do not read it: they
 // only open the picker.
 import type { AxialCoord } from '../hex/coords';
-import type { ArmyResponse, UnitDefinitionResponse } from '../../api/types';
+import type { ArmyResponse, ResourceLine, UnitDefinitionResponse } from '../../api/types';
 import { canFieldOrderArmy, garrisonCanHunt, isFieldOrderMidMarch } from './armyDispatch';
+import { armyFoundingBlock, countOf, foundersUnit, homeFoundingBlock, isFoundingMission, type FoundingBlock } from './foundingSources';
 import { fieldOrderFeasibility, type FeasibilityEnv, type FieldOrderVerdict, type SendMission } from './fieldOrderFeasibility';
 
 export type SourceBlock =
@@ -16,7 +17,8 @@ export type SourceBlock =
   | 'premium'
   | 'unreachable'
   | 'noFood'
-  | 'pending';
+  | 'pending'
+  | FoundingBlock;
 
 export interface SendTarget {
   mission: SendMission;
@@ -71,6 +73,8 @@ export interface SendRealm {
   /** The realm that is open in the client: its rows come first. */
   current: boolean;
   garrison: ReadonlyArray<{ unit: string; count: number }>;
+  /** What the realm has free to spend (a camp's cost is loaded from it at set-out). */
+  available: ResourceLine;
   armies: ReadonlyArray<ArmyResponse>;
 }
 
@@ -100,6 +104,8 @@ export interface SendSource {
   army?: ArmyResponse;
   /** Units in the garrison (home) or in the army (field). */
   unitCount: number;
+  /** Founding and camp missions: the settlers / camp builders it holds, else 0. */
+  founders: number;
   /** Minutes until the whole army stands on the target; null where unknown (home, or no route). */
   travelMinutes: number | null;
   verdict?: FieldOrderVerdict;
@@ -130,9 +136,16 @@ function sourcesOfRealm(realm: SendRealm, input: SendSourceInput): { home: SendS
     targetBuildingCoord: where.targetBuildingCoord,
     targetCoord: where.coord,
   };
+  const founders = foundersUnit(target.mission);
+  const foundersIn = (stacks: ReadonlyArray<{ unit: string; count: number }>) => (founders ? countOf(stacks, founders) : 0);
   const homeUnits = garrison.filter((g) => g.count > 0);
+  const foundingMission = isFoundingMission(target.mission) ? target.mission : null;
   const homeBlock: SourceBlock | undefined =
-    homeUnits.length === 0 ? 'noUnits' : target.mission === 'hunt' && !garrisonCanHunt(garrison, byType, target.campAtSea) ? 'wrongClass' : undefined;
+    homeUnits.length === 0
+      ? 'noUnits'
+      : target.mission === 'hunt' && !garrisonCanHunt(garrison, byType, target.campAtSea)
+        ? 'wrongClass'
+        : ((foundingMission && homeFoundingBlock(foundingMission, garrison, realm.available, byType)) || undefined);
   const home: SendSource = {
     ...common,
     id: homeSourceId(realm.realmId),
@@ -142,13 +155,14 @@ function sourcesOfRealm(realm: SendRealm, input: SendSourceInput): { home: SendS
     locked: false,
     standing: false,
     unitCount: countUnits(garrison),
+    founders: foundersIn(garrison),
     travelMinutes: null,
   };
 
   const field = realm.armies
     .filter((a) => !a.atHome)
     .map((army): SendSource => {
-      const base = { ...common, id: army.id, kind: 'field' as const, army, unitCount: countUnits(army.stacks), standing: !isFieldOrderMidMarch(army, env.now) };
+      const base = { ...common, id: army.id, kind: 'field' as const, army, unitCount: countUnits(army.stacks), founders: foundersIn(army.stacks), standing: !isFieldOrderMidMarch(army, env.now) };
       const blocked = (block: SourceBlock, verdict?: FieldOrderVerdict): SendSource => ({
         ...base,
         ok: false,
@@ -161,6 +175,8 @@ function sourcesOfRealm(realm: SendRealm, input: SendSourceInput): { home: SendS
       if (army.supporting) return blocked('supporting');
       if (army.movement?.isReturning && !army.movement.isFleeing) return blocked('returning');
       if (!canFieldOrderArmy(army)) return blocked('notOrderable');
+      const lacks = foundingMission ? armyFoundingBlock(foundingMission, army) : null;
+      if (lacks) return blocked(lacks);
       const verdict = fieldOrderFeasibility(army, where.coord, where.mission, env);
       // The premium gate wins over a route still being searched; the verdict only fills in the travel time.
       if (!base.standing && !isPremium) return blocked('premium', verdict);

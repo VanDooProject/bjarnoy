@@ -31,7 +31,7 @@ public static class PlayerRealms
 
     /// <summary>Every settlement of the world, resolved.</summary>
     public static async Task<IReadOnlyDictionary<Guid, ConnectedRealm>> ForWorldAsync(
-        GameDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
     {
         var rows = await dbContext.Settlements
             .AsNoTracking()
@@ -59,7 +59,7 @@ public static class PlayerRealms
     /// so the periodic sweep only loads the settlements it has to change.
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> DueForRealmStepAsync(
-        GameDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, CancellationToken cancellationToken)
     {
         var rows = await dbContext.Settlements
             .AsNoTracking()
@@ -94,7 +94,7 @@ public static class PlayerRealms
     /// than the stored row) together with the same player's other settlements on the island.
     /// </summary>
     public static async Task<ConnectedRealm> ForSettlementAsync(
-        GameDbContext dbContext, SettlementEntity entity, Settlement settled, CancellationToken cancellationToken)
+        WorldDbContext dbContext, SettlementEntity entity, Settlement settled, CancellationToken cancellationToken)
     {
         var siblings = await SiblingsAsync(dbContext, entity, cancellationToken).ConfigureAwait(false);
         return ConnectedRealm.Resolve([settled.AsRealmSettlement(), .. siblings]);
@@ -104,7 +104,7 @@ public static class PlayerRealms
     /// The realm of the stored settlement <paramref name="settlementId"/>, or null when it does not exist.
     /// </summary>
     public static async Task<ConnectedRealm?> ForStoredSettlementAsync(
-        GameDbContext dbContext, Guid settlementId, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid settlementId, CancellationToken cancellationToken)
     {
         var entity = await dbContext.Settlements
             .AsNoTracking()
@@ -128,7 +128,7 @@ public static class PlayerRealms
     /// rule resolves together and the linked realms (<see cref="LinkedGroups"/>) are formed from. <paramref name="tracked"/>
     /// loads the rows into the change tracker (a write path) instead of read-only.
     /// </summary>
-    public static IQueryable<SettlementEntity> PlayerIslandSet(GameDbContext dbContext, SettlementEntity entity, bool tracked)
+    public static IQueryable<SettlementEntity> PlayerIslandSet(WorldDbContext dbContext, SettlementEntity entity, bool tracked)
     {
         var worldId = entity.WorldId;
         var islandId = entity.IslandId;
@@ -142,12 +142,12 @@ public static class PlayerRealms
     }
 
     /// <summary>Read-only <see cref="PlayerIslandSet"/>.</summary>
-    public static IQueryable<SettlementEntity> GroupOf(GameDbContext dbContext, SettlementEntity entity) =>
+    public static IQueryable<SettlementEntity> GroupOf(WorldDbContext dbContext, SettlementEntity entity) =>
         PlayerIslandSet(dbContext, entity, tracked: false);
 
     /// <summary>The same player's other settlements on <paramref name="entity"/>'s island, as stored.</summary>
     public static async Task<IReadOnlyList<RealmSettlement>> SiblingsAsync(
-        GameDbContext dbContext, SettlementEntity entity, CancellationToken cancellationToken)
+        WorldDbContext dbContext, SettlementEntity entity, CancellationToken cancellationToken)
     {
         var rows = await GroupOf(dbContext, entity)
             .Where(s => s.Id != entity.Id)

@@ -93,6 +93,11 @@ describe('LandMovementView bridges', () => {
     expect(page.findAll('.building-link').map((l) => l.attributes('data-type'))).toEqual(['bridge', 'townsquare', 'odinstatue']);
   });
 
+  it('tells the player a bear rapids can be waded at the stream price', () => {
+    expect(mountPage('en').get('[data-testid="ford"]').text()).toContain('bear rapids');
+    expect(mountPage('de').get('[data-testid="ford"]').text()).toContain('Bärenstromschnelle');
+  });
+
   it('says the same in German', () => {
     const page = mountPage('de', true);
     expect(page.get('[data-ground="wideRiver"]').text()).toContain('Nur über eine Brücke');

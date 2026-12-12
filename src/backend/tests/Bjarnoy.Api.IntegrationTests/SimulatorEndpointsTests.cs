@@ -18,9 +18,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// itself would compute for the same inputs and seed, and that nothing is
 /// ever persisted as a side effect of calling it.
 /// </summary>
-public sealed class SimulatorEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class SimulatorEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -126,8 +126,8 @@ public sealed class SimulatorEndpointsTests(SqliteApiFixture fixture) : IClassFi
 
         const int seed = 4242;
         var request = new SimulatorRequest(
-            AttackerStacks: [new UnitCountRequest("longship", 5), new UnitCountRequest("axeman", 80)],
-            DefenderStacks: [new UnitCountRequest("longship", 1), new UnitCountRequest("spearman", 10)],
+            AttackerStacks: [new UnitCountRequest("snekkja", 5), new UnitCountRequest("axeman", 80)],
+            DefenderStacks: [new UnitCountRequest("snekkja", 1), new UnitCountRequest("spearman", 10)],
             GuestDefenderStacks: [new UnitCountRequest("spearman", 10)],
             TowerLevel: 2,
             LandAttackBonusPercent: 10,
@@ -139,8 +139,8 @@ public sealed class SimulatorEndpointsTests(SqliteApiFixture fixture) : IClassFi
         var result = await response.ReadStrictAsync<SimulatorResponse>(Ct);
 
         var expected = AttackResolver.Resolve(
-            [new UnitStack(UnitType.Longship, 5), new UnitStack(UnitType.Axeman, 80)],
-            [new UnitStack(UnitType.Longship, 1), new UnitStack(UnitType.Spearman, 10)],
+            [new UnitStack(UnitType.Snekkja, 5), new UnitStack(UnitType.Axeman, 80)],
+            [new UnitStack(UnitType.Snekkja, 1), new UnitStack(UnitType.Spearman, 10)],
             [new UnitStack(UnitType.Spearman, 10)],
             Bjarnoy.Domain.Buildings.BuildingCatalogue.TowerDefenseBonusPercent(2), ResourceAmounts.Uniform(1_000_000), seed,
             raid: false, landAttackBonusPercent: 10, shipAttackBonusPercent: 50,
@@ -247,5 +247,45 @@ public sealed class SimulatorEndpointsTests(SqliteApiFixture fixture) : IClassFi
 
         Assert.Equal("attacker", result.Winner);
         Assert.Equal(sieges, result.Siege is not null);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_unit_listed_twice_in_a_side_fights_as_one_stack_with_or_without_ranged_units(bool withBowmen)
+    {
+        using var client = _fixture.CreateClient();
+        var (accessToken, _) = await CreatePremiumUserAsync(client);
+        Authorize(client, accessToken);
+
+        UnitCountRequest[] attackerBowmen = withBowmen ? [new UnitCountRequest("bowman", 10)] : [];
+        UnitCountRequest[] defenderBowmen = withBowmen ? [new UnitCountRequest("bowman", 8)] : [];
+        var duplicated = new SimulatorRequest(
+            AttackerStacks: [new UnitCountRequest("axeman", 20), .. attackerBowmen, new UnitCountRequest("axeman", 10)],
+            DefenderStacks: [new UnitCountRequest("spearman", 10), .. defenderBowmen, new UnitCountRequest("spearman", 5)],
+            GuestDefenderStacks: [new UnitCountRequest("spearman", 3), new UnitCountRequest("spearman", 2)],
+            TowerLevel: 1,
+            Mission: "attack",
+            Seed: 4242);
+        var merged = duplicated with
+        {
+            AttackerStacks = [new UnitCountRequest("axeman", 30), .. attackerBowmen],
+            DefenderStacks = [new UnitCountRequest("spearman", 15), .. defenderBowmen],
+            GuestDefenderStacks = [new UnitCountRequest("spearman", 5)],
+        };
+
+        var duplicatedResponse = await client.PostJsonAsync("/api/v1/simulator", duplicated, Ct);
+        var mergedResponse = await client.PostJsonAsync("/api/v1/simulator", merged, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, duplicatedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, mergedResponse.StatusCode);
+        Assert.Equal(
+            await mergedResponse.Content.ReadAsStringAsync(Ct),
+            await duplicatedResponse.Content.ReadAsStringAsync(Ct));
+
+        var result = await duplicatedResponse.ReadStrictAsync<SimulatorResponse>(Ct);
+        var axemen = Assert.Single(result.AttackerLines, l => l.Unit == "axeman");
+        Assert.Equal(30, axemen.Sent);
+        Assert.Equal(withBowmen, result.AttackerLines.Any(l => l.VolleyLost > 0));
     }
 }

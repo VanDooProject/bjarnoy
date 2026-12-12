@@ -24,7 +24,20 @@ public sealed record BattlePlan(
     ResourceAmounts LootTaken,
     BattleWinner Winner,
     double AttackPower,
-    double DefensePower);
+    double DefensePower)
+{
+    /// <summary>What the attacker lost in the volley (<see cref="Volley"/>); already part of <see cref="AttackerLosses"/>.</summary>
+    public IReadOnlyList<UnitStack> AttackerVolleyLosses { get; init; } = [];
+
+    /// <summary>What the defender lost in the volley; already part of <see cref="DefenderLosses"/>.</summary>
+    public IReadOnlyList<UnitStack> DefenderVolleyLosses { get; init; } = [];
+
+    /// <summary>The attacker's ranged attack in the volley (zero without ranged units).</summary>
+    public double AttackerVolleyPower { get; init; }
+
+    /// <summary>The defender's ranged attack in the volley (zero without ranged units).</summary>
+    public double DefenderVolleyPower { get; init; }
+}
 
 /// <summary>
 /// Pure combat math (issue #40 phase 3): no I/O, no ambient clock, no ambient
@@ -54,6 +67,11 @@ public static class BattleResolver
     /// <see cref="ApplyProportionalLosses"/>) — the same seed always produces
     /// the same result.
     /// </param>
+    /// <param name="holder">
+    /// Who holds the fight hex (<see cref="FightHolder"/>): that side fights with its Defense plus <paramref name="defenseBonusPercent"/>,
+    /// the other with its Attack; with nobody holding it both fight with their Attack. The default is the defender at its own
+    /// settlement, the shape every fight had before the location rule.
+    /// </param>
     /// <param name="raid">
     /// When <see langword="true"/> (issue #40 phase 7, design doc §4's
     /// <see cref="Armies.ArmyMission.Raid"/>), the fight breaks off early:
@@ -76,6 +94,13 @@ public static class BattleResolver
     /// shrine favour.
     /// </param>
     /// <remarks>
+    /// <para>
+    /// Before the fight below, the ranged units of both sides volley (<see cref="Volley"/>): each side loses
+    /// <c>min(1/3, the other side's ranged attack ÷ its own total defence)</c> of every unit type (the defender's defence with the
+    /// tower bonus), both taken on the armies as they arrive. Everything below then runs on what is left, and the losses the plan
+    /// reports are the volley's and the fight's together (<see cref="BattlePlan.AttackerVolleyLosses"/> splits them). A fight
+    /// without ranged units has no volley, a ship fight neither (ships are not ranged).
+    /// </para>
     /// <para>
     /// Attack power is Σ(count × Attack × (1 + bonus/100)), each stack's bonus
     /// being <paramref name="shipAttackBonusPercent"/> for
@@ -110,24 +135,38 @@ public static class BattleResolver
         int seed,
         bool raid = false,
         double landAttackBonusPercent = 0,
-        double shipAttackBonusPercent = 0)
+        double shipAttackBonusPercent = 0,
+        FightHolder holder = FightHolder.Defender)
     {
         ArgumentNullException.ThrowIfNull(attackerStacks);
         ArgumentNullException.ThrowIfNull(defenderGarrison);
 
-        var attackPower = attackerStacks.Sum(s =>
-        {
-            var definition = UnitCatalogue.Get(s.Type);
-            var bonusPercent = definition.Class == UnitClass.Ship ? shipAttackBonusPercent : landAttackBonusPercent;
-            return definition.Attack * s.Count * (1 + (bonusPercent / 100.0));
-        });
-        var defensePower = defenderGarrison.Sum(s => (double)UnitCatalogue.Get(s.Type).Defense * s.Count)
-            * (1 + (defenseBonusPercent / 100.0));
+        var rng = new Random(seed);
+        var attackerHolds = holder == FightHolder.Attacker;
+        var defenderHolds = holder == FightHolder.Defender;
+
+        // The volley first, on the armies as they arrive; the fight is then fought by what is left.
+        var volley = Volley.Exchange(
+            attackerStacks, landAttackBonusPercent, attackerHolds ? defenseBonusPercent : 0,
+            defenderGarrison, 0, defenderHolds ? defenseBonusPercent : 0, rng);
+        var attackers = volley.SurvivorsA;
+        var defenders = volley.SurvivorsB;
+
+        // The side that holds the fight hex fights with its Defense plus the bonus, the other with its Attack (docs/design/combat.md).
+        var attackPower = attackerHolds
+            ? DefensePower(attackers, defenseBonusPercent)
+            : attackers.Sum(s =>
+            {
+                var definition = UnitCatalogue.Get(s.Type);
+                var bonusPercent = definition.Class == UnitClass.Ship ? shipAttackBonusPercent : landAttackBonusPercent;
+                return definition.Attack * s.Count * (1 + (bonusPercent / 100.0));
+            });
+        var defensePower = defenderHolds
+            ? DefensePower(defenders, defenseBonusPercent)
+            : defenders.Sum(s => (double)UnitCatalogue.Get(s.Type).Attack * s.Count);
 
         // A tie goes to the defender — see the type-level remarks.
         var winner = attackPower > defensePower ? BattleWinner.Attacker : BattleWinner.Defender;
-
-        var rng = new Random(seed);
 
         IReadOnlyList<UnitStack> attackerLosses;
         IReadOnlyList<UnitStack> attackerSurvivors;
@@ -141,8 +180,8 @@ public static class BattleResolver
             // through the same proportional-loss helper instead of the
             // "everyone dies" shortcut.
             (defenderLosses, defenderSurvivors) = raid
-                ? ApplyProportionalLosses(defenderGarrison, RaidLossFraction(1.0), rng)
-                : (defenderGarrison, []);
+                ? ApplyProportionalLosses(defenders, RaidLossFraction(1.0), rng)
+                : (defenders, []);
 
             var lossFraction = SafeRatioPow(defensePower, attackPower);
             if (raid)
@@ -150,13 +189,13 @@ public static class BattleResolver
                 lossFraction = RaidLossFraction(lossFraction);
             }
 
-            (attackerLosses, attackerSurvivors) = ApplyProportionalLosses(attackerStacks, lossFraction, rng);
+            (attackerLosses, attackerSurvivors) = ApplyProportionalLosses(attackers, lossFraction, rng);
         }
         else
         {
             (attackerLosses, attackerSurvivors) = raid
-                ? ApplyProportionalLosses(attackerStacks, RaidLossFraction(1.0), rng)
-                : (attackerStacks, []);
+                ? ApplyProportionalLosses(attackers, RaidLossFraction(1.0), rng)
+                : (attackers, []);
 
             var lossFraction = SafeRatioPow(attackPower, defensePower);
             if (raid)
@@ -164,7 +203,7 @@ public static class BattleResolver
                 lossFraction = RaidLossFraction(lossFraction);
             }
 
-            (defenderLosses, defenderSurvivors) = ApplyProportionalLosses(defenderGarrison, lossFraction, rng);
+            (defenderLosses, defenderSurvivors) = ApplyProportionalLosses(defenders, lossFraction, rng);
         }
 
         var loot = winner == BattleWinner.Attacker
@@ -172,9 +211,19 @@ public static class BattleResolver
             : ResourceAmounts.Zero;
 
         return new BattlePlan(
-            attackerLosses, attackerSurvivors, defenderLosses, defenderSurvivors,
-            loot, winner, attackPower, defensePower);
+            Volley.TotalLosses(attackerStacks, volley.LossesA, attackerLosses), attackerSurvivors,
+            Volley.TotalLosses(defenderGarrison, volley.LossesB, defenderLosses), defenderSurvivors,
+            loot, winner, attackPower, defensePower)
+        {
+            AttackerVolleyLosses = volley.LossesA,
+            DefenderVolleyLosses = volley.LossesB,
+            AttackerVolleyPower = volley.PowerA,
+            DefenderVolleyPower = volley.PowerB,
+        };
     }
+
+    private static double DefensePower(IReadOnlyList<UnitStack> stacks, double defenseBonusPercent) =>
+        stacks.Sum(s => (double)UnitCatalogue.Get(s.Type).Defense * s.Count) * (1 + (defenseBonusPercent / 100.0));
 
     /// <summary>A raid caps any loss fraction at 0.5 — see <see cref="Resolve"/>'s <c>raid</c> remarks.</summary>
     private static double RaidLossFraction(double fraction) => Math.Min(fraction, 0.5);
@@ -265,6 +314,10 @@ public static class BattleResolver
         var ships = ShipCargo.Ships(survivors);
         return CarryCapacity(ships.Count > 0 ? ships : survivors);
     }
+
+    /// <summary><see cref="LootCapacity"/> of <paramref name="survivors"/> minus what they already carry, never below zero.</summary>
+    internal static double RemainingLootCapacity(IReadOnlyList<UnitStack> survivors, ResourceAmounts alreadyCarried) =>
+        Math.Max(0, LootCapacity(survivors) - alreadyCarried.Total);
 
     /// <summary>The summed <see cref="UnitDefinition.CarryCapacity"/> of <paramref name="stacks"/>.</summary>
     internal static double CarryCapacity(IEnumerable<UnitStack> stacks) =>

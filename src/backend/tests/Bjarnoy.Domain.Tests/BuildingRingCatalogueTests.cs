@@ -45,14 +45,34 @@ public class BuildingRingCatalogueTests
     [Theory]
     [InlineData(BuildingType.Tower, BuildingRingCategory.Defense)]
     [InlineData(BuildingType.Palisade, BuildingRingCategory.Defense)]
+    [InlineData(BuildingType.Bridge, BuildingRingCategory.Logistics)]
     [InlineData(BuildingType.Smithy, BuildingRingCategory.Military)]
     [InlineData(BuildingType.SiegeWorkshop, BuildingRingCategory.Military)]
-    [InlineData(BuildingType.FishingHut, BuildingRingCategory.Water)]
-    [InlineData(BuildingType.ShrineOfNjord, BuildingRingCategory.Water)]
+    [InlineData(BuildingType.FishingHut, BuildingRingCategory.Resource)]
+    [InlineData(BuildingType.ShrineOfNjord, BuildingRingCategory.Religion)]
+    [InlineData(BuildingType.Harbour, BuildingRingCategory.Ships)]
+    [InlineData(BuildingType.Shipyard, BuildingRingCategory.Ships)]
     [InlineData(BuildingType.ShrineOfThor, BuildingRingCategory.Religion)]
     [InlineData(BuildingType.Hammerschmiede, BuildingRingCategory.Resource)]
     public void A_building_sits_in_its_ring_category(BuildingType type, BuildingRingCategory expected) =>
         Assert.Equal(expected, BuildingCatalogue.Get(type, 1).RingCategory);
+
+    [Fact]
+    public void The_ships_category_holds_the_harbour_then_the_shipyard_and_nothing_else()
+    {
+        var ships = LevelOnes()
+            .Where(d => d.RingCategory == BuildingRingCategory.Ships)
+            .OrderBy(d => d.RingOrder)
+            .Select(d => d.Type);
+
+        Assert.Equal([BuildingType.Harbour, BuildingType.Shipyard], ships);
+    }
+
+    [Fact]
+    public void There_is_no_water_ring_category()
+    {
+        Assert.DoesNotContain("Water", Enum.GetNames<BuildingRingCategory>());
+    }
 
     [Fact]
     public void Only_the_plain_palisade_is_the_walls_sea_end()

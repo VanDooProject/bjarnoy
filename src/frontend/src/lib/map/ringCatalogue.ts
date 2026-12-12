@@ -3,7 +3,7 @@
 // (`GET /api/v1/buildings`, or its bundled snapshot in demo mode via
 // stores/buildingCatalogue.ts) — nothing here re-derives a game rule, it only
 // renders one.
-import type { ResourceLine } from '../../api/types';
+import type { IslandSoil, ResourceLine } from '../../api/types';
 import { resourceName } from '../../i18n/catalogueNames';
 import { i18n } from '../../i18n';
 import { GREAT_STOREHOUSE_STORAGE_HOUSE_LEVEL, greatStorehouseStorageHousesNeeded } from './buildingEconomy';
@@ -89,7 +89,7 @@ export function greatStorehouseLock(greatStorehousesHeld: number, storageHouseLe
  * Whether `type` can be placed on this specific Grass hex at all — Sawmill
  * and Crop Mill are built directly on a river tile
  * (`WorldModel.placeBuilding` follows the catalogue's `requiresRiverShapes`/`excludedRiverVariants`: the Sawmill on a straight, a bend or a
- * tight bend but not the hairpin loop, the Crop Mill on a straight only, the bridge on a straight or a bend),
+ * tight bend but not the hairpin loop, the Crop Mill on a straight or a bend (not the tight bend), the bridge on a straight or a bend),
  * and only some shapes have matching art (see `riverBuildingAllowedHere`) —
  * `riverShape` is this hex's own river tile's shape, if it has one, and
  * `riverVariant` its river-art variant (`'plain'` when omitted, matching
@@ -117,6 +117,29 @@ export function riverBuildingAllowedHere(
   return !rule.excludedRiverVariants.includes(riverVariant);
 }
 
+/** The river tile on a hex as the placement rules read it: its shape, art variant and width (`WorldModel.riverSiteAt`). */
+export interface RiverSite {
+  shape: string;
+  variant: RiverVariant;
+  width?: string;
+}
+
+/**
+ * Whether the river on a hex (or the lack of one) lets `type` be offered there: allowed outright, or a river building shown
+ * disabled with the reason its curve doesn't fit (`riverFitLock`). The river replaces the ground under it, so this, not the
+ * ground, decides for a river hex.
+ */
+export function riverOffersBuilding(type: string, river: RiverSite | undefined): boolean {
+  return (
+    riverBuildingAllowedHere(type, river?.shape, river?.variant, river?.width) || riverFitLockAt(type, river) !== undefined
+  );
+}
+
+/** `riverFitLock` for the river site on a hex (`WorldModel.riverSiteAt`). */
+export function riverFitLockAt(type: string, river: RiverSite | undefined): string | undefined {
+  return riverFitLock(type, river?.shape, river?.variant, river?.width);
+}
+
 /** The river shapes any river building can stand on (the union over the catalogue). */
 function buildableRiverShapes(): Set<string> {
   const shapes = new Set<string>();
@@ -127,7 +150,7 @@ function buildableRiverShapes(): Set<string> {
 /**
  * Why a river building can't take this river hex although the hex itself can host one, in the player's words, or `undefined`: the
  * hex is a full-width tile of a shape some river building stands on, but this building has no art for its curve (the Crop Mill needs a
- * straight piece, the Sawmill no hairpin loop). Shown as an explained, disabled bubble; a stream, a widening, a spring, a confluence
+ * straight or gentle-bend piece, the Sawmill no hairpin loop). Shown as an explained, disabled bubble; a stream, a widening, a spring, a confluence
  * or a mouth gets no bubble at all (`riverBuildingAllowedHere`). The player is never told degrees. The bridge has its own lock.
  */
 export function riverFitLock(type: string, riverShape: string | undefined, riverVariant: RiverVariant = 'plain', riverWidth: string = 'river'): string | undefined {
@@ -138,16 +161,25 @@ export function riverFitLock(type: string, riverShape: string | undefined, river
 }
 
 /**
- * Whether `type` can be placed given this settlement's island soil — only
- * PumpkinFarm cares (`WorldModel.placeBuilding`/the backend's
- * `Settlement.PlanBuild` mirror this): it's the bonus crop a Pumpkin-soil
- * island unlocks, a "more fertile" island over a Wheat-soil one. Farm stays
- * offered everywhere. `soil` is `undefined` when the caller couldn't resolve
- * an island (e.g. a demo settlement founded with no island id) — permissive
- * by default, same as the backend's null islandSoil.
+ * Whether `type` can be newly placed given this settlement's island soil. The catalogue says which soil a building needs
+ * (`requiredSoil`: Farm and Crop Mill on wheat, Pumpkin Farm on pumpkin); `WorldModel.placeBuilding` and the build ring read this,
+ * mirroring the backend's `Settlement.PlanBuild`. `soil` is `undefined` when the caller couldn't resolve an island (e.g. a demo
+ * settlement founded with no island id) — permissive by default, same as the backend's null islandSoil.
  */
-export function cropAllowedHere(type: string, soil: 'wheat' | 'pumpkin' | undefined): boolean {
-  return type !== 'pumpkinfarm' || soil === undefined || soil === 'pumpkin';
+export function soilAllowsBuilding(type: string, soil: IslandSoil | undefined): boolean {
+  const required = placementRuleFor(type)?.requiredSoil;
+  return soil === undefined || !required || required === soil;
+}
+
+/**
+ * The prerequisites that apply on an island of `soil`: the untagged ones plus those tagged with that soil. With an unknown soil
+ * (`undefined`) only the untagged ones apply — mirrors the backend's prerequisite loop in `Settlement.PlanBuild`.
+ */
+export function prerequisitesForSoil<T extends { soil?: IslandSoil | null }>(
+  prerequisites: readonly T[] | undefined,
+  soil: IslandSoil | undefined,
+): T[] {
+  return (prerequisites ?? []).filter((p) => !p.soil || p.soil === soil);
 }
 
 /**
@@ -177,16 +209,11 @@ export function isBogBoundBuilding(type: string | undefined): boolean {
   return (placementRuleFor(type)?.requiresBogKinds.length ?? 0) > 0;
 }
 
-/** Whether a Fishing Hut on `tile` is a lake hut (stands on a bog lake's half shore) rather than a coastal one. */
-export function isLakeShoreHut(tile: { buildingType?: string; bog?: { kind: BogTileKind } }): boolean {
-  return placementRuleFor(tile.buildingType)?.lakeShoreKinds.includes(tile.bog?.kind ?? 'bog') === true;
-}
-
 /**
  * Whether `type` may stand on this one hex, from its terrain, coastal-water flag and bog kind — the client side of
  * `BuildingDefinition.AllowsHex`, read from the catalogue's placement rules (river shape and soil rules are separate, see
- * `riverBuildingAllowedHere`/`cropAllowedHere`). Nothing stands on a lake; a coastal-water building stands on coastal water, or on
- * the bog kinds its `lakeShoreKinds` name (the Fishing Hut on a lake's half shore), or on an inland-lake hex beside land
+ * `riverBuildingAllowedHere`/`soilAllowsBuilding`). Nothing stands on a lake; a coastal-water building stands on coastal water, or on
+ * the bog kinds its `lakeShoreKinds` name (the Fishing Hut on a lake's inlet, shore or half shore), or on an inland-lake hex beside land
  * (`alsoOnInlandLakeShore`, the Fishing Hut only); a wall's sea end (`alsoOnCoastalWater`) also on
  * coastal water; bog ground takes only what names its kind, never anything a grass building would. Whether a hex then takes a wall is
  * the wall rules' (`WorldModel.palisadePlacement`).
@@ -212,7 +239,7 @@ export function buildingAllowedOnHex(
 
 /**
  * Buildings that stand directly on a coastal-water hex instead of on land (`requiresCoastalWater` in the catalogue; the Fishing Hut
- * also stands on a lake's half shore, see `buildingAllowedOnHex`). Placement (`WorldModel.placeBuilding`) and the building modal's
+ * also stands on a lake's inlet, shore or half shore, see `buildingAllowedOnHex`). Placement (`WorldModel.placeBuilding`) and the building modal's
  * "can this hex be inspected/upgraded" check both read it.
  */
 export function isWaterOnlyBuilding(type: string | undefined): boolean {

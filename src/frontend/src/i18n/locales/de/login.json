@@ -7,9 +7,9 @@
   "passwordLabel": "Passwort",
   "submit": "Anmelden",
   "checking": "Wir prüfen dein Konto…",
-  "loadingRealm": "Wir laden dein Reich…",
+  "loadingRealm": "Wir laden deine Siedlung…",
   "slow": "Der Server braucht gerade länger. Wir warten noch.",
-  "restoring": "Willkommen zurück, {name}. Wir laden dein Reich…",
+  "restoring": "Willkommen zurück, {name}. Wir laden deine Siedlung…",
   "registerLink": "Spielst du anonym? Konto erstellen",
   "back": "← Zurück",
   "errors": {
@@ -18,6 +18,6 @@
     "generic": "Beim Server ist ein Fehler aufgetreten. Versuch es gleich noch einmal.",
     "timeout": "Der Server antwortet nicht. Versuch es gleich noch einmal.",
     "network": "Keine Verbindung zum Server. Prüf deine Internetverbindung und versuch es noch mal.",
-    "restoreFailedTitle": "Du bist angemeldet, aber dein Reich lässt sich gerade nicht laden"
+    "restoreFailedTitle": "Du bist angemeldet, aber deine Siedlung lässt sich gerade nicht laden"
   }
 }

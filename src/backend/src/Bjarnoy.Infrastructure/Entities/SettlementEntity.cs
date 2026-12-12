@@ -68,8 +68,6 @@ public class SettlementEntity
     /// </summary>
     public Guid UserId { get; set; }
 
-    public UserEntity? Owner { get; set; }
-
     /// <summary>Hex the longhouse stands on.</summary>
     public int CentreQ { get; set; }
 
@@ -238,6 +236,7 @@ public class SettlementEntity
                 Count = o.Count,
                 StartedAt = o.StartedAt,
                 PerUnitDuration = o.PerUnitDuration,
+                Delivered = o.Delivered,
             }),
         ],
         Feast = FeastStartedAt is { } startedAt && FeastEndsAt is { } endsAt
@@ -324,6 +323,7 @@ public class SettlementEntity
                 Buildings.Add(new PlacedBuildingEntity
                 {
                     SettlementId = Id,
+                    IslandId = IslandId,
                     Q = placed.Coord.Q,
                     R = placed.Coord.R,
                     Type = placed.Type,
@@ -421,8 +421,14 @@ public class SettlementEntity
 
         foreach (var order in settlement.TrainingQueue)
         {
-            if (TrainingQueue.Any(o => o.Id == order.Id))
+            var existing = TrainingQueue.FirstOrDefault(o => o.Id == order.Id);
+            if (existing is not null)
             {
+                // Units join the garrison one by one while the order stays queued, and cancelling an order moves the
+                // orders behind it in the same building to an earlier start.
+                existing.Delivered = order.Delivered;
+                existing.StartedAt = order.StartedAt;
+                existing.PerUnitDuration = order.PerUnitDuration;
                 continue;
             }
 
@@ -436,6 +442,7 @@ public class SettlementEntity
                 Count = order.Count,
                 StartedAt = order.StartedAt,
                 PerUnitDuration = order.PerUnitDuration,
+                Delivered = order.Delivered,
             });
         }
     }
@@ -478,9 +485,50 @@ public class PlacedBuildingEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement the building belongs to; null when it belongs to no one (its settlement ended with its Longhouse and no realm
+    /// has taken it over yet, <c>docs/design/economy.md</c>). Such a building stays on <see cref="IslandId"/>.
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The island the building stands on. Always set, owner or not: a building that belongs to no one is found through its island
+    /// (and the island's world), not through a settlement.
+    /// </summary>
+    public Guid IslandId { get; set; }
+
+    public IslandEntity? Island { get; set; }
+
+    /// <summary>
+    /// Set by <see cref="ReleaseToNoOne"/> and never stored: tells the context that a building taken out of its settlement is to
+    /// stay, owned by no one, instead of being deleted (a building a settlement drops from its list, razed or decayed, has no settlement
+    /// and no claim to stay).
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsReleasedToNoOne { get; private set; }
+
+    /// <summary>
+    /// Takes the building out of its settlement and keeps it, owned by no one (<c>docs/design/economy.md</c>: a destroyed Longhouse ends its
+    /// settlement, the other buildings stay): it is marked outside every realm from <paramref name="at"/> (<see cref="OutsideRealmSince"/>)
+    /// unless it already was, and decays from then until a realm takes it over.
+    /// </summary>
+    public void ReleaseToNoOne(DateTimeOffset at)
+    {
+        Settlement?.Buildings.Remove(this);
+        Settlement = null;
+        SettlementId = null;
+        OutsideRealmSince ??= at;
+        IsReleasedToNoOne = true;
+    }
+
+    /// <summary>A realm took the building over: it belongs to <paramref name="settlementId"/> from now on.</summary>
+    public void TakeOver(Guid settlementId)
+    {
+        SettlementId = settlementId;
+        IsReleasedToNoOne = false;
+    }
 
     public int Q { get; set; }
 
@@ -581,6 +629,9 @@ public class TrainingOrderEntity
 
     /// <summary>Time to train a single unit; the batch trains one after another.</summary>
     public TimeSpan PerUnitDuration { get; set; }
+
+    /// <summary>How many units of this order already joined the garrison.</summary>
+    public int Delivered { get; set; }
 }
 
 /// <summary>
@@ -592,9 +643,22 @@ public class RuneInstanceEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement that holds the rune; null while the rune is ownerless: it was slotted in a building that belongs to no one
+    /// (<see cref="BuildingId"/>) when its settlement ended, and goes to the realm that takes the building over
+    /// (<c>docs/design/economy.md</c>).
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The building an ownerless rune stays slotted in; set only while <see cref="SettlementId"/> is null. The rune goes with the
+    /// building when it decays away or is deleted.
+    /// </summary>
+    public Guid? BuildingId { get; set; }
+
+    public PlacedBuildingEntity? Building { get; set; }
 
     public RuneType Type { get; set; }
 

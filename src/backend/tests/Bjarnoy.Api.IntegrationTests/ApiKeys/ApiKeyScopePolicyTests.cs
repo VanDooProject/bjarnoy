@@ -15,7 +15,7 @@ public sealed class ApiKeyScopePolicyTests
 {
     private static async Task<Dictionary<string, RouteEndpoint>> ApiEndpointsAsync()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         var mapped = new Dictionary<string, RouteEndpoint>();
@@ -111,6 +111,13 @@ public sealed class ApiKeyScopePolicyTests
             "POST /api/v1/auth/register",
             "POST /api/v1/auth/refresh",
             "POST /api/v1/auth/logout",
+            "POST /api/v1/auth/login/2fa",
+            "GET /api/v1/auth/2fa/",
+            "POST /api/v1/auth/2fa/setup",
+            "POST /api/v1/auth/2fa/enable",
+            "POST /api/v1/auth/2fa/disable",
+            "POST /api/v1/auth/2fa/recovery-codes",
+            "POST /api/v1/admin/users/{userId:guid}/two-factor/reset",
             "POST /api/v1/activity/heartbeat",
             "GET /api/v1/admin/api-keys/",
             "POST /api/v1/admin/api-keys/",

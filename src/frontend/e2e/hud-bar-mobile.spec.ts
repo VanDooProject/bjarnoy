@@ -492,7 +492,7 @@ test.describe('mobile HUD bar', () => {
     await expect(logout).toBeVisible();
 
     await profile.click();
-    await expect(page).toHaveURL('/profile');
+    await expect(page).toHaveURL(/\/settlement\?profile(#.*)?$/);
   });
 
   // Regression: the drawer's resting height used to come from the content
@@ -544,8 +544,8 @@ test.describe('mobile HUD bar', () => {
   });
 });
 
-// [BUG] `SettlementPage.found`'s landfall click (helpers.ts's
-// `claimLandfall`, which asks the renderer for the preview plot's own screen
+// [BUG] `SettlementPage.found`'s landfall click
+// (`OnboardingComponent.claimLandfall`, which asks the renderer for the preview plot's own screen
 // coordinate rather than guessing one) times out waiting for
 // `__demoWorld().selectedSettlementId` at a 320px-wide viewport — it
 // reproduces identically on `main`/this branch's own pre-existing code, with
@@ -748,7 +748,7 @@ test.describe('mobile HUD drawer on non-map pages', () => {
   // mount outside the HUD drawer hides itself at phone width.
   test('no page shows the language switcher outside the drawer', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/reports', '/impressum', '/docs', '/docs/tech-tree']) {
+    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/?reports', '/impressum', '/docs', '/docs/tech-tree']) {
       await page.goto(path);
       // The page has rendered (its HUD bar, a standalone page's own switcher,
       // or the bar-less pre-founding map view's floating links), so this can't
@@ -801,8 +801,8 @@ test.describe('mobile HUD drawer on non-map pages', () => {
       expect(openBox.height).toBeGreaterThan(100);
     }).toPass();
 
-    await page.getByRole('link', { name: /Reports/ }).first().click();
-    await expect(page).toHaveURL(/\/reports/);
+    await page.getByRole('link', { name: /Guild/ }).first().click();
+    await expect(page).toHaveURL(/\?guild/);
   });
 });
 

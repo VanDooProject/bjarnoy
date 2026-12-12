@@ -166,6 +166,14 @@ Not wired through `GeneratedTile`/`TileResponse`/the frontend in this pass — s
 per-tile function" above. That wiring, plus the level-not-affecting-building-graphics bug and the missing
 buildings from the rest of issue #24, are follow-ups.
 
+## A river replaces the ground under it
+
+A river tile sits on a hex whose seeded ground (grass, forest, sand, mountain) is still stored, but the river
+replaces that ground: its art covers the whole hex, and the ground under it is only what the map would show
+without the river. Every gameplay check on a river hex asks about the river (shape, width, variant), never about
+the ground under it. The river buildings (Sawmill, Crop Mill, bridge) therefore accept every land ground
+a river runs over (`RiverGround` in `BuildingCatalogue`: grass, forest, sand, mountain); the river gates them alone.
+
 ## Mountain shapes and spring-capable art
 
 VanDooProject/3D_assets PR #36 split the single mountain render into four shapes — Cone, Table, Saddleback,
@@ -225,18 +233,24 @@ rivers, ~17 tiles long). Green islands now get a **drainage network** instead. E
 `riverGenerator.ts`; all knobs are `WorldGenerationOptions` values (admin-tunable like the rest) and TS
 constants of the same name.
 
-1. **Outlets.** `Kout = clamp(round(landTiles / OutletTilesPer), 1, MaxOutlets)` (2000, 12). Candidates are
+1. **Outlets.** An island gets one river mouth for every 2 to 4 springs (springs / 3, at least one), so bigger islands get more mouths and most rivers still meet another before the sea. A river does not run along the coast: tiles next to the shore cost extra, and a river never runs beside another one except where it joins.
+   `Kout = clamp(round(plannedSprings / SpringsPerOutlet), 1, MaxOutlets)` (3, 12), where `plannedSprings` is
+   the same `K` step 3 uses (`RiverGenerator.PlannedSprings`). Before, `Kout` came from the land area
+   (`landTiles / 2000`), which gave islands 2.5 outlets on average, so springs near the sea had to walk a long way
+   along the shore to the next outlet. Candidates are
    coastal land tiles (touching sea) that have an interior neighbour to take flow from. Score = number of island
    tiles within hex radius 3 (bays score high, spits low) plus the `+59` hash. Farthest-point sampling: the
    first is the best score, each next maximises its distance to the outlets chosen (ties by score), stopping at
-   `Kout` or when the best is closer than `MinOutletSpacing` (25). A river ends on an outlet only **head-on**:
+   `Kout` or when the best is closer than `MinOutletSpacing` (12, was 25: at 25 the count was not reached). A river ends on an outlet only **head-on**:
    the outlet is seeded only for arrivals whose direction has open sea (not island land, not bog water, see
    `Drainage.SeaAt`) straight ahead, so every sea mouth is a delta. A candidate no interior neighbour can reach
    head-on is not an outlet.
 2. **Drainage field.** Dijkstra from all outlets over **(tile, arrival direction) states** of the island's
-   interior tiles (an interior tile does not touch the sea; only outlets are coastal, so a river never runs
-   along the shore). Entering tile `N` costs `1 + DrainageNoise * hash(+53) + ValleyNoise * valueNoise(+61,
-   wavelength ValleyScale) + MountainCost` (if a mountain): per-tile jitter plus a smooth valley field, so
+   interior tiles (an interior tile does not touch the sea; only outlets are coastal, but the interior tiles
+   right behind the coast used to be the cheapest way along the island, so the field also pulls away from the
+   shore). Entering tile `N` costs `1 + DrainageNoise * hash(+53) + ValleyNoise * valueNoise(+61,
+   wavelength ValleyScale) + MountainCost` (if a mountain) `+ ShoreCost` (6) when `N` has a coastal neighbour
+   (sea distance 2) or `ShoreCost * 0.5` when it is next to such a tile (sea distance 3): per-tile jitter plus a smooth valley field, so
    paths bend along coherent valleys instead of running ruler-straight, and go round ranges (`MountainCost`
    2) rather than across them. A turn costs `BendCost` (60 degrees, a Bend tile) or `SharpBendCost` (120
    degrees, Bend60); the 180 degree hairpin has no art and is not offered. The cheapest way on from a state is
@@ -252,14 +266,34 @@ constants of the same name.
    (`RiverConfluence.Classify`), priced as its own cost plus the trunk's remaining cost to its outlet. It joins
    when that total is at most the walk's own cost to an outlet plus `MergeSlack` (6) and the route itself costs
    at most `MergeReach` (20), so a tributary joins a nearby trunk unless that is much longer than running on
-   alone. A junction into a river-width trunk (downstream of an earlier confluence) with the wide geometry
+   alone. The route keeps clear of rivers: it may not enter a tile beside an earlier tile of the walk's own course (only the
+   last two tiles may be touched, and only by the first route steps: the first tile touches the last one, a sharp bend the one
+   before it) nor a tile beside an earlier river. The one exception is the final approach tile, which is beside the trunk it
+   joins by definition, but it (and the spring) may touch only the trunk tile it joins and the trunk tiles right before and
+   after it (a drawable Y needs that; the walk's own direct join onto a trunk tile is held to the same check); and the finished course (walk, route and the trunk tile after the join) must not touch itself more than two steps
+   apart, else the route is rejected. So a junction never climbs back up alongside the trunk to reach a drawable Y. A junction into a river-width trunk (downstream of an earlier confluence) with the wide geometry
    gets `RiverStreamBonus` (3) off, because the river-stream Y needs no widening first.
-   With no junction near, the walk follows the pointers. Before stepping beside an earlier river it searches
-   again; when its next tile is an earlier river's it joins if the Y is drawable, else searches, else runs on
+   With no junction near, the walk follows the pointers; it never steps onto a tile beside its own earlier course (the next
+   step may touch only the last two tiles, and a walk with no such step left is dropped) and never onto a tile beside an
+   earlier river: with its next tile beside or onto one it searches again, and runs on alone when nothing is found. The walk's own pick of out-direction (`Drainage.CrowdedOut`, and `SteeredOut` when meandering) also pays
+   `WalkCrowdingCost` (1) per earlier-river neighbour of the candidate tile (0 for an earlier river's own tile,
+   which would be a join), so a river that runs on alone drifts off another one instead of running beside it;
+   the static field, `BestOut` and the `naturalCost` the searches are priced on do not include it (higher values
+   than about 2 made rivers wind labyrinths round a trunk: at 8, 48 antiparallel pairs per 1000 tiles);
+   when its next tile is an earlier river's it joins if the Y is drawable, else searches, else searches once
+   more without the slack (limit infinite, reach still `MergeReach`; right beside an earlier mouth the walk's own
+   cost is about 0, so the slack-limited search would reject every junction upstream), else runs on
    alone (`SearchJunction` with `toMouth`: cheapest route to any free coastal tile, tiles beside earlier rivers
-   cost `CrowdingCost` 2 each, reach `10 * MergeReach`, and the new mouth must be head-on too: sea straight
-   ahead of the last step) and becomes a river of its own with a new mouth; if even that fails it is dropped
-   and counted (`DroppedRivers`). Head-on coast is rarer than any coast, so the reach is 10x: at `3 * MergeReach`
+   never enter a tile beside an earlier river or beside the walk's own course, and a new mouth tile never has an earlier river beside it; reach `10 * MergeReach`, and the new mouth must be head-on too: sea straight
+   ahead of the last step, and at least `MinMouthSpacing` (4) hexes from every existing sea mouth: every outlet
+   of the drainage, used or not, and the last tile of every committed river that ends at the sea) and becomes a
+   river of its own with a new mouth; if even that fails it is dropped and counted (`DroppedRivers`). Rivers
+   spawned by bogs and valley streams trace through the same code with the committed rivers as claims, so the
+   rule holds for them too.
+
+   > A river never runs back beside itself or beside another river: apart from a sharp bend and the tile where it joins another river, no river tile touches another river tile further up or down the water's course.
+
+   > Two river mouths are never close together: a river that can't join another one runs to its own mouth at least 4 hexes from every other mouth. Head-on coast is rarer than any coast, so the reach is 10x: at `3 * MergeReach`
    about 2% more rivers found none and were dropped.
 5. Widths per "Width assignment" below.
 6. **Mill space** is reported, not enforced: the preview statistics list the river-width Straight tiles (Crop
@@ -273,10 +307,80 @@ Hash offsets used by the tracer on the island seed (`worldSeed + islandIndex * 1
 candidates, `+43` legacy meander, `+47` widening pick, `+53` per-tile drainage noise, `+59` outlet score, `+61`
 valley noise, `+113` and `+127` the meander side and stretch lengths (see "Meanders and mountain entry").
 
+Measured over seeds 1-8 at radius 1000 (`river-stats.ts`; "shore run" = a river with 6+ consecutive tiles at sea
+distance 2 or less, "antiparallel" = adjacent tiles of different rivers, not linked by flow, with opposite
+out-directions):
+
+| | before | after |
+|---|---|---|
+| outlets per island with rivers | 2.5 | 3.0 |
+| rivers with a shore run | 507 of 2 608 (19.4%) | 17 of 2 632 (0.6%) |
+| antiparallel adjacent pairs (per 1000 river tiles) | 505 (6.7) | 313 (4.5) |
+| merges per island | 5.4 | 5.0 |
+| truncated + dropped (% of rivers) | 58 (2.2%) | 37 (1.4%) |
+| median spring-to-end length (steps) | 31 | 27 |
+
+The mouth spacing rule (`MinMouthSpacing` 4 plus the slack-free junction retry), same seeds:
+
+| | before | after |
+|---|---|---|
+| sea-mouth pairs closer than 4 hexes | 180 | 0 |
+| merges per island | 5.0 | 5.7 |
+| truncated + dropped (% of rivers) | 37 (1.4%) | 35 (1.3%) |
+| rivers with a shore run | 17 of 2 632 (0.6%) | 24 of 2 635 (0.9%) |
+| antiparallel adjacent pairs (per 1000 river tiles) | 313 (4.5) | 607 (8.9) |
+| parallel adjacent pairs (per 1000 river tiles) | 15.0 | 5.0 |
+
+The rule "a river never runs back beside itself or beside another river" (hard: route and walk tiles may not touch the walk's own
+earlier course or an earlier river, except at a junction), same seeds. Before it, 634 of the ~668 antiparallel pairs were a river
+beside its own downstream course (junction routes climbing back up beside the trunk, and the run-alone route folding back along
+the river; seed 1 had a 40 tile U-turn), only ~32 were two separate rivers:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 668 (9.8) | 6 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 336 (4.9) | 142 (2.1) |
+| rivers whose course touches itself more than 2 steps apart | 307 of 2 631 | 0 of 2 596 |
+| rivers with a shore run | 29 of 2 631 (1.1%) | 29 of 2 596 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.7 | 5.2 |
+| truncated + dropped (% of rivers) | 38 (1.4%) | 72 (2.7%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 1 of 2 |
+
+Keeping new mouths and the walk's direct joins off other rivers (a new mouth tile may not have an earlier river beside it; the
+walk's direct join and its spring pass the same "touch only the join" check as a junction route), same seeds:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 6 (0.1) | 9 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 142 (2.1) | 170 (2.5) |
+| rivers whose course touches itself more than 2 steps apart | 0 of 2 596 | 0 of 2 592 |
+| rivers with a shore run | 29 of 2 596 (1.1%) | 29 of 2 592 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.2 | 5.1 |
+| truncated + dropped (% of rivers) | 72 (2.7%) | 76 (2.9%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 1 of 2 |
+
+Trying every exit target of a cut-off valley in order instead of only the nearest (generation version 1; seed 6 lost its valley
+because the stream from the nearest exit boxed itself in between bogland and a river, the next exit carves), same seeds:
+
+| | before | after |
+|---|---|---|
+| antiparallel adjacent pairs (per 1000 river tiles) | 9 (0.1) | 9 (0.1) |
+| parallel adjacent pairs (per 1000 river tiles) | 170 (2.5) | 170 (2.5) |
+| rivers whose course touches itself more than 2 steps apart | 0 of 2 592 | 0 of 2 593 |
+| rivers with a shore run | 29 of 2 592 (1.1%) | 29 of 2 593 (1.1%) |
+| sea-mouth pairs closer than 4 hexes | 0 | 0 |
+| merges per island | 5.1 | 5.1 |
+| truncated + dropped (% of rivers) | 76 (2.9%) | 76 (2.9%) |
+| valley streams carved / cut-off valleys | 1 of 2 | 2 of 2 |
+
 Acceptance (`scripts/worldgen-preview/river-stats.ts --seeds 1-8 --radius 1000`, and
-`RiverStreamTests`): 0 inland mouths, every confluence drawable, truncated + dropped under 5% of rivers, at
+`RiverStreamTests`): 0 inland mouths, under 3% of rivers with a shore run,
+antiparallel pairs under 5.5 per 1000 river tiles, every confluence drawable, truncated + dropped under 5% of rivers, at
 least one merge per island with 4+ rivers on average, hugging adjacencies under 3% of river tiles (river-width
-Straight tiles per island are reported, not asserted).
+Straight tiles per island are reported, not asserted), and no river course touching itself more than two steps apart
+(`RiverStreamTests.A_river_never_runs_back_beside_its_own_course`).
 
 ### Meanders and mountain entry (green islands)
 
@@ -432,7 +536,9 @@ bogs are final (including the width pass) and before giants, camps and start pos
 3. **The path.** Over mountain hexes only, from a valley hex to the nearest reachable hex (the main region, which by then
    includes every valley connected before): shortest first, then the lowest target (q, r), then the lowest start (q, r);
    the path itself follows the lowest direction index at every step, so no hash-set order is involved (a forward layer
-   search finds the length and the target, a backward one from the target the way in). The target is plain land (off the
+   search, run until it is exhausted, lists every target with its length, a backward one from the target the way in).
+   The targets are tried in that order (fewest mountain hexes, then target (q, r)); when a stream from one does not fit
+   (points 4 and 5), the next target is tried, and the first that fits is carved. The target is plain land (off the
    bogland, not on the coast) or a plain one-inflow river tile (never a spring, mouth, confluence, wide tile or a tile a
    bog creek feeds or takes) at which `RiverConfluence` can draw the Y. A mountain hex on the path has no river beside it,
    except the last, which has exactly one - its target - and a start hex has none.
@@ -441,13 +547,14 @@ bogs are final (including the width pass) and before giants, camps and start pos
    blocks the bogland, the new hexes and their neighbours) to a river, a lake or the sea. The spring is the valley hex and
    flows towards the mountains.
 5. **Skipped (and counted) when it does not fit:** the trace fails (`ValleySkippedTrace`); the layout is wrong
-   (`ValleySkippedLayout`: a hex twice, on the bogland, a run beside itself or beside a river it does not drain into -
+   (`ValleySkippedLayout`: a hex twice, on the bogland, a run beside itself - a sharp bend (a Bend60 tile), where a hex touches the one two steps on, is fine - or beside a river it does not drain into -
    adjacent tiles must reach the same mouth, the preview's "parallel runs" measure); the width pass drops or changes
    what it should keep (`ValleySkippedWidths`: every old river tile and the whole stream must survive, so no truncated
    branch); it breaks a map rule (`ValleySkippedRules`: `BogRules` R1-R12 may not get worse); or it cuts land off
    (`ValleySkippedCutsOff`: the valley must be reachable and no still-walkable hex that was reachable may stop being so, which
    a stream widening to river at a new confluence can do to the land beside it). With no path at all
-   there is `ValleySkippedNoPath`. A skipped valley is left as it was; nothing is retried.
+   there is `ValleySkippedNoPath`. These checks decide per target: the valley is skipped, and left as it was, only when no
+   target fits, and it is then counted once, under the reason its best (first) target failed.
 
 Measured on seeds 1-8 at radius 1000 (`pathing-cutoff.ts`): 14 mountain-only valleys of 100+ hexes (and none other
 qualifies, wide-river valleys are excluded by the decision), 12 carved, 2 skipped (one trace without a drawable
@@ -459,9 +566,50 @@ hand-built island (a ring of mountains round a 127 hex valley gets exactly one s
 meeting a river on the far side joins it; a 99 hex valley is left alone; a wide river on the border makes it no candidate;
 determinism) and the `green_island_valley_stream` scenario of the shared golden fixture.
 
+### Rivers on generation version 2 (green islands)
+
+On a version-2 green island (`GenerationVersion >= 2`) the peak plan (`PeakPlan`: spring slots, gorges, every mountain hex)
+shapes the drainage; version 1 is untouched (`RiverGenerator.PeakRules`, `riverGenerator.ts` `PeakRules`):
+
+- **Springs** come from the plan's spring slots (the slots whose cell is a tile of the island, ordered by (q, r)) instead of
+  the range-edge candidates. `PickSprings` (K, spacing, farthest-point sampling, the +41 hash) runs on them unchanged.
+- **Mountains are closed to water**: every mountain hex except the gorge cells is blocked in every drainage built for the island
+  (the main one and the bog through-river and spawn ones), as the bog ring is: water never flows into it. `MountainCost` and
+  `MountainEntryCost` therefore never apply. Closed ranges cut an island into basins, so the main drainage gives every basin an
+  outlet (`outletPerBasin`), as the spawn drainage does.
+- **A spring cell** is a blocked tile the river starts on: its only way out is its slot edge (its own neighbour entries
+  are cut down to that edge), and the tile is a `Spring` with that out direction.
+- **A gorge cell** is not blocked, but water arriving across one gorge edge leaves by the other, and enters only across a
+  gorge edge (`Drainage.AllowedOut`, consulted in the field, `BestOut`/`CrowdedOut`/`SteeredOut` and the junction search); a
+  tributary never joins on a gorge tile. A gorge hex costs `GorgeCost` (2.5) more.
+- **What a course touches** is measured over the island as it lies (`Drainage.Adjacent`), not over the flow graph: a spring
+  tile touches all six neighbours (not just its slot edge) and a closed mountain still counts as a neighbour. So the walk's
+  own-course rule ("a river never runs back beside its own course"), the junction search's, `ClaimedAround`, `Crowding` and
+  `TouchesOnlyJoin` all see the spring tile and an earlier river's spring.
+- **Keeping off the ranges**: an interior tile beside a closed mountain costs `RangeSideCost` (10) more, and a widening goes
+  below the stream run's last tile beside a range when the run's second half has a Straight tile there (else the usual
+  second half). River-width water beside a range closes the land between them to walkers (mountains and wide rivers are
+  impassable): on seeds 1-8 at radius 1000 every walkable hex cut off on version 2 was closed in by a river-width tile beside a
+  mountain.
+- **No coast runs**: a course never runs `ShoreRunLimit` (6) tiles in a row within two hexes of the sea (over the island,
+  any terrain), followed on down the trunk it joins. `PickSprings` passes over a slot whose plain cheapest way to its outlet
+  (`Drainage.ShoreRun`) has such a run, so another slot gets the river; a traced course that still has one is not taken
+  (the steered walk falls back to the plain one, and a plain one with a run is dropped). Closed ranges a hex or two in from
+  the coast otherwise leave strips where the only way on runs along the sea.
+- **Valley streams**: the candidates are counted (`ValleyCandidates`) but nothing is carved; the peak rule's pass guarantee
+  leaves none.
+- **Spring looks**: `Result.SpringLooks` / `RiversAndBogs.springLooks` map every spring tile that starts a river in the output
+  to its slot (its look); `GeneratedIsland.PeakSprings` / `WorldModel.getPeakSpring` carry it to the peak renderer.
+
+Cross-language parity: `src/shared/river-generation-v2-golden.json` (`RiverGenerationV2GoldenTests`,
+`riverGenerator.v2.golden.test.ts`), default preset (the compact preset switches the bog guarantee's `BogReach` off, which the
+frontend has no switch for).
+
 ### Mountain ranges and forest patches (terrain)
 
-Green islands: `terrainAt`/`TerrainAt` make a hex mountain when `chainMountainAt` says so (depth at most 0.8): a chain
+Green islands: `terrainAt`/`TerrainAt` ask `mountainAt`/`MountainAt`, which dispatches on the world's mountain generation
+version (see [world generation rules](./world-generation-rules.md#generation-version-and-mountain-style)).
+Version 1, the only one so far, makes a hex mountain when `mountainV1At`/`MountainV1At` says so (depth at most 0.8): a chain
 along the island's spine (`spineAt`: arc length `s`, signed distance `d`, half-width `w` in the coast-warped island
 space), with passes where a 1D width profile drops, a rough rim, a second parallel chain on islands wider than 26 and
 tapered spur arms off the massifs. Every other hex is forest when the grove field (`groveForestAt`: round groves on a
@@ -571,8 +719,12 @@ There is no reach-budget rejection any more: the clamp shrinks a too-big island 
 
 `IslandCellSize`, `IslandChance`, `IslandMaxReach`, `IslandMinGap`, `IslandMin/MaxWidth`, `IslandMin/MaxSegments`, `IslandMin/MaxElongation`,
 `IslandMin/MaxBend`, `IslandCoastWarp`/`Scale`, `IslandCoastNoise`/`Scale`, `IslandSmallShare`,
-`IslandLargeShare`, plus the beach/mountain thresholds and rockiness, are persisted per world (`WorldEntity`
+`IslandLargeShare`, plus the beach/mountain thresholds and rockiness and `GenerationVersion`, are persisted per world (`WorldEntity`
 columns), sent to the client in `WorldGenerationResponse` and overridable in the admin reseed form and lab.
+`GenerationVersion` (1 = the mountain rule above; the only version this build accepts) defaults to
+`GenerationVersions.NewWorldDefault` / `GENERATION_VERSION_NEW_WORLD_DEFAULT` for a new world; the migration set every
+existing world to 1. It changes only through a reseed. `MountainStyle` (`singleTile` | `peak`, art only) is a world
+setting, not a generation knob: the admin world settings change it without a reseed, and `WorldResponse` carries it.
 Everything else (taper, width scales, second warp octave, octave weights, islet parameters, class scales,
 jitter 0.55) is a code constant mirrored on both sides (`IslandShapeConstants` / `ISLAND_SHAPE`).
 `WorldGenerationOptions.Compact` (and `COMPACT_GENERATION` in TS) is the same shape at test/dev scale.
@@ -606,3 +758,21 @@ Other per-hex properties keep their own offsets (`+2` rockiness, `+29` orientati
 spring shape, `+41` soil, `+67` river variant); `+201`..`+223` and `+400`.. overlap none of them because those
 draws use the hex coordinates, not the cell's. A new cell-hashed parameter should avoid `200-223`, `300-359`
 and `400-423`.
+
+The green-island mountain rules hash hex coordinates on the world seed too: version 1 (`TerrainSampler`, see "Mountain ranges and
+forest patches") uses the odd offsets `+601`..`+633`; version 2, the peak rule (`scripts/mountain-gen-v2/peak_rule.py`,
+`PeakRule.cs`, `peakRule.ts`), the odd offsets `+701`..`+725` (as `Hash2Int`, the roll in [0, 100000)):
+
+| Offset | Peak rule draw |
+|---|---|
+| `+701` | order of a range's core candidates |
+| `+703`, `+705` | core piece and core rotation tried first |
+| `+707` | arm length (pieces) |
+| `+709`, `+711` | an arm opening with a summit, and its size |
+| `+713` | summit size on a main way |
+| `+715` | piece score jitter (keyed on hex, piece and rotation) |
+| `+717`, `+719`, `+721` | foothill chance, kind and rotation |
+| `+723` | order of a piece's spring looks |
+| `+725` | a shoulder hex drawn as table or corrie |
+
+`+791` is taken by the camps (`CampGenerator`).

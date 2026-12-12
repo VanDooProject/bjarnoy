@@ -15,7 +15,8 @@
     "shrineofnjord": "Shrine of Njörd",
     "greatstorehouse": "Great Storehouse",
     "archeryrange": "Archery Range",
-    "dockyard": "Dockyard",
+    "harbour": "Harbour",
+    "shipyard": "Shipyard",
     "barracks": "Barracks",
     "sawmill": "Sawmill",
     "meadery": "Meadery",
@@ -35,6 +36,13 @@
     "beachcamp": "Beach camp",
     "reindeerherder": "Reindeer Herder"
   },
+  "shipGroups": {
+    "scouts": "Scouts",
+    "cargo": "Cargo",
+    "transport": "Transport",
+    "warships": "Warships",
+    "fireCraft": "Fire craft"
+  },
   "units": {
     "thrall": "Thrall",
     "spearman": "Spearman",
@@ -45,10 +53,16 @@
     "catapult": "Catapult",
     "ram": "Battering ram",
     "karve": "Karve",
-    "longship": "Longship",
-    "fireship": "Fire Ship",
+    "faering": "Færing",
+    "byrding": "Byrding",
+    "knarr": "Knarr",
+    "snekkja": "Snekkja",
+    "skeid": "Skeid",
+    "fireraft": "Fire Raft",
+    "firehulk": "Fire Hulk",
     "settler": "Settler",
-    "campbuilder": "Camp builder"
+    "campbuilder": "Camp builder",
+    "skirmisher": "Skirmisher"
   },
   "giants": {
     "giantmountain": "Giant mountain",
@@ -70,7 +84,8 @@
     "harewarren": "Hare warren",
     "deerglade": "Deer glade",
     "otterslide": "Otter slide",
-    "whaleroad": "Whale road"
+    "whaleroad": "Whale road",
+    "naglfar": "Naglfar"
   },
   "terrain": {
     "sea": "Open water",
@@ -102,6 +117,15 @@
     "found": "Found settlement",
     "setupcamp": "Set up camp",
     "hunt": "Hunt"
+  },
+  "runningMissions": {
+    "move": "Move",
+    "attack": "Attack",
+    "support": "Support",
+    "raid": "Raid",
+    "found": "Founding",
+    "hunt": "Hunt",
+    "setupcamp": "Set up camp"
   },
   "runes": {
     "types": {
@@ -135,12 +159,12 @@
     },
     "categories": {
       "score": "Score",
-      "biggestSettlement": "Biggest Settlement",
-      "weeklyScoreGained": "Weekly Score Gained",
-      "weeklyFightsWon": "Weekly Fights Won",
-      "weeklyFightsLost": "Weekly Fights Lost",
-      "weeklyResourcesLooted": "Weekly Resources Looted",
-      "biggestArmy": "Biggest Army"
+      "biggestSettlement": "Biggest settlement",
+      "weeklyScoreGained": "Weekly score gained",
+      "weeklyFightsWon": "Weekly fights won",
+      "weeklyFightsLost": "Weekly fights lost",
+      "weeklyResourcesLooted": "Weekly resources looted",
+      "biggestArmy": "Biggest army"
     }
   },
   "beasts": {
@@ -213,6 +237,11 @@
       "young": "Whale calf",
       "adult": "Humpback",
       "alpha": "Old bull"
+    },
+    "naglfar": {
+      "young": "Crew",
+      "adult": "Rime ship",
+      "alpha": "Naglfar"
     }
   },
   "endgame": {

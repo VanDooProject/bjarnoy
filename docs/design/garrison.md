@@ -1,6 +1,6 @@
 # Garrison
 
-- Land troops garrison in three places: longhouse, tower, beach camp. Fleets garrison in dock and beach camp, and in a
+- Land troops garrison in three places: longhouse, tower, beach camp. Fleets garrison in dock (Harbour or Shipyard) and beach camp, and in a
   longhouse that stands on sand next to the sea.
 - Land troops cannot garrison in a dock. They go out onto the land tile with the best route to the nearest garrison spot
   (tower or longhouse) and march there on their own.
@@ -36,6 +36,8 @@
   army joins that spot.
 - When a tower or dock is destroyed, the units that survive in it march to the owner's nearest garrison spot that can hold
   them, and that spot becomes their home.
+- When a Longhouse is destroyed, the units in the settlement's other buildings, guests included, leave them and stand on
+  that building's hex as an army. They take food from the settlement's stock, as much as they can carry.
 
 ## Attacks
 

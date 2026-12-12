@@ -38,6 +38,8 @@ crane dance (whichever candidate's hash wins) from the weak one. Bearrapids goes
 `Straight` and **River width** only (not a stream, widening or river-stream tile). Wasted islands get
 fenrirbrood only. Otterslide takes the same river tiles as bearrapids and brings its own river base, like it.
 
+**Ford.** A bear rapids hex is a ford across its wide river: land armies cross it at the stream price whether the camp is guarded or cleared (troop-movement-range.md section 5). While the bears are there, the ambush in their guard range is the cost of crossing.
+
 ## Placement
 
 Per island, deterministic, run after rivers and giants and **before** start positions

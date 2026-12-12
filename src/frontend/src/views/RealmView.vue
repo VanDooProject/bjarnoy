@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
@@ -8,7 +9,9 @@ import AtlasSprite from '../components/AtlasSprite.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import RealmExample from '../components/docs/RealmExample.vue';
 import { buildingArtByFamily } from '../lib/map/buildingArt';
-import { claimRadiusForLevel } from '../lib/map/shoreline';
+import { claimRadiusForLevel, TOWER_MAX_CLAIM_RADIUS } from '../lib/map/shoreline';
+import { maxLevelFor } from '../lib/map/buildingEconomy';
+import { TOWER_DEFENCE_PERCENT_PER_LEVEL } from '../lib/docs/shipDocs';
 import { FIRST_TOWER_LONGHOUSE_LEVEL, towerLimitRows } from '../lib/docs/realmDocs';
 
 // The realm page: what the longhouse claims, how towers push the border out, how many you may build and where they stand.
@@ -48,6 +51,8 @@ const tocLinks = computed(() =>
         <template #longhouse><BuildingLink type="longhouse" /></template>
         <template #level1>{{ claimRadiusForLevel(1) }}</template>
         <template #level2>{{ claimRadiusForLevel(2) }}</template>
+        <template #level3>{{ claimRadiusForLevel(3) }}</template>
+        <template #level4>{{ claimRadiusForLevel(4) }}</template>
       </i18n-t>
       <p class="text">{{ $t('docs.realm.claim.destroyed') }}</p>
     </section>
@@ -57,7 +62,17 @@ const tocLinks = computed(() =>
       <i18n-t keypath="docs.realm.towers.body" tag="p" class="text" scope="global">
         <template #tower><BuildingLink type="tower" /></template>
         <template #level>{{ FIRST_TOWER_LONGHOUSE_LEVEL }}</template>
+        <template #maxRings>{{ TOWER_MAX_CLAIM_RADIUS }}</template>
       </i18n-t>
+      <p class="text">
+        {{
+          $t('docs.realm.towers.levels', {
+            from: TOWER_MAX_CLAIM_RADIUS + 1,
+            max: maxLevelFor('tower'),
+            percent: TOWER_DEFENCE_PERCENT_PER_LEVEL,
+          })
+        }}
+      </p>
       <ul class="rules">
         <li>{{ $t('docs.realm.towers.rules.inside') }}</li>
         <li>{{ $t('docs.realm.towers.rules.chain') }}</li>
@@ -70,7 +85,7 @@ const tocLinks = computed(() =>
     <section id="count" class="block">
       <h2>{{ $t('docs.realm.count.heading') }}</h2>
       <p class="text">{{ $t('docs.realm.count.body', { level: FIRST_TOWER_LONGHOUSE_LEVEL }) }}</p>
-      <div class="table-scroll">
+      <DocsTableScroll>
         <table class="small" data-testid="tower-limit-table">
           <thead>
             <tr>
@@ -85,7 +100,7 @@ const tocLinks = computed(() =>
             </tr>
           </tbody>
         </table>
-      </div>
+      </DocsTableScroll>
     </section>
 
     <section id="where" class="block">
@@ -140,11 +155,6 @@ const tocLinks = computed(() =>
 }
 .rules li {
   margin-bottom: 6px;
-}
-.table-scroll {
-  overflow-x: auto;
-  margin: 0 -4px 12px;
-  padding: 0 4px;
 }
 table {
   width: 100%;

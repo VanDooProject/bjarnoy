@@ -18,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>Onboarding quest claims end to end (economy.md section 7).</summary>
 public sealed class QuestEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -56,7 +56,7 @@ public sealed class QuestEndpointsTests : IAsyncLifetime
     }
 
     private Task<SettlementResponse?> GetAsync(HttpClient client, Guid id) =>
-        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
     /// <summary>Upgrades the Longhouse to level 2 and lets the (about 2 minute) build finish.</summary>
     private async Task UpgradeLonghouseAsync(HttpClient client, SettlementResponse settlement)
@@ -122,7 +122,7 @@ public sealed class QuestEndpointsTests : IAsyncLifetime
 
         var claim = await client.PostAsync(ClaimUrl(settlement.Id, "register"), null, Ct);
         Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
-        var after = await claim.Content.ReadFromJsonAsync<SettlementResponse>(SqliteApiFixture.StrictJson, Ct);
+        var after = await claim.Content.ReadFromJsonAsync<SettlementResponse>(ApiFixture.StrictJson, Ct);
         Assert.True(after!.Quests.Single(q => q.Id == "register").Claimed);
         Assert.Equal(before.Resources.Stock.Wood, after.Resources.Stock.Wood, 1);
 
@@ -137,7 +137,7 @@ public sealed class QuestEndpointsTests : IAsyncLifetime
             Assert.False(user.IsPremiumAt(now.AddDays(14).AddSeconds(1)));
         }
 
-        var me = await client.GetFromJsonAsync<UserResponse>("/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+        var me = await client.GetFromJsonAsync<UserResponse>("/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.True(me!.IsPremium);
 
         var again = await client.PostAsync(ClaimUrl(settlement.Id, "register"), null, Ct);
@@ -183,7 +183,7 @@ public sealed class QuestEndpointsTests : IAsyncLifetime
 
         var claim = await client.PostAsync(ClaimUrl(settlement.Id, "longhouse2"), null, Ct);
         Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
-        var after = await claim.Content.ReadFromJsonAsync<SettlementResponse>(SqliteApiFixture.StrictJson, Ct);
+        var after = await claim.Content.ReadFromJsonAsync<SettlementResponse>(ApiFixture.StrictJson, Ct);
 
         var quest = after!.Quests.Single(q => q.Id == "longhouse2");
         Assert.True(quest.Claimed);

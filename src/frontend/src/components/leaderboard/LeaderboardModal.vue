@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// Leaderboards as a modal over whatever page was showing before — see lib/modalRoute.ts and App.vue's own comment on
-// the background-route pattern. RouteModal.vue owns the dialog chrome (backdrop, size, phone header with its back
+// Leaderboards as a modal over the current page (`?leaderboards`) — see lib/modalRoute.ts and App.vue. RouteModal.vue owns the dialog chrome (backdrop, size, phone header with its back
 // chevron); LeaderboardView.vue owns the rail/list, the board and all data loading. On a phone the back chevron first
 // steps from an open board back to the board list, and only from the list closes the modal.
 import { computed, ref } from 'vue';

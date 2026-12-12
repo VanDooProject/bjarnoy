@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DocsTableScroll from './DocsTableScroll.vue';
 // The Land movement docs page's example map: a small hand-placed island with a dummy army's route over it, drawn by the game's own
 // HexMapRenderer through a StaticWorldModel (like BogIsland.vue and WallExample.vue), with the realm claimed by the model itself. The route is the one the real pathfinder finds
 // (lib/docs/landMovementExample.ts) and is drawn by the renderer's army overlay, the same line and flag a marching army gets on the
@@ -129,7 +130,7 @@ const total = computed(() => (speed.value ? formatMinutes(minutesPerHex(route.to
       <DocsMapControls :zoom-in="zoomIn" :zoom-out="zoomOut" :wheel-hint="wheelHint" />
     </div>
     <p class="caption" data-testid="land-example-caption">{{ hoverText }}</p>
-    <div class="table-scroll">
+    <DocsTableScroll>
       <table class="steps" data-testid="land-example-steps">
         <thead>
           <tr>
@@ -160,7 +161,7 @@ const total = computed(() => (speed.value ? formatMinutes(minutesPerHex(route.to
           </tr>
         </tfoot>
       </table>
-    </div>
+    </DocsTableScroll>
   </div>
 </template>
 
@@ -184,9 +185,6 @@ const total = computed(() => (speed.value ? formatMinutes(minutesPerHex(route.to
   font-size: 13px;
   color: var(--muted);
   min-height: 1.4em;
-}
-.table-scroll {
-  overflow-x: auto;
 }
 table {
   width: 100%;

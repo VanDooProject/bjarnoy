@@ -1,6 +1,7 @@
 import { useI18n } from 'vue-i18n';
 import type { LeaderboardBoardInfoResponse, LeaderboardCategory, LeaderboardScope } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
+import { leaderboardCategoryName, leaderboardScopeName } from '../i18n/catalogueNames';
 
 /**
  * The player-facing words for leaderboard scopes, categories, dark-board reasons and column heads. One place, so the
@@ -9,8 +10,8 @@ import type { MessageSchema } from '../i18n/schema';
 export function useLeaderboardLabels() {
   const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
-  const scopeLabel = (scope: LeaderboardScope) => t(`leaderboard.scopes.${scope}`);
-  const categoryLabel = (category: LeaderboardCategory) => t(`leaderboard.categories.${category}`);
+  const scopeLabel = (scope: LeaderboardScope) => leaderboardScopeName(scope);
+  const categoryLabel = (category: LeaderboardCategory) => leaderboardCategoryName(category);
   const valueHead = (category: LeaderboardCategory) => t(`leaderboard.valueHeads.${category}`);
   const nameHead = (scope: LeaderboardScope) => t(`leaderboard.nameHeads.${scope}`);
 

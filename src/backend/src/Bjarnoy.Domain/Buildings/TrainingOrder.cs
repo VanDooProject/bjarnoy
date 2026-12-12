@@ -7,21 +7,16 @@ namespace Bjarnoy.Domain.Buildings;
 /// <remarks>
 /// <para>
 /// Mirrors <see cref="BuildOrder"/>'s "settled by clock, not by a background
-/// worker" shape, but a batch has to drip out one unit at a time rather than
-/// complete atomically — a 10-unit order that is 40% done by <c>now</c> should
-/// show 4 units trained, not 0. <see cref="CompletedCount"/> derives that
-/// purely from <see cref="StartedAt"/>, <see cref="PerUnitDuration"/> and
-/// <see cref="Count"/>.
+/// worker" shape, but a batch drips out one unit at a time rather than
+/// completing atomically: <see cref="CompletedCount"/> derives from
+/// <see cref="StartedAt"/>, <see cref="PerUnitDuration"/> and
+/// <see cref="Count"/> how many units are done at an instant.
 /// </para>
 /// <para>
-/// <see cref="Settlement.SettleTo"/> deliberately keeps the whole order in the
-/// queue until every unit in it is done, rather than splitting it into a
-/// "delivered so far" remainder each settle — the display-only
-/// <see cref="CompletedCount"/> already gives the UI a live count, and
-/// splitting the order would mean rewriting <see cref="StartedAt"/> and
-/// re-deriving a new id on every settle for no behavioural gain in this PR.
-/// A future phase could make training resumable mid-batch across a
-/// cancellation; that is not needed yet.
+/// <see cref="Settlement.SettleTo"/> moves every unit into the garrison at the
+/// instant it finishes (and counts it for upkeep from then on).
+/// <see cref="Delivered"/> tracks how many units of the order already did; the
+/// order leaves the queue once all of them have.
 /// </para>
 /// </remarks>
 public sealed record TrainingOrder
@@ -44,6 +39,17 @@ public sealed record TrainingOrder
     /// <summary>Time to train a single unit (fixed when ordered, from the building's level); the batch trains one after another.</summary>
     public required TimeSpan PerUnitDuration { get; init; }
 
+    /// <summary>How many units of this order already joined the garrison (0..<see cref="Count"/>); they finished training and are no longer part of the queue's remaining work.</summary>
+    public int Delivered { get; init; }
+
+    /// <summary>The instant the next unit that has not joined the garrison yet finishes, or <see langword="null"/> when all did.</summary>
+    public DateTimeOffset? NextUnitAt =>
+        Delivered >= Count
+            ? null
+            : PerUnitDuration <= TimeSpan.Zero
+                ? StartedAt
+                : StartedAt + TimeSpan.FromTicks(PerUnitDuration.Ticks * (Delivered + 1));
+
     /// <summary>The instant the last unit in the batch finishes.</summary>
     public DateTimeOffset CompletesAt =>
         StartedAt + TimeSpan.FromTicks(PerUnitDuration.Ticks * Count);
@@ -51,9 +57,8 @@ public sealed record TrainingOrder
     public bool IsComplete(DateTimeOffset now) => now >= CompletesAt;
 
     /// <summary>
-    /// How many units of the batch are done as of <paramref name="now"/> —
-    /// for display while the order is still queued. Not reflected in the
-    /// garrison until the whole batch completes (see the type-level remarks).
+    /// How many units of the batch are done as of <paramref name="now"/>, including those that already joined the garrison
+    /// (<see cref="Delivered"/>). Each finished unit joins the garrison when settling reaches its instant (see the type-level remarks).
     /// </summary>
     public int CompletedCount(DateTimeOffset now)
     {
@@ -102,6 +107,9 @@ public enum TrainRejection
 
     /// <summary>The "fastest" split is a premium feature.</summary>
     PremiumRequired,
+
+    /// <summary>The building the order goes to is below the unit's <see cref="Units.UnitDefinition.RequiredBuildingLevel"/>.</summary>
+    BuildingLevelTooLow,
 }
 
 /// <summary>How an order is spread over the buildings that can train the unit.</summary>
@@ -125,4 +133,23 @@ public sealed record TrainDecision(TrainRejection Rejection, IReadOnlyList<Train
     public static TrainDecision Rejected(TrainRejection reason) => new(reason, []);
 
     public static TrainDecision Accept(IReadOnlyList<TrainingOrder> orders) => new(TrainRejection.None, orders);
+}
+
+/// <summary>Why cancelling a training order was refused.</summary>
+public enum CancelTrainingRejection
+{
+    None = 0,
+
+    /// <summary>The order was never there, or it finished (settling ran first) and left the queue.</summary>
+    OrderNotFound,
+}
+
+/// <summary>The outcome of cancelling a training order.</summary>
+public sealed record CancelTrainingResult(CancelTrainingRejection Rejection, Settlement? Settlement = null)
+{
+    public bool Accepted => Rejection == CancelTrainingRejection.None && Settlement is not null;
+
+    public static CancelTrainingResult Rejected(CancelTrainingRejection reason) => new(reason);
+
+    public static CancelTrainingResult Accept(Settlement settlement) => new(CancelTrainingRejection.None, settlement);
 }

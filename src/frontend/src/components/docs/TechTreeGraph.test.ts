@@ -12,6 +12,8 @@ import catalogue from '../../data/building-catalogue.json';
 import type { BuildingDefinitionResponse } from '../../api/types';
 import { createTestI18n } from '../../test/i18n';
 import enDocs from '../../i18n/locales/en/docs.json';
+import enHud from '../../i18n/locales/en/hud.json';
+import enCatalogue from '../../i18n/locales/en/catalogue.json';
 
 const byType: Record<string, BuildingDefinitionResponse[]> = {};
 for (const definition of catalogue.data as BuildingDefinitionResponse[]) {
@@ -20,7 +22,7 @@ for (const definition of catalogue.data as BuildingDefinitionResponse[]) {
 for (const list of Object.values(byType)) list.sort((a, b) => a.level - b.level);
 
 const mountGraph = () =>
-  mount(TechTreeGraph, { props: { byType }, global: { plugins: [createTestI18n({ docs: enDocs })] } });
+  mount(TechTreeGraph, { props: { byType }, global: { plugins: [createTestI18n({ docs: enDocs, hud: enHud, catalogue: enCatalogue })] } });
 const card = (wrapper: ReturnType<typeof mountGraph>, type: string) => wrapper.get(`a[href="#${type}"]`);
 
 describe('TechTreeGraph', () => {
@@ -96,23 +98,23 @@ describe('TechTreeGraph', () => {
 
     expect(wrapper.get('.status').text()).toContain('Hover a building');
 
-    await card(wrapper, 'dockyard').trigger('mouseenter');
+    await card(wrapper, 'harbour').trigger('mouseenter');
 
-    expect(wrapper.get('.status').text()).toContain('Dockyard');
+    expect(wrapper.get('.status').text()).toContain('Harbour');
     wrapper.unmount();
   });
 
   it('picks out a family from the legend', async () => {
     const wrapper = mountGraph();
-    const water = wrapper.findAll('.legend-button').find((b) => b.text() === 'Water')!;
+    const ships = wrapper.findAll('.legend-button').find((b) => b.text() === 'Ships')!;
 
-    await water.trigger('mouseenter');
+    await ships.trigger('mouseenter');
 
-    expect(water.classes()).toContain('active');
-    expect(card(wrapper, 'fishinghut').classes()).toContain('card--full');
-    expect(card(wrapper, 'dockyard').classes()).toContain('card--full');
+    expect(ships.classes()).toContain('active');
+    expect(card(wrapper, 'fishinghut').classes()).toContain('card--dim');
+    expect(card(wrapper, 'harbour').classes()).toContain('card--full');
     expect(card(wrapper, 'lumberjack').classes()).toContain('card--dim');
-    expect(wrapper.get('.status').text()).toContain('Water');
+    expect(wrapper.get('.status').text()).toContain('Ships');
     wrapper.unmount();
   });
 

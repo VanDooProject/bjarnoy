@@ -195,7 +195,7 @@ export function halfOpenEnds(tiles: Map<string, PalisadeResult>, pw: PathingWorl
   const out = new Set<string>();
   for (const [key, tile] of tiles) {
     if (isRefusal(tile) || tile.piece !== 'end') continue;
-    if (classifyEnd(parseKey(key), pw.terrainAt, pw.isWideRiver) === 'halfOpen') out.add(key);
+    if (classifyEnd(parseKey(key), pw.terrainAt, pw.isWideRiver, pw.isRiver) === 'halfOpen') out.add(key);
   }
   return out;
 }

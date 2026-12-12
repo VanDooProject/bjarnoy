@@ -135,6 +135,7 @@ describe('showcase search across <group>-showcase categories', () => {
       'bog-showcase',
       'camps-showcase',
       'frozen-showcase',
+      'peak-showcase',
       'wasted-showcase',
     ]);
   });

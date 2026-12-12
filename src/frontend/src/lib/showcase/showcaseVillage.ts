@@ -88,7 +88,7 @@ const VILLAGE_BUILDINGS: BuildingType[] = [
   'archeryrange', 'druidhut', 'cartworkshop', 'reindeerherder', 'odinstatue',
 ];
 /** The coast buildings, placed once a tower has widened the border to the shore. */
-const COAST_BUILDINGS: BuildingType[] = ['dockyard', 'fishinghut'];
+const COAST_BUILDINGS: BuildingType[] = ['harbour', 'fishinghut'];
 /**
  * Towers widen the border (a disc of radius = tower level) and the base claim (radius 3) has room for few buildings, so they go up first;
  * each is raised to `TOWER_PLAN_LEVEL`.
@@ -111,10 +111,9 @@ const SHOWCASE_BUILDING_LEVEL = 7;
 
 /** Whether a Sawmill or Crop Mill (`type`, or either when omitted) may stand on `c`'s river tile — the same rule `WorldModel.placeBuilding` applies. */
 function riverMillAllowed(model: WorldModel, c: AxialCoord, type?: (typeof RIVER_MILLS)[number]): boolean {
-  const river = model.getRiverTile(c.q, c.r);
+  const river = model.riverSiteAt(c);
   if (!river) return false;
-  const variant = model.riverVariantAt(c, river.shape);
-  return (type ? [type] : RIVER_MILLS).some((t) => riverBuildingAllowedHere(t, river.shape, variant, river.width));
+  return (type ? [type] : RIVER_MILLS).some((t) => riverBuildingAllowedHere(t, river.shape, river.variant, river.width));
 }
 
 /** River hexes within the crop of `at` a Sawmill or Crop Mill may stand on. */
@@ -172,7 +171,7 @@ function distanceToBog(bogs: AxialCoord[], c: AxialCoord): number {
 /**
  * How varied the ground within the preview crop of `at` is: distinct terrains,
  * plus rivers, giants and camps (one point each, as a feature kind), plus
- * open sea nearby (needed for the fishing hut and dockyard).
+ * open sea nearby (needed for the fishing hut and harbour).
  */
 function siteVariety(model: WorldModel, at: AxialCoord): number {
   const terrains = new Set<string>();
@@ -197,6 +196,8 @@ const MIN_DRY_HEXES = 24;
 const VILLAGE_CLAIM_RADIUS = 4;
 /** Bog-lake hexes a bog site's crop should hold, so the frame shows open water inside the bog. */
 const MIN_LAKE_HEXES = 3;
+/** A bog site needs open sea within this many hexes so the towers' claim can reach a coastal hex for the harbour and fishing hut. */
+const SHORE_REACH = 9;
 /** Mill-capable river hexes in a bog site's crop that still add to its score. */
 const MAX_SCORED_MILL_HEXES = 6;
 
@@ -245,8 +246,10 @@ function pickBogSite(model: WorldModel): AxialCoord | null {
     // Rivers a Sawmill / Crop Mill can stand on: the village is moved onto them (`pickRiverSite`), so the crop must hold some.
     const mills = Math.min(millRiverHexes(model, bog), MAX_SCORED_MILL_HEXES);
     const score = mills * 12 + bogHexes * 2 + kinds.size * 6 + Math.min(lake, 8) * 3 + Math.min(dryNear, 24) * 8 + Math.min(feature, 10) - filler * 2;
-    // A lake-less site only competes when no site shows a lake at all.
-    const lakeTier = lake >= MIN_LAKE_HEXES ? 1 : 0;
+    // A lake-less site only competes when no site shows a lake at all (within the same coast tier).
+    // A site whose claim can reach the sea (the harbour needs a real coast) outranks any inland one, lake or not.
+    const coastTier = hexesInRadius(bog, SHORE_REACH).some((c) => model.getTile(c.q, c.r).terrain === 'sea') ? 2 : 0;
+    const lakeTier = coastTier + (lake >= MIN_LAKE_HEXES ? 1 : 0);
     if (lakeTier > bestTier || (lakeTier === bestTier && score > bestScore)) {
       best = { q: bog.q, r: bog.r };
       bestScore = score;
@@ -539,7 +542,7 @@ export function buildShowcaseVillage(
     }
   };
   if (bogs.length > 0) raiseTower(place(BOG_SIDE_TOWER, byBog(dry())));
-  // Two hexes inland where it can, so the tower leaves the shore hexes themselves to the dockyard and fishing hut.
+  // Two hexes inland where it can, so the tower leaves the shore hexes themselves to the harbour and fishing hut.
   if (seas.length > 0) {
     const inland = dry().filter((c) => distanceToBog(seas, c) >= 2);
     raiseTower(place(BOG_SIDE_TOWER, byDistanceTo(seas)(inland.length > 0 ? inland : dry())));

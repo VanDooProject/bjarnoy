@@ -1,46 +1,34 @@
 // @vitest-environment jsdom
-// The background-route pattern (App.vue + lib/profileRoute.ts + components/
-// profile/ProfileModal.vue): opening a profile pushes the own-profile/
-// profile route, but the page that was showing before keeps rendering
-// underneath, through the very same <router-view> element — never a second,
-// separately-mounted one — so a persistent renderer (MapView's Pixi canvas
-// in real use) survives the modal opening and closing. AccountRestrictedBanner/
-// ConnectionBanner/DemoModeBadge/ProfileModal are stubbed out here: this file is only about
-// which route <router-view> renders and whether it remounts, not about
-// those components' own content.
+// The modal windows are a query key on the page they sit over (lib/modalRoute.ts): App.vue renders the real route through its
+// one <router-view> and the window component from the query on top, so a persistent renderer (MapView's Pixi canvas in real
+// use) survives a window opening and closing — never a remount. The banners and the modal components are stubbed out here:
+// this file is only about which window renders and whether the page underneath remounts.
 import { createPinia, setActivePinia } from 'pinia';
-import { flushPromises, mount } from '@vue/test-utils';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { mount } from '@vue/test-utils';
+import { createMemoryHistory, createRouter, useRoute } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.vue';
-import { useDisplayedRoute } from './composables/useDisplayedRoute';
+import { reportsLocation, settingsLocation } from './lib/modalRoute';
 
 const settlementMounted = vi.fn();
 // Shows the hash it renders for, the way MapView derives world/settlement mode from it.
 const SettlementStub = {
   name: 'SettlementStub',
-  setup: () => ({ displayed: useDisplayedRoute() }),
-  template: '<div class="settlement-stub" :data-hash="displayed.hash" />',
+  setup: () => ({ route: useRoute() }),
+  template: '<div class="settlement-stub" :data-hash="route.hash" />',
   mounted: settlementMounted,
 };
-const WorldStub = { name: 'WorldStub', template: '<div class="world-stub" />' };
+const OtherStub = { name: 'OtherStub', template: '<div class="other-stub" />' };
 
-function testRouter(initialPath = '/settlement', { lazySettlement = false } = {}) {
+function testRouter(initial = '/settlement') {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      // The real router loads MapView lazily; `lazySettlement` mirrors that.
-      { path: '/settlement', name: 'settlement', component: lazySettlement ? () => Promise.resolve(SettlementStub) : SettlementStub },
-      { path: '/profile', name: 'own-profile', component: WorldStub },
-      { path: '/profile/:userName', name: 'profile', component: WorldStub },
-      { path: '/leaderboards', name: 'leaderboards', component: WorldStub },
-      { path: '/guild', name: 'guild', component: WorldStub },
-      { path: '/reports', name: 'reports', component: WorldStub },
-      { path: '/reports/:reportId', name: 'report-detail', component: WorldStub },
-      { path: '/settings', name: 'settings', component: WorldStub },
+      { path: '/settlement', name: 'settlement', component: SettlementStub },
+      { path: '/docs', name: 'docs', component: OtherStub },
     ],
   });
-  router.push(initialPath);
+  router.push(initial);
   return router;
 }
 
@@ -62,174 +50,90 @@ function mountApp(router: ReturnType<typeof testRouter>) {
   });
 }
 
+const MODALS = ['ProfileModal', 'LeaderboardModal', 'GuildModal', 'ReportsModal', 'SettingsModal'];
+function openModals(wrapper: ReturnType<typeof mountApp>) {
+  return MODALS.filter((name) => wrapper.findComponent({ name }).exists());
+}
+
 beforeEach(() => {
   setActivePinia(createPinia());
   settlementMounted.mockClear();
 });
 
-describe('App background-route pattern', () => {
-  it('renders a normal route (no profile) through router-view as before, with no modal', async () => {
+describe('App modal windows', () => {
+  it('renders a page without a window key with no modal', async () => {
     const router = testRouter('/settlement');
     await router.isReady();
     const wrapper = mountApp(router);
 
     expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(false);
+    expect(openModals(wrapper)).toEqual([]);
   });
 
-  it('keeps the background view mounted, unremounted, while the profile modal opens and closes', async () => {
+  it.each([
+    ['?profile', 'ProfileModal'],
+    ['?profile=floki', 'ProfileModal'],
+    ['?leaderboards', 'LeaderboardModal'],
+    ['?guild', 'GuildModal'],
+    ['?reports', 'ReportsModal'],
+    ['?report=report-1', 'ReportsModal'],
+    ['?settings', 'SettingsModal'],
+  ])('a directly loaded /settlement%s shows %s over the page', async (query, modal) => {
+    const router = testRouter(`/settlement${query}`);
+    await router.isReady();
+    const wrapper = mountApp(router);
+
+    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
+    expect(openModals(wrapper)).toEqual([modal]);
+  });
+
+  it('keeps the page mounted, unremounted, while a window opens, swaps and closes', async () => {
     const router = testRouter('/settlement');
     await router.isReady();
     const wrapper = mountApp(router);
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
     expect(settlementMounted).toHaveBeenCalledTimes(1);
 
-    // Same navigation profileLocation() would produce for an in-app "go to
-    // profile" click from /settlement.
-    await router.push({ path: '/profile', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
+    await router.push(settingsLocation(router));
+    expect(openModals(wrapper)).toEqual(['SettingsModal']);
 
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(true);
-    // The critical assertion: still the same instance, not a fresh mount.
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
+    // Window to window (list -> one report) swaps the key; the page stays.
+    await router.push(reportsLocation(router));
+    expect(openModals(wrapper)).toEqual(['ReportsModal']);
+    await router.push(reportsLocation(router, 'report-1'));
+    expect(openModals(wrapper)).toEqual(['ReportsModal']);
 
     await router.push('/settlement');
-    await wrapper.vm.$nextTick();
-
+    expect(openModals(wrapper)).toEqual([]);
     expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(false);
     expect(settlementMounted).toHaveBeenCalledTimes(1);
   });
 
-  it('renders the settlement view behind a directly-loaded profile route (no backgroundView state)', async () => {
-    const router = testRouter('/profile/floki');
+  it('keeps the page and its camera hash behind the window', async () => {
+    const router = testRouter('/settlement#world&q=1&r=2&z=0.30');
     await router.isReady();
     const wrapper = mountApp(router);
 
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(true);
-  });
+    await router.push(reportsLocation(router));
 
-  it('loads a lazy settlement route before rendering it behind a directly-loaded profile', async () => {
-    // Regression: resolve() leaves a lazy route's `() => import()` loader in
-    // place, and <router-view> rendered its Promise as the text
-    // "[object Promise]" behind the modal.
-    const router = testRouter('/profile/floki', { lazySettlement: true });
-    await router.isReady();
-    const wrapper = mountApp(router);
-    await flushPromises();
-
-    expect(wrapper.text()).not.toContain('[object Promise]');
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(true);
-  });
-
-  it('renders leaderboards as a modal over the background view, keeping it mounted', async () => {
-    const router = testRouter('/settlement');
-    await router.isReady();
-    const wrapper = mountApp(router);
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-
-    await router.push({ path: '/leaderboards', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'LeaderboardModal' }).exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'GuildModal' }).exists()).toBe(false);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-
-    await router.push('/settlement');
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.findComponent({ name: 'LeaderboardModal' }).exists()).toBe(false);
+    expect(openModals(wrapper)).toEqual(['ReportsModal']);
+    expect(wrapper.find('.settlement-stub').attributes('data-hash')).toBe('#world&q=1&r=2&z=0.30');
     expect(settlementMounted).toHaveBeenCalledTimes(1);
   });
 
-  it('renders guild as a modal over the background view', async () => {
-    const router = testRouter('/settlement');
+  it('shows a window over a page that is not the map too', async () => {
+    const router = testRouter('/docs?settings');
     await router.isReady();
     const wrapper = mountApp(router);
 
-    await router.push({ path: '/guild', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'GuildModal' }).exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'LeaderboardModal' }).exists()).toBe(false);
-    expect(wrapper.findComponent({ name: 'ProfileModal' }).exists()).toBe(false);
+    expect(wrapper.find('.other-stub').exists()).toBe(true);
+    expect(openModals(wrapper)).toEqual(['SettingsModal']);
   });
 
-  it('renders the settlement view behind a directly-loaded leaderboards route (no backgroundView state)', async () => {
-    const router = testRouter('/leaderboards');
+  it('shows only the first window when a URL carries several', async () => {
+    const router = testRouter('/settlement?settings&guild&report=r1');
     await router.isReady();
     const wrapper = mountApp(router);
 
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'LeaderboardModal' }).exists()).toBe(true);
-  });
-
-  it('renders reports as a modal over the background view, keeping it mounted from list to detail', async () => {
-    const router = testRouter('/settlement');
-    await router.isReady();
-    const wrapper = mountApp(router);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-
-    await router.push({ path: '/reports', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ReportsModal' }).exists()).toBe(true);
-
-    // List -> detail stays on a modal route, with the same background.
-    await router.push({ path: '/reports/report-1', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ReportsModal' }).exists()).toBe(true);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-
-    await router.push('/settlement');
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.findComponent({ name: 'ReportsModal' }).exists()).toBe(false);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the world map (its #world hash) behind the reports modal', async () => {
-    const router = testRouter('/settlement#world');
-    await router.isReady();
-    const wrapper = mountApp(router);
-    expect(wrapper.find('.settlement-stub').attributes('data-hash')).toBe('#world');
-
-    await router.push({ path: '/reports', state: { backgroundView: '/settlement#world' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.findComponent({ name: 'ReportsModal' }).exists()).toBe(true);
-    expect(wrapper.find('.settlement-stub').attributes('data-hash')).toBe('#world');
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders the settings as a modal over the background view', async () => {
-    const router = testRouter('/settlement');
-    await router.isReady();
-    const wrapper = mountApp(router);
-
-    await router.push({ path: '/settings', state: { backgroundView: '/settlement' } });
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'SettingsModal' }).exists()).toBe(true);
-    expect(settlementMounted).toHaveBeenCalledTimes(1);
-  });
-
-  it('renders the settlement view behind a directly-loaded report detail (no backgroundView state)', async () => {
-    const router = testRouter('/reports/report-1');
-    await router.isReady();
-    const wrapper = mountApp(router);
-
-    expect(wrapper.find('.settlement-stub').exists()).toBe(true);
-    expect(wrapper.findComponent({ name: 'ReportsModal' }).exists()).toBe(true);
+    expect(openModals(wrapper)).toEqual(['ReportsModal']);
   });
 });

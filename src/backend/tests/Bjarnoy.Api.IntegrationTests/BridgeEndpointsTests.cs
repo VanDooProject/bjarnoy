@@ -23,7 +23,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class BridgeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -72,7 +72,7 @@ public sealed class BridgeEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={around.Q - window}&qMax={around.Q + window}" +
             $"&rMin={around.R - window}&rMax={around.R + window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         return chunk!.Tiles.ToDictionary(t => new HexCoord(t.Q, t.R), t => t.Terrain);
     }
 
@@ -119,7 +119,7 @@ public sealed class BridgeEndpointsTests : IAsyncLifetime
 
         // The foundation is listed with its wire name and level 0, which is what the frontend reads other settlements' bridges from.
         var snapshot = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{owner.Settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{owner.Settlement.Id}", ApiFixture.StrictJson, Ct);
         var bridge = Assert.Single(snapshot!.Buildings, b => b.Type == "bridge");
         Assert.Equal((wide.Q, wide.R, 0), (bridge.Q, bridge.R, bridge.Level));
     }

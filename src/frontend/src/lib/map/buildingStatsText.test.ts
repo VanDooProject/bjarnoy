@@ -24,11 +24,7 @@ const MODIFIERS: { [K in BuildingModifier['kind']]: [Extract<BuildingModifier, {
   trainsLandTroops: [[{ kind: 'trainsLandTroops' }, 'Trains land troops']],
   trainsShips: [[{ kind: 'trainsShips' }, 'Trains ships']],
   trainsCivilians: [[{ kind: 'trainsCivilians' }, 'Trains provisioners and settlers']],
-  terrainBoost: [[{ kind: 'terrainBoost', terrain: 'forest', percent: 20 }, 'Forest (+20%)']],
-  coastal: [
-    [{ kind: 'coastal' }, 'Coastal'],
-    [{ kind: 'coastal', percent: 15 }, 'Coastal (+15%)'],
-  ],
+  coastal: [[{ kind: 'coastal' }, 'Coastal']],
   shrineFavour: [
     [{ kind: 'shrineFavour', domain: 'wood', percent: 10 }, '+10% Wood production'],
     [{ kind: 'shrineFavour', domain: 'food', percent: 10 }, '+10% Food production'],
@@ -42,6 +38,10 @@ const MODIFIERS: { [K in BuildingModifier['kind']]: [Extract<BuildingModifier, {
     [{ kind: 'radiusBoost', resource: 'food', percent: 10, range: 2 }, '+10% Food to buildings within 2 rings'],
     // A level 1-4 mill reaches a single ring: singular, not "1 rings".
     [{ kind: 'radiusBoost', resource: 'wood', percent: 5, range: 1 }, '+5% Wood to buildings within 1 ring'],
+  ],
+  millBoost: [
+    [{ kind: 'millBoost', percent: 5, source: 'sawmill' }, 'Sawmill (+5%)'],
+    [{ kind: 'millBoost', percent: 10, source: 'hammerschmiede' }, 'Hammer Forge (+10%)'],
   ],
   palisadeWall: [[{ kind: 'palisadeWall' }, 'Blocks every land army (a lone end is half open)']],
   palisadeGate: [[{ kind: 'palisadeGate' }, "Open to its owner's armies, its owner's guild and guilds at peace with it"]],

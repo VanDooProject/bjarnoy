@@ -23,7 +23,7 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
     private const string WinnerOwner = "winner-owner";
     private const string LoserOwner = "loser-owner";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -147,7 +147,7 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
                 winnerSettlement.Id, winnerHome, [(-2, 0), (-1, 0), (0, 0), (1, 0), (2, 0)], [(2, 0), (3, 0), (4, 0)], 1_000, UnitType.Axeman, 10);
             var loser = MakeArmy(
                 loserSettlement.Id, loserHome, [(2, 0), (1, 0), (0, 0)], [(0, 0), (-1, 0), (-2, 0)], 100, UnitType.Spearman, 5);
-            db.Armies.AddRange(winner, loser);
+            db.AddArmyRows(winner, loser);
             await db.SaveChangesAsync(Ct);
 
             worldId = world.Id;
@@ -159,7 +159,7 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
 
         // Three hours on, the armies have met and the loser lost: with every way out walled, it stays where it fought.
         _factory.Time.Advance(TimeSpan.FromHours(3));
-        var stranded = await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", SqliteApiFixture.StrictJson, Ct);
+        var stranded = await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", ApiFixture.StrictJson, Ct);
         Assert.False(stranded!.AtHome);
         Assert.True(stranded.Movement!.IsStranded);
         Assert.False(stranded.Movement.IsReturning);
@@ -170,7 +170,7 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
 
         // Still there, still hungry, shortly before its food runs out.
         _factory.Time.Advance(stranded.StarvesAt!.Value - _factory.Time.GetUtcNow() - TimeSpan.FromMinutes(10));
-        var waiting = await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", SqliteApiFixture.StrictJson, Ct);
+        var waiting = await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", ApiFixture.StrictJson, Ct);
         Assert.True(waiting!.Movement!.IsStranded);
         Assert.Equal(stranded.StarvesAt, waiting.StarvesAt);
 
@@ -180,11 +180,11 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
 
         var home = await loserClient.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{loserSettlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{loserSettlementId}", ApiFixture.StrictJson, Ct);
         Assert.DoesNotContain(home!.Garrison, s => s.Unit == "spearman");
 
         var reports = await loserClient.GetFromJsonAsync<List<ArmyReportResponse>>(
-            $"/api/v1/worlds/{worldId}/army-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/army-reports", ApiFixture.StrictJson, Ct);
         var report = Assert.Single(reports!);
         Assert.Equal("starved", report.Kind);
         Assert.Equal(loserArmyId, report.ArmyId);
@@ -220,14 +220,14 @@ public sealed class ArmyStarvationEndpointsTests : IAsyncLifetime
             fleeing.IsReturning = true;
             fleeing.TurnAroundAt = now;
             fleeing.FieldBattleImmuneUntil = now + TimeSpan.FromHours(6);
-            db.Armies.Add(fleeing);
+            db.AddArmyRows(fleeing);
             await db.SaveChangesAsync(Ct);
             armyId = fleeing.Id;
         }
 
         using var client = ClientOf(LoserOwner);
         _factory.Time.Advance(TimeSpan.FromHours(1.5));
-        var before = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
+        var before = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
         Assert.True(before!.Movement!.IsFleeing);
         Assert.True(before.Movement.IsReturning);
 

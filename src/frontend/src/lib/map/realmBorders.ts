@@ -5,6 +5,8 @@ import { neighbors, type AxialCoord } from '../hex/coords';
 /** The slice of `WorldModel` the border rules read. */
 export interface RealmBorderSource {
   realmBorderOwnerAt(q: number, r: number): string | undefined;
+  /** The realm a hex's border belongs to: the members of a linked group share it (`WorldModel.realmBorderKeyAt`). */
+  realmBorderKeyAt(q: number, r: number): string | undefined;
   isRivalRealm(settlementId: string): boolean;
   isExplored(q: number, r: number): boolean;
   isRivalDataVisible(q: number, r: number): boolean;
@@ -26,12 +28,23 @@ export function shownBorderOwner(source: RealmBorderSource, q: number, r: number
 // corner-index pair of the one edge that faces that neighbour (from each direction's screen-space offset against each edge's outward
 // normal). Used so only the realm's true outer edges get a border stroke, not every claimed hex's full hexagon outline.
 const EDGE_FOR_DIR = [3, 2, 1, 0, 5, 4];
+const DIR_FOR_EDGE = EDGE_FOR_DIR.map((_, edge) => EDGE_FOR_DIR.indexOf(edge));
 
-/** Per edge (corner `i` to `i + 1` of isoTopPoints()), whether the neighbour across it belongs to the same realm. */
-export function ownedAcrossEdges(source: Pick<RealmBorderSource, 'realmBorderOwnerAt'>, c: AxialCoord, ownerId: string): boolean[] {
+/** The hex across edge `edge` (corner `edge` to `edge + 1` of isoTopPoints()) of `c`. */
+export function neighbourAcrossEdge(c: AxialCoord, edge: number): AxialCoord {
+  const d = EDGE_OFFSETS[edge];
+  return { q: c.q + d.q, r: c.r + d.r };
+}
+const EDGE_OFFSETS: readonly AxialCoord[] = DIR_FOR_EDGE.map((dir) => neighbors({ q: 0, r: 0 })[dir]);
+
+/**
+ * Per edge (corner `i` to `i + 1` of isoTopPoints()), whether the neighbour across it belongs to the same realm (`realmKey`, see
+ * `realmBorderKeyAt`): the seam between two settlements of one linked realm is inside the realm, not a border.
+ */
+export function ownedAcrossEdges(source: Pick<RealmBorderSource, 'realmBorderKeyAt'>, c: AxialCoord, realmKey: string): boolean[] {
   const owned: boolean[] = new Array(6).fill(false);
   neighbors(c).forEach((n, i) => {
-    owned[EDGE_FOR_DIR[i]] = source.realmBorderOwnerAt(n.q, n.r) === ownerId;
+    owned[EDGE_FOR_DIR[i]] = source.realmBorderKeyAt(n.q, n.r) === realmKey;
   });
   return owned;
 }

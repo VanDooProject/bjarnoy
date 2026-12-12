@@ -10,7 +10,7 @@ fire lit, nothing moving). The saga starts only on a click.
 
 - Title "BJARNØY" (not translated) and the tagline "A saga of the north, played together."
 - Three features as a plain list (icon, bold title, one-line description; no frame or fill) over a soft dark backdrop:
-  "Multiplayer" (every other realm on the island is a real player, ally with them or raid them), "No pay to win"
+  "Multiplayer" (every other settlement on the island is a real player, join their guild or raid them), "No pay to win"
   (balance scale icon; premium supports the game and only adds quality-of-life features) and "Ad-free" (an indie game,
   made with love, no ads).
 - "Hear the saga" starts the saga with the sound on (the click is the user gesture browsers need). The link "or play it
@@ -139,7 +139,7 @@ What a visitor without a settlement sees after "Go to the map": the island previ
   to `/docs`) and the returning-player menu trigger, vertically centred with each other. Nothing is reserved at the top
   (`--hud-inset-top` is 0).
 - Left column (desktop: 64px from the left, about 150px from the top): the wordmark "BJARNØY" (weight 300, letter
-  spacing .18em, 58px, not translated), the heading "Choose where your realm begins." (21px, weight 300), then the
+  spacing .18em, 58px, not translated), the heading "Choose where your settlement begins." (21px, weight 300), then the
   same three features as the landing page (`intro/FeatureList.vue`: Multiplayer, No pay to win, Ad-free, with icon
   and description) behind a thin gold rule. The status lines ("Making landfall…", a refused click) sit under the
   heading. When the world is not open, the heading is "Not open yet." and its message follows below it. A small

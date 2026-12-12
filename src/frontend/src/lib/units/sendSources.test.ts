@@ -15,11 +15,14 @@ function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): Un
     cargoSlots: 0,
     shipSlots: 0,
     upkeepPerHour: 1,
+    ranged: false,
     trainingCost: { wood: 0, stone: 0, food: 0, iron: 0 },
     trainingSeconds: 0,
     requiredLonghouseLevel: 1,
     requiredUnitType: null,
     requiredBuildingType: 'longhouse',
+    fireCraftPerLevel: 0,
+    requiredBuildingLevel: 1,
     siegeTargets: [],
     ...overrides,
   };
@@ -27,7 +30,9 @@ function unit(overrides: Partial<UnitDefinitionResponse> & { type: string }): Un
 
 const byType = {
   spearman: unit({ type: 'spearman' }),
-  longship: unit({ type: 'longship', class: 'ship', speed: 4 }),
+  settler: unit({ type: 'settler' }),
+  campbuilder: unit({ type: 'campbuilder' }),
+  snekkja: unit({ type: 'snekkja', class: 'ship', speed: 4 }),
 };
 const NOW = Date.parse('2026-11-09T12:00:00Z');
 const env: FeasibilityEnv = {
@@ -79,7 +84,7 @@ const homeGarrison = [{ unit: 'spearman', count: 8 }];
 const HOME = 'home:r1';
 
 function realm(overrides: Partial<SendRealm> & { realmId: string }): SendRealm {
-  return { name: overrides.realmId, current: false, garrison: homeGarrison, armies: [], ...overrides };
+  return { name: overrides.realmId, current: false, garrison: homeGarrison, available: { wood: 0, stone: 0, food: 0, iron: 0 }, armies: [], ...overrides };
 }
 
 function run(armies: ArmyResponse[], opts: { garrison?: typeof homeGarrison; isPremium?: boolean; target?: SendTarget; env?: FeasibilityEnv } = {}) {
@@ -175,7 +180,7 @@ describe('evaluateSendSources', () => {
   });
 
   it('a hunt on land needs land units, a hunt at sea ships', () => {
-    const ships = army({ id: 'ships', stacks: [{ unit: 'longship', count: 2 }] });
+    const ships = army({ id: 'ships', stacks: [{ unit: 'snekkja', count: 2 }] });
     const landers = army({ id: 'land' });
     const landHunt: SendTarget = { mission: 'hunt', coord: { q: 4, r: 0 }, campAtSea: false };
     const seaHunt: SendTarget = { mission: 'hunt', coord: { q: 4, r: 0 }, campAtSea: true };
@@ -292,5 +297,54 @@ describe('evaluateSendSources', () => {
       expect(missionFor(own, 'r1').mission).toBe('move');
       expect(missionFor(own, 'r2')).toMatchObject({ mission: 'support', targetSettlementId: 'r1', coord: { q: 1, r: 1 } });
     });
+  });
+});
+
+describe('founding and camp missions', () => {
+  const found: SendTarget = { mission: 'found', coord: { q: 4, r: 0 }, campAtSea: false };
+  const camp: SendTarget = { mission: 'setupcamp', coord: { q: 4, r: 0 }, campAtSea: false };
+  const settlers = [{ unit: 'settler', count: 6 }, { unit: 'spearman', count: 2 }];
+
+  it('found: a garrison without a full convoy and an army without one are dimmed with the reason', () => {
+    const rows = run([army({ id: 'few', stacks: [{ unit: 'settler', count: 4 }] })], { target: found, garrison: [{ unit: 'settler', count: 3 }] });
+
+    expect(rows.map((r) => [r.id, r.ok, r.block])).toEqual([
+      [HOME, false, 'needsSettlers'],
+      ['few', false, 'needsSettlers'],
+    ]);
+  });
+
+  it('found: a garrison with five settlers and an army with six can go; the row counts the settlers', () => {
+    const rows = run([army({ id: 'walker', stacks: settlers, provisions: 500 })], { target: found, garrison: [{ unit: 'settler', count: 5 }] });
+
+    expect(rows.map((r) => [r.id, r.ok, r.founders])).toEqual([
+      [HOME, true, 5],
+      ['walker', true, 6],
+    ]);
+    expect(rows[1]!.mission).toBe('found');
+  });
+
+  it('found: an army without a home cannot', () => {
+    const rows = run([army({ id: 'orphan', stacks: settlers, settlementId: null })], { target: found, garrison: [] });
+
+    expect(rows.find((r) => r.id === 'orphan')?.block).toBe('needsHome');
+  });
+
+  it('camp: the builders at home need the cost in the free stock, an army needs it in its loot', () => {
+    const builders = [{ unit: 'campbuilder', count: 2 }];
+    const realms = [
+      realm({ realmId: 'r1', current: true, garrison: builders, available: { wood: 500, stone: 99, food: 0, iron: 0 }, armies: [
+        army({ id: 'plundered', stacks: builders, loot: { wood: 0, stone: 0, food: 0, iron: 0 } }),
+        army({ id: 'loaded', stacks: builders, loot: { wood: 200, stone: 100, food: 0, iron: 0 }, provisions: 500 }),
+      ] }),
+    ];
+
+    const rows = evaluateSendSources({ target: camp, realms, isPremium: false, byType, env });
+
+    expect(rows.map((r) => [r.id, r.block ?? 'ok'])).toEqual([
+      [HOME, 'needsCampCost'],
+      ['loaded', 'ok'],
+      ['plundered', 'needsCampCost'],
+    ]);
   });
 });

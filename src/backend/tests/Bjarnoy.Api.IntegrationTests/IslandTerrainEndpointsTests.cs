@@ -5,8 +5,10 @@ using System.Text.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Api.Worlds;
+using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,9 +19,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// The island list without its big parts, and the cached, chunked endpoints that serve them: <c>/terrain-chunks</c> (river and bog
 /// tiles) and <c>/start-positions</c>.
 /// </summary>
-public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class IslandTerrainEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -30,7 +32,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
         _fixture.Factory.CreateWorldAsync(UniqueName("terrain"), seed, radius, 100, cancellationToken: Ct);
 
     // The records hold lists, which compare by reference: compare their JSON instead.
-    private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, SqliteApiFixture.StrictJson);
+    private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, ApiFixture.StrictJson);
 
     private async Task<List<IslandEntity>> StoredIslandsAsync(Guid worldId, bool includeWasted)
     {
@@ -54,12 +56,12 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
     private async Task<List<TerrainChunkResponse>> ReadAllChunksAsync(HttpClient client, Guid worldId)
     {
         var manifest = (await client.GetFromJsonAsync<TerrainChunkManifestResponse>(
-            $"/api/v1/worlds/{worldId}/terrain-chunks", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/terrain-chunks", ApiFixture.StrictJson, Ct))!;
         var chunks = new List<TerrainChunkResponse>();
         foreach (var info in manifest.Chunks)
         {
             chunks.Add((await client.GetFromJsonAsync<TerrainChunkResponse>(
-                $"/api/v1/worlds/{worldId}/terrain-chunks/{info.Index}", SqliteApiFixture.StrictJson, Ct))!);
+                $"/api/v1/worlds/{worldId}/terrain-chunks/{info.Index}", ApiFixture.StrictJson, Ct))!);
         }
 
         return chunks;
@@ -93,7 +95,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
         Assert.True(stored.Count > IslandPayloads.TerrainChunkSize, "the fixture world must need more than one chunk");
 
         var manifest = (await client.GetFromJsonAsync<TerrainChunkManifestResponse>(
-            $"/api/v1/worlds/{world.Id}/terrain-chunks", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/terrain-chunks", ApiFixture.StrictJson, Ct))!;
         var chunks = await ReadAllChunksAsync(client, world.Id);
 
         Assert.Equal(IslandPayloads.TerrainChunkSize, manifest.ChunkSize);
@@ -123,7 +125,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
         var stored = await StoredIslandsAsync(world.Id, includeWasted: false);
 
         var served = (await client.GetFromJsonAsync<List<IslandStartPositionsResponse>>(
-            $"/api/v1/worlds/{world.Id}/start-positions", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/start-positions", ApiFixture.StrictJson, Ct))!;
 
         Assert.Equal(stored.Select(i => i.Id), served.Select(s => s.Id));
         for (var i = 0; i < stored.Count; i++)
@@ -147,7 +149,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
 
         var hiddenChunks = await ReadAllChunksAsync(client, world.Id);
         var hiddenStarts = (await client.GetFromJsonAsync<List<IslandStartPositionsResponse>>(
-            $"/api/v1/worlds/{world.Id}/start-positions", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/start-positions", ApiFixture.StrictJson, Ct))!;
         Assert.Equal(visible.Select(i => i.Id), hiddenChunks.SelectMany(c => c.Islands).Select(i => i.Id));
         Assert.Equal(visible.Select(i => i.Id), hiddenStarts.Select(s => s.Id));
 
@@ -155,7 +157,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
 
         var revealedChunks = await ReadAllChunksAsync(client, world.Id);
         var revealedStarts = (await client.GetFromJsonAsync<List<IslandStartPositionsResponse>>(
-            $"/api/v1/worlds/{world.Id}/start-positions", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/start-positions", ApiFixture.StrictJson, Ct))!;
         Assert.Equal(all.Select(i => i.Id), revealedChunks.SelectMany(c => c.Islands).Select(i => i.Id));
         Assert.Equal(all.Select(i => i.Id), revealedStarts.Select(s => s.Id));
     }
@@ -181,12 +183,12 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
 
         // The manifest names the same tag the chunk is served with.
         var manifest = (await client.GetFromJsonAsync<TerrainChunkManifestResponse>(
-            $"/api/v1/worlds/{world.Id}/terrain-chunks", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/terrain-chunks", ApiFixture.StrictJson, Ct))!;
         Assert.Equal(etag.Tag, manifest.Chunks[0].ETag);
 
         await using (var gzip = new GZipStream(await response.Content.ReadAsStreamAsync(Ct), CompressionMode.Decompress))
         {
-            var chunk = await JsonSerializer.DeserializeAsync<TerrainChunkResponse>(gzip, SqliteApiFixture.StrictJson, Ct);
+            var chunk = await JsonSerializer.DeserializeAsync<TerrainChunkResponse>(gzip, ApiFixture.StrictJson, Ct);
             Assert.Equal(0, chunk!.Chunk);
         }
 
@@ -226,6 +228,52 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
     }
 
     [Fact]
+    public async Task The_rules_terrain_shows_wasted_land_once_the_endboss_triggers()
+    {
+        var world = await CreateWorldAsync(radius: 300);
+        var wasted = (await StoredIslandsAsync(world.Id, includeWasted: true)).Where(i => i.IsWasted).ToList();
+        Assert.NotEmpty(wasted);
+
+        // Island tiles are not stored: collect each wasted island's land from the plain sampler around its centre.
+        var plain = new TerrainSampler(world.ToGenerationOptions());
+        var wastedTiles = wasted
+            .SelectMany(i => new HexCoord(i.CentreQ, i.CentreR).WithinRadius(40))
+            .Where(c => plain.WastedTerrainAt(c).IsLand())
+            .Distinct()
+            .ToList();
+        Assert.NotEmpty(wastedTiles);
+        // Seed 2 at radius 300 has wasted inland lakes (9 hexes): sea to the rules while hidden, lakes once revealed.
+        var lakes = wasted.SelectMany(i => i.InlandLakeTiles).Select(t => new HexCoord(t.Q, t.R)).ToList();
+        Assert.NotEmpty(lakes);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var hiddenWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
+            var hidden = await WorldTerrain.SamplerAsync(db.AsWorld(), hiddenWorld, Ct);
+            Assert.All(wastedTiles, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
+            Assert.All(lakes, t => Assert.Equal(Terrain.Sea, hidden.TerrainAt(t)));
+        }
+
+        await RevealWastedAsync(world.Id);
+
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var revealedWorld = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == world.Id, Ct);
+            var revealed = await WorldTerrain.SamplerAsync(db.AsWorld(), revealedWorld, Ct);
+            var lakeSet = lakes.ToHashSet();
+            foreach (var tile in wastedTiles.Where(t => !lakeSet.Contains(t)))
+            {
+                Assert.True(revealed.TerrainAt(tile).IsLand());
+                Assert.Equal(plain.WastedTerrainAt(tile), revealed.TerrainAt(tile));
+            }
+
+            Assert.All(lakes, t => Assert.Equal(Terrain.InlandLake, revealed.TerrainAt(t)));
+        }
+    }
+
+    [Fact]
     public async Task Unknown_worlds_and_chunks_answer_404()
     {
         using var client = _fixture.CreateClient();
@@ -237,7 +285,7 @@ public sealed class IslandTerrainEndpointsTests(SqliteApiFixture fixture) : ICla
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/worlds/{unknown}/start-positions", Ct)).StatusCode);
 
         var manifest = (await client.GetFromJsonAsync<TerrainChunkManifestResponse>(
-            $"/api/v1/worlds/{world.Id}/terrain-chunks", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{world.Id}/terrain-chunks", ApiFixture.StrictJson, Ct))!;
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/worlds/{world.Id}/terrain-chunks/{manifest.ChunkCount}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/worlds/{world.Id}/terrain-chunks/-1", Ct)).StatusCode);
     }

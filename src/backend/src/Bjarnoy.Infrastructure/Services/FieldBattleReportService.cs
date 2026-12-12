@@ -11,9 +11,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// battle resolves, and never change afterward, so this is plain queries with
 /// no settle-on-read step, exactly like <see cref="BattleReportService"/>.
 /// </summary>
-public sealed class FieldBattleReportService(GameDbContext dbContext)
+public sealed class FieldBattleReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     public Task<FieldBattleReportEntity?> GetAsync(Guid reportId, CancellationToken cancellationToken = default) =>
         _dbContext.FieldBattleReports
@@ -26,9 +26,7 @@ public sealed class FieldBattleReportService(GameDbContext dbContext)
         Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
         // Ordered client-side rather than via OrderByDescending in the query:
-        // the SQLite provider (a real, supported deployment target here, not
-        // just a test double — see Bjarnoy.Migrations.Sqlite) refuses to
-        // translate ORDER BY over a DateTimeOffset column at all. A
+        // a leftover from SQLite support (can move into SQL). A
         // settlement's field-battle history is small, so sorting the already
         // fully materialized (Include'd) list in memory is cheap and works
         // identically on every provider.

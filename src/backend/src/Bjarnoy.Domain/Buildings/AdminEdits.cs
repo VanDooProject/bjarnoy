@@ -24,15 +24,25 @@ public enum AdminBuildingEditRejection
     LonghouseIsFixed,
 }
 
+/// <summary>What an admin's accepted building edit did that the normal rules would have refused: it still went through.</summary>
+public enum AdminBuildingEditWarning
+{
+    None = 0,
+
+    /// <summary>The building stands on a river hex where the normal build rules refuse it (the river replaces the ground, so the hex is judged as a river).</summary>
+    PlacedOnRiverHex,
+}
+
 /// <summary>The outcome of an admin placing, re-typing, re-levelling, or razing a building.</summary>
-public sealed record AdminBuildingEditResult(AdminBuildingEditRejection Rejection, Settlement? Settlement = null)
+public sealed record AdminBuildingEditResult(
+    AdminBuildingEditRejection Rejection, Settlement? Settlement = null, AdminBuildingEditWarning Warning = AdminBuildingEditWarning.None)
 {
     public bool Accepted => Rejection == AdminBuildingEditRejection.None && Settlement is not null;
 
     public static AdminBuildingEditResult Rejected(AdminBuildingEditRejection reason) => new(reason);
 
-    public static AdminBuildingEditResult Accept(Settlement settlement) =>
-        new(AdminBuildingEditRejection.None, settlement);
+    public static AdminBuildingEditResult Accept(Settlement settlement, AdminBuildingEditWarning warning = AdminBuildingEditWarning.None) =>
+        new(AdminBuildingEditRejection.None, settlement, warning);
 }
 
 /// <summary>Why an admin's direct garrison edit was refused.</summary>

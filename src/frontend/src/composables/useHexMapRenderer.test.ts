@@ -12,6 +12,7 @@ const instances: Array<{
   destroy: ReturnType<typeof vi.fn>;
   setWaterMotion: ReturnType<typeof vi.fn>;
   setFogMotion: ReturnType<typeof vi.fn>;
+  setHudMotion: ReturnType<typeof vi.fn>;
   setLakeMotion: ReturnType<typeof vi.fn>;
   setCovered: ReturnType<typeof vi.fn>;
 }> = [];
@@ -28,6 +29,7 @@ vi.mock("../lib/map/HexMapRenderer", () => ({
     setAnimationsEnabled = vi.fn();
     setWaterMotion = vi.fn();
     setFogMotion = vi.fn();
+    setHudMotion = vi.fn();
     setLakeMotion = vi.fn();
     setCovered = vi.fn();
     constructor() {
@@ -121,13 +123,16 @@ describe("useHexMapRenderer mount failure + retry", () => {
     motionPreferences.water = "on";
     motionPreferences.lakes = "off";
     motionPreferences.fog = "off";
+    motionPreferences.hud = "off";
     const { wrapper } = mountHost();
     await flush();
 
     expect(instances[0]!.setWaterMotion).toHaveBeenLastCalledWith(true);
     expect(instances[0]!.setLakeMotion).toHaveBeenLastCalledWith(false);
     expect(instances[0]!.setFogMotion).toHaveBeenLastCalledWith(false);
+    expect(instances[0]!.setHudMotion).toHaveBeenLastCalledWith(false);
 
+    motionPreferences.hud = "on";
     motionPreferences.water = "off";
     motionPreferences.lakes = "on";
     motionPreferences.fog = "on";
@@ -135,10 +140,12 @@ describe("useHexMapRenderer mount failure + retry", () => {
     expect(instances[0]!.setWaterMotion).toHaveBeenLastCalledWith(false);
     expect(instances[0]!.setLakeMotion).toHaveBeenLastCalledWith(true);
     expect(instances[0]!.setFogMotion).toHaveBeenLastCalledWith(true);
+    expect(instances[0]!.setHudMotion).toHaveBeenLastCalledWith(true);
 
     motionPreferences.water = "auto";
     motionPreferences.lakes = "auto";
     motionPreferences.fog = "auto";
+    motionPreferences.hud = "auto";
     wrapper.unmount();
   });
 

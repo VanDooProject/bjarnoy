@@ -9,6 +9,7 @@ import type {
 } from '../../api/types';
 import { isoGridPosition, isoTopPoints } from '../../lib/hex/geometry';
 import { TILE_ART_TOPFACE_H_FRAC } from '../../lib/map/textures';
+import { hasShore, riverPath, riverStrokeWidth, shoreWedgePoints } from './settlementLayoutWater';
 import type { MessageSchema } from '../../i18n/schema';
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
@@ -30,6 +31,8 @@ const level = ref(1);
 const saving = ref(false);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(null);
+/** What the last placement did that the normal rules refuse (it went through all the same), as codes of `settlementLayoutEditor.warnings`. */
+const warnings = ref<string[]>([]);
 
 // Flat-top isometric layout matching the real settlement view (SettlementCanvas.vue /
 // HexMapRenderer.ts, both built on lib/hex/geometry.ts) — this editor used to lay its
@@ -45,6 +48,29 @@ function topLeftOf(hex: { q: number; r: number }): { x: number; y: number } {
 function centreOf(hex: { q: number; r: number }): { x: number; y: number } {
   const { x, y } = topLeftOf(hex);
   return { x: x + TILE_W / 2, y: y + TILE_H / 2 };
+}
+
+function translateOf(hex: { q: number; r: number }): string {
+  const { x, y } = topLeftOf(hex);
+  return `translate(${x.toFixed(2)} ${y.toFixed(2)})`;
+}
+
+function wedgeFor(hex: AdminSettlementHexResponse): string | null {
+  if (!hex.bog || !hasShore(hex.bog.kind)) return null;
+  const wedge = shoreWedgePoints(hex.bog.waterEdges, TILE_W, TILE_H);
+  return wedge.length === 0 ? null : wedge.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
+}
+
+function creekPathFor(hex: AdminSettlementHexResponse): string | null {
+  const bog = hex.bog;
+  if (!bog || (bog.inDirections.length === 0 && !bog.outDirection)) return null;
+  return riverPath(bog.inDirections, bog.outDirection, TILE_W, TILE_H);
+}
+
+function riverPathFor(hex: AdminSettlementHexResponse): string | null {
+  const river = hex.river;
+  if (!river || (river.inDirections.length === 0 && !river.outDirection)) return null;
+  return riverPath(river.inDirections, river.outDirection, TILE_W, TILE_H);
 }
 
 function pointsFor(hex: { q: number; r: number }): string {
@@ -221,14 +247,16 @@ function select(hex: AdminSettlementHexResponse) {
   selected.value = hex;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   building.value = hex.building ?? layout.value?.buildingTypes[0] ?? '';
   level.value = hex.level ?? 1;
 }
 
 /** Applies a settlement the backend just returned, then refreshes the grid it was drawn from. */
-async function applied(updated: SettlementResponse, message: string) {
+async function applied(updated: SettlementResponse, message: string, placementWarnings: string[] = []) {
   emit('changed', updated);
   notice.value = message;
+  warnings.value = placementWarnings;
   await load();
 }
 
@@ -239,14 +267,16 @@ async function place() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
-    const updated = await api.adminPlaceBuilding(props.settlementId, hex.q, hex.r, {
+    const placed = await api.adminPlaceBuilding(props.settlementId, hex.q, hex.r, {
       building: building.value,
       level: level.value,
     });
     await applied(
-      updated,
+      placed.settlement,
       t('settlementLayoutEditor.buildingSetToLevel', { building: building.value, level: level.value }),
+      placed.warnings,
     );
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('settlementLayoutEditor.placeError');
@@ -262,6 +292,7 @@ async function raze() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
     const updated = await api.adminRazeBuilding(props.settlementId, hex.q, hex.r);
     await applied(updated, t('settlementLayoutEditor.razed'));
@@ -278,6 +309,7 @@ async function instantBuild() {
   saving.value = true;
   error.value = null;
   notice.value = null;
+  warnings.value = [];
   try {
     const result = await api.adminCompleteQueues(props.settlementId, { builds: true, training: true });
     await applied(
@@ -339,6 +371,21 @@ async function instantBuild() {
             :data-hex="keyOf(hex)"
             @click="select(hex)"
           />
+          <g class="water" :transform="translateOf(hex)">
+            <polygon v-if="wedgeFor(hex)" :points="wedgeFor(hex)!" class="shore-wedge" />
+            <path
+              v-if="creekPathFor(hex)"
+              :d="creekPathFor(hex)!"
+              class="creek"
+              :stroke-width="riverStrokeWidth('stream', TILE_W)"
+            />
+            <path
+              v-if="riverPathFor(hex)"
+              :d="riverPathFor(hex)!"
+              class="river"
+              :stroke-width="riverStrokeWidth(hex.river!.width, TILE_W)"
+            />
+          </g>
           <text
             v-if="hex.building"
             :x="centreOf(hex).x"
@@ -387,6 +434,7 @@ async function instantBuild() {
 
         <p v-if="error" class="error">{{ error }}</p>
         <p v-else-if="notice" class="notice">{{ notice }}</p>
+        <p v-for="code in warnings" :key="code" class="warning">{{ $t(`settlementLayoutEditor.warnings.${code}`) }}</p>
       </div>
     </div>
   </section>
@@ -448,6 +496,26 @@ async function instantBuild() {
 }
 .terrain-sea {
   fill: #22384f;
+}
+.terrain-bog {
+  fill: #4a4a2e;
+}
+.terrain-lake,
+.terrain-inlandlake {
+  fill: #2f5f86;
+}
+.water {
+  pointer-events: none;
+}
+.shore-wedge {
+  fill: #2f5f86;
+}
+.creek,
+.river {
+  fill: none;
+  stroke: #4f8fc0;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .hex.occupied {
   stroke: var(--gold);
@@ -520,6 +588,10 @@ button:disabled {
 }
 .notice {
   color: var(--muted);
+  font-size: 13px;
+}
+.warning {
+  color: var(--rival);
   font-size: 13px;
 }
 </style>

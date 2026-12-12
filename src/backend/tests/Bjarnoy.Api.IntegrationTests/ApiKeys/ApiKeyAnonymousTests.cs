@@ -189,7 +189,7 @@ public sealed class ApiKeyAnonymousTests : ApiKeyTestBase
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var raw = await response.Content.ReadAsStringAsync(Ct);
         Assert.DoesNotContain(ownerId, raw);
-        var created = System.Text.Json.JsonSerializer.Deserialize<ApiKeyTokenResponse>(raw, SqliteApiFixture.StrictJson)!;
+        var created = System.Text.Json.JsonSerializer.Deserialize<ApiKeyTokenResponse>(raw, ApiFixture.StrictJson)!;
         var account = Assert.Single(created.ApiKey.AnonymousAccounts!);
         Assert.Equal("Jarl-aae5", account.Label);
         Assert.True(account.IsPrimary);
@@ -268,7 +268,7 @@ public sealed class ApiKeyAnonymousTests : ApiKeyTestBase
                 new ApiKeySettingsRequest(
                     "k", null, null, features, true, null, Factory.Time.GetUtcNow().AddHours(1),
                     null, null, null, anonymous, null),
-                SqliteApiFixture.StrictJson,
+                ApiFixture.StrictJson,
                 Ct);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             return await response.ReadStrictAsync<ApiKeyResponse>(Ct);

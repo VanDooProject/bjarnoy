@@ -100,7 +100,8 @@ describe('rivers layer', { timeout: WORLD_GENERATION_TIMEOUT_MS }, () => {
 });
 
 describe('bog layer', { timeout: WORLD_GENERATION_TIMEOUT_MS }, () => {
-  const options = { seed: 11, radius: 1000, window: { q: -17, r: 115, size: 60 }, hexPixels: 6, layers: ['terrain', 'rivers', 'bog'], legend: true, stats: false };
+  // Pinned to generation version 1: the window and the statistics were picked on that terrain.
+  const options = { seed: 11, radius: 1000, generation: { generationVersion: 1 }, window: { q: -17, r: 115, size: 60 }, hexPixels: 6, layers: ['terrain', 'rivers', 'bog'], legend: true, stats: false };
 
   it('draws the lake, lists every bog kind in the legend and reports zero violations of every rule', () => {
     const plain = renderPreview({ ...options, layers: ['terrain', 'rivers'] });

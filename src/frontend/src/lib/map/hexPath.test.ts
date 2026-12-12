@@ -496,6 +496,18 @@ describe('findSeaPath (a fleet)', () => {
     expect(seaPathCost(path, harbour)).toBe((FLEET_SAND_COST + 1) / 2 + 1);
   });
 
+  it('prices a river hex as plain land at either end, even over sand: the river replaces the ground', () => {
+    const river = (c: AxialCoord) => c.q === 3 && c.r === 0;
+    const beach = (c: AxialCoord): Terrain => (c.q === 3 && c.r === 0 ? 'sand' : 'sea');
+    const toRiver = findSeaPath({ q: 0, r: 0 }, { q: 3, r: 0 }, beach, river)!;
+
+    expect(seaPathCost(toRiver, beach, river)).toBe(1 + 1 + (1 + 1) / 2);
+    // Without the river the same hex is the sand beach it is stored as.
+    expect(seaPathCost(toRiver, beach)).toBe(1 + 1 + (1 + FLEET_SAND_COST) / 2);
+    const harbour = (c: AxialCoord): Terrain => (c.q === 0 && c.r === 0 ? 'sand' : 'sea');
+    expect(seaPathCost(findSeaPath({ q: 0, r: 0 }, { q: 2, r: 0 }, harbour, (c) => c.q === 0)!, harbour, (c) => c.q === 0)).toBe(1 + 1);
+  });
+
   it('finds nothing when the target is walled off by land', () => {
     const walled = (c: AxialCoord): Terrain => (Math.max(Math.abs(c.q - 8), Math.abs(c.r), Math.abs(-(c.q - 8) - c.r)) <= 1 && !(c.q === 8 && c.r === 0) ? 'grass' : 'sea');
 

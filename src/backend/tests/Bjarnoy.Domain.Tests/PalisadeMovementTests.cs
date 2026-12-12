@@ -205,6 +205,31 @@ public sealed class PalisadeMovementTests
     }
 
     [Fact]
+    public void A_land_end_that_touches_a_mountain_with_a_stream_on_it_stays_half_open()
+    {
+        // The stream replaces the mountain under it and is walkable, so the mountain hex is no barrier.
+        var terrain = Strip();
+        var mountainStream = new HexCoord(3, 3);
+        terrain[mountainStream] = Terrain.Mountain;
+        var walls = new PalisadeIndex(
+            Column(-3, 2), h => terrain.GetValueOrDefault(h, Terrain.Sea), _ => false, isRiver: h => h == mountainStream);
+
+        Assert.True(walls.IsHalfOpen(new HexCoord(3, 2)));
+    }
+
+    [Fact]
+    public void A_land_end_that_touches_a_wide_river_over_a_mountain_is_sealed()
+    {
+        var terrain = Strip();
+        var river = new HexCoord(3, 3);
+        terrain[river] = Terrain.Mountain;
+        var walls = new PalisadeIndex(
+            Column(-3, 2), h => terrain.GetValueOrDefault(h, Terrain.Sea), h => h == river, isRiver: h => h == river);
+
+        Assert.False(walls.IsHalfOpen(new HexCoord(3, 2)));
+    }
+
+    [Fact]
     public void A_land_end_that_touches_a_wide_river_is_sealed()
     {
         var terrain = Strip();

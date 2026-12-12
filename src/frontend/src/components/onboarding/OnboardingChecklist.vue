@@ -4,7 +4,7 @@
 // step reads "done" the instant its building is actually standing (see onboardingGuidance.ts), not by a fixed
 // step counter. Pulled out of LandingView.vue so the derivation (onboardingGuidance.ts) and the render can each
 // be tested on their own. One element per node and one per connecting line segment, so each can be animated.
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { buildingName } from '../../i18n/catalogueNames';
@@ -12,6 +12,7 @@ import type { ChecklistRow, ChecklistRowKey, OnboardingGuidance } from '../../li
 import { useMediaQuery } from '../../composables/useMediaQuery';
 import { TOUCH_QUERY } from '../../lib/breakpoints';
 import { motionPreferences } from '../../lib/perf/motionPreferences';
+import { stepTrayReachPx } from '../../composables/stepTrayHeight';
 
 const props = defineProps<{
   guidance: OnboardingGuidance;
@@ -59,6 +60,33 @@ watch(
   },
 );
 
+// How far up the tray reaches (`stepTrayReachPx`): its CSS `bottom` plus its layout height. Both ignore the
+// enter/leave transforms, so the reach is the tray's resting place even mid-transition.
+const navRef = ref<HTMLElement | null>(null);
+function measureReach() {
+  const el = navRef.value;
+  stepTrayReachPx.value = el ? (parseFloat(getComputedStyle(el).bottom) || 0) + el.offsetHeight : 0;
+}
+let navObserver: ResizeObserver | null = null;
+watch(
+  navRef,
+  (el) => {
+    navObserver?.disconnect();
+    measureReach();
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    navObserver = new ResizeObserver(measureReach);
+    navObserver.observe(el);
+  },
+  { immediate: true },
+);
+// The `bottom` offset changes with the media queries below without the tray changing size.
+window.addEventListener('resize', measureReach);
+onUnmounted(() => {
+  navObserver?.disconnect();
+  window.removeEventListener('resize', measureReach);
+  stepTrayReachPx.value = 0;
+});
+
 /** What to do now; only the current step says it. */
 function instructionFor(row: ChecklistRow): string {
   if (row.key === 'longhouse') return isTouch.value ? t('landing.tray.tapToPlace') : t('landing.tray.clickToPlace');
@@ -68,6 +96,7 @@ function instructionFor(row: ChecklistRow): string {
 
 <template>
   <nav
+    ref="navRef"
     class="steps"
     :class="{ 'is-reduced': reduced, 'all-done': allDone }"
     data-testid="onboarding-checklist"

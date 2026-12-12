@@ -67,7 +67,7 @@ describe('ReturningLoginPanel', () => {
     expect((usernameInput.element as HTMLInputElement).value).toBe('someone-else');
   });
 
-  it('"Start a new realm instead" forgets the last account', async () => {
+  it('"Start a new settlement instead" forgets the last account', async () => {
     const player = usePlayerStore();
     player.lastAccount = 'ragnar42';
     const { wrapper } = await mountPanel();
@@ -123,11 +123,11 @@ describe('ReturningLoginPanel', () => {
 
     expect(router.currentRoute.value.path).toBe('/');
     expect(useLoginFlowStore().noRealm).toEqual({ worldId: 'world-9', worldName: 'Midgard' });
-    expect(wrapper.find('[data-testid="returning-login-no-realm-title"]').text()).toBe('No realm of yours in Midgard');
+    expect(wrapper.find('[data-testid="returning-login-no-realm-title"]').text()).toBe('No settlement of yours in Midgard');
     expect(wrapper.find('[data-testid="returning-login-password"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="returning-login-pick-world"]').attributes('href')).toBe('/worlds');
 
-    // "Start a realm here" ends the gate: notice cleared and the account forgotten.
+    // "Start a settlement here" ends the gate: notice cleared and the account forgotten.
     await wrapper.find('[data-testid="returning-login-start-here"]').trigger('click');
     expect(useLoginFlowStore().noRealm).toBeNull();
     expect(player.lastAccount).toBeNull();

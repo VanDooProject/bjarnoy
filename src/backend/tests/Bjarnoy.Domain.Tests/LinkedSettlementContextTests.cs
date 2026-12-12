@@ -89,14 +89,14 @@ public sealed class LinkedSettlementContextTests
     [Fact]
     public void PlanBuild_counts_group_waiting_orders_against_the_waiting_limit()
     {
-        var waiting = Enumerable.Range(0, Settlement.MaxWaitingOrders)
+        var waiting = Enumerable.Range(0, Settlement.MinWaitingOrders)
             .Select(i => Order(BuildingType.Farm, new HexCoord(5 + i, 5), waiting: true, queuedSeconds: i)).ToList();
         var full = Enumerable.Range(0, 4).Select(i => Order(BuildingType.Farm, new HexCoord(5 + i, 9))).ToList();
         var s = Found() with { Linked = Context(slots: 0, queue: [.. full, .. waiting]) };
 
         var decision = s.PlanBuild(
             BuildingType.ReindeerHerder, new HexCoord(1, 0), Terrain.Grass, T0, Guid.CreateVersion7(),
-            maxWaitingOrders: Settlement.MaxWaitingOrders);
+            maxWaitingOrders: s.MaxWaitingOrders);
 
         Assert.Equal(BuildRejection.QueueFull, decision.Rejection);
     }
@@ -254,7 +254,10 @@ public sealed class LinkedSettlementContextTests
 
         var training = new TrainingOrder { Id = Guid.CreateVersion7(), UnitType = UnitType.Spearman, Count = 1, StartedAt = T0, PerUnitDuration = TimeSpan.FromMinutes(1), BuildingCoord = new HexCoord(1, 1) };
         var both = withBuild with { TrainingQueue = [training] };
-        Assert.Equal(training.CompletesAt, both.NextCompletionAt);
+        Assert.Equal(training.NextUnitAt, both.NextCompletionAt);
+
+        var longer = training with { Count = 3 };
+        Assert.Equal(T0 + TimeSpan.FromMinutes(1), (withBuild with { TrainingQueue = [longer] }).NextCompletionAt);
     }
 
     [Fact]
@@ -284,7 +287,7 @@ public sealed class LinkedSettlementContextTests
     }
 
     [Fact]
-    public void NextPromotable_respects_hex_contiguity_head_of_line_and_free_slots()
+    public void NextPromotable_is_strict_head_of_line_for_hex_contiguity_and_free_slots()
     {
         var first = Order(BuildingType.Farm, new HexCoord(1, 0), waiting: true);
         var sameHex = Order(BuildingType.Farm, new HexCoord(1, 0), level: 2, waiting: true);
@@ -292,7 +295,8 @@ public sealed class LinkedSettlementContextTests
 
         Assert.Equal(first.Id, Settlement.NextPromotable([first, sameHex, other], 2)!.Id);
         var activeOnHex = Order(BuildingType.Farm, new HexCoord(1, 0));
-        Assert.Equal(other.Id, Settlement.NextPromotable([activeOnHex, sameHex, other], 3)!.Id);
+        // Strict FIFO: a head held back by its own hex holds back everything behind it.
+        Assert.Null(Settlement.NextPromotable([activeOnHex, sameHex, other], 3));
 
         var busy = new[] { Order(BuildingType.Farm, new HexCoord(8, 0)), Order(BuildingType.Farm, new HexCoord(9, 0)) };
         Assert.Null(Settlement.NextPromotable([.. busy, first], 2));

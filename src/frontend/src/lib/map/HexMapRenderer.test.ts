@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
+import { IdleKeyedPool } from './idleKeyedPool';
 import {
   MAX_ART_OVERHANG,
   REBUILD_MOVE_THRESHOLD,
   VISIBLE_RECT_MARGIN,
   armyMarkerColor,
   armyMarkerAt,
+  armyMarkersAt,
   ArmyStaticCache,
-  IdleKeyedPool,
   TILE_H,
   TILE_W,
   cartWorldPoint,
   type ArmyStaticView,
+  armyTapStopsHere,
   armyTapSwallowed,
   armyVisionEntryOf,
   grantsArmyVision,
@@ -19,16 +21,23 @@ import {
   previewGroundCoords,
   attentionPulseFrame,
   clampAnimationDeltaMs,
+  CullRetry,
+  cullThrottleRemainingMs,
   fadeAlphaAt,
   hoverSubjectFor,
   isIslandNearViewport,
+  islandLabelAnchor,
+  islandLabelHidden,
   isWaypointTap,
   wheelPassesToPage,
+  gestureZoomFactor,
+  wheelZoomFactor,
   landfallBurstFrames,
   loadProgressFraction,
   plotRippleFrames,
   previewDrawRadius,
   previewFitZoom,
+  previewRefitNeeded,
   confineCamera,
   worldConfineFrame,
   previewIslandBounds,
@@ -37,6 +46,7 @@ import {
   terrainTitleFor,
   waypointGrabRadiusPx,
   worldLayerOrder,
+  realmWashAlpha,
   type MapLoadState,
   type TextureLoadDeps,
   clientToCanvasPoint,
@@ -46,13 +56,15 @@ import {
   worldCampMarkers,
   worldPawHalfSize,
   worldRiverColor,
+  fittingWallGhostKeys,
+  ghostWallNeighbourFlags,
 } from './HexMapRenderer';
 import { GIANT_MAX_NATIVE_H } from './giantTiles';
 import { StaticWorldModel } from './StaticWorldModel';
 import { PREVIEW_ISLAND_RADIUS } from './WorldModel';
 import type { CartShipment, RiverTile, Tile } from './types';
-import type { TileTextures } from './textures';
-import { hexesInRadius, type AxialCoord } from '../hex/coords';
+import { palisadeArtFor, type TileTextures } from './textures';
+import { coordKey, hexesInRadius, neighbors, type AxialCoord } from '../hex/coords';
 import { isoGridPosition, isoPixelToAxial } from '../hex/geometry';
 
 // Regression coverage for a reported bug: a river mouth's hover tooltip
@@ -67,6 +79,74 @@ function tileOf(terrain: Tile['terrain']): Tile {
 }
 
 const river: RiverTile = { q: 0, r: 0, shape: 'mouth', inDirections: ['NE'], outDirection: null };
+
+// Regression: a drag that held still after a fast move dropped its last
+// throttled cull and nothing re-queued it until pointerup.
+describe('cullThrottleRemainingMs', () => {
+  it('never delays a cull outside a camera gesture', () => {
+    expect(cullThrottleRemainingMs(false, 1010, 1000)).toBe(0);
+  });
+
+  it('returns the rest of the window right after a rebuild', () => {
+    expect(cullThrottleRemainingMs(true, 1040, 1000, 150)).toBe(110);
+  });
+
+  it('is 0 once the window has passed, so the retried cull runs', () => {
+    expect(cullThrottleRemainingMs(true, 1150, 1000, 150)).toBe(0);
+    expect(cullThrottleRemainingMs(true, 5000, 1000, 150)).toBe(0);
+  });
+
+});
+
+describe('CullRetry', () => {
+  it('runs a dropped cull once the window has passed, with no further event', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const run = vi.fn();
+      retry.queue(110, run);
+      vi.advanceTimersByTime(109);
+      expect(run).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps only one retry pending, and allows a new one after it ran', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const first = vi.fn();
+      const second = vi.fn();
+      retry.queue(100, first);
+      retry.queue(50, second);
+      vi.advanceTimersByTime(200);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+      retry.queue(10, second);
+      vi.advanceTimersByTime(10);
+      expect(second).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancel drops the pending retry (destroy)', () => {
+    vi.useFakeTimers();
+    try {
+      const retry = new CullRetry();
+      const run = vi.fn();
+      retry.queue(100, run);
+      retry.cancel();
+      vi.advanceTimersByTime(500);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('clampAnimationDeltaMs', () => {
   it('passes ordinary frame deltas through unchanged', () => {
@@ -112,8 +192,8 @@ describe('worldLayerOrder', () => {
   const indexIn = (mode: 'world' | 'settlement', name: string) => worldLayerOrder(mode).indexOf(name as never);
 
   it('puts the water mesh under the island polygons in world mode', () => {
-    // §3.2: there is no water in the world-map canvas at all today (the sea is
-    // a CSS gradient behind it), so the mesh fills an empty canvas and the
+    // §3.2: open sea hexes are not drawn in world mode (the sea is the SeaBackdrop
+    // quad under `world`), so the mesh covers a plain backdrop and the
     // opaque terrainFlat hexes cover it wherever there is land.
     expect(worldLayerOrder('world')[0]).toBe('water');
     expect(indexIn('world', 'water')).toBeLessThan(indexIn('world', 'terrainFlat'));
@@ -125,6 +205,27 @@ describe('worldLayerOrder', () => {
     // construction, whatever the art's height (see legacyTileSplit.ts).
     expect(indexIn('settlement', 'terrainBase')).toBeLessThan(indexIn('settlement', 'water'));
     expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'terrainTop'));
+  });
+
+  it('draws the hover outline under the water mesh in settlement mode, the pinned highlight and reach wash over it', () => {
+    // The shore foam and crest lines cover the hover like anything else lying in the water; signals stay on top.
+    expect(indexIn('settlement', 'terrainFlat')).toBeLessThan(indexIn('settlement', 'hover'));
+    expect(indexIn('settlement', 'hover')).toBeLessThan(indexIn('settlement', 'water'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'highlight'));
+    expect(indexIn('settlement', 'water')).toBeLessThan(indexIn('settlement', 'range'));
+  });
+
+  it('draws the mill reach right after the range wash and under the pinned highlight in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'millReach')).toBe(indexIn(mode, 'range') + 1);
+      expect(indexIn(mode, 'millReach')).toBeLessThan(indexIn(mode, 'highlight'));
+    }
+  });
+
+  it('draws the quick build ghost last: above the ground art, the water and the pinned highlight', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'buildGhost')).toBe(worldLayerOrder(mode).length - 1);
+    }
   });
 
   it('draws the river flow mesh right after the water mesh in both modes', () => {
@@ -170,7 +271,7 @@ describe('worldLayerOrder', () => {
     // strokes) — settlement mode draws rivers as sprite tile art baked into
     // terrainBase/terrainTop instead (riverTexturesFor), so it never adds
     // 'rivers' to its own order.
-    const expectedLength = { world: 13, settlement: 12 } as const;
+    const expectedLength = { world: 16, settlement: 15 } as const;
     for (const mode of ['world', 'settlement'] as const) {
       const order = worldLayerOrder(mode);
       expect(new Set(order).size).toBe(order.length);
@@ -186,6 +287,13 @@ describe('worldLayerOrder', () => {
     expect(indexIn('settlement', 'bogLake')).toBe(indexIn('settlement', 'terrainBase') + 1);
     for (const above of ['water', 'borders', 'hover', 'terrainTop']) {
       expect(indexIn('settlement', 'bogEdges')).toBeLessThan(indexIn('settlement', above));
+    }
+  });
+
+  it('draws the realm wash right before the borders in both modes', () => {
+    for (const mode of ['world', 'settlement'] as const) {
+      expect(indexIn(mode, 'realmWash')).toBeGreaterThanOrEqual(0);
+      expect(indexIn(mode, 'realmWash')).toBe(indexIn(mode, 'borders') - 1);
     }
   });
 
@@ -227,8 +335,17 @@ describe('hoverSubjectFor', () => {
       level: 4,
       strong: false,
     });
-    // A giant still wins over a camp (a camp is never on a giant footprint; the precedence is defensive).
-    expect(hoverSubjectFor({ ...tileOf('grass'), camp, giant }, undefined)).toEqual({ kind: 'giant', family: 'giantmountain' });
+  });
+
+  it('names Naglfar as a camp even though its footprint is a giant tile', () => {
+    const camp = { family: 'naglfar', level: 1, orientation: 'SE' as const, strong: true, guardRange: 8 };
+    const naglfarGiant = { family: 'naglfar' as const, anchor: { q: 0, r: 0 }, part: 'C' as const, orientation: 'SE' as const };
+    expect(hoverSubjectFor({ ...tileOf('sea'), camp, giant: naglfarGiant }, undefined)).toEqual({
+      kind: 'camp',
+      family: 'naglfar',
+      level: 1,
+      strong: true,
+    });
   });
 
   it('names an Utgard wall piece and a watchtower with their level, a gate apart from a plain wall', () => {
@@ -411,6 +528,21 @@ describe('previewFitZoom', () => {
         maxZoom: 4,
       });
     expect(zoomFor(0.16)).toBeLessThan(zoomFor(0));
+  });
+
+  it('zooms out when a bottom inset shrinks the usable height (height-bound fit)', () => {
+    const zoomFor = (insetBottomPx?: number) =>
+      previewFitZoom({
+        tiles: symmetricIsland(7),
+        screenBiasX: 0,
+        insetBottomPx,
+        viewport: { width: 2400, height: 600 },
+        fallbackZoom: 0.6,
+        minZoom: 0.01,
+        maxZoom: 4,
+      });
+    expect(zoomFor(150)).toBeLessThan(zoomFor(0));
+    expect(zoomFor(0)).toBe(zoomFor(undefined));
   });
 
   it('clamps to the given min/max bounds', () => {
@@ -1179,6 +1311,47 @@ describe('wheelPassesToPage', () => {
   });
 });
 
+describe('gestureZoomFactor', () => {
+  it("zooms by the change in a Safari pinch's cumulative scale since the previous event", () => {
+    expect(gestureZoomFactor(1, 1.2)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(1.2, 1.44)).toBeCloseTo(1.2);
+    expect(gestureZoomFactor(2, 1)).toBeCloseTo(0.5);
+  });
+
+  it('does not zoom on a non-positive or non-finite scale', () => {
+    expect(gestureZoomFactor(1, 0)).toBe(1);
+    expect(gestureZoomFactor(0, 1.5)).toBe(1);
+    expect(gestureZoomFactor(1, Number.NaN)).toBe(1);
+    expect(gestureZoomFactor(Number.POSITIVE_INFINITY, 1)).toBe(1);
+  });
+});
+
+describe('wheelZoomFactor', () => {
+  it('zooms a trackpad pinch (ctrl + small deltas) 10x faster than a two-finger scroll of the same delta', () => {
+    const pinch = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: true }));
+    const scroll = Math.log(wheelZoomFactor({ deltaY: -4, ctrlKey: false }));
+    expect(pinch).toBeCloseTo(scroll * 10);
+    expect(wheelZoomFactor({ deltaY: -4, ctrlKey: true })).toBeGreaterThan(1);
+    expect(wheelZoomFactor({ deltaY: 4, ctrlKey: true })).toBeLessThan(1);
+  });
+
+  it('follows a pinch 1:1 below the cap and caps one event at a zoom-button step (1.25x)', () => {
+    expect(wheelZoomFactor({ deltaY: -10, ctrlKey: true })).toBeCloseTo(Math.exp(0.1));
+    expect(wheelZoomFactor({ deltaY: -100, ctrlKey: true })).toBeCloseTo(1.25);
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: true })).toBeCloseTo(1 / 1.25);
+    expect(wheelZoomFactor({ deltaY: -500, ctrlKey: true })).toBeCloseTo(1.25);
+  });
+
+  it('does not zoom on a zero delta', () => {
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: true })).toBe(1);
+    expect(wheelZoomFactor({ deltaY: 0, ctrlKey: false })).toBe(1);
+  });
+
+  it('leaves the plain wheel rate unchanged', () => {
+    expect(wheelZoomFactor({ deltaY: 100, ctrlKey: false })).toBeCloseTo(Math.exp(-0.1));
+  });
+});
+
 describe('world-map wasted lands', () => {
   it('fills a revealed wasted hex from the wasted palette, not the green island colours', () => {
     for (const terrain of ['grass', 'forest', 'sand', 'mountain'] as const) {
@@ -1262,6 +1435,13 @@ describe('foreign army markers', () => {
     expect(grantsArmyVision(foreign)).toBe(false);
   });
 
+  it('lifts our fog live for a marching guildmate army that shares its vision, but not a standing one', () => {
+    const mate = { ...foreign, sharesVision: true, visionRadius: 3 };
+    expect(grantsArmyVision(mate)).toBe(true);
+    expect(grantsArmyVision({ ...mate, movement: undefined })).toBe(false);
+    expect(armyVisionEntryOf(mate, { x: 1, y: 2, hexes: [] })).toMatchObject({ radiusHexes: 3 });
+  });
+
   it('gives every marching army a vision source with its own radius, taken from the army as the backend sent it', () => {
     const fleet = { ...own, id: 'fleet', isFleet: true, visionRadius: 16 };
     const catapults = { ...own, id: 'catapults', visionRadius: 1 };
@@ -1304,6 +1484,39 @@ describe('armyMarkerAt', () => {
   });
 });
 
+describe('armyMarkersAt', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+  const centre = (p: { x: number; y: number }) => p;
+  const placed = [{ id: 'a', x: 100, y: 100 }, { id: 'b', x: 110, y: 100 }, { id: 'far', x: 300, y: 300 }];
+
+  it('lists every marker under the point, own and foreign, nearest first', () => {
+    const armies = [marker('a'), marker('b', { foreign: true }), marker('far')];
+    expect(armyMarkersAt(armies, placed, { x: 107, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('puts the marker drawn later on top when two are equally near', () => {
+    const armies = [marker('a'), marker('b')];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b', 'a']);
+  });
+
+  it('is empty away from every marker', () => {
+    expect(armyMarkersAt([marker('a')], placed, { x: 200, y: 200 }, centre)).toEqual([]);
+  });
+
+  it('with scope own leaves foreign markers out, and its first is what armyMarkerAt returns', () => {
+    const armies = [marker('a'), marker('b', { foreign: true })];
+    expect(armyMarkersAt(armies, placed, { x: 109, y: 100 }, centre, 'own')).toEqual(['a']);
+    expect(armyMarkerAt(armies, placed, { x: 109, y: 100 }, centre)).toBe('a');
+  });
+
+  it('only lists pick markers while the send picker is open, foreign or not', () => {
+    const armies = [marker('a'), marker('b', { pick: 'eligible' })];
+    expect(armyMarkersAt(armies, placed, { x: 105, y: 100 }, centre)).toEqual(['b']);
+  });
+});
+
 describe('armyTapSwallowed', () => {
   const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
     id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
@@ -1315,6 +1528,25 @@ describe('armyTapSwallowed', () => {
 
   it('keeps the tap on the marker while the send picker is open', () => {
     expect(armyTapSwallowed([marker('a'), marker('b', { pick: 'eligible' })])).toBe(true);
+  });
+});
+
+describe('armyTapStopsHere', () => {
+  const marker = (id: string, extra: Partial<ArmyOverlayMarker> = {}): ArmyOverlayMarker => ({
+    id, position: { q: 0, r: 0 }, selected: false, returning: false, isFleet: true, visionRadius: 1, ...extra,
+  });
+
+  it('lets the tap reach the tile when the host did not handle it', () => {
+    expect(armyTapStopsHere([marker('a')], undefined)).toBe(false);
+    expect(armyTapStopsHere([marker('a')], false)).toBe(false);
+  });
+
+  it('stops the tap at the marker when the host handled it (a moving army: selection only, no ring menu)', () => {
+    expect(armyTapStopsHere([marker('a')], true)).toBe(true);
+  });
+
+  it('stops the tap while the send picker is open', () => {
+    expect(armyTapStopsHere([marker('a', { pick: 'eligible' })], false)).toBe(true);
   });
 });
 
@@ -1506,5 +1738,106 @@ describe('cartWorldPoint', () => {
   it('heads the way it travels', () => {
     expect(cartWorldPoint(cart({ fromQ: 3, toQ: 0 }), 1500).heading.x).toBeLessThan(0);
     expect(cartWorldPoint(cart(), 1500).heading.x).toBeGreaterThan(0);
+  });
+});
+
+describe('island name labels', () => {
+  it('hang centred under the island bottom with 10 world units of clearance', () => {
+    expect(islandLabelAnchor({ x: 100, y: 40 }, 500)).toEqual({ x: 100 + TILE_W / 2, y: 510 });
+  });
+
+  it('are hidden when the hex under the label is unexplored although the island centre is explored', () => {
+    const grid = isoGridPosition({ q: 3, r: -2 }, TILE_W, TILE_H);
+    const anchor = islandLabelAnchor(grid, grid.y + TILE_H + 4 * TILE_H);
+    const under = isoPixelToAxial(anchor, TILE_W, TILE_H);
+    const centreExplored = (q: number, r: number) => q === 3 && r === -2;
+    expect(centreExplored(3, -2)).toBe(true);
+    expect(islandLabelHidden(anchor, true, centreExplored)).toBe(true);
+    expect(islandLabelHidden(anchor, true, (q, r) => q === under.q && r === under.r)).toBe(false);
+  });
+
+  it('never hide without fog', () => {
+    expect(islandLabelHidden({ x: 0, y: 0 }, false, () => false)).toBe(false);
+  });
+});
+
+describe('realmWashAlpha', () => {
+  it('is the same strong value at every zoom on the world map', () => {
+    for (const zoom of [0.05, 0.3, 0.85, 1.7, 4]) expect(realmWashAlpha('world', zoom)).toBeCloseTo(0.32);
+  });
+
+  it('holds 22% in the settlement view up to the default zoom, then fades to 12% at twice that zoom', () => {
+    expect(realmWashAlpha('settlement', 0.3)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 0.85)).toBeCloseTo(0.22);
+    expect(realmWashAlpha('settlement', 1.275)).toBeCloseTo(0.17);
+    expect(realmWashAlpha('settlement', 1.7)).toBeCloseTo(0.12);
+    expect(realmWashAlpha('settlement', 3)).toBeCloseTo(0.12);
+  });
+});
+
+describe('wall ghosts of a painted line', () => {
+  // A line of three hexes running E (neighbors() direction 0), nothing built around it.
+  const line: AxialCoord[] = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+  const noneBuilt = [false, false, false, false, false, false];
+  const ghostsOf = (fits: boolean[]) => line.map((coord, i) => ({ coord, type: 'palisade', fits: fits[i]! }));
+  const artAt = (c: AxialCoord, lineWalls: ReadonlySet<string>, built = noneBuilt) =>
+    palisadeArtFor({ wallNeighbours: ghostWallNeighbourFlags(c, built, lineWalls), coastalWater: false, gate: false });
+
+  it('turns each ghost to the line: the middle hex is a straight, the two ends face each other', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, true, true]));
+
+    const middle = artAt(line[1]!, walls);
+    expect(middle.key).toBe('palisadestraight');
+    expect(middle).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, true, false, false], coastalWater: false, gate: false }));
+    // Each end opens towards the middle hex, not the art's default facing.
+    expect(artAt(line[0]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [true, false, false, false, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[2]!, walls)).toEqual(palisadeArtFor({ wallNeighbours: [false, false, false, true, false, false], coastalWater: false, gate: false }));
+    expect(artAt(line[0]!, walls)).not.toEqual(artAt(line[2]!, walls));
+  });
+
+  it('joins a ghost to a wall that is already built next to it', () => {
+    const built = neighbors(line[0]!).map((n) => coordKey(n) === coordKey({ q: -1, r: 0 }));
+
+    expect(artAt(line[0]!, fittingWallGhostKeys(ghostsOf([true, true, true])), built).key).toBe('palisadestraight');
+  });
+
+  it('does not join a red ghost: it is left out of the order, so its neighbours end there', () => {
+    const walls = fittingWallGhostKeys(ghostsOf([true, false, true]));
+
+    expect(walls.has(coordKey(line[1]!))).toBe(false);
+    expect(artAt(line[0]!, walls).key).toBe('palisadeend');
+    expect(artAt(line[2]!, walls).key).toBe('palisadeend');
+    // The red ghost itself still shows the piece its fitting neighbours give it.
+    expect(artAt(line[1]!, walls).key).toBe('palisadestraight');
+  });
+
+  it('counts only wall ghosts', () => {
+    expect(fittingWallGhostKeys([{ coord: line[0]!, type: 'farm', fits: true }]).size).toBe(0);
+  });
+});
+
+describe('previewRefitNeeded', () => {
+  const locked = { previewing: true, lockCamera: true, confineCamera: false, cameraTouched: false };
+
+  it('refits a locked preview when the plot, radius, bias or inset change', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, locked)).toBe(true);
+    expect(previewRefitNeeded({ previewRadius: 3 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenBiasX: 0.1 }, locked)).toBe(true);
+    expect(previewRefitNeeded({ screenInsetBottomPx: 100 }, locked)).toBe(true);
+  });
+
+  it('ignores patches that do not change the fit', () => {
+    expect(previewRefitNeeded({ highlightCoords: [] }, locked)).toBe(false);
+  });
+
+  it('leaves a confined preview alone once the player moved the camera', () => {
+    const confined = { previewing: true, lockCamera: false, confineCamera: true, cameraTouched: false };
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, confined)).toBe(true);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...confined, cameraTouched: true })).toBe(false);
+  });
+
+  it('does nothing once a settlement exists or the camera is free', () => {
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, previewing: false })).toBe(false);
+    expect(previewRefitNeeded({ previewCenter: { q: 1, r: 1 } }, { ...locked, lockCamera: false })).toBe(false);
   });
 });

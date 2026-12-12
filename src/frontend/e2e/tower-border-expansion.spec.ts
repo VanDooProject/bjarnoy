@@ -16,8 +16,8 @@ import { SettlementPage } from './pages';
  *
  * Demo mode has no build queue or leveling (see that same scope note), so
  * there's no way to click a Tower up to level 4 through the UI — this uses
- * the same `__demoWorld` "drive WorldModel directly" hook `helpers.ts`'s
- * own `SettlementPage.found` already relies on for exactly this reason, calling
+ * the same `__demoWorld` "drive WorldModel directly" hook
+ * `SettlementPage.found`'s onboarding step already relies on for exactly this reason, calling
  * `applyServerSnapshot` (the fixed method) the same way a real poll would
  * once the backend reports a levelled-up Tower.
  */

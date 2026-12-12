@@ -359,7 +359,8 @@ export interface Tile {
     | 'quarry'
     | 'storagehouse'
     | 'archeryrange'
-    | 'dockyard'
+    | 'harbour'
+    | 'shipyard'
     | 'greatstorehouse'
     | 'barracks'
     | 'sawmill'
@@ -407,7 +408,7 @@ export interface Tile {
    * of its own (it isn't a `buildingType`).
    */
   giant?: {
-    family: 'giantmountain' | 'giantshrine' | 'giantvolcano' | 'giantutgard';
+    family: 'giantmountain' | 'giantshrine' | 'giantvolcano' | 'giantutgard' | 'naglfar';
     anchor: { q: number; r: number };
     part: import('./giantTiles').GiantPart;
     orientation: TileOrientation;
@@ -487,8 +488,11 @@ export interface Settlement {
   realmId?: string;
   /** Which island (see `IslandLabel`) this settlement sits on, live mode only — used to gold-highlight the player's own island on the world map. */
   islandId?: string;
-  /** Live mode: how the owner stands to the player when not the player (`guild` = same guild, `treaty` = guild with an active peace treaty). Absent = own or rival, decided by `ownerId`. */
-  relation?: 'guild' | 'treaty';
+  /**
+   * Live mode: how the owner stands to the player, as the server reports it (`mine` = the player's own, `guild` = same guild,
+   * `treaty` = guild with an active peace treaty). Absent = a rival (or demo, where `ownerId` decides).
+   */
+  relation?: 'mine' | 'guild' | 'treaty';
   /**
    * Live mode: the hex the server says the label goes on (the centre for an own settlement and a rival whose centre is explored,
    * else the explored building of a rival closest to its centre). Absent (demo, docs examples) = the centre. Read through

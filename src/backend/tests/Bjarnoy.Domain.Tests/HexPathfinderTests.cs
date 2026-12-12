@@ -33,7 +33,32 @@ public class HexPathfinderTests
     }
 
     [Fact]
-    public void Search_that_finds_its_route_reports_how_many_nodes_it_expanded()
+    public void Search_that_hits_its_limit_reports_how_far_it_got_towards_the_goal()
+    {
+        var from = new HexCoord(0, 0);
+        var to = new HexCoord(20, 0);
+
+        var small = HexPathfinder.Search(from, to, AllGrass(), isLandUnit: true, maxExpandedNodes: 5);
+        var larger = HexPathfinder.Search(from, to, AllGrass(), isLandUnit: true, maxExpandedNodes: 12);
+
+        // Open grass: the search heads straight for the goal, so each expansion gains about one hex of the 20.
+        Assert.True(small.LimitReached && larger.LimitReached);
+        Assert.InRange(small.Progress, 0.2, 0.35);
+        Assert.True(larger.Progress > small.Progress);
+        Assert.InRange(larger.Progress, 0.4, 0.7);
+    }
+
+    [Fact]
+    public void Search_that_is_not_cut_short_reports_no_progress()
+    {
+        var found = HexPathfinder.Search(new HexCoord(0, 0), new HexCoord(4, 0), AllGrass(), isLandUnit: true);
+
+        Assert.False(found.LimitReached);
+        Assert.Equal(0, found.Progress);
+    }
+
+    [Fact]
+    public void Search_that_is_not_cut_short_reports_how_many_nodes_it_expanded()
     {
         var search = HexPathfinder.Search(new HexCoord(0, 0), new HexCoord(4, 0), AllGrass(), isLandUnit: true);
 
@@ -690,6 +715,36 @@ public class HexPathfinderTests
         Assert.Equal([0.0, 0.5, 1.5, 2.5], HexPathfinder.EdgeHours(path, Sand, 1.0, isLandUnit: false));
         Assert.Equal(HexPathfinder.FleetSandCost, 2.0);
         Assert.Equal(path, HexPathfinder.FindPath(path[0], path[^1], Sand, isLandUnit: false));
+    }
+
+    [Fact]
+    public void A_fleet_pays_no_sand_price_on_a_river_hex_whatever_ground_lies_under_it()
+    {
+        var path = Line(4);
+        Terrain Sand(HexCoord c) => c.Q == 3 ? Terrain.Sand : Terrain.Sea;
+        bool River(HexCoord c) => c.Q == 3;
+
+        // The river replaces the sand: the endpoint costs the flat 1.0 of any other land, as on grass.
+        var hours = HexPathfinder.CumulativeHours(path, Sand, hexesPerHour: 1.0, isLandUnit: false, isRiver: River);
+        var edges = HexPathfinder.EdgeHours(path, Sand, 1.0, isLandUnit: false, isRiver: River);
+
+        Assert.Equal([0.0, 1.0, 2.0, 3.0], hours);
+        Assert.Equal([0.0, 0.5, 1.5, 2.5], edges);
+        Assert.Equal(path, HexPathfinder.FindPath(path[0], path[^1], Sand, isLandUnit: false, isRiver: River));
+
+        // The same hex without the river is still the sand beach it is stored as.
+        Assert.Equal([0.0, 1.0, 2.0, 3.5], HexPathfinder.CumulativeHours(path, Sand, hexesPerHour: 1.0, isLandUnit: false));
+    }
+
+    [Fact]
+    public void A_fleet_pushing_off_a_river_hex_over_sand_pays_no_sand_price_either()
+    {
+        Terrain Harbour(HexCoord c) => c.Q == 0 ? Terrain.Sand : Terrain.Sea;
+        var path = Line(3);
+
+        var hours = HexPathfinder.CumulativeHours(path, Harbour, hexesPerHour: 1.0, isLandUnit: false, isRiver: c => c.Q == 0);
+
+        Assert.Equal([0.0, 1.0, 2.0], hours);
     }
 
     [Fact]

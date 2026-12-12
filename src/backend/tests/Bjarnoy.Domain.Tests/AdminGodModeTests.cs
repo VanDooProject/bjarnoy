@@ -139,6 +139,43 @@ public sealed class AdminGodModeTests
     }
 
     [Fact]
+    public void Admin_edit_dropping_a_waiting_head_starts_the_smaller_order_behind_it()
+    {
+        // Longhouse level 4: 3 slots. Two builds run, the longhouse upgrade (2 slots) waits at the head, a one-slot build
+        // waits behind it although the free slot would fit it.
+        var centre = new HexCoord(0, 0);
+        var (production, capacity) = BuildingCatalogue.Totals([(BuildingType.Longhouse, 4)]);
+        var settlement = new Settlement
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Bjornstad",
+            Centre = centre,
+            Buildings = [new PlacedBuilding(centre, BuildingType.Longhouse, 4)],
+            Resources = ResourcePool.Create(ResourceAmounts.Uniform(1_000_000), production, capacity, Start),
+        };
+        var running1 = settlement.PlanBuild(BuildingType.ReindeerHerder, new HexCoord(1, 0), Terrain.Grass, Start, Guid.CreateVersion7(), maxWaitingOrders: 3);
+        var s1 = settlement.Enqueue(running1.Order!, Start);
+        var running2 = s1.PlanBuild(BuildingType.ReindeerHerder, new HexCoord(-1, 0), Terrain.Grass, Start, Guid.CreateVersion7(), maxWaitingOrders: 3);
+        var s2 = s1.Enqueue(running2.Order!, Start);
+        var head = s2.PlanBuild(BuildingType.Longhouse, centre, Terrain.Grass, Start, Guid.CreateVersion7(), maxWaitingOrders: 3);
+        var s3 = s2.Enqueue(head.Order!, Start);
+        var behind = s3.PlanBuild(BuildingType.ReindeerHerder, new HexCoord(0, 1), Terrain.Grass, Start, Guid.CreateVersion7(), maxWaitingOrders: 3);
+        var s4 = s3.Enqueue(behind.Order!, Start);
+        Assert.True(s4.Queue.Single(o => o.Id == head.Order!.Id).IsWaiting);
+        Assert.True(s4.Queue.Single(o => o.Id == behind.Order!.Id).IsWaiting);
+
+        var now = Start + TimeSpan.FromMinutes(1);
+        var edited = s4.PlaceBuilding(centre, BuildingType.Longhouse, 4, Terrain.Grass, false, now, terrainAt: Grass);
+
+        Assert.True(edited.Accepted);
+        var queue = edited.Settlement!.Queue;
+        Assert.DoesNotContain(queue, o => o.Id == head.Order!.Id);
+        var started = queue.Single(o => o.Id == behind.Order!.Id);
+        Assert.False(started.IsWaiting);
+        Assert.Equal(now, started.StartedAt);
+    }
+
+    [Fact]
     public void Placing_a_building_puts_it_on_an_empty_claimed_hex()
     {
         var settlement = NewSettlement();
@@ -173,6 +210,78 @@ public sealed class AdminGodModeTests
         var noSuchLevel = settlement.PlaceBuilding(
             new HexCoord(1, 0), BuildingType.ReindeerHerder, 999, Terrain.Grass, false, Start, terrainAt: Grass);
         Assert.Equal(AdminBuildingEditRejection.InvalidLevel, noSuchLevel.Rejection);
+    }
+
+    [Fact]
+    public void Placing_an_ordinary_building_on_a_river_hex_succeeds_with_a_warning()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        // The ground under a stream is grass, but the river replaces it: the normal rules refuse an ordinary building here.
+        var onRiver = settlement.PlaceBuilding(
+            coord, BuildingType.ReindeerHerder, level: 3, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+        var onLand = settlement.PlaceBuilding(
+            coord, BuildingType.ReindeerHerder, level: 3, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass);
+
+        Assert.True(onRiver.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, onRiver.Warning);
+        Assert.Contains(onRiver.Settlement!.Buildings, b => b.Coord == coord && b.Type == BuildingType.ReindeerHerder);
+        Assert.Equal(AdminBuildingEditWarning.None, onLand.Warning);
+    }
+
+    [Theory]
+    [InlineData(BuildingType.Palisade)]
+    [InlineData(BuildingType.PalisadeGate)]
+    public void Placing_a_wall_on_a_river_hex_succeeds_with_a_warning(BuildingType wall)
+    {
+        var result = NewSettlement().PlaceBuilding(
+            new HexCoord(1, 0), wall, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+
+        Assert.True(result.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, result.Warning);
+    }
+
+    [Fact]
+    public void A_river_building_warns_only_when_the_river_does_not_fit_it()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        var fits = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight);
+        // A stream or widening reports no shape (only a full-width river does): the sawmill has no art there.
+        var stream = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass, onRiverTile: true);
+        var spring = settlement.PlaceBuilding(
+            coord, BuildingType.Sawmill, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Spring);
+
+        Assert.Equal(AdminBuildingEditWarning.None, fits.Warning);
+        Assert.True(fits.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, stream.Warning);
+        Assert.True(stream.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, spring.Warning);
+        Assert.True(spring.Accepted);
+    }
+
+    [Fact]
+    public void A_bridge_on_a_river_that_is_not_wide_succeeds_with_a_warning()
+    {
+        var settlement = NewSettlement();
+        var coord = new HexCoord(1, 0);
+
+        var narrow = settlement.PlaceBuilding(
+            coord, BuildingType.Bridge, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight, isWideRiverAt: false);
+        var wide = settlement.PlaceBuilding(
+            coord, BuildingType.Bridge, level: 1, Terrain.Grass, isCoastalWater: false, Start, terrainAt: Grass,
+            onRiverTile: true, riverShapeAt: RiverTileShape.Straight, isWideRiverAt: true);
+
+        Assert.True(narrow.Accepted);
+        Assert.Equal(AdminBuildingEditWarning.PlacedOnRiverHex, narrow.Warning);
+        Assert.Equal(AdminBuildingEditWarning.None, wide.Warning);
     }
 
     [Fact]

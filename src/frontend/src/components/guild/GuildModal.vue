@@ -1,7 +1,6 @@
 <script setup lang="ts">
-// The guild/alliance view as a modal over whatever page was showing before —
-// see lib/modalRoute.ts and App.vue's own comment on the background-route
-// pattern. RouteModal.vue owns the dialog chrome (backdrop, close/back
+// The guild view as a modal over the current page (`?guild`) —
+// see lib/modalRoute.ts and App.vue. RouteModal.vue owns the dialog chrome (backdrop, close/back
 // button, desktop/mobile layout); GuildView.vue keeps all of its own data
 // loading and directory/detail logic untouched.
 import { useI18n } from 'vue-i18n';

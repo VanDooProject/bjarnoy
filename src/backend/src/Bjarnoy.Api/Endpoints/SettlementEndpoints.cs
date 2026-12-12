@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Economy;
 using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
@@ -92,6 +93,14 @@ public static class SettlementEndpoints
             .AddEndpointFilter<UserActivityEndpointFilter>()
             .WithConcurrencyRetry();
 
+        settlements.MapPost("/{settlementId:guid}/units/{orderId:guid}/cancel", CancelTraining)
+            .WithName("CancelTraining")
+            .WithSummary("Cancels an order of a building's training queue; the units not trained yet are refunded at 50 %.")
+            .AddEndpointFilter<ActiveUserEndpointFilter>()
+            .RequireSettlementOwner()
+            .AddEndpointFilter<UserActivityEndpointFilter>()
+            .WithConcurrencyRetry();
+
         settlements.MapPost("/{settlementId:guid}/units", TrainUnits)
             .WithName("TrainUnits")
             .WithSummary("Queues training a batch of units, charging their cost immediately.")
@@ -163,7 +172,8 @@ public static class SettlementEndpoints
         FoundSettlementRequest request,
         HttpContext httpContext,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -197,7 +207,7 @@ public static class SettlementEndpoints
 
             return TypedResults.Created(
                 $"/api/v1/settlements/{entity.Id}",
-                await SettlementResponse.ForOwnerAsync(db, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+                await SettlementResponse.ForOwnerAsync(db, players, entity, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
         }
 
         var problem = Problem(result.Rejection);
@@ -218,7 +228,7 @@ public static class SettlementEndpoints
     private static async Task<Results<Ok<SettlementResponse>, NotFound<ProblemDetails>>> Get(
         Guid settlementId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -249,7 +259,7 @@ public static class SettlementEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -332,7 +342,7 @@ public static class SettlementEndpoints
         SettlementService settlements,
         ExploredAreaService exploredArea,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -515,6 +525,22 @@ public static class SettlementEndpoints
         return result.Accepted ? TypedResults.NoContent() : TypedResults.NotFound();
     }
 
+    private static async Task<Results<NoContent, NotFound, Conflict<ProblemDetails>>> CancelTraining(
+        Guid settlementId,
+        Guid orderId,
+        SettlementService settlements,
+        CancellationToken cancellationToken)
+    {
+        var result = await settlements.CancelTrainingAsync(settlementId, orderId, cancellationToken);
+
+        if (result.WorldPaused)
+        {
+            return TypedResults.Conflict(WorldPausedProblem());
+        }
+
+        return result.Accepted ? TypedResults.NoContent() : TypedResults.NotFound();
+    }
+
     private static async Task<Results<Accepted<TrainUnitsResponse>, NotFound,
         Conflict<ProblemDetails>, BadRequest<ProblemDetails>>> TrainUnits(
         Guid settlementId,
@@ -606,7 +632,8 @@ public static class SettlementEndpoints
         Guid settlementId,
         RenameSettlementRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -634,14 +661,15 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> ClaimQuest(
         Guid settlementId,
         string questId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -672,7 +700,7 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> SlotRune(
@@ -680,7 +708,8 @@ public static class SettlementEndpoints
         Guid runeId,
         SlotRuneRequest request,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
@@ -689,24 +718,25 @@ public static class SettlementEndpoints
         var result = await settlements.SlotRuneAsync(
             settlementId, runeId, new HexCoord(request.Q, request.R), cancellationToken);
 
-        return await RuneResultToResponse(result, db, time, cancellationToken);
+        return await RuneResultToResponse(result, db, players, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> UnslotRune(
         Guid settlementId,
         Guid runeId,
         SettlementService settlements,
-        GameDbContext db,
+        WorldDbContext db,
+        IPlayerDirectory players,
         TimeProvider time,
         CancellationToken cancellationToken)
     {
         var result = await settlements.UnslotRuneAsync(settlementId, runeId, cancellationToken);
 
-        return await RuneResultToResponse(result, db, time, cancellationToken);
+        return await RuneResultToResponse(result, db, players, time, cancellationToken);
     }
 
     private static async Task<Results<Ok<SettlementResponse>, NotFound, Conflict<ProblemDetails>>> RuneResultToResponse(
-        RuneResult result, GameDbContext db, TimeProvider time, CancellationToken cancellationToken)
+        RuneResult result, WorldDbContext db, IPlayerDirectory players, TimeProvider time, CancellationToken cancellationToken)
     {
         if (result.Outcome == RuneOutcome.SettlementNotFound)
         {
@@ -725,7 +755,7 @@ public static class SettlementEndpoints
 
         var clock = result.Clock!.Value;
         return TypedResults.Ok(
-            await SettlementResponse.ForOwnerAsync(db, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
+            await SettlementResponse.ForOwnerAsync(db, players, result.Settlement!, clock, clock.ToGameTime(time.GetUtcNow()), cancellationToken));
     }
 
     private static string DescribeRune(RuneOutcome outcome) => outcome switch
@@ -913,7 +943,7 @@ public static class SettlementEndpoints
         BuildRejection.NotEnoughResources =>
             "Not enough resources (some may be reserved for queued construction).",
         BuildRejection.LonghouseTooLow => "The longhouse is not high enough level yet.",
-        BuildRejection.QueueFull => $"The waiting queue is full (max {Settlement.MaxWaitingOrders}).",
+        BuildRejection.QueueFull => "The waiting queue is full.",
         BuildRejection.AlreadyQueuedOnHex => "That hex is already at its construction-order limit.",
         BuildRejection.MaxLevelReached => "That building is already at its maximum level.",
         BuildRejection.LevelSkipped => "Levels must be built in order.",
@@ -937,6 +967,8 @@ public static class SettlementEndpoints
         BuildRejection.LonghouseCannotBeRazed => "The longhouse cannot be razed.",
         BuildRejection.NoFreeSlot =>
             "Every construction slot is busy. Premium settlements can queue extra builds to wait for a free slot.",
+        BuildRejection.QueueLockedWithoutPremium =>
+            "Your waiting builds stay in the queue and start as slots free up, but without Premium you can't add new ones until all of them have started.",
         _ => "Refused.",
     };
 
@@ -972,6 +1004,7 @@ public static class SettlementEndpoints
             "The building that trains this unit stands outside your realm and has no function until your realm reaches it again.",
         TrainRejection.WrongBuilding => "There is no building that trains this unit on that hex.",
         TrainRejection.PremiumRequired => "Splitting an order for the fastest finish needs premium.",
+        TrainRejection.BuildingLevelTooLow => "This building is too low a level to train that unit.",
         _ => "Refused.",
     };
 

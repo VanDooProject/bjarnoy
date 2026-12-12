@@ -19,7 +19,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -116,7 +116,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var worldId = await CreateWorldAsync();
 
         var before = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
 
         Assert.Empty(before!.WeeklyWindows);
         Assert.Equal(8, before.Boards.Count);
@@ -138,7 +138,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         await RefreshBoardsAsync(worldId);
 
         var after = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
 
         var userScore = Assert.Single(after!.Boards, b => b.Scope == "user" && b.Category == "score");
         Assert.True(userScore.Available);
@@ -181,12 +181,12 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         await RefreshBoardsAsync(worldId);
 
         var anonymous = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         Assert.All(anonymous!.Boards, b => Assert.Null(b.MyRank));
 
         Authorize(client, token);
         var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(2, Assert.Single(directory!.Boards, b => b.Scope == "user" && b.Category == "score").MyRank);
         Assert.Equal(
@@ -208,7 +208,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Authorize(client, token);
 
         var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         Assert.All(directory!.Boards, b => Assert.Null(b.MyRank));
     }
 
@@ -245,7 +245,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
     private async Task<LeaderboardDirectoryResponse> DirectoryAsync(HttpClient client, Guid worldId) =>
         (await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct))!;
 
     /// <summary>A world with <paramref name="closedWindows"/> closed weekly windows on the weekly score board.</summary>
     private async Task<Guid> WorldWithClosedWindowsAsync(HttpClient client, int closedWindows)
@@ -408,7 +408,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         {
             var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
                 $"/api/v1/worlds/{worldId}/leaderboards/user/score?afterRank={afterRank}&pageSize=2",
-                SqliteApiFixture.StrictJson, Ct);
+                ApiFixture.StrictJson, Ct);
 
             Assert.True(page!.Available);
             if (page.Items.Count == 0)
@@ -434,7 +434,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var settlements = await BuildUserBoardAsync(client, worldId, [4, 4]);
 
         var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/score", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/score", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(2, page!.Items.Count);
         var expectedOrder = settlements.Select(s => s.UserId).Order().ToList();
@@ -465,7 +465,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Authorize(client, await FindTokenForOwnerAsync(target.Id));
 
         var me = await client.GetFromJsonAsync<LeaderboardMeResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/score/me", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/score/me", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(4, me!.MyRank);
         Assert.Equal(7, me.Items.Count); // radius 3 both sides, all in range 1..7.
@@ -517,7 +517,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Authorize(client, token);
         var me = await client.GetFromJsonAsync<LeaderboardMeResponse>(
             $"/api/v1/worlds/{worldId}/leaderboards/settlement/biggestSettlement/me",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
 
         Assert.Equal(1, me!.MyRank); // higher level -> higher score -> rank 1.
         Assert.Contains(me.Items, i => i.SubjectId == settlement.Id);
@@ -571,7 +571,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var (settlement, _) = (await BuildUserBoardAsync(client, worldId, [5]))[0]; // score 15
 
         var before = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         Assert.Empty(before!.WeeklyWindows);
         AssertDark(before.Boards, "user", "weeklyScoreGained", "noWeeklyWindowsYet");
 
@@ -581,7 +581,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         // Closed windows are listed for premium callers (week history is a premium feature).
         Authorize(client, await TierTokenAsync(client, premium: true));
         var after = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         var window = Assert.Single(after!.WeeklyWindows);
         Assert.Equal(window.PeriodStart + LeaderboardService.WeeklyWindowLength, window.PeriodEnd);
 
@@ -605,12 +605,12 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         // Naming a past window is week history: premium only.
         Authorize(client, await TierTokenAsync(client, premium: true));
         var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         var window = Assert.Single(directory!.WeeklyWindows);
 
         var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
             $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained?periodStart={Uri.EscapeDataString(window.PeriodStart.ToString("O"))}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
 
         Assert.True(page!.Available);
         Assert.True(page.IsFinal);
@@ -621,7 +621,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
         // The "current" (no periodStart) read falls back to the same, most recently closed window.
         var current = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained", ApiFixture.StrictJson, Ct);
         Assert.True(current!.IsFinal);
         Assert.Equal(window.PeriodStart, current.PeriodStart);
     }
@@ -639,7 +639,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         await CloseDueWindowsAsync(worldId);
 
         var firstPage = await client.GetFromJsonAsync<WeeklyStatsPageResponse>(
-            $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, firstPage!.Items.Count);
         Assert.NotNull(firstPage.NextCursor);
         // Newest first: the most recent window's period starts latest.
@@ -647,7 +647,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
         var secondPage = await client.GetFromJsonAsync<WeeklyStatsPageResponse>(
             $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2&cursor={firstPage.NextCursor}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         Assert.Single(secondPage!.Items);
         Assert.Null(secondPage.NextCursor);
         Assert.True(firstPage.Items[^1].PeriodStart > secondPage.Items[0].PeriodStart);

@@ -22,7 +22,7 @@ public sealed class InlandLakeEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -92,12 +92,12 @@ public sealed class InlandLakeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task The_dockyard_is_refused_on_an_inland_lake_shore()
+    public async Task The_harbour_is_refused_on_an_inland_lake_shore()
     {
         var (client, _, settlement, _, hexes) = await SetUpAsync();
         using var _ = client;
 
-        var response = await Build(client, settlement.Id, "dockyard", hexes["shore"]);
+        var response = await Build(client, settlement.Id, "harbour", hexes["shore"]);
 
         Assert.Equal("TerrainNotAllowed", await response.RejectionAsync(Ct));
     }

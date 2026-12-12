@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using Bjarnoy.Infrastructure.Entities;
 
 namespace Bjarnoy.Api.Contracts;
@@ -64,3 +65,65 @@ public sealed record AuthResponse(string AccessToken, string RefreshToken, UserR
 
 /// <param name="Error">Machine-readable — <c>"user_banned"</c> or <c>"user_locked"</c>.</param>
 public sealed record AuthErrorResponse(string Error);
+
+public sealed record ExternalProviderInfo(string Id, string Name);
+
+public sealed record ExternalProvidersResponse(IReadOnlyList<ExternalProviderInfo> Providers);
+
+public sealed record ExternalStartRequest(
+    [property: Required] string Intent,
+    [property: MaxLength(2000)] string? ReturnUrl = null,
+    [property: MaxLength(200)] string? ExistingOwnerId = null);
+
+/// <param name="BrowserNonce">Kept by the browser that started the flow and sent back to <c>/complete</c>.</param>
+public sealed record ExternalStartResponse(string RedirectUrl, string BrowserNonce);
+
+public sealed record ExternalCompleteRequest(
+    [property: Required] string Code,
+    [property: Required] string BrowserNonce,
+    string? UserName = null);
+
+/// <param name="Status"><c>signedIn</c>, <c>nameRequired</c> or <c>linked</c>; the other fields are set per status.</param>
+public sealed record ExternalCompleteResponse(
+    string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AuthResponse? Auth = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReturnUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Provider = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SuggestedUserName = null);
+
+public sealed record ExternalLinkResponse(string Provider, string DisplayName, DateTimeOffset LinkedAt);
+
+public sealed record ExternalLinksResponse(bool HasPassword, IReadOnlyList<ExternalLinkResponse> Links);
+
+public sealed record SetPasswordRequest(
+    [property: Required, MinLength(8), MaxLength(200)] string NewPassword,
+    [property: MaxLength(200)] string? CurrentPassword = null);
+
+public sealed record TwoFactorStatusResponse(bool Enabled, int RecoveryCodesLeft);
+
+/// <param name="Password">The current password; required when the account has one.</param>
+public sealed record TwoFactorSetupRequest([property: MaxLength(200)] string? Password = null);
+
+/// <param name="Secret">The base32 secret, for typing into an authenticator app by hand.</param>
+/// <param name="OtpauthUri">What the QR code encodes.</param>
+public sealed record TwoFactorSetupResponse(string Secret, string OtpauthUri);
+
+/// <param name="Code">An authenticator code, or (where allowed) a recovery code.</param>
+public sealed record TwoFactorCodeRequest([property: Required, MaxLength(64)] string Code);
+
+/// <param name="RefreshToken">
+/// The caller's own refresh token: switching on revokes every other session of the account and keeps this one.
+/// Without it all sessions are revoked.
+/// </param>
+public sealed record TwoFactorEnableRequest(
+    [property: Required, MaxLength(64)] string Code,
+    [property: MaxLength(200)] string? RefreshToken = null);
+
+public sealed record TwoFactorRecoveryCodesResponse(IReadOnlyList<string> RecoveryCodes);
+
+/// <summary>The answer of <c>POST /auth/login</c> when the account needs a code: <c>Status</c> is <c>twoFactorRequired</c>.</summary>
+public sealed record TwoFactorRequiredResponse(string Status, string Challenge);
+
+public sealed record TwoFactorLoginRequest(
+    [property: Required, MaxLength(200)] string Challenge,
+    [property: Required, MaxLength(64)] string Code);

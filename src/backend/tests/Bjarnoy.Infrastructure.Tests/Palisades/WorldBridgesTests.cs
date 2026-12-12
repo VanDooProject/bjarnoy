@@ -5,7 +5,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Palisades;
@@ -16,30 +16,31 @@ public sealed class WorldBridgesTests : IDisposable
     private static readonly HexCoord SpanHex = new(3, 0);
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldBridgesTests()
+    public WorldBridgesTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private static UserEntity AddUser(GameDbContext db)
+    private static UserEntity AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"u-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user;
     }
 
-    private static GuildEntity AddGuild(GameDbContext db, Guid worldId, string tag, params UserEntity[] members)
+    private static GuildEntity AddGuild(WorldDbContext db, Guid worldId, string tag, params UserEntity[] members)
     {
         var guild = new GuildEntity { WorldId = worldId, Name = tag, Tag = tag };
         foreach (var m in members)
@@ -51,7 +52,7 @@ public sealed class WorldBridgesTests : IDisposable
         return guild;
     }
 
-    private static void AddTreaty(GameDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
+    private static void AddTreaty(WorldDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
         db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
         {
             ProposerGuildId = proposer.Id,
@@ -61,7 +62,7 @@ public sealed class WorldBridgesTests : IDisposable
         });
 
     private static async Task<(WorldEntity World, UserEntity Owner, SettlementEntity Settlement)> SeedAsync(
-        GameDbContext db, int level, params UserEntity[] extraGuildmates)
+        WorldDbContext db, int level, params UserEntity[] extraGuildmates)
     {
         var world = new WorldEntity { Name = $"W-{Guid.NewGuid():N}", MaxPlayers = 10 };
         db.Worlds.Add(world);
@@ -130,6 +131,33 @@ public sealed class WorldBridgesTests : IDisposable
     }
 
     [Fact]
+    public async Task A_bear_rapids_camp_hex_is_a_ford_at_the_stream_price_and_a_standing_bridge_on_it_wins()
+    {
+        await using var db = CreateContext();
+        var (world, owner, settlement) = await SeedAsync(db, level: 0);
+        var island = await db.Islands.SingleAsync(i => i.WorldId == world.Id, Ct);
+        island.Camps =
+        [
+            new CampRecord(SpanHex.Q, SpanHex.R, CampFamilies.Bearrapids, 1, 0),
+            new CampRecord(5, 5, CampFamilies.Wolfden, 1, 0),
+        ];
+        await db.SaveChangesAsync(Ct);
+
+        // Only the bear rapids hex is a ford; the foundation on it opens nothing, so the ford's price applies.
+        var forded = await WorldBridges.IndexAsync(db, world.Id, _ => Terrain.Grass, DateTimeOffset.UtcNow, Ct);
+        Assert.False(forded.IsEmpty);
+        Assert.Equal(9.0, forded.CrossingCost(SpanHex, owner.Id));
+        Assert.Null(forded.CrossingCost(new HexCoord(5, 5), owner.Id));
+
+        // A king's bridge on the ford hex wins over the ford.
+        var building = await db.PlacedBuildings.SingleAsync(b => b.SettlementId == settlement.Id, Ct);
+        building.Level = 3;
+        await db.SaveChangesAsync(Ct);
+        var bridged = await WorldBridges.IndexAsync(db, world.Id, _ => Terrain.Grass, DateTimeOffset.UtcNow, Ct);
+        Assert.Equal(1.5, bridged.CrossingCost(SpanHex, Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task The_route_index_hands_a_land_army_both_the_walls_and_the_bridges_of_its_world()
     {
         await using var db = CreateContext();
@@ -150,7 +178,7 @@ public sealed class WorldBridgesTests : IDisposable
         QueuedAt = T0, BaseDuration = TimeSpan.FromHours(1), StartedAt = T0, CompletesAt = completesAt,
     };
 
-    private static async Task<(WorldEntity World, SettlementEntity Settlement)> SeedWorldAsync(GameDbContext db)
+    private static async Task<(WorldEntity World, SettlementEntity Settlement)> SeedWorldAsync(WorldDbContext db)
     {
         var world = new WorldEntity { Name = $"W-{Guid.NewGuid():N}", MaxPlayers = 10 };
         db.Worlds.Add(world);

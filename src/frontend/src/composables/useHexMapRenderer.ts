@@ -55,6 +55,7 @@ export function useHexMapRenderer(
   let stopWaterMotionWatch: (() => void) | null = null;
   let stopLakeMotionWatch: (() => void) | null = null;
   let stopFogMotionWatch: (() => void) | null = null;
+  let stopHudMotionWatch: (() => void) | null = null;
   let stopCoverWatch: (() => void) | null = null;
   // Bumped on every (re)mount attempt and on unmount, so a mount that
   // resolves after being superseded (retry, or the component going away)
@@ -72,6 +73,8 @@ export function useHexMapRenderer(
     stopLakeMotionWatch = null;
     stopFogMotionWatch?.();
     stopFogMotionWatch = null;
+    stopHudMotionWatch?.();
+    stopHudMotionWatch = null;
     stopCoverWatch?.();
     stopCoverWatch = null;
     r?.destroy();
@@ -128,6 +131,10 @@ export function useHexMapRenderer(
       immediate: true,
     });
     stopFogMotionWatch = watch(() => motionPreferences.fogEnabled, (enabled) => r.setFogMotion(enabled), {
+      immediate: true,
+    });
+    // The mill reach overlay draws and pops, or only fades when the HUD motion setting is off.
+    stopHudMotionWatch = watch(() => motionPreferences.hudEnabled, (enabled) => r.setHudMotion(enabled), {
       immediate: true,
     });
     // Stop the ticker while an opaque surface (phone route modal) hides the map.

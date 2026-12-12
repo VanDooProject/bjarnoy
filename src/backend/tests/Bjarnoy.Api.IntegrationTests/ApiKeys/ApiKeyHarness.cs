@@ -186,10 +186,10 @@ internal sealed class ApiKeyHarness(BjarnoyApiFactory factory)
     });
 }
 
-/// <summary>Base for the SQLite API key suites: one fresh application (and clock) per test.</summary>
+/// <summary>Base for the API key suites: one fresh application (and clock) per test.</summary>
 public abstract class ApiKeyTestBase : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     internal ApiKeyHarness Harness { get; }
 

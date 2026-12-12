@@ -26,7 +26,8 @@ public class BogGenerationGoldenTests
             land[tiles[i]] = Enum.Parse<Terrain>(scenario.Tiles[i][2].GetString()!, ignoreCase: true);
         }
 
-        var options = TestWorlds.Options(scenario.WorldSeed);
+        // The fixture's islands are version-1 terrain: pin the version, the default world is version 2.
+        var options = TestWorlds.Options(scenario.WorldSeed) with { GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
         var actual = RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, scenario.IslandIndex);
 

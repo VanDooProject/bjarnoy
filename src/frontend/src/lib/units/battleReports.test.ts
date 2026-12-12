@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildingLabel,
-  isUnread,
   isVictoryFor,
   missionLabel,
   outcomeLabel,
   reportSummaryLine,
   siegeSummaryLine,
   totalLoot,
-  unreadCount,
 } from './battleReports';
 
 const baseReport = {
@@ -17,10 +15,10 @@ const baseReport = {
   winner: 'attacker',
   mission: 'attack',
   attackerLines: [
-    { unit: 'spearman', sent: 10, lost: 4, survived: 6 },
-    { unit: 'axeman', sent: 5, lost: 1, survived: 4 },
+    { unit: 'spearman', sent: 10, lost: 4, survived: 6, volleyLost: 0 },
+    { unit: 'axeman', sent: 5, lost: 1, survived: 4, volleyLost: 0 },
   ],
-  defenderLines: [{ unit: 'thrall', lost: 8, survived: 2 }],
+  defenderLines: [{ unit: 'thrall', lost: 8, survived: 2, volleyLost: 0 }],
   lootTaken: { wood: 50, stone: 0, food: 20, iron: 0 },
 };
 
@@ -73,8 +71,8 @@ describe('reportSummaryLine for a fleet', () => {
   const fleet = {
     ...baseReport,
     shipFight: {
-      attackerLines: [{ unit: 'fireship', sent: 30, lost: 4, survived: 26 }],
-      defenderLines: [{ unit: 'longship', lost: 2, survived: 0 }],
+      attackerLines: [{ unit: 'firehulk', sent: 30, lost: 4, survived: 26, volleyLost: 0 }],
+      defenderLines: [{ unit: 'snekkja', lost: 2, survived: 0, volleyLost: 0 }],
     },
     drowned: [{ count: 20 }],
     fireShipsBurned: 10,
@@ -126,26 +124,5 @@ describe('siegeSummaryLine', () => {
     expect(
       siegeSummaryLine({ targetType: 'longhouse', levelBefore: 1, levelAfter: 0, settlementRazed: true }),
     ).toBe('Longhouse destroyed — settlement razed');
-  });
-});
-
-describe('isUnread / unreadCount', () => {
-  const earlier = { occurredAt: '2026-08-29T10:00:00.000Z' };
-  const later = { occurredAt: '2026-08-29T12:00:00.000Z' };
-
-  it('everything is unread when nothing has been seen yet', () => {
-    expect(isUnread(earlier, null)).toBe(true);
-  });
-
-  it('a report before the last-seen timestamp is read', () => {
-    expect(isUnread(earlier, '2026-08-29T11:00:00.000Z')).toBe(false);
-  });
-
-  it('a report after the last-seen timestamp is unread', () => {
-    expect(isUnread(later, '2026-08-29T11:00:00.000Z')).toBe(true);
-  });
-
-  it('counts only the unread ones', () => {
-    expect(unreadCount([earlier, later], '2026-08-29T11:00:00.000Z')).toBe(1);
   });
 });
