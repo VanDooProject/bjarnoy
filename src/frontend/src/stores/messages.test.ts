@@ -189,17 +189,17 @@ describe('messages store', () => {
     expect(store.goneIds).toEqual(['still-gone']);
   });
 
-  it('knows the player is in a guild from the guild chat, or asks the server once (403: no guild)', async () => {
+  it('knows from the list whether the player is in a guild: a guild chat says yes, a fully loaded list without one says no, an unfinished list does not know', async () => {
     const store = useMessagesStore();
-    api.listConversations.mockResolvedValue({ items: [conversationItem('gc', 0, { kind: 'guild' })], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
+    expect(store.knownInGuild).toBeNull();
+    api.listConversations.mockResolvedValue({ items: [conversation('a')], page: 1, pageSize: CONVERSATIONS_PAGE_SIZE });
     await store.load();
-    expect(store.inGuild).toBe(true);
+    expect(store.knownInGuild).toBe(false);
 
-    const other = (setActivePinia(createPinia()), useMessagesStore());
-    api.getGroupCandidates.mockRejectedValue(new ApiError(403, undefined));
-    await other.probeGuild();
-    await other.probeGuild();
-    expect(other.inGuild).toBe(false);
-    expect(api.getGroupCandidates).toHaveBeenCalledTimes(1);
+    store.hasMore = true;
+    expect(store.knownInGuild).toBeNull();
+
+    store.items = [...store.items, conversationItem('gc', 0, { kind: 'guild' })];
+    expect(store.knownInGuild).toBe(true);
   });
 });
