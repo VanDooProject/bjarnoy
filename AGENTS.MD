@@ -389,6 +389,13 @@
   branch because of the naming rule") — that's expected. Only tell me when
   you did **not** follow a rule, and why
 
+## what my words mean
+- "finish" means fixed and done: the goal reached (bug fixed, feature built, CI green, PR merged where that is the goal).
+  Not just ended, stopped, reported or handed off. "finish the PR" is not "write a summary of what's left"
+- "all" means all within the current context (this session, chat, thread or topic), never everything in the repo:
+  "merge/close all PRs" means the PRs of this session/chat, not every open PR of the repo. Same for issues, branches,
+  sessions and tasks. If the context is unclear, ask before acting on anything outside it
+
 # sandbox tooling (Claude Code cloud sessions)
 - the cloud sandbox does **not** come with the .NET SDK preinstalled, and
   Microsoft's own CDN (`builds.dotnet.microsoft.com`, used by
