@@ -48,12 +48,26 @@ public static class PlayerRealms
 
     /// <summary>
     /// <see cref="ForWorldAsync"/> together with who holds each hex (<see cref="ClaimHolders"/>): the one resolve a request does when
-    /// it asks about hexes of several islands.
+    /// it asks about hexes of several islands. Kept in memory with the <c>world_claim_state.version</c> it was resolved from
+    /// (<see cref="ResolvedClaimsCache"/>): the version row is read, and the world resolved only when it changed.
     /// </summary>
     public static async Task<ResolvedClaims> ResolveWorldAsync(
         WorldDbContext dbContext, Guid worldId, DateTimeOffset now, IGiantIndex? giants = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, ResolvedClaimsCache? cache = null)
     {
+        cache ??= ResolvedClaimsCache.Shared;
+
+        // The version is read before the rows it vouches for: a write in between makes the entry look older, never newer.
+        var version = await dbContext.WorldClaimStates
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => (Guid?)s.Version)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        if (version is { } known && cache.TryGet(worldId, known, out var cached))
+        {
+            return cached;
+        }
+
         var rows = await dbContext.Settlements
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
@@ -69,12 +83,18 @@ public static class PlayerRealms
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return await ResolveStoredAsync(
+        var resolved = await ResolveStoredAsync(
             dbContext, worldId,
             [.. rows.Select(r => new Row(
                 r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
                 [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))],
             now, giants, cancellationToken).ConfigureAwait(false);
+        if (version is { } stored)
+        {
+            cache.Set(worldId, stored, resolved);
+        }
+
+        return resolved;
     }
 
     /// <summary>

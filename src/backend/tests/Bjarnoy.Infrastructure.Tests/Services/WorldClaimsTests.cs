@@ -308,4 +308,58 @@ public sealed class WorldClaimsTests : IDisposable
 
         Assert.Empty(bus.Published);
     }
+
+    [Fact]
+    public async Task Readers_resolve_a_world_again_only_when_its_claim_version_changed()
+    {
+        var (worldId, _) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var cache = new ResolvedClaimsCache();
+
+        await using var db = NewContext();
+        var first = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: cache, cancellationToken: Ct);
+        Assert.Same(first, await PlayerRealms.ResolveWorldAsync(db, worldId, T0.AddMinutes(1), cache: cache, cancellationToken: Ct));
+
+        // Same version: the cached claims are served (the settlement table is not read again).
+        await GiveBATowerAsync(worldId);
+        Assert.Same(first, await PlayerRealms.ResolveWorldAsync(db, worldId, T0.AddMinutes(2), cache: cache, cancellationToken: Ct));
+        Assert.False(first.Realms[IdB].IsTowerConnected(IdB, new HexCoord(2, 0)));
+
+        // A write of the world's claims gives it a new version: the next read resolves again.
+        await RecomputeAsync(worldId, T0.AddMinutes(10));
+        var after = await PlayerRealms.ResolveWorldAsync(db, worldId, T0.AddMinutes(11), cache: cache, cancellationToken: Ct);
+        Assert.NotSame(first, after);
+        Assert.True(after.Realms[IdB].IsTowerConnected(IdB, new HexCoord(2, 0)));
+        Assert.Equal(1, cache.Count);
+    }
+
+    [Fact]
+    public async Task A_world_whose_claims_were_never_written_is_not_cached()
+    {
+        var (worldId, _) = await SeedAsync();
+        var cache = new ResolvedClaimsCache();
+
+        await using var db = NewContext();
+        await PlayerRealms.ResolveWorldAsync(db, worldId, T0, cache: cache, cancellationToken: Ct);
+
+        Assert.Equal(0, cache.Count);
+    }
+
+    [Fact]
+    public void The_cache_holds_a_bounded_number_of_worlds_and_drops_the_one_used_longest_ago()
+    {
+        var cache = new ResolvedClaimsCache(2);
+        var claims = new PlayerRealms.ResolvedClaims(new Dictionary<Guid, ConnectedRealm>(), ClaimHolders.Empty);
+        var (w1, w2, w3, version) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        cache.Set(w1, version, claims);
+        cache.Set(w2, version, claims);
+        Assert.True(cache.TryGet(w1, version, out _));
+        cache.Set(w3, version, claims);
+
+        Assert.Equal(2, cache.Count);
+        Assert.True(cache.TryGet(w1, version, out _));
+        Assert.False(cache.TryGet(w2, version, out _));
+        Assert.False(cache.TryGet(w1, Guid.CreateVersion7(), out _));
+    }
 }
