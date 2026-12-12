@@ -78,7 +78,7 @@ import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
-import { MotionClock, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, MotionClock, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -2915,10 +2915,10 @@ export class HexMapRenderer {
   private renderRequested = true;
   // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
   private readonly shaderWatch = new ShaderStateWatch();
-  // The 30 fps cap of the building clips; see onTick.
+  // The 30 fps clock of the fog's reveal cross-fade (`motionNowMs`); see onTick.
   private readonly motionClock = new MotionClock();
-  // The 10 fps cap of the slow motion (sea, river, the world map's wave squiggles, lake gusts, fog drift): `mapAnimMs`,
-  // `lakeClockMs` and `slowMotionNowMs` only advance on its steps.
+  // The shared motion step (building clips, sea, river, the world map's wave squiggles, lake gusts, fog drift): 12 fps while a
+  // building clip plays, 10 fps otherwise. The clips, `mapAnimMs`, `lakeClockMs` and `slowMotionNowMs` only advance on its steps.
   private readonly slowMotionClock = new MotionClock(SLOW_MOTION_STEP_MS);
   /** The lake gust's clock: `animClockMs` (the forests' clock, so the gust keeps their phase) as of the last slow-motion step. */
   private lakeClockMs = 0;
@@ -3414,10 +3414,12 @@ export class HexMapRenderer {
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // Building clips step at a capped 30 fps, the slow motion (water, lake gusts, fog drift) at 10 fps (MotionClock): a tick that is
-    // not a step leaves them as they are, so it draws only if something else changed. Everything else below (camera, markers, fades,
+    // Building clips, water, lake gusts and fog drift share one step (MotionClock): a tick that is not a step leaves them as they
+    // are, so it draws only if something else changed. Everything else below (camera, markers, fades,
     // hover, the fog's reveal cross-fade) runs per tick.
     const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
+    // 12 fps while a building clip plays (the clips' 6/4/12 fps land on whole steps), 10 fps otherwise.
+    this.slowMotionClock.setStepMs(this.topAnimState.size > 0 ? CLIP_MOTION_STEP_MS : SLOW_MOTION_STEP_MS);
     const waterDelta = this.slowMotionClock.step(this.app!.ticker.deltaMS);
     // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;

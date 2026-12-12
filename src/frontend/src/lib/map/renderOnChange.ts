@@ -203,19 +203,27 @@ export const MOTION_STEP_MS = 1000 / 30 - 3;
 
 /**
  * The shortest time between two steps of the map's shared motion (building clips, sea, river, world-map wave squiggles, lake gusts,
- * fog drift): 12 fps, same tolerance. One step for all of it, so every redraw carries all of it; 12 is a multiple of the clips'
- * common 6, 4 and 12 fps.
+ * fog drift) while building clips play: 12 fps, same tolerance. One step for all of it, so every redraw carries all of it; 12 is a
+ * multiple of the clips' common 6, 4 and 12 fps.
  */
-export const SLOW_MOTION_STEP_MS = 1000 / 12 - 3;
+export const CLIP_MOTION_STEP_MS = 1000 / 12 - 3;
+
+/** The same step while no building clip plays (animations off, the world map, no animated building in view): 10 fps. */
+export const SLOW_MOTION_STEP_MS = 1000 / 10 - 3;
 
 /** Accumulates the ticker's delta and says on which ticks a kind of map motion (the slow motion; building clips) takes a step. */
 export class MotionClock {
   private accumulatedMs = 0;
   private started = false;
 
-  private readonly stepMs: number;
+  private stepMs: number;
 
   constructor(stepMs: number = MOTION_STEP_MS) {
+    this.stepMs = stepMs;
+  }
+
+  /** Changes the step length from the next tick on; the time already accumulated counts towards the new step. */
+  setStepMs(stepMs: number) {
     this.stepMs = stepMs;
   }
 

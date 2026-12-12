@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture, TextureSource, UniformGroup } from 'pixi.js';
 import type { RenderGroup } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
+import { CLIP_MOTION_STEP_MS, MOTION_STEP_MS, MotionClock, SLOW_MOTION_STEP_MS, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 
 /**
  * Clears the bookkeeping the way Pixi's RenderGroupSystem does at the end of a render (updateRenderGroupTransforms, the renderable
@@ -226,9 +226,24 @@ describe('MotionClock', () => {
     expect(stepsOver(1000 / 144, 11)).toEqual([0, 5, 10]);
   });
 
-  it('steps the shared motion every fifth tick at 60 Hz and every twelfth at 144 Hz (12 fps)', () => {
-    expect(stepsOver(1000 / 60, 11, SLOW_MOTION_STEP_MS)).toEqual([0, 5, 10]);
-    expect(stepsOver(1000 / 144, 25, SLOW_MOTION_STEP_MS)).toEqual([0, 12, 24]);
+  it('steps the shared motion every fifth tick at 60 Hz and every twelfth at 144 Hz while clips play (12 fps)', () => {
+    expect(stepsOver(1000 / 60, 11, CLIP_MOTION_STEP_MS)).toEqual([0, 5, 10]);
+    expect(stepsOver(1000 / 144, 25, CLIP_MOTION_STEP_MS)).toEqual([0, 12, 24]);
+  });
+
+  it('steps the shared motion every sixth tick at 60 Hz and every fourteenth at 144 Hz without clips (10 fps)', () => {
+    expect(stepsOver(1000 / 60, 13, SLOW_MOTION_STEP_MS)).toEqual([0, 6, 12]);
+    expect(stepsOver(1000 / 144, 29, SLOW_MOTION_STEP_MS)).toEqual([0, 14, 28]);
+  });
+
+  it('switches its step length from the next tick on', () => {
+    const clock = new MotionClock(SLOW_MOTION_STEP_MS);
+    const steps: number[] = [];
+    for (let tick = 0; tick < 12; tick++) {
+      if (tick === 1) clock.setStepMs(CLIP_MOTION_STEP_MS);
+      if (clock.step(1000 / 60) !== null) steps.push(tick);
+    }
+    expect(steps).toEqual([0, 5, 10]);
   });
 
   it('returns the accumulated delta', () => {
