@@ -764,7 +764,7 @@ public static class BuildingCatalogue
         [BuildingType.FishingHut] = Early(22),
         [BuildingType.BogOreWorks] = Early(24),
         [BuildingType.StorageHouse] = Early(20),
-        [BuildingType.Tower] = TechWithKnee(10, TowerBrickFreeLevels, 12, 48),
+        [BuildingType.Tower] = TechWithKnee(10, TowerBuildTimeKneeLevel, 12, 48),
         [BuildingType.Barracks] = Tech(15, 22),
         [BuildingType.TownSquare] = Tech(20, 22),
         [BuildingType.Palisade] = Tech(10, 1),
@@ -870,6 +870,9 @@ public static class BuildingCatalogue
 
     /// <summary>The levels (1 to this) at which the Tower costs no stone; it pays the full stone from the next level on, without phasing in.</summary>
     private const int TowerBrickFreeLevels = 5;
+
+    /// <summary>The tower level where its build time bends: a straight line to 12 h here, then another to 48 h at level 25.</summary>
+    private const int TowerBuildTimeKneeLevel = 5;
 
     /// <summary>The most rings a tower claims, reached at this tower level (the level-5 tower); higher levels add sight and defence only.</summary>
     private const int TowerMaxClaimRadius = 5;
