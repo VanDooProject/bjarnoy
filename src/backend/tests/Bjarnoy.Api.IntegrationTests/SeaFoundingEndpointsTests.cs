@@ -24,7 +24,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -66,7 +66,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - Window}&qMax={plot.Q + Window}&rMin={plot.R - Window}&rMax={plot.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         var home = terrain
@@ -181,12 +181,12 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, armyAfter.StatusCode); // consumed by founding
 
         var mine = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{s.WorldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{s.WorldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, mine!.Count);
         var founded = Assert.Single(mine, m => m.Q == s.Target.Q && m.R == s.Target.R);
 
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
         Assert.Contains(settlement!.Garrison, g => g.Unit == "karve" && g.Count == 1);
         Assert.Contains(settlement.Garrison, g => g.Unit == "spearman" && g.Count == 2);
         Assert.DoesNotContain(settlement.Garrison, g => g.Unit == "settler");

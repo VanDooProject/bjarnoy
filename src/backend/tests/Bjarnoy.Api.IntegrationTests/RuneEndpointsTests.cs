@@ -17,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class RuneEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -93,7 +93,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, leveledLonghouse.StatusCode);
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{founded.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/layout", ApiFixture.StrictJson, Ct);
         var smithyHex = layout!.Hexes
             .First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
 
@@ -114,7 +114,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, funded.StatusCode);
 
         var leveled = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
 
         client.DefaultRequestHeaders.Authorization = null;
         return leveled!;
@@ -133,7 +133,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
     {
         Authorize(client, await CreateAdminTokenAsync(client));
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grassHex = layout!.Hexes.First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
         client.DefaultRequestHeaders.Authorization = null;
 
@@ -147,7 +147,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromDays(1));
 
         var built = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Contains(built!.Buildings, b => b.Type == "shrineofthor" && b.Level == 1);
         return built;
     }

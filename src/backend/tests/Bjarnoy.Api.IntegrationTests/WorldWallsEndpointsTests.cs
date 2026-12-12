@@ -18,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class WorldWallsEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -85,7 +85,7 @@ public sealed class WorldWallsEndpointsTests : IAsyncLifetime
     }
 
     private static Task<List<WallResponse>?> WallsAsync(HttpClient client, Guid worldId) =>
-        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<List<WallResponse>>($"/api/v1/worlds/{worldId}/walls", ApiFixture.StrictJson, Ct);
 
     [Fact]
     public async Task Lists_an_explored_rivals_standing_walls_with_the_owner_and_skips_a_foundation()

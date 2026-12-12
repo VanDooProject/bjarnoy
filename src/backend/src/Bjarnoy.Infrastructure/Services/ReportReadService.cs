@@ -26,7 +26,7 @@ public sealed record LoadedReports(
 /// Per-player report read state: each report side stores the wall time its player first opened it
 /// (<c>ReadAt</c>, null = unread). Matching on the side's owner id is the ownership check.
 /// </summary>
-public sealed class ReportReadService(GameDbContext db, TimeProvider time)
+public sealed class ReportReadService(WorldDbContext db, TimeProvider time)
 {
     /// <summary>Parses the wire name of a report kind (battle|field|camp|army|trade, case-insensitive).</summary>
     public static bool TryParseKind(string? wire, out InboxReportKind kind)

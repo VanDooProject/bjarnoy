@@ -13,9 +13,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// Reporting a chat message to moderation and the admin report queue —
 /// issue #41. Sending and reading are covered by <see cref="ConversationEndpointsTests"/>.
 /// </summary>
-public sealed class ChatEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class ChatEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

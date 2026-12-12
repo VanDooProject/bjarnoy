@@ -18,14 +18,14 @@ namespace Bjarnoy.Infrastructure.Services;
 /// they lose, the tower burns (an unfinished one is lost with its cost) and the camp is calm for 24 h either way.
 /// </summary>
 public sealed class CampAggressionService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     CampService campService,
     SettlementService settlementService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     TimeProvider timeProvider,
     ILogger<CampAggressionService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly CampService _campService = campService;
     private readonly SettlementService _settlementService = settlementService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;

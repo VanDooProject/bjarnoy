@@ -42,13 +42,10 @@ public sealed record UserActivityDetail(
 /// <remarks>
 /// Every query here avoids a relational comparison (<c>&lt;</c>, <c>&gt;=</c>,
 /// <c>ORDER BY</c>, ...) on a <see cref="DateTimeOffset"/> column in SQL: EF
-/// Core's SQLite provider cannot translate those (only equality does) — a
-/// stricter version of the same "can't <c>ORDER BY</c> a
-/// <see cref="DateTimeOffset"/>" limitation <see cref="UserActivityService"/>'s
-/// remarks describe and that <c>WorldService.TriggerDueEndbossesAsync</c>
-/// already works around the same way: pull the rows a translatable predicate
-/// (an equality, or none at all) can select, then do the actual time
-/// comparison in memory. One code path, identical on SQLite and PostgreSQL.
+/// Core's SQLite provider could not translate those (only equality
+/// worked), a leftover from SQLite support that can move into SQL: the rows a
+/// simple predicate (an equality, or none at all) can select are pulled, and
+/// the actual time comparison is done in memory.
 /// </remarks>
 public sealed class UserActivityQueryService(GameDbContext dbContext)
 {

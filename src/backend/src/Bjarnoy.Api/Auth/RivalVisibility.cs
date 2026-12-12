@@ -130,7 +130,7 @@ internal static class RivalVisibility
     /// caller's visible area: the same per-hex gate as a rival's buildings. They claim nothing, so there is no claim-disc exception.
     /// </summary>
     public static async Task<IReadOnlyList<PlacedBuildingEntity>> OwnerlessVisibleAsync(
-        GameDbContext db,
+        WorldDbContext db,
         ExploredAreaService exploredArea,
         ExploredArea area,
         Guid worldId,

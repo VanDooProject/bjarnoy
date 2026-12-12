@@ -95,6 +95,7 @@ function setup(armies: ArmyResponse[], garrison = [{ unit: 'spearman', count: 8 
   world.hud.settlementName = 'Bjarnoy';
   world.hud.garrison = garrison;
   world.armies = armies;
+  world.ownArmies = armies;
   world.openSendPicker({ q: 4, r: 0 });
   return world;
 }
@@ -163,9 +164,9 @@ describe('SendArmyPicker', () => {
           buildings: [],
           availableFood: 50,
           available: { wood: 0, stone: 0, food: 50, iron: 0 },
-          armies: [army('far-army', { settlementId: 'far-1' })],
         },
       ];
+      world.ownArmies = [...world.armies, army('far-army', { settlementId: 'far-1' })];
       return world;
     }
 

@@ -58,6 +58,7 @@ import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, ret
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
+import { CoveredWarmup } from './coveredWarmup';
 import { clippedStrokePieces } from './convexPolygon';
 import { loweredHexOutline, pickVisibleHex, seaTopFaceDrop, type HexOutline } from './loweredHexOutline';
 import { createWaterlineBorders, type BorderLinePiece } from './realmBorderWaterline';
@@ -76,6 +77,8 @@ import type { FogCoverageLookup } from './fog/fogCoverage';
 import { UNKNOWN_RAMP_MARGIN_HEXES } from './fog/fogRamp';
 import { LEGACY_TALL_KEYS, splitLegacyTexture } from './water/legacyTileSplit';
 import { SeaBackdrop } from './seaBackdrop';
+import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
+import { MotionClock, ShaderStateWatch, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
@@ -440,6 +443,12 @@ export interface HexMapRendererOptions {
    * sit right of centre rather than directly behind the copy.
    */
   screenBiasX?: number;
+  /**
+   * Pixels at the bottom of the viewport the pre-founding preview island must stay clear of (the landing page's
+   * onboarding step tray). Like `screenBiasX` it shrinks the fit (`previewFitZoom`) and shifts the camera, so the
+   * island is fitted and centred in the area above the inset. 0 = the whole viewport.
+   */
+  screenInsetBottomPx?: number;
   /**
    * Suppresses the name/level badge that otherwise floats above settlements
    * in 'settlement' mode. The landing page (zip 6a) reuses this same
@@ -1379,12 +1388,15 @@ export function isIslandNearViewport(
 export function previewFitZoom(params: {
   tiles: AxialCoord[];
   screenBiasX: number;
+  /** Pixels at the bottom of the viewport to keep clear (default 0): the fit uses the height above it. */
+  insetBottomPx?: number;
   viewport: { width: number; height: number };
   fallbackZoom: number;
   minZoom: number;
   maxZoom: number;
 }): number {
   const { tiles, screenBiasX, viewport, fallbackZoom, minZoom, maxZoom } = params;
+  const insetBottomPx = params.insetBottomPx ?? 0;
   if (viewport.width === 0 || viewport.height === 0) return fallbackZoom;
 
   const bounds = previewIslandBounds(tiles);
@@ -1394,8 +1406,28 @@ export function previewFitZoom(params: {
   const halfExtentY = (bounds.maxY - bounds.minY) / 2 + PREVIEW_FIT_VERTICAL_OVERHANG + PREVIEW_FIT_MARGIN;
 
   const usableHalfWidth = (0.5 - Math.abs(screenBiasX)) * viewport.width;
-  const zoom = Math.min(usableHalfWidth / halfExtentX, viewport.height / 2 / halfExtentY);
+  const zoom = Math.min(usableHalfWidth / halfExtentX, (viewport.height - insetBottomPx) / 2 / halfExtentY);
   return Math.min(maxZoom, Math.max(minZoom, zoom));
+}
+
+/**
+ * Whether `updateOptions` must re-fit the camera of a pre-founding preview: the patch changes what the fit is
+ * computed from (`previewCenter`, `previewRadius`, `screenBiasX`, `screenInsetBottomPx`) and the camera is not
+ * under the player's control (locked, or confined and not yet dragged/zoomed). Pure, so it is unit-testable
+ * without Pixi.
+ */
+export function previewRefitNeeded(
+  patch: Partial<HexMapRendererOptions>,
+  state: { previewing: boolean; lockCamera: boolean; confineCamera: boolean; cameraTouched: boolean },
+): boolean {
+  if (!state.previewing) return false;
+  if (!(state.lockCamera || (state.confineCamera && !state.cameraTouched))) return false;
+  return (
+    'previewCenter' in patch ||
+    'previewRadius' in patch ||
+    'screenBiasX' in patch ||
+    'screenInsetBottomPx' in patch
+  );
 }
 
 /**
@@ -1911,6 +1943,11 @@ export function isWaypointTap(startCoordKey: string, lastCoordKey: string, moved
 
 /** One zoom-button step (`zoomStep`). */
 const ZOOM_STEP = 1.25;
+/** Wheel zoom rates per px of deltaY (log scale): plain wheel / two-finger scroll, and trackpad pinch (ctrl + wheel). */
+const WHEEL_ZOOM_RATE = 0.001;
+const PINCH_ZOOM_RATE = 0.01;
+/** Largest log-zoom step one pinch event may take: one zoom-button step, so ctrl + mouse wheel moves a button step per notch. */
+const PINCH_ZOOM_MAX_STEP = Math.log(ZOOM_STEP);
 
 export type ArrowKey = 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
 /** Camera direction per arrow key (screen axes: +x right, +y down). */
@@ -2015,6 +2052,31 @@ export function wheelPassesToPage(o: {
 }): boolean {
   if (!o.allowPageScroll) return false;
   return o.lockCamera || !(o.engaged || o.modifier);
+}
+
+/** Safari's (non-standard) `GestureEvent`: a trackpad pinch on macOS. `scale` is cumulative since `gesturestart`. */
+type SafariGestureEvent = Event & { scale: number; clientX: number; clientY: number };
+
+/**
+ * The zoom factor for one Safari `gesturechange`: the change in the gesture's cumulative `scale` since the
+ * previous event. A non-positive or non-finite scale (never sent, but it would poison `camera.zoom`) is no zoom.
+ */
+export function gestureZoomFactor(previousScale: number, scale: number): number {
+  if (!(previousScale > 0) || !(scale > 0) || !Number.isFinite(previousScale) || !Number.isFinite(scale)) return 1;
+  return scale / previousScale;
+}
+
+/**
+ * The zoom factor for one wheel event over the map. A trackpad pinch arrives as a wheel event with
+ * `ctrlKey` set and deltaY ≈ 100·ln(scale) (Chromium), so PINCH_ZOOM_RATE makes the map follow the
+ * fingers 1:1. Each pinch event is capped at one zoom-button step so ctrl + mouse wheel (deltaY ~100
+ * per notch) doesn't jump. A plain wheel (mouse notch or two-finger scroll) keeps its rate.
+ * `deltaMode` is deliberately not read: reading it first switches Firefox to line deltas.
+ */
+export function wheelZoomFactor(e: { deltaY: number; ctrlKey: boolean }): number {
+  if (!e.ctrlKey) return Math.exp(-e.deltaY * WHEEL_ZOOM_RATE);
+  const step = Math.max(-PINCH_ZOOM_MAX_STEP, Math.min(PINCH_ZOOM_MAX_STEP, e.deltaY * PINCH_ZOOM_RATE));
+  return Math.exp(-step);
 }
 
 /**
@@ -2846,6 +2908,17 @@ export class HexMapRenderer {
   private wheelEngaged = false;
   /** See `renderedFrames`. */
   private frames = 0;
+  /** See `drawnFrames`. */
+  private drawn = 0;
+  // Set by whatever changes what the stage shows without Pixi's scene graph or a watched shader noticing (a texture the stage
+  // samples was rendered into, the canvas was cleared by a resize, the ticker restarted); the next tick draws and clears it.
+  private renderRequested = true;
+  // Uniforms, shader resources and texture sources of the stage's custom shaders: Pixi's scene graph does not track them.
+  private readonly shaderWatch = new ShaderStateWatch();
+  // The 30 fps cap of the map's motion (water, lakes, fog drift, building clips); see onTick.
+  private readonly motionClock = new MotionClock();
+  /** The clock the fog reads: `performance.now()` as of the last motion step, so its drift and fades step with the rest of the motion. */
+  private motionNowMs = performance.now();
   // `confineCamera` option: user input stays enabled but is clamped to these
   // limits, cached by `settlementCameraOrigin` (recomputed on every resize)
   // so a pointer move never re-measures the crop.
@@ -2946,6 +3019,7 @@ export class HexMapRenderer {
         // the land crop's own box would drift the camera away from wherever
         // the sea eats into the disc.
         const fitRadius = this.options.previewRadius ?? PREVIEW_ISLAND_RADIUS;
+        const insetBottomPx = this.options.screenInsetBottomPx ?? 0;
         const tiles =
           previewDrawRadius(this.options) > fitRadius
             ? hexesInRadius(at, fitRadius)
@@ -2954,6 +3028,7 @@ export class HexMapRenderer {
         const zoom = previewFitZoom({
           tiles,
           screenBiasX: this.options.screenBiasX ?? 0,
+          insetBottomPx,
           viewport: this.viewport,
           fallbackZoom: PREVIEW_ZOOM,
           minZoom: 0.05,
@@ -2970,8 +3045,8 @@ export class HexMapRenderer {
               bounds: {
                 minX: this.biasedCenterX(land.minX, zoom),
                 maxX: this.biasedCenterX(land.maxX, zoom),
-                minY: land.minY,
-                maxY: land.maxY,
+                minY: land.minY + insetBottomPx / 2 / zoom,
+                maxY: land.maxY + insetBottomPx / 2 / zoom,
               },
               minZoom: zoom,
             }
@@ -2981,7 +3056,7 @@ export class HexMapRenderer {
         // rather than propagating a NaN camera.
         const centerX = bounds ? bounds.centerX : isoGridPosition(at, TILE_W, TILE_H).x + TILE_W / 2;
         const centerY = bounds ? bounds.centerY : isoGridPosition(at, TILE_W, TILE_H).y + TILE_H / 2;
-        return { x: this.biasedCenterX(centerX, zoom), y: centerY, zoom };
+        return { x: this.biasedCenterX(centerX, zoom), y: centerY + insetBottomPx / 2 / zoom, zoom };
       }
       const grid = isoGridPosition(at, TILE_W, TILE_H);
       const centerX = grid.x + TILE_W / 2;
@@ -3071,6 +3146,8 @@ export class HexMapRenderer {
   }
 
   async mount(canvas: HTMLCanvasElement, width: number, height: number): Promise<void> {
+    // The fog filter's offscreen target at the screen's size, not rounded up to powers of two (screenSizedTexturePool.ts).
+    installScreenSizedTexturePool();
     const app = new Application();
     await app.init({
       canvas,
@@ -3084,6 +3161,7 @@ export class HexMapRenderer {
     });
     this.app = app;
     this.viewport = { width, height };
+    setScreenTarget(this, { pixelWidth: app.canvas.width, pixelHeight: app.canvas.height });
     this.labelOverlay = new MapLabelOverlay(canvas, SETTLEMENT_DEFAULT_ZOOM);
     // zoomForFogMargin needs the real viewport size to pick a zoom — the
     // constructor ran before it, with viewport still {0,0}, so the camera
@@ -3103,6 +3181,10 @@ export class HexMapRenderer {
     window.addEventListener('pointercancel', this.onPointerCancel);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
     canvas.addEventListener('wheel', this.onWheel, { passive: false });
+    // Safari on macOS reports a trackpad pinch as gesture events, not as ctrl + wheel like the other browsers.
+    canvas.addEventListener('gesturestart', this.onGestureStart, { passive: false });
+    canvas.addEventListener('gesturechange', this.onGestureChange, { passive: false });
+    canvas.addEventListener('gestureend', this.onGestureEnd, { passive: false });
     // A tap that opens the ring menu (via onPointerUp -> handleClick, below)
     // is otherwise followed by the browser's own compatibility `click` event
     // for that touch — dispatched *after* Vue has already mounted the ring's
@@ -3231,6 +3313,11 @@ export class HexMapRenderer {
     this.markerLayer.addChildAt(this.armyFrameGraphics, 1);
 
     app.ticker.add(this.onTick);
+    // The Application draws every vsync, at LOW. Draw only when something visible changed instead (renderIfChanged, same priority,
+    // so it still runs after onTick and before the UTILITY work). The ticker itself keeps running.
+    app.ticker.remove(app.render, app);
+    app.ticker.add(this.renderIfChanged, undefined, UPDATE_PRIORITY.LOW);
+    this.watchShaders();
     // See framePacing.ts: a loop whose frames outlast the vsync interval otherwise starves input and timers.
     this.detachFramePacing = attachFramePacing(app.ticker);
 
@@ -3247,8 +3334,12 @@ export class HexMapRenderer {
     if (!this.app) return;
     this.viewport = { width, height };
     this.app.renderer.resize(width, height);
+    // Resizing clears the canvas.
+    this.renderRequested = true;
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
+    // The fog filter's target follows the canvas; the old size's targets are freed.
+    setScreenTarget(this, { pixelWidth: this.app.canvas.width, pixelHeight: this.app.canvas.height });
     this.seaBackdrop.resize(width, height);
     // A locked preview must stay fit to the island on every resize/rotation —
     // unlike the normal camera, which just keeps whatever position/zoom it
@@ -3289,12 +3380,37 @@ export class HexMapRenderer {
     this.options.onCameraChange?.();
   }
 
+  /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
+  private watchShaders() {
+    const meshes = [this.waterLayer.mesh, this.waterLayer.river.mesh, this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
+    this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
+  }
+
+  /**
+   * Draws the stage when Pixi's scene graph has pending changes, a watched shader's state differs, or something asked for a draw
+   * (`renderRequested`). `shaderWatch.changed()` runs on every tick, drawn or not, so its snapshot stays current.
+   */
+  private renderIfChanged = () => {
+    const shaders = this.shaderWatch.changed();
+    if (!this.renderRequested && !shaders && !sceneHasPendingChanges(this.app!.stage)) return;
+    this.renderRequested = false;
+    this.drawn++;
+    this.app!.render();
+  };
+
   private onTick = () => {
     this.frames++;
     this.options.worldModel.tick();
-    // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
-    this.mapAnimMs += this.app!.ticker.deltaMS * waterDebugTuning.mapAnimationSpeed;
-    this.advanceTopAnimations(clampAnimationDeltaMs(this.app!.ticker.deltaMS) * waterDebugTuning.mapAnimationSpeed);
+    // Water, lakes, fog drift and building clips step at a capped 30 fps (MotionClock): a tick that is not a step leaves them as
+    // they are, so it draws only if something else changed. Everything else below (camera, markers, fades, hover) runs per tick.
+    const motionDelta = this.motionClock.step(this.app!.ticker.deltaMS);
+    if (motionDelta !== null) {
+      this.motionNowMs = performance.now();
+      // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
+      this.mapAnimMs += motionDelta * waterDebugTuning.mapAnimationSpeed;
+      this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
+    }
     this.advanceTransitionFades(clampAnimationDeltaMs(this.app!.ticker.deltaMS));
     this.tickBuildGhostShake();
     // Feeds the 'auto' animation governor (animationPreference.ts) — in both
@@ -3304,7 +3420,8 @@ export class HexMapRenderer {
     // session still warms up a useful measurement rather than starting from
     // zero the moment the player first opens a settlement. Dropped while the
     // tab is hidden by animationPreference.feedFrame itself.
-    animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
+    // Not a warm-up tick under a cover (coveredWarmup): its delta is no frame interval of this device.
+    if (this.app!.ticker.started) animationPreference.feedFrame(performance.now(), this.app!.ticker.deltaMS);
     // Every camera move of this tick comes before the markers: they are drawn in screen pixels from this.camera, so
     // drawing them first would leave them a frame behind the world (a pointer drag moves the camera before the tick).
     if (this.idleDrift) {
@@ -3342,7 +3459,9 @@ export class HexMapRenderer {
       const k = 1 - Math.exp(-this.app!.ticker.deltaMS / fadeMs);
       this.world.alpha = Math.min(1, this.world.alpha + (1 - this.world.alpha) * k);
     }
-    if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) this.drawWaves();
+    if (this.options.mode === 'world' && !this.deepFogOnly && waterDebugFlags.legacyWaveSquiggles) {
+      if (motionDelta !== null) this.drawWaves();
+    }
     // Not drawing them this frame costs nothing, and a stale reading of what
     // they used to cost would be worse than no reading.
     else fogPerfStats.waveDrawMs = 0;
@@ -3352,7 +3471,6 @@ export class HexMapRenderer {
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
     this.bogLakeLayer.tick(this.animClockMs);
-    const now = performance.now();
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -3377,8 +3495,9 @@ export class HexMapRenderer {
       showEffectiveMask: fogDebugFlags.showEffectiveMask,
     };
     this.fogField.setDebug(debug);
-    this.fogField.tick(now, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
-    if (darkTierVisible || mistVisible) this.fogField.update(this.app!.renderer);
+    this.fogField.tick(this.motionNowMs, fogDebugFlags.drift && this.fogMotion, fogDebugTuning.driftSpeed * waterDebugTuning.mapAnimationSpeed);
+    // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
+    if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
     this.drawMillReach();
   };
@@ -3618,12 +3737,27 @@ export class HexMapRenderer {
    * (`setCovered`, e.g. the fullscreen phone route modal): rendering frames
    * nobody can see costs CPU/GPU/battery. Both reasons feed one decision in
    * `updateTickerRunning` so neither can restart a ticker the other stopped.
+   * Content that arrives while covered (the first mount, atlas pages,
+   * rebuilds) is still drawn once via `coveredWarmup`, so shaders and
+   * textures upload behind the cover instead of in the first frame after it.
    */
   private onVisibilityChange = () => {
     this.updateTickerRunning();
   };
 
   private covered = false;
+
+  private coveredWarmup = new CoveredWarmup({
+    isCovered: () => this.covered && !document.hidden && !!this.app && !this.destroyed,
+    // A whole tick, not just a render: onTick builds the fog field and filters the first frame after the cover would otherwise compile.
+    render: () => {
+      const before = this.frames;
+      this.app?.ticker.update();
+      return this.frames !== before;
+    },
+    requestFrame: (cb) => requestAnimationFrame(cb),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+  });
 
   /** Tells the renderer an opaque surface fully hides (true) or no longer hides (false) the map. */
   setCovered(covered: boolean) {
@@ -3635,8 +3769,11 @@ export class HexMapRenderer {
     if (!this.app) return;
     if (document.hidden || this.covered) {
       this.app.ticker.stop();
+      this.coveredWarmup.request();
     } else {
       this.app.ticker.start();
+      // The canvas may have been cleared or dropped while it was hidden: draw the first frame back.
+      this.renderRequested = true;
     }
   }
 
@@ -4215,14 +4352,18 @@ export class HexMapRenderer {
   }
 
   /**
-   * How many frames the render loop has run since mount (each tick is followed
-   * by its render). Read-only, for a test/debug script that has to wait for the
-   * map to actually draw a change rather than for wall-clock time: on a device
-   * whose frames are expensive the loop is paced (framePacing.ts) and can run
-   * at a frame a second, so a fixed sleep can end before a single frame drew.
+   * How many ticks the render loop has run since mount. A tick draws only when something visible changed (`renderIfChanged`), and
+   * a change made before a tick is drawn in that tick, so this keeps advancing while the map is idle. Read-only, for a test/debug
+   * script that has to wait for the map to actually draw a change rather than for wall-clock time: on a device whose frames are
+   * expensive the loop is paced (framePacing.ts) and can run at a frame a second, so a fixed sleep can end before a single tick ran.
    */
   get renderedFrames(): number {
     return this.frames;
+  }
+
+  /** How many of those ticks issued a render (see `renderedFrames`). Read-only, for perf checks: an idle map holds it still. */
+  get drawnFrames(): number {
+    return this.drawn;
   }
 
   /**
@@ -4411,12 +4552,64 @@ export class HexMapRenderer {
       return;
     }
     e.preventDefault();
-    if (this.interactionLocked) return;
+    if (this.interactionLocked || (this.gestureActive && e.ctrlKey)) return;
     const screen = this.clientToCanvas(e.clientX, e.clientY);
     if (!screen) return;
     this.doubleTapZoom = null;
-    const factor = Math.exp(-e.deltaY * 0.001);
+    this.zoomBy(screen, wheelZoomFactor(e));
+  };
+
+  /** Whether a Safari pinch gesture goes to the page: the same rule as a ctrl + wheel (a trackpad pinch in the other browsers). */
+  private gesturePassesToPage(): boolean {
+    return wheelPassesToPage({
+      allowPageScroll: !!this.options.allowPageScroll,
+      engaged: this.wheelEngaged,
+      modifier: true,
+      lockCamera: this.lockCamera,
+    });
+  }
+
+  // The cumulative `scale` of the running Safari pinch at its last `gesturechange`.
+  private gestureScale = 1;
+  // A Safari pinch is running: a ctrl + wheel arriving meanwhile is the same pinch and must not zoom twice.
+  private gestureActive = false;
+
+  private onGestureStart = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    this.gestureScale = 1;
+    this.gestureActive = true;
+  };
+
+  /**
+   * A Safari trackpad pinch step: zooms around the pinch point through the same `zoomBy` the wheel uses.
+   * Safari also sends these for a touch pinch on iPhone/iPad, which the pointer handlers already zoom
+   * (`pinch`), so while a pointer is down here (or a waypoint pin is dragged, which ignores a second
+   * finger) the gesture only stops the page zoom.
+   */
+  private onGestureChange = (event: Event) => {
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    const e = event as SafariGestureEvent;
+    const factor = gestureZoomFactor(this.gestureScale, e.scale);
+    this.gestureScale = e.scale;
+    if (this.interactionLocked || this.pinch.count > 0 || this.waypointDrag) return;
+    const screen = this.clientToCanvas(e.clientX, e.clientY);
+    if (!screen) return;
+    this.doubleTapZoom = null;
     this.zoomBy(screen, factor);
+  };
+
+  private onGestureEnd = (event: Event) => {
+    const wasActive = this.gestureActive;
+    this.gestureActive = false;
+    if (this.gesturePassesToPage()) return;
+    event.preventDefault();
+    // Like the end of a touch pinch: bake the settled view now instead of after the wheel idle timer.
+    if (wasActive && this.wheeling) {
+      this.endZoomActivity();
+      this.forceRebuild();
+    }
   };
 
   /** One zoom-button step (a docs map's +/-): zooms around the canvas centre, 1.25x in or out, through the same `zoomBy` the wheel uses. */
@@ -5088,6 +5281,7 @@ export class HexMapRenderer {
 
     fogPerfStats.hexCount = coords.length;
     fogPerfStats.totalMs = performance.now() - rebuildStart;
+    this.coveredWarmup.request();
   }
 
   /**
@@ -5219,6 +5413,8 @@ export class HexMapRenderer {
     }
     this.waterLayer.setDryTexture(this.waterDry.draw(renderer, region.rect, this.waterDryEntries, TILE_W));
     this.waterLayer.setRiverFlowTexture(this.riverFlow.draw(renderer, this.riverFlowEntries, TILE_W), this.riverFlow.rect, this.riverFlow.psiTexture);
+    // Both masks are render textures the water shaders sample: redrawn in place, the same source object changes content.
+    this.renderRequested = true;
   }
 
   /**
@@ -5244,6 +5440,8 @@ export class HexMapRenderer {
       return;
     }
     this.bogLakeLayer.setLake(this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W), bounds);
+    // The lake mask is a render texture redrawn in place.
+    this.renderRequested = true;
   }
 
   /**
@@ -6379,9 +6577,10 @@ export class HexMapRenderer {
   }
 
   private rebuildMarkers() {
-    this.markerLayer.clear();
-    this.armyFrameGraphics.clear();
-    this.campPawLayer.clear();
+    // Runs every tick: clearing a Graphics that holds nothing would still mark it changed and cost a render (renderOnChange.ts).
+    clearIfDrawn(this.markerLayer);
+    clearIfDrawn(this.armyFrameGraphics);
+    clearIfDrawn(this.campPawLayer);
     // markerLayer.clear() only wipes the Graphics geometry, not the pooled
     // Sprite children parented to it — each pass counts what it used and
     // hides the rest; the label overlay keeps the same books (beginFrame / endFrame).
@@ -6866,14 +7065,15 @@ export class HexMapRenderer {
   }
 
   /**
-   * Resolves once the renderer has drawn a frame after this call (at once if it is not mounted). Two animation frames are no
+   * Resolves once the renderer has run a tick after this call (at once if it is not mounted); a change made before the call is drawn
+   * in that tick, or was drawn already. Two animation frames are no
    * guarantee of one: the render loop is paced when its frames are expensive (see `framePacing.ts`), so a spec that has to
    * look at what was drawn - a screenshot after `forceRebuild` - waits for this instead of counting `requestAnimationFrame`s.
    */
   whenFrameRendered(): Promise<void> {
     const ticker = this.app?.ticker;
     if (!ticker) return Promise.resolve();
-    // After the render, which the Application runs at LOW.
+    // After the render, which renderIfChanged runs at LOW.
     return new Promise((resolve) => ticker.addOnce(() => resolve(), undefined, UPDATE_PRIORITY.UTILITY));
   }
 
@@ -7691,6 +7891,20 @@ export class HexMapRenderer {
     this.options = { ...this.options, ...patch };
     if ('lockCamera' in patch) this.lockCamera = !!patch.lockCamera;
     if (!this.app) return;
+    if (
+      this.options.mode === 'settlement' &&
+      !this.options.settlementId &&
+      previewRefitNeeded(patch, {
+        previewing: !this.settlement(),
+        lockCamera: this.lockCamera,
+        confineCamera: !!this.options.confineCamera,
+        cameraTouched: this.cameraTouched,
+      })
+    ) {
+      // The crop and highlights follow the new plot; so must the camera fit (snap, no animation).
+      this.camera = this.settlementCameraOrigin();
+      this.applyCameraTransform();
+    }
     if (this.options.mode === 'settlement' && this.options.settlementId) {
       const target = this.settlementCameraOrigin();
       if (wasFounded) {
@@ -7819,6 +8033,7 @@ export class HexMapRenderer {
 
   destroy() {
     this.destroyed = true;
+    this.coveredWarmup.cancel();
     this.cullRetry.cancel();
     this.maskBaker.destroy();
     this.labelOverlay?.destroy();
@@ -7830,6 +8045,9 @@ export class HexMapRenderer {
     window.removeEventListener('pointercancel', this.onPointerCancel);
     canvas?.removeEventListener('pointerleave', this.onPointerLeave);
     canvas?.removeEventListener('wheel', this.onWheel as EventListener);
+    canvas?.removeEventListener('gesturestart', this.onGestureStart);
+    canvas?.removeEventListener('gesturechange', this.onGestureChange);
+    canvas?.removeEventListener('gestureend', this.onGestureEnd);
     canvas?.removeEventListener('touchstart', this.onTouchStart);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     window.removeEventListener('keydown', this.onKeyDown);
@@ -7842,6 +8060,8 @@ export class HexMapRenderer {
     this.longPress.cancel();
     this.pinch.clear();
     this.app?.ticker.remove(this.onTick);
+    this.app?.ticker.remove(this.renderIfChanged);
+    this.shaderWatch.destroy();
     this.detachFramePacing?.();
     this.detachFramePacing = undefined;
     // app.destroy({ children: true }) destroys everything still attached to
@@ -7855,6 +8075,7 @@ export class HexMapRenderer {
     this.fogOverviewTexture?.destroy(true);
     this.fogOverviewTexture = null;
     this.underFogLayer.filters = [];
+    setScreenTarget(this, null);
     this.seaBackdrop.destroy();
     this.fogDesaturateFilter.destroy();
     this.whiteMistLayer.destroy();

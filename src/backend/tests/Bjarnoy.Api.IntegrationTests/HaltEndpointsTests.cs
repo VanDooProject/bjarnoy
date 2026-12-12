@@ -25,7 +25,7 @@ public sealed class HaltEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -65,7 +65,7 @@ public sealed class HaltEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 2}&qMax={plot.Q + 2}&rMin={plot.R - 2}&rMax={plot.R + 2}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
         var grass = NeighbourOffsets
             .Select(o => new HexCoord(plot.Q + o.Dq, plot.R + o.Dr))
@@ -97,7 +97,7 @@ public sealed class HaltEndpointsTests : IAsyncLifetime
         await WithDbAsync(async db =>
         {
             var world = await db.Worlds.SingleAsync(w => w.Id == setup.WorldId, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
             return Enumerable.Range(-4, 9)
                 .SelectMany(dr => Enumerable.Range(-4, 9).Select(dq => new HexCoord(home.Q + dq, home.R + dr)))
                 .Where(h => h.DistanceTo(home) == 4 && sampler.TerrainAt(h) == Terrain.Grass)
@@ -145,7 +145,7 @@ public sealed class HaltEndpointsTests : IAsyncLifetime
 
         // It stands there afterwards, still halted.
         _factory.Time.Advance(TimeSpan.FromMinutes(30));
-        var later = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var later = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
         Assert.Equal(halted.Movement.Path[^1], later!.Position);
     }
 

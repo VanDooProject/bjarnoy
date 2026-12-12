@@ -350,9 +350,9 @@ export interface ResourcesResponse {
 }
 
 /**
- * Construction-slot summary (issue #158). `maxWaitingOrders === 0` is how a
- * non-premium/anonymous settlement is told apart from a premium one — no
- * separate premium flag needed. `maxOrdersPerHex` is the same trick for the
+ * Construction-slot summary (issue #158). `maxWaitingOrders === 0` means the
+ * settlement has no waiting queue: its account has neither premium nor extra
+ * queue slots (`Settlement.MaxWaitingOrdersFor`). `maxOrdersPerHex` is the same trick for the
  * (currently always-off) per-hex stacking tier.
  */
 export interface ConstructionResponse {
@@ -1163,6 +1163,8 @@ export interface AdminUserResponse {
   isPremium: boolean;
   renown: number;
   twoFactorEnabled: boolean;
+  /** Admin-granted places in the waiting build queue of every settlement the account owns (with or without premium). */
+  extraQueueSlots: number;
 }
 
 export interface AdminUserSettlementSummary {
@@ -1210,6 +1212,10 @@ export interface SetUserPremiumRequest {
 
 export interface SetUserRenownRequest {
   renown: number;
+}
+
+export interface SetUserExtraQueueSlotsRequest {
+  extraQueueSlots: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminSettlementContracts.cs.
@@ -2011,7 +2017,7 @@ export interface ArmySummary {
  * guest home, via `sendGuestHome`; its owner recalls it from their own
  * settlement's `armies`). `ownerSettlementId`
  * is the guest's home, not its current location (which is always the
- * settlement `getSettlementGuests` was asked about).
+ * settlement it stands at).
  */
 export interface GuestArmySummary {
   armyId: string;
@@ -2019,6 +2025,21 @@ export interface GuestArmySummary {
   ownerSettlementId: string | null;
   totalUpkeepPerHour: number;
   stacks: ArmyUnitStackResponse[];
+}
+
+/** Mirrors `GuestArmyAtResponse`: a guest army with the host settlement it stands at. */
+export interface GuestArmyAtResponse extends GuestArmySummary {
+  hostSettlementId: string;
+}
+
+/** Mirrors `VisibleArmiesResponse` (`GET /worlds/{id}/armies`): everything the caller sees of armies in one world. */
+export interface VisibleArmiesResponse {
+  /** Every army of the caller in the world, any realm and the ones without a home. */
+  own: ArmyResponse[];
+  /** The guests stationed at any of the caller's settlements. */
+  guests: GuestArmyAtResponse[];
+  /** Other players' armies inside the caller's sight. */
+  foreign: ForeignArmyResponse[];
 }
 
 // Issue #40 phase 3 (frontend): battle reports. Mirrors

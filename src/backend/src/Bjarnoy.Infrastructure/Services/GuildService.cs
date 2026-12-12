@@ -71,11 +71,11 @@ public sealed record GuildCapsSummary(int MemberCap, int MaxActivePeaceTreaties)
 /// audit log, a shared guild bank, and more).
 /// </summary>
 public sealed class GuildService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<GuildService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<GuildService> _logger = logger;
 
@@ -459,8 +459,7 @@ public sealed class GuildService(
     }
 
     // Ordered by Id, not CreatedAt: ids are UUIDv7 and therefore already
-    // time-ordered, and SQLite cannot ORDER BY a DateTimeOffset (see
-    // docs/tech/backend.md) — the same reason SettlementService pages by Id.
+    // time-ordered — the same reason SettlementService pages by Id.
     public Task<List<GuildBoardTopicEntity>> GetTopicsAsync(
         Guid guildId, CancellationToken cancellationToken = default) =>
         _dbContext.GuildBoardTopics.AsNoTracking()

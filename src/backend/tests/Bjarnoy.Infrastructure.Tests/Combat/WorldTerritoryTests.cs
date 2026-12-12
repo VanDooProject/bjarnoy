@@ -4,7 +4,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Combat;
@@ -12,23 +12,24 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// <summary>The location rule over real rows: who holds a hex, and which side of a fight counts as holding it.</summary>
 public sealed class WorldTerritoryTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldTerritoryTests()
+    public WorldTerritoryTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private sealed record Scene(GameDbContext Db, Guid WorldId, Guid IslandId);
+    private sealed record Scene(WorldDbContext Db, Guid WorldId, Guid IslandId);
 
     private Scene NewScene()
     {
@@ -40,10 +41,10 @@ public sealed class WorldTerritoryTests : IDisposable
         return new Scene(db, world.Id, island.Id);
     }
 
-    private static Guid AddUser(GameDbContext db)
+    private static Guid AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"U-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user.Id;
     }
 
