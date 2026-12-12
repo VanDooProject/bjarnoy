@@ -12,11 +12,11 @@ import type { ConversationMessageResponse } from '../../api/types';
 import { useConversation } from '../../composables/useConversation';
 import { useConversationGone } from '../../composables/useConversationGone';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
-import { usePhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import { conversationName } from '../../lib/messages/conversation';
 import { profileLocation } from '../../lib/modalRoute';
 import { useMessagesStore } from '../../stores/messages';
 import type { MessageSchema } from '../../i18n/schema';
+import NestedDialog from '../modal/NestedDialog.vue';
 import ConversationAvatar from './ConversationAvatar.vue';
 import ConversationSubtitle from './ConversationSubtitle.vue';
 import LoadOlder from './LoadOlder.vue';
@@ -76,7 +76,6 @@ const reportError = ref<string | null>(null);
 const reportedIds = ref(new Set<string>());
 // A layer on the phone stack: the Messages window hides (inert) while this dialog is open above it.
 useUnsavedInput(() => reportReason.value.trim() !== '');
-const reportLayer = usePhoneLayer(computed(() => reportingId.value !== null));
 
 function openReport(messageId: string) {
   reportingId.value = messageId;
@@ -150,37 +149,29 @@ function readStatus(message: ConversationMessageResponse): string | null {
       <MessageComposer v-model="draft" :sending="sending" @send="send" />
       <p v-if="sendError" class="note error">{{ sendError }}</p>
 
-      <!-- Teleported so it is a sibling of the route modal: the modal hides (inert) while this layer is open on a phone. -->
-      <Teleport to="body">
-        <div v-if="reportingId" v-phone-hidden="reportLayer.hidden.value" class="report-backdrop" @click.self="reportingId = null">
-          <div
-            class="report-dialog"
-            role="dialog"
-            :aria-label="t('messages.conversation.reportDialog.ariaLabel')"
-            @keydown.esc.stop="reportingId = null"
-          >
-            <h2>{{ t('messages.conversation.reportDialog.title') }}</h2>
-            <p class="muted">{{ t('messages.conversation.reportDialog.hint') }}</p>
-            <label>
-              {{ t('messages.conversation.reportDialog.reason') }}
-              <input
-                v-model="reportReason"
-                type="text"
-                maxlength="500"
-                :placeholder="t('messages.conversation.reportDialog.reasonPlaceholder')"
-                @keyup.enter="sendReport"
-              />
-            </label>
-            <p v-if="reportError" class="error">{{ reportError }}</p>
-            <div class="row">
-              <button type="button" :disabled="reportSending" @click="sendReport">{{ t('messages.conversation.reportDialog.send') }}</button>
-              <button type="button" class="secondary" :disabled="reportSending" @click="reportingId = null">
-                {{ t('common.buttons.cancel') }}
-              </button>
-            </div>
-          </div>
+      <NestedDialog :open="reportingId !== null" :label="t('messages.conversation.reportDialog.ariaLabel')" @close="reportingId = null">
+        <div class="report-dialog">
+        <h2>{{ t('messages.conversation.reportDialog.title') }}</h2>
+        <p class="muted">{{ t('messages.conversation.reportDialog.hint') }}</p>
+        <label>
+          {{ t('messages.conversation.reportDialog.reason') }}
+          <input
+            v-model="reportReason"
+            type="text"
+            maxlength="500"
+            :placeholder="t('messages.conversation.reportDialog.reasonPlaceholder')"
+            @keyup.enter="sendReport"
+          />
+        </label>
+        <p v-if="reportError" class="error">{{ reportError }}</p>
+        <div class="row">
+          <button type="button" :disabled="reportSending" @click="sendReport">{{ t('messages.conversation.reportDialog.send') }}</button>
+          <button type="button" class="secondary" :disabled="reportSending" @click="reportingId = null">
+            {{ t('common.buttons.cancel') }}
+          </button>
         </div>
-      </Teleport>
+        </div>
+      </NestedDialog>
     </template>
   </div>
 </template>
@@ -299,23 +290,7 @@ button:disabled {
   opacity: 0.6;
   cursor: default;
 }
-.report-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  /* Above RouteModal's own backdrop (z-index 60). */
-  z-index: 70;
-}
 .report-dialog {
-  background: var(--panel-bg);
-  border: 1px solid var(--panel-border);
-  border-radius: 12px;
-  padding: 20px;
-  width: min(420px, 100%);
   display: flex;
   flex-direction: column;
   gap: 10px;

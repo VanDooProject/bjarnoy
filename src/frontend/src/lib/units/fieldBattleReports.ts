@@ -5,6 +5,7 @@
 // `viewerSide` of `'sidea' | 'sideb'` rather than `'attacker' | 'defender'`.
 import type { FieldBattleReportLine, FieldBattleReportResponse, ResourceLine } from '../../api/types';
 import { i18n } from '../../i18n';
+import { fieldOutcomeWord } from './outcomeWords';
 
 export type FieldBattleSide = 'sidea' | 'sideb';
 
@@ -20,10 +21,8 @@ export function isFieldBattleVictoryFor(report: { winner: string }, viewerSide: 
 
 /** `"Won"` / `"Lost"` / `"Tied"` from `viewerSide`'s point of view. */
 export function fieldBattleOutcomeLabel(report: { winner: string }, viewerSide: FieldBattleSide): string {
-  if (report.winner === 'tie') return i18n.global.t('hud.fieldBattleReport.tied');
-  return isFieldBattleVictoryFor(report, viewerSide)
-    ? i18n.global.t('hud.fieldBattleReport.won')
-    : i18n.global.t('hud.fieldBattleReport.lost');
+  if (report.winner === 'tie') return fieldOutcomeWord('tie');
+  return fieldOutcomeWord(isFieldBattleVictoryFor(report, viewerSide) ? 'win' : 'loss');
 }
 
 /** Sum of every resource in a loot line — a single "how much was taken" number for a summary row. */

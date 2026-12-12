@@ -6,18 +6,19 @@ import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../i18n/schema';
 import { campName } from '../i18n/catalogueNames';
 import { useReportsStore } from '../stores/reports';
-import { missionLabel, outcomeLabel, reportSummaryLine } from '../lib/units/battleReports';
-import { isCampReportVictory, totalBeastsLost, totalCampLoot, totalUnitsLost } from '../lib/units/campReports';
-import { fieldBattleOutcomeLabel, fieldBattleSummaryLine } from '../lib/units/fieldBattleReports';
+import { reportSummaryLine } from '../lib/units/battleReports';
+import { reportHeading } from '../lib/units/reportHeading';
+import { totalBeastsLost, totalCampLoot, totalUnitsLost } from '../lib/units/campReports';
+import { fieldBattleSummaryLine } from '../lib/units/fieldBattleReports';
 import {
   type InboxItem,
   type InboxKind,
   type InboxTone,
   fieldSideOf,
   inboxKey,
+  headingInputOf,
   inboxLocation,
   inboxTimestamp,
-  inboxTone,
   sideOf,
   tradeSideOf,
 } from '../lib/units/inbox';
@@ -48,65 +49,40 @@ export function useInboxRowView(): (item: InboxItem) => InboxRowView {
   const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
   const reports = useReportsStore();
 
-  function parts(item: InboxItem): { outcome: string | null; mission: string; summary: string } {
+  /** The summary line of a row: the one thing about a report that is not its heading. */
+  function summaryOf(item: InboxItem): string {
     switch (item.kind) {
-      case 'battle': {
-        const side = sideOf(item.report);
-        return {
-          outcome: outcomeLabel(item.report, side),
-          mission: missionLabel(item.report.mission),
-          summary: reportSummaryLine(item.report, side),
-        };
-      }
-      case 'field': {
-        const side = fieldSideOf(item.report);
-        return {
-          outcome: fieldBattleOutcomeLabel(item.report, side),
-          mission: t('hud.fieldBattleReport.title'),
-          summary: fieldBattleSummaryLine(item.report, side),
-        };
-      }
+      case 'battle':
+        return reportSummaryLine(item.report, sideOf(item.report));
+      case 'field':
+        return fieldBattleSummaryLine(item.report, fieldSideOf(item.report));
       case 'camp': {
         const report = item.report;
-        return {
-          outcome: isCampReportVictory(report) ? t('hud.campReport.won') : t('hud.campReport.lost'),
-          mission: t(`hud.campReport.kind.${report.kind}`),
-          summary: t('hud.campReport.summary', {
-            title: t(`hud.campReport.title.${report.kind}`, { camp: campName(report.camp.family) }),
-            lost: totalUnitsLost(report),
-            beasts: totalBeastsLost(report),
-            loot: totalCampLoot(report.loot),
-          }),
-        };
+        return t('hud.campReport.summary', {
+          title: t(`hud.campReport.title.${report.kind}`, { camp: campName(report.camp.family) }),
+          lost: totalUnitsLost(report),
+          beasts: totalBeastsLost(report),
+          loot: totalCampLoot(report.loot),
+        });
       }
-      case 'army': {
-        const report = item.report;
-        return {
-          outcome: t(`reports.army.kind.${report.kind}`),
-          mission: t('reports.tabs.army'),
-          summary: t(`reports.army.${report.kind}`, { hex: t('common.reportLocation.coord', { q: report.hex.q, r: report.hex.r }) }),
-        };
-      }
+      case 'army':
+        return t(`reports.army.${item.report.kind}`, { hex: t('common.reportLocation.coord', { q: item.report.hex.q, r: item.report.hex.r }) });
       case 'trade':
-        return {
-          outcome: null,
-          mission: item.report.guildTrade ? t('reports.trade.guildTrade') : t('reports.trade.trade'),
-          summary: tradeSummaryLine(item.report, tradeSideOf(item.report)),
-        };
+        return tradeSummaryLine(item.report, tradeSideOf(item.report));
     }
   }
 
   return (item) => {
-    const { outcome, mission, summary } = parts(item);
+    const heading = reportHeading(headingInputOf(item));
     const date = new Date(inboxTimestamp(item));
     return {
       key: inboxKey(item),
       id: item.report.id,
       kind: item.kind,
       item,
-      tone: inboxTone(item),
-      title: outcome === null ? mission : t('reports.row.title', { outcome, mission }),
-      summary,
+      tone: heading.tone,
+      title: heading.title,
+      summary: summaryOf(item),
       when: d(date, 'long'),
       whenShort: d(date, 'dayTime'),
       location: inboxLocation(item),

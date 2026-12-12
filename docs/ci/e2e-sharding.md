@@ -235,6 +235,29 @@ to, not just the group's running total — a duration-balanced group can
 still concentrate risk if too many of its tests are individually close to
 the timeout.
 
+## 2026-12-12 rebalance: `@g2` had grown into the straggler
+
+Main's Frontend CI runs on 2026-12-12 (e.g. [48950013619](https://github.com/VanDooProject/bjarnoy/actions/runs/48950013619))
+took `@g1` 7–11m, `@g2` 22–34m, `@g3` 13–16m, `rest` 10–11m. Summed
+per-test durations from run 48950013619: `@g1` 234s, `@g2` 1814s, `@g3`
+825s, `rest` 542s.
+
+Moved whole files out of `@g2` (tag change only), sized from that run's
+per-test durations:
+
+| file | duration | to |
+|---|---|---|
+| `docs.spec.ts` | ~194s | `@g1` |
+| `settlement-interactions.spec.ts` | ~186s | `@g1` |
+| `hud-panel-dock.spec.ts` | ~152s | `@g1` |
+| `showcase.spec.ts` | ~88s | `@g1` |
+| `mobile-pages.spec.ts` | ~138s | `rest` (untagged) |
+| `quick-upgrade.spec.ts` (its three `@g2` blocks; the phone block stays `@g3`) | ~83s | `rest` |
+| `wall-paint.spec.ts` | ~54s | `rest` |
+
+Expected summed test time: `@g1` ~854s, `@g2` ~919s, `@g3` 825s, `rest`
+~817s. Re-check against the next runs.
+
 ## When to re-balance
 
 The group durations above are a snapshot, not a guarantee — they'll drift as

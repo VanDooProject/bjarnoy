@@ -7,7 +7,9 @@
     "trade": "Trade",
     "youGave": "You gave",
     "youReceived": "You received",
-    "travelled": "Carts travelled {hours}h."
+    "travelled": "Carts travelled {hours}h.",
+    "sharerGave": "{name} gave",
+    "sharerReceived": "{name} received"
   },
   "title": "Reports",
   "tabs": {
@@ -48,5 +50,12 @@
   "panel": {
     "unread": "{count} unread",
     "open": "Open reports"
+  },
+  "share": {
+    "select": "Select report",
+    "action": "Share in a conversation",
+    "button": "Share {count} report | Share {count} reports",
+    "selected": "{count} selected",
+    "clear": "Clear selection"
   }
 }

@@ -7,7 +7,7 @@
 // going grey. Holding the drag keeps that gap open for as long as the test needs.
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { foundSettlement, gotoWorldMap } from './helpers';
+import { SettlementPage, WorldMapPage } from './pages';
 import { captureCanvas, waitForRenderedFrames } from './support/render';
 
 /** Median of (max(r,g,b) - min(r,g,b)) over the PNG's pixels: 0 is grey, a saturated teal is far above. */
@@ -31,8 +31,8 @@ async function medianChroma(page: import('@playwright/test').Page, png: Buffer):
 test.describe('fog dark tier', { tag: '@g1' }, () => {
   test('greys the open sea outside the baked water rect while a pan is held', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    await foundSettlement(page);
-    await gotoWorldMap(page);
+    await SettlementPage.found(page);
+    await WorldMapPage.enter(page);
     // An anonymous founder always gets the account nudge; it would catch the drag below.
     await page.getByRole('button', { name: 'Later' }).click();
 
