@@ -122,6 +122,21 @@ Docs pages (the tile docs, the wasted lands page) play their own clips with
 `useAnimationClock`: frozen under Off, and under reduced motion unless the
 setting is On. They don't run the fps governor.
 
+## Redraws and motion rates
+
+The map draws a frame only when something visible changed (`renderOnChange.ts`): a camera move, hover, markers, a
+texture or a shader uniform. Its motion steps at capped rates, each a `MotionClock`:
+
+| Motion | Steps per second |
+| --- | ---: |
+| Slow motion: sea, river flow, the world map's wave squiggles, lake gusts, fog drift (`SLOW_MOTION_STEP_MS`) | 10 |
+| Building clips, the fog's reveal cross-fade (`MOTION_STEP_MS`) | 30 |
+
+Every step that changes something on screen redraws the whole map, so the rate of the motion that is always on decides how often
+an untouched map redraws. All of the slow motion moves slowly (the river's ripples at 0.4 periods per second, the lake gust once
+every 2.7 s, the forest it follows steps at 6 fps), so 10 steps a second read as smooth. A frame drawn for another reason (a pan,
+a hover) still draws it as of its last step.
+
 ## Hidden tabs and covered maps
 
 The Pixi ticker stops when the tab is hidden (`document.hidden`) and starts

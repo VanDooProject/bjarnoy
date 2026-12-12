@@ -248,4 +248,15 @@ describe('FogField update rules', () => {
     field.tick(performance.now() + 7000, false);
     expect(field.update(renderer)).toBe(false);
   });
+
+  it('reports a reveal cross-fade as running until it has finished', () => {
+    const { field } = setup();
+    expect(field.revealing).toBe(false);
+    const placeholder = new Texture({ source: new BufferImageSource({ resource: new Uint8Array([255, 0, 0, 255]), width: 1, height: 1 }) });
+    field.setMaskTexture(placeholder);
+    field.tick(performance.now(), false);
+    expect(field.revealing).toBe(true);
+    field.tick(performance.now() + 5000, false);
+    expect(field.revealing).toBe(false);
+  });
 });

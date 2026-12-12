@@ -1056,7 +1056,7 @@ phase(x, t) = t * 6 / 16 - (x / (TILE_W / 2)) / 6        t = animClockMs / 1000,
 
 It is the one function `gustPhase` in `bogLakeGust.ts`, mirrored in GLSL; `bogLakeGust.test.ts` checks it equals the sway formula for every
 column and global frame (it also places the frame through the real `sharedClockPlayback`), and that the constants match
-`swayPeriodFrames`/`swayFramesPerColumn` of the clips' `sway` metadata. Unlike the forest it is continuous in time (no 6 fps stepping). The
+`swayPeriodFrames`/`swayFramesPerColumn` of the clips' `sway` metadata. Unlike the forest it is not stepped at 6 fps; it is sampled at the map's 10 fps slow-motion steps. The
 shader gets only the time term wrapped to one period (`uGustTime`, from `gustTime`), so float32 keeps its precision however long the clock
 has run. The gust moves 6 * TILE_W / 2 * 6 / 16 = 189 world units per second, one wavelength (504 units, three hexes) per 2.7 s.
 
@@ -1089,7 +1089,7 @@ weir, which sit in the top layer, draw over it. World mode never shows it. Outpu
 
 **Switches.** Hidden with `waterDebugFlags.water` (this is what the e2e `mapLayers: { water: false }` opt-out flips), follows
 `setSuppressed` (landing preview, `deepFogOnly`) and is **hidden** while the player's own "Lake motion" setting is off (`motionPreferences.lakes`, `setLakeMotion`; storage key `bjarnoy.motion.lakes`; under 'auto' it follows the device's reduced-motion setting). The setting covers all lake motion: the gusts and the blops. Water motion does not affect it. Unlike the sea it is not frozen: a still gust band reads as a fault, not as calm water. The
-clock is `animClockMs`, passed in from the renderer's tick (not `performance.now()`), so the gust shares the forest's clock. No environment
+clock is `animClockMs`, passed in from the renderer's tick (not `performance.now()`) and sampled at each 10 fps slow-motion step (`lakeClockMs`), so the gust shares the forest's clock. No environment
 checks.
 
 | Uniform | Meaning |
@@ -1235,7 +1235,7 @@ edge), so the lake end of the hex is still.
 `uRiverPsi`. `waterDebugFlags.riverStyle` (`uRiverStyle`), a select in the debug panel: 0 ripple arcs, 1 toon strands,
 2 cartoon bands, 3 flow streaks, **4 bands + streaks (default)**. `uRiverAlpha` is `RIVER_ALPHA = 0.5` times
 `riverBrightness`, `uRiverColor` `0xcce9ff`, `uRiverScale` the noise cells per world unit (6 per tile).
-- Common: the phase `theta' = theta + uRiverSpeed * uTime`, `uRiverSpeed = 0.8 * 2 pi` rad/s (`riverSpeed` scales it), moves
+- Common: the phase `theta' = theta + uRiverSpeed * uTime`, `uRiverSpeed = 0.4 * 2 pi` rad/s (`riverSpeed` scales it), moves
   towards the out edge; the marks fade in over the first quarter of `B` (4 texels). The flow direction on the ground used by the drifting
   marks is perpendicular to `grad psi` (central differences over 16 world units): `psi` rises to the left of the flow, so `down = (-grad.y, grad.x)` (`riverDown`).
 - 0, ripple arcs: thin crests where `cos theta'` is near 1 (`smoothstep(0.85, 0.985, .)`, about a fifth of a wavelength), broken up
@@ -1254,7 +1254,7 @@ edge), so the lake end of the hex is still.
   drift (`riverDrift`, `riverLobes`): two layers of a hashed grid half a cycle apart, each shifted along the flow and faded by a triangle that is
   zero when it resets (a continuous noise field cross-faded this way shows no net motion). Speed in world units per second =
   `shift * rate / (grid * uRiverScale)`, `RIVER_DRIFT` in `riverShader.ts`; `gain` is the factor the recorded clips needed on top of
-  the ripples' `0.8 * 12 texels * 1.68` so the visible marks match the crests, checked in `WaterLayer.test.ts`.
+  the ripples' `0.4 * 12 texels * 1.68` so the visible marks match the crests, checked in `WaterLayer.test.ts`.
 
 **Debug views.** `showRiverFlow` colours the river by the static ripple phase (hue `theta`, brightness the intensity): it shows
 that the bands cross the channel and are continuous across seams. `riverFlow` off draws nothing (the painted water is still).

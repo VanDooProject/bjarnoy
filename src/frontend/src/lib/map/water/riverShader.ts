@@ -15,8 +15,8 @@ import { WATER_FBM_GLSL, WATER_SPACE_GLSL } from "./waterShader";
  * match the ripples' (`RIVER_SPEED_TURNS_PER_SECOND` periods per second of `RIPPLE_WAVELENGTH_TEXELS` texels).
  */
 export const RIVER_DRIFT = {
-  speck: { grid: 5, shift: 4, rate: 0.9, gain: 1.28 },
-  patch: { grid: 0.15, shift: 0.28, rate: 0.5, gain: 1.6 },
+  speck: { grid: 5, shift: 4, rate: 0.45, gain: 1.28 },
+  patch: { grid: 0.15, shift: 0.28, rate: 0.25, gain: 1.6 },
 } as const;
 const glsl = (v: number): string => v.toFixed(3);
 
