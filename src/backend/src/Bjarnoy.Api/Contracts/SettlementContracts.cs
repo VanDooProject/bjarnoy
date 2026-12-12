@@ -7,6 +7,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 
 namespace Bjarnoy.Api.Contracts;
@@ -225,10 +226,9 @@ public sealed record TrainingOrderResponse(
 }
 
 /// <param name="MaxWaitingOrders">
-/// Zero means the waiting queue is premium-locked for this settlement — the
-/// client's only signal that premium is required, so it never needs its own
-/// premium flag. Non-zero (<c>Settlement.MaxWaitingOrders</c>: the construction slots, at least 3)
-/// means the player can queue behind a full set of slots.
+/// Zero means the account has no premium and no extra queue slots, so it cannot wait behind full slots. Non-zero
+/// (<c>Settlement.MaxWaitingOrdersFor</c>: premium gives the construction slots, at least 3; extra queue slots
+/// an admin granted add on top, with or without premium) means the player can queue behind a full set of slots.
 /// </param>
 /// <param name="MaxOrdersPerHex">
 /// Always 1 today (<c>Settlement.DefaultMaxOrdersPerHex</c>) — the same
@@ -328,12 +328,12 @@ public sealed record SettlementResponse(
     /// <see cref="Build"/>.
     /// </summary>
     public static async Task<SettlementResponse> ForOwnerAsync(
-        GameDbContext db, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
+        WorldDbContext db, IPlayerDirectory players, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, players).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }
@@ -358,7 +358,7 @@ public sealed record SettlementResponse(
         var members = shown.Select(m => (Entity: session.EntityOf(m), Domain: store.Outcome(m).Settlement)).ToList();
 
         var speedFactor = session.SpeedFactor;
-        var maxWaitingOrders = session.Anchor.Owner?.IsPremiumAt(TimeProvider.System.GetUtcNow()) ?? false ? domain.MaxWaitingOrders : 0;
+        var maxWaitingOrders = session.Owner?.MaxWaitingOrdersFor(domain, TimeProvider.System.GetUtcNow()) ?? 0;
 
         // Only a fishing hut needs its own orientation (see PlacedBuildingResponse), read off its own member's shore.
         string? OrientationFor(SettlementEntity member, BuildingType type, HexCoord coord) =>
@@ -621,7 +621,7 @@ public static class SettlementRelations
     /// everything that is not theirs is a rival. Loads the guild data once, not per settlement.
     /// </summary>
     public static async Task<Func<SettlementEntity, string>> ForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isMine);
         var relationOfUser = await OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
@@ -634,7 +634,7 @@ public static class SettlementRelations
     /// key a client colours by when it must not learn the owner's ids (a foreign army: <see cref="ForeignArmyResponse"/>).
     /// </summary>
     public static async Task<Func<Guid, string>> OfUserForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
             ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)

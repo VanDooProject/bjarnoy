@@ -76,7 +76,7 @@ public sealed class EndpointAccessPolicyTests
 
         // --- Public world/leaderboard/profile surfaces: aggregate or public-by-design ---
         ["GET /api/v1/worlds/"] = "Public world listing (WorldSummaryResponse) — name, joinability and seat counts only, no seed/radius/generation/movement and no per-player data. World creation itself is admin-only (POST /api/v1/admin/worlds).",
-        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse), still no per-player data.",
+        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse). Its one per-caller part: a world closed to new players is kept only for a caller whose realm (CallerRealmResolver) has a settlement there, which GET .../membership already reveals.",
         ["GET /api/v1/worlds/{worldId:guid}"] = "The game client's own world config (seed/radius/generation/movement), deliberately still public: bootstrapLiveWorld builds the local map straight from this seed, including anonymously — the landing page previews terrain before anyone has founded anything — and GET .../tiles already serves the same terrain to any caller anyway, so nothing is gated by hiding this too.",
         ["GET /api/v1/worlds/{worldId:guid}/tiles"] = "Public terrain — derived from the world's public seed on every call (WorldService), not per-player.",
         ["GET /api/v1/worlds/{worldId:guid}/terrain-chunks"] = "Public manifest of the islands' river and bog tiles — the same world-wide generated terrain as GET .../tiles and the island list, identical for every caller, no per-player data.",

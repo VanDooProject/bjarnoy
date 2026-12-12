@@ -250,7 +250,7 @@ public sealed class GarrisonSpotEndpointsTests : IAsyncLifetime
         await using (var scope = _factory.Services.CreateAsyncScope())
         {
             var armies = scope.ServiceProvider.GetRequiredService<ArmyService>();
-            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
             await armies.RehomeArmiesAsync(settlementId, tower, _factory.Time.GetUtcNow(), Ct);
             await db.SaveChangesAsync(Ct);
         }

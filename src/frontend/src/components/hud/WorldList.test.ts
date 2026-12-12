@@ -131,3 +131,29 @@ describe('WorldList rows', () => {
     expect(wrapper.find('[data-testid="world-picker-hidden"]').exists()).toBe(false);
   });
 });
+
+// A world closed to new players is only listed for a player who has a settlement there, which the server can only tell
+// from the player's id; the list then offers Return for it.
+describe('WorldList closed world with a settlement', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    useWorldStore().worldId = 'world-a';
+    vi.spyOn(api, 'getWorldMembership').mockImplementation(async (worldId: string) =>
+      ({ settlementId: worldId === 'world-b' ? 'settlement-b' : null }) as never,
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('asks for the list with the player id and offers Return', async () => {
+    const list = vi.spyOn(api, 'listJoinableWorlds').mockResolvedValue([
+      joinable('world-a', 'A'),
+      { ...joinable('world-b', 'B'), joinable: false, joinableReason: 'joinsclosed' },
+    ]);
+    const { wrapper } = await mountOnLanding();
+    const rows = wrapper.findAll('[data-testid="world-picker-row"]');
+
+    expect(list).toHaveBeenCalledWith(usePlayerStore().id);
+    expect(rows[1].get('[data-testid="world-picker-join"]').text()).toBe(enWorlds.return);
+    expect(rows[1].find('[data-testid="world-picker-blocked"]').exists()).toBe(false);
+  });
+});

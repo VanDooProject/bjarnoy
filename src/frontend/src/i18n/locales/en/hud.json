@@ -717,6 +717,7 @@
     "needsLonghouse": "Longhouse {level}",
     "needsBuilding": "{building} {level}",
     "storage": "Storage too small",
+    "startsIn": "Starts in {time}",
     "max": "Max",
     "more": "+{n} more",
     "moreShort": "+{n}",

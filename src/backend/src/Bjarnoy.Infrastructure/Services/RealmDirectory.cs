@@ -43,7 +43,7 @@ namespace Bjarnoy.Infrastructure.Services;
 /// keys it lives under.
 /// </para>
 /// </remarks>
-public sealed class RealmDirectory(GameDbContext dbContext, IMemoryCache cache)
+public sealed class RealmDirectory(WorldDbContext dbContext, IMemoryCache cache)
 {
     /// <summary>
     /// How long a positive lookup is trusted before it would expire on its
@@ -77,7 +77,7 @@ public sealed class RealmDirectory(GameDbContext dbContext, IMemoryCache cache)
     /// </summary>
     private static readonly ConcurrentDictionary<Guid, CancellationTokenSource> WorldTokens = new();
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly IMemoryCache _cache = cache;
 
     /// <summary>

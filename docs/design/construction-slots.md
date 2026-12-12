@@ -58,8 +58,12 @@ when nothing is waiting; otherwise it joins the end of the queue.
 The premium waiting queue holds as many orders as the realm has construction slots, but at least 3
 (`Settlement.MaxWaitingOrders = max(3, ConstructionSlots)`): 3 up to longhouse level 5, then 4 at level 6, 6 at level 10.
 
-When Premium ends, orders already in the waiting queue stay and start as slots free up. Until all of them have
-started, no new order can be added (`BuildRejection.QueueLockedWithoutPremium`).
+An account can also have extra waiting-queue places (`UserEntity.ExtraQueueSlots`, paid, set by an admin under Admin → Users).
+They count for every settlement the account owns, with or without Premium: with Premium the queue holds
+`max(3, ConstructionSlots) + extra`, without Premium `extra` (`Settlement.MaxWaitingOrdersFor`).
+
+When Premium ends, orders already in the waiting queue stay and start as slots free up. Until fewer of them are
+waiting than the account has extra places, no new order can be added (`BuildRejection.QueueLockedWithoutPremium`).
 
 Everything stays lazy and clock-settled: `SettleTo(now)` replays completions **and** promotions in
 chronological order (`complete → promote → starvation`, in that order, at every instant), so reading a

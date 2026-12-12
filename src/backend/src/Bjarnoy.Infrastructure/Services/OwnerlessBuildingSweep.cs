@@ -20,7 +20,7 @@ public static class OwnerlessBuildingSweep
     /// </summary>
     /// <returns>The settlements that took a building over, so the caller can bring their realm state up to date.</returns>
     public static async Task<IReadOnlyList<Guid>> RunAsync(
-        GameDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, bool decay,
+        WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, bool decay,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
@@ -97,6 +97,6 @@ public static class OwnerlessBuildingSweep
     }
 
     /// <summary>Whether <paramref name="worldId"/> has a building that belongs to no one: the cheap check in front of <see cref="RunAsync"/>.</summary>
-    public static Task<bool> AnyAsync(GameDbContext dbContext, Guid worldId, CancellationToken cancellationToken) =>
+    public static Task<bool> AnyAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken) =>
         dbContext.PlacedBuildings.AsNoTracking().AnyAsync(b => b.SettlementId == null && b.Island!.WorldId == worldId, cancellationToken);
 }
