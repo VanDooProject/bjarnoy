@@ -831,5 +831,16 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "millBoost": {
+    "title": "Mill boost",
+    "millLevel": "{mill} · level {level}",
+    "share": "+{percent}%",
+    "resourceInline": {
+      "wood": "wood",
+      "food": "food",
+      "iron": "iron"
+    },
+    "shareResource": "+{percent}% {resource}"
   }
 }

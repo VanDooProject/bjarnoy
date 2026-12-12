@@ -235,6 +235,13 @@ const emit = defineEmits<{
   // back so the caller can turn that one gesture straight into a map drag —
   // a plain `close` on click only fires on release, too late for that.
   outsidePointerDown: [event: PointerEvent];
+  // The mouse moved over the bare backdrop (the map beneath the ring), or left it again (onto a bubble or off the map). Mouse only:
+  // MapView uses it to show a mill's share while the map is locked behind the ring.
+  outsidePointerMove: [event: PointerEvent];
+  outsidePointerLeave: [];
+  // The mouse entered or left the hub (mouse only; a click on the hub is unchanged).
+  hubEnter: [];
+  hubLeave: [];
   // The screen spot of every current bubble (both lanes), by action, category or
   // building id — GuidancePointer.vue aims at the guided next step through them.
   layout: [spots: Record<string, { x: number; y: number }>];
@@ -926,12 +933,23 @@ const hintStyle = computed(() => {
 function onBackdropPointerDown(e: PointerEvent) {
   emit('outsidePointerDown', e);
 }
+function onBackdropPointerMove(e: PointerEvent) {
+  if (e.pointerType === 'mouse') emit('outsidePointerMove', e);
+}
+function onBackdropPointerOut(e: PointerEvent) {
+  if (e.pointerType === 'mouse') emit('outsidePointerLeave');
+}
+function onHubPointer(e: PointerEvent, enter: boolean) {
+  if (e.pointerType !== 'mouse') return;
+  if (enter) emit('hubEnter');
+  else emit('hubLeave');
+}
 </script>
 
 <template>
   <!-- `data-swapping`: a layer change is mid-flight (old layer leaving, new one arriving), so the bubbles on screen
        are not yet the final set. -->
-  <div ref="rootEl" v-phone-hidden="layer.hidden.value" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @contextmenu.prevent="emit('close')">
+  <div ref="rootEl" v-phone-hidden="layer.hidden.value" class="ring-backdrop" :style="{ '--ring-scale': scale }" :data-swapping="swapping || undefined" @pointerdown.self="onBackdropPointerDown" @pointermove.self="onBackdropPointerMove" @pointerout.self="onBackdropPointerOut" @contextmenu.prevent="emit('close')">
     <div
       v-if="layout.showLane1Track"
       class="ring-track"
@@ -972,6 +990,8 @@ function onBackdropPointerDown(e: PointerEvent) {
       :style="{ left: `${x}px`, top: `${y}px`, width: `${px(HUB)}px`, height: `${px(HUB)}px`, '--d': `${px(HUB)}px` }"
       :title="atRoot ? undefined : t('hud.ringMenu.back')"
       @click="onBackClick"
+      @pointerenter="onHubPointer($event, true)"
+      @pointerleave="onHubPointer($event, false)"
     >
       <span class="hub-label" :style="{ fontSize: hubLabelFont }">{{ shownHubLabel }}</span>
       <span v-if="shownHubSub" class="hub-sub">{{ shownHubSub }}</span>
