@@ -5,7 +5,7 @@ import type { MessageSchema } from '../i18n/schema';
 import { buildingName, groundName } from '../i18n/catalogueNames';
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
 import { useFogMaskSync } from '../composables/useFogMaskSync';
-import { useMillReachOverlay } from '../composables/useMillReachOverlay';
+import { useAreaOverlay } from '../composables/useAreaOverlay';
 import { useMapFocus } from '../composables/useMapFocus';
 import { lowestOnScreen } from '../composables/useMapAnchor';
 import { openWindow } from '../lib/modalRoute';
@@ -39,6 +39,7 @@ import BuildRefusalChip from '../components/hud/BuildRefusalChip.vue';
 import WallPaintConfirm from '../components/hud/WallPaintConfirm.vue';
 import { announceConfirmedBuild, holdBuildRow, releaseBuildRow } from '../composables/buildFeedback';
 import RingMenuHost from '../components/hud/RingMenuHost.vue';
+import TowerAreaCard from '../components/hud/TowerAreaCard.vue';
 import {
   BEACH_CAMP_BUILD_SECONDS,
   BEACH_CAMP_COST,
@@ -1014,13 +1015,19 @@ const {
   formatModifier,
   tileAt,
 } = useBuildRing(selectedTile, selectedCoord);
-// The selected own mill shows its reach on the settlement map.
-useMillReachOverlay(
+// The selected own mill shows its reach, the selected own tower its claim and sight, on the settlement map.
+const { towerArea } = useAreaOverlay(
   () => canvasRef.value?.renderer,
   selectedCoord,
   selectedTile,
   () => mode.value === 'settlement',
 );
+// The own tower's numbers stand beside its ring (TowerAreaCard in RingMenu's side slot); the card is taller with a next-level line.
+const towerCardSize = computed(() => {
+  const area = towerArea.value;
+  if (!area) return undefined;
+  return { w: 232, h: !area.connected ? 130 : area.next ? 200 : 150 };
+});
 // World zoom only offers the army action, so it has no build ring at all.
 // Premium: every building bubble can be held, which turns the build mode on with that building (onRingHold).
 const ringCategories = computed<RingCategory[]>(() =>
@@ -2169,6 +2176,7 @@ useQuickUpgradeInput({
           :stock="world.hud.available"
           :error="actionError"
           :dock="ringDock"
+          :side-card-size="towerCardSize"
           :start-path="ringStartPath"
           @select="onRingSelect"
           @hold="onRingHold"
@@ -2176,7 +2184,11 @@ useQuickUpgradeInput({
           @close="closeRing"
           @outside-pointer-down="onRingOutsidePointerDown"
           @footprint="onRingFootprint"
-        />
+        >
+          <template #side>
+            <TowerAreaCard v-if="towerArea" :area="towerArea" />
+          </template>
+        </RingMenu>
         <ArmyRingMenu
           v-else-if="armyRing"
           :x="armyRing.placement.x"

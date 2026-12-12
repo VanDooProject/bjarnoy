@@ -556,6 +556,11 @@ const tapHint = computed<string | undefined>(() => {
 
 /** Whether the card (floating or docked) is on screen. */
 const cardShown = computed(() => !!activeCard.value && (!!props.dock || !!layout.value.card));
+/**
+ * Whether the side card is on screen. Floating, it stands beside the ring wherever `layout.side` put it. On a phone (`dock`) it
+ * takes the edge the detail card docks to, so it gives way while that card is showing.
+ */
+const sideShown = computed(() => (props.dock ? !!props.sideCardSize && !cardShown.value : !!layout.value.side));
 
 /**
  * H4: the soft gold glow on the building that can be built while its card is
@@ -1094,10 +1099,12 @@ function onBackdropPointerDown(e: PointerEvent) {
     />
 
     <div
-      v-if="layout.side"
+      v-if="sideShown"
       class="ring-side"
+      :class="dock ? ['docked', `docked-${dock}`] : []"
       data-testid="ring-side-card"
-      :style="{ left: `${layout.side.x}px`, top: `${layout.side.y}px` }"
+      :data-dock="dock ?? undefined"
+      :style="dock || !layout.side ? undefined : { left: `${layout.side.x}px`, top: `${layout.side.y}px` }"
     >
       <slot name="side" />
     </div>
@@ -1145,6 +1152,30 @@ function onBackdropPointerDown(e: PointerEvent) {
 .ring-side {
   position: absolute;
   pointer-events: none;
+}
+/* Phone layout: the side card takes the edge the detail card docks to (same box as RingCardPanel's docked card). */
+.ring-side.docked-bottom {
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--hud-inset-bottom, 0px) + 8px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  justify-content: center;
+}
+.ring-side.docked-left,
+.ring-side.docked-right {
+  top: calc(var(--hud-inset-top, 0px) + 8px + env(safe-area-inset-top, 0px));
+  bottom: calc(var(--hud-inset-bottom, 0px) + 8px + env(safe-area-inset-bottom, 0px));
+  width: 248px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.ring-side.docked-left {
+  left: calc(var(--hud-inset-left, 0px) + 8px + env(safe-area-inset-left, 0px));
+}
+.ring-side.docked-right {
+  right: calc(8px + env(safe-area-inset-right, 0px));
 }
 .ring-leader {
   position: absolute;

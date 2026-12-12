@@ -1,4 +1,4 @@
-// Pure geometry of the mill reach overlay (HexMapRenderer.setMillReach): the border loop split into its two halves from the
+// Pure geometry of the area overlay (HexMapRenderer.setAreaOverlay: a mill's reach, a tower's claim): the border loop split into its two halves from the
 // bottom-most vertex, hand-cut dashes along a partial half, where each boosted building's arrow lies on the border (so it pops when
 // the drawing line passes it), and which border edge carries the boost label.
 import type { Point } from '../hex/geometry';

@@ -831,5 +831,19 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "towerCard": {
+    "level": "Level {level}",
+    "claim": "Claim",
+    "vision": "Vision",
+    "explored": "Explored",
+    "defence": "Defence",
+    "rings": "{count} ring | {count} rings",
+    "defenceValue": "+{percent}%",
+    "next": "Level {level}: {changes}",
+    "nextClaim": "claim {count} ring | claim {count} rings",
+    "nextVision": "vision {count} ring | vision {count} rings",
+    "nextDefence": "defence +{percent}%",
+    "cutOff": "This tower is cut off from your longhouses. It claims and sees nothing."
   }
 }

@@ -43,7 +43,7 @@ import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
 import { routeDisplayPointsOnMap } from './routeLine';
-import { millReachFrame, type MillReachFrame, type MillReachPhase } from './millReachMotion';
+import { areaOverlayFrame, type AreaOverlayFrame, type AreaOverlayPhase } from './areaOverlayMotion';
 import {
   borderFractionNear,
   borderLoopFrom,
@@ -52,7 +52,7 @@ import {
   labelPlacement,
   polylineUpTo,
   type LabelPlacement,
-} from './millReachGeometry';
+} from './areaOverlayGeometry';
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
@@ -164,21 +164,24 @@ const CART_MARKER_SIZE = 36;
 // owner colour or CART.
 const RANGE_TINT_COLOR = 0xffffff;
 const RANGE_TINT_ALPHA = 0.16;
-// The selected mill's reach (`setMillReach`), in world units like the hex outlines (they scale with the zoom).
-const MILL_REACH_NAVY = 0x101923;
-const MILL_REACH_TINT_ALPHA = 0.2;
-const MILL_REACH_BOOSTED_ALPHA = 0.34;
-const MILL_REACH_OUTLINE_WIDTH = 2;
-const MILL_REACH_BORDER_WIDTH = 3;
-const MILL_REACH_DASH_ON = 10;
-const MILL_REACH_DASH_OFF = 7;
+// The area overlay of the selected mill (its reach) or tower (its claim and sight) (`setAreaOverlay`), in world units like the hex outlines (they scale with the zoom).
+const AREA_OVERLAY_NAVY = 0x101923;
+/** The solid line of a tower's line of sight: light, no tint. */
+const AREA_OVERLAY_LINE_COLOR = 0xeaf6ff;
+const AREA_OVERLAY_LINE_WIDTH = 2;
+const AREA_OVERLAY_TINT_ALPHA = 0.2;
+const AREA_OVERLAY_BOOSTED_ALPHA = 0.34;
+const AREA_OVERLAY_OUTLINE_WIDTH = 2;
+const AREA_OVERLAY_BORDER_WIDTH = 3;
+const AREA_OVERLAY_DASH_ON = 10;
+const AREA_OVERLAY_DASH_OFF = 7;
 /** The arrow ring's diameter as a share of the hex width, and how much the ground perspective squashes it vertically. */
-const MILL_REACH_ARROW_DIAMETER = 0.5;
-const MILL_REACH_GROUND_SQUASH = 0.58;
+const AREA_OVERLAY_ARROW_DIAMETER = 0.5;
+const AREA_OVERLAY_GROUND_SQUASH = 0.58;
 /** About 34 screen px at the default settlement zoom (`SETTLEMENT_DEFAULT_ZOOM`), still readable (about 22 px) zoomed out. */
-const MILL_REACH_FONT_SIZE = 40;
+const AREA_OVERLAY_FONT_SIZE = 40;
 /** The block arrow in a 24 x 24 box centred on 0 (the ring's disc has radius 12 there). */
-const MILL_REACH_ARROW: readonly (readonly [number, number])[] = [
+const AREA_OVERLAY_ARROW: readonly (readonly [number, number])[] = [
   [0, -7.5],
   [6.5, 0],
   [2.5, 0],
@@ -612,31 +615,40 @@ export interface HexMapRendererOptions {
  * between polls and a `refreshArmies()` that returns the same leg produces
  * the exact same interpolation — no jump on re-sync (see `resolveArmyPoint`).
  */
-/** What `setMillReach` shows: the mill's hex, every hex of its reach, the boosted buildings among them and the boost text. */
-export interface MillReachData {
+/**
+ * What `setAreaOverlay` shows: the selected building's hex, the hexes of its area (tinted gold and bordered by a dashed gold line
+ * together with the origin), optionally highlighted hexes among them (each with an arrow), solid outlines around further hex sets
+ * (no tint) and a label on the border. A mill passes its reach, boosted buildings and the boost; a tower its claim and its sight.
+ */
+export interface AreaOverlayData {
   origin: AxialCoord;
-  reach: AxialCoord[];
-  boosted: AxialCoord[];
-  label: string;
+  area: AxialCoord[];
+  /** Hexes of `area` drawn stronger and marked with an arrow. */
+  highlighted: AxialCoord[];
+  /** Each entry is a hex set (the origin included) whose outer boundary is drawn as a solid light line. */
+  outlines: AxialCoord[][];
+  label: string | null;
 }
 
-interface MillReachState {
+interface AreaOverlayState {
   key: string;
-  data: MillReachData;
+  data: AreaOverlayData;
   loop: ReturnType<typeof borderLoopFrom>;
+  /** The halves of each solid outline, like `halves`. */
+  outlineHalves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>][];
   /** The border's two halves from its bottom vertex, drawn up both sides at once. */
   halves: [ReturnType<typeof halfPolyline>, ReturnType<typeof halfPolyline>];
   arrows: { coord: AxialCoord; at: number }[];
   label: LabelPlacement | null;
-  phase: MillReachPhase;
+  phase: AreaOverlayPhase;
   startedAt: number;
-  /** The phase has run out and what is drawn is final, so `drawMillReach` skips frames until something changes. */
+  /** The phase has run out and what is drawn is final, so `drawAreaOverlay` skips frames until something changes. */
   settled: boolean;
 }
 
-function millReachKey(data: MillReachData): string {
+function areaOverlayKey(data: AreaOverlayData): string {
   const keys = (cs: AxialCoord[]) => cs.map((c) => `${c.q},${c.r}`).join(';');
-  return `${data.origin.q},${data.origin.r}|${keys(data.reach)}|${keys(data.boosted)}|${data.label}`;
+  return `${data.origin.q},${data.origin.r}|${keys(data.area)}|${keys(data.highlighted)}|${data.outlines.map(keys).join('/')}|${data.label ?? ''}`;
 }
 
 export interface ArmyOverlayMovement {
@@ -2146,7 +2158,7 @@ export type WorldLayerName =
   | 'hover'
   | 'terrainTop'
   | 'range'
-  | 'millReach'
+  | 'areaOverlay'
   | 'highlight'
   | 'buildGhost';
 
@@ -2186,7 +2198,7 @@ export type WorldLayerName =
  * where the foam is.
  */
 export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] {
-  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'millReach', 'highlight', 'buildGhost'];
+  const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'areaOverlay', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
   const settlementRest = rest.filter((name) => name !== 'hover');
@@ -2611,22 +2623,22 @@ export class HexMapRenderer {
   // hidden under fog with no extra check needed here.
   private rangeLayer = new Graphics();
   private rangeOverlay: AxialCoord[] | null = null;
-  // The selected radius-boost mill's reach (`setMillReach`): the tint, the dashed border, the arrows on the boosted buildings and the
-  // boost label. Animated from `onTick` (`drawMillReach`) while its IN/OUT phase runs, drawn once when settled.
-  private millReachLayer = new Container();
-  private millReachGraphics = new Graphics();
-  private millReachLabel = new Text({
+  // The selected mill's reach or tower's claim (`setAreaOverlay`): the tint, the dashed border, the arrows on the highlighted hexes, the solid
+  // outlines and the label. Animated from `onTick` (`drawAreaOverlay`) while its IN/OUT phase runs, drawn once when settled.
+  private areaOverlayLayer = new Container();
+  private areaOverlayGraphics = new Graphics();
+  private areaOverlayLabel = new Text({
     text: '',
     style: {
       fontFamily: 'Outfit',
       fontWeight: '800',
-      fontSize: MILL_REACH_FONT_SIZE,
+      fontSize: AREA_OVERLAY_FONT_SIZE,
       fill: GOLD,
-      stroke: { color: MILL_REACH_NAVY, width: MILL_REACH_FONT_SIZE * 0.18, join: 'round' },
+      stroke: { color: AREA_OVERLAY_NAVY, width: AREA_OVERLAY_FONT_SIZE * 0.18, join: 'round' },
     },
     resolution: 3,
   });
-  private millReach: MillReachState | null = null;
+  private areaOverlay: AreaOverlayState | null = null;
   private hudMotion = true;
   // Construction progress dials — just stores data, drawn every tick into
   // `highlightLayer` (above the buildings) in settlement mode only.
@@ -2934,8 +2946,8 @@ export class HexMapRenderer {
   private options: HexMapRendererOptions;
 
   constructor(options: HexMapRendererOptions) {
-    this.millReachLabel.visible = false;
-    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel);
+    this.areaOverlayLabel.visible = false;
+    this.areaOverlayLayer.addChild(this.areaOverlayGraphics, this.areaOverlayLabel);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
@@ -3139,7 +3151,7 @@ export class HexMapRenderer {
       hover: this.hoverLayer,
       terrainTop: this.terrainTop.container,
       range: this.rangeLayer,
-      millReach: this.millReachLayer,
+      areaOverlay: this.areaOverlayLayer,
       highlight: this.highlightLayer,
       buildGhost: this.buildGhostLayer,
     };
@@ -3499,7 +3511,7 @@ export class HexMapRenderer {
     // The field's own textures are what the fog quad and filter sample: re-rendering them changes the stage without touching it.
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
-    this.drawMillReach();
+    this.drawAreaOverlay();
   };
 
   /**
@@ -3537,95 +3549,114 @@ export class HexMapRenderer {
   }
 
   /**
-   * Shows the reach of the selected radius-boost mill (see `millReachFor`): the tinted hexes, a dashed border, an arrow on every
-   * boosted building and `label` (the boost) on the border. New data plays the IN animation (replacing what was shown); null plays
+   * Shows the area of the selected building (a radius-boost mill's reach, see `millReachFor`, or a tower's claim, see `towerAreaFor`):
+   * the tinted hexes, a dashed border, an arrow on every highlighted hex, solid outlines and `label` on the border. New data plays the IN animation (replacing what was shown); null plays
    * OUT and then clears. Setting what is already shown changes nothing.
    */
-  setMillReach(data: MillReachData | null) {
-    const shown = this.millReach;
+  setAreaOverlay(data: AreaOverlayData | null) {
+    const shown = this.areaOverlay;
     if (!data) {
-      if (shown && shown.phase === 'in') this.millReach = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      if (shown && shown.phase === 'in') this.areaOverlay = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
       return;
     }
-    const key = millReachKey(data);
+    const key = areaOverlayKey(data);
     if (shown && shown.key === key && shown.phase === 'in') return;
-    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.reach], TILE_W, TILE_H));
-    const arrows = data.boosted.map((coord) => {
+    const loop = borderLoopFrom(hexUnionOutline([data.origin, ...data.area], TILE_W, TILE_H));
+    const arrows = data.highlighted.map((coord) => {
       const grid = isoGridPosition(coord, TILE_W, TILE_H);
       const centre = { x: grid.x + TILE_W / 2, y: grid.y + TILE_CENTER_Y_OFFSET };
       return { coord, at: borderFractionNear(loop, centre) };
     });
-    this.millReach = {
+    this.areaOverlay = {
       key,
       data,
       loop,
       halves: [halfPolyline(loop, 1), halfPolyline(loop, -1)],
+      outlineHalves: data.outlines.map((hexes) => {
+        const outline = borderLoopFrom(hexUnionOutline(hexes, TILE_W, TILE_H));
+        return [halfPolyline(outline, 1), halfPolyline(outline, -1)];
+      }),
       arrows,
-      label: labelPlacement(loop, MILL_REACH_FONT_SIZE * 0.75),
+      label: data.label ? labelPlacement(loop, AREA_OVERLAY_FONT_SIZE * 0.75) : null,
       phase: 'in',
       startedAt: performance.now(),
       settled: false,
     };
-    this.millReachLabel.text = data.label;
+    this.areaOverlayLabel.text = data.label ?? '';
   }
 
-  /** Redraws the mill reach while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
-  private drawMillReach(force = false) {
-    const state = this.millReach;
+  /** Redraws the area overlay while its IN/OUT phase runs; once settled it stays as drawn (`setMode` forces a redraw). */
+  private drawAreaOverlay(force = false) {
+    const state = this.areaOverlay;
     if (!state) return;
     if (state.settled && !force) return;
-    const frame = millReachFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
-    const g = this.millReachGraphics;
+    const frame = areaOverlayFrame(performance.now() - state.startedAt, state.phase, state.arrows, !this.hudMotion);
+    const g = this.areaOverlayGraphics;
     g.clear();
     if (state.phase === 'out' && frame.done) {
-      this.millReach = null;
-      this.millReachLabel.visible = false;
+      this.areaOverlay = null;
+      this.areaOverlayLabel.visible = false;
       return;
     }
     const data = state.data;
-    const boosted = new Set(data.boosted.map((c) => `${c.q},${c.r}`));
-    for (const c of data.reach) {
+    const boosted = new Set(data.highlighted.map((c) => `${c.q},${c.r}`));
+    for (const c of data.area) {
       if (boosted.has(`${c.q},${c.r}`)) continue;
-      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: MILL_REACH_TINT_ALPHA * frame.tintAlpha });
+      for (const piece of this.hexOutline(c, 0).fill) g.poly(piece.flatMap((p) => [p.x, p.y])).fill({ color: GOLD, alpha: AREA_OVERLAY_TINT_ALPHA * frame.tintAlpha });
     }
-    const boostedFill = MILL_REACH_TINT_ALPHA * frame.tintAlpha + (MILL_REACH_BOOSTED_ALPHA - MILL_REACH_TINT_ALPHA) * frame.outlineAlpha;
-    for (const c of data.boosted) {
-      drawHexOutline(g, this.hexOutline(c, MILL_REACH_OUTLINE_WIDTH), GOLD, boostedFill, MILL_REACH_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    const boostedFill = AREA_OVERLAY_TINT_ALPHA * frame.tintAlpha + (AREA_OVERLAY_BOOSTED_ALPHA - AREA_OVERLAY_TINT_ALPHA) * frame.outlineAlpha;
+    for (const c of data.highlighted) {
+      drawHexOutline(g, this.hexOutline(c, AREA_OVERLAY_OUTLINE_WIDTH), GOLD, boostedFill, AREA_OVERLAY_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
     }
-    this.drawMillReachBorder(state, frame);
-    state.arrows.forEach((arrow, i) => this.drawMillReachArrow(arrow.coord, frame.arrows[i]!));
-    this.positionMillReachLabel(state.label, frame);
+    this.drawAreaOverlayBorder(state, frame);
+    this.drawAreaOverlayLines(state, frame);
+    state.arrows.forEach((arrow, i) => this.drawAreaOverlayArrow(arrow.coord, frame.arrows[i]!));
+    this.positionAreaOverlayLabel(state.label, frame);
     if (frame.done) state.settled = true;
   }
 
-  private drawMillReachBorder(state: MillReachState, frame: MillReachFrame) {
+  private drawAreaOverlayBorder(state: AreaOverlayState, frame: AreaOverlayFrame) {
     if (frame.border <= 0) return;
     for (const half of state.halves) {
-      for (const dash of dashPolyline(polylineUpTo(half, frame.border), MILL_REACH_DASH_ON, MILL_REACH_DASH_OFF)) {
-        this.millReachGraphics.moveTo(dash[0]!.x, dash[0]!.y);
-        for (const p of dash.slice(1)) this.millReachGraphics.lineTo(p.x, p.y);
+      for (const dash of dashPolyline(polylineUpTo(half, frame.border), AREA_OVERLAY_DASH_ON, AREA_OVERLAY_DASH_OFF)) {
+        this.areaOverlayGraphics.moveTo(dash[0]!.x, dash[0]!.y);
+        for (const p of dash.slice(1)) this.areaOverlayGraphics.lineTo(p.x, p.y);
       }
     }
-    this.millReachGraphics.stroke({ width: MILL_REACH_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
+    this.areaOverlayGraphics.stroke({ width: AREA_OVERLAY_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
+  }
+
+  /** The solid outlines (a tower's line of sight) draw with the same progress as the dashed border. */
+  private drawAreaOverlayLines(state: AreaOverlayState, frame: AreaOverlayFrame) {
+    if (frame.border <= 0 || state.outlineHalves.length === 0) return;
+    for (const halves of state.outlineHalves) {
+      for (const half of halves) {
+        const part = polylineUpTo(half, frame.border);
+        if (part.length < 2) continue;
+        this.areaOverlayGraphics.moveTo(part[0]!.x, part[0]!.y);
+        for (const p of part.slice(1)) this.areaOverlayGraphics.lineTo(p.x, p.y);
+      }
+    }
+    this.areaOverlayGraphics.stroke({ width: AREA_OVERLAY_LINE_WIDTH, color: AREA_OVERLAY_LINE_COLOR, alpha: 1, cap: 'round', join: 'round' });
   }
 
   /** A flat arrow in a ring lying on the hex: the disc and ring squashed by the ground perspective, the arrow pointing up the map. */
-  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
+  private drawAreaOverlayArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
     if (pop.alpha <= 0 || pop.scale <= 0) return;
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     const cx = grid.x + TILE_W / 2;
     const cy = grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET;
-    const unit = ((TILE_W * MILL_REACH_ARROW_DIAMETER) / 2 / 12) * pop.scale;
+    const unit = ((TILE_W * AREA_OVERLAY_ARROW_DIAMETER) / 2 / 12) * pop.scale;
     const rx = 12 * unit;
-    const ry = rx * MILL_REACH_GROUND_SQUASH;
-    const g = this.millReachGraphics;
-    g.ellipse(cx, cy, rx, ry).fill({ color: MILL_REACH_NAVY, alpha: 0.55 * pop.alpha });
+    const ry = rx * AREA_OVERLAY_GROUND_SQUASH;
+    const g = this.areaOverlayGraphics;
+    g.ellipse(cx, cy, rx, ry).fill({ color: AREA_OVERLAY_NAVY, alpha: 0.55 * pop.alpha });
     g.ellipse(cx, cy, rx, ry).stroke({ width: rx * 0.09, color: GOLD, alpha: pop.alpha });
-    g.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+    g.poly(AREA_OVERLAY_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * AREA_OVERLAY_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
   }
 
-  private positionMillReachLabel(placement: LabelPlacement | null, frame: MillReachFrame) {
-    const text = this.millReachLabel;
+  private positionAreaOverlayLabel(placement: LabelPlacement | null, frame: AreaOverlayFrame) {
+    const text = this.areaOverlayLabel;
     if (!placement || frame.label.alpha <= 0 || frame.label.scale <= 0) {
       text.visible = false;
       return;
@@ -5033,7 +5064,7 @@ export class HexMapRenderer {
     this.fogMotion = enabled;
   }
 
-  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the mill reach only fades instead of drawing and popping. */
+  /** The HUD motion setting (`motionPreferences.hudEnabled`): off, the area overlay only fades instead of drawing and popping. */
   setHudMotion(enabled: boolean) {
     this.hudMotion = enabled;
   }
@@ -8003,7 +8034,7 @@ export class HexMapRenderer {
     this.realmWashLayer.alpha = realmWashAlpha(mode, this.camera.zoom);
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
-    this.drawMillReach(true);
+    this.drawAreaOverlay(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.syncSeaBackdrop();
