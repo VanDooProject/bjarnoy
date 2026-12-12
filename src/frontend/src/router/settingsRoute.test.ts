@@ -36,10 +36,10 @@ describe('the old Messages pages redirect to the Messages window', () => {
     expect(router.getRoutes().find((r) => r.path === '/messages')?.redirect).toEqual({ path: '/settlement', query: { messages: null } });
   });
 
-  it('/messages/:userId opens the window on that conversation', () => {
-    const record = router.getRoutes().find((r) => r.path === '/messages/:userId');
-    const redirect = record?.redirect as (to: { params: { userId: string } }) => unknown;
-    expect(redirect({ params: { userId: 'u-1' } })).toEqual({ path: '/settlement', query: { messages: 'u-1' } });
+  it('/messages/:conversationId opens the window on that conversation', () => {
+    const record = router.getRoutes().find((r) => r.path === '/messages/:conversationId');
+    const redirect = record?.redirect as (to: { params: { conversationId: string } }) => unknown;
+    expect(redirect({ params: { conversationId: 'u-1' } })).toEqual({ path: '/settlement', query: { messages: 'u-1' } });
   });
 
   it('a Messages window needs an account', () => {

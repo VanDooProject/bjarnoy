@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hexUnionOutline } from '../hex/geometry';
-import { borderFractionNear, borderLoopFrom, dashPolyline, halfPolyline, labelPlacement, polylineUpTo } from './millReachGeometry';
+import { borderFractionNear, borderLoopFrom, dashPolyline, halfPolyline, labelPlacement, polylineUpTo } from './areaOverlayGeometry';
 
 const W = 168;
 const H = 78;

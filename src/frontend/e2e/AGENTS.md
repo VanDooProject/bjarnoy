@@ -37,7 +37,9 @@ production build via `vite preview`, no backend — specs mock the API themselve
     `double-tap-zoom.spec.ts`.
   - `support/renderer.ts` — one-`page.evaluate` helpers for the common single
     renderer call: `hexCenterScreen(page, hex)`, `whenFrameRendered(page)`,
-    `lastArmyOverlayFrame(page)`, `cameraZoom(page)`. An evaluate that mixes the
+    `lastArmyOverlayFrame(page)`, `cameraZoom(page)`, `whenDoubleTapZoomDone(page)`
+    (after `doubleTap`: the render loop applies that zoom, so read `cameraZoom`
+    once this resolves instead of polling it). An evaluate that mixes the
     renderer with other in-browser logic stays an `evaluate` — don't split it
     into several of these (see the cost model below).
   - `support/cdp.ts` — `cdpSessionFor(page)`: the one-CDP-session-per-page

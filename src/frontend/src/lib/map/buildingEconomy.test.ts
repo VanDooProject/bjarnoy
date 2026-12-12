@@ -8,6 +8,7 @@ import {
   BOG_ORE_WORKS_IRON_AT_LEVEL_ONE,
   buildingStatsAt,
   buildingStatsFor,
+  boostingMillsFor,
   incomingRadiusBoostPercent,
   scaleOutput,
   upgradeRateGain,
@@ -403,6 +404,46 @@ describe('received mill boost (mirrors BuildingCatalogue.Totals radius boosters)
     // Same expectation as SettlementTests: base wood at level 2 times 1.05, rounded.
     expect(stats.output).toEqual({ kind: 'resourceRate', resource: 'wood', amount: Math.round(8 * 2.2 * 1.05) });
     expect(stats.receivedBoost).toEqual({ kind: 'millBoost', percent: 5, source: 'sawmill' });
+  });
+
+  describe('boostingMillsFor', () => {
+    it('lists a mill within its level range with its own share, and not beyond it', () => {
+      // Level 1-4 reach 1 ring, level 5 reaches 2.
+      const near = world([{ q: 2, r: 0, type: 'sawmill', level: 5 }, { q: -3, r: 0, type: 'sawmill', level: 5 }, { q: 0, r: 2, type: 'sawmill', level: 4 }]);
+      expect(boostingMillsFor('lumberjack', target, near)).toEqual([
+        { coord: { q: 2, r: 0 }, type: 'sawmill', level: 5, percent: radiusBoostPercent(5) },
+      ]);
+    });
+
+    it('leaves out other owners, mills outside the realm and level 0 mills', () => {
+      const getTile = world([
+        { ...next, type: 'sawmill', ownerId: 'other' },
+        { ...neighbors({ q: 0, r: 0 })[1], type: 'sawmill', outside: true },
+        { ...neighbors({ q: 0, r: 0 })[2], type: 'sawmill', level: 0 },
+      ]);
+      expect(boostingMillsFor('lumberjack', target, getTile)).toEqual([]);
+    });
+
+    it('lists two mills, strongest first then nearest, and their percents sum to the economy value', () => {
+      const getTile = world([
+        { ...next, type: 'sawmill', level: 1 },
+        { q: 2, r: 0, type: 'sawmill', level: 6 },
+        { ...neighbors({ q: 0, r: 0 })[3], type: 'sawmill', level: 1 },
+      ]);
+      const mills = boostingMillsFor('lumberjack', target, getTile);
+      expect(mills.map((m) => m.level)).toEqual([6, 1, 1]);
+      expect(incomingRadiusBoostPercent('lumberjack', target, getTile)).toBe(mills.reduce((sum, m) => sum + m.percent, 0));
+    });
+
+    it('puts the nearer of two equally strong mills first', () => {
+      const getTile = world([{ q: 2, r: 0, type: 'sawmill', level: 5 }, { ...next, type: 'sawmill', level: 5 }]);
+      expect(boostingMillsFor('lumberjack', target, getTile).map((m) => m.coord)).toEqual([next, { q: 2, r: 0 }]);
+    });
+
+    it('returns nothing for a type no mill boosts', () => {
+      const getTile = world([{ ...next, type: 'sawmill' }]);
+      expect(boostingMillsFor('longhouse', target, getTile)).toEqual([]);
+    });
   });
 
   it('gets nothing from a sawmill beyond its range', () => {
