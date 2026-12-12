@@ -471,7 +471,7 @@ Every ship's stats, the fire craft (Fire Raft and Fire Hulk, which replaces the 
 
 | Unit | Slots |
 |---|---|
-| Thrall, Spearman, Skirmisher, Settler, Camp Builder | 1 |
+| Thrall, Spearman, Shieldman, Skirmisher, Settler, Camp Builder | 1 |
 | Bowman, Axeman, Provisioner | 2 |
 | Berserker | 3 |
 | Catapult, Ram | 10 |
@@ -789,7 +789,7 @@ late add-on. The unit costs and unlock levels are reworked together with
 them so the levels match. *Implemented:*
 
 - the Thrall costs no iron (it was 15); every other unit still does (Spearman
-  40, Axeman 60, Bowman 35, Skirmisher 15, Berserker 90, Provisioner 20, Karve 100,
+  40, Shieldman 35, Axeman 60, Bowman 35, Skirmisher 15, Berserker 90, Provisioner 20, Karve 100,
   Longship 220, Settler 60, Catapult 250);
 - each unit's Longhouse gate follows the building that trains it:
 
@@ -798,6 +798,7 @@ them so the levels match. *Implemented:*
   | Thrall | Barracks | the Barracks' own gate (LH 5); no gate of its own (1) |
   | Spearman | Barracks | 5 (1) |
   | Axeman | Barracks | 5 (3): the Barracks' gate, like the Spearman |
+  | Shieldman | Barracks | 5: the Barracks' gate, like the Spearman (new) |
   | Karve | Dockyard | 8 (5) |
   | Fire Ship | Dockyard | 12: after the Karve |
   | Bowman, Skirmisher | Archery Range | 9 (4) |
