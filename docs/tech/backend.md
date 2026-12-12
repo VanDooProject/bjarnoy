@@ -325,11 +325,14 @@ only and is not refreshed by the stream.
 How an event gets out:
 
 - `IEventBus` routes by world and owner; a `null` owner is a world broadcast. `Push:Bus` picks the implementation (below).
-- Services never publish straight to the bus. They add events to the context's `db.Outbox`. A `PushOutboxInterceptor`
-  (an EF `SaveChangesInterceptor`) hands them over after a successful `SaveChanges`; inside a unit of work they wait for
-  the commit and are dropped on rollback; a failed save keeps them for the save that follows (a caller may catch the
-  failure and save again), and a context disposed with events waiting takes them along. After a commit they are published
-  before the after-commit actions run. Row changes that always mean an event (new reports, settlements, trade offers,
+- Services never publish straight to the bus. They add events to the context's `db.Outbox` (one outbox per context:
+  world and account). A `PushOutboxInterceptor` (an EF `SaveChangesInterceptor`) hands them over after a successful
+  `SaveChanges`; inside a unit of work they wait for the commit and are dropped on rollback; a failed save keeps them
+  for the save that follows (a caller may catch the failure and save again), and a context disposed with events waiting
+  takes them along. A unit of work commits both contexts (world first, then account) before either publishes, so a
+  client that refetches on a push sees the account rows too; then the world's, then the account's events go out. If the
+  account commit fails after the world commit, the world's events (and after-commit actions) still go out, the
+  account's are dropped. In each context the events are published before the after-commit actions run. Row changes that always mean an event (new reports, settlements, trade offers,
   camp rows) are derived from the change tracker in the same interceptor.
 - `ExecuteUpdate` bypasses the change tracker: add the event and call `db.Outbox.PublishNow()` after it.
 - The shared settle path (`LinkedGroupSession.WriteBackCore`) publishes only when something was really due. A read that
