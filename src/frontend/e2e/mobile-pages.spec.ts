@@ -37,7 +37,7 @@ for (const [name, viewport] of [
   ['portrait', PHONE],
   ['landscape', PHONE_LANDSCAPE],
 ] as const) {
-  test.describe(`admin shell on a phone, ${name}`, { tag: '@g2' }, () => {
+  test.describe(`admin shell on a phone, ${name}`, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
 
     // The admin header was one row (brand, seven tabs, world picker,
@@ -65,7 +65,7 @@ for (const [name, viewport] of [
   });
 }
 
-test.describe('ring menu labels on a phone', { tag: '@g2' }, () => {
+test.describe('ring menu labels on a phone', () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
 
   // A long single word used to split mid-word inside its bubble
@@ -169,7 +169,7 @@ async function brokenLabels(page: Page): Promise<string[]> {
     );
 }
 
-test.describe('touch wording on a phone', { tag: '@g2' }, () => {
+test.describe('touch wording on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The onboarding told a phone player to "Click this plot" / "Click an
@@ -184,7 +184,7 @@ test.describe('touch wording on a phone', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('account pages on a phone', { tag: '@g2' }, () => {
+test.describe('account pages on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The phone tap-target rule made both footer links inline, so the short
@@ -201,7 +201,7 @@ test.describe('account pages on a phone', { tag: '@g2' }, () => {
   }
 });
 
-test.describe('messages on a phone', { tag: '@g2' }, () => {
+test.describe('messages on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   const message = { id: 'm1', conversationId: 'someone-else', senderUserId: 'someone-else', senderUserName: 'floki', senderDisplayName: null, body: 'hey there', sentAt: '2026-01-16T12:00:00Z', attachments: [], readAt: null, readReceiptVisible: false };
@@ -274,7 +274,7 @@ test.describe('messages on a phone', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('docs top bar on a phone', { tag: '@g2' }, () => {
+test.describe('docs top bar on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // The compact bar ellipsised "I already have a realm" to "I already hav…";
@@ -287,7 +287,7 @@ test.describe('docs top bar on a phone', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('landscape phone gets the phone HUD', { tag: '@g2' }, () => {
+test.describe('landscape phone gets the phone HUD', () => {
   test.use({ viewport: PHONE_LANDSCAPE, hasTouch: true, isMobile: true });
 
   // 844px is wider than the phone breakpoint, so a phone held sideways got
@@ -311,7 +311,7 @@ test.describe('landscape phone gets the phone HUD', { tag: '@g2' }, () => {
 // top-left — the ☰ button, then one pill per resource — and the drawer opens
 // as a side sheet from the left. The settlement bubble moves to the right of
 // the rail; nothing of the HUD may span the top edge any more.
-test.describe('landscape rail HUD', { tag: '@g2' }, () => {
+test.describe('landscape rail HUD', () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
 
   async function box(locator: Locator, what: string) {
@@ -496,7 +496,7 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('demo tag on a phone', { tag: '@g2' }, () => {
+test.describe('demo tag on a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
   // Demo mode is local development only; on a phone it is a small "Demo"

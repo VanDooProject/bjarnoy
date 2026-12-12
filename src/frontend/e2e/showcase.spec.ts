@@ -72,7 +72,7 @@ async function dragHero(page: import('@playwright/test').Page, dx: number, dy: n
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
-test.describe('showcase page', { tag: '@g2' }, () => {
+test.describe('showcase page', { tag: '@g1' }, () => {
   test('renders the hero and both map frames become ready', async ({ page }) => {
     await page.goto('/showcase');
 

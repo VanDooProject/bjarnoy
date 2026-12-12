@@ -46,7 +46,7 @@ async function asAdminWithNotes(
   });
 }
 
-test.describe("docs pages scrolling", { tag: "@g2" }, () => {
+test.describe("docs pages scrolling", { tag: "@g1" }, () => {
   test("tech tree page scrolls to reveal content below the fold", async ({
     page,
   }) => {
@@ -1066,7 +1066,7 @@ test.describe("docs pages scrolling", { tag: "@g2" }, () => {
  */
 test.describe(
   "docs island maps hover under the docs zoom",
-  { tag: "@g2" },
+  { tag: "@g1" },
   () => {
     const islands = [
       {
@@ -1120,7 +1120,7 @@ test.describe(
   },
 );
 
-test.describe("docs map zoom controls", { tag: "@g2" }, () => {
+test.describe("docs map zoom controls", { tag: "@g1" }, () => {
   test("the zoom button redraws the realm map and a plain wheel shows the ctrl hint", async ({
     page,
   }) => {
