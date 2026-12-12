@@ -54,7 +54,7 @@ public static class BuildingCatalogue
     /// <summary>
     /// The highest level <paramref name="type"/> can be built to
     /// (<c>docs/design/economy.md</c> §4): Longhouse 30; resource producers and
-    /// Storage House 25 (the bog-ore works too); military/civic buildings and the mills (the Hammerschmiede too) 20; Great Storehouse 10; Tower 5; shrines 5; Palisade and Palisade Gate 3; Bridge 4; Siege Workshop 20. Unknown/removed types return 0.
+    /// Storage House 25 (the bog-ore works too); military/civic buildings and the mills (the Hammerschmiede too) 20; Great Storehouse 10; Tower 25; shrines 5; Palisade and Palisade Gate 3; Bridge 4; Siege Workshop 20. Unknown/removed types return 0.
     /// </summary>
     public static int MaxLevelFor(BuildingType type) => type switch
     {
@@ -67,7 +67,7 @@ public static class BuildingCatalogue
             or BuildingType.Smithy or BuildingType.Meadery or BuildingType.Sawmill
             or BuildingType.CropMill or BuildingType.Hammerschmiede => 20,
         BuildingType.GreatStorehouse => 10,
-        BuildingType.Tower => 5,
+        BuildingType.Tower => 25,
         BuildingType.ShrineOfThor or BuildingType.ShrineOfFreyja
             or BuildingType.ShrineOfUllr or BuildingType.ShrineOfNjord
             or BuildingType.OdinStatue => 5,
@@ -640,11 +640,10 @@ public static class BuildingCatalogue
     /// (issue #40 phase 3), applied by <see cref="Bjarnoy.Domain.Combat.BattleResolver.Resolve"/>.
     /// </summary>
     /// <remarks>
-    /// A placeholder balance figure — flat 5% per level, no Tower at all
-    /// meaning no bonus — not a tuned number. Revisit alongside a real combat
-    /// balancing pass.
+    /// Flat 1% per level (25% at the level-25 maximum), no Tower at all
+    /// meaning no bonus (<c>docs/design/economy.md</c> section 5).
     /// </remarks>
-    public static double TowerDefenseBonusPercent(int towerLevel) => Math.Max(0, towerLevel) * 5.0;
+    public static double TowerDefenseBonusPercent(int towerLevel) => Math.Max(0, towerLevel) * 1.0;
 
     /// <summary>The god a shrine <see cref="BuildingType"/> is raised to, or <see langword="null"/> if it is not a shrine.</summary>
     public static GodType? GodOf(BuildingType type) => type switch
@@ -730,11 +729,18 @@ public static class BuildingCatalogue
     /// <summary>One building's build-time parameters, see <see cref="BuildTimes"/>.</summary>
     /// <param name="TopMinutes">Build time at the building's max level, in minutes.</param>
     /// <param name="LevelOneMinutes">Tech curve only: the level-1 time in minutes; <see langword="null"/> for the early curve.</param>
-    private readonly record struct BuildTimeCurve(double TopMinutes, double? LevelOneMinutes = null);
+    /// <param name="KneeLevel">Tech curve only, optional: a level where the straight line bends. Level 1 to the knee is one straight line
+    /// to <paramref name="KneeMinutes"/>, the knee to the max level another one to <paramref name="TopMinutes"/>.</param>
+    /// <param name="KneeMinutes">Build time at <paramref name="KneeLevel"/> in minutes; set together with it.</param>
+    private readonly record struct BuildTimeCurve(double TopMinutes, double? LevelOneMinutes = null, int? KneeLevel = null, double? KneeMinutes = null);
 
     private static BuildTimeCurve Early(double topHours) => new(topHours * 60);
 
     private static BuildTimeCurve Tech(double levelOneMinutes, double topHours) => new(topHours * 60, levelOneMinutes);
+
+    /// <summary>A tech curve with one knee: straight from level 1 to <paramref name="kneeHours"/> at <paramref name="kneeLevel"/>, then straight to the top.</summary>
+    private static BuildTimeCurve TechWithKnee(double levelOneMinutes, int kneeLevel, double kneeHours, double topHours) =>
+        new(topHours * 60, levelOneMinutes, kneeLevel, kneeHours * 60);
 
     /// <summary>
     /// The build-time table, in one place (<c>docs/design/economy.md</c> section 9). Two curve kinds, in minutes, rounded to whole seconds:
@@ -743,7 +749,7 @@ public static class BuildingCatalogue
     /// level 3, then doubling (16, 32, 64 min) up to level <see cref="EarlyKneeLevel"/> (6), and from there a log-like tail
     /// (<see cref="Bend"/> with k = <see cref="EarlyTailShape"/>) up to the top-level time at the building's max level.</item>
     /// <item><b>Tech curve</b> (every other building): a level-1 time set by the building's place in the tech tree, then a straight line
-    /// to the top-level time at its max level.</item>
+    /// to the top-level time at its max level; with a knee (<see cref="TechWithKnee"/>) it is two straight lines, bending at the knee level.</item>
     /// </list>
     /// </summary>
     private static readonly IReadOnlyDictionary<BuildingType, BuildTimeCurve> BuildTimes = new Dictionary<BuildingType, BuildTimeCurve>
@@ -758,7 +764,7 @@ public static class BuildingCatalogue
         [BuildingType.FishingHut] = Early(22),
         [BuildingType.BogOreWorks] = Early(24),
         [BuildingType.StorageHouse] = Early(20),
-        [BuildingType.Tower] = Tech(10, 12),
+        [BuildingType.Tower] = TechWithKnee(10, TowerBrickFreeLevels, 12, 48),
         [BuildingType.Barracks] = Tech(15, 22),
         [BuildingType.TownSquare] = Tech(20, 22),
         [BuildingType.Palisade] = Tech(10, 1),
@@ -813,8 +819,24 @@ public static class BuildingCatalogue
         double minutes;
         if (curve.LevelOneMinutes is { } levelOne)
         {
-            var u = max <= 1 ? 0.0 : (level - 1.0) / (max - 1);
-            minutes = levelOne + (curve.TopMinutes - levelOne) * Bend(u, 0);
+            double from = levelOne, to = curve.TopMinutes;
+            int fromLevel = 1, toLevel = max;
+            if (curve is { KneeLevel: { } kneeLevel, KneeMinutes: { } kneeMinutes })
+            {
+                if (level <= kneeLevel)
+                {
+                    to = kneeMinutes;
+                    toLevel = kneeLevel;
+                }
+                else
+                {
+                    from = kneeMinutes;
+                    fromLevel = kneeLevel;
+                }
+            }
+
+            var u = toLevel <= fromLevel ? 0.0 : (level - (double)fromLevel) / (toLevel - fromLevel);
+            minutes = from + (to - from) * Bend(u, 0);
         }
         else if (level <= 3)
         {
@@ -843,8 +865,17 @@ public static class BuildingCatalogue
     private static ResourceAmounts ProductionFor(ResourceAmounts incrementAtLevelOne, int level) =>
         incrementAtLevelOne * ((Math.Pow(ProductionGrowth, level) - 1) / (ProductionGrowth - 1));
 
-    /// <summary>The levels (1 to this) at which the start buildings — Tower, Lumberjack, Reindeer Herder — cost no stone.</summary>
+    /// <summary>The levels (1 to this) at which the start buildings — Lumberjack, Reindeer Herder — cost no stone, phasing in after.</summary>
     private const int StartBrickFreeLevels = 8;
+
+    /// <summary>The levels (1 to this) at which the Tower costs no stone; it pays the full stone from the next level on, without phasing in.</summary>
+    private const int TowerBrickFreeLevels = 5;
+
+    /// <summary>The most rings a tower claims, reached at this tower level (the level-5 tower); higher levels add sight and defence only.</summary>
+    private const int TowerMaxClaimRadius = 5;
+
+    /// <summary>The most rings the Longhouse claims, from level 4 on: level with a level-5 tower.</summary>
+    private const int LonghouseMaxClaimRadius = 5;
 
     /// <summary>The levels (1 to this) at which the Longhouse costs no stone.</summary>
     private const int LonghouseBrickFreeLevels = 10;
@@ -939,11 +970,12 @@ public static class BuildingCatalogue
         AllowedTerrain = new HashSet<Terrain> { Terrain.Grass, Terrain.Sand },
         // The settlement's own centre-disc claim radius at this longhouse
         // level — see Settlement.ClaimRadius, which reads this back. The
-        // Longhouse only grows the realm until towers are available: 2 at
-        // level 1, 3 from level 2 on, and it stops there (the first Tower
-        // unlocks at LH 3; from then on territory grows through towers, see
-        // MaxTowers and docs/design/economy.md section 5).
-        ClaimRadius = level == 1 ? 2 : 3,
+        // Longhouse only grows the realm until towers take over: 2 at
+        // level 1, 3 at level 2, 4 at level 3 and 5 from level 4 on, level
+        // with a level-5 tower (the first Tower unlocks at LH 3; from then
+        // on territory grows through towers, see MaxTowers and
+        // docs/design/economy.md section 5).
+        ClaimRadius = Math.Min(level + 1, LonghouseMaxClaimRadius),
         // A longhouse upgrade is the settlement's biggest single commitment —
         // it consumes 90 % (rounded down) of the construction slots the
         // settlement currently has, leaving the rest for other construction.
@@ -981,7 +1013,7 @@ public static class BuildingCatalogue
     {
         Type = BuildingType.Tower,
         Level = level,
-        Cost = BrickFree(new ResourceAmounts(Wood: 140, Stone: 200, Food: 30, Iron: 0) * CostFactor(level), level, StartBrickFreeLevels),
+        Cost = BrickFree(new ResourceAmounts(Wood: 140, Stone: 200, Food: 30, Iron: 0) * CostFactor(level), level, TowerBrickFreeLevels, phaseIn: false),
         BuildDuration = BuildTime(BuildingType.Tower, level),
         // Stands on grass, sand, forest or plain bog moss (the palisade's rule); the tower replaces the tile under it.
         AllowedTerrain = new HashSet<Terrain> { Terrain.Grass, Terrain.Sand, Terrain.Forest },
@@ -997,8 +1029,9 @@ public static class BuildingCatalogue
         // rather than the settlement — see Settlement.ClaimDiscsFor, which
         // reads this back for every standing Tower. One hex of reach per
         // tower level, starting at level 1 (see Settlement.TowerClaimRadius's
-        // remarks for why there is still no separate "+1" floor).
-        ClaimRadius = level,
+        // remarks for why there is still no separate "+1" floor), up to
+        // TowerMaxClaimRadius: levels above 5 add sight and defence only.
+        ClaimRadius = Math.Min(level, TowerMaxClaimRadius),
     };
 
     // Same shape as the land Producers, but gated by RequiresCoastalWater

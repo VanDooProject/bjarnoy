@@ -36,8 +36,8 @@ public class FieldBattleResolverTests
         var claim = FieldBattleResolver.ClaimAt(tower.Coord, centre, buildings);
 
         Assert.True(claim.Claims);
-        // Tower level 4 -> BuildingCatalogue.TowerDefenseBonusPercent(4) = 20.
-        Assert.Equal(20.0, claim.DefenseBonusPercent);
+        // Tower level 4 -> BuildingCatalogue.TowerDefenseBonusPercent(4) = 4.
+        Assert.Equal(4.0, claim.DefenseBonusPercent);
     }
 
     [Fact]
@@ -56,8 +56,8 @@ public class FieldBattleResolverTests
         var claim = FieldBattleResolver.ClaimAt(farHex, centre, buildings);
 
         Assert.True(claim.Claims);
-        // Highest tower level 6 -> TowerDefenseBonusPercent(6) = 30.
-        Assert.Equal(30.0, claim.DefenseBonusPercent);
+        // Highest tower level 6 -> TowerDefenseBonusPercent(6) = 6.
+        Assert.Equal(6.0, claim.DefenseBonusPercent);
     }
 
     [Fact]
