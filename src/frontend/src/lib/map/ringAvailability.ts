@@ -114,6 +114,50 @@ export function nextSlotFreeInSeconds(queue: readonly RingQueueOrder[]): number 
   return soonest === null ? null : Math.max(0, soonest);
 }
 
+/** A queue order as `waitingOrderStartsInSeconds` reads it (`BuildOrderResponse` fits). */
+export interface QueuePlanOrder {
+  id: string;
+  q: number;
+  r: number;
+  state: 'building' | 'waiting';
+  slotCost: number;
+  completesInSeconds: number | null;
+  totalSeconds: number;
+}
+
+/**
+ * Estimated seconds until the waiting order `orderId` starts, replaying the queue the way the server promotes it
+ * (`Settlement.NextPromotable`): strictly first in, first out, the oldest waiting order starts once its slots are free and no
+ * earlier order on its hex is unfinished. Waiting orders ahead run their `totalSeconds`. Null when the order is not waiting or
+ * a running order reports no time. An estimate: new orders, cancels and raids change it.
+ */
+export function waitingOrderStartsInSeconds(queue: readonly QueuePlanOrder[], slots: number, orderId: string): number | null {
+  const target = queue.find((o) => o.id === orderId);
+  if (!target || target.state !== 'waiting') return null;
+  // Orders under construction, each with the moment it frees its slots.
+  const running: { q: number; r: number; slotCost: number; endsAt: number }[] = [];
+  for (const o of queue) {
+    if (o.state !== 'building') continue;
+    if (o.completesInSeconds === null) return null;
+    running.push({ q: o.q, r: o.r, slotCost: o.slotCost, endsAt: Math.max(0, o.completesInSeconds) });
+  }
+  let now = 0;
+  for (const o of queue) {
+    if (o.state !== 'waiting') continue;
+    const fits = () =>
+      slots - running.filter((r) => r.endsAt > now).reduce((sum, r) => sum + r.slotCost, 0) >= Math.min(o.slotCost, slots) &&
+      !running.some((r) => r.endsAt > now && r.q === o.q && r.r === o.r);
+    while (!fits()) {
+      const next = Math.min(...running.filter((r) => r.endsAt > now).map((r) => r.endsAt));
+      if (!Number.isFinite(next)) break;
+      now = next;
+    }
+    if (o.id === orderId) return Math.ceil(now);
+    running.push({ q: o.q, r: o.r, slotCost: o.slotCost, endsAt: now + o.totalSeconds });
+  }
+  return null;
+}
+
 /**
  * Prerequisites (all required) not yet met, judged on the settlement's
  * highest level of each type — mirrors `Settlement.HighestLevelOf`.
