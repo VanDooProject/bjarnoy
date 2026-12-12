@@ -1,8 +1,8 @@
 <script setup lang="ts">
 // The "Mill boost" card of the selected producer (Lumberjack, Farm, Bog-Ore Works) while its ring is open, small and not interactive:
-// 'single' is one mill's level and share (pointing at its mark on the map), pinned above that hex like BuildRefusalChip;
-// 'breakdown' lists every boosting mill with its share and the summed boost of the producer's resource, beside the ring (desktop,
-// at `at`) or docked at the bottom of the map (phone, `dock`). It fades through lib/motion.ts's `animate` like ArmyHoverCard.
+// 'single' is one mill's level and share (pointing at its mark on the map), pinned above that hex like BuildRefusalChip on the
+// desktop; 'breakdown' lists every boosting mill with its share and the summed boost of the producer's resource, beside the ring
+// (desktop, at `at`). On a phone (`dock`) both sit docked at the bottom of the map, clear of the ring's buttons. It fades through lib/motion.ts's `animate` like ArmyHoverCard.
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useMapAnchor, type MapAnchorRenderer } from '../../composables/useMapAnchor';
@@ -24,7 +24,7 @@ const props = defineProps<{
   coord?: AxialCoord | null;
   /** 'breakdown' on the desktop: the card's left edge and vertical middle. */
   at?: { x: number; y: number } | null;
-  /** 'breakdown' on a phone: the ring's dock, which decides the screen edge the card sits at. */
+  /** On a phone: the ring's dock, which decides the screen edge the card sits at. */
   dock?: RingDock | null;
 }>();
 
@@ -40,7 +40,7 @@ watch(
 );
 
 const el = ref<HTMLElement | null>(null);
-useMapAnchor(el, () => props.renderer, () => (props.mode === 'single' ? props.coord : null));
+useMapAnchor(el, () => props.renderer, () => (props.mode === 'single' && !props.dock ? props.coord : null));
 
 const percent = (mill: BoostingMill) => Math.round(mill.percent);
 const total = computed(() => Math.round(shown.value.mills.reduce((sum, m) => sum + m.percent, 0)));
@@ -54,7 +54,7 @@ const style = computed(() => {
   if (shown.value.mode !== 'breakdown' || props.dock || !props.at) return undefined;
   return { left: `${props.at.x}px`, top: `${props.at.y}px`, width: `${WIDTH}px` };
 });
-const placement = computed(() => (shown.value.mode === 'single' ? 'above' : props.dock ? `dock-${props.dock}` : 'side'));
+const placement = computed(() => (props.dock ? `dock-${props.dock}` : shown.value.mode === 'single' ? 'above' : 'side'));
 
 const FADE_MS = 120;
 function onEnter(node: Element, done: () => void) {
@@ -144,7 +144,7 @@ function onLeave(node: Element, done: () => void) {
 .at-side {
   transform: translateY(-50%);
 }
-/* Phone breakdown: docked at the bottom of the map, on the dock's side in landscape. */
+/* Phone: docked at the bottom of the map, on the dock's side in landscape. */
 .at-dock-bottom,
 .at-dock-left,
 .at-dock-right {

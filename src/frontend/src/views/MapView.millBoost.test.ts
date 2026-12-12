@@ -160,6 +160,7 @@ describe('MapView mill boost card', () => {
       await flushPromises();
       expect(card().props('mode')).toBe('single');
       expect(cardText()).toBe('Mill boost' + 'Sawmill · level 5+25% wood');
+      expect(wrapper.get('[data-testid="mill-boost-tooltip"]').classes()).toContain('at-above');
 
       wrapper.get('.ring-backdrop').element.dispatchEvent(pointer('pointerout', 'mouse'));
       await flushPromises();
@@ -208,6 +209,8 @@ describe('MapView mill boost card', () => {
       expect(renderer.beginDragFrom).not.toHaveBeenCalled();
       expect(card().props('mode')).toBe('single');
       expect(cardText()).toBe('Mill boost' + 'Sawmill · level 5+25% wood');
+      // Docked like the breakdown, not hung above the mill, where it would cover the ring's buttons.
+      expect(wrapper.get('[data-testid="mill-boost-tooltip"]').classes().some((c) => c.startsWith('at-dock-'))).toBe(true);
 
       wrapper.get('.ring-backdrop').element.dispatchEvent(pointer('pointerdown', 'touch'));
       await flushPromises();
