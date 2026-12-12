@@ -248,4 +248,44 @@ public sealed class SimulatorEndpointsTests(ApiFixture fixture) : IClassFixture<
         Assert.Equal("attacker", result.Winner);
         Assert.Equal(sieges, result.Siege is not null);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_same_unit_listed_twice_in_a_side_fights_as_one_stack_with_or_without_ranged_units(bool withBowmen)
+    {
+        using var client = _fixture.CreateClient();
+        var (accessToken, _) = await CreatePremiumUserAsync(client);
+        Authorize(client, accessToken);
+
+        UnitCountRequest[] attackerBowmen = withBowmen ? [new UnitCountRequest("bowman", 10)] : [];
+        UnitCountRequest[] defenderBowmen = withBowmen ? [new UnitCountRequest("bowman", 8)] : [];
+        var duplicated = new SimulatorRequest(
+            AttackerStacks: [new UnitCountRequest("axeman", 20), .. attackerBowmen, new UnitCountRequest("axeman", 10)],
+            DefenderStacks: [new UnitCountRequest("spearman", 10), .. defenderBowmen, new UnitCountRequest("spearman", 5)],
+            GuestDefenderStacks: [new UnitCountRequest("spearman", 3), new UnitCountRequest("spearman", 2)],
+            TowerLevel: 1,
+            Mission: "attack",
+            Seed: 4242);
+        var merged = duplicated with
+        {
+            AttackerStacks = [new UnitCountRequest("axeman", 30), .. attackerBowmen],
+            DefenderStacks = [new UnitCountRequest("spearman", 15), .. defenderBowmen],
+            GuestDefenderStacks = [new UnitCountRequest("spearman", 5)],
+        };
+
+        var duplicatedResponse = await client.PostJsonAsync("/api/v1/simulator", duplicated, Ct);
+        var mergedResponse = await client.PostJsonAsync("/api/v1/simulator", merged, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, duplicatedResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, mergedResponse.StatusCode);
+        Assert.Equal(
+            await mergedResponse.Content.ReadAsStringAsync(Ct),
+            await duplicatedResponse.Content.ReadAsStringAsync(Ct));
+
+        var result = await duplicatedResponse.ReadStrictAsync<SimulatorResponse>(Ct);
+        var axemen = Assert.Single(result.AttackerLines, l => l.Unit == "axeman");
+        Assert.Equal(30, axemen.Sent);
+        Assert.Equal(withBowmen, result.AttackerLines.Any(l => l.VolleyLost > 0));
+    }
 }
