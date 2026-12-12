@@ -7,13 +7,14 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>Training per building through HTTP: the building coordinate, the split modes and the response shape.</summary>
 public sealed class TrainingSplitEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -35,8 +36,7 @@ public sealed class TrainingSplitEndpointsTests : IAsyncLifetime
     {
         var client = _factory.CreateClient();
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -67,7 +67,7 @@ public sealed class TrainingSplitEndpointsTests : IAsyncLifetime
             new GrantResourcesRequest(Wood: 1_000_000, Stone: 1_000_000, Food: 1_000_000, Iron: 1_000_000), Ct);
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var hexes = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && (h.Terrain == "grass" || h.Terrain == "sand")).Take(2).ToList();
         await client.PutJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/buildings/{hexes[0].Q}/{hexes[0].R}", new PlaceBuildingRequest("barracks", 1), Ct);
@@ -120,8 +120,31 @@ public sealed class TrainingSplitEndpointsTests : IAsyncLifetime
         Assert.True(second.StartsInSeconds > 0);
 
         var settlement = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, settlement!.TrainingQueue.Count(o => (o.Q, o.R) == (low.Q, low.R)));
+    }
+
+    [Fact]
+    public async Task Cancelling_the_first_order_saves_the_earlier_start_of_the_order_behind_it()
+    {
+        var (client, settlementId, _, low, _) = await SetUpAsync();
+        using var _ = client;
+        var first = Assert.Single((await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("thrall", 2, low.Q, low.R), Ct))
+            .ReadStrictAsync<TrainUnitsResponse>(Ct)).Orders);
+        var second = Assert.Single((await (await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlementId}/units", new TrainUnitsRequest("thrall", 1, low.Q, low.R), Ct))
+            .ReadStrictAsync<TrainUnitsResponse>(Ct)).Orders);
+
+        var cancel = await client.PostAsync($"/api/v1/settlements/{settlementId}/units/{first.Id}/cancel", null, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+
+        // Read back from the database: the second order moved up into the time the first had left.
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>(
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
+        var moved = Assert.Single(settlement!.TrainingQueue);
+        Assert.Equal(second.Id, moved.Id);
+        Assert.True(moved.StartsAtGameTime < second.StartsAtGameTime);
     }
 
     [Fact]

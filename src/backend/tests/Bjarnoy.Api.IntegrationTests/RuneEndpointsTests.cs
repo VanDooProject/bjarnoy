@@ -6,6 +6,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -16,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class RuneEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -68,8 +69,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
     {
         var world = await _factory.CreateWorldAsync(Unique("w"), seed: 21, radius: 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -93,7 +93,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, leveledLonghouse.StatusCode);
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{founded.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/layout", ApiFixture.StrictJson, Ct);
         var smithyHex = layout!.Hexes
             .First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
 
@@ -102,8 +102,19 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
             new PlaceBuildingRequest("smithy", 5), Ct);
         Assert.Equal(HttpStatusCode.OK, placedSmithy.StatusCode);
 
+        // A shrine costs more than a fresh settlement can hold: stand a level-10 Great Storehouse and fill the stock.
+        var storeHex = layout.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").Skip(1).First();
+        var placedStore = await client.PutJsonAsync(
+            $"/api/v1/admin/settlements/{founded.Id}/buildings/{storeHex.Q}/{storeHex.R}",
+            new PlaceBuildingRequest("greatstorehouse", 10), Ct);
+        Assert.Equal(HttpStatusCode.OK, placedStore.StatusCode);
+        var funded = await client.PostJsonAsync(
+            $"/api/v1/admin/settlements/{founded.Id}/resources",
+            new GrantResourcesRequest(Wood: 1_000_000, Stone: 1_000_000, Food: 1_000_000, Iron: 0), Ct);
+        Assert.Equal(HttpStatusCode.OK, funded.StatusCode);
+
         var leveled = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{founded.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{founded.Id}", ApiFixture.StrictJson, Ct);
 
         client.DefaultRequestHeaders.Authorization = null;
         return leveled!;
@@ -122,7 +133,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
     {
         Authorize(client, await CreateAdminTokenAsync(client));
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grassHex = layout!.Hexes.First(h => !h.IsCentre && h.Building is null && h.Terrain == "grass");
         client.DefaultRequestHeaders.Authorization = null;
 
@@ -136,7 +147,7 @@ public sealed class RuneEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromDays(1));
 
         var built = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Contains(built!.Buildings, b => b.Type == "shrineofthor" && b.Level == 1);
         return built;
     }

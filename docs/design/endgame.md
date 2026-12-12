@@ -73,6 +73,16 @@ Existing worlds get them on their next reseed.
 
 ### Movement
 
+Once the endboss has fired, the wasted islands are land to every movement rule: fleets sail round them and land on
+their coasts, armies walk on them, and their inland lakes are lakes. Before that they are sea.
+
+A fleet already under way when the endboss fires is dealt with at that instant. If it is on wasted land, it is moved
+to the nearest sea hex. If its route from there, on its way out or home, crosses wasted land, it looks for a new route
+from where it is, like an army whose way a new wall closes (`troop-movement-range.md` §5): on its way out it gets a
+fresh route to its target and home when its food covers both, otherwise it turns home; with no way on it drops its
+target and stands where it is until its food sends it home. On its way home it takes a new way home. With no way home
+at all it is stranded where it is. Whenever it cannot go on as ordered, its owner gets a "fleet stuck" report.
+
 Utgard walls feed the same `PalisadeIndex` the pathfinder already uses, under a fixed jötnar owner key: a
 standing wall hex (level ≥ 1) blocks land armies, gates are never friendly to players, half-open land ends cost
 the ground + 3 like palisade ends. A breached wall hex (level 0) is passable.
@@ -83,7 +93,7 @@ the ground + 3 like palisade ends. A breached wall hex (level 0) is passable.
   (bridges included) but **cannot damage a wall**.
 - **Ram** (new `UnitType.Ram`, class Siege): the same siege power (40, the same `SiegeResolver.LevelsDestroyed`),
   more staying power, slower. Attack 10, **defense 30** (catapult 10), **speed 1.0** (catapult 1.5), carry 0,
-  upkeep 3, cost wood 400 / stone 100 / food 40 / iron 150, 1 h, Longhouse 20, after the Berserker. Trained at
+  upkeep 1.5, cost wood 400 / brick 100 / food 40 / iron 150, 1 h, Longhouse 20, after the Berserker. Trained at
   the new **Siege Workshop** (`BuildingType.SiegeWorkshop` 33, 20 levels, Longhouse 18, behind a level-3
   Archery Range). The ram is the **wall breaker**: it damages walls and towers, nothing else.
 - Which engine hits which building is data: `UnitDefinition.SiegeTargets` (walls / towers / buildings), asked
@@ -92,7 +102,7 @@ the ground + 3 like palisade ends. A breached wall hex (level 0) is passable.
 
 ### Breaching walls
 
-There is **no separate siege mission**. A wall is breached by an ordinary **Attack** (or Raid) with rams that
+There is **no separate siege mission**. A wall is breached by an ordinary **Attack** with rams that
 **names the wall hex** as its preferred target building (`TargetBuildingCoord`):
 
 - A **player's palisade** belongs to a settlement, so the Attack targets that settlement. The ring menu's
@@ -143,11 +153,38 @@ Garrisons sit at every watchtower and at Utgard. Jötnar are a second garrison f
   If the army wins they are dead and the garrison does not recover; if it loses, the army is gone and regrowth
   goes on. An army standing on a taken tower keeps it taken.
 - **Siege loot**: each siege tick the army takes `SiegeLootPerHour` (watchtower 300, Utgard 1 000; split
-  iron 40% / food 30% / stone 30%) into its carried loot until its carry capacity is full; the rest is lost.
+  iron 40% / wood 30% / brick 30%) into its carried loot until its carry capacity is full; the rest is lost. Siege loot has
+  no food, so a siege tick does not refill provisions.
 - **Aggression** (like strong camps, but full battles): a site with jötnar ambushes armies that enter its guard
   range (`CampAmbush`), and burns player towers inside it unless defended (`CampTowerThreat`). After a fight
   it is calm for `EndgameCalm` = 1 h.
 - Garrisons and sites only exist once the endboss has triggered; before that the wasted islands are hidden.
+
+## Naglfar
+
+- When the endboss fires, **Naglfar**, the giants' ship built from the nails of the dead, lies anchored off every wasted island
+  with Utgard, steered by the giant **Hrym**. It is a jötnar sea garrison and a water site like the whale road: only fleets can
+  fight it (a hunt with ships; land units are refused). It exists only once the endboss has triggered.
+- **Where**: a 7-hex footprint (anchor and its six neighbours) of open sea, 2 to 4 hexes off the island's coast, the one closest
+  to Utgard's anchor (ties to the lower q, then r). It is generated with the world after the watchtowers, deterministic in C# and
+  TS, and pinned by the endgame golden. Fights and the guard range are measured from the anchor.
+- **Crew** (ship fight only, there is no land fight at sea):
+
+  | Ship (en / de) | Count | Attack / Defense |
+  |---|---|---|
+  | Naglfar / Naglfar | 1 | 30 000 / 30 000 |
+  | Rime ship / Reifschiff | 100 | 300 / 300 |
+
+  That totals 60 000 / 60 000, about 1 000 Snekkjas.
+- **Guard range 8**: a fleet whose route enters it is ambushed in a **full battle** (Naglfar's attack against the fleet's ship
+  defence). After a fight it is calm for `EndgameCalm` = 1 h.
+- **Every fight is a full battle**, like every endgame fight: the loser loses everything, the winner `(loser/winner)^1.5`. Losses
+  stay with the crew, which regrows linearly per ship over **48 h**. Nobody holds a sea hex, so nothing stops the regrowth.
+  Naglfar is beaten when its whole crew is gone. It then stays empty for `TakenGrace` = 1 h and starts to regrow.
+- **No gate**: fleets can land at Utgard's island whether Naglfar is beaten or not.
+- **Loot**: the fleet that beats Naglfar takes 6 000 resources, split iron 50 % / wood 25 % / brick 25 %, up to the surviving
+  ships' carry capacity. The rest is lost. Beating it gives nothing beyond the loot.
+- Reports: the camp report (hunt and ambush), with Naglfar's crew.
 
 ## Utgard and the end of the age
 

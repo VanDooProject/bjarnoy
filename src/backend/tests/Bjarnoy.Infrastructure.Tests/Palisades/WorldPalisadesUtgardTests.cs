@@ -3,7 +3,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Palisades;
@@ -11,21 +11,22 @@ namespace Bjarnoy.Infrastructure.Tests.Palisades;
 /// <summary>How a world's Utgard walls reach the movement rules: <see cref="WorldPalisades.IndexAsync"/> feeds the standing ones.</summary>
 public sealed class WorldPalisadesUtgardTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldPalisadesUtgardTests()
+    public WorldPalisadesUtgardTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private static IslandEntity Island(Guid worldId, int index, bool wasted, params UtgardWallRecord[] walls) => new()
     {
@@ -45,7 +46,7 @@ public sealed class WorldPalisadesUtgardTests : IDisposable
             new UtgardWallRecord(12, 0, 1, (int)PalisadePiece.Straight180, 0, false, 0)));
         await db.SaveChangesAsync(Ct);
 
-        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, Ct);
+        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, DateTimeOffset.UtcNow, Ct);
 
         Assert.True(index.IsWall(new HexCoord(10, 0)));
         Assert.True(index.IsWall(new HexCoord(11, 0)));
@@ -63,7 +64,7 @@ public sealed class WorldPalisadesUtgardTests : IDisposable
         db.Islands.Add(Island(other.Id, 0, wasted: true, new UtgardWallRecord(50, 0, 0, (int)PalisadePiece.Straight180, 0, false, 2)));
         await db.SaveChangesAsync(Ct);
 
-        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, Ct);
+        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, DateTimeOffset.UtcNow, Ct);
 
         var gate = new HexCoord(10, 0);
         Assert.True(index.IsWall(gate));

@@ -18,14 +18,14 @@ namespace Bjarnoy.Infrastructure.Services;
 /// they lose, the tower burns (an unfinished one is lost with its cost) and the camp is calm for 24 h either way.
 /// </summary>
 public sealed class CampAggressionService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     CampService campService,
     SettlementService settlementService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     TimeProvider timeProvider,
     ILogger<CampAggressionService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly CampService _campService = campService;
     private readonly SettlementService _settlementService = settlementService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
@@ -216,7 +216,9 @@ public sealed class CampAggressionService(
             Guid.CreateVersion7(), worldId, CampReportKind.Tower, now, camp, effectiveLevel,
             tower.SettlementId, defenders.FirstOrDefault()?.Id, pooled, garrison, plan, seed,
             towerCoord: tower.Hex, towerBurned: burned);
-        _dbContext.CampReports.Add(CampReportEntity.FromDomain(report));
+        var reportEntity = CampReportEntity.FromDomain(report);
+        reportEntity.OwnerId = (await ReportOwners.OfAsync(_dbContext, tower.SettlementId, cancellationToken).ConfigureAwait(false)).OwnerId;
+        _dbContext.CampReports.Add(reportEntity);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -243,8 +245,8 @@ public sealed class CampAggressionService(
     {
         var candidates = await _dbContext.Armies
             .Include(a => a.Stacks)
-            .Where(a => a.Settlement!.WorldId == worldId
-                && a.Settlement.UserId == ownerId
+            .Where(a => a.WorldId == worldId
+                && a.UserId == ownerId
                 && !a.AtHome
                 && !a.IsSupporting
                 && !a.IsReturning)

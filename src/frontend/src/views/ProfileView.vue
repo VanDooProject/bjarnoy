@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../api/client';
 import type { ProfileResponse } from '../api/types';
 import type { MessageSchema } from '../i18n/schema';
+import { messagesLocation, openWindow } from '../lib/modalRoute';
 import { useAuthStore } from '../stores/auth';
 import { useUnsavedInput } from '../composables/useUnsavedInput';
-import HudPreferences from '../components/settings/HudPreferences.vue';
-import AnimationPreferences from '../components/settings/AnimationPreferences.vue';
+import { usePhoneLayer, vPhoneHidden } from '../composables/usePhoneLayer';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 
@@ -18,11 +19,11 @@ const profile = ref<ProfileResponse | null>(null);
 const loading = ref(true);
 const loadError = ref<string | null>(null);
 
-// The route is /profile/:userName; /profile (no param) is the caller's own
-// profile, which the router only allows when logged in.
-const targetUserName = computed(
-  () => (route.params.userName as string | undefined) || auth.user?.userName || '',
-);
+// `?profile=<userName>`; `?profile` (no name) is the caller's own profile, which the auth guard only allows when logged in.
+const targetUserName = computed(() => {
+  const open = openWindow(route.query);
+  return (open?.kind === 'profile' ? open.userName : null) || auth.user?.userName || '';
+});
 
 const isOwnProfile = computed(
   () =>
@@ -55,11 +56,6 @@ watch(targetUserName, load, { immediate: true });
 // ProfileModal.vue reads this to show the profile's name in its mobile
 // header bar, without fetching the profile a second time itself.
 defineExpose({ profile });
-
-// --- Tabs (own profile only): Profile / Settings ---
-
-type ProfileTab = 'profile' | 'settings';
-const activeTab = ref<ProfileTab>('profile');
 
 // --- Own-bio editing ---
 
@@ -96,6 +92,7 @@ async function saveBio() {
 // --- Reporting ---
 
 const reportOpen = ref(false);
+const reportLayer = usePhoneLayer(reportOpen);
 const reportReason = ref('');
 const reportNote = ref('');
 useUnsavedInput(
@@ -109,6 +106,24 @@ const reportError = ref<string | null>(null);
 const reportDone = ref(false);
 
 const canReport = computed(() => auth.isAuthenticated && !isOwnProfile.value);
+
+// "Message" opens (or first creates) the direct chat with this player, then the Messages window on it.
+const openingChat = ref(false);
+const chatError = ref(false);
+async function openChat() {
+  if (!profile.value || openingChat.value) return;
+  openingChat.value = true;
+  chatError.value = false;
+  try {
+    const conversation = await api.openDirectConversation(profile.value.id);
+    await router.push(messagesLocation(router, conversation.id));
+  } catch {
+    // Stays on the profile, says so; the button works again.
+    chatError.value = true;
+  } finally {
+    openingChat.value = false;
+  }
+}
 
 // Focused on open so an Escape press reaches this dialog's own keydown
 // handler (below, in the template) rather than the profile modal's — see
@@ -163,132 +178,103 @@ function joinedDate(iso: string): string {
           <p v-if="profile.displayName" class="muted">{{ `@${profile.userName}` }}</p>
         </div>
         <div class="head-actions">
-          <router-link v-if="canReport" class="secondary" :to="`/messages/${profile.id}`">
+          <button v-if="canReport" class="secondary" type="button" :disabled="openingChat" data-testid="profile-message" @click="openChat">
             {{ $t('profile.message') }}
-          </router-link>
+          </button>
           <button v-if="canReport && !reportDone" class="secondary" @click="openReport">
             {{ $t('profile.report') }}
           </button>
           <span v-if="reportDone" class="muted">{{ $t('profile.reportSent') }}</span>
+          <span v-if="chatError" class="error" role="alert" data-testid="profile-message-error">{{ $t('profile.messageError') }}</span>
         </div>
       </header>
 
-      <!-- Tabs: only the viewer's own profile has a Settings tab (the
-           viewer's own per-device HUD/graphics preferences) — someone
-           else's profile is just what it always was, no tabs at all. -->
-      <div v-if="isOwnProfile" class="tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="tab"
-          :class="{ active: activeTab === 'profile' }"
-          :aria-selected="activeTab === 'profile'"
-          @click="activeTab = 'profile'"
-        >
-          {{ $t('profile.tabs.profile') }}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="tab"
-          :class="{ active: activeTab === 'settings' }"
-          :aria-selected="activeTab === 'settings'"
-          @click="activeTab = 'settings'"
-        >
-          {{ $t('profile.tabs.settings') }}
-        </button>
-      </div>
+      <dl class="facts">
+        <div>
+          <dt>{{ $t('profile.joined') }}</dt>
+          <dd>{{ joinedDate(profile.createdAt) }}</dd>
+        </div>
+        <div>
+          <dt>{{ $t('profile.settlements') }}</dt>
+          <dd>{{ profile.settlementCount }}</dd>
+        </div>
+      </dl>
 
-      <div v-if="!isOwnProfile || activeTab === 'profile'" role="tabpanel">
-        <dl class="facts">
-          <div>
-            <dt>{{ $t('profile.joined') }}</dt>
-            <dd>{{ joinedDate(profile.createdAt) }}</dd>
-          </div>
-          <div>
-            <dt>{{ $t('profile.settlements') }}</dt>
-            <dd>{{ profile.settlementCount }}</dd>
-          </div>
-        </dl>
+      <section class="bio-section">
+        <div class="bio-head">
+          <h2>{{ $t('profile.bio.title') }}</h2>
+          <button v-if="isOwnProfile && !editingBio" class="secondary" @click="startEditBio">
+            {{ profile.bio ? $t('profile.bio.edit') : $t('profile.bio.add') }}
+          </button>
+        </div>
 
-        <section class="bio-section">
-          <div class="bio-head">
-            <h2>{{ $t('profile.bio.title') }}</h2>
-            <button v-if="isOwnProfile && !editingBio" class="secondary" @click="startEditBio">
-              {{ profile.bio ? $t('profile.bio.edit') : $t('profile.bio.add') }}
-            </button>
-          </div>
-
-          <template v-if="editingBio">
-            <!--
-              The bio is plain text with significant whitespace (ASCII art).
-              It is rendered below through Vue's escaped interpolation only —
-              never v-html — so nothing in it can become markup.
-            -->
-            <textarea
-              v-model="bioDraft"
-              class="bio-editor"
-              rows="10"
-              :maxlength="BIO_MAX"
-              spellcheck="false"
-              :placeholder="$t('profile.bio.placeholder')"
-            ></textarea>
-            <p class="muted counter">{{ bioDraft.length }} / {{ BIO_MAX }}</p>
-            <p v-if="bioError" class="error">{{ bioError }}</p>
-            <div class="row">
-              <button :disabled="bioSaving" @click="saveBio">{{ $t('common.buttons.save') }}</button>
-              <button class="secondary" :disabled="bioSaving" @click="editingBio = false">
-                {{ $t('common.buttons.cancel') }}
-              </button>
-            </div>
-          </template>
-
-          <pre v-else-if="profile.bio" class="bio">{{ profile.bio }}</pre>
-          <p v-else class="muted">{{ $t('profile.bio.empty') }}</p>
-        </section>
-      </div>
-
-      <div v-else class="settings-tab" role="tabpanel">
-        <HudPreferences />
-        <AnimationPreferences />
-      </div>
-
-      <div v-if="reportOpen" class="report-backdrop" @click.self="reportOpen = false">
-        <div
-          ref="reportDialogEl"
-          class="report-dialog"
-          role="dialog"
-          tabindex="-1"
-          :aria-label="$t('profile.reportDialog.ariaLabel')"
-          @keydown.esc.stop="reportOpen = false"
-        >
-          <h2>{{ $t('profile.reportDialog.title', { userName: profile.userName }) }}</h2>
-          <p class="muted">{{ $t('profile.reportDialog.hint') }}</p>
-          <label>
-            {{ $t('profile.reportDialog.reason') }}
-            <input
-              v-model="reportReason"
-              type="text"
-              maxlength="200"
-              :placeholder="$t('profile.reportDialog.reasonPlaceholder')"
-              @keyup.enter="sendReport"
-            />
-          </label>
-          <label>
-            {{ $t('profile.reportDialog.note') }}
-            <textarea v-model="reportNote" rows="3" maxlength="2000"></textarea>
-          </label>
-          <p v-if="reportError" class="error">{{ reportError }}</p>
+        <template v-if="editingBio">
+          <!--
+            The bio is plain text with significant whitespace (ASCII art).
+            It is rendered below through Vue's escaped interpolation only —
+            never v-html — so nothing in it can become markup.
+          -->
+          <textarea
+            v-model="bioDraft"
+            class="bio-editor"
+            rows="10"
+            :maxlength="BIO_MAX"
+            spellcheck="false"
+            :placeholder="$t('profile.bio.placeholder')"
+          ></textarea>
+          <p class="muted counter">{{ bioDraft.length }} / {{ BIO_MAX }}</p>
+          <p v-if="bioError" class="error">{{ bioError }}</p>
           <div class="row">
-            <button :disabled="reportSending" @click="sendReport">
-              {{ $t('profile.reportDialog.send') }}
-            </button>
-            <button class="secondary" :disabled="reportSending" @click="reportOpen = false">
+            <button :disabled="bioSaving" @click="saveBio">{{ $t('common.buttons.save') }}</button>
+            <button class="secondary" :disabled="bioSaving" @click="editingBio = false">
               {{ $t('common.buttons.cancel') }}
             </button>
           </div>
+        </template>
+
+        <pre v-else-if="profile.bio" class="bio">{{ profile.bio }}</pre>
+        <p v-else class="muted">{{ $t('profile.bio.empty') }}</p>
+      </section>
+
+      <!-- Teleported so it is a sibling of the route modal: the modal hides (inert) while this layer is open on a phone. -->
+      <Teleport to="body">
+        <div v-if="reportOpen" v-phone-hidden="reportLayer.hidden.value" class="report-backdrop" @click.self="reportOpen = false">
+          <div
+            ref="reportDialogEl"
+            class="report-dialog"
+            role="dialog"
+            tabindex="-1"
+            :aria-label="$t('profile.reportDialog.ariaLabel')"
+            @keydown.esc.stop="reportOpen = false"
+          >
+            <h2>{{ $t('profile.reportDialog.title', { userName: profile.userName }) }}</h2>
+            <p class="muted">{{ $t('profile.reportDialog.hint') }}</p>
+            <label>
+              {{ $t('profile.reportDialog.reason') }}
+              <input
+                v-model="reportReason"
+                type="text"
+                maxlength="200"
+                :placeholder="$t('profile.reportDialog.reasonPlaceholder')"
+                @keyup.enter="sendReport"
+              />
+            </label>
+            <label>
+              {{ $t('profile.reportDialog.note') }}
+              <textarea v-model="reportNote" rows="3" maxlength="2000"></textarea>
+            </label>
+            <p v-if="reportError" class="error">{{ reportError }}</p>
+            <div class="row">
+              <button :disabled="reportSending" @click="sendReport">
+                {{ $t('profile.reportDialog.send') }}
+              </button>
+              <button class="secondary" :disabled="reportSending" @click="reportOpen = false">
+                {{ $t('common.buttons.cancel') }}
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      </Teleport>
     </template>
   </div>
 </template>
@@ -313,36 +299,6 @@ function joinedDate(iso: string): string {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.tabs {
-  display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--panel-border);
-  margin-bottom: 16px;
-}
-.tab {
-  background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  padding: 8px 4px;
-  margin-bottom: -1px;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 700;
-  font-family: inherit;
-}
-.tab:hover {
-  color: var(--text);
-}
-.tab.active {
-  color: var(--gold);
-  border-bottom-color: var(--gold);
-}
-.settings-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
 }
 .facts {
   display: flex;
@@ -420,8 +376,8 @@ function joinedDate(iso: string): string {
   align-items: center;
   justify-content: center;
   padding: 16px;
-  /* Above ProfileModal.vue's own backdrop (z-index 60) — the report dialog
-     opens on top of the profile modal, not behind it. */
+  /* Above RouteModal's own backdrop (z-index 60) — the report dialog is
+     teleported to body and opens on top of the profile modal, not behind it. */
   z-index: 70;
 }
 .report-dialog {

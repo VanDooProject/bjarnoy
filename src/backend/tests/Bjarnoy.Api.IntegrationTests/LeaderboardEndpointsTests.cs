@@ -8,6 +8,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -18,7 +19,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -46,8 +47,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
     private async Task<Queue<(Guid IslandId, int Q, int R)>> GetPlotsAsync(HttpClient client, Guid worldId)
     {
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{worldId}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(worldId, Ct);
 
         return new Queue<(Guid, int, int)>(
             islands!.Where(i => i.StartPositions.Count > 0)
@@ -116,7 +116,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var worldId = await CreateWorldAsync();
 
         var before = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
 
         Assert.Empty(before!.WeeklyWindows);
         Assert.Equal(8, before.Boards.Count);
@@ -138,7 +138,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         await RefreshBoardsAsync(worldId);
 
         var after = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
 
         var userScore = Assert.Single(after!.Boards, b => b.Scope == "user" && b.Category == "score");
         Assert.True(userScore.Available);
@@ -159,6 +159,172 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Assert.Equal(reason, board.Reason);
         Assert.Null(board.ComputedAt);
         Assert.Null(board.EntryCount);
+    }
+
+    [Fact]
+    public async Task Directory_carries_the_callers_rank_per_board_and_nothing_for_anonymous()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        var plots = await GetPlotsAsync(client, worldId);
+
+        // A stronger rival first, then the caller: the caller must come out second on both boards.
+        var rivalOwner = Unique("rival");
+        var rival = await FoundSettlementAsync(client, worldId, plots, rivalOwner);
+        await RegisterAndClaimAsync(client, rivalOwner);
+        await SetLonghouseLevelAsync(rival.Id, 9);
+
+        var myOwner = Unique("mine");
+        var mine = await FoundSettlementAsync(client, worldId, plots, myOwner);
+        var (_, token) = await RegisterAndClaimAsync(client, myOwner);
+        await SetLonghouseLevelAsync(mine.Id, 4);
+        await RefreshBoardsAsync(worldId);
+
+        var anonymous = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
+        Assert.All(anonymous!.Boards, b => Assert.Null(b.MyRank));
+
+        Authorize(client, token);
+        var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
+
+        Assert.Equal(2, Assert.Single(directory!.Boards, b => b.Scope == "user" && b.Category == "score").MyRank);
+        Assert.Equal(
+            2, Assert.Single(directory.Boards, b => b.Scope == "settlement" && b.Category == "biggestSettlement").MyRank);
+
+        // Dark boards never carry a rank, even for a signed-in caller.
+        Assert.All(directory.Boards.Where(b => !b.Available), b => Assert.Null(b.MyRank));
+    }
+
+    [Fact]
+    public async Task Directory_has_no_rank_for_a_caller_without_an_entry()
+    {
+        using var client = Client();
+        var worldId = await CreateWorldAsync();
+        await BuildUserBoardAsync(client, worldId, [5]);
+
+        // A registered player who owns nothing in this world.
+        var (_, token) = await RegisterAndClaimAsync(client, Unique("nobody"));
+        Authorize(client, token);
+
+        var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
+        Assert.All(directory!.Boards, b => Assert.Null(b.MyRank));
+    }
+
+    /// <summary>Registers a fresh account, applies <paramref name="premium"/>/<paramref name="admin"/> in the DB, and logs in so the token carries the role.</summary>
+    private async Task<string> TierTokenAsync(HttpClient client, bool premium = false, bool admin = false)
+    {
+        var userName = Unique("tier");
+        var registered = await client.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(userName, "correct-horse-battery"), Ct);
+        Assert.Equal(HttpStatusCode.OK, registered.StatusCode);
+        var auth = await registered.ReadStrictAsync<AuthResponse>(Ct);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
+            user.IsPremium = premium;
+            if (admin)
+            {
+                user.Role = UserRole.Admin;
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var loggedIn = await client.PostJsonAsync(
+            "/api/v1/auth/login", new LoginRequest(userName, "correct-horse-battery"), Ct);
+        Assert.Equal(HttpStatusCode.OK, loggedIn.StatusCode);
+        return (await loggedIn.ReadStrictAsync<AuthResponse>(Ct)).AccessToken;
+    }
+
+    private static string WindowUrl(Guid worldId, DateTimeOffset periodStart) =>
+        $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained?periodStart={Uri.EscapeDataString(periodStart.ToString("O"))}";
+
+    private async Task<LeaderboardDirectoryResponse> DirectoryAsync(HttpClient client, Guid worldId) =>
+        (await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct))!;
+
+    /// <summary>A world with <paramref name="closedWindows"/> closed weekly windows on the weekly score board.</summary>
+    private async Task<Guid> WorldWithClosedWindowsAsync(HttpClient client, int closedWindows)
+    {
+        var worldId = await CreateWorldAsync();
+        await BuildUserBoardAsync(client, worldId, [5]);
+        _factory.Time.Advance((LeaderboardService.WeeklyWindowLength * closedWindows) + TimeSpan.FromMinutes(1));
+        await CloseDueWindowsAsync(worldId);
+        return worldId;
+    }
+
+    [Fact]
+    public async Task Week_history_lists_no_windows_for_anonymous_and_free_players()
+    {
+        using var client = Client();
+        var worldId = await WorldWithClosedWindowsAsync(client, 2);
+
+        Assert.Empty((await DirectoryAsync(client, worldId)).WeeklyWindows);
+
+        Authorize(client, await TierTokenAsync(client));
+        Assert.Empty((await DirectoryAsync(client, worldId)).WeeklyWindows);
+    }
+
+    [Fact]
+    public async Task Week_history_lists_the_newest_four_windows_for_premium_and_all_for_admin()
+    {
+        using var client = Client();
+        var worldId = await WorldWithClosedWindowsAsync(client, 6);
+
+        Authorize(client, await TierTokenAsync(client, premium: true));
+        var premium = (await DirectoryAsync(client, worldId)).WeeklyWindows;
+        Assert.Equal(4, premium.Count);
+        Assert.Equal(premium.OrderBy(w => w.PeriodStart), premium);
+
+        Authorize(client, await TierTokenAsync(client, admin: true));
+        var admin = (await DirectoryAsync(client, worldId)).WeeklyWindows;
+        Assert.Equal(6, admin.Count);
+        Assert.Equal(admin.Skip(2), premium);
+    }
+
+    [Fact]
+    public async Task A_past_window_needs_an_account_and_premium_unless_admin()
+    {
+        using var client = Client();
+        var worldId = await WorldWithClosedWindowsAsync(client, 6);
+
+        Authorize(client, await TierTokenAsync(client, admin: true));
+        var windows = (await DirectoryAsync(client, worldId)).WeeklyWindows;
+        var oldest = windows[0].PeriodStart;
+        var newest = windows[^1].PeriodStart;
+        client.DefaultRequestHeaders.Authorization = null;
+
+        // Anonymous: 401, even for the newest window.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(WindowUrl(worldId, newest), Ct)).StatusCode);
+
+        // Free: 403.
+        Authorize(client, await TierTokenAsync(client));
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(WindowUrl(worldId, newest), Ct)).StatusCode);
+
+        // Premium: the newest four are open, an older one is 403.
+        Authorize(client, await TierTokenAsync(client, premium: true));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(WindowUrl(worldId, windows[2].PeriodStart), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(WindowUrl(worldId, newest), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync(WindowUrl(worldId, oldest), Ct)).StatusCode);
+
+        // Admin: every window.
+        Authorize(client, await TierTokenAsync(client, admin: true));
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(WindowUrl(worldId, oldest), Ct)).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_current_weekly_board_stays_open_to_everyone()
+    {
+        using var client = Client();
+        var worldId = await WorldWithClosedWindowsAsync(client, 1);
+
+        var response = await client.GetAsync($"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained", Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True((await response.ReadStrictAsync<LeaderboardBoardResponse>(Ct)).Available);
     }
 
     [Fact]
@@ -242,7 +408,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         {
             var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
                 $"/api/v1/worlds/{worldId}/leaderboards/user/score?afterRank={afterRank}&pageSize=2",
-                SqliteApiFixture.StrictJson, Ct);
+                ApiFixture.StrictJson, Ct);
 
             Assert.True(page!.Available);
             if (page.Items.Count == 0)
@@ -268,7 +434,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var settlements = await BuildUserBoardAsync(client, worldId, [4, 4]);
 
         var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/score", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/score", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(2, page!.Items.Count);
         var expectedOrder = settlements.Select(s => s.UserId).Order().ToList();
@@ -299,7 +465,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Authorize(client, await FindTokenForOwnerAsync(target.Id));
 
         var me = await client.GetFromJsonAsync<LeaderboardMeResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/score/me", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/score/me", ApiFixture.StrictJson, Ct);
 
         Assert.Equal(4, me!.MyRank);
         Assert.Equal(7, me.Items.Count); // radius 3 both sides, all in range 1..7.
@@ -351,7 +517,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         Authorize(client, token);
         var me = await client.GetFromJsonAsync<LeaderboardMeResponse>(
             $"/api/v1/worlds/{worldId}/leaderboards/settlement/biggestSettlement/me",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
 
         Assert.Equal(1, me!.MyRank); // higher level -> higher score -> rank 1.
         Assert.Contains(me.Items, i => i.SubjectId == settlement.Id);
@@ -405,15 +571,17 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         var (settlement, _) = (await BuildUserBoardAsync(client, worldId, [5]))[0]; // score 15
 
         var before = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         Assert.Empty(before!.WeeklyWindows);
         AssertDark(before.Boards, "user", "weeklyScoreGained", "noWeeklyWindowsYet");
 
         _factory.Time.Advance(LeaderboardService.WeeklyWindowLength + TimeSpan.FromMinutes(1));
         await CloseDueWindowsAsync(worldId);
 
+        // Closed windows are listed for premium callers (week history is a premium feature).
+        Authorize(client, await TierTokenAsync(client, premium: true));
         var after = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         var window = Assert.Single(after!.WeeklyWindows);
         Assert.Equal(window.PeriodStart + LeaderboardService.WeeklyWindowLength, window.PeriodEnd);
 
@@ -434,13 +602,15 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(LeaderboardService.WeeklyWindowLength + TimeSpan.FromMinutes(1));
         await CloseDueWindowsAsync(worldId);
 
+        // Naming a past window is week history: premium only.
+        Authorize(client, await TierTokenAsync(client, premium: true));
         var directory = await client.GetFromJsonAsync<LeaderboardDirectoryResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards", ApiFixture.StrictJson, Ct);
         var window = Assert.Single(directory!.WeeklyWindows);
 
         var page = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
             $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained?periodStart={Uri.EscapeDataString(window.PeriodStart.ToString("O"))}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
 
         Assert.True(page!.Available);
         Assert.True(page.IsFinal);
@@ -451,7 +621,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
         // The "current" (no periodStart) read falls back to the same, most recently closed window.
         var current = await client.GetFromJsonAsync<LeaderboardBoardResponse>(
-            $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/leaderboards/user/weeklyScoreGained", ApiFixture.StrictJson, Ct);
         Assert.True(current!.IsFinal);
         Assert.Equal(window.PeriodStart, current.PeriodStart);
     }
@@ -469,7 +639,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
         await CloseDueWindowsAsync(worldId);
 
         var firstPage = await client.GetFromJsonAsync<WeeklyStatsPageResponse>(
-            $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2", ApiFixture.StrictJson, Ct);
         Assert.Equal(2, firstPage!.Items.Count);
         Assert.NotNull(firstPage.NextCursor);
         // Newest first: the most recent window's period starts latest.
@@ -477,7 +647,7 @@ public sealed class LeaderboardEndpointsTests : IAsyncLifetime
 
         var secondPage = await client.GetFromJsonAsync<WeeklyStatsPageResponse>(
             $"/api/v1/worlds/{worldId}/stats/users/{userId}/weekly?pageSize=2&cursor={firstPage.NextCursor}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         Assert.Single(secondPage!.Items);
         Assert.Null(secondPage.NextCursor);
         Assert.True(firstPage.Items[^1].PeriodStart > secondPage.Items[0].PeriodStart);

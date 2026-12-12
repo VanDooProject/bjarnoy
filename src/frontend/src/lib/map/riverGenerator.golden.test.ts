@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/river-generation-golden.json';
 import { coordKey, neighbors, type AxialCoord } from '../hex/coords';
-import { DEFAULT_GENERATION, islandDepthAt, terrainAt, wastedDepthAt, type WorldSeed } from './worldGenerator';
+import { DEFAULT_GENERATION, GENERATION_V1, islandDepthAt, terrainAt, wastedDepthAt, type WorldSeed } from './worldGenerator';
 import { generateRivers } from './riverGenerator';
 import { riverArtFor } from './textures';
 import { mouthSeaDirection } from './types';
@@ -52,7 +52,7 @@ describe('river-generation golden fixture (river generation parity)', () => {
     // via the same `worldGenerator.ts` this island's terrain itself came
     // from — agree byte-for-byte with what the backend's `TerrainSampler`
     // computed for it.
-    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000 } };
+    const world: WorldSeed = { seed: scenario.worldSeed, generation: { ...DEFAULT_GENERATION, worldRadius: 1000, generationVersion: GENERATION_V1 } };
     const depthAt = (c: AxialCoord) => (scenario.wasted ? wastedDepthAt(c.q, c.r, world) : islandDepthAt(c.q, c.r, world));
     const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
 
@@ -68,7 +68,7 @@ describe('river-generation golden fixture (river generation parity)', () => {
     );
 
     expect(actual).toEqual(scenario.rivers);
-    // The valley-stream island has 21k tiles and 16 bog sites with the gap fill: generating it takes about 7 s, over the 5 s default.
+    // The valley-stream island has 21k tiles and many bog sites: generating it takes several seconds, over the 5 s default.
   }, 30_000);
 
   it.each(fixture.scenarios.filter((s) => !s.wasted))(

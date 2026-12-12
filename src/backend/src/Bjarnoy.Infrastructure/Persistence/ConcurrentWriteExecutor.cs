@@ -1,5 +1,4 @@
 using Bjarnoy.Infrastructure.Entities;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -15,7 +14,7 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// <para>
 /// Works together with <see cref="SettlementEntity.Version"/>'s concurrency
 /// token, which turns a lost update into a <see cref="DbUpdateConcurrencyException"/>,
-/// and with <see cref="GameDbContext"/>'s lazy transaction, which makes a
+/// and with the lazy transaction of <see cref="WorldDbContext"/> and <see cref="GameDbContext"/> (the unit of work covers both: world commits first, then account), which makes a
 /// request that saves more than once (army arrival, trade, founding, renown
 /// collection) commit all-or-nothing when the attempt ends. A request that
 /// only reads never opens a transaction.
@@ -27,7 +26,8 @@ namespace Bjarnoy.Infrastructure.Persistence;
 /// is left alone — this only commits a transaction it began itself.
 /// </para>
 /// </remarks>
-public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<ConcurrentWriteExecutor> logger)
+public sealed class ConcurrentWriteExecutor(
+    WorldDbContext worldDb, GameDbContext accountDb, ILogger<ConcurrentWriteExecutor> logger)
 {
     /// <summary>Attempts before giving up with <see cref="ConcurrentUpdateException"/>.</summary>
     public const int MaxAttempts = 3;
@@ -38,17 +38,26 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
 
         for (var attempt = 1; ; attempt++)
         {
-            dbContext.UnitOfWorkActive = true;
+            worldDb.UnitOfWorkActive = true;
+            accountDb.UnitOfWorkActive = true;
+            var worldCommitted = false;
             try
             {
                 var result = await action(cancellationToken).ConfigureAwait(false);
-                await dbContext.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+
+                // World first, then account: the world rows are the ones a lost write race is about, so a retry
+                // is still possible while nothing has been committed. Once the world side is committed the request
+                // cannot be re-run safely any more, so a failing account commit is not retried.
+                await worldDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+                worldCommitted = true;
+                await accountDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
                 return result;
             }
-            catch (Exception ex) when (IsRetryable(ex))
+            catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
-                dbContext.ChangeTracker.Clear();
+                await RollbackAsync().ConfigureAwait(false);
+                worldDb.ChangeTracker.Clear();
+                accountDb.ChangeTracker.Clear();
 
                 if (attempt >= MaxAttempts)
                 {
@@ -63,14 +72,22 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             }
             catch
             {
-                await dbContext.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+                await RollbackAsync().ConfigureAwait(false);
                 throw;
             }
             finally
             {
-                dbContext.UnitOfWorkActive = false;
+                worldDb.UnitOfWorkActive = false;
+                accountDb.UnitOfWorkActive = false;
             }
         }
+    }
+
+    /// <summary>Rolls back both contexts' transactions and drops their queued after-commit actions.</summary>
+    private async Task RollbackAsync()
+    {
+        await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
+        await accountDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
     }
 
     /// <summary>
@@ -84,18 +101,35 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
     /// </summary>
     internal static readonly IReadOnlySet<string> SettlementChildUniqueIndexes = new HashSet<string>(StringComparer.Ordinal)
     {
-        "IX_unit_stacks_SettlementId_UnitType",
+        "IX_unit_stacks_SettlementId_SpotQ_SpotR_UnitType",
         "IX_placed_buildings_SettlementId_Q_R",
         "IX_build_orders_SettlementId_Q_R_TargetLevel",
     };
 
+    /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
+    internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
+
+    internal static bool IsExploredChunkInsertRace(Exception exception)
+    {
+        for (var ex = exception; ex is not null; ex = ex.InnerException)
+        {
+            if (ex is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: ExploredChunkPrimaryKey })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// A lost optimistic-concurrency race, or the database refusing a
-    /// transaction that a concurrent one made impossible: SQLite
-    /// BUSY/LOCKED, PostgreSQL serialization failure or deadlock. Provider
+    /// transaction that a concurrent one made impossible: a
+    /// PostgreSQL serialization failure or deadlock. Provider
     /// errors usually arrive wrapped in <see cref="DbUpdateException"/>. Also
     /// a unique violation on one of <see cref="SettlementChildUniqueIndexes"/>,
-    /// which is the same lost race seen through a different error.
+    /// which is the same lost race seen through a different error, and one on <see cref="ExploredChunkPrimaryKey"/>
+    /// (a concurrent fog read inserted the same explored chunk first; the re-run merges into its row).
     /// </summary>
     internal static bool IsRetryable(Exception exception)
     {
@@ -105,12 +139,10 @@ public sealed class ConcurrentWriteExecutor(GameDbContext dbContext, ILogger<Con
             {
                 case DbUpdateConcurrencyException:
                     return true;
-                case SqliteException { SqliteErrorCode: 5 or 6 }:
-                    return true;
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint):
+                    when SettlementChildUniqueIndexes.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
                     return true;
             }
         }

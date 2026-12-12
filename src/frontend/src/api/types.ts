@@ -17,10 +17,14 @@ export interface WorldResponse {
   startsAt: string | null;
   endbossTriggered: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
   speedFactor: number;
   generation: WorldGenerationResponse;
   movement: WorldMovementResponse;
 }
+
+/** How a world's mountains are drawn: art only, switchable on a running world. Mirrors the backend `MountainStyle` wire names. */
+export type MountainStyle = 'singleTile' | 'peak';
 
 /**
  * Mirrors `WorldSummaryResponse` — one row of `GET /worlds`, the minimal
@@ -67,6 +71,11 @@ export interface WorldGenerationResponse {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  generationVersion: number;
+  /** A landing spot needs plain bog within this many hexes; 0 = rule and bog guarantee off (compact preset). */
+  bogReach: number;
+  /** Islands of at least this many land tiles get the bog guarantee; 0 = off. */
+  bogGuaranteeMinTiles: number;
 }
 
 /** Mirrors `WorldMovementResponse` — see that record's own doc comments for field semantics. */
@@ -173,7 +182,9 @@ export interface CampReportUnitLine {
 export interface CampReportBeastLine {
   tier: BeastTier;
   before: number;
+  /** Every beast of the tier that died; `volleyLost` of them fell to the army's volley before the fight. */
   lost: number;
+  volleyLost: number;
 }
 
 /** Mirrors `CampReportResponse` — a wildlife camp fight (hunt, ambush or tower attack). */
@@ -187,12 +198,38 @@ export interface CampReportResponse {
   winner: 'army' | 'camp';
   armyPower: number;
   campPower: number;
+  /** The ranged attack of the army's Bowmen and Skirmishers before the fight (the beasts throw nothing back); 0 without ranged units. */
+  armyVolleyPower: number;
   units: CampReportUnitLine[];
   beasts: CampReportBeastLine[];
   loot: ResourceLine;
   campCleared: boolean;
   tower: { q: number; r: number } | null;
   towerBurned: boolean;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
+}
+
+export interface ArmyReportUnitLine {
+  type: string;
+  count: number;
+}
+
+/**
+ * Mirrors `ArmyReportResponse` — an army report that belongs to the player, not to a settlement: `stuck` (a wall blocks the army's way),
+ * `fleetstuck` (the wasted lands rose in a fleet's way) or `starved` (it could not get home and its food ran out). `units` are the
+ * troops lost (`starved`) or in the army (`stuck`, `fleetstuck`).
+ */
+export interface ArmyReportResponse {
+  id: string;
+  kind: 'stuck' | 'starved' | 'fleetstuck';
+  occurredAt: string;
+  armyId: string;
+  hex: { q: number; r: number };
+  mission: string;
+  units: ArmyReportUnitLine[];
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 /**
@@ -217,6 +254,10 @@ export interface JotunTowerResponse {
   orientation: string;
 }
 
+/**
+ * Mirrors `IslandResponse`: an island as `GET /worlds/{id}/islands` lists it. Its river and bog tiles come separately
+ * (`TerrainChunkResponse`, `GET /worlds/{id}/terrain-chunks`): they are big and only change when the world is reseeded.
+ */
 export interface IslandResponse {
   id: string;
   index: number;
@@ -224,18 +265,36 @@ export interface IslandResponse {
   q: number;
   r: number;
   tileCount: number;
-  startPositions: TileCoordinate[];
-  riverTiles: RiverTileResponse[];
   giants: GiantResponse[];
   camps: CampResponse[];
-  /** This island's bogland (empty when it has none). */
-  bogTiles: BogTileResponse[];
   /** The Utgard wall rings of a wasted island with Utgard (empty otherwise). */
   utgardWalls?: UtgardWallResponse[];
   /** The Jötun watchtowers of a wasted island with Utgard (empty otherwise). */
   jotunTowers?: JotunTowerResponse[];
   /** True for a wasted island — only ever present once the world's endboss has triggered (hidden before that). */
   wasted: boolean;
+}
+
+/** Mirrors `IslandTerrainResponse`: one island's river, bog and inland-lake tiles (empty lists when it has none). */
+export interface IslandTerrainResponse {
+  id: string;
+  riverTiles: RiverTileResponse[];
+  bogTiles: BogTileResponse[];
+  /** Water this island encloses that the bog did not fill (empty when it has none) — drawn like the sea, see `drawsAsSea`. */
+  inlandLakeTiles: TileCoordinate[];
+}
+
+/** Mirrors `TerrainChunkResponse`: the terrain of a fixed range of islands, in island index order. */
+export interface TerrainChunkResponse {
+  chunk: number;
+  islands: IslandTerrainResponse[];
+}
+
+/** Mirrors `TerrainChunkManifestResponse`: how many chunks the world's terrain is cut into. */
+export interface TerrainChunkManifestResponse {
+  chunkSize: number;
+  chunkCount: number;
+  chunks: { index: number; eTag: string }[];
 }
 
 /** Mirrors `PlotSuggestionResponse` — the plot this visitor is offered right now, pinned across reloads. */
@@ -262,6 +321,8 @@ export interface JoinableWorldResponse {
   speedFactor: number;
   createdAt: string;
   status: string;
+  /** Hidden from players: only admins are sent hidden worlds. */
+  hidden: boolean;
 }
 
 /** Mirrors `WorldMembershipResponse` — whether `X-Owner-Id` already has a realm in this world (`GET /worlds/{worldId}/membership`). */
@@ -289,9 +350,9 @@ export interface ResourcesResponse {
 }
 
 /**
- * Construction-slot summary (issue #158). `maxWaitingOrders === 0` is how a
- * non-premium/anonymous settlement is told apart from a premium one — no
- * separate premium flag needed. `maxOrdersPerHex` is the same trick for the
+ * Construction-slot summary (issue #158). `maxWaitingOrders === 0` means the
+ * settlement has no waiting queue: its account has neither premium nor extra
+ * queue slots (`Settlement.MaxWaitingOrdersFor`). `maxOrdersPerHex` is the same trick for the
  * (currently always-off) per-hex stacking tier.
  */
 export interface ConstructionResponse {
@@ -323,11 +384,23 @@ export interface PlacedBuildingResponse {
   nextLevelLossInSeconds?: number | null;
 }
 
+/** Mirrors `OwnBuildOrdersResponse` (`GET /worlds/{id}/own-build-orders`): the build queue of one of the player's realms, named by its oldest member. */
+export interface OwnBuildOrders {
+  settlementId: string;
+  queue: BuildOrderResponse[];
+}
+
 export interface BuildOrderResponse {
   id: string;
   q: number;
   r: number;
   building: string;
+  /**
+   * `'build'` for a new building or an upgrade, `'raze'` for tearing one level down (docs/design/construction-slots.md,
+   * "Razing"). Cancelling either goes through the same cancel endpoint.
+   */
+  kind: 'build' | 'raze';
+  /** The level the building has once the order completes; for a raze the level after it (0 = the building is removed). */
   targetLevel: number;
   /** `'building'` while under construction, `'waiting'` while queued behind a full set of construction slots (the premium queue) — issue #158. */
   state: 'building' | 'waiting';
@@ -346,10 +419,27 @@ export interface UnitStackResponse {
   count: number;
 }
 
+/** The places a garrison stands: the longhouse, a tower, a dock (a harbour). */
+export type GarrisonSpotKind = 'longhouse' | 'tower' | 'dock' | 'beachcamp';
+
 /**
- * One queued training batch. `completedCount` is display-only — the whole
- * batch lands in the garrison at once when it completes (see the backend's
- * `TrainingOrder` remarks); `completesInSeconds` is null while the world is
+ * One garrison spot of a settlement (`docs/design/garrison.md`): the units standing there, the guests (supporting armies of
+ * others) and what it can hold. Every spot is listed, the longhouse first, empty ones included.
+ */
+export interface GarrisonSpotResponse {
+  kind: GarrisonSpotKind;
+  q: number;
+  r: number;
+  stacks: UnitStackResponse[];
+  guests: UnitStackResponse[];
+  holdsLand: boolean;
+  holdsShips: boolean;
+}
+
+/**
+ * One queued training batch. `completedCount` units are already trained and
+ * have joined the garrison (see the backend's `TrainingOrder` remarks);
+ * `completesInSeconds` is null while the world is
  * frozen, same as `BuildOrderResponse.completesInSeconds`.
  */
 export interface TrainingOrderResponse {
@@ -414,6 +504,10 @@ export interface QuestResponse {
   completed: boolean;
   claimed: boolean;
   reward: ResourceLine;
+  /** Counted progress toward the goal; null/absent for a quest without one. */
+  progress?: { current: number; target: number } | null;
+  /** Days of premium the claim grants instead of resources (the register quest); 0/absent for a resource quest. */
+  premiumDays?: number;
 }
 
 /** One connected claim disc of a realm, exactly as the server resolves it. */
@@ -449,6 +543,8 @@ export interface SettlementResponse {
   queue: BuildOrderResponse[];
   /** Units standing at this settlement (issue #55: includes trained `settler`). */
   garrison: UnitStackResponse[];
+  /** The garrison split by the spot it stands at (longhouse first); `garrison` is the total over all of them. */
+  garrisonSpots: GarrisonSpotResponse[];
   trainingQueue: TrainingOrderResponse[];
   runes: RuneInstanceResponse[];
   /** The running feast, if any. */
@@ -474,20 +570,32 @@ export interface SettlementSummary {
   islandId: string;
   /** Whether the settlement belongs to the caller. */
   mine: boolean;
+  /** How the owner stands to the caller: `mine`, `guild` (same guild), `treaty` (guild with an active peace treaty) or `rival`. */
+  relation: 'mine' | 'guild' | 'treaty' | 'rival';
+  /**
+   * The hex the label goes on, decided by the server: the centre for the caller's own settlements and for a rival whose centre is
+   * explored, else the explored standing building of a rival closest to its centre.
+   */
+  labelQ: number;
+  labelR: number;
+  /** The settlement is a beach camp: a one-hex settlement with no Longhouse (so no Longhouse level to read it from). */
+  isBeachCamp: boolean;
 }
 
 /**
- * Mirrors `WallResponse` (`GET /worlds/{id}/walls`): one standing wall hex of another player's settlement, fog-gated like
- * the settlement list. `ownerUserId` is null for an anonymous settlement.
+ * Mirrors `RivalBuildingResponse` (`GET /worlds/{id}/rival-buildings`): one building of another player's settlement (level 0: under construction) on a
+ * hex the caller has explored (every building type, the caller's own settlements left out). `ownerUserId` is null for an anonymous
+ * settlement. `GET /worlds/{id}/own-buildings` answers the same shape for the caller's own settlements. A building that belongs to no one
+ * (its settlement ended with its Longhouse) has a null `settlementId` and a null `ownerUserId`.
  */
-export interface WorldWall {
+export interface RivalBuilding {
   q: number;
   r: number;
-  type: 'palisade' | 'palisadegate';
+  type: string;
   level: number;
-  settlementId: string;
+  settlementId: string | null;
   ownerUserId: string | null;
-  /** The wall's hex lies outside its owner's realm: a gate there has no function and is open to every army. */
+  /** The building's hex lies outside its owner's realm: a gate there has no function and is open to every army. */
   outsideRealm?: boolean;
 }
 
@@ -519,7 +627,7 @@ export interface SettlementViewResponse {
 // `HexPoint` there too (used in place of what used to be `HexPointRequest`).
 // `mission` on `DispatchArmyRequest` is `"move" | "attack" | "support" |
 // "raid" | "found"` — `found` requires exactly 5 `settler` in `units`
-// (plus, for a sea convoy, enough Karve/Longship capacity to carry them) and
+// (plus, for a sea convoy, enough Karve/Snekkja capacity to carry them) and
 // no `targetSettlementId`; `destination` is the target hex to colonise.
 
 export interface RetargetFoundingRequest {
@@ -572,9 +680,12 @@ export interface TradeOfferResponse {
 
 export interface ShipmentResponse {
   id: string;
-  offerId: string;
-  fromSettlementId: string;
-  toSettlementId: string;
+  /** Null once the offer is gone (its poster's settlement ended); the carts go on. */
+  offerId: string | null;
+  /** Null once the sending settlement ended. */
+  fromSettlementId: string | null;
+  /** Null once the receiving settlement ended: the carts still arrive and the cargo is lost. */
+  toSettlementId: string | null;
   cargoResource: string;
   cargoAmount: number;
   carts: number;
@@ -607,6 +718,10 @@ export interface TradeReportResponse {
   requestedAmount: number;
   guildTrade: boolean;
   travelHours: number;
+  /** The side the reading player traded on (a player's reports cover all their settlements); null when neither. */
+  viewerSide: 'poster' | 'acceptor' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 export interface CreateWorldRequest {
@@ -683,10 +798,80 @@ export interface UserResponse {
   preferredLocale: string | null;
 }
 
+// External (OAuth) login — `/auth/external/*`, see docs/design for the contract.
+export type ExternalProviderId = 'discord' | 'steam' | 'itch';
+export type ExternalIntent = 'login' | 'link';
+
+export interface ExternalProviderInfo {
+  id: ExternalProviderId;
+  name: string;
+}
+
+export interface ExternalStartResponse {
+  redirectUrl: string;
+  /** Binds the callback to this browser: kept in sessionStorage and sent back on `/complete`. */
+  browserNonce: string;
+}
+
+export interface ExternalCompleteRequest {
+  code: string;
+  browserNonce: string | null;
+  userName?: string;
+}
+
+export interface ExternalStartRequest {
+  intent: ExternalIntent;
+  returnUrl?: string;
+  existingOwnerId?: string | null;
+}
+
+export type ExternalCompleteResponse =
+  | { status: 'signedIn'; auth: AuthResponse; returnUrl: string }
+  | { status: 'nameRequired'; provider: ExternalProviderId; suggestedUserName: string }
+  | { status: 'linked'; provider: ExternalProviderId; returnUrl: string };
+
+export interface ExternalLink {
+  provider: ExternalProviderId;
+  displayName: string;
+  linkedAt: string;
+}
+
+export interface ExternalLinksResponse {
+  hasPassword: boolean;
+  links: ExternalLink[];
+}
+
+export interface SetPasswordRequest {
+  newPassword: string;
+  currentPassword?: string;
+}
+
 export interface AuthResponse {
   accessToken: string;
   refreshToken: string;
   user: UserResponse;
+}
+
+/** `POST /auth/login` for an account with two-factor on: no session yet, a code goes to `POST /auth/login/2fa`. */
+export interface TwoFactorRequiredResponse {
+  status: 'twoFactorRequired';
+  challenge: string;
+}
+
+export interface TwoFactorStatusResponse {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+export interface TwoFactorSetupResponse {
+  /** Base32, for typing into an authenticator app by hand. */
+  secret: string;
+  /** What the QR code encodes. */
+  otpauthUri: string;
+}
+
+export interface TwoFactorRecoveryCodesResponse {
+  recoveryCodes: string[];
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminWorldContracts.cs.
@@ -704,6 +889,9 @@ export interface AdminWorldResponse {
   startsAt: string | null;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
+  /** Whether the renown buildings earn follows the world speed factor. */
+  renownFollowsSpeed: boolean;
   /** Left out of every public world list for non-admins. */
   hidden: boolean;
   endbossAt: string | null;
@@ -713,6 +901,8 @@ export interface AdminWorldResponse {
   createdAt: string;
   seed: number;
   generation: WorldGenerationSettings;
+  /** Why generation failed; set only when `status` is `failed`. */
+  creationError: string | null;
 }
 
 /**
@@ -743,6 +933,7 @@ export interface WorldGenerationSettings {
   mountainThreshold: number;
   mountainRockiness: number;
   forestRockiness: number;
+  generationVersion: number;
   minimumIslandTiles: number;
   islandMaxReach: number;
   islandMinGap: number;
@@ -774,6 +965,7 @@ export interface WorldGenerationSettingsOverrides {
   mountainThreshold?: number;
   mountainRockiness?: number;
   forestRockiness?: number;
+  generationVersion?: number;
   minimumIslandTiles?: number;
   islandMaxReach?: number;
   islandMinGap?: number;
@@ -791,6 +983,9 @@ export interface UpdateWorldSettingsRequest {
   startsAt?: string | null;
   joinsClosed?: boolean;
   frozenIslesEnabled?: boolean;
+  /** Art only: no reseed. */
+  mountainStyle?: MountainStyle;
+  renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
 }
@@ -936,6 +1131,24 @@ export interface ReseedWorldResponse {
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminUserContracts.cs.
 
+/**
+ * One autocomplete hit. `kind: 'user'` is a registered account (with `userId`); `kind: 'anonymous'` is a player without
+ * an account, identified by `settlementId` (`userName` then holds the jarl name). `via` says what matched.
+ */
+export interface AdminUserLookupResponse {
+  kind: 'user' | 'anonymous';
+  userId: string | null;
+  userName: string;
+  displayName: string | null;
+  role: string | null;
+  status: string | null;
+  via: 'user' | 'settlement' | 'jarl';
+  matchedName: string | null;
+  worldName: string | null;
+  settlementId: string | null;
+  settlementName: string | null;
+}
+
 export interface AdminUserResponse {
   id: string;
   userName: string;
@@ -948,6 +1161,10 @@ export interface AdminUserResponse {
   createdAt: string;
   lastLoginAt: string | null;
   isPremium: boolean;
+  renown: number;
+  twoFactorEnabled: boolean;
+  /** Admin-granted places in the waiting build queue of every settlement the account owns (with or without premium). */
+  extraQueueSlots: number;
 }
 
 export interface AdminUserSettlementSummary {
@@ -991,6 +1208,14 @@ export interface SetUserStatusRequest {
 
 export interface SetUserPremiumRequest {
   isPremium: boolean;
+}
+
+export interface SetUserRenownRequest {
+  renown: number;
+}
+
+export interface SetUserExtraQueueSlotsRequest {
+  extraQueueSlots: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/AdminSettlementContracts.cs.
@@ -1042,9 +1267,18 @@ export interface PlaceBuildingRequest {
   level: number;
 }
 
+/** An admin's accepted building placement: the settlement as it stands, and what the placement did that the normal rules refuse. */
+export interface AdminPlaceBuildingResponse {
+  settlement: SettlementResponse;
+  /** Codes the editor words itself: `placedOnRiverHex` (the placement went through all the same). */
+  warnings: string[];
+}
+
 /** Signed: a positive count creates units, a negative one removes them. */
 export interface AdjustGarrisonRequest {
   unit: string;
+  /** The garrison spot the units are created at or removed from. */
+  spot: HexPoint;
   count: number;
 }
 
@@ -1057,6 +1291,10 @@ export interface AdminSettlementHexResponse {
   building: string | null;
   level: number | null;
   isCentre: boolean;
+  /** The island's persisted bog tile on this hex (kind, creek flow, lake-shore edges), if any. */
+  bog?: BogTileResponse | null;
+  /** The island's persisted river tile on this hex (shape, flow, width), if any. */
+  river?: RiverTileResponse | null;
 }
 
 export interface AdminSettlementLayoutResponse {
@@ -1085,46 +1323,121 @@ export interface AdminEditArmyRequest {
 export interface AdminArmyResponse {
   army: ArmyResponse;
   worldId: string;
-  settlementName: string;
+  /** Null for an army without a home. */
+  settlementName: string | null;
   ownerName: string;
+  /** Loot the army carries home and has not deposited yet. */
+  loot: ResourceLine;
 }
 
-// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ChatContracts.cs.
+// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ConversationContracts.cs.
 
-export interface SendMessageRequest {
-  recipientUserId: string;
-  body: string;
+export type ConversationKind = 'direct' | 'group' | 'guild';
+
+export interface UserBriefResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
 }
 
-export interface MessageResponse {
+export interface GuildBriefResponse {
+  id: string;
+  name: string;
+  tag: string;
+}
+
+export interface ConversationLastMessageResponse {
   id: string;
   senderUserId: string;
-  recipientUserId: string;
-  body: string;
+  senderName: string;
+  bodyPreview: string;
+  attachmentCount: number;
   sentAt: string;
-  /** Only ever populated when `readReceiptVisible` is true. */
-  readAt: string | null;
-  /** Whether the sender is allowed to see `readAt` (sender and recipient in the same guild). */
-  readReceiptVisible: boolean;
 }
 
-export interface ConversationResponse {
-  otherUserId: string;
-  otherUserName: string;
-  otherDisplayName: string | null;
-  lastMessage: MessageResponse;
+export interface ConversationItemResponse {
+  id: string;
+  kind: ConversationKind;
+  /** The group's name; null for the other kinds. */
+  name: string | null;
+  guild: GuildBriefResponse | null;
+  /** A direct chat's other player. */
+  otherUser: UserBriefResponse | null;
+  /** The first two members besides the caller. */
+  membersPreview: UserBriefResponse[];
+  memberCount: number;
+  lastMessage: ConversationLastMessageResponse | null;
   unreadCount: number;
+  createdAt: string;
+  /** Every member; only on the single-conversation read. */
+  members?: UserBriefResponse[] | null;
 }
 
-export interface PagedMessagesResponse {
-  items: MessageResponse[];
-  totalCount: number;
+export interface PagedConversationItemsResponse {
+  items: ConversationItemResponse[];
   page: number;
   pageSize: number;
 }
 
-export interface PagedConversationsResponse {
-  items: ConversationResponse[];
+export interface UnreadCountResponse {
+  unread: number;
+}
+
+/** A player a group may be started with, and the tag of the guild that makes them eligible. */
+export interface GroupCandidateResponse {
+  id: string;
+  userName: string;
+  displayName: string | null;
+  guildTag: string;
+}
+
+export interface CreateGroupRequest {
+  name: string;
+  memberUserIds: string[];
+}
+
+export interface ShareReportRequest {
+  worldId: string;
+  kind: string;
+  reportId: string;
+}
+
+export interface SendConversationMessageRequest {
+  body?: string;
+  reports?: ShareReportRequest[];
+}
+
+/** The report card a message attachment carries; PR C renders it. Every field the report kind lacks is null. */
+export interface ReportAttachmentSummary {
+  attachmentId: string;
+  kind: string;
+  reportId: string;
+  worldId: string;
+  occurredAt: string | null;
+  outcome: string | null;
+  mission: string | null;
+  route: { from: string | null; to: string | null } | null;
+  troops: { type: string; sent: number | null; lost: number }[] | null;
+  loot: ResourceLine | null;
+}
+
+export interface ConversationMessageResponse {
+  id: string;
+  conversationId: string;
+  senderUserId: string;
+  senderUserName: string;
+  senderDisplayName: string | null;
+  body: string;
+  sentAt: string;
+  attachments: ReportAttachmentSummary[];
+  /** Only on the caller's own direct-chat messages, when the other player read it and the caller may see that. */
+  readAt: string | null;
+  readReceiptVisible: boolean;
+}
+
+export interface PagedConversationMessagesResponse {
+  items: ConversationMessageResponse[];
+  totalCount: number;
   page: number;
   pageSize: number;
 }
@@ -1277,6 +1590,8 @@ export interface ProblemDetails {
   error?: string;
   /** Present on the plot-suggestion endpoint's `AlreadyFounded` 409 — the caller's existing settlement id. */
   existingSettlementId?: string;
+  /** Present on a `RouteTooLong` 409 — how far (whole percent of the straight-line distance) the route search got before it gave up. */
+  routeProgressPercent?: number;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/LeaderboardContracts.cs.
@@ -1304,6 +1619,8 @@ export interface LeaderboardBoardInfoResponse {
   reason: string | null;
   computedAt: string | null;
   entryCount: number | null;
+  /** The caller's rank on this board; `null` when anonymous, the board is dark, or the caller has no entry. */
+  myRank: number | null;
 }
 
 export interface WeeklyWindowResponse {
@@ -1363,7 +1680,12 @@ export interface LeaderboardMeResponse {
 export interface BuildingPrerequisiteResponse {
   type: string;
   level: number;
+  /** Set when the prerequisite applies only on islands of that soil (the meadery's Farm on wheat, Pumpkin Farm on pumpkin); absent: every island. */
+  soil?: IslandSoil | null;
 }
+
+/** The crop an island's soil grows — `SoilType` on the backend. */
+export type IslandSoil = 'wheat' | 'pumpkin';
 
 /** A single (building type, level) entry from the tech-tree catalogue — see `GET /api/v1/buildings`. */
 export interface BuildingDefinitionResponse {
@@ -1379,11 +1701,13 @@ export interface BuildingDefinitionResponse {
   requiresCoastalWater: boolean;
   /** Land terrain AND (as an exception) coastal water: the palisade's sea end. */
   alsoOnCoastalWater?: boolean;
+  /** Also stands on an inland-lake hex beside land (the fishing hut) — see BuildingDefinition.AlsoOnInlandLakeShore. */
+  alsoOnInlandLakeShore?: boolean;
   requiredLonghouseLevel: number;
-  /** Construction slots one order for this building occupies while building — ignored when `occupiesAllSlots` is set. */
+  /** Construction slots one order for this building occupies while building — ignored when `occupiesMostSlots` is set. */
   slotCost: number;
   /** When set, an order for this level always occupies every slot the settlement currently has (the Longhouse's rule). */
-  occupiesAllSlots: boolean;
+  occupiesMostSlots: boolean;
   /**
    * Radius (in hexes) of the claim disc this building/level contributes, or
    * 0 for a building that contributes none — see BuildingDefinition.ClaimRadius.
@@ -1400,6 +1724,30 @@ export interface BuildingDefinitionResponse {
    * level-10-only tier).
    */
   prerequisites: BuildingPrerequisiteResponse[];
+  /**
+   * The island soil the building can be newly placed on (farm, crop mill: `wheat`; pumpkin farm: `pumpkin`), or null for any island.
+   * Levelling one already standing is never refused by it.
+   */
+  requiredSoil?: IslandSoil | null;
+  /**
+   * The build ring's group this building is listed under (`resource`, `military`, `logistics`, `defense`, `religion`, `water`), or
+   * null for the one building the ring never lists (the longhouse). The ring is built from it (`lib/map/placementRules.ts`).
+   */
+  ringCategory: string | null;
+  /** The building's position within its ring category (ascending). */
+  ringOrder: number;
+  /** Can no longer be placed anew (the quarry); standing ones keep working. */
+  newPlacementDisabled: boolean;
+  /** Bog tile kinds the building must stand on (bog-ore works, clay brickworks: `bog`; hammer forge: `creek`). Empty: no such requirement. */
+  requiresBogKinds: string[];
+  /** Bog tile kinds a land building may also stand on (the tower and the walls: plain moss, `bog`). */
+  alsoOnBogKinds: string[];
+  /** Bog tile kinds a coastal-water building may stand on instead of coastal water (the fishing hut: `half`). */
+  lakeShoreKinds: string[];
+  /** River tile shapes the building's own hex must have (sawmill, crop mill, bridge). Empty: it never stands on a river hex. */
+  requiresRiverShapes: string[];
+  /** River art variants that disqualify an otherwise matching shape (the sawmill: `loop`). */
+  excludedRiverVariants: string[];
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/GuildContracts.cs.
@@ -1503,6 +1851,12 @@ export interface UnitCountRequest {
   count: number;
 }
 
+/** One group of a dispatch: the units that leave from one garrison spot. */
+export interface DispatchFromSpot {
+  spot: HexPoint;
+  units: UnitCountRequest[];
+}
+
 /**
  * `waypoints`: ordered intermediate hexes, empty/omitted for a direct route.
  * `destination`: required for `mission: 'move'` (the default); ignored for
@@ -1511,23 +1865,30 @@ export interface UnitCountRequest {
  * and what the settlement can afford.
  */
 export interface DispatchArmyRequest {
-  units: UnitCountRequest[];
+  /** The units split by the garrison spot each group leaves from. */
+  from: DispatchFromSpot[];
   waypoints?: HexPoint[];
   destination?: HexPoint;
   provisions: number;
   mission?: string;
   targetSettlementId?: string;
+  /** Attack: the building to hit. Support: the host's garrison spot the army joins (required). */
   targetBuildingCoord?: HexPoint;
 }
 
 /**
- * Sends an army already out in the field onward to a new hex (issue #156
- * phase 1) — "move on" when it's standing at its destination, "append goal"
- * when it's still travelling. Mirrors `FieldOrderRequest`.
+ * Sends an army already out in the field onward (issue #156 phase 1) — "move on" when it's standing at its destination, "append
+ * goal" when it's still travelling — on any mission, and a standing army optionally only in part. Mirrors `FieldOrderRequest`.
+ * `destination` is required for move and hunt (the camp's hex); an attack or support derives it from `targetSettlementId`.
+ * `units` omitted sends the whole army; fewer split it (a standing army only).
  */
 export interface FieldOrderRequest {
   waypoints?: HexPoint[];
-  destination: HexPoint;
+  destination?: HexPoint;
+  mission?: 'move' | 'attack' | 'support' | 'hunt' | 'found' | 'setupcamp';
+  targetSettlementId?: string;
+  targetBuildingCoord?: HexPoint;
+  units?: { unit: string; count: number }[];
 }
 
 /**
@@ -1536,7 +1897,10 @@ export interface FieldOrderRequest {
  *
  * `cumulativeHours` is the per-hex schedule for `path` (`[0]` is always 0,
  * same length as `path`), and `returnCumulativeHours` the same for
- * `returnPath` measured from `turnAroundAt`. Issue #94 exposed them so the
+ * `returnPath` measured from `turnAroundAt`. `edgeHours` (`returnEdgeHours`)
+ * is when the army crosses the edge into each hex (`[0]` is 0, same length,
+ * each between its two hex centres' cumulative hours): a step is billed half
+ * at the hex left and half at the hex entered. Issue #94 exposed them so the
  * map can interpolate an army's live position per leg (see
  * `lib/units/armyProgress.ts`) — legs cost wildly different amounts of time
  * on mixed terrain, so spreading the trip evenly over the path drifts away
@@ -1546,12 +1910,52 @@ export interface MovementResponse {
   departedAt: string;
   path: HexPoint[];
   cumulativeHours: number[];
+  edgeHours: number[];
   arrivesAt: string;
   returnPath: HexPoint[];
   returnCumulativeHours: number[];
+  returnEdgeHours: number[];
   turnAroundAt: string;
   returnArrivesAt: string;
   isReturning: boolean;
+  /** The army cannot get home and stays on the last hex of `path` (that hex alone, or the walk there when a wall closed its way); `ArmyResponse.starvesAt` is when its food runs out and the whole army dies. */
+  isStranded: boolean;
+  /** The army is fleeing after a lost field battle (on its way home or stranded): it takes field orders from where it is, and an order ends its flee protection. */
+  isFleeing: boolean;
+}
+
+/**
+ * Mirrors `ForeignMovementResponse`: the short stretch of a foreign army's route its viewer may see (`docs/design/map-fog-v2.md` §1g),
+ * rebased to start at the hex the marker last passed — same fields and meaning as `MovementResponse` for that stretch alone, no return route.
+ */
+export interface ForeignMovementResponse {
+  departedAt: string;
+  path: HexPoint[];
+  cumulativeHours: number[];
+  edgeHours: number[];
+  arrivesAt: string;
+}
+
+/**
+ * Mirrors `ForeignArmyResponse` (`GET /worlds/{id}/foreign-armies`): a marching army of another player inside the viewer's sight. Only
+ * which realm it belongs to, flag or ship, where it is, its next stretch of route and its units (`stacks`): no mission, target or provisions.
+ */
+export interface ForeignArmyResponse {
+  id: string;
+  /** Null for an army without a home. */
+  settlementId: string | null;
+  /** How the army's owner stands to the viewer (never the owner's ids): picks its colour, for an army without a home too. */
+  relation: 'mine' | 'guild' | 'treaty' | 'rival';
+  isFleet: boolean;
+  position: HexPoint;
+  movement: ForeignMovementResponse;
+  /** The units the army is made of, exact; what a viewer sees when they point at or tap its marker. */
+  stacks: ArmyUnitStackResponse[];
+  /**
+   * How far the army sees, for the live fog. Only for an army whose owner shares vision with the viewer (a guildmate,
+   * docs/design/map-fog-v2.md §1a); null otherwise, so a rival's radius never leaks.
+   */
+  visionRadius: number | null;
 }
 
 /**
@@ -1565,17 +1969,30 @@ export interface MovementResponse {
  */
 export interface ArmyResponse {
   id: string;
-  settlementId: string;
+  /** The army's home settlement; null for an army without a home (its beach camp was destroyed): it cannot be recalled, it still takes field orders. */
+  settlementId: string | null;
   mission: string;
   targetSettlementId: string | null;
   atHome: boolean;
   supporting: boolean;
   position: HexPoint;
   provisions: number;
+  /** What the army carries off its raids and set-out: a camp builders' army starts with one camp cost per full set of builders. */
+  loot?: ResourceLine;
   totalSpeed: number;
   totalUpkeepPerHour: number;
+  /** Rings of the map the army sees around itself while it travels: its best-sighted unit type plus the home settlement's Odin's Ravens (`ArmyResponse.VisionRadius`). The live fog layer draws it as is. */
+  visionRadius: number;
   stacks: ArmyUnitStackResponse[];
   movement: MovementResponse | null;
+  /** When the provisions of an army that cannot get home run out and the whole army dies; null for every other army. */
+  starvesAt: string | null;
+  /** Set while this army is one group of a gathering army from several garrison spots; all groups of one army share it. */
+  gatheringId?: string | null;
+  /** The hex the groups of a gathering army meet on. */
+  gatherHex?: HexPoint | null;
+  /** When the gathering leaves the meeting hex for its target (`Gathering.DepartAt`); a group that has arrived waits there until then. */
+  gatherDepartsAt?: string | null;
 }
 
 export interface ArmyUnitStackResponse {
@@ -1586,6 +2003,8 @@ export interface ArmyUnitStackResponse {
 /** An army as it appears in a settlement's army list — lighter than `ArmyResponse`. */
 export interface ArmySummary {
   id: string;
+  /** The army's home settlement; null for an army without a home, which every realm of its owner lists. */
+  settlementId: string | null;
   mission: string;
   atHome: boolean;
   supporting: boolean;
@@ -1598,13 +2017,29 @@ export interface ArmySummary {
  * guest home, via `sendGuestHome`; its owner recalls it from their own
  * settlement's `armies`). `ownerSettlementId`
  * is the guest's home, not its current location (which is always the
- * settlement `getSettlementGuests` was asked about).
+ * settlement it stands at).
  */
 export interface GuestArmySummary {
   armyId: string;
-  ownerSettlementId: string;
+  /** Null for a guest without a home. */
+  ownerSettlementId: string | null;
   totalUpkeepPerHour: number;
   stacks: ArmyUnitStackResponse[];
+}
+
+/** Mirrors `GuestArmyAtResponse`: a guest army with the host settlement it stands at. */
+export interface GuestArmyAtResponse extends GuestArmySummary {
+  hostSettlementId: string;
+}
+
+/** Mirrors `VisibleArmiesResponse` (`GET /worlds/{id}/armies`): everything the caller sees of armies in one world. */
+export interface VisibleArmiesResponse {
+  /** Every army of the caller in the world, any realm and the ones without a home. */
+  own: ArmyResponse[];
+  /** The guests stationed at any of the caller's settlements. */
+  guests: GuestArmyAtResponse[];
+  /** Other players' armies inside the caller's sight. */
+  foreign: ForeignArmyResponse[];
 }
 
 // Issue #40 phase 3 (frontend): battle reports. Mirrors
@@ -1614,14 +2049,18 @@ export interface GuestArmySummary {
 export interface BattleReportAttackerLine {
   unit: string;
   sent: number;
+  /** Every loss of the fight; `volleyLost` of them fell to the volley before the main fight. */
   lost: number;
   survived: number;
+  volleyLost: number;
 }
 
 export interface BattleReportDefenderLine {
   unit: string;
+  /** Every loss of the fight; `volleyLost` of them fell to the volley before the main fight. */
   lost: number;
   survived: number;
+  volleyLost: number;
 }
 
 /**
@@ -1638,11 +2077,28 @@ export interface BattleReportSiege {
 }
 
 /**
+ * The fight at sea of a fleet's attack: its ships against the defender's ships. Mirrors `BattleReportShipFightResponse`.
+ * `winner` is `'attacker'` or `'defender'`.
+ */
+export interface BattleReportShipFight {
+  attackerLines: BattleReportAttackerLine[];
+  defenderLines: BattleReportDefenderLine[];
+  attackPower: number;
+  defensePower: number;
+  winner: string;
+}
+
+/**
  * Mirrors `BattleReportResponse`. `mission` is `'attack'` or `'raid'`
  * (backend phase 7) — this phase's dispatch UI only offers Attack, but a
  * report can still come back as a Raid (e.g. from another player), so it's
  * rendered with its own label rather than assumed to always be an Attack.
- * `winner` is `'attacker'` or `'defender'` (no draw).
+ * `winner` is `'attacker'` or `'defender'` (no draw): the whole attack's, the attacker unless a fight was lost.
+ *
+ * A land army fights one fight, a fleet two: `attackPower`/`defensePower`/`attackerLines`/`defenderLines`/`siege` are the
+ * land fight (the only fight of a land army, empty for a fleet that fought none) and `shipFight` the fight at sea (`null` for
+ * a land army, a target without ships and reports stored before ships fought separately). `drowned` are the passengers the
+ * surviving ships could not carry, `fireShipsBurned` the Fire Hulks the fire used up and `fireSiege` the building it burned.
  */
 export interface BattleReportResponse {
   id: string;
@@ -1654,11 +2110,22 @@ export interface BattleReportResponse {
   winner: string;
   attackPower: number;
   defensePower: number;
+  /** The ranged attack of each side in the land fight's volley before the main fight; 0 without ranged units. */
+  attackerVolleyPower: number;
+  defenderVolleyPower: number;
   seed: number;
   lootTaken: ResourceLine;
   attackerLines: BattleReportAttackerLine[];
   defenderLines: BattleReportDefenderLine[];
   siege: BattleReportSiege | null;
+  shipFight: BattleReportShipFight | null;
+  drowned: ArmyUnitStackResponse[];
+  fireShipsBurned: number;
+  fireSiege: BattleReportSiege | null;
+  /** The side the reading player fought on (a player's reports cover all their settlements); null when neither. */
+  viewerSide: 'attacker' | 'defender' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 // Issue #206 (frontend): in-flight field battles — army-vs-army interception
@@ -1674,6 +2141,8 @@ export interface FieldBattleReportLine {
   isLoss: boolean;
   unit: string;
   count: number;
+  /** On a loss line: how many of `count` fell to the volley before the fight. */
+  volleyCount: number;
 }
 
 /** `winner` is `'sidea'`, `'sideb'`, or `'tie'` (see `FieldBattleWinner`). */
@@ -1683,16 +2152,28 @@ export interface FieldBattleReportResponse {
   hex: HexPoint;
   sideAArmyId: string;
   sideASettlementId: string;
+  /** Settlement/owner names of each side; null when that settlement no longer exists. */
+  sideAName: string | null;
+  sideAOwnerName: string | null;
   sideBArmyId: string;
   sideBSettlementId: string;
+  sideBName: string | null;
+  sideBOwnerName: string | null;
   winner: string;
   sideAPower: number;
   sideBPower: number;
+  /** The ranged attack of each side in the volley before the fight; 0 without ranged units. */
+  sideAVolleyPower: number;
+  sideBVolleyPower: number;
   sideAWasDefending: boolean;
   sideBWasDefending: boolean;
   seed: number;
   lootTaken: ResourceLine;
   lines: FieldBattleReportLine[];
+  /** The side the reading player fought on (a player's reports cover all their settlements); null when neither. */
+  viewerSide: 'sidea' | 'sideb' | null;
+  /** Whether the reading player has already opened this report. */
+  read: boolean;
 }
 
 // Issue #40 phase 7 (frontend): the premium fight simulator. Mirrors
@@ -1729,18 +2210,29 @@ export interface SimulatorRequest {
  * Mirrors `SimulatorResponse` — deliberately the same field shape as
  * `BattleReportResponse` minus the persistence-only identity fields no
  * simulated battle has (no `id`, `occurredAt`, army/settlement ids), so the
- * same report-rendering markup (`BattleReportCard.vue`) can display either.
+ * same report-rendering markup (`BattleReportCard.vue`) can display either —
+ * a fleet's ship fight and land fight included, from the one `AttackResolver` a real attack uses.
  */
 export interface SimulatorResponse {
   mission: string;
   winner: string;
   attackPower: number;
   defensePower: number;
+  attackerVolleyPower: number;
+  defenderVolleyPower: number;
   seed: number;
   lootTaken: ResourceLine;
   attackerLines: BattleReportAttackerLine[];
   defenderLines: BattleReportDefenderLine[];
   siege: BattleReportSiege | null;
+  /**
+   * A fleet's fight at sea and what followed (the drowned passengers; the Fire Hulks burned and their fire damage are always
+   * zero/`null` here, a simulated attack names no building). `attackPower`/`defensePower`/the lines are the land fight.
+   */
+  shipFight: BattleReportShipFight | null;
+  drowned: ArmyUnitStackResponse[];
+  fireShipsBurned: number;
+  fireSiege: BattleReportSiege | null;
 }
 
 // Mirrors src/backend/src/Bjarnoy.Api/Contracts/SettlementContracts.cs's
@@ -1755,6 +2247,8 @@ export interface UnitDefinitionResponse {
   defense: number;
   /** Hexes per hour. Unused by anything this phase builds (army movement is a later phase). */
   speed: number;
+  /** Rings of the map an army sees around itself while it travels, as far as its best-sighted unit type (`UnitDefinition.VisionRadius`). */
+  visionRadius: number;
   carryCapacity: number;
   foodCarryCapacity: number;
   /** Slots this unit takes aboard a ship (0 for ships). */
@@ -1762,6 +2256,8 @@ export interface UnitDefinitionResponse {
   /** Slots this ship offers to land troops (0 for every other unit). */
   shipSlots: number;
   upkeepPerHour: number;
+  /** True for the units that strike in the volley before a land fight (Bowman, Skirmisher). */
+  ranged: boolean;
   trainingCost: ResourceLine;
   trainingSeconds: number;
   requiredLonghouseLevel: number;
@@ -1769,6 +2265,10 @@ export interface UnitDefinitionResponse {
   requiredUnitType: string | null;
   /** The building type whose ring trains this unit (`UnitDefinition.RequiredBuildingType`, e.g. `"longhouse"`, `"barracks"`, `"cartworkshop"`) — at least one must stand for the unit to be trainable. */
   requiredBuildingType: string;
+  /** The minimum level of the building the order is placed in (`UnitDefinition.RequiredBuildingLevel`). */
+  requiredBuildingLevel: number;
+  /** For a fire craft: how many take one building level off a building in the water (`UnitDefinition.FireCraftPerLevel`); 0 for every other unit. */
+  fireCraftPerLevel: number;
   /** What this siege engine can damage (`UnitDefinition.SiegeTargets`): `"walls"`, `"towers"`, `"buildings"`; empty for a unit without siege power. */
   siegeTargets: string[];
 }
@@ -1790,4 +2290,178 @@ export interface FogChunksResponse {
   cvMin: number;
   cvMax: number;
   chunks: FogChunkResponse[];
+}
+
+/**
+ * Mirrors `FogOverviewResponse` — `GET /worlds/{worldId}/fog-overview`: the whole world as one coarse mask. Overview
+ * texel (i, j) covers detailed mask texels `u in [minU + i * factor, minU + (i + 1) * factor)`, `v` likewise. `png` is a
+ * base64 RGBA8 PNG of `width` x `height` texels, channels like a chunk's (R unknown, G out-of-sight, B lump = 0).
+ */
+export interface FogOverviewResponse {
+  factor: number;
+  minU: number;
+  minV: number;
+  width: number;
+  height: number;
+  version: string;
+  png: string;
+}
+
+// Mirrors src/backend/src/Bjarnoy.Api/Contracts/ApiKeyContracts.cs (debug API
+// keys, docs/tech/api-keys.md). Only the admin-facing parts are used here.
+
+/** Access level one feature is granted at; serialised as the enum name. */
+export type ApiKeyAccess = 'None' | 'Read' | 'ReadWrite';
+
+/** Feature id (e.g. `settlements`, `admin.users`) -> access level. */
+export type ApiKeyFeatureMap = Record<string, ApiKeyAccess>;
+
+/** One row of `GET /api-keys/features`. */
+export interface ApiKeyFeatureInfo {
+  id: string;
+  worldScoped: boolean;
+  admin: boolean;
+  description: string;
+}
+
+/** The scope shape shared by keys, requests and every create/edit body. */
+export interface ApiKeyScope {
+  features: ApiKeyFeatureMap;
+  allWorlds: boolean;
+  worldIds: string[];
+}
+
+export type ApiKeyStatus = 'Active' | 'Expired' | 'Revoked';
+
+/** A player without an account a key may act as (`X-Act-As: jarl:<label>`); the settlement fields come from the admin list only. */
+export interface ApiKeyAnonymousAccount {
+  id: string;
+  label: string;
+  isPrimary: boolean;
+  settlementName?: string | null;
+  worldName?: string | null;
+  /** True once that player registered: the grant no longer works. */
+  claimed?: boolean | null;
+}
+
+/** An anonymous account of an approved request; `settlementId` lets the approval form hand it back. */
+export interface ApprovedAnonymousAccount {
+  settlementId: string | null;
+  label: string;
+  isPrimary: boolean;
+}
+
+/** An anonymous account in a create / edit / approve body: an existing grant by `id`, or a new one from a settlement. */
+export interface AnonymousAccountInput {
+  id?: string;
+  settlementId?: string;
+  primary: boolean;
+}
+
+/** An account a key may act as besides its owner (picked per request with `X-Act-As`). */
+export interface ApiKeyAccount {
+  userId: string;
+  userName: string;
+  role: string;
+}
+
+export interface ApiKeyResponse extends ApiKeyScope {
+  id: string;
+  name: string;
+  purpose: string | null;
+  /** `bjk_<keyId>_…` — enough to recognise a key, never enough to use it. */
+  keyHint: string;
+  ownerUserId: string;
+  ownerUserName: string;
+  createdByUserId: string;
+  createdByUserName: string | null;
+  status: ApiKeyStatus;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  replacedByApiKeyId: string | null;
+  autoRenewUntil: string | null;
+  requestsPerMinute: number;
+  /** Code (`XXXX-XXXX`) of the request this key was collected from; only the admin key list fills it in. */
+  requestUserCode?: string | null;
+  additionalAccounts?: ApiKeyAccount[];
+  /** False for a key whose accounts are all anonymous: the owner is only the sponsor. */
+  ownerCanAct?: boolean;
+  anonymousAccounts?: ApiKeyAnonymousAccount[];
+}
+
+/** Create / recreate response: the only time the token is ever returned. */
+export interface ApiKeyTokenResponse {
+  token: string;
+  apiKey: ApiKeyResponse;
+}
+
+/** Body of `POST /admin/api-keys` and `PUT /admin/api-keys/{id}`. */
+export interface SaveApiKeyRequest extends ApiKeyScope {
+  name: string;
+  purpose?: string | null;
+  ownerUserId?: string | null;
+  /** Further accounts besides the owner; omitted keeps the current ones on update. */
+  additionalUserIds?: string[];
+  anonymousAccounts?: AnonymousAccountInput[];
+  ownerCanAct?: boolean;
+  expiresAt: string;
+  requestsPerMinute?: number | null;
+}
+
+export type ApiKeyRequestKind = 'New' | 'Renewal';
+export type ApiKeyRequestStatus = 'Pending' | 'Approved' | 'Denied' | 'Completed' | 'Expired';
+
+export interface ApiKeyRequestResponse extends ApiKeyScope {
+  id: string;
+  userCode: string;
+  kind: ApiKeyRequestKind;
+  status: ApiKeyRequestStatus;
+  name: string;
+  purpose: string | null;
+  description: string | null;
+  contextUrl: string | null;
+  requestedOwnerUserName: string | null;
+  requestedAdditionalUserNames: string[];
+  requestsPerMinute: number | null;
+  lifetimeMinutes: number;
+  renewsApiKeyId: string | null;
+  requesterIp: string | null;
+  requesterUserAgent: string | null;
+  createdAt: string;
+  expiresAt: string;
+  decidedAt: string | null;
+  decidedByUserId: string | null;
+  decidedByUserName: string | null;
+  apiKeyId: string | null;
+  completedAt: string | null;
+  /** What the admin decided; null until approval and after a denial. */
+  approved: ApiKeyApprovedSettings | null;
+}
+
+/** The settings an admin approved a key request with. */
+export interface ApiKeyApprovedSettings extends ApiKeyScope {
+  ownerUserId: string;
+  ownerUserName: string | null;
+  requestsPerMinute: number;
+  lifetimeMinutes: number;
+  autoRenewUntil: string | null;
+  additionalAccounts: ApiKeyAccount[];
+  ownerCanAct: boolean;
+  anonymousAccounts: ApprovedAnonymousAccount[];
+}
+
+/** Body of `POST /admin/api-key-requests/{id}/approve`; every field overrides the request. */
+export interface ApproveApiKeyRequestBody {
+  ownerUserId?: string | null;
+  additionalUserIds?: string[];
+  anonymousAccounts?: AnonymousAccountInput[];
+  ownerCanAct?: boolean;
+  features?: ApiKeyFeatureMap;
+  allWorlds?: boolean;
+  worldIds?: string[];
+  lifetimeMinutes?: number;
+  requestsPerMinute?: number | null;
+  autoRenewMinutes?: number | null;
 }

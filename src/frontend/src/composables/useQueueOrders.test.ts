@@ -21,6 +21,7 @@ function buildOrder(overrides: Partial<BuildOrderResponse> = {}): BuildOrderResp
     q: 1,
     r: 2,
     building: 'farm',
+    kind: 'build',
     targetLevel: 1,
     state: 'building',
     slotCost: 1,
@@ -104,6 +105,20 @@ describe('useBuildOrders', () => {
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
   });
 
+  it('names a raze row by the level it leaves, or as a tear-down when the building goes', () => {
+    const world = useWorldStore();
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [
+      buildOrder({ id: 'down', kind: 'raze', targetLevel: 2 }),
+      buildOrder({ id: 'gone', kind: 'raze', targetLevel: 0, q: 5 }),
+      buildOrder({ id: 'up', kind: 'build', targetLevel: 3, q: 6 }),
+    ];
+
+    const { result } = mountWithOrders(() => useBuildOrders());
+
+    expect(result.value.map((o) => o.name)).toEqual(['Razing Farm → 2', 'Tearing down Farm', 'Farm → 3']);
+  });
+
   it('never lets progress jump backward when a poll resets queueFetchedAt', async () => {
     const world = useWorldStore();
     world.hud.queueFetchedAt = Date.now();
@@ -143,6 +158,47 @@ describe('useBuildOrders', () => {
     await wrapper.vm.$nextTick();
 
     expect(result.value[0].progress).toBeLessThan(0.1);
+    wrapper.unmount();
+  });
+
+  it('starts the bar from empty when a waiting order gets a slot', async () => {
+    const world = useWorldStore();
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [buildOrder({ id: 'order-1', state: 'waiting', completesAtGameTime: null, completesInSeconds: null })];
+
+    const { wrapper, result } = mountWithOrders(useBuildOrders);
+    await wrapper.vm.$nextTick();
+    expect(result.value[0].progress).toBe(0);
+
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [buildOrder({ id: 'order-1', state: 'building', completesInSeconds: 570, totalSeconds: 600 })];
+    world.hud.tick += 1;
+    await wrapper.vm.$nextTick();
+
+    expect(result.value[0].progress).toBeCloseTo(0.05, 2);
+    wrapper.unmount();
+  });
+
+  it('keeps the last known progress while the clock is frozen and resumes from it', async () => {
+    const world = useWorldStore();
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [buildOrder({ id: 'order-1', completesInSeconds: 80, totalSeconds: 100 })];
+
+    const { wrapper, result } = mountWithOrders(useBuildOrders);
+    await wrapper.vm.$nextTick();
+    expect(result.value[0].progress).toBeCloseTo(0.2, 2);
+
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [buildOrder({ id: 'order-1', completesInSeconds: null, totalSeconds: 100 })];
+    world.hud.tick += 1;
+    await wrapper.vm.$nextTick();
+    expect(result.value[0].progress).toBeCloseTo(0.2, 2);
+
+    world.hud.queueFetchedAt = Date.now();
+    world.hud.queue = [buildOrder({ id: 'order-1', completesInSeconds: 70, totalSeconds: 100 })];
+    world.hud.tick += 1;
+    await wrapper.vm.$nextTick();
+    expect(result.value[0].progress).toBeCloseTo(0.3, 2);
     wrapper.unmount();
   });
 

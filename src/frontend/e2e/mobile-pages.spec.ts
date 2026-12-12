@@ -2,7 +2,8 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { AdminActivityPage, SettlementPage } from './pages';
-import { layoutOverflow, openRingOnGuidedHex } from './helpers';
+import { openRingOnGuidedHex } from './helpers';
+import { layoutOverflow } from './support/geometry';
 
 // Second mobile-readiness sweep (after mobile.spec.ts): defects found by
 // walking every page at phone sizes, portrait and landscape. The desktop
@@ -203,21 +204,73 @@ test.describe('account pages on a phone', { tag: '@g2' }, () => {
 test.describe('messages on a phone', { tag: '@g2' }, () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
-  // /messages had no link back into the game at all, and a conversation
-  // that failed to load dropped its "Back to messages" with the rest of the
-  // thread — dead ends on a phone with no browser back button on screen.
-  test('the inbox and a failed conversation both offer a way back', async ({ page, adminAuth }) => {
-    await adminAuth.loginAsPlayer('e2e-player');
-    await page.goto('/messages/someone-else');
-    const toInbox = page.getByRole('link', { name: 'Back to messages' });
-    await expectFullyInViewport(page, toInbox, 'Back to messages');
-    await toInbox.click();
-    await expect(page).toHaveURL(/\/messages$/);
+  const message = { id: 'm1', conversationId: 'someone-else', senderUserId: 'someone-else', senderUserName: 'floki', senderDisplayName: null, body: 'hey there', sentAt: '2026-01-16T12:00:00Z', attachments: [], readAt: null, readReceiptVisible: false };
+  const conversation = {
+    id: 'someone-else',
+    kind: 'direct',
+    name: null,
+    guild: null,
+    otherUser: { id: 'someone-else', userName: 'floki', displayName: null },
+    membersPreview: [],
+    memberCount: 2,
+    unreadCount: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'm1', senderUserId: 'someone-else', senderName: 'floki', bodyPreview: 'hey there', attachmentCount: 0, sentAt: '2026-01-16T12:00:00Z' },
+  };
 
-    const toGame = page.getByRole('link', { name: '← Back' });
-    await expectFullyInViewport(page, toGame, 'Back to the game');
-    await toGame.click();
-    await expect(page).not.toHaveURL(/\/messages/);
+  // A guild member: the list holds the guild chat, which is what shows "New group" (a player in no guild has nobody to start one with).
+  const guildChat = {
+    id: 'guild-chat',
+    kind: 'guild',
+    name: null,
+    guild: { id: 'g1', name: 'Iron Oath', tag: 'IRN' },
+    otherUser: null,
+    membersPreview: [],
+    memberCount: 3,
+    unreadCount: 0,
+    createdAt: '2026-01-01T00:00:00Z',
+    lastMessage: { id: 'g1m', senderUserId: 'x', senderName: 'x', bodyPreview: 'hi', attachmentCount: 0, sentAt: '2026-01-15T12:00:00Z' },
+  };
+
+  // Messages is a window over the game (`?messages`): on a phone it shows the list first, a picked conversation replaces it, and
+  // the header's back chevron steps from the thread to the list and only from the list out of the window - no dead end with no
+  // browser back button on screen.
+  test('the list comes first, a thread has a way back to it, and the list has one back to the game', async ({ page, adminAuth }) => {
+    await adminAuth.loginAsPlayer('e2e-player');
+    // A selected world, as the leaderboards spec seeds it. Nothing is founded, so the window opens over the landing page.
+    await page.addInitScript(() => localStorage.setItem('bjarnoy.worldId', 'world-1'));
+    await page.route('**/api/v1/conversations**', (route) => {
+      const { pathname } = new URL(route.request().url());
+      if (pathname.endsWith('/unread-count')) return route.fulfill({ json: { unread: 0 } });
+      if (pathname.endsWith('/read')) return route.fulfill({ json: { markedRead: 0 } });
+      if (pathname.endsWith('/messages')) return route.fulfill({ json: { items: [message], totalCount: 1, page: 1, pageSize: 50 } });
+      if (pathname.endsWith('/someone-else')) return route.fulfill({ json: conversation });
+      return route.fulfill({ json: { items: [conversation, guildChat], page: 1, pageSize: 20 } });
+    });
+    // The old pages' links still work: they land on the window (over the landing page here, nothing is founded yet).
+    await page.goto('/messages');
+    await expect(page).toHaveURL(/\/\?messages$/);
+
+    const dialog = page.getByTestId('messages-modal');
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
+    await expect(dialog.getByTestId('conversation-thread')).toHaveCount(0);
+    await expectFullyInViewport(page, dialog.getByTestId('new-group-button'), 'new group button');
+
+    await dialog.getByTestId('conversation-row').filter({ hasText: 'floki' }).click();
+    await expect(page).toHaveURL(/\/\?messages=someone-else$/);
+    await expect(dialog.getByTestId('conversation-thread')).toBeVisible();
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeHidden();
+    await expectFullyInViewport(page, dialog.locator('textarea'), 'composer');
+
+    const back = dialog.getByRole('button', { name: 'Back' });
+    await expectFullyInViewport(page, back, 'back chevron');
+    await back.click();
+    await expect(page).toHaveURL(/\/\?messages$/);
+    await expect(dialog.getByTestId('conversation-row').filter({ hasText: 'floki' })).toBeVisible();
+
+    await back.click();
+    await expect(page).not.toHaveURL(/messages/);
+    await expect(dialog).toHaveCount(0);
   });
 });
 
@@ -309,12 +362,14 @@ test.describe('landscape rail HUD', { tag: '@g2' }, () => {
     expect(gripBox.x + gripBox.width).toBeLessThanOrEqual(bubbleBox.x + bubbleBox.width);
     expect(Math.abs(gripBox.y + gripBox.height / 2 - (bubbleBox.y + bubbleBox.height / 2))).toBeLessThanOrEqual(2);
 
-    // The quest card is a round quest button on a phone until tapped.
+    // The quest card is a peek strip (title + progress) on a phone until tapped.
     await expect(page.getByTestId('quest-tray')).toHaveCount(0);
     const questToggle = page.getByTestId('quest-toggle');
     await expect(questToggle).toBeVisible();
-    const questBox = await box(questToggle, 'quest button');
-    expect(questBox.width).toBeLessThanOrEqual(48);
+    await expect(questToggle.getByTestId('quest-strip-title')).toContainText('Build 3 resource producers');
+    const questBox = await box(questToggle, 'quest strip');
+    expect(questBox.width).toBeLessThanOrEqual(361);
+    expect(questBox.height).toBeLessThanOrEqual(64);
 
     // Tapping the toggle opens the drawer as a left side sheet with the nav in it.
     await grip.tap();

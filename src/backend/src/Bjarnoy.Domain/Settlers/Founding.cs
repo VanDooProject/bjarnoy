@@ -6,8 +6,7 @@ using Bjarnoy.Domain.World;
 namespace Bjarnoy.Domain.Settlers;
 
 /// <summary>
-/// Settlement expansion (issue #55): the settler unit, its escalating
-/// training cost, the minimum-spacing rule a new settlement's hex must clear,
+/// Settlement expansion (issue #55): the settler unit, the placement rule a new settlement's hex must clear,
 /// and the pure "how many settlers does founding need" constant every
 /// other piece of this feature (dispatch validation, arrival resolution)
 /// shares.
@@ -25,57 +24,52 @@ public static class Founding
     public const int RequiredSettlers = 5;
 
     /// <summary>
-    /// Settler training cost multiplier for a player who already holds
-    /// <paramref name="existingSettlementCount"/> settlements (issue #55 §4):
-    /// roughly doubles per settlement already held, Travian-style. Owning
-    /// just the starting settlement (1) costs the catalogue's base price (×1)
-    /// to train settlers for a 2nd; owning 2 costs ×2 for a 3rd; owning 3 costs
-    /// ×4 for a 4th; and so on. <paramref name="existingSettlementCount"/> of
-    /// 0 (defensive only — every player who can train anything already has a
-    /// first settlement) is also ×1, not a division by zero.
+    /// Whether a settlement may be founded on <paramref name="terrain"/>: grass or sand when the settlers come by land, sand only
+    /// when they come by sea (<paramref name="byFleet"/>: the convoy holds ships). The one ground rule every founding check shares.
     /// </summary>
-    public static double CostMultiplier(int existingSettlementCount) =>
-        Math.Pow(2, Math.Max(0, existingSettlementCount - 1));
-
-    public static ResourceAmounts ScaledSettlerCost(int existingSettlementCount) =>
-        UnitCatalogue.Get(UnitType.Settler).TrainingCost * CostMultiplier(existingSettlementCount);
+    public static bool GroundAllows(Terrain terrain, bool byFleet) =>
+        terrain == Terrain.Sand || (!byFleet && terrain == Terrain.Grass);
 
     /// <summary>
-    /// Whether <paramref name="target"/> clears the minimum-spacing rule
-    /// (issue #55 §4) against every already-claimed settlement in the world —
-    /// yours or another player's: at least <paramref name="minimumSpacing"/>
-    /// hexes clear of each settlement's own claim border (its
-    /// <see cref="Buildings.Settlement.ClaimRadius"/>), not merely clear of
-    /// its centre. Also false when <paramref name="target"/> falls inside any
-    /// settlement's claim outright (spacing distance would be negative).
+    /// Whether settlers may found a settlement on <paramref name="target"/> (issue #55 §4): the hex is free
+    /// (<paramref name="isOccupied"/>: no building (of any player or of no one; a settlement centre holds its Longhouse), no wildlife camp) and
+    /// lies outside every claim disc of <paramref name="foreignClaimDiscs"/>, the discs of every realm but the founding
+    /// player's own (Longhouse discs and connected tower discs alike, allies included). A free hex inside the founding player's own
+    /// claim is fine. There is no spacing to a border: a settlement may be founded right next to another realm's claim. Start plots
+    /// keep their own spacing (<c>SettlementService.MinimumSpacing</c>).
     /// </summary>
+    /// <param name="foreignClaimDiscs">The claim discs of every realm other than the founding player's.</param>
+    /// <param name="isOccupied">
+    /// Whether anything but bare ground stands on a hex (see <see cref="BeachCamp.CheckSite"/>, which takes the same lookup), or
+    /// <see langword="null"/> when nothing stands anywhere.
+    /// </param>
     /// <param name="giants">
-    /// This world's giant index (the territory rule), or
-    /// <see langword="null"/> for none on hand. A giant hex is never
-    /// foundable, full stop — checked first, independently of spacing.
+    /// This world's giant index (the territory rule), or <see langword="null"/> for none on hand. A giant hex is never foundable.
+    /// </param>
+    /// <param name="isRiver">
+    /// The world's river lookup (<see cref="RiverIndex.IsRiver"/>), or <see langword="null"/> for none on hand. A river hex of
+    /// any shape and width is never foundable: the river replaces the ground under it.
     /// </param>
     public static bool IsHexFoundable(
         HexCoord target,
-        IEnumerable<(HexCoord Centre, int ClaimRadius)> claimedSettlements,
-        int minimumSpacing,
-        IGiantIndex? giants = null)
+        IEnumerable<(HexCoord Centre, int Radius)> foreignClaimDiscs,
+        Func<HexCoord, bool>? isOccupied = null,
+        IGiantIndex? giants = null,
+        Func<HexCoord, bool>? isRiver = null)
     {
-        ArgumentNullException.ThrowIfNull(claimedSettlements);
+        ArgumentNullException.ThrowIfNull(foreignClaimDiscs);
+
+        if (isRiver?.Invoke(target) == true || isOccupied?.Invoke(target) == true)
+        {
+            return false;
+        }
 
         if ((giants ?? GiantIndex.Empty).TryGetGiant(target, out _))
         {
             return false;
         }
 
-        foreach (var (centre, claimRadius) in claimedSettlements)
-        {
-            if (target.DistanceTo(centre) - claimRadius < minimumSpacing)
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return foreignClaimDiscs.All(disc => target.DistanceTo(disc.Centre) > disc.Radius);
     }
 
     /// <summary>

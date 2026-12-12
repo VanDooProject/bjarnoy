@@ -2,7 +2,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS, MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { WorldMapPage, SettlementPage } from './pages';
-import { pinch, touchDrag } from './helpers';
+import { pinch, touchDrag } from './support/gestures';
+import { cameraZoom } from './support/renderer';
 
 // docs/design/zoom-transition.md §9.2: two-finger pinch zooms (and pans) the
 // map on touch, through the exact same zoomBy() seam mouse-wheel zoom always
@@ -11,21 +12,13 @@ import { pinch, touchDrag } from './helpers';
 // CDP (see helpers.ts's `pinch`), not a synthetic dispatchEvent, since the
 // renderer's pinch handling is keyed on genuinely distinct pointerIds
 // reaching the canvas.
-async function cameraZoom(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const win = window as unknown as { __settlementRenderer?: () => { cameraZoom: number } };
-    return win.__settlementRenderer!().cameraZoom;
-  });
-}
-
 async function cameraView(page: Page): Promise<{ coord: { q: number; r: number }; zoom: number }> {
   return page.evaluate(() => {
-    const win = window as unknown as { __settlementRenderer?: () => { cameraView: { coord: { q: number; r: number }; zoom: number } } };
-    return win.__settlementRenderer!().cameraView;
+    return window.__settlementRenderer().cameraView;
   });
 }
 
-test.describe('pinch-to-zoom on touch', { tag: '@g1' }, () => {
+test.describe('pinch-to-zoom on touch', { tag: '@g3' }, () => {
   test.use({ hasTouch: true });
 
   test('spreading two fingers zooms in, closing them zooms back out', async ({ page }) => {
@@ -48,7 +41,7 @@ test.describe('pinch-to-zoom on touch', { tag: '@g1' }, () => {
     const world = await WorldMapPage.open(page);
     const centre = await world.centre();
 
-    await expect(page).toHaveURL(/\/settlement#world$/);
+    await expect(page).toHaveURL(/\/settlement#world(&.*)?$/);
     // Bounded loop rather than a fixed gap: this only needs to prove the
     // transition fires on a sustained pinch gesture, not pin the exact gap
     // it takes to cross DEFAULT_ENTER_SETTLEMENT_ZOOM.
@@ -104,5 +97,67 @@ test.describe('pinch-to-zoom on touch', { tag: '@g1' }, () => {
     expect(await cameraView(page)).not.toEqual(viewBefore);
     const after = await world.screenshot();
     expect(Buffer.compare(before, after)).not.toBe(0);
+  });
+});
+
+// Safari on macOS reports a trackpad pinch as its own `gesture*` events (cumulative `scale`), not as
+// ctrl + wheel. Chromium never fires them, so the spec dispatches them on the canvas the way Safari does.
+async function safariPinch(page: Page, at: { x: number; y: number }, scales: number[]): Promise<boolean> {
+  return page.evaluate(
+    ({ at, scales }) => {
+      const canvas = document.querySelector('canvas')!;
+      const fire = (type: string, scale: number) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.assign(e, { scale, clientX: at.x, clientY: at.y });
+        canvas.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      let prevented = fire('gesturestart', 1);
+      for (const s of scales) prevented = fire('gesturechange', s) && prevented;
+      return fire('gestureend', scales[scales.length - 1]) && prevented;
+    },
+    { at, scales },
+  );
+}
+
+test.describe('Safari trackpad pinch', { tag: '@g3' }, () => {
+  test('spreading zooms the map in and closing zooms it out, without zooming the page', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const world = await WorldMapPage.open(page);
+    const centre = await world.centre();
+    const zoomBefore = await cameraZoom(page);
+
+    expect(await safariPinch(page, centre, [1.1, 1.3, 1.5])).toBe(true);
+    const zoomAfterSpread = await cameraZoom(page);
+    expect(zoomAfterSpread).toBeCloseTo(zoomBefore * 1.5, 2);
+
+    expect(await safariPinch(page, centre, [0.9, 0.75])).toBe(true);
+    expect(await cameraZoom(page)).toBeCloseTo(zoomAfterSpread * 0.75, 2);
+  });
+
+  test('a ctrl + wheel during a running pinch does not zoom a second time', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const world = await WorldMapPage.open(page);
+    const centre = await world.centre();
+    const zoomBefore = await cameraZoom(page);
+
+    await page.evaluate((at) => {
+      const canvas = document.querySelector('canvas')!;
+      canvas.dispatchEvent(Object.assign(new Event('gesturestart', { cancelable: true }), { scale: 1 }));
+      canvas.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: -20, ctrlKey: true, clientX: at.x, clientY: at.y, cancelable: true }),
+      );
+    }, centre);
+    expect(await cameraZoom(page)).toBe(zoomBefore);
+  });
+
+  test('the landing page preview ignores it (lockCamera)', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const settlement = await SettlementPage.openLanding(page);
+    const box = await settlement.canvasBox();
+    const zoomBefore = await cameraZoom(page);
+
+    await safariPinch(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 }, [1.5]);
+    expect(await cameraZoom(page)).toBe(zoomBefore);
   });
 });

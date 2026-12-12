@@ -1,15 +1,65 @@
 {
   "region": "Intro",
   "skip": "Skip",
+  "pause": "Pause",
+  "resume": "Resume",
+  "soundOn": "Turn sound on",
+  "soundOff": "Turn sound off",
+  "timeline": "Intro timeline",
+  "volume": "Volume",
+  "timelineValue": "{chapter}, {time} of {total}",
+  "chapters": {
+    "fire": "Skald's fire",
+    "prophecy": "Prophecy",
+    "sending": "The sending",
+    "ravens": "Ravens",
+    "hold": "Fog",
+    "landfall": "Landfall"
+  },
+  "loadGroups": {
+    "voices": "Voices",
+    "terrain": "Terrain",
+    "buildings": "Buildings",
+    "animations": "Animations"
+  },
+  "login": "Log in",
+  "howToPlay": "How to play",
+  "enterWorld": "Enter world",
   "play": "Play the saga",
+  "playIntro": "Play intro",
+  "startPage": "Start page",
   "backToDocs": "Back to docs",
   "enterGame": "Enter the game",
+  "landing": {
+    "tagline": "A Viking building game in the browser for many players.",
+    "features": {
+      "multiplayer": {
+        "title": "Multiplayer",
+        "text": "Every other settlement on the island is a real player. Join their guild or raid them."
+      },
+      "noPayToWin": {
+        "title": "No pay to win",
+        "text": "Premium supports the game and only adds quality-of-life features."
+      },
+      "adFree": {
+        "title": "Ad-free",
+        "text": "An indie game with no ads."
+      }
+    },
+    "hear": "Hear the saga",
+    "muted": "or play it muted",
+    "map": "Go to the map",
+    "mapLoading": "Go to the map · loading {pct} %",
+    "mapArmed": "Opens when loaded · {pct} %",
+    "ready": "ready",
+    "impressum": "Impressum"
+  },
   "beats": {
-    "fire": "Skald's fire",
-    "prophecy": "The prophecy",
-    "ravens": "The ravens",
-    "sending": "The sending",
-    "hold": "Longship in fog",
+    "fire": "Listen! Come closer to the fire, and hear how the jarls lost their home.",
+    "prophecy": "The seers foretold it: their halls would burn, and the sea would take the land.",
+    "ravens": "The ravens came back with word: Bjarnøy is not empty. Under the sea, the giants sleep.",
+    "sending": "The jarl put his only son into your hands. His whole line sails with the boy, and you are sworn to see him to a new shore.",
+    "hold": "The coast was gone behind us. Ahead there was only fog, the beat of the oars, and the boy at the prow.",
     "landfall": "Land!"
   }
 }

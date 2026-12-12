@@ -25,8 +25,18 @@
     "joinable": "Beitritt",
     "endboss": "Endboss",
     "frozenIsles": "Eisinseln",
+    "mountainStyle": "Bergstil",
+    "generationVersion": "Generierungsversion",
+    "renownFollowsSpeed": "Ruhm folgt Tempo",
     "hidden": "Ausgeblendet",
     "seed": "Seed"
+  },
+  "statuses": {
+    "active": "Aktiv",
+    "inactive": "Inaktiv",
+    "full": "Voll",
+    "creating": "Wird erstellt …",
+    "failed": "Fehlgeschlagen"
   },
   "joins": {
     "closed": "Geschlossen",
@@ -41,6 +51,10 @@
     "enabled": "Aktiv",
     "disabled": "Inaktiv"
   },
+  "mountainStyles": {
+    "singleTile": "Einzelfeld",
+    "peak": "Gipfel"
+  },
   "yes": "Ja",
   "no": "Nein",
   "fields": {
@@ -49,6 +63,8 @@
     "startsAt": "Beginn",
     "closedToNewPlayers": "Für neue Spieler geschlossen",
     "frozenIslesEnabled": "Eisinseln aktiv",
+    "mountainStyle": "Bergstil",
+    "renownFollowsSpeed": "Ruhm folgt der Weltgeschwindigkeit",
     "hidden": "Für Spieler ausgeblendet",
     "endbossAt": "Endboss am"
   },
@@ -74,5 +90,7 @@
     "locked": "Gesperrt"
   },
   "runStateSince": "{state} seit {date} ({relative})",
-  "applyRunState": "Übernehmen"
+  "applyRunState": "Übernehmen",
+  "creatingNote": "Die Karte wird gerade erzeugt. Diese Seite aktualisiert sich, sobald sie fertig ist; danach kannst du die Welt einrichten.",
+  "failedNote": "Die Welt konnte nicht erstellt werden: {reason} Erstelle sie noch einmal unter demselben Namen."
 }

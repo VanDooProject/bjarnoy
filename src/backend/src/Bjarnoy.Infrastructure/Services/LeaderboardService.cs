@@ -1,5 +1,6 @@
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -18,7 +19,8 @@ namespace Bjarnoy.Infrastructure.Services;
 /// Nothing but this service ever writes a <see cref="LeaderboardSnapshotEntity"/>.
 /// </remarks>
 public sealed class LeaderboardService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
+    IPlayerDirectory players,
     TimeProvider timeProvider,
     ILogger<LeaderboardService> logger)
 {
@@ -46,7 +48,8 @@ public sealed class LeaderboardService(
         (LeaderboardScope.Settlement, LeaderboardCategory.BiggestSettlement),
     ];
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
+    private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<LeaderboardService> _logger = logger;
 
@@ -100,11 +103,12 @@ public sealed class LeaderboardService(
             worldId, LeaderboardScope.Settlement, LeaderboardCategory.BiggestSettlement,
             settlementBoard, now, cancellationToken).ConfigureAwait(false);
 
+        var ownerNames = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
         var userBoard = scored
             .GroupBy(x => x.Settlement.UserId)
             .Select(g => (
                 SubjectId: g.Key,
-                SubjectName: g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName,
+                SubjectName: ownerNames[g.Key],
                 Score: g.Sum(x => x.Score)))
             .ToList();
         await RefreshBoardAsync(
@@ -158,12 +162,20 @@ public sealed class LeaderboardService(
     {
         var settlements = await _dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId && !s.Owner!.IsSystem)
+            .Where(s => s.WorldId == worldId && !SystemUserIds.All.Contains(s.UserId))
             .Include(s => s.Buildings)
-            .Include(s => s.Owner)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         return [.. settlements.Select(s => (s, (double)s.ToDomain().Score))];
+    }
+
+    /// <summary>The shown name of each owner in <paramref name="scored"/>, resolved from the player directory in one batch.</summary>
+    private async Task<Dictionary<Guid, string>> OwnerNamesAsync(
+        List<(SettlementEntity Settlement, double Score)> scored, CancellationToken cancellationToken)
+    {
+        var infos = await _players.GetAsync(
+            [.. scored.Select(x => x.Settlement.UserId).Distinct()], cancellationToken).ConfigureAwait(false);
+        return infos.ToDictionary(p => p.Key, p => p.Value.Name);
     }
 
     /// <summary>
@@ -268,8 +280,7 @@ public sealed class LeaderboardService(
 
         var scored = await LoadScoredSettlementsAsync(worldId, cancellationToken).ConfigureAwait(false);
         var scoreByUser = scored.GroupBy(x => x.Settlement.UserId).ToDictionary(g => g.Key, g => g.Sum(x => x.Score));
-        var nameByUser = scored.GroupBy(x => x.Settlement.UserId)
-            .ToDictionary(g => g.Key, g => g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName);
+        var nameByUser = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
 
         for (var i = 0; i < due.Count; i++)
         {
@@ -413,11 +424,12 @@ public sealed class LeaderboardService(
         var scored = await LoadScoredSettlementsAsync(worldId, cancellationToken).ConfigureAwait(false);
 
         var settlementBoard = await RealmBoardAsync(worldId, scored, cancellationToken).ConfigureAwait(false);
+        var ownerNames = await OwnerNamesAsync(scored, cancellationToken).ConfigureAwait(false);
         var userBoard = scored
             .GroupBy(x => x.Settlement.UserId)
             .Select(g => (
                 SubjectId: g.Key,
-                SubjectName: g.First().Settlement.Owner!.DisplayName ?? g.First().Settlement.Owner!.UserName,
+                SubjectName: ownerNames[g.Key],
                 Score: g.Sum(x => x.Score)))
             .ToList();
 
@@ -514,7 +526,7 @@ public sealed class LeaderboardService(
     /// window first (issue #43 §5). Ids are UUIDv7 and windows close in
     /// ascending order, so paging by descending <c>Id</c> is equivalent to
     /// paging by descending <c>PeriodStart</c> without needing to order by a
-    /// <see cref="DateTimeOffset"/> (SQLite has no native type for one).
+    /// <see cref="DateTimeOffset"/>.
     /// </summary>
     public async Task<(IReadOnlyList<WeeklyStatEntity> Items, Guid? NextCursor)> GetWeeklyStatsAsync(
         Guid worldId, Guid userId, Guid? cursor, int pageSize, CancellationToken cancellationToken = default)
@@ -536,18 +548,40 @@ public sealed class LeaderboardService(
         return (items, items.Count == pageSize ? items[^1].Id : null);
     }
 
+    /// <summary>How many of the newest closed weekly windows a premium player may open.</summary>
+    public const int PremiumHistoryWindows = 4;
+
+    /// <summary>
+    /// The closed weekly windows a caller may open, out of <paramref name="windows"/> (oldest first, as
+    /// <see cref="GetClosedWindowsAsync"/> returns them): none for a free or anonymous player, the newest
+    /// <see cref="PremiumHistoryWindows"/> for a premium one, all for an admin. The one place that rule lives —
+    /// the directory lists these and the board read refuses everything else.
+    /// </summary>
+    public static IReadOnlyList<(DateTimeOffset PeriodStart, DateTimeOffset PeriodEnd)> OpenableWindows(
+        IReadOnlyList<(DateTimeOffset PeriodStart, DateTimeOffset PeriodEnd)> windows, bool isPremium, bool isAdmin)
+    {
+        if (isAdmin)
+        {
+            return windows;
+        }
+
+        return isPremium ? [.. windows.TakeLast(PremiumHistoryWindows)] : [];
+    }
+
     /// <summary>
     /// Status of every board in <see cref="LeaderboardCatalogue.Boards"/> for
     /// <paramref name="worldId"/>: live with its current snapshot's stats, or
-    /// dark with a reason (issue #43 §5, board directory).
+    /// dark with a reason (issue #43 §5, board directory). When
+    /// <paramref name="userId"/> is given, each live board also carries that
+    /// caller's rank on it (<see cref="LeaderboardBoardStatus.MyRank"/>).
     /// </summary>
     public async Task<IReadOnlyList<LeaderboardBoardStatus>> GetDirectoryAsync(
-        Guid worldId, CancellationToken cancellationToken = default)
+        Guid worldId, Guid? userId = null, CancellationToken cancellationToken = default)
     {
         var current = await _dbContext.LeaderboardSnapshots
             .AsNoTracking()
             .Where(s => s.WorldId == worldId && s.PeriodStart == null && !s.IsFinal)
-            .Select(s => new { s.Scope, s.Category, s.ComputedAt, EntryCount = s.Entries.Count })
+            .Select(s => new BoardSnapshotInfo(s.Id, s.Scope, s.Category, null, s.ComputedAt, s.Entries.Count))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // Weekly boards have no "current" (all-time) snapshot; the latest
@@ -556,36 +590,91 @@ public sealed class LeaderboardService(
         var finals = await _dbContext.LeaderboardSnapshots
             .AsNoTracking()
             .Where(s => s.WorldId == worldId && s.IsFinal && s.PeriodStart != null)
-            .Select(s => new { s.Scope, s.Category, s.PeriodStart, s.ComputedAt, EntryCount = s.Entries.Count })
+            .Select(s => new BoardSnapshotInfo(s.Id, s.Scope, s.Category, s.PeriodStart, s.ComputedAt, s.Entries.Count))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         var latestFinal = finals
             .GroupBy(s => (s.Scope, s.Category))
             .Select(g => g.OrderByDescending(s => s.PeriodStart).First())
             .ToList();
 
+        // The snapshot each live board shows, resolved the same way CurrentSnapshotAsync does.
+        var shown = LeaderboardCatalogue.Boards.Keys
+            .Select(board => (
+                Board: board,
+                Snapshot: current.Find(s => s.Scope == board.Scope && s.Category == board.Category)
+                    ?? latestFinal.Find(s => s.Scope == board.Scope && s.Category == board.Category)))
+            .ToList();
+
+        var myRanks = userId is { } id
+            ? await MyRanksAsync(worldId, id, [.. shown.Where(x => x.Snapshot is not null).Select(x => x.Snapshot!)], cancellationToken)
+                .ConfigureAwait(false)
+            : [];
+
         return
         [
-            .. LeaderboardCatalogue.Boards.Keys.Select(board =>
-            {
-                var snapshot = current.Find(s => s.Scope == board.Scope && s.Category == board.Category);
-                if (snapshot is not null)
-                {
-                    return new LeaderboardBoardStatus(
-                        board.Scope, board.Category, Available: true, Reason: null,
-                        snapshot.ComputedAt, snapshot.EntryCount);
-                }
-
-                var final = latestFinal.Find(s => s.Scope == board.Scope && s.Category == board.Category);
-                return final is not null
-                    ? new LeaderboardBoardStatus(
-                        board.Scope, board.Category, Available: true, Reason: null,
-                        final.ComputedAt, final.EntryCount)
-                    : new LeaderboardBoardStatus(
-                        board.Scope, board.Category, Available: false,
-                        LeaderboardCatalogue.DarkReason(board.Scope, board.Category), ComputedAt: null, EntryCount: null);
-            }),
+            .. shown.Select(x => x.Snapshot is { } snapshot
+                ? new LeaderboardBoardStatus(
+                    x.Board.Scope, x.Board.Category, Available: true, Reason: null,
+                    snapshot.ComputedAt, snapshot.EntryCount,
+                    myRanks.TryGetValue(snapshot.Id, out var rank) ? rank : null)
+                : new LeaderboardBoardStatus(
+                    x.Board.Scope, x.Board.Category, Available: false,
+                    LeaderboardCatalogue.DarkReason(x.Board.Scope, x.Board.Category),
+                    ComputedAt: null, EntryCount: null, MyRank: null)),
         ];
     }
+
+    /// <summary>
+    /// The caller's rank on each of <paramref name="snapshots"/>, keyed by snapshot id; a snapshot the caller has no
+    /// entry on is absent. User boards rank the user. Settlement boards rank realms, and a realm's id is the id of
+    /// one of its owner's settlements (<c>LinkedGroups.RealmIds</c>), so the caller's rank is the best rank among
+    /// entries whose subject is any of their settlements in this world. Guild boards have no subject to match yet.
+    /// </summary>
+    private async Task<Dictionary<Guid, int>> MyRanksAsync(
+        Guid worldId, Guid userId, List<BoardSnapshotInfo> snapshots, CancellationToken cancellationToken)
+    {
+        var settlementIds = await _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && s.UserId == userId)
+            .Select(s => s.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var snapshotIds = snapshots.Select(s => s.Id).ToList();
+
+        var candidates = await _dbContext.LeaderboardEntries
+            .AsNoTracking()
+            .Where(e => snapshotIds.Contains(e.SnapshotId)
+                && (e.SubjectId == userId || settlementIds.Contains(e.SubjectId)))
+            .Select(e => new { e.SnapshotId, e.SubjectId, e.Rank })
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var ranks = new Dictionary<Guid, int>();
+        foreach (var snapshot in snapshots)
+        {
+            var mine = candidates
+                .Where(e => e.SnapshotId == snapshot.Id && snapshot.Scope switch
+                {
+                    LeaderboardScope.User => e.SubjectId == userId,
+                    LeaderboardScope.Settlement => e.SubjectId != userId,
+                    _ => false,
+                })
+                .Select(e => e.Rank)
+                .ToList();
+            if (mine.Count > 0)
+            {
+                ranks[snapshot.Id] = mine.Min();
+            }
+        }
+
+        return ranks;
+    }
+
+    private sealed record BoardSnapshotInfo(
+        Guid Id,
+        LeaderboardScope Scope,
+        LeaderboardCategory Category,
+        DateTimeOffset? PeriodStart,
+        DateTimeOffset ComputedAt,
+        int EntryCount);
 
     /// <summary>
     /// A keyset page (<c>Rank &gt; afterRank</c>, ordered by <c>Rank</c>) of a
@@ -748,8 +837,7 @@ public sealed class LeaderboardService(
             return current;
         }
 
-        // OrderByDescending(Id) rather than PeriodStart: SQLite cannot ORDER BY
-        // a DateTimeOffset, and windows close in ascending order, so the
+        // OrderByDescending(Id) rather than PeriodStart: windows close in ascending order, so the
         // newest window also has the newest (UUIDv7) Id.
         return await _dbContext.LeaderboardSnapshots
             .AsNoTracking()
@@ -767,7 +855,8 @@ public sealed record LeaderboardBoardStatus(
     bool Available,
     string? Reason,
     DateTimeOffset? ComputedAt,
-    int? EntryCount);
+    int? EntryCount,
+    int? MyRank = null);
 
 /// <summary>One keyset page of a board, or its dark response.</summary>
 public sealed record LeaderboardBoardPage(

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import DateTimeField from '../../components/admin/DateTimeField.vue';
-import type { AdminWorldResponse } from '../../api/types';
+import type { AdminWorldResponse, MountainStyle } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { useUnsavedInput } from '../../composables/useUnsavedInput';
 import { dateTimePattern, formatDateTime, formatRelativeTime, parseDateTime } from '../../lib/dateTimeFormat';
@@ -23,6 +23,8 @@ interface Draft {
   startsAt: string;
   joinsClosed: boolean;
   frozenIslesEnabled: boolean;
+  mountainStyle: MountainStyle;
+  renownFollowsSpeed: boolean;
   hidden: boolean;
   endbossAt: string;
   /** The run state picked in the dropdown; only applied with the Apply button. */
@@ -41,6 +43,8 @@ function draftFor(world: AdminWorldResponse): Draft {
     startsAt: formatDateTime(world.startsAt, locale.value),
     joinsClosed: world.joinsClosed,
     frozenIslesEnabled: world.frozenIslesEnabled,
+    mountainStyle: world.mountainStyle,
+    renownFollowsSpeed: world.renownFollowsSpeed,
     hidden: world.hidden,
     endbossAt: formatDateTime(world.endbossAt, locale.value),
     runState: world.runState,
@@ -73,7 +77,7 @@ const newWorld = reactive({
 });
 
 function editedFields(d: Draft): string {
-  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.endbossAt, d.graceMinutes]);
+  return JSON.stringify([d.speedFactor, d.startsAt, d.joinsClosed, d.frozenIslesEnabled, d.mountainStyle, d.renownFollowsSpeed, d.endbossAt, d.graceMinutes]);
 }
 
 // A new-world form with a name or seed typed, or a world setting changed but not saved.
@@ -132,6 +136,55 @@ async function load() {
 
 onMounted(load);
 
+// A world is generated in the background after the create request returns (status "creating"): poll the list
+// while one is, and pick up its new status and seed when it turns "active" or "failed".
+const CREATING_POLL_MS = 3000;
+let creatingPoll: ReturnType<typeof setInterval> | null = null;
+
+const anyCreating = computed(() => worlds.value.some((w) => w.status === 'creating'));
+
+async function refreshCreating() {
+  try {
+    const fresh = await api.adminListWorlds();
+    const previous = new Map(worlds.value.map((w) => [w.id, w]));
+    worlds.value = fresh;
+    for (const world of fresh) {
+      // Only a world that just left "creating" (or is new) takes the server's values; every other draft may hold unsaved edits.
+      if (!drafts[world.id] || previous.get(world.id)?.status !== world.status) drafts[world.id] = draftFor(world);
+    }
+  } catch {
+    // The next tick tries again; the list on screen stays as it was.
+  }
+}
+
+watch(
+  anyCreating,
+  (creating) => {
+    if (creating && creatingPoll === null) {
+      creatingPoll = setInterval(() => void refreshCreating(), CREATING_POLL_MS);
+    } else if (!creating && creatingPoll !== null) {
+      clearInterval(creatingPoll);
+      creatingPoll = null;
+    }
+  },
+  { immediate: true },
+);
+
+onBeforeUnmount(() => {
+  if (creatingPoll !== null) clearInterval(creatingPoll);
+});
+
+const STATUSES = ['active', 'inactive', 'full', 'creating', 'failed'] as const;
+
+function statusName(status: string): string {
+  return (STATUSES as readonly string[]).includes(status) ? t(`adminWorlds.statuses.${status}`) : status;
+}
+
+/** A world still being generated or whose generation failed has no map to configure: its panel only says so. */
+function hasMap(world: AdminWorldResponse): boolean {
+  return world.status !== 'creating' && world.status !== 'failed';
+}
+
 function applyUpdated(updated: AdminWorldResponse) {
   const index = worlds.value.findIndex((w) => w.id === updated.id);
   if (index !== -1) worlds.value[index] = updated;
@@ -170,6 +223,8 @@ async function saveSettings(world: AdminWorldResponse) {
       startsAt: startsAt.iso,
       joinsClosed: draft.joinsClosed,
       frozenIslesEnabled: draft.frozenIslesEnabled,
+      mountainStyle: draft.mountainStyle,
+      renownFollowsSpeed: draft.renownFollowsSpeed,
       hidden: draft.hidden,
       endbossAt: endbossAt.iso,
     });
@@ -183,6 +238,12 @@ async function saveSettings(world: AdminWorldResponse) {
   } finally {
     draft.saving = false;
   }
+}
+
+const MOUNTAIN_STYLES: readonly MountainStyle[] = ['singleTile', 'peak'];
+
+function mountainStyleName(style: MountainStyle): string {
+  return t(`adminWorlds.mountainStyles.${style}`);
 }
 
 // The run states a world can be put in, with the backend action that gets
@@ -287,6 +348,9 @@ async function applyRunState(world: AdminWorldResponse) {
           <th>{{ $t('adminWorlds.columns.joinable') }}</th>
           <th>{{ $t('adminWorlds.columns.endboss') }}</th>
           <th>{{ $t('adminWorlds.columns.frozenIsles') }}</th>
+          <th>{{ $t('adminWorlds.columns.mountainStyle') }}</th>
+          <th>{{ $t('adminWorlds.columns.generationVersion') }}</th>
+          <th>{{ $t('adminWorlds.columns.renownFollowsSpeed') }}</th>
           <th>{{ $t('adminWorlds.columns.hidden') }}</th>
           <th>{{ $t('adminWorlds.columns.seed') }}</th>
         </tr>
@@ -294,13 +358,16 @@ async function applyRunState(world: AdminWorldResponse) {
       <tbody>
         <tr v-for="world in worlds" :key="world.id">
           <td>{{ world.name }}</td>
-          <td>{{ world.status }}</td>
+          <td>{{ statusName(world.status) }}</td>
           <td>{{ runStateName(world.runState) }}</td>
           <td>{{ world.playerCount }} / {{ world.maxPlayers }}</td>
           <td>{{ world.freeSpawnCount }} / {{ world.spawnCount }}</td>
           <td>{{ world.joinsClosed ? $t('adminWorlds.joins.closed') : $t('adminWorlds.joins.open') }}</td>
           <td>{{ world.endbossTriggeredAt ? $t('adminWorlds.endbossStatus.triggered') : world.endbossAt ? $t('adminWorlds.endbossStatus.scheduled') : $t('adminWorlds.endbossStatus.none') }}</td>
           <td>{{ world.frozenIslesEnabled ? $t('adminWorlds.frozenIsles.enabled') : $t('adminWorlds.frozenIsles.disabled') }}</td>
+          <td>{{ mountainStyleName(world.mountainStyle) }}</td>
+          <td>{{ world.generation.generationVersion }}</td>
+          <td>{{ world.renownFollowsSpeed ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.hidden ? $t('adminWorlds.yes') : $t('adminWorlds.no') }}</td>
           <td>{{ world.seed }}</td>
         </tr>
@@ -310,7 +377,12 @@ async function applyRunState(world: AdminWorldResponse) {
     <section v-for="world in worlds" :key="`panel-${world.id}`" class="panel">
       <h2>{{ world.name }}</h2>
 
-      <div class="fields">
+      <p v-if="world.status === 'creating'" class="creating-note">{{ $t('adminWorlds.creatingNote') }}</p>
+      <p v-else-if="world.status === 'failed'" class="error">
+        {{ $t('adminWorlds.failedNote', { reason: world.creationError ?? '' }) }}
+      </p>
+
+      <div v-if="hasMap(world)" class="fields">
         <label :for="`name-${world.id}`">{{ $t('adminWorlds.fields.name') }}</label>
         <input :id="`name-${world.id}`" v-model="drafts[world.id].name" type="text" />
 
@@ -332,6 +404,14 @@ async function applyRunState(world: AdminWorldResponse) {
         <label :for="`frozen-${world.id}`">{{ $t('adminWorlds.fields.frozenIslesEnabled') }}</label>
         <input :id="`frozen-${world.id}`" v-model="drafts[world.id].frozenIslesEnabled" type="checkbox" />
 
+        <label :for="`mountain-style-${world.id}`">{{ $t('adminWorlds.fields.mountainStyle') }}</label>
+        <select :id="`mountain-style-${world.id}`" v-model="drafts[world.id].mountainStyle">
+          <option v-for="style in MOUNTAIN_STYLES" :key="style" :value="style">{{ mountainStyleName(style) }}</option>
+        </select>
+
+        <label :for="`renown-speed-${world.id}`">{{ $t('adminWorlds.fields.renownFollowsSpeed') }}</label>
+        <input :id="`renown-speed-${world.id}`" v-model="drafts[world.id].renownFollowsSpeed" type="checkbox" />
+
         <label :for="`hidden-${world.id}`">{{ $t('adminWorlds.fields.hidden') }}</label>
         <input :id="`hidden-${world.id}`" v-model="drafts[world.id].hidden" type="checkbox" />
 
@@ -340,9 +420,9 @@ async function applyRunState(world: AdminWorldResponse) {
         <DateTimeField :id="`endboss-${world.id}`" v-model="drafts[world.id].endbossAt" />
       </div>
 
-      <p v-if="drafts[world.id]?.error" class="error">{{ drafts[world.id].error }}</p>
+      <p v-if="hasMap(world) && drafts[world.id]?.error" class="error">{{ drafts[world.id].error }}</p>
 
-      <div class="actions">
+      <div v-if="hasMap(world)" class="actions">
         <button :disabled="drafts[world.id]?.saving" @click="saveSettings(world)">
           {{ drafts[world.id]?.saving ? $t('adminWorlds.saving') : $t('adminWorlds.saveSettings') }}
         </button>

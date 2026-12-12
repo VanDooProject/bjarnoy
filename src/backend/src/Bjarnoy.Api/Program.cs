@@ -1,20 +1,26 @@
+using Microsoft.AspNetCore.DataProtection;
 using System.Text;
 using Asp.Versioning;
 using Bjarnoy.Api.Auth;
+using Bjarnoy.Api.Auth.ApiKeys;
+using Bjarnoy.Api.Auth.External;
 using Bjarnoy.Api.Endpoints;
 using Bjarnoy.Api.Hosting;
 using Bjarnoy.Api.Json;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Bjarnoy.Infrastructure.World;
 using Bjarnoy.ServiceDefaults;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
+using ApiKeyOptions = Bjarnoy.Api.Auth.ApiKeys.ApiKeyOptions;
 
 // Migrator mode: this executable applies (or reports on) migrations and exits,
 // so a deployment can bring the schema forward with the exact image it is about
@@ -39,6 +45,7 @@ builder.Services.AddScoped<CampService>();
 builder.Services.AddScoped<LinkedGroupLoader>();
 builder.Services.AddScoped<SettlementService>();
 builder.Services.AddScoped<RealmDirectory>();
+builder.Services.AddScoped<IPlayerDirectory, UserPlayerDirectory>();
 builder.Services.AddScoped<TradeService>();
 builder.Services.AddScoped<FieldBattleService>();
 builder.Services.AddScoped<CampAmbushService>();
@@ -47,10 +54,25 @@ builder.Services.AddScoped<ArmyService>();
 builder.Services.AddScoped<BattleReportService>();
 builder.Services.AddScoped<FieldBattleReportService>();
 builder.Services.AddScoped<CampReportService>();
+builder.Services.AddScoped<ArmyReportService>();
+builder.Services.AddScoped<ReportReadService>();
+builder.Services.AddScoped<Bjarnoy.Api.Chat.SharedReportRenderer>();
+builder.Services.AddScoped<GuestIslandClaim>();
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<TwoFactorService>();
+// Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
+builder.Services.AddDataProtection()
+    .SetApplicationName("Bjarnoy")
+    .PersistKeysToDbContext<GameDbContext>();
+builder.Services.AddSingleton<ExternalLoginUrls>();
+builder.Services.AddHttpClient<DiscordLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<DiscordLoginProvider>());
+builder.Services.AddHttpClient<SteamLoginProvider>(client => client.Timeout = ExternalLoginHttp.Timeout);
+builder.Services.AddTransient<IExternalLoginProvider>(sp => sp.GetRequiredService<SteamLoginProvider>());
+builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
-builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<ConversationService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<LeaderboardService>();
@@ -66,11 +88,13 @@ builder.Services.AddOptions<PlotReservationOptions>()
 // FogChunkService's per-chunk mask cache (map-fog-v2.md §3) shares the same one.
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<FogChunkService>();
+builder.Services.AddScoped<FogOverviewService>();
 // The fog-gated settlement/settlement-list reads (SettlementEndpoints.GetView/
 // ListForWorld) need the same explored-area computation FogChunkService bakes
 // its chunks from — see ExploredAreaService's own remarks for why it's a
 // separate, shared service rather than something only FogChunkService owns.
 builder.Services.AddScoped<ExploredAreaService>();
+builder.Services.AddScoped<ForeignArmyService>();
 builder.Services.AddOptions<UserActivityOptions>()
     .Bind(builder.Configuration.GetSection(UserActivityOptions.SectionName))
     .ValidateOnStart();
@@ -104,6 +128,7 @@ var publicBuildInfo = diagnostics.PublicBuildInfo ?? !isProductionBuild;
 var exposeApiReference = diagnostics.ExposeApiReference ?? !isProductionBuild;
 
 builder.Services.AddProblemDetails();
+builder.Services.AddRoutePlanningRateLimit(builder.Configuration);
 builder.Services.AddOpenApi();
 
 // Lets a PATCH body (e.g. UpdateWorldSettingsRequest) distinguish "field
@@ -134,7 +159,28 @@ if (migrationCommand == MigrationCommandKind.None)
         ?? throw new InvalidOperationException(
             $"{JwtOptions.SectionName}:SigningKey is required to sign access tokens.");
 
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    // Debug API keys (docs/tech/api-keys.md): a "bjk_..." token authenticates as the key's owner, narrowed by
+    // ApiKeyScopeMiddleware. The default scheme is a policy scheme that picks per request, so every existing
+    // [Authorize]/RequireAuthorization endpoint accepts either credential without knowing about keys.
+    builder.Services.AddOptions<ApiKeyOptions>()
+        .Bind(builder.Configuration.GetSection(ApiKeyOptions.SectionName))
+        .ValidateOnStart();
+    builder.Services.AddSingleton<ApiKeyRateLimiter>();
+    builder.Services.AddScoped<ApiKeyWorldResolver>();
+    builder.Services.AddScoped<ApiKeyService>();
+    builder.Services.AddScoped<ApiKeyRequestService>();
+
+    const string jwtOrApiKeyScheme = "JwtOrApiKey";
+    builder.Services.AddAuthentication(jwtOrApiKeyScheme)
+        .AddPolicyScheme(jwtOrApiKeyScheme, "JWT or API key", options =>
+        {
+            options.ForwardDefaultSelector = context =>
+                ApiKeyAuthenticationHandler.ExtractToken(context.Request) is not null
+                    ? ApiKeyAuthenticationHandler.SchemeName
+                    : JwtBearerDefaults.AuthenticationScheme;
+        })
+        .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
+            ApiKeyAuthenticationHandler.SchemeName, configureOptions: null)
         .AddJwtBearer(options =>
         {
             options.TokenValidationParameters = new TokenValidationParameters
@@ -178,6 +224,10 @@ if (migrationCommand == MigrationCommandKind.None)
     // trigger) — the migrator never serves requests, so it has no business
     // running this. See EndbossTriggerHostedService.
     builder.Services.AddHostedService<EndbossTriggerHostedService>();
+
+    // Generates the worlds the admin endpoint stores as "creating" and answers 202 for; see WorldCreationHostedService.
+    builder.Services.AddSingleton<WorldCreationQueue>();
+    builder.Services.AddHostedService<WorldCreationHostedService>();
 
     // Strong wildlife camps attacking towers inside their guard range — same reasoning as above; the scan is
     // CampAggressionService.ProcessDueWorldsAsync. Tests that drive it by hand switch the timer off with
@@ -225,6 +275,15 @@ builder.Services.AddApiVersioning(options =>
     options.AssumeDefaultVersionWhenUnspecified = true;
     options.ReportApiVersions = true;
 });
+
+// ASP.NET reads the key ring eagerly at host start. Here that would query the database before the migrations ran (and
+// fail when the database is not there yet), so the ring is only read when a secret is first protected.
+foreach (var eagerKeyRing in builder.Services
+             .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "DataProtectionHostedService")
+             .ToList())
+{
+    builder.Services.Remove(eagerKeyRing);
+}
 
 var app = builder.Build();
 
@@ -315,8 +374,11 @@ app.UseStatusCodePages();
 // KnownNetworks/KnownProxies are cleared because this deployment's proxy
 // topology isn't fixed; that means both headers are trusted from wherever they
 // arrive. Fine for a generous, non-authoritative cap and for link generation —
-// nothing here grants access, redirects, or sets a Secure-only cookie on the
-// strength of the scheme — but it would not be for anything security-sensitive.
+// nothing here grants access or sets a Secure-only cookie on the strength of
+// the scheme or host. It would not be fine for anything security-sensitive:
+// the external login's callback URL (OAuth redirect_uri, OpenID return_to) is
+// therefore never built from the request, it comes from the configured
+// Auth:External:PublicBaseUrl (ExternalLoginUrls).
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
@@ -326,7 +388,12 @@ forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
 
 app.UseAuthentication();
+
+// Narrows a request authenticated with an API key to its features, worlds and rate limit (and 401s a key that
+// failed authentication). A no-op for every other request.
+app.UseMiddleware<ApiKeyScopeMiddleware>();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 // Development always; otherwise whatever DiagnosticsOptions decided — which
 // leaves a branch deployment's API reference reachable (the point: a PR build
@@ -352,6 +419,7 @@ app.MapTradeEndpoints(versionSet);
 app.MapProfileEndpoints(versionSet);
 app.MapLeaderboardEndpoints(versionSet);
 app.MapArmyEndpoints(versionSet);
+app.MapReportReadEndpoints(versionSet);
 app.MapSettlerEndpoints(versionSet);
 app.MapActivityEndpoints(versionSet);
 app.MapSimulatorEndpoints(versionSet);
@@ -360,8 +428,12 @@ app.MapAdminUserEndpoints(versionSet);
 app.MapAdminSettlementEndpoints(versionSet);
 app.MapAdminArmyEndpoints(versionSet);
 app.MapChatEndpoints(versionSet);
+app.MapConversationEndpoints(versionSet);
 app.MapAdminReportEndpoints(versionSet);
 app.MapAdminActivityEndpoints(versionSet);
+app.MapApiKeyEndpoints(versionSet);
+app.MapApiKeyRequestEndpoints(versionSet);
+app.MapAdminApiKeyEndpoints(versionSet);
 
 // The built Vue frontend is copied into wwwroot by the Docker build, so one
 // container serves both the API and the app it talks to. In a local run wwwroot

@@ -5,12 +5,8 @@
   "message": "Nachricht",
   "report": "Melden",
   "reportSent": "Meldung gesendet — vielen Dank.",
-  "joined": "Beigetreten",
+  "joined": "Dabei seit",
   "settlements": "Siedlungen",
-  "tabs": {
-    "profile": "Profil",
-    "settings": "Einstellungen"
-  },
   "back": "Zurück",
   "backChevron": "‹",
   "close": "Schließen",
@@ -20,6 +16,15 @@
     "position": "Position der Leiste",
     "top": "Oben",
     "bottom": "Unten"
+  },
+  "ringMenu": {
+    "title": "Radialmenü",
+    "hint": "Gilt nur auf diesem Gerät. Hat der Bildschirm nicht genug Platz, wird das Menü trotzdem kleiner.",
+    "size": "Größe des Menüs",
+    "small": "Klein",
+    "normal": "Standard",
+    "large": "Groß",
+    "xlarge": "Sehr groß"
   },
   "graphics": {
     "title": "Grafik",
@@ -43,7 +48,7 @@
     "groupMap": "Karte",
     "groupHud": "HUD",
     "buildings": "Gebäudeanimationen",
-    "buildingsSub": "Lager, Werkstätten, Riesen",
+    "buildingsSub": "Reviere, Werkstätten, Riesen",
     "water": "Wasserbewegung",
     "waterSub": "Wellen, Brandung, Lichtreflexe, fließende Flüsse",
     "lakes": "Bewegung auf Moorseen",
@@ -51,24 +56,28 @@
     "fog": "Nebeldrift",
     "fogSub": "Ziehender Nebel und Dunstränder",
     "menus": "Menüanimationen",
-    "menusSub": "Radialmenü, Rohstoff-Ticks, Hinweise, Schubladen",
+    "menusSub": "Radialmenü, Rohstoff-Ticks, Hinweise, Seitenleisten",
     "antialias": "Kantenglättung",
     "antialiasHint": "Glattere Grenzen und Umrisse auf der Karte. Aus ist auf langsamen Geräten schneller; gilt beim nächsten Öffnen der Karte.",
     "status": {
       "forcedOn": "An (auf diesem Gerät)",
       "forcedOff": "Aus (auf diesem Gerät)",
-      "reducedMotion": "Aus — dein System wünscht reduzierte Bewegung",
+      "reducedMotion": "Aus — „Bewegung reduzieren“ ist auf deinem Gerät an",
       "saveData": "Aus — Datensparmodus ist aktiv",
       "measuring": "Automatisch — Bildrate wird gemessen…",
       "autoOn": "Automatisch — an",
       "autoOffSlow": "Automatisch — aus, Bildrate unter 30 fps gefallen"
+    },
+    "measure": {
+      "fps": "Gemessen: {fps} fps · {good} von {required} s mit mindestens {threshold} fps",
+      "none": "Noch keine Messung. Sie läuft, solange du die Karte siehst."
     }
   },
   "bio": {
     "title": "Bio",
     "edit": "Bio bearbeiten",
     "add": "Bio hinzufügen",
-    "placeholder": "Erzähl den anderen Spielern etwas über dich — ASCII-Art willkommen.",
+    "placeholder": "Erzähl den anderen Spielern etwas über dich.",
     "empty": "Dieser Spieler hat noch keine Bio geschrieben.",
     "tooLong": "Die Bio ist auf {max} Zeichen begrenzt.",
     "saveError": "Die Bio konnte nicht gespeichert werden."
@@ -83,5 +92,6 @@
     "note": "Notiz (optional)",
     "send": "Meldung senden",
     "sendError": "Die Meldung konnte nicht gesendet werden."
-  }
+  },
+  "messageError": "Der Chat konnte nicht geöffnet werden."
 }

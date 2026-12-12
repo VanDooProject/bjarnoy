@@ -114,6 +114,11 @@ export function useHudDrawer(
     // resolving, must not steal `pointerId` out from under it (that would
     // silently orphan the first drag: no more pointermove/pointerup ever
     // matches its id again).
+    // A mouse cannot press again without a release in between (extra buttons
+    // arrive as pointermoves), so a mouse pointerdown over a pending mouse
+    // gesture means that gesture's pointerup was lost: drop it and start fresh
+    // instead of keeping its stale start position.
+    if (pointerId !== null && e.pointerType === 'mouse' && e.isPrimary && e.button === 0) teardown();
     if (pointerId !== null) return;
     // Finding #17: only the primary pointer for its input source, and for a
     // mouse specifically the left button — a secondary touch point still
@@ -132,6 +137,16 @@ export function useHudDrawer(
 
   function onPointerMove(e: PointerEvent) {
     if (pointerId === null || e.pointerId !== pointerId) return;
+    // A mouse move with no button down means this gesture's pointerup never
+    // reached us (released outside the window, or over an element that took
+    // the event). The mouse pointer id is constant, so leaving the gesture
+    // pending would let the next, unrelated move toward some link arm a
+    // phantom drag whose pointerup then swallows that link's click. Nothing
+    // is committed: no release was seen.
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      teardown();
+      return;
+    }
     if (!armed) {
       if (Math.abs(e.clientY - startY) < DRAG_INTENT_PX) return;
       armed = true;

@@ -1,27 +1,31 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { generationResponse } from '../lib/map/testing/generationFixture';
+import { isPendingOrder, makePendingOrder } from '../lib/hud/pendingBuild';
+import type { UnitDefinitionResponse } from '../api/types';
 
-// Issue #40 phase 4: `refreshArmies` now also pulls the host's guest-army
-// view (`GET /settlements/{id}/guests`) in the same tick as the owner's own
-// `armies` list — see world.ts's own comment on why that's one poll rather
-// than a third independent timer. Mirrors stores/unitCatalogue.test.ts's
+// `refreshArmies` reads every army the player can see in one request (`GET /worlds/{id}/armies`); the store cuts the open realm's
+// share out of it. Mirrors stores/unitCatalogue.test.ts's
 // resetModules-per-test pattern since DEMO_MODE is baked in at import time.
 
-const getSettlementArmies = vi.fn();
-const getArmy = vi.fn();
-const getSettlementGuests = vi.fn();
+const getVisibleArmies = vi.fn();
+const listMySettlements = vi.fn();
 const recallArmy = vi.fn();
 const listSettlements = vi.fn();
-const listWalls = vi.fn();
+const listRivalBuildings = vi.fn();
+const listOwnBuildings = vi.fn();
+const listOwnBuildOrders = vi.fn();
 const foundSettlement = vi.fn();
 const getTradeBoard = vi.fn();
 const getMyTradeOffers = vi.fn();
 const getShipments = vi.fn();
 const getSettlement = vi.fn();
 const claimQuest = vi.fn();
+const renameSettlement = vi.fn();
 const getSettlementView = vi.fn();
 const getFogChunks = vi.fn();
+const getFogOverview = vi.fn();
+const decodeMaskPng = vi.fn();
 const decodeChunkPng = vi.fn();
 const pixelsToBitmap = vi.fn();
 const getPlotSuggestion = vi.fn();
@@ -29,11 +33,15 @@ const releasePlotSuggestion = vi.fn();
 const buildDemoFogMask = vi.fn();
 const getWorld = vi.fn();
 const getIslands = vi.fn();
+const getTerrainChunks = vi.fn();
 const listWorlds = vi.fn();
 const getWorldMembership = vi.fn();
 const dispatchArmy = vi.fn();
+const fieldOrderArmy = vi.fn();
 const getWorldCamps = vi.fn();
 const queueBuild = vi.fn();
+const razeBuilding = vi.fn();
+const getRenown = vi.fn();
 
 // The test environment is `node` (see vitest.config.ts), not `jsdom` — world.ts
 // reads `localStorage.getItem('bjarnoy.worldId')` at module-level state-init
@@ -43,6 +51,16 @@ vi.stubGlobal('localStorage', {
   setItem: () => {},
   removeItem: () => {},
 });
+
+// The store's module graph (~120 modules: world model, generators, i18n
+// bundles) is transformed by vite on first use. Under a full parallel run
+// every worker queues on that one transformer, so whichever test imports the
+// store first used to pay the whole cold cost inside its own 5 s budget and
+// timed out. Pay it once here, in a hook with its own budget; `loadStoreModule`
+// then only re-evaluates already-transformed modules.
+beforeAll(async () => {
+  await import('./world');
+}, 60_000);
 
 async function loadStoreModule(demoMode: boolean) {
   vi.resetModules();
@@ -66,30 +84,39 @@ async function loadStoreModule(demoMode: boolean) {
   }
   vi.doMock('../api/client', () => ({
     api: {
-      getSettlementArmies: (...args: unknown[]) => getSettlementArmies(...args),
-      getArmy: (...args: unknown[]) => getArmy(...args),
-      getSettlementGuests: (...args: unknown[]) => getSettlementGuests(...args),
+      getVisibleArmies: (...args: unknown[]) => getVisibleArmies(...args),
       recallArmy: (...args: unknown[]) => recallArmy(...args),
       listSettlements: (...args: unknown[]) => listSettlements(...args),
-      // Unconfigured, the rival walls read is an empty world.
-      listWalls: async (...args: unknown[]) => (await listWalls(...args)) ?? [],
+      // Unconfigured, the player owns no other realm.
+      listMySettlements: async (...args: unknown[]) => (await listMySettlements(...args)) ?? [],
+      // Unconfigured, the rival buildings read is an empty world.
+      listRivalBuildings: async (...args: unknown[]) => (await listRivalBuildings(...args)) ?? [],
+      listOwnBuildings: async (...args: unknown[]) => (await listOwnBuildings(...args)) ?? [],
+      listOwnBuildOrders: async (...args: unknown[]) => (await listOwnBuildOrders(...args)) ?? [],
       foundSettlement: (...args: unknown[]) => foundSettlement(...args),
       getTradeBoard: (...args: unknown[]) => getTradeBoard(...args),
       getMyTradeOffers: (...args: unknown[]) => getMyTradeOffers(...args),
       getShipments: (...args: unknown[]) => getShipments(...args),
       getSettlement: (...args: unknown[]) => getSettlement(...args),
       claimQuest: (...args: unknown[]) => claimQuest(...args),
+      renameSettlement: (...args: unknown[]) => renameSettlement(...args),
       getSettlementView: (...args: unknown[]) => getSettlementView(...args),
       getFogChunks: (...args: unknown[]) => getFogChunks(...args),
+      getFogOverview: (...args: unknown[]) => getFogOverview(...args),
       getPlotSuggestion: (...args: unknown[]) => getPlotSuggestion(...args),
       releasePlotSuggestion: (...args: unknown[]) => releasePlotSuggestion(...args),
       getWorld: (...args: unknown[]) => getWorld(...args),
       getIslands: (...args: unknown[]) => getIslands(...args),
+      getTerrainChunks: (...args: unknown[]) => getTerrainChunks(...args),
       listWorlds: (...args: unknown[]) => listWorlds(...args),
       getWorldMembership: (...args: unknown[]) => getWorldMembership(...args),
       dispatchArmy: (...args: unknown[]) => dispatchArmy(...args),
+      fieldOrderArmy: (...args: unknown[]) => fieldOrderArmy(...args),
       getWorldCamps: (...args: unknown[]) => getWorldCamps(...args),
       queueBuild: (...args: unknown[]) => queueBuild(...args),
+      razeBuilding: (...args: unknown[]) => razeBuilding(...args),
+      // Unconfigured, the renown read has nothing yet.
+      getRenown: async (...args: unknown[]) => (await getRenown(...args)) ?? null,
     },
     ApiError: MockApiError,
     // Real implementations check `err instanceof ApiError && err.problem?.error
@@ -100,6 +127,8 @@ async function loadStoreModule(demoMode: boolean) {
       err instanceof MockApiError && err.problem?.error === 'world_not_found',
     isSettlementNotFound: (err: unknown) =>
       err instanceof MockApiError && err.problem?.error === 'settlement_not_found',
+    isTerrainChunkNotFound: (err: unknown) =>
+      err instanceof MockApiError && err.problem?.error === 'terrain_chunk_not_found',
     // `stores/auth.ts` wires its refresh/lock hooks onto this at module load
     // (`authHooks.getAccessToken = ...`) — world.ts now imports that store
     // for the field-order premium check below, so the mock needs a plain
@@ -122,6 +151,7 @@ async function loadStoreModule(demoMode: boolean) {
   // has its own suite (fogChunks.test.ts).
   vi.doMock('../lib/map/fog/fogChunkCodec', () => ({
     decodeChunkPng: (...args: unknown[]) => decodeChunkPng(...args),
+    decodeMaskPng: (...args: unknown[]) => decodeMaskPng(...args),
     pixelsToBitmap: (...args: unknown[]) => pixelsToBitmap(...args),
   }));
   const { useWorldStore } = await import('./world');
@@ -135,7 +165,8 @@ async function loadStoreModule(demoMode: boolean) {
 // textures.ts, atlas.ts and every eagerly imported atlas manifest into the
 // store's module graph — the first (cold) `loadStoreModule` took ~4s on its
 // own and blew the 5s test timeout under a full parallel run. The store has
-// no business loading the renderer; keep it that way.
+// no business loading the renderer; keep it that way. (The cold transform of
+// the remaining graph is paid in the `beforeAll` above, not in this test.)
 describe('useWorldStore module graph', () => {
   it('does not load pixi.js (the renderer) just by importing the store', async () => {
     let pixiLoaded = false;
@@ -152,59 +183,224 @@ describe('useWorldStore module graph', () => {
   });
 });
 
-describe('useWorldStore refreshArmies (guest armies)', () => {
-  it('fetches guest armies alongside the owner-side army list', async () => {
-    getSettlementArmies.mockReset().mockResolvedValue([]);
-    getArmy.mockReset();
-    getSettlementGuests.mockReset().mockResolvedValue([
-      {
-        armyId: 'guest-army-1',
-        ownerSettlementId: 'owner-settlement-1',
-        totalUpkeepPerHour: 4,
-        stacks: [{ unit: 'spearman', count: 10 }],
-      },
-    ]);
+const NO_ARMIES = { own: [], guests: [], foreign: [] };
 
+describe('useWorldStore refreshArmies', () => {
+  const army = (id: string, settlementId: string | null) => ({ id, settlementId, stacks: [] });
+  const guest = (armyId: string, hostSettlementId: string) => ({
+    armyId,
+    hostSettlementId,
+    ownerSettlementId: 'owner-settlement-1',
+    totalUpkeepPerHour: 4,
+    stacks: [{ unit: 'spearman', count: 10 }],
+  });
+
+  it('is one request for the whole world: every army of the player, the guests and the foreign armies', async () => {
+    getVisibleArmies.mockReset().mockResolvedValue({
+      own: [army('a1', 'open'), army('a2', 'far'), army('h', null)],
+      guests: [guest('g1', 'open')],
+      foreign: [{ id: 'x' }],
+    });
     const store = await loadStoreModule(false);
-    store.selectedSettlementId = 'host-settlement-1';
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'open';
 
     await store.refreshArmies();
 
-    expect(getSettlementGuests).toHaveBeenCalledWith('host-settlement-1', undefined);
-    expect(store.guestArmies).toHaveLength(1);
-    expect(store.guestArmies[0]).toEqual({
-      armyId: 'guest-army-1',
-      ownerSettlementId: 'owner-settlement-1',
-      totalUpkeepPerHour: 4,
-      stacks: [{ unit: 'spearman', count: 10 }],
-    });
+    expect(getVisibleArmies).toHaveBeenCalledTimes(1);
+    expect(getVisibleArmies).toHaveBeenCalledWith('world-1', expect.any(String));
+    expect(store.ownArmies.map((a) => a.id)).toEqual(['a1', 'a2', 'h']);
+    expect(store.foreignArmies).toEqual([{ id: 'x' }]);
+    expect(store.armiesFetchedAt).toBeGreaterThan(0);
     expect(store.guestArmiesFetchedAt).toBeGreaterThan(0);
   });
 
-  it('does not call the guests endpoint in demo mode', async () => {
-    getSettlementArmies.mockReset();
-    getArmy.mockReset();
-    getSettlementGuests.mockReset();
-
-    const store = await loadStoreModule(true);
-    store.selectedSettlementId = 'host-settlement-1';
+  it('`armies` is the open realm\'s armies plus the ones without a home; the other realms\' armies are found by id and in the send realms', async () => {
+    getVisibleArmies.mockReset().mockResolvedValue({
+      own: [army('a1', 'open'), army('a2', 'far'), army('h', null)],
+      guests: [],
+      foreign: [],
+    });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'open';
+    store.otherRealms = [{ realmId: 'far', name: 'Vik', garrison: [], garrisonSpots: [], buildings: [], availableFood: 0 }] as never;
 
     await store.refreshArmies();
 
-    expect(getSettlementGuests).not.toHaveBeenCalled();
-    expect(store.guestArmies).toEqual([]);
+    expect(store.armies.map((a) => a.id)).toEqual(['a1', 'h']);
+    expect(store.armyById('a2')?.id).toBe('a2');
+    expect(store.armyById('nope')).toBeUndefined();
+    expect(store.sendRealms.map((r) => [r.realmId, r.armies.map((a) => a.id)])).toEqual([
+      ['open', ['a1', 'h']],
+      ['far', ['a2']],
+    ]);
   });
 
-  it('does not call the guests endpoint when no settlement is selected yet', async () => {
-    getSettlementArmies.mockReset();
-    getArmy.mockReset();
-    getSettlementGuests.mockReset();
-
+  it('`guestArmies` holds only the guests stationed at the open settlement', async () => {
+    getVisibleArmies.mockReset().mockResolvedValue({ own: [], guests: [guest('g1', 'open'), guest('g2', 'far')], foreign: [] });
     const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'open';
 
     await store.refreshArmies();
 
-    expect(getSettlementGuests).not.toHaveBeenCalled();
+    expect(store.guestArmies.map((g) => g.armyId)).toEqual(['g1']);
+    expect(store.guestArmies[0]).toMatchObject({ ownerSettlementId: 'owner-settlement-1', stacks: [{ unit: 'spearman', count: 10 }] });
+  });
+
+  it('drops a selected army that is no longer there', async () => {
+    getVisibleArmies.mockReset().mockResolvedValue({ own: [army('a1', 'open')], guests: [], foreign: [] });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'open';
+    store.selectedArmyId = 'gone';
+
+    await store.refreshArmies();
+
+    expect(store.selectedArmyId).toBeNull();
+  });
+
+  it('reads nothing in demo mode, without a world or without a selected settlement', async () => {
+    getVisibleArmies.mockReset();
+    const demo = await loadStoreModule(true);
+    demo.worldId = 'world-1';
+    demo.selectedSettlementId = 'open';
+    await demo.refreshArmies();
+    const noWorld = await loadStoreModule(false);
+    noWorld.selectedSettlementId = 'open';
+    await noWorld.refreshArmies();
+    const noSettlement = await loadStoreModule(false);
+    noSettlement.worldId = 'world-1';
+    await noSettlement.refreshArmies();
+
+    expect(getVisibleArmies).not.toHaveBeenCalled();
+    expect(demo.ownArmies).toEqual([]);
+  });
+
+  it('reads no camps and no realms: those have their own polls', async () => {
+    getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getSettlement.mockReset();
+    listMySettlements.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'settlement-1';
+
+    await store.refreshArmies();
+
+    expect(getWorldCamps).not.toHaveBeenCalled();
+    expect(listMySettlements).not.toHaveBeenCalled();
+    expect(getSettlement).not.toHaveBeenCalled();
+  });
+
+  describe('on the live poll', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    async function startedStore() {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      getWorldCamps.mockReset().mockResolvedValue([]);
+      getSettlement.mockReset().mockRejectedValue(new Error('not under test'));
+      const store = await loadStoreModule(false);
+      store.worldId = 'world-1';
+      store.ownerId = 'player-1';
+      store.selectedSettlementId = 'open';
+      return { store, warn };
+    }
+
+    it('startHudSync reads the armies every 4 s, with the live poll, and not every 2 s', async () => {
+      getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+      const { store, warn } = await startedStore();
+
+      store.startHudSync();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(3);
+
+      store.stopHudSync();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(3);
+      warn.mockRestore();
+    });
+
+    it('a read still in flight is not started a second time by the next poll', async () => {
+      let resolveRead!: (v: unknown) => void;
+      getVisibleArmies.mockReset().mockImplementation(() => new Promise((resolve) => { resolveRead = resolve; }));
+      const { store, warn } = await startedStore();
+
+      store.startHudSync();
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
+
+      resolveRead(NO_ARMIES);
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(getVisibleArmies).toHaveBeenCalledTimes(2);
+
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+  });
+});
+
+const LONGHOUSE_SPOT = { kind: 'longhouse' as const, q: 0, r: 0, stacks: [{ unit: 'spearman', count: 10 }], guests: [], holdsLand: true, holdsShips: false };
+const TOWER_SPOT = { kind: 'tower' as const, q: 6, r: 0, stacks: [{ unit: 'spearman', count: 4 }], guests: [], holdsLand: true, holdsShips: false };
+
+// The garrison stands at several spots: the picked units are taken from the spot nearest the target first and sent as `from`.
+describe('useWorldStore confirmDispatch from garrison spots', () => {
+  async function composed(units: Record<string, number>, mission: 'move' | 'support' = 'move') {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [LONGHOUSE_SPOT, TOWER_SPOT];
+    store.startDispatch();
+    store.dispatchDraft!.mission = mission;
+    store.dispatchDraft!.unitCounts = units;
+    store.dispatchDraft!.provisions = 10;
+    return store;
+  }
+
+  it('sends the units of the spot nearest the target as the one `from` group', async () => {
+    const store = await composed({ spearman: 3 });
+    store.addWaypoint({ q: 8, r: 0 });
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).toHaveBeenCalledTimes(1);
+    expect(dispatchArmy.mock.calls[0][1].from).toEqual([{ spot: { q: 6, r: 0 }, units: [{ unit: 'spearman', count: 3 }] }]);
+    expect(dispatchArmy.mock.calls[0][1]).not.toHaveProperty('units');
+  });
+
+  it('sends a `from` group for every spot the units are taken from', async () => {
+    const store = await composed({ spearman: 6 });
+    store.addWaypoint({ q: 8, r: 0 });
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).toHaveBeenCalledTimes(1);
+    expect(dispatchArmy.mock.calls[0][1].from).toEqual([
+      { spot: { q: 6, r: 0 }, units: [{ unit: 'spearman', count: 4 }] },
+      { spot: { q: 0, r: 0 }, units: [{ unit: 'spearman', count: 2 }] },
+    ]);
+    expect(store.dispatchDraft).toBeNull();
+  });
+
+  it('sends a support to the host spot the ring named', async () => {
+    const store = await composed({ spearman: 2 }, 'support');
+    store.dispatchDraft!.targetSettlementId = 'host-1';
+    store.dispatchDraft!.targetBuildingCoord = { q: 12, r: 3 };
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy.mock.calls[0][1]).toMatchObject({ mission: 'support', targetSettlementId: 'host-1', targetBuildingCoord: { q: 12, r: 3 } });
   });
 });
 
@@ -219,6 +415,7 @@ describe('useWorldStore confirmDispatch with no land route', () => {
       new ApiError(409, { title: 'The dispatch was refused.', detail: 'No land route: mountains and wide rivers can\'t be crossed.', rejection: 'UnreachableLeg' }),
     );
     store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [LONGHOUSE_SPOT];
     store.startDispatch();
     store.dispatchDraft!.unitCounts = { spearman: 2 };
     store.dispatchDraft!.provisions = 10;
@@ -231,6 +428,101 @@ describe('useWorldStore confirmDispatch with no land route', () => {
     expect(store.dispatchDraft!.route).toEqual([{ q: 5, r: 0 }]);
     expect(store.dispatchDraft!.submitting).toBe(false);
     expect(store.dispatchDraft!.error).toBe("No land route: mountains and wide rivers can't be crossed.");
+  });
+
+  const NO_LAND_ROUTE = "No land route: mountains and wide rivers can't be crossed.";
+  const ADD_SHIPS = `${NO_LAND_ROUTE} Add ships to sail there.`;
+
+  async function refusedNoLandRoute() {
+    const store = await loadStoreModule(false);
+    const { ApiError } = await import('../api/client');
+    const { useUnitCatalogueStore } = await import('./unitCatalogue');
+    useUnitCatalogueStore().definitions = [
+      { type: 'settler', class: 'civilian' },
+      { type: 'spearman', class: 'infantry' },
+      { type: 'karve', class: 'ship' },
+    ] as unknown as UnitDefinitionResponse[];
+    dispatchArmy.mockReset().mockRejectedValue(new ApiError(409, { title: 'The dispatch was refused.', rejection: 'UnreachableLeg' }));
+    store.selectedSettlementId = 'home-1';
+    return store;
+  }
+
+  it('suggests adding ships when a founding party has none and the garrison does', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(ADD_SHIPS);
+
+    // With a ship aboard the order sails, so a refusal is not about ships missing.
+    store.setDispatchUnitCount('karve', 1);
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships the garrison does not have', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it('does not suggest ships for a move, which a fleet ends on water', async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'spearman', count: 2 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 });
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+    store.dispatchDraft!.provisions = 10;
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+
+  it("reads the ships from the garrison of the realm the dispatch leaves from", async () => {
+    const store = await refusedNoLandRoute();
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }] }];
+    store.otherRealms = [
+      {
+        realmId: 'far',
+        name: 'Vik',
+        garrison: [{ unit: 'settler', count: 5 }],
+        garrisonSpots: [{ ...LONGHOUSE_SPOT, q: 20, r: 20, stacks: [{ unit: 'settler', count: 5 }] }],
+        buildings: [],
+        availableFood: 77,
+        armies: [],
+      },
+    ] as never;
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found', sourceRealmId: 'far' });
+
+    await store.confirmDispatch();
+
+    expect(store.dispatchDraft!.error).toBe(NO_LAND_ROUTE);
+  });
+});
+
+// The "choose a target settlement" error names the mission with its translated label, not the raw
+// mission key ('attack') the draft stores.
+describe('useWorldStore confirmDispatch without a target settlement', () => {
+  it('names the mission with its translated label', async () => {
+    const store = await loadStoreModule(false);
+    const { missionName } = await import('../i18n/catalogueNames');
+    dispatchArmy.mockReset();
+    store.selectedSettlementId = 'home-1';
+    store.startDispatch();
+    store.dispatchDraft!.mission = 'attack';
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).not.toHaveBeenCalled();
+    expect(store.dispatchDraft!.error).toContain(`(${missionName('attack')})`);
   });
 });
 
@@ -317,6 +609,14 @@ describe('useWorldStore startDispatchAt', () => {
     expect(store.dispatchDraft?.targetSettlementId).toBe('own-other-1');
   });
 
+  it('starts a Support draft that names the tapped garrison spot of the host', async () => {
+    const store = await loadStoreModule(true);
+
+    store.startDispatchAt({ q: 4, r: 2 }, { mission: 'support', targetSettlementId: 'own-other-1', targetBuildingCoord: { q: 4, r: 2 } });
+
+    expect(store.dispatchDraft?.targetBuildingCoord).toEqual({ q: 4, r: 2 });
+  });
+
   it('starts a Hunt draft aimed at the camp hex, with no route waypoint', async () => {
     const store = await loadStoreModule(true);
 
@@ -326,6 +626,84 @@ describe('useWorldStore startDispatchAt', () => {
     expect(store.dispatchDraft?.targetCamp).toEqual({ q: 7, r: -3 });
     expect(store.dispatchDraft?.route).toEqual([]);
     expect(store.dispatchDraft?.targetSettlementId).toBeNull();
+  });
+
+  it('starts a Found draft: the tapped hex is the destination and five settlers are loaded', async () => {
+    const store = await loadStoreModule(true);
+
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    expect(store.dispatchDraft?.mission).toBe('found');
+    expect(store.dispatchDraft?.route).toEqual([{ q: 4, r: -1 }]);
+    expect(store.dispatchDraft?.unitCounts).toEqual({ settler: 5 });
+    expect(store.dispatchDraft?.targetSettlementId).toBeNull();
+  });
+
+  it('sends a Found draft as a found-mission dispatch to the tapped hex', async () => {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }, { unit: 'spearman', count: 3 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).toHaveBeenCalledWith(
+      'home-1',
+      expect.objectContaining({ mission: 'found', destination: { q: 4, r: -1 }, from: [{ spot: { q: 0, r: 0 }, units: [{ unit: 'settler', count: 5 }] }] }),
+      undefined,
+    );
+  });
+
+  it('starts a Set up camp draft: the tapped hex is the destination and two camp builders are loaded', async () => {
+    const store = await loadStoreModule(true);
+
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'setupcamp' });
+
+    expect(store.dispatchDraft?.mission).toBe('setupcamp');
+    expect(store.dispatchDraft?.route).toEqual([{ q: 4, r: -1 }]);
+    expect(store.dispatchDraft?.unitCounts).toEqual({ campbuilder: 2 });
+  });
+
+  it('sends a Set up camp draft as a setupcamp-mission dispatch, builders fixed at two, ships and escorts addable', async () => {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'campbuilder', count: 2 }, { unit: 'karve', count: 1 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'setupcamp' });
+
+    store.setDispatchUnitCount('campbuilder', 7);
+    store.setDispatchUnitCount('karve', 1);
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).toHaveBeenCalledWith(
+      'home-1',
+      expect.objectContaining({ mission: 'setupcamp', destination: { q: 4, r: -1 } }),
+      undefined,
+    );
+    const request = dispatchArmy.mock.calls[0][1] as { from: { units: { unit: string; count: number }[] }[] };
+    expect(request.from[0].units).toEqual(
+      expect.arrayContaining([{ unit: 'campbuilder', count: 2 }, { unit: 'karve', count: 1 }]),
+    );
+  });
+
+  it('keeps a Found draft\'s settlers at five but lets ships and escorts be added to the dispatch', async () => {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrisonSpots = [{ ...LONGHOUSE_SPOT, stacks: [{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }, { unit: 'spearman', count: 3 }] }];
+    store.startDispatchAt({ q: 4, r: -1 }, { mission: 'found' });
+
+    store.setDispatchUnitCount('settler', 2);
+    store.setDispatchUnitCount('karve', 1);
+    store.setDispatchUnitCount('spearman', 3);
+    expect(store.dispatchDraft?.unitCounts).toEqual({ settler: 5, karve: 1, spearman: 3 });
+
+    await store.confirmDispatch();
+    const request = dispatchArmy.mock.calls[0][1] as { from: { units: { unit: string; count: number }[] }[] };
+    expect(request.from[0].units).toEqual(
+      expect.arrayContaining([{ unit: 'settler', count: 5 }, { unit: 'karve', count: 1 }, { unit: 'spearman', count: 3 }]),
+    );
   });
 
   it('switching the mission drops a hunt target', async () => {
@@ -416,7 +794,7 @@ describe('useWorldStore addFieldOrderWaypoint (premium gate)', () => {
     expect(store.fieldOrderDraft!.error).toMatch(/premium/i);
   });
 
-  it('lets a premium account plot as many stops as it likes', async () => {
+  it('lets a premium account plot several stops', async () => {
     const store = await withAuth(true);
     store.startFieldOrder('army-1');
 
@@ -430,6 +808,75 @@ describe('useWorldStore addFieldOrderWaypoint (premium gate)', () => {
       { q: 3, r: 0 },
     ]);
     expect(store.fieldOrderDraft!.error).toBeNull();
+  });
+
+  it('takes ten waypoints plus the destination from a premium account and refuses the eleventh waypoint', async () => {
+    const store = await withAuth(true);
+    store.startFieldOrder('army-1');
+
+    for (let i = 1; i <= 11; i++) store.addFieldOrderWaypoint({ q: i, r: 0 });
+    expect(store.fieldOrderDraft!.route).toHaveLength(11);
+    expect(store.fieldOrderDraft!.error).toBeNull();
+
+    store.addFieldOrderWaypoint({ q: 12, r: 0 });
+
+    expect(store.fieldOrderDraft!.route).toHaveLength(11);
+    expect(store.fieldOrderDraft!.error).toMatch(/at most 5, or 10 with premium/i);
+  });
+});
+
+describe('useWorldStore dispatch waypoint limit', () => {
+  async function withAuth(isPremium: boolean) {
+    const store = await loadStoreModule(true);
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = {
+      id: 'u1',
+      userName: 'ragnar',
+      role: 'player',
+      status: 'active',
+      displayName: null,
+      isPremium,
+      preferredLocale: null,
+    };
+    return store;
+  }
+
+  it('takes five waypoints plus the destination from a free account and refuses the sixth waypoint', async () => {
+    const store = await withAuth(false);
+    store.startDispatch();
+
+    for (let i = 1; i <= 6; i++) store.addWaypoint({ q: i, r: 0 });
+    expect(store.dispatchDraft!.route).toHaveLength(6);
+    expect(store.dispatchDraft!.error).toBeNull();
+
+    store.addWaypoint({ q: 7, r: 0 });
+
+    expect(store.dispatchDraft!.route).toHaveLength(6);
+    expect(store.dispatchDraft!.error).toMatch(/at most 5, or 10 with premium/i);
+  });
+
+  it('takes ten waypoints plus the destination from a premium account and refuses the eleventh waypoint', async () => {
+    const store = await withAuth(true);
+    store.startDispatch();
+
+    for (let i = 1; i <= 11; i++) store.addWaypoint({ q: i, r: 0 });
+    expect(store.dispatchDraft!.route).toHaveLength(11);
+
+    store.addWaypoint({ q: 12, r: 0 });
+
+    expect(store.dispatchDraft!.route).toHaveLength(11);
+    expect(store.dispatchDraft!.error).toMatch(/at most 5, or 10 with premium/i);
+  });
+
+  it('counts every plotted hex of an attack route as a waypoint', async () => {
+    const store = await withAuth(false);
+    store.startDispatch();
+    store.setDispatchMission('attack');
+
+    for (let i = 1; i <= 6; i++) store.addWaypoint({ q: i, r: 0 });
+
+    expect(store.dispatchDraft!.route).toHaveLength(5);
+    expect(store.dispatchDraft!.error).toMatch(/at most 5/i);
   });
 });
 
@@ -453,11 +900,8 @@ describe('useWorldStore founding a settlement (live mode)', () => {
         q: 0,
         r: 0,
         tileCount: 10,
-        startPositions: [NEAR_ISLAND.at],
-        riverTiles: [],
         giants: [],
         camps: [],
-        bogTiles: [],
         wasted: false,
       },
       {
@@ -467,11 +911,8 @@ describe('useWorldStore founding a settlement (live mode)', () => {
         q: 5,
         r: 5,
         tileCount: 10,
-        startPositions: [FAR_ISLAND.at],
-        riverTiles: [],
         giants: [],
         camps: [],
-        bogTiles: [],
         wasted: false,
       },
     ];
@@ -620,11 +1061,8 @@ describe('useWorldStore founding a settlement (L6b: persist before reconciling)'
         q: 0,
         r: 0,
         tileCount: 10,
-        startPositions: [ISLAND.at],
-        riverTiles: [],
         giants: [],
         camps: [],
-        bogTiles: [],
         wasted: false,
       },
     ];
@@ -758,8 +1196,8 @@ describe('useWorldStore refreshPlotSuggestion (L7: 409 recovery)', () => {
 describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () => {
   it('paints only same-island rivals once a plot suggestion pins the current island', async () => {
     listSettlements.mockReset().mockResolvedValue([
-      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-near' },
-      { id: 'rival-far', name: 'Far realm', ownerName: 'Bjorn', q: 40, r: 40, longhouseLevel: 1, islandId: 'island-far' },
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, islandId: 'island-near' },
+      { id: 'rival-far', name: 'Far realm', ownerName: 'Bjorn', q: 40, r: 40, labelQ: 40, labelR: 40, longhouseLevel: 1, islandId: 'island-far' },
     ]);
 
     const store = await loadStoreModule(false);
@@ -780,8 +1218,8 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
 
   it('paints every rival once the world map is active', async () => {
     listSettlements.mockReset().mockResolvedValue([
-      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-near' },
-      { id: 'rival-far', name: 'Far realm', ownerName: 'Bjorn', q: 40, r: 40, longhouseLevel: 1, islandId: 'island-far' },
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, islandId: 'island-near' },
+      { id: 'rival-far', name: 'Far realm', ownerName: 'Bjorn', q: 40, r: 40, labelQ: 40, labelR: 40, longhouseLevel: 1, islandId: 'island-far' },
     ]);
 
     const store = await loadStoreModule(false);
@@ -795,26 +1233,109 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
   });
 });
 
-describe('useWorldStore refreshWorldSettlements (rival walls)', () => {
-  const wall = (q: number, r: number, ownerUserId: string | null = 'user-rival') => ({
-    q, r, type: 'palisade' as const, level: 2, settlementId: 'rival-near', ownerUserId,
+describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
+  const wall = (q: number, r: number, ownerUserId: string | null = 'user-rival', type = 'palisade') => ({
+    q, r, type, level: 2, settlementId: 'rival-near', ownerUserId,
   });
 
-  it('hands the fetched rival walls to the model on every refresh, replacing the previous set', async () => {
+  it('hands the fetched rival buildings to the model on every refresh, replacing the previous set', async () => {
     listSettlements.mockReset().mockResolvedValue([]);
-    listWalls.mockReset().mockResolvedValueOnce([wall(3, 1), wall(4, 1)]).mockResolvedValueOnce([wall(4, 1)]);
+    listRivalBuildings.mockReset().mockResolvedValueOnce([wall(3, 1), wall(4, 1)]).mockResolvedValueOnce([wall(4, 1)]);
 
     const store = await loadStoreModule(false);
     store.worldId = 'world-1';
 
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBe('palisade');
-    expect(store.model.rivalWallOwner(4, 1)).toBe('user-rival');
-    expect(listWalls).toHaveBeenCalledWith('world-1', undefined);
+    expect(store.model.rivalBuildingOwner(4, 1)).toBe('user-rival');
+    expect(listRivalBuildings).toHaveBeenCalledWith('world-1', undefined);
 
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBeUndefined();
     expect(store.model.getTile(4, 1).buildingType).toBe('palisade');
+  });
+
+  // Regression: another own settlement drew no buildings until the player had opened it.
+  it('draws the buildings of an own settlement that was never opened', async () => {
+    listSettlements.mockReset().mockResolvedValue([
+      { id: 'own-2', name: 'Second', ownerName: 'Me', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, islandId: 'island-near', mine: true },
+    ]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildings.mockReset().mockResolvedValueOnce([
+      { q: 3, r: 1, type: 'farm', level: 2, settlementId: 'own-2', ownerUserId: null },
+    ]);
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'me';
+    await store.refreshWorldSettlements();
+
+    expect(listOwnBuildings).toHaveBeenCalledWith('world-1', 'me');
+    expect(store.model.getTile(3, 1)).toMatchObject({ buildingType: 'farm', buildingLevel: 2, ownerId: 'own-2' });
+  });
+
+  // The build queues of the player's other realms: the map draws their construction dials like the open settlement's.
+  it('keeps the build queues of the other own realms and draws a dial for each running build, not for the open realm', async () => {
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildings.mockReset().mockResolvedValue([]);
+    const order = (q: number, r: number, completesInSeconds: number) => ({
+      id: `o-${q}-${r}`, q, r, building: 'farm', targetLevel: 2, state: 'building', slotCost: 1,
+      completesAtGameTime: null, completesInSeconds, totalSeconds: 100, kind: 'build',
+    });
+    listOwnBuildOrders.mockReset().mockResolvedValueOnce([
+      { settlementId: 'own-1', queue: [order(1, 1, 40)] },
+      { settlementId: 'own-2', queue: [order(7, 7, 60)] },
+    ]);
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'own-1';
+    const before = Date.now();
+    await store.refreshWorldSettlements();
+
+    const dials = store.constructionDials;
+    expect(dials.map((d) => d.coord)).toEqual([{ q: 7, r: 7 }]);
+    expect(dials[0].state).toBe('building');
+    expect(dials[0].endMs! - dials[0].startMs!).toBe(100_000);
+    expect(dials[0].endMs!).toBeGreaterThanOrEqual(before + 60_000);
+  });
+
+  it('draws a rival\'s non-wall buildings too, next to its longhouse', async () => {
+    listSettlements.mockReset().mockResolvedValue([
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, islandId: 'island-near' },
+    ]);
+    listRivalBuildings.mockReset().mockResolvedValue([wall(3, 1, 'user-rival', 'tower'), wall(4, 1, 'user-rival', 'farm')]);
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.setWorldMapActive(true);
+    await store.refreshWorldSettlements();
+
+    expect(store.model.getTile(3, 1)).toMatchObject({ buildingType: 'tower', ownerId: 'rival-near' });
+    expect(store.model.getTile(4, 1)).toMatchObject({ buildingType: 'farm', ownerId: 'rival-near' });
+  });
+
+  // A rival whose centre is unexplored but one of whose buildings is explored is listed by the server with its label on that
+  // building's hex: the client registers it and labels it there, while the centre stays hidden by the fog.
+  it('registers a rival seen through one building and anchors its label on that hex', async () => {
+    listSettlements.mockReset().mockResolvedValue([
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 30, r: 0, labelQ: 24, labelR: 0, longhouseLevel: 5, islandId: 'island-near', mine: false, relation: 'rival', realmId: 'rival-near' },
+    ]);
+    listRivalBuildings.mockReset().mockResolvedValue([wall(24, 0, 'user-rival', 'tower')]);
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.setWorldMapActive(true);
+    store.model.setFogCoverage({ isExplored: (q: number, r: number) => q === 24 && r === 0 } as never);
+    await store.refreshWorldSettlements();
+
+    const rival = store.model.getSettlement('rival-near')!;
+    expect(rival).toBeDefined();
+    expect(store.model.labelHexOf(rival)).toEqual({ q: 24, r: 0 });
+    expect(store.model.isExplored(24, 0)).toBe(true);
+    expect(store.model.isExplored(30, 0)).toBe(false);
+    expect(store.model.getTile(24, 0).buildingType).toBe('tower');
   });
 
   // Regression: startHudSync runs this poll next to refreshLiveSettlement; its
@@ -838,9 +1359,9 @@ describe('useWorldStore refreshWorldSettlements (rival walls)', () => {
       trainingQueue: [],
     });
     listSettlements.mockReset().mockResolvedValue([
-      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 6, r: 0, longhouseLevel: 7, islandId: 'island-home' },
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 6, r: 0, labelQ: 6, labelR: 0, longhouseLevel: 7, islandId: 'island-home' },
     ]);
-    listWalls.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
 
     const store = await loadStoreModule(false);
     store.worldId = 'world-1';
@@ -870,9 +1391,9 @@ describe('useWorldStore refreshWorldSettlements (rival walls)', () => {
 
   it('keeps the settlements refresh and the last wall set when the walls read fails', async () => {
     listSettlements.mockReset().mockResolvedValue([
-      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-near' },
+      { id: 'rival-near', name: 'Near realm', ownerName: 'Astrid', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, islandId: 'island-near' },
     ]);
-    listWalls.mockReset().mockResolvedValueOnce([wall(3, 1)]).mockRejectedValueOnce(new Error('boom'));
+    listRivalBuildings.mockReset().mockResolvedValueOnce([wall(3, 1)]).mockRejectedValueOnce(new Error('boom'));
 
     const store = await loadStoreModule(false);
     store.worldId = 'world-1';
@@ -985,6 +1506,31 @@ describe('useWorldStore refreshLiveSettlement (storage capacity)', () => {
     expect(store.selectedSettlementId).toBeNull();
     expect(player.settlementId).toBeNull();
     expect(player.hasFoundedSettlement).toBe(false);
+  });
+
+  // A settlement ends when its Longhouse is destroyed; a player who owns another one must land in it, not in onboarding.
+  it('switches to another settlement of the player when the open one is gone', async () => {
+    const store = await loadStoreModule(false);
+    const { ApiError: MockedApiError } = await import('../api/client');
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
+    getSettlement.mockReset().mockRejectedValue(new MockedApiError(404, { error: 'settlement_not_found' }));
+    listMySettlements.mockReset().mockResolvedValue([
+      { id: 'dead-settlement', realmId: 'dead-settlement', name: 'Gone', mine: true },
+      { id: 'other-settlement', realmId: 'other-settlement', name: 'Vik', mine: true },
+    ]);
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'dead-settlement';
+    const switchTo = vi.spyOn(store, 'switchToSettlement').mockResolvedValue();
+
+    const { usePlayerStore } = await import('./player');
+    const player = usePlayerStore();
+    player.foundSettlement('dead-settlement', 'world-1');
+
+    await store.refreshLiveSettlement();
+
+    expect(switchTo).toHaveBeenCalledWith('other-settlement');
+    expect(player.hasFoundedSettlement).toBe(true);
   });
 
   it('still throws on an ordinary (non-settlement_not_found) failure, for the caller to handle', async () => {
@@ -1118,6 +1664,170 @@ describe('useWorldStore bootstrapLiveWorld', () => {
     expect(store.worldJoinableReason).toBe('NoWorldYet');
   });
 
+  it('falls back to NoWorldYet when the world disappears before its terrain chunks load', async () => {
+    const store = await loadStoreModule(false);
+    const { ApiError: MockedApiError } = await import('../api/client');
+
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockRejectedValue(new MockedApiError(404, { error: 'world_not_found' }));
+
+    await expect(store.bootstrapLiveWorld()).resolves.toBeUndefined();
+
+    expect(store.worldId).toBeNull();
+    expect(store.liveReady).toBe(false);
+    expect(store.worldJoinableReason).toBe('NoWorldYet');
+  });
+
+  it('hands the river and bog tiles of the terrain chunks to the model once, matched to their island by id', async () => {
+    const store = await loadStoreModule(false);
+
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([
+      { id: 'island-a', index: 0, name: 'A', q: 0, r: 0, tileCount: 5, giants: [], camps: [], wasted: false },
+      { id: 'island-w', index: 1, name: 'W', q: 9, r: 9, tileCount: 5, giants: [], camps: [], wasted: true },
+    ]);
+    getTerrainChunks.mockReset().mockResolvedValue([
+      {
+        id: 'island-w',
+        riverTiles: [{ q: 9, r: 9, shape: 'straight', inDirections: ['N'], outDirection: 'S', width: 'stream' }],
+        bogTiles: [],
+      },
+      {
+        id: 'island-a',
+        riverTiles: [{ q: 1, r: 2, shape: 'bend', inDirections: ['N'], outDirection: 'SE' }],
+        bogTiles: [{ q: 3, r: 4, kind: 'bog', inDirections: [], outDirection: null, waterEdges: [] }],
+      },
+    ]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(getTerrainChunks).toHaveBeenCalledWith('world-1');
+    const model = store.model!;
+    expect(model.getRiverTile(1, 2)).toMatchObject({ shape: 'bend', width: 'river', wasted: false });
+    expect(model.getRiverTile(9, 9)).toMatchObject({ shape: 'straight', width: 'stream', wasted: true });
+    expect(model.getBogTile(3, 4)).toMatchObject({ kind: 'bog' });
+  });
+
+  // A direct load of a modal route (`/reports/:id`) bootstraps from the modal's view and from the map behind it at once. Two
+  // parallel runs would each build their own WorldModel, the later one replacing the model the other restored into.
+  it('runs once for callers that arrive while a bootstrap is in flight', async () => {
+    const store = await loadStoreModule(false);
+
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildings.mockReset().mockResolvedValue([]);
+    listOwnBuildOrders.mockReset().mockResolvedValue([]);
+
+    const first = store.bootstrapLiveWorld();
+    const second = store.bootstrapLiveWorld();
+    await Promise.all([first, second]);
+
+    expect(listWorlds).toHaveBeenCalledTimes(1);
+    expect(getWorld).toHaveBeenCalledTimes(1);
+    expect(getIslands).toHaveBeenCalledTimes(1);
+    expect(store.worldId).toBe('world-1');
+    expect(store.liveReady).toBe(true);
+
+    // Done, a later call is the usual no-op.
+    await store.bootstrapLiveWorld();
+    expect(getWorld).toHaveBeenCalledTimes(1);
+  });
+
   it('still throws on an ordinary (non-world_not_found) getIslands failure', async () => {
     const store = await loadStoreModule(false);
 
@@ -1157,6 +1867,75 @@ describe('useWorldStore bootstrapLiveWorld', () => {
     await expect(store.bootstrapLiveWorld()).rejects.toThrow('network error');
   });
 
+  describe('a world reseeded between the chunk manifest and a chunk', () => {
+    const arrangeWorld = () => {
+      listWorlds.mockReset().mockResolvedValue([
+        {
+          id: 'world-1',
+          name: 'Kettil Sea',
+          status: 'Running',
+          joinable: true,
+          joinableReason: 'None',
+          playerCount: 0,
+          maxPlayers: 100,
+          freeSlots: 100,
+          startsAt: null,
+        },
+      ]);
+      getWorld.mockReset().mockResolvedValue({
+        id: 'world-1',
+        name: 'Kettil Sea',
+        seed: 1,
+        radius: 30,
+        maxPlayers: 100,
+        status: 'Running',
+        islandCount: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        joinable: true,
+        joinableReason: 'None',
+        startsAt: null,
+        endbossTriggered: false,
+        frozenIslesEnabled: false,
+        speedFactor: 1,
+        generation: generationResponse(),
+        movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+      });
+    };
+
+    it('reads the islands and the terrain again once, and uses the second answer', async () => {
+      const store = await loadStoreModule(false);
+      const { ApiError: MockedApiError } = await import('../api/client');
+      arrangeWorld();
+      getIslands
+        .mockReset()
+        .mockResolvedValueOnce([{ id: 'old', index: 0, name: 'Old', q: 0, r: 0, tileCount: 5, giants: [], camps: [], wasted: false }])
+        .mockResolvedValueOnce([{ id: 'new', index: 0, name: 'New', q: 1, r: 1, tileCount: 5, giants: [], camps: [], wasted: false }]);
+      getTerrainChunks
+        .mockReset()
+        .mockRejectedValueOnce(new MockedApiError(404, { error: 'terrain_chunk_not_found' }))
+        .mockResolvedValueOnce([{ id: 'new', riverTiles: [], bogTiles: [{ q: 3, r: 4, kind: 'bog', inDirections: [], outDirection: null, waterEdges: [] }] }]);
+
+      await store.bootstrapLiveWorld();
+
+      expect(getIslands).toHaveBeenCalledTimes(2);
+      expect(getTerrainChunks).toHaveBeenCalledTimes(2);
+      expect(store.islands.map((i) => i.id)).toEqual(['new']);
+      expect(store.model!.getBogTile(3, 4)).toMatchObject({ kind: 'bog' });
+    });
+
+    it('throws when the second read misses a chunk too', async () => {
+      const store = await loadStoreModule(false);
+      const { ApiError: MockedApiError } = await import('../api/client');
+      arrangeWorld();
+      getIslands.mockReset().mockResolvedValue([]);
+      getTerrainChunks.mockReset().mockRejectedValue(new MockedApiError(404, { error: 'terrain_chunk_not_found' }));
+
+      await expect(store.bootstrapLiveWorld()).rejects.toMatchObject({ status: 404 });
+
+      expect(getTerrainChunks).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('propagates frozenIslesEnabled onto the world model', async () => {
     const store = await loadStoreModule(false);
 
@@ -1192,10 +1971,193 @@ describe('useWorldStore bootstrapLiveWorld', () => {
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
     });
     getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
 
     await store.bootstrapLiveWorld();
 
     expect(store.model?.isFrozenEnabled()).toBe(true);
+  });
+
+  it('lays every island’s inland lakes over the terrain', async () => {
+    const store = await loadStoreModule(false);
+    listWorlds.mockReset().mockResolvedValue([
+      { id: 'world-1', name: 'Kettil Sea', status: 'Running', joinable: true, joinableReason: 'None', playerCount: 0, maxPlayers: 100, freeSlots: 100, startsAt: null },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([
+      {
+        id: 'island-1',
+        index: 0,
+        name: 'Near',
+        q: 0,
+        r: 0,
+        tileCount: 10,
+        startPositions: [],
+        giants: [],
+        camps: [],
+        wasted: false,
+      },
+    ]);
+    // The lakes ride with the terrain chunks, matched to the island by id, like the bog tiles.
+    getTerrainChunks.mockReset().mockResolvedValue([
+      { id: 'island-1', riverTiles: [], bogTiles: [], inlandLakeTiles: [{ q: 700, r: 700 }] },
+    ]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(store.model?.terrainOf(700, 700)).toBe('inlandlake');
+    expect(store.model?.terrainOf(701, 700)).toBe('sea');
+  });
+
+  // Regression: see 'refreshCampStates' - /islands hides the camps of unseen islands from a caller it cannot identify.
+  it('asks for the islands as the local player, so an account-less player gets the camps of the islands they have seen', async () => {
+    const store = await loadStoreModule(false);
+    // The landing page bootstraps before any realm is known: no `ownerId` yet, the browser's player id stands in.
+    const { usePlayerStore } = await import('./player');
+    expect(store.ownerId).toBeNull();
+    listWorlds.mockReset().mockResolvedValue([
+      {
+        id: 'world-1',
+        name: 'Kettil Sea',
+        status: 'Running',
+        joinable: true,
+        joinableReason: 'None',
+        playerCount: 0,
+        maxPlayers: 100,
+        freeSlots: 100,
+        startsAt: null,
+      },
+    ]);
+    getWorld.mockReset().mockResolvedValue({
+      id: 'world-1',
+      name: 'Kettil Sea',
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'Running',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'None',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    });
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(getIslands).toHaveBeenCalledWith('world-1', usePlayerStore().id);
+  });
+
+  // Regression: a visitor's browser remembered a world that is no longer listed (hidden by an admin). `getWorld`
+  // still answered for it, so the landing page bootstrapped into it, got NoPlotAvailable and showed "Not open yet"
+  // while the newest world was open.
+  function worldResponse(id: string) {
+    return {
+      id,
+      name: id,
+      seed: 1,
+      radius: 30,
+      maxPlayers: 100,
+      status: 'active',
+      islandCount: 1,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      joinable: true,
+      joinableReason: 'none',
+      startsAt: null,
+      endbossTriggered: false,
+      frozenIslesEnabled: false,
+      speedFactor: 1,
+      generation: generationResponse(),
+      movement: { land: {}, sea: {}, riverCrossingCost: 8 },
+    };
+  }
+  const listedNewest = {
+    id: 'world-new',
+    name: 'world-new',
+    status: 'active',
+    joinable: true,
+    joinableReason: 'none',
+    playerCount: 0,
+    maxPlayers: 100,
+    freeSlots: 100,
+    startsAt: null,
+  };
+
+  it('moves a visitor without a settlement off a remembered world that is no longer listed', async () => {
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-old';
+    listWorlds.mockReset().mockResolvedValue([listedNewest]);
+    getWorld.mockReset().mockImplementation(async (id: string) => worldResponse(id));
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(store.worldId).toBe('world-new');
+  });
+
+  it('keeps a remembered world that is still listed, even when a newer one exists', async () => {
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-old';
+    listWorlds.mockReset().mockResolvedValue([{ ...listedNewest, id: 'world-old', name: 'world-old' }, listedNewest]);
+    getWorld.mockReset().mockImplementation(async (id: string) => worldResponse(id));
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(store.worldId).toBe('world-old');
+  });
+
+  it('lists the worlds once when it moves off an unlisted remembered world', async () => {
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-old';
+    listWorlds.mockReset().mockResolvedValue([listedNewest]);
+    getWorld.mockReset().mockImplementation(async (id: string) => worldResponse(id));
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(listWorlds).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a remembered unlisted world for a player who has a settlement there', async () => {
+    const store = await loadStoreModule(false);
+    const { usePlayerStore } = await import('./player');
+    usePlayerStore().foundSettlement('settlement-1');
+    store.worldId = 'world-old';
+    listWorlds.mockReset().mockResolvedValue([listedNewest]);
+    getWorld.mockReset().mockImplementation(async (id: string) => worldResponse(id));
+    getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+
+    await store.bootstrapLiveWorld();
+
+    expect(store.worldId).toBe('world-old');
   });
 });
 
@@ -1203,7 +2165,7 @@ describe('useWorldStore restoreLiveSettlement', () => {
   // Regression: observed live on a preview deployment — a page reload with a
   // stale persisted settlement id (stores/player.ts's bjarnoy.settlementId,
   // for a world/settlement that no longer exists) crashed MapView/
-  // LandingView/ExpansionPanel's mount, because this call had no try/catch
+  // LandingView's mount, because this call had no try/catch
   // at all, unlike refreshLiveSettlement right above.
   it('deselects the settlement and resets onboarding when the backend reports settlement_not_found', async () => {
     const store = await loadStoreModule(false);
@@ -1263,6 +2225,201 @@ function resetFogMocks() {
     .mockReset()
     .mockImplementation(async (_pixels: unknown, width: number, height: number) => ({ width, height, close: vi.fn() }));
 }
+
+describe('useWorldStore fetchFogOverview', () => {
+  const OVERVIEW = { factor: 8, minU: -64, minV: -128, width: 4, height: 6, version: 'v1', png: 'PNG-O' };
+
+  function resetOverviewMocks() {
+    resetFogMocks();
+    getFogOverview.mockReset();
+    decodeMaskPng.mockReset().mockImplementation(async (_png: unknown, w: number, h: number) => new Uint8ClampedArray(w * h * 4));
+  }
+
+  it('is a no-op in demo mode', async () => {
+    resetOverviewMocks();
+    const store = await loadStoreModule(true);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogOverview();
+
+    expect(getFogOverview).not.toHaveBeenCalled();
+    expect(store.fogOverviewBitmap).toBeNull();
+  });
+
+  it('is a no-op before a world/owner is known', async () => {
+    resetOverviewMocks();
+    const store = await loadStoreModule(false);
+
+    await store.fetchFogOverview();
+
+    expect(getFogOverview).not.toHaveBeenCalled();
+  });
+
+  it('stores the decoded overview and its bounds in detailed-texel units', async () => {
+    resetOverviewMocks();
+    getFogOverview.mockResolvedValueOnce({ notModified: false, etag: '"o1"', data: OVERVIEW });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogOverview();
+
+    expect(getFogOverview).toHaveBeenCalledWith('world-1', 'player-1', null);
+    expect(decodeMaskPng).toHaveBeenCalledWith('PNG-O', 4, 6);
+    expect(pixelsToBitmap).toHaveBeenCalledWith(expect.any(Uint8ClampedArray), 4, 6);
+    expect(store.fogOverviewBitmap).not.toBeNull();
+    expect(store.fogOverviewBounds).toEqual({ minU: -64, minV: -128, maxU: -32, maxV: -80, width: 32, height: 48 });
+  });
+
+  it('keeps the held overview on a 304 and sends the ETag it got', async () => {
+    resetOverviewMocks();
+    getFogOverview
+      .mockResolvedValueOnce({ notModified: false, etag: '"o1"', data: OVERVIEW })
+      .mockResolvedValueOnce({ notModified: true });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogOverview();
+    const held = store.fogOverviewBitmap;
+    await store.fetchFogOverview();
+
+    expect(getFogOverview).toHaveBeenLastCalledWith('world-1', 'player-1', '"o1"');
+    expect(store.fogOverviewBitmap).toBe(held);
+    expect(pixelsToBitmap).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the replaced bitmap and keeps the old one when a refetch fails', async () => {
+    resetOverviewMocks();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    getFogOverview
+      .mockResolvedValueOnce({ notModified: false, etag: '"o1"', data: OVERVIEW })
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ notModified: false, etag: '"o2"', data: { ...OVERVIEW, version: 'v2' } });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogOverview();
+    const first = store.fogOverviewBitmap!;
+    await store.fetchFogOverview();
+    expect(store.fogOverviewBitmap).toBe(first);
+    expect(first.close).not.toHaveBeenCalled();
+
+    await store.fetchFogOverview();
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(store.fogOverviewBitmap).not.toBe(first);
+    warn.mockRestore();
+  });
+
+  it('rebuilds the fog coverage when the overview arrives, without touching the window mask', async () => {
+    resetOverviewMocks();
+    getFogChunks.mockResolvedValueOnce(fogChunksResponse(ORIGIN_WINDOW, '"e1"'));
+    // One overview block (u 300..308, v 0..8) fully explored; the rest unknown.
+    const far = { ...OVERVIEW, minU: 300, minV: 0, width: 4, height: 6 };
+    decodeMaskPng.mockImplementation(async (_png: unknown, w: number, h: number) => {
+      const pixels = new Uint8ClampedArray(w * h * 4).fill(255);
+      pixels[0] = 0;
+      return pixels;
+    });
+    getFogOverview.mockResolvedValueOnce({ notModified: false, etag: '"o1"', data: far });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogMask();
+    const windowBitmap = store.fogMaskBitmap;
+    const before = store.fogCoverage!;
+    // Hex (300, -150) has texel (300, 0): past the window, inside the overview's first block.
+    expect(before.isExplored(300, -150)).toBe(false);
+
+    await store.fetchFogOverview();
+
+    expect(store.fogCoverage).not.toBe(before);
+    expect(store.fogCoverage!.isExplored(300, -150)).toBe(true);
+    expect(store.fogCoverage!.isOpaque(300, -150)).toBe(false);
+    expect(store.fogCoverage!.signature).not.toBe(before.signature);
+    // The window texture itself is untouched: same bitmap, not re-stitched.
+    expect(store.fogMaskBitmap).toBe(windowBitmap);
+  });
+
+  it('builds the coverage with the held overview when the window arrives after it', async () => {
+    resetOverviewMocks();
+    const far = { ...OVERVIEW, minU: 300, minV: 0, width: 4, height: 6 };
+    decodeMaskPng.mockImplementation(async (_png: unknown, w: number, h: number) => {
+      const pixels = new Uint8ClampedArray(w * h * 4).fill(255);
+      pixels[0] = 0;
+      return pixels;
+    });
+    getFogOverview.mockResolvedValueOnce({ notModified: false, etag: '"o1"', data: far });
+    getFogChunks.mockResolvedValueOnce(fogChunksResponse(ORIGIN_WINDOW, '"e1"'));
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.fetchFogOverview();
+    expect(store.fogCoverage).toBeNull();
+    await store.fetchFogMask();
+
+    expect(store.fogCoverage!.isExplored(300, -150)).toBe(true);
+  });
+
+  it('drops an overview that resolves after the world switched', async () => {
+    resetOverviewMocks();
+    let resolve!: (value: unknown) => void;
+    getFogOverview.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    const pending = store.fetchFogOverview();
+    store.worldId = 'world-2';
+    resolve({ notModified: false, etag: '"o1"', data: OVERVIEW });
+    await pending;
+
+    expect(store.fogOverviewBitmap).toBeNull();
+    expect(store.fogOverviewBounds).toBeNull();
+    // The stale ETag was not kept either: the new world asks unconditionally.
+    getFogOverview.mockResolvedValueOnce({ notModified: false, etag: '"o2"', data: OVERVIEW });
+    await store.fetchFogOverview();
+    expect(getFogOverview).toHaveBeenLastCalledWith('world-2', 'player-1', null);
+  });
+
+  describe('polling', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('is fetched once at start and then on its own 30 s interval, not on every live poll', async () => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      resetOverviewMocks();
+      getFogChunks.mockResolvedValue(fogChunksResponse(ORIGIN_WINDOW, '"e1"'));
+      getFogOverview.mockResolvedValue({ notModified: true });
+      const store = await loadStoreModule(false);
+      store.worldId = 'world-1';
+      store.ownerId = 'player-1';
+
+      store.startHudSync();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getFogOverview).toHaveBeenCalledTimes(1);
+
+      // Several live polls (4 s) pass without another overview request.
+      await vi.advanceTimersByTimeAsync(28_000);
+      expect(getFogChunks.mock.calls.length).toBeGreaterThan(3);
+      expect(getFogOverview).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(getFogOverview).toHaveBeenCalledTimes(2);
+
+      store.stopHudSync();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(getFogOverview).toHaveBeenCalledTimes(2);
+      warn.mockRestore();
+    });
+  });
+});
 
 describe('useWorldStore fetchFogMask', () => {
   it('is a no-op in demo mode', async () => {
@@ -1567,6 +2724,7 @@ describe('useWorldStore fetchFogMask', () => {
       movement: { land: {}, sea: {}, riverCrossingCost: 8 },
     });
     getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
     listSettlements.mockReset().mockResolvedValue([]);
 
     store.worldId = 'world-1';
@@ -1714,9 +2872,41 @@ describe('useWorldStore joinWorld', () => {
     };
   }
 
+  it('joins the new world even when a bootstrap of the old one is still in flight', async () => {
+    getWorld.mockReset().mockImplementation(async (id: string) => worldFixture(id));
+    let releaseIslands: (value: unknown[]) => void = () => {};
+    getIslands.mockReset()
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseIslands = resolve; }))
+      .mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getWorldMembership.mockReset().mockResolvedValue({ worldId: 'world-2', settlementId: null, settlementName: null });
+    const summary = (id: string) => ({
+      id, name: id, status: 'Running', joinable: true, joinableReason: 'None',
+      playerCount: 0, maxPlayers: 100, freeSlots: 100, startsAt: null,
+    });
+    // The old run sees only world-1; world-2 opens for the join.
+    listWorlds.mockReset().mockResolvedValueOnce([summary('world-1')]).mockResolvedValue([summary('world-1'), summary('world-2')]);
+
+    const store = await loadStoreModule(false);
+    const oldRun = store.bootstrapLiveWorld();
+    await vi.waitFor(() => expect(getIslands).toHaveBeenCalledTimes(1));
+    const join = store.joinWorld('world-2');
+    // Let the join reach its own bootstrap while the old run still waits on its islands.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseIslands([]);
+    await Promise.all([oldRun, join]);
+
+    expect(getWorld).toHaveBeenLastCalledWith('world-2');
+    expect(store.worldId).toBe('world-2');
+    expect(store.liveReady).toBe(true);
+  });
+
   it('switches to a world with an existing realm and restores it immediately', async () => {
     getWorld.mockReset().mockResolvedValue(worldFixture('world-2'));
     getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
     listSettlements.mockReset().mockResolvedValue([]);
     getWorldMembership.mockReset().mockResolvedValue({
       worldId: 'world-2',
@@ -1761,6 +2951,7 @@ describe('useWorldStore joinWorld', () => {
   it('switches to a brand-new world with no realm, leaving no stale state from the previous world behind', async () => {
     getWorld.mockReset().mockResolvedValue(worldFixture('world-3'));
     getIslands.mockReset().mockResolvedValue([]);
+    getTerrainChunks.mockReset().mockResolvedValue([]);
     listSettlements.mockReset().mockResolvedValue([]);
     getSettlement.mockReset();
     getWorldMembership.mockReset().mockResolvedValue({
@@ -1781,7 +2972,7 @@ describe('useWorldStore joinWorld', () => {
       reservedUntil: null,
     };
     store.islands = [
-      { id: 'old-island', index: 0, name: 'Old', q: 0, r: 0, tileCount: 1, startPositions: [], riverTiles: [], giants: [], camps: [], bogTiles: [], wasted: false },
+      { id: 'old-island', index: 0, name: 'Old', q: 0, r: 0, tileCount: 1, giants: [], camps: [], wasted: false },
     ];
     store.armies = [{ id: 'old-army' } as never];
     store.liveReady = true;
@@ -1862,6 +3053,35 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
+  it('trackPoll does not start a poll again while the previous one of the same key is still pending', async () => {
+    const { store } = await loadWithConnection();
+    let finish!: () => void;
+    const first = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const second = vi.fn().mockResolvedValue(undefined);
+
+    const running = store.trackPoll('armies', first);
+    await store.trackPoll('armies', second);
+    expect(second).not.toHaveBeenCalled();
+    // Another key is independent.
+    await store.trackPoll('trade', second);
+    expect(second).toHaveBeenCalledTimes(1);
+
+    finish();
+    await running;
+    await store.trackPoll('armies', second);
+    expect(second).toHaveBeenCalledTimes(2);
+  });
+
+  it('trackPoll frees its key after a failing poll', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store } = await loadWithConnection();
+    await store.trackPoll('renown', vi.fn().mockRejectedValue(new Error('x')));
+    const again = vi.fn().mockResolvedValue(undefined);
+    await store.trackPoll('renown', again);
+    expect(again).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
   it('startHudSync records a failing settlement poll under the "settlement" key', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store, connection } = await loadWithConnection();
@@ -1874,6 +3094,52 @@ describe('useWorldStore poll failure reporting', () => {
     await vi.waitFor(() => expect(connection.issues.settlement?.error).toBe(failure));
     store.stopHudSync();
     warn.mockRestore();
+  });
+
+  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
+  // "Checking your renown…" for anyone who had not opened it.
+  it('startHudSync loads the renown so the founding lock does not stay unknown', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { store } = await loadWithConnection();
+    const renown = { total: 400, requiredForNextSettlement: 300, canFoundAnother: true };
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    getRenown.mockReset().mockResolvedValue(renown);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    store.startHudSync();
+    await vi.waitFor(() => expect(store.hud.renown).toEqual(renown));
+    expect(getRenown).toHaveBeenCalledWith('world-1');
+    store.stopHudSync();
+    warn.mockRestore();
+  });
+
+  it('drops a renown answer that lands after the player switched worlds', async () => {
+    const { store } = await loadWithConnection();
+    let answer: (value: unknown) => void = () => {};
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    getRenown.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    store.worldId = 'world-1';
+
+    const pending = store.refreshRenown();
+    store.worldId = 'world-2';
+    answer({ total: 400, requiredForNextSettlement: 300, canFoundAnother: true });
+    await pending;
+
+    expect(store.hud.renown).toBeNull();
+  });
+
+  // Regression: the landing/onboarding flow runs the same poll for a visitor without a login, and the renown endpoint 401s.
+  it('does not request the renown for an anonymous visitor', async () => {
+    const { store } = await loadWithConnection();
+    getRenown.mockReset();
+    store.worldId = 'world-1';
+
+    await store.refreshRenown();
+
+    expect(getRenown).not.toHaveBeenCalled();
   });
 
   it('reports a failed fog mask fetch under "fogMask" and clears it on the next success', async () => {
@@ -1955,6 +3221,22 @@ describe('useWorldStore claimQuest (onboarding quests)', () => {
     expect(getSettlement).toHaveBeenCalledTimes(1);
     expect(store.hud.quests).toEqual([quest('longhouse2', true, true)]);
     expect(store.hud.resources.wood).toBe(500);
+  });
+
+  it('live: claiming a premium quest marks the signed-in account premium', async () => {
+    claimQuest.mockReset().mockResolvedValue(undefined);
+    getSettlement.mockReset().mockResolvedValue(settlementResponse([], 100));
+    const store = await loadStoreModule(false);
+    register(store);
+    store.ownerId = 'player-1';
+    store.hud.quests = [{ ...quest('register', true), premiumDays: 14 }];
+    const { useAuthStore } = await import('./auth');
+    const auth = useAuthStore();
+    auth.user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+
+    await store.claimQuest('register');
+
+    expect(auth.isPremium).toBe(true);
   });
 
   it('live: a rejected claim propagates and does not refresh', async () => {
@@ -2045,12 +3327,39 @@ describe('useWorldStore refreshCampStates', () => {
 
     await store.refreshCampStates();
 
-    expect(getWorldCamps).toHaveBeenCalledWith('world-1');
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', expect.any(String));
     expect(store.model.campAt({ q: 2, r: 1 })?.empty).toBe(true);
     expect(store.campStatesVersion).toBe(1);
 
     await store.refreshCampStates();
     expect(store.campStatesVersion).toBe(1);
+  });
+
+  // Regression: an account-less player is identified by X-Owner-Id alone, and the server cuts the camps of /islands and
+  // /camps off to the islands the caller has seen: without the header it answered no camps, so the map drew none.
+  it('sends the local player id, which identifies an account-less player to the server', async () => {
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    await store.refreshCampStates();
+
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', 'player-1');
+  });
+
+  // The landing page bootstraps the world before it knows any settlement, so `ownerId` is still null: the browser's own
+  // player id has to identify the caller then (an account-less visitor sees the camps of their pinned island).
+  it('falls back to the browser player id while no realm is loaded yet', async () => {
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    const store = await loadStoreModule(false);
+    const { usePlayerStore } = await import('./player');
+    store.worldId = 'world-1';
+    expect(store.ownerId).toBeNull();
+
+    await store.refreshCampStates();
+
+    expect(getWorldCamps).toHaveBeenCalledWith('world-1', usePlayerStore().id);
   });
 
   it('adds a camp it first learns about from the poll (a newly seen island) with its state', async () => {
@@ -2137,8 +3446,10 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
     const done = store.queueBuildOptimistic('lumberjack', at);
     expect(store.hud.queue).toHaveLength(1);
     expect(store.hud.queue[0]).toMatchObject({ q: 3, r: -2, building: 'lumberjack', state: 'waiting', completesInSeconds: null });
-    // The dial for it has no timing, which the renderer draws as "…".
-    expect(constructionDialsFromQueue(store.hud.queue, Date.now())).toEqual([{ coord: at, startMs: null, endMs: null }]);
+    // The dial for it has no timing and is `pending` (the renderer draws the sweep and dots, not a queue number).
+    expect(constructionDialsFromQueue(store.hud.queue, Date.now())).toEqual([
+      { coord: at, startMs: null, endMs: null, state: 'pending', queuePosition: null, raze: false },
+    ]);
 
     getSettlement.mockResolvedValue(settlementResponse({ queue: [realOrder] }));
     release();
@@ -2163,7 +3474,7 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
 
     await store.queueBuildOptimistic('lumberjack', at, { wood: 100, stone: 50 });
 
-    // Stone stayed at 300 (a reserved waiting order spends nothing yet).
+    // Brick stayed at 300 (a reserved waiting order spends nothing yet).
     expect(store.hud.lastSpend?.cost).toEqual({ wood: 100 });
   });
 
@@ -2228,6 +3539,151 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
     warn.mockRestore();
   });
 
+  describe('razeBuildingLive', () => {
+    const razeOrder = {
+      id: 'raze-1', q: 3, r: -2, building: 'lumberjack', kind: 'raze', targetLevel: 1, state: 'building', slotCost: 1,
+      completesAtGameTime: 'x', completesInSeconds: 90, totalSeconds: 90,
+    };
+
+    async function setupWithLumberjack(level: number) {
+      const store = await setup();
+      razeBuilding.mockReset();
+      store.hud.buildings = [{ q: 3, r: -2, type: 'lumberjack', level }];
+      return store;
+    }
+
+    it('puts a pending raze order (the level after the raze) on the hex while the request runs', async () => {
+      const store = await setupWithLumberjack(2);
+      let release!: () => void;
+      razeBuilding.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
+
+      const done = store.razeBuildingLive(at);
+      expect(store.hud.queue).toHaveLength(1);
+      expect(store.hud.queue[0]).toMatchObject({ q: 3, r: -2, building: 'lumberjack', kind: 'raze', targetLevel: 1, state: 'waiting' });
+
+      getSettlement.mockResolvedValue(settlementResponse({ queue: [razeOrder] }));
+      release();
+      await done;
+      expect(razeBuilding).toHaveBeenCalledWith('settlement-1', { q: 3, r: -2 }, undefined);
+      expect(store.hud.queue.map((o) => o.id)).toEqual(['raze-1']);
+    });
+
+    it('razing level 1 targets level 0, and records no spend (a raze costs nothing)', async () => {
+      const store = await setupWithLumberjack(1);
+      let release!: () => void;
+      razeBuilding.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
+
+      const done = store.razeBuildingLive(at);
+      expect(store.hud.queue[0]).toMatchObject({ kind: 'raze', targetLevel: 0 });
+      getSettlement.mockResolvedValue(settlementResponse({ queue: [] }));
+      release();
+      await done;
+
+      expect(store.hud.lastSpend).toBeNull();
+    });
+
+    it('removes the pending order and rethrows on a refusal, without a refresh', async () => {
+      const store = await setupWithLumberjack(2);
+      const refusal = new Error('This hex already has an order.');
+      razeBuilding.mockRejectedValue(refusal);
+      getSettlement.mockClear();
+
+      await expect(store.razeBuildingLive(at)).rejects.toBe(refusal);
+
+      expect(store.hud.queue).toEqual([]);
+      expect(getSettlement).not.toHaveBeenCalled();
+    });
+
+    it('refuses a hex without a building', async () => {
+      const store = await setup();
+      razeBuilding.mockReset();
+      await expect(store.razeBuildingLive(at)).rejects.toThrow();
+      expect(razeBuilding).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('upgradeBuildingLive', () => {
+    const upgradeOrder = { ...realOrder, id: 'upgrade-1', targetLevel: 3 };
+
+    async function setupWithLumberjack(level: number) {
+      const store = await setup();
+      store.hud.buildings = [{ q: 3, r: -2, type: 'lumberjack', level }];
+      return store;
+    }
+
+    it('puts a pending order for the next level on the hex before the request resolves', async () => {
+      const store = await setupWithLumberjack(2);
+      let release!: () => void;
+      queueBuild.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
+
+      const done = store.upgradeBuildingLive(at);
+      expect(store.hud.queue).toHaveLength(1);
+      expect(store.hud.queue[0]).toMatchObject({ q: 3, r: -2, building: 'lumberjack', kind: 'build', targetLevel: 3, state: 'waiting' });
+      expect(store.hud.queue[0].id.startsWith('pending:')).toBe(true);
+
+      getSettlement.mockResolvedValue(settlementResponse({ wood: 400, queue: [upgradeOrder] }));
+      release();
+      await done;
+      expect(queueBuild).toHaveBeenCalledWith('settlement-1', { building: 'lumberjack', q: 3, r: -2 }, undefined);
+      expect(store.hud.queue.map((o) => o.id)).toEqual(['upgrade-1']);
+    });
+
+    it('targets the level after an upgrade already running on the hex', async () => {
+      const store = await setupWithLumberjack(2);
+      store.hud.queue = [{ ...upgradeOrder, kind: 'build', state: 'building', targetLevel: 3 }];
+      let release!: () => void;
+      queueBuild.mockReturnValue(new Promise<void>((resolve) => (release = resolve)));
+
+      const done = store.upgradeBuildingLive(at);
+      expect(store.hud.queue[1]).toMatchObject({ kind: 'build', targetLevel: 4, state: 'waiting' });
+
+      getSettlement.mockResolvedValue(settlementResponse({ queue: [upgradeOrder] }));
+      release();
+      await done;
+    });
+
+    it('two quick upgrades in a row, the first not answered yet, order level n+1 and then n+2', async () => {
+      const store = await setupWithLumberjack(2);
+      queueBuild.mockReturnValue(new Promise<void>(() => {}));
+
+      void store.upgradeBuildingLive(at);
+      void store.upgradeBuildingLive(at);
+
+      // The second one starts from the first one's optimistic entry, not from the built level.
+      expect(store.hud.queue.map((o) => o.targetLevel)).toEqual([3, 4]);
+      expect(queueBuild).toHaveBeenCalledTimes(2);
+    });
+
+    it('records the confirmed spend for the resources that really dropped', async () => {
+      const store = await setupWithLumberjack(2);
+      queueBuild.mockResolvedValue(undefined);
+      getSettlement.mockResolvedValue(settlementResponse({ wood: 400, queue: [upgradeOrder] }));
+
+      await store.upgradeBuildingLive(at, { wood: 100, stone: 50 });
+
+      expect(store.hud.lastSpend?.cost).toEqual({ wood: 100 });
+    });
+
+    it('removes the pending order and rethrows on a refusal, without a spend or a refresh', async () => {
+      const store = await setupWithLumberjack(2);
+      const refusal = new Error('No free construction slot.');
+      queueBuild.mockRejectedValue(refusal);
+      getSettlement.mockClear();
+
+      await expect(store.upgradeBuildingLive(at, { wood: 100 })).rejects.toBe(refusal);
+
+      expect(store.hud.queue).toEqual([]);
+      expect(store.hud.lastSpend).toBeNull();
+      expect(getSettlement).not.toHaveBeenCalled();
+    });
+
+    it('refuses a hex without a building', async () => {
+      const store = await setup();
+      await expect(store.upgradeBuildingLive(at)).rejects.toThrow();
+      expect(queueBuild).not.toHaveBeenCalled();
+    });
+  });
+
   it('recordSpend ignores an empty cost', async () => {
     const store = await setup();
     store.recordSpend({});
@@ -2239,8 +3695,9 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
 });
 
 describe('useWorldStore live realm membership', () => {
-  const summary = (id: string, mine: boolean, realmId = id) => ({
-    id, realmId, name: id, ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1', mine,
+  const summary = (id: string, mine: boolean, realmId = id, relation: 'guild' | 'treaty' | 'rival' = 'rival') => ({
+    id, realmId, name: id, ownerName: 'Astrid', q: 0, r: 0, labelQ: 0, labelR: 0, longhouseLevel: 1, isBeachCamp: false, islandId: 'island-1', mine,
+    relation: mine ? ('mine' as const) : relation,
   });
 
   it("registers the player's own settlements under the player id and everyone else as rivals", async () => {
@@ -2251,6 +3708,23 @@ describe('useWorldStore live realm membership', () => {
 
     expect(store.model.getSettlement('own-other')?.ownerId).toBe('player-1');
     expect(store.model.getSettlement('rival')?.ownerId).toBe('rival');
+  });
+
+  it('keeps the own, guild or treaty relation on the settlement and leaves rivals without', async () => {
+    const store = await loadStoreModule(false);
+    store.ownerId = 'player-1';
+
+    store.registerSettlementSummaries([
+      summary('mate', false, 'mate', 'guild'),
+      summary('partner', false, 'partner', 'treaty'),
+      summary('rival', false),
+      summary('own-other', true),
+    ]);
+
+    expect(store.model.getSettlement('mate')?.relation).toBe('guild');
+    expect(store.model.getSettlement('partner')?.relation).toBe('treaty');
+    expect(store.model.getSettlement('rival')?.relation).toBeUndefined();
+    expect(store.model.getSettlement('own-other')?.relation).toBe('mine');
   });
 
   it("forwards the response's realm to the model", async () => {
@@ -2357,10 +3831,112 @@ describe('useWorldStore linked realms', () => {
     expect(player.settlementId).toBe('old');
   });
 
+  it('switchToSettlement shows the new realm\'s HUD state at once, not the previous realm\'s, without waiting for a poll', async () => {
+    const store = await loadStoreModule(false);
+    store.liveReady = true;
+    store.worldId = 'world-1';
+    const order = (id: string, building: string) => ({
+      id, q: 1, r: 1, building, kind: 'build' as const, targetLevel: 1, state: 'building' as const,
+      slotCost: 1, completesAtGameTime: null, completesInSeconds: 60, totalSeconds: 60,
+    });
+    const realmA = {
+      ...response('A', 'A', ['A']),
+      buildings: [{ q: 1, r: 0, type: 'sawmill', level: 2 }],
+      queue: [order('order-a', 'sawmill')],
+      resources: { stock: { ...emptyRes }, ratePerHour: { ...emptyRes }, capacity: { ...emptyRes }, reserved: { ...emptyRes, wood: 40 } },
+      construction: { slots: 2, slotsUsed: 1, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 1 },
+      garrison: [{ unit: 'spearman', count: 5 }],
+    };
+    const realmB = {
+      ...response('B', 'B', ['B']),
+      buildings: [{ q: 3, r: 3, type: 'quarry', level: 1 }],
+      queue: [order('order-b', 'quarry')],
+      resources: { stock: { ...emptyRes }, ratePerHour: { ...emptyRes }, capacity: { ...emptyRes }, reserved: { ...emptyRes, stone: 7 } },
+      construction: { slots: 3, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
+      garrison: [{ unit: 'archer', count: 2 }],
+      trainingQueue: [{ id: 'train-b', unit: 'archer', q: 3, r: 3, count: 2, completedCount: 0, startsAtGameTime: '', startsInSeconds: 0, completesAtGameTime: '', completesInSeconds: 5 }],
+    };
+    getSettlement.mockReset().mockImplementation(async (id: string) => (id === 'A' ? realmA : realmB));
+    getTradeBoard.mockReset().mockResolvedValue([]);
+    getMyTradeOffers.mockReset().mockResolvedValue([]);
+    getShipments.mockReset().mockResolvedValue([]);
+    getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+    await store.restoreLiveSettlement('player-1', 'A');
+    store.hud.queue.push(makePendingOrder('tower', { q: 2, r: 2 }));
+    expect(store.hud.queue.some(isPendingOrder)).toBe(true);
+    const poll = vi.spyOn(store, 'refreshLiveSettlement');
+    store.dispatchDraft = { stale: true } as never;
+    store.selectedArmyId = 'army-a';
+    // The army poll the restore of A started has to be done: a poll still running would swallow the one of the switch (trackPoll's in-flight guard).
+    await vi.waitFor(() => expect(store.armiesFetchedAt).toBeGreaterThan(0));
+
+    await store.switchToSettlement('B');
+
+    expect(poll).not.toHaveBeenCalled();
+    expect(store.selectedSettlementId).toBe('B');
+    expect(store.hud.buildings).toEqual(realmB.buildings);
+    expect(store.hud.queue.map((o) => o.id)).toEqual(['order-b']);
+    expect(store.hud.reserved.stone).toBe(7);
+    expect(store.hud.reserved.wood).toBe(0);
+    expect(store.hud.construction.slots).toBe(3);
+    expect(store.hud.garrison).toEqual(realmB.garrison);
+    expect(store.hud.trainingQueue.map((o) => o.id)).toEqual(['train-b']);
+    expect(store.dispatchDraft).toBeNull();
+    expect(store.selectedArmyId).toBeNull();
+    expect(getVisibleArmies).toHaveBeenCalledWith('world-1', expect.anything());
+  });
+
+  it('a poll for the old realm that resolves after a switch does not overwrite the new realm\'s HUD', async () => {
+    const store = await loadStoreModule(false);
+    store.liveReady = true;
+    store.worldId = 'world-1';
+    const realmA = { ...response('A', 'A', ['A']), buildings: [{ q: 1, r: 0, type: 'sawmill', level: 2 }], garrison: [{ unit: 'spearman', count: 5 }] };
+    const realmB = { ...response('B', 'B', ['B']), buildings: [{ q: 3, r: 3, type: 'quarry', level: 1 }], garrison: [{ unit: 'archer', count: 2 }] };
+    getSettlement.mockReset().mockImplementation(async (id: string) => (id === 'A' ? realmA : realmB));
+    getTradeBoard.mockReset().mockResolvedValue([]);
+    getMyTradeOffers.mockReset().mockResolvedValue([]);
+    getShipments.mockReset().mockResolvedValue([]);
+    getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+    await store.restoreLiveSettlement('player-1', 'A');
+    let resolveA!: (v: unknown) => void;
+    getSettlement.mockImplementation((id: string) =>
+      id === 'A' ? new Promise((resolve) => { resolveA = resolve; }) : Promise.resolve(realmB));
+    const stalePoll = store.refreshLiveSettlement();
+
+    await store.switchToSettlement('B');
+    resolveA(realmA);
+    await stalePoll;
+
+    expect(store.selectedSettlementId).toBe('B');
+    expect(store.hud.buildings).toEqual(realmB.buildings);
+    expect(store.hud.garrison).toEqual(realmB.garrison);
+  });
+
+  it('an army poll for the old realm that resolves after a switch leaves the new realm\'s armies alone', async () => {
+    const store = await loadStoreModule(false);
+    store.liveReady = true;
+    store.worldId = 'world-1';
+    getSettlement.mockReset().mockImplementation(async (id: string) => response(id, id, [id]));
+    getTradeBoard.mockReset().mockResolvedValue([]);
+    getMyTradeOffers.mockReset().mockResolvedValue([]);
+    getShipments.mockReset().mockResolvedValue([]);
+    getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+    await store.restoreLiveSettlement('player-1', 'A');
+    let resolveA!: (v: unknown) => void;
+    getVisibleArmies.mockImplementationOnce(() => new Promise((resolve) => { resolveA = resolve; }));
+    const staleArmies = store.refreshArmies();
+
+    await store.switchToSettlement('B');
+    resolveA({ own: [{ id: 'army-a', settlementId: 'A', stacks: [] }], guests: [], foreign: [] });
+    await staleArmies;
+
+    expect(store.armies).toEqual([]);
+  });
+
   it('registerSettlementSummaries stores the realmId', async () => {
     const store = await loadStoreModule(false);
     store.registerSettlementSummaries([
-      { id: 'r2', realmId: 'r1', name: 'Rival', ownerName: 'Bo', q: 5, r: 5, longhouseLevel: 1, islandId: 'i', mine: false },
+      { id: 'r2', realmId: 'r1', name: 'Rival', ownerName: 'Bo', q: 5, r: 5, labelQ: 5, labelR: 5, longhouseLevel: 1, isBeachCamp: false, islandId: 'i', mine: false, relation: 'rival' },
     ]);
 
     expect(store.model.getSettlement('r2')?.realmId).toBe('r1');
@@ -2376,8 +3952,825 @@ describe('useWorldStore linked realms', () => {
     store.model.registerSettlement({ ...settlement('rival-old', 'rival-old'), ownerId: 'rival-old', ownerName: 'Bo', name: 'Rivals' });
     store.model.registerSettlement({ ...settlement('solo', 'solo'), ownerId: 'solo', ownerName: 'Cy', name: 'Solo' });
 
-    const ids = store.listAttackableSettlements().map((s) => s.id).sort();
+    const ids = store.listAttackableSettlements('attack').map((s) => s.id).sort();
 
     expect(ids).toEqual(['rival-old', 'solo']);
+  });
+
+  it('listAttackableSettlements leaves friends out of an attack but keeps them for a support', async () => {
+    // Regression: the Attack target list offered the player's other settlements, guildmates and peace partners, which the server
+    // refuses (CannotAttackFriendlySettlement).
+    const store = await loadStoreModule(false);
+    store.selectedSettlementId = 'home';
+    store.model.registerSettlement(settlement('home', 'home'));
+    store.model.registerSettlement({ ...settlement('other-own', 'other-own'), relation: 'mine' });
+    store.model.registerSettlement({ ...settlement('guildmate', 'guildmate'), ownerId: 'guildmate', relation: 'guild' });
+    store.model.registerSettlement({ ...settlement('peace', 'peace'), ownerId: 'peace', relation: 'treaty' });
+    store.model.registerSettlement({ ...settlement('rival', 'rival'), ownerId: 'rival' });
+
+    expect(store.listAttackableSettlements('attack').map((s) => s.id)).toEqual(['rival']);
+    expect(store.listAttackableSettlements('support').map((s) => s.id).sort()).toEqual(['guildmate', 'other-own', 'peace', 'rival']);
+  });
+});
+
+// The ring's army bubbles open the source picker; a field army picked there composes its order in `fieldOrderDraft`, the home garrison
+// hands over to the dispatch flow the ring used to start directly.
+describe('useWorldStore send picker', () => {
+  function army(id: string, overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      settlementId: 'home-1',
+      mission: 'move',
+      targetSettlementId: null,
+      atHome: false,
+      supporting: false,
+      position: { q: 10, r: 0 },
+      provisions: 100,
+      totalSpeed: 2,
+      totalUpkeepPerHour: 10,
+      stacks: [
+        { unit: 'spearman', count: 6 },
+        { unit: 'archer', count: 4 },
+      ],
+      movement: {
+        departedAt: '2020-01-01T00:00:00Z',
+        path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+        cumulativeHours: [0, 5],
+        edgeHours: [0, 2.5],
+        arrivesAt: '2020-01-01T05:00:00Z', // long arrived: standing
+        returnPath: [],
+        returnCumulativeHours: [],
+        returnEdgeHours: [],
+        turnAroundAt: '2099-01-01T00:00:00Z',
+        returnArrivesAt: '2099-01-02T00:00:00Z',
+        isReturning: false,
+      },
+      ...overrides,
+    };
+  }
+
+  it('opens aimed at the tapped target, with no source selected and no draft running', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.startDispatch();
+
+    store.openSendPicker({ q: 3, r: -2 });
+
+    expect(store.sendPicker).toEqual({ mission: 'move', coord: { q: 3, r: -2 }, targetSettlementId: null, targetRealmId: null, targetBuildingCoord: null, selectedId: null });
+    expect(store.dispatchDraft).toBeNull();
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('home hands over to a dispatch draft with the ring\'s mission and target, and closes the picker', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.openSendPicker({ q: 5, r: 1 }, { mission: 'attack', targetSettlementId: 'enemy-1' });
+
+    store.selectSendSource('home:home-1');
+
+    expect(store.sendPicker).toBeNull();
+    expect(store.dispatchDraft?.mission).toBe('attack');
+    expect(store.dispatchDraft?.targetSettlementId).toBe('enemy-1');
+  });
+
+  // The player's other realm 'other-1': its garrison and field army are sources of the picker like the open realm's.
+  function withOtherRealm(store: Awaited<ReturnType<typeof loadStoreModule>>) {
+    store.otherRealms = [
+      {
+        realmId: 'other-1',
+        name: 'Vik',
+        garrison: [{ unit: 'spearman', count: 5 }],
+        garrisonSpots: [LONGHOUSE_SPOT],
+        buildings: [],
+        availableFood: 123,
+      },
+    ] as never;
+    store.ownArmies = [...store.armies, army('other-army', { settlementId: 'other-1' })] as never;
+  }
+
+  it('another realm\'s home sends a support to the realm that owns the tapped hex, from its own settlement, without changing the open realm', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    withOtherRealm(store);
+    store.openSendPicker({ q: 4, r: 2 }, { targetRealmId: 'home-1', targetBuildingCoord: { q: 4, r: 2 } });
+
+    store.selectSendSource('home:other-1');
+
+    expect(store.dispatchDraft).toMatchObject({
+      mission: 'support',
+      targetSettlementId: 'home-1',
+      targetBuildingCoord: { q: 4, r: 2 },
+      sourceRealmId: 'other-1',
+    });
+    expect(store.dispatchSource).toMatchObject({ realmId: 'other-1', availableFood: 123, garrison: [{ unit: 'spearman', count: 5 }] });
+    expect(store.selectedSettlementId).toBe('home-1');
+  });
+
+  it('the owning realm\'s own home is a plain move there', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    withOtherRealm(store);
+    store.openSendPicker({ q: 4, r: 2 }, { targetRealmId: 'home-1', targetBuildingCoord: { q: 4, r: 2 } });
+
+    store.selectSendSource('home:home-1');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'move', route: [{ q: 4, r: 2 }], sourceRealmId: null });
+  });
+
+  it('another realm\'s field army gets a support field order at the garrison spot; the owning realm\'s army a move', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('own-army')] as never;
+    withOtherRealm(store);
+    store.openSendPicker({ q: 4, r: 2 }, { targetRealmId: 'home-1', targetBuildingCoord: { q: 1, r: 1 } });
+
+    store.selectSendSource('other-army');
+    expect(store.fieldOrderDraft).toMatchObject({
+      armyId: 'other-army',
+      mission: 'support',
+      targetSettlementId: 'home-1',
+      targetBuildingCoord: { q: 1, r: 1 },
+      route: [],
+    });
+
+    store.selectSendSource('own-army');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'own-army', mission: 'move', route: [{ q: 4, r: 2 }], targetSettlementId: null });
+  });
+
+  it('home on a plain move plots the tapped hex as the destination', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.openSendPicker({ q: 3, r: -2 });
+
+    store.selectSendSource('home:home-1');
+
+    expect(store.dispatchDraft?.route).toEqual([{ q: 3, r: -2 }]);
+  });
+
+  it('a standing army is composed with every unit selected (splittable); a marching one moves whole', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [
+      army('standing'),
+      army('marching', { movement: { ...army('x').movement, arrivesAt: '2099-01-01T00:00:00Z' } }),
+    ] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+
+    store.selectSendSource('standing');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'standing', mission: 'move', route: [{ q: 3, r: -2 }], units: { spearman: 6, archer: 4 } });
+
+    store.selectSendSource('marching');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'marching', units: null });
+    expect(store.sendPicker?.selectedId).toBe('marching');
+  });
+
+  it('an attack names its target and leaves the route empty (the server derives the destination)', async () => {
+    getSettlementView.mockReset().mockResolvedValue({ buildings: [] });
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 5, r: 1 }, { mission: 'attack', targetSettlementId: 'enemy-1' });
+
+    store.selectSendSource('a');
+
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'attack', targetSettlementId: 'enemy-1', route: [] });
+  });
+
+  it('a retarget moves the target and re-composes the selected army\'s order for it', async () => {
+    getSettlementView.mockReset().mockResolvedValue({ buildings: [] });
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+    store.selectSendSource('a');
+
+    store.retargetSendPicker({ q: 7, r: 0 });
+    expect(store.sendPicker).toEqual({ mission: 'move', coord: { q: 7, r: 0 }, targetSettlementId: null, targetRealmId: null, targetBuildingCoord: null, selectedId: 'a' });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'a', mission: 'move', route: [{ q: 7, r: 0 }] });
+
+    store.retargetSendPicker({ q: 5, r: 1 }, { mission: 'attack', targetSettlementId: 'enemy-1' });
+    expect(store.sendPicker).toMatchObject({ mission: 'attack', coord: { q: 5, r: 1 }, targetSettlementId: 'enemy-1' });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'a', mission: 'attack', targetSettlementId: 'enemy-1', route: [] });
+  });
+
+  it('a retarget keeps the units the player picked, or drops the army when it cannot go', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+    store.selectSendSource('a');
+    store.setFieldOrderUnitCount('spearman', 2);
+
+    store.retargetSendPicker({ q: 7, r: 0 });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'a', route: [{ q: 7, r: 0 }], units: { spearman: 2, archer: 4 } });
+
+    store.retargetSendPicker({ q: 9, r: 0 }, {}, false);
+    expect(store.sendPicker).toMatchObject({ coord: { q: 9, r: 0 }, selectedId: null });
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('a retarget with no army selected only moves the target', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.openSendPicker({ q: 3, r: -2 }, { mission: 'hunt' });
+
+    store.retargetSendPicker({ q: 1, r: 1 });
+
+    expect(store.sendPicker).toEqual({ mission: 'move', coord: { q: 1, r: 1 }, targetSettlementId: null, targetRealmId: null, targetBuildingCoord: null, selectedId: null });
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('unselecting drops the field order but keeps the picker open', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+    store.selectSendSource('a');
+
+    store.selectSendSource(null);
+
+    expect(store.fieldOrderDraft).toBeNull();
+    expect(store.sendPicker).not.toBeNull();
+  });
+
+  it('closing drops the order it was composing', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+    store.selectSendSource('a');
+
+    store.closeSendPicker();
+
+    expect(store.sendPicker).toBeNull();
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('the unit count is clamped to what the army holds', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.ownArmies = store.armies = [army('a')] as never;
+    store.openSendPicker({ q: 3, r: -2 });
+    store.selectSendSource('a');
+
+    store.setFieldOrderUnitCount('spearman', 99);
+    expect(store.fieldOrderDraft?.units?.spearman).toBe(6);
+    store.setFieldOrderUnitCount('spearman', -3);
+    expect(store.fieldOrderDraft?.units?.spearman).toBe(0);
+  });
+});
+
+describe('useWorldStore confirmFieldOrder from the send picker', () => {
+  async function composed(mission: 'move' | 'attack' = 'move') {
+    const store = await loadStoreModule(false);
+    store.selectedSettlementId = 'home-1';
+    fieldOrderArmy.mockReset().mockResolvedValue({});
+    store.ownArmies = store.armies = [
+      {
+        id: 'a',
+        settlementId: 'home-1',
+        mission: 'move',
+        targetSettlementId: null,
+        atHome: false,
+        supporting: false,
+        position: { q: 10, r: 0 },
+        provisions: 100,
+        totalSpeed: 2,
+        totalUpkeepPerHour: 10,
+        stacks: [
+          { unit: 'spearman', count: 6 },
+          { unit: 'archer', count: 4 },
+        ],
+        movement: {
+          departedAt: '2020-01-01T00:00:00Z',
+          path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+          cumulativeHours: [0, 5],
+          edgeHours: [0, 2.5],
+          arrivesAt: '2020-01-01T05:00:00Z',
+          returnPath: [],
+          returnCumulativeHours: [],
+          returnEdgeHours: [],
+          turnAroundAt: '2099-01-01T00:00:00Z',
+          returnArrivesAt: '2099-01-02T00:00:00Z',
+          isReturning: false,
+        },
+      },
+    ] as never;
+    if (mission === 'attack') {
+      getSettlementView.mockReset().mockResolvedValue({ buildings: [] });
+      store.openSendPicker({ q: 5, r: 1 }, { mission: 'attack', targetSettlementId: 'enemy-1' });
+    } else {
+      store.openSendPicker({ q: 3, r: -2 });
+    }
+    store.selectSendSource('a');
+    return store;
+  }
+
+  it('sends the whole army without a units list when every unit is selected', async () => {
+    const store = await composed();
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy).toHaveBeenCalledWith('a', { destination: { q: 3, r: -2 }, mission: 'move' }, undefined);
+    expect(store.fieldOrderDraft).toBeNull();
+    expect(store.sendPicker).toBeNull();
+  });
+
+  it('splits: only the chosen units leave', async () => {
+    const store = await composed();
+    store.setFieldOrderUnitCount('archer', 0);
+    store.setFieldOrderUnitCount('spearman', 2);
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy.mock.calls[0]![1]).toEqual({
+      destination: { q: 3, r: -2 },
+      mission: 'move',
+      units: [{ unit: 'spearman', count: 2 }],
+    });
+  });
+
+  it('an attack sends the target settlement and the preferred building, not a destination', async () => {
+    const store = await composed('attack');
+    store.setActiveTargetBuilding({ q: 4, r: 4 });
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy.mock.calls[0]![1]).toEqual({
+      mission: 'attack',
+      targetSettlementId: 'enemy-1',
+      targetBuildingCoord: { q: 4, r: 4 },
+    });
+  });
+
+  it('with no unit left it sends nothing and says so', async () => {
+    const store = await composed();
+    store.setFieldOrderUnitCount('archer', 0);
+    store.setFieldOrderUnitCount('spearman', 0);
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy).not.toHaveBeenCalled();
+    expect(store.fieldOrderDraft?.error).toBeTruthy();
+  });
+
+  it('keeps the order open with the server\'s reason when it is refused', async () => {
+    const store = await composed();
+    const { ApiError } = await import('../api/client');
+    fieldOrderArmy.mockReset().mockRejectedValue(new ApiError(409, { title: 'Refused.', detail: 'x', rejection: 'UnreachableLeg' }));
+
+    await store.confirmFieldOrder();
+
+    expect(store.fieldOrderDraft?.error).toBe("No land route: mountains and wide rivers can't be crossed.");
+    expect(store.sendPicker).not.toBeNull();
+  });
+});
+
+// The send picker lists the garrison and field armies of every realm the player owns: the store keeps them for the realms other than the
+// open one, and a dispatch from such a realm's garrison goes to that realm's own settlement.
+describe('useWorldStore other realms as send sources', () => {
+  // The own-settlements list is an authorized endpoint: the tests that read it run as a logged-in player (the module registry is reset per
+  // store load, so the auth store has to be the one loaded after it).
+  async function loggedIn() {
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'ragnar', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null } as never;
+  }
+
+  function summary(id: string, realmId: string, name: string) {
+    return { id, realmId, name, mine: true };
+  }
+  function realmResponse(id: string, name: string, garrison: { unit: string; count: number }[]) {
+    return {
+      id,
+      name,
+      garrison,
+      garrisonSpots: [{ ...LONGHOUSE_SPOT, stacks: garrison }],
+      buildings: [],
+      resources: { available: { food: 77 } },
+    };
+  }
+
+  it('reads the garrison of each other realm, one entry per realm, and skips the open one and its linked members', async () => {
+    const store = await loadStoreModule(false);
+    await loggedIn();
+    store.worldId = 'w1';
+    store.selectedSettlementId = 'open';
+    listMySettlements.mockReset().mockResolvedValue([
+      summary('open', 'open', 'Bjarnoy'),
+      summary('open-new', 'open', 'Bjarnoy'),
+      summary('far', 'far', 'Vik'),
+      summary('far-new', 'far', 'Vik'),
+    ]);
+    getSettlement.mockReset().mockImplementation(async (id: string) => realmResponse(id, 'Vik', [{ unit: 'spearman', count: 4 }]));
+    getVisibleArmies.mockReset();
+
+    await store.refreshOtherRealms();
+
+    expect(getSettlement).toHaveBeenCalledTimes(1);
+    expect(getSettlement.mock.calls[0]![0]).toBe('far');
+    expect(store.otherRealms).toEqual([
+      {
+        realmId: 'far',
+        name: 'Vik',
+        garrison: [{ unit: 'spearman', count: 4 }],
+        garrisonSpots: [expect.objectContaining({ kind: 'longhouse' })],
+        buildings: [],
+        availableFood: 77,
+        available: expect.objectContaining({ food: 77 }),
+      },
+    ]);
+    expect(store.sendRealms.map((r) => [r.realmId, r.current])).toEqual([['open', true], ['far', false]]);
+    // The armies are not read per realm any more: they come with the one read of the world's armies.
+    expect(getVisibleArmies).not.toHaveBeenCalled();
+  });
+
+  it("keeps a realm's last snapshot when its read fails, and drops a realm the player no longer has", async () => {
+    const store = await loadStoreModule(false);
+    await loggedIn();
+    store.worldId = 'w1';
+    store.selectedSettlementId = 'open';
+    listMySettlements.mockReset().mockResolvedValue([summary('a', 'a', 'A'), summary('b', 'b', 'B')]);
+    getSettlement.mockReset().mockImplementation(async (id: string) => realmResponse(id, id, [{ unit: 'spearman', count: 1 }]));
+    await store.refreshOtherRealms();
+    // One read of the player's settlements feeds both the header's realm list and the other-realm snapshots.
+    expect(listMySettlements).toHaveBeenCalledTimes(1);
+    expect(store.realmList.map((r) => r.id)).toEqual(['a', 'b']);
+
+    getSettlement.mockReset().mockImplementation(async (id: string) => {
+      if (id === 'a') throw new Error('boom');
+      return realmResponse(id, id, [{ unit: 'spearman', count: 9 }]);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await store.refreshOtherRealms();
+    expect(store.otherRealms.map((r) => [r.realmId, r.garrison[0]!.count])).toEqual([['a', 1], ['b', 9]]);
+
+    listMySettlements.mockReset().mockResolvedValue([summary('b', 'b', 'B')]);
+    await store.refreshOtherRealms();
+    warn.mockRestore();
+    expect(store.otherRealms.map((r) => r.realmId)).toEqual(['b']);
+  });
+
+  it('reads nothing for a visitor who is not logged in (the endpoint would 401)', async () => {
+    const store = await loadStoreModule(false);
+    store.worldId = 'w1';
+    store.selectedSettlementId = 'open';
+    listMySettlements.mockReset();
+
+    await store.refreshOtherRealms();
+
+    expect(listMySettlements).not.toHaveBeenCalled();
+    expect(store.otherRealms).toEqual([]);
+  });
+
+  it('reads nothing in demo mode', async () => {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'open';
+    listMySettlements.mockReset();
+
+    await store.refreshOtherRealms();
+
+    expect(listMySettlements).not.toHaveBeenCalled();
+  });
+
+  it("a dispatch from another realm's garrison posts to that realm's settlement, with that realm's spots, and keeps the open realm", async () => {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+    store.worldId = 'w1';
+    store.selectedSettlementId = 'open';
+    store.hud.garrisonSpots = [];
+    store.otherRealms = [
+      {
+        realmId: 'far',
+        name: 'Vik',
+        garrison: [{ unit: 'spearman', count: 4 }],
+        garrisonSpots: [{ ...LONGHOUSE_SPOT, q: 20, r: 20, stacks: [{ unit: 'spearman', count: 4 }] }],
+        buildings: [],
+        availableFood: 77,
+      },
+    ] as never;
+    // The refresh after the dispatch is not under test here.
+    vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue();
+    store.startDispatchAt({ q: 3, r: 3 }, { sourceRealmId: 'far' });
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+    store.dispatchDraft!.provisions = 5;
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).toHaveBeenCalledTimes(1);
+    expect(dispatchArmy.mock.calls[0]![0]).toBe('far');
+    expect(dispatchArmy.mock.calls[0]![1].from).toEqual([{ spot: { q: 20, r: 20 }, units: [{ unit: 'spearman', count: 2 }] }]);
+    expect(store.selectedSettlementId).toBe('open');
+  });
+
+  it('refuses a dispatch whose source realm is gone instead of sending it from the open realm', async () => {
+    const store = await loadStoreModule(false);
+    dispatchArmy.mockReset().mockResolvedValue({});
+    store.selectedSettlementId = 'open';
+    store.startDispatchAt({ q: 3, r: 3 }, { sourceRealmId: 'gone' });
+    store.dispatchDraft!.unitCounts = { spearman: 2 };
+
+    await store.confirmDispatch();
+
+    expect(dispatchArmy).not.toHaveBeenCalled();
+    expect(store.dispatchDraft!.error).not.toBeNull();
+  });
+});
+
+describe('useWorldStore renameSettlement', () => {
+  function register(store: Awaited<ReturnType<typeof loadStoreModule>>) {
+    store.model.registerSettlement({
+      id: 'settlement-1',
+      ownerId: 'player-1',
+      ownerName: 'Astrid',
+      name: "Astrid's realm",
+      q: 0,
+      r: 0,
+      level: 1,
+      resources: { wood: 0, stone: 0, food: 0, iron: 0 },
+      rates: { wood: 0, stone: 0, food: 0, iron: 0 },
+      foundedAt: Date.now(),
+    });
+    store.selectedSettlementId = 'settlement-1';
+    store.ownerId = 'player-1';
+    store.syncHud();
+  }
+
+  it('live: puts the name to the backend and shows the name it stored, in the model and the bar', async () => {
+    renameSettlement.mockReset().mockResolvedValue({ name: 'Nyhavn' });
+    const store = await loadStoreModule(false);
+    register(store);
+
+    await store.renameSettlement('  Nyhavn ');
+
+    expect(renameSettlement).toHaveBeenCalledWith('settlement-1', 'Nyhavn', 'player-1');
+    expect(store.model.getSettlement('settlement-1')?.name).toBe('Nyhavn');
+    expect(store.hud.settlementName).toBe('Nyhavn');
+  });
+
+  it('live: a refusal propagates and leaves the name alone', async () => {
+    renameSettlement.mockReset().mockRejectedValue(new Error('nope'));
+    const store = await loadStoreModule(false);
+    register(store);
+
+    await expect(store.renameSettlement('Nyhavn')).rejects.toThrow('nope');
+    expect(store.hud.settlementName).toBe("Astrid's realm");
+  });
+
+  it('demo: renames the local model without a backend call', async () => {
+    renameSettlement.mockReset();
+    const store = await loadStoreModule(true);
+    register(store);
+
+    await store.renameSettlement(' Nyhavn ');
+
+    expect(renameSettlement).not.toHaveBeenCalled();
+    expect(store.hud.settlementName).toBe('Nyhavn');
+  });
+});
+
+// "Send settlers" / "Land here" / "Settle here" / "Set up camp": the store starts the founding from whoever can do it.
+describe('useWorldStore startFoundingAt', () => {
+  const GONE = '2020-01-01T05:00:00Z'; // long arrived: standing
+  function field(id: string, stacks: { unit: string; count: number }[], overrides: Record<string, unknown> = {}) {
+    return {
+      id,
+      settlementId: 'home-1',
+      mission: 'move',
+      targetSettlementId: null,
+      atHome: false,
+      supporting: false,
+      position: { q: 10, r: 0 },
+      provisions: 100,
+      loot: { wood: 0, stone: 0, food: 0, iron: 0 },
+      totalSpeed: 2,
+      totalUpkeepPerHour: 10,
+      stacks,
+      movement: {
+        departedAt: '2020-01-01T00:00:00Z',
+        path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+        cumulativeHours: [0, 5],
+        edgeHours: [0, 2.5],
+        arrivesAt: GONE,
+        returnPath: [],
+        returnCumulativeHours: [],
+        returnEdgeHours: [],
+        turnAroundAt: '2099-01-01T00:00:00Z',
+        returnArrivesAt: '2099-01-02T00:00:00Z',
+        isReturning: false,
+      },
+      ...overrides,
+    };
+  }
+  const SETTLERS = [{ unit: 'settler', count: 6 }, { unit: 'spearman', count: 3 }];
+  const NO_STOCK = { wood: 0, stone: 0, food: 0, iron: 0 };
+
+  async function setup() {
+    const store = await loadStoreModule(true);
+    store.selectedSettlementId = 'home-1';
+    store.hud.garrison = [];
+    store.hud.available = { ...NO_STOCK };
+    return store;
+  }
+
+  it('one realm garrison with five settlers starts its dispatch form directly', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 7 }];
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toBeNull();
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', route: [{ q: 3, r: 1 }], sourceRealmId: null, unitCounts: { settler: 5 } });
+  });
+
+  it('a lone other realm with the settlers starts from that realm', async () => {
+    const store = await setup();
+    store.otherRealms = [
+      { realmId: 'other-1', name: 'Vik', garrison: [{ unit: 'settler', count: 5 }], garrisonSpots: [], buildings: [], availableFood: 10, available: { ...NO_STOCK }, armies: [] },
+    ] as never;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found', sourceRealmId: 'other-1' });
+  });
+
+  it('a lone field army with the settlers opens the picker with it selected, every unit chosen', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', selectedId: 'walker' });
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', mission: 'found', route: [{ q: 3, r: 1 }], units: { settler: 6, spearman: 3 } });
+  });
+
+  it('a marching army goes whole', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS, { movement: { ...field('x', []).movement, arrivesAt: '2099-01-01T00:00:00Z' } })] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'walker', units: null });
+  });
+
+  it('two sources open the picker for the mission without choosing', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'found', coord: { q: 3, r: 1 }, selectedId: null });
+    expect(store.dispatchDraft).toBeNull();
+    expect(store.fieldOrderDraft).toBeNull();
+  });
+
+  it('an army standing on the hex takes it over the other sources', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('here', SETTLERS), field('elsewhere', SETTLERS, { position: { q: 20, r: 0 }, movement: { ...field('x', []).movement, path: [{ q: 0, r: 0 }, { q: 20, r: 0 }] } })] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 10, r: 0 }, 'found');
+
+    expect(store.sendPicker?.selectedId).toBe('here');
+    expect(store.fieldOrderDraft).toMatchObject({ armyId: 'here', route: [{ q: 10, r: 0 }] });
+  });
+
+  it('an army without a home, or one with fewer than five settlers, is no source', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'settler', count: 5 }];
+    store.armies = [field('homeless', SETTLERS, { settlementId: null }), field('few', [{ unit: 'settler', count: 4 }])] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    expect(store.dispatchDraft).toMatchObject({ mission: 'found' });
+    expect(store.sendPicker).toBeNull();
+  });
+
+  it('a camp needs the builders and its cost: at home in the stock, in a field army in its loot', async () => {
+    const store = await setup();
+    store.hud.garrison = [{ unit: 'campbuilder', count: 2 }];
+    store.hud.available = { wood: 199, stone: 100, food: 0, iron: 0 };
+    store.armies = [
+      field('poor', [{ unit: 'campbuilder', count: 2 }]),
+      field('rich', [{ unit: 'campbuilder', count: 2 }], { loot: { wood: 200, stone: 100, food: 0, iron: 0 } }),
+    ] as never;
+    store.ownArmies = store.armies;
+
+    store.startFoundingAt({ q: 3, r: 1 }, 'setupcamp');
+
+    expect(store.sendPicker).toMatchObject({ mission: 'setupcamp', selectedId: 'rich' });
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'setupcamp', route: [{ q: 3, r: 1 }], units: { campbuilder: 2 } });
+  });
+
+  it('settlers cannot be trimmed below five, camp builders below two', async () => {
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.ownArmies = store.armies;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+
+    store.setFieldOrderUnitCount('settler', 1);
+    store.setFieldOrderUnitCount('spearman', 1);
+
+    expect(store.fieldOrderDraft?.units).toEqual({ settler: 5, spearman: 1 });
+
+    store.setFieldOrderUnitCount('settler', 99);
+    expect(store.fieldOrderDraft?.units?.settler).toBe(6);
+  });
+
+  it('confirming sends the found order with the chosen units', async () => {
+    fieldOrderArmy.mockReset().mockResolvedValue({});
+    const store = await setup();
+    store.armies = [field('walker', SETTLERS)] as never;
+    store.ownArmies = store.armies;
+    store.startFoundingAt({ q: 3, r: 1 }, 'found');
+    store.setFieldOrderUnitCount('spearman', 0);
+
+    await store.confirmFieldOrder();
+
+    expect(fieldOrderArmy).toHaveBeenCalledWith(
+      'walker',
+      { destination: { q: 3, r: 1 }, mission: 'found', units: [{ unit: 'settler', count: 6 }] },
+      undefined,
+    );
+  });
+});
+
+// "Move on" on the army panel composes a plain move; an army that holds settlers or camp builders can switch it to a founding or a camp.
+describe('useWorldStore setFieldOrderMission', () => {
+  const standing = {
+    id: 'walker',
+    settlementId: 'home-1',
+    mission: 'move',
+    targetSettlementId: null,
+    atHome: false,
+    supporting: false,
+    position: { q: 10, r: 0 },
+    loot: { wood: 200, stone: 100, food: 0, iron: 0 },
+    movement: {
+      departedAt: '2020-01-01T00:00:00Z',
+      path: [{ q: 0, r: 0 }, { q: 10, r: 0 }],
+      cumulativeHours: [0, 5],
+      edgeHours: [0, 2.5],
+      arrivesAt: '2020-01-01T05:00:00Z',
+      returnPath: [],
+      returnCumulativeHours: [],
+      returnEdgeHours: [],
+      turnAroundAt: '2099-01-01T00:00:00Z',
+      returnArrivesAt: '2099-01-02T00:00:00Z',
+      isReturning: false,
+    },
+  };
+
+  it('keeps the route and lifts the split to five settlers when switching to Settle, and back to a plain move', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 8 }, { unit: 'spearman', count: 6 }] }] as never;
+    store.ownArmies = store.armies;
+    store.startFieldOrder('walker');
+    store.addFieldOrderWaypoint({ q: 11, r: 0 });
+    store.fieldOrderDraft!.units = { settler: 2, spearman: 6 };
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'found', route: [{ q: 11, r: 0 }], units: { settler: 5, spearman: 6 } });
+    store.setFieldOrderUnitCount('settler', 1);
+    expect(store.fieldOrderDraft!.units!.settler).toBe(5);
+
+    store.setFieldOrderMission('move');
+    expect(store.fieldOrderDraft).toMatchObject({ mission: 'move', route: [{ q: 11, r: 0 }] });
+  });
+
+  it('switches to Set up camp only for an army with two builders and a camp cost in its loot', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [
+      { ...standing, id: 'camp', stacks: [{ unit: 'campbuilder', count: 3 }] },
+      { ...standing, id: 'poor', stacks: [{ unit: 'campbuilder', count: 3 }], loot: { wood: 10, stone: 0, food: 0, iron: 0 } },
+    ] as never;
+    store.ownArmies = store.armies;
+
+    store.startFieldOrder('camp');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('setupcamp');
+    expect(store.fieldOrderDraft!.units).toBeNull();
+
+    store.startFieldOrder('poor');
+    store.setFieldOrderMission('setupcamp');
+    expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+
+  it('ignores Settle for an army without five settlers', async () => {
+    const store = await loadStoreModule(true);
+    store.armies = [{ ...standing, stacks: [{ unit: 'settler', count: 4 }] }] as never;
+    store.ownArmies = store.armies;
+    store.startFieldOrder('walker');
+
+    store.setFieldOrderMission('found');
+
+    expect(store.fieldOrderDraft!.mission).toBe('move');
   });
 });

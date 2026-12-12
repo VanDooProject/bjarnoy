@@ -79,11 +79,17 @@ public class ShipmentEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid OfferId { get; set; }
+    /// <summary>The offer this trade came from; null once the offer is gone (it is deleted with its poster's settlement, the carts go on).</summary>
+    public Guid? OfferId { get; set; }
 
-    public Guid FromSettlementId { get; set; }
+    /// <summary>The sending settlement; null once it no longer exists (its Longhouse was destroyed). The cargo still arrives.</summary>
+    public Guid? FromSettlementId { get; set; }
 
-    public Guid ToSettlementId { get; set; }
+    /// <summary>
+    /// The receiving settlement; null once it no longer exists. The carts still travel the whole way and the cargo is lost when they
+    /// arrive (<c>docs/design/economy.md</c>).
+    /// </summary>
+    public Guid? ToSettlementId { get; set; }
 
     public TradeResource CargoResource { get; set; }
 
@@ -118,7 +124,7 @@ public class ShipmentEntity
 
     /// <summary>Rebuilds the frozen movement — recomputes identically from the stored endpoints and departure instant.</summary>
     public Shipment ToDomain() => Shipment.Create(
-        Id, OfferId, FromSettlementId, ToSettlementId,
+        Id, OfferId!.Value, FromSettlementId!.Value, ToSettlementId!.Value,
         new HexCoord(FromQ, FromR), new HexCoord(ToQ, ToR),
         CargoResource, CargoAmount, DepartedAt);
 }
@@ -135,6 +141,21 @@ public class TradeReportEntity
     public Guid PosterSettlementId { get; set; }
 
     public Guid AcceptorSettlementId { get; set; }
+
+    /// <summary>The world the trade happened in; scopes the per-player inbox.</summary>
+    public Guid WorldId { get; set; }
+
+    /// <summary>The poster's player (<c>SettlementEntity.OwnerId</c>). A report belongs to the players, not to a settlement.</summary>
+    public string PosterOwnerId { get; set; } = string.Empty;
+
+    /// <summary>The acceptor's player; see <see cref="PosterOwnerId"/>.</summary>
+    public string AcceptorOwnerId { get; set; } = string.Empty;
+
+    /// <summary>Wall time the poster's player first opened it; null = unread.</summary>
+    public DateTimeOffset? PosterReadAt { get; set; }
+
+    /// <summary>Wall time the acceptor's player first opened it; null = unread.</summary>
+    public DateTimeOffset? AcceptorReadAt { get; set; }
 
     public TradeResource OfferedResource { get; set; }
 

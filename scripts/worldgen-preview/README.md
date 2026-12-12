@@ -43,6 +43,13 @@ acceptance statistics over several seeds: rivers, outlets and merges per island 
 lengths, river/widen/stream tile shares, river-width Straight tiles per island, truncated and dropped branches, inland
 mouths and parallel runs. `--islands` also dumps the per-island numbers as JSON.
 
+`npx tsx ../../scripts/worldgen-preview/mountain-stats.ts --seeds 1-8 --radius 1000` (from `src/frontend`) runs the
+same worlds with generation version 1 and version 2 and prints a Markdown table (v1 | v2): mountain share,
+springs and rivers per island, river tiles standing on mountains (v2: gorge tiles only), land cut off by mountains and
+wide rivers (the `pathing-stats` definition, regions of 10+ hexes counted apart), valley candidates, dropped and
+truncated rivers and wall time per seed, plus the v2 pieces per size and kind and the look and tier of the springs
+that start a river. It takes several minutes (about 4 minutes per version for seeds 1-8).
+
 ## Adding a layer
 
 A layer is an entry in `LAYERS` in `layers.ts`: an id, a description, its legend entries and a
@@ -137,8 +144,8 @@ scenarios, all on seed 11 at radius 1000 (g on seeds 1 and 5):
 
 | file | shows |
 | --- | --- |
-| `a-wide-river-vs-stream` | route A across a wide river walks 24 steps round to where it starts as a stream (cost 36.2, was 11.1); route B across a stream goes straight over at +8, same as before |
-| `b-mountains-block` | mountains impassable: the route round a horseshoe ridge is 25 steps instead of 8 |
+| `a-wide-river-vs-stream` | route A across a wide river walks 30 steps round to where it starts as a stream (cost 45.3, was 10.5); route B across a stream goes straight over at +8, same as before |
+| `b-mountains-block` | mountains impassable: the route round the ridge is 20 steps instead of 8 |
 | `c-sea-end-seals` | wall from a wide river to the sea, ending in `palisade_end_coast`, with a gate: the enemy has no route in, the friendly army walks through the gate |
 | `d-land-end-at-coast` | the same wall with a plain land end: the enemy walks over the half-open end at a penalty (see below) |
 | `d2-land-end-one-short` | the same wall one hex short of the coast: round the end or over it, whichever is cheaper |

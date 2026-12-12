@@ -1,15 +1,65 @@
 {
   "region": "Intro",
   "skip": "Überspringen",
+  "pause": "Pause",
+  "resume": "Weiter",
+  "soundOn": "Ton einschalten",
+  "soundOff": "Ton ausschalten",
+  "timeline": "Zeitleiste",
+  "volume": "Lautstärke",
+  "timelineValue": "{chapter}, {time} von {total}",
+  "chapters": {
+    "fire": "Am Feuer",
+    "prophecy": "Die Weissagung",
+    "sending": "Die Aussendung",
+    "ravens": "Die Raben",
+    "hold": "Im Nebel",
+    "landfall": "Landung"
+  },
+  "loadGroups": {
+    "voices": "Stimmen",
+    "terrain": "Gelände",
+    "buildings": "Gebäude",
+    "animations": "Animationen"
+  },
+  "login": "Anmelden",
+  "howToPlay": "So wird gespielt",
+  "enterWorld": "Zur Welt",
   "play": "Saga abspielen",
+  "playIntro": "Intro abspielen",
+  "startPage": "Startseite",
   "backToDocs": "Zurück zur Doku",
   "enterGame": "Zum Spiel",
+  "landing": {
+    "tagline": "Ein Wikinger-Aufbauspiel im Browser für viele Spieler.",
+    "features": {
+      "multiplayer": {
+        "title": "Mehrspieler",
+        "text": "Jede andere Siedlung auf der Insel gehört einem echten Spieler. Tritt seiner Gilde bei oder überfalle ihn."
+      },
+      "noPayToWin": {
+        "title": "Kein Pay-to-Win",
+        "text": "Premium unterstützt das Spiel und bringt nur Komfortfunktionen."
+      },
+      "adFree": {
+        "title": "Werbefrei",
+        "text": "Ein Indie-Spiel ohne Werbung."
+      }
+    },
+    "hear": "Saga anhören",
+    "muted": "oder ohne Ton abspielen",
+    "map": "Zur Karte",
+    "mapLoading": "Zur Karte · lädt {pct} %",
+    "mapArmed": "Öffnet, sobald geladen · {pct} %",
+    "ready": "bereit",
+    "impressum": "Impressum"
+  },
   "beats": {
-    "fire": "Am Feuer des Skalden",
-    "prophecy": "Die Prophezeiung",
-    "ravens": "Die Raben",
-    "sending": "Die Aussendung",
-    "hold": "Langschiff im Nebel",
+    "fire": "Hör zu! Rück näher ans Feuer und erfahre, wie die Jarle ihre Heimat verloren.",
+    "prophecy": "Die Seher sahen es voraus: Ihre Hallen würden brennen, und das Meer würde das Land verschlingen.",
+    "ravens": "Die Raben kehrten zurück und brachten Kunde: Bjarnøy ist nicht leer. Unter dem Meer schlafen die Riesen.",
+    "sending": "Der Jarl legte seinen einzigen Sohn in deine Hände. Mit dem Jungen segelt sein ganzes Geschlecht, und du hast geschworen, ihn an eine neue Küste zu bringen.",
+    "hold": "Die Küste lag hinter uns. Vor uns nur Nebel, der Schlag der Ruder und der Junge am Bug.",
     "landfall": "Land!"
   }
 }

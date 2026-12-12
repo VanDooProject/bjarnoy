@@ -18,6 +18,8 @@ public sealed record AdminWorldResponse(
     DateTimeOffset? StartsAt,
     bool JoinsClosed,
     bool FrozenIslesEnabled,
+    string MountainStyle,
+    bool RenownFollowsSpeed,
     bool Hidden,
     DateTimeOffset? EndbossAt,
     DateTimeOffset? EndbossTriggeredAt,
@@ -25,7 +27,8 @@ public sealed record AdminWorldResponse(
     DateTimeOffset RunStateSince,
     DateTimeOffset CreatedAt,
     int Seed,
-    WorldGenerationSettingsResponse Generation)
+    WorldGenerationSettingsResponse Generation,
+    string? CreationError)
 {
     public static AdminWorldResponse From(WorldEntity world, int playerCount, SpawnCapacity spawns)
     {
@@ -43,6 +46,8 @@ public sealed record AdminWorldResponse(
             world.StartsAt,
             world.JoinsClosed,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
+            world.RenownFollowsSpeed,
             world.Hidden,
             world.EndbossAt,
             world.EndbossTriggeredAt,
@@ -50,7 +55,8 @@ public sealed record AdminWorldResponse(
             world.RunStateSince,
             world.CreatedAt,
             world.Seed,
-            WorldGenerationSettingsResponse.From(world.ToGenerationOptions()));
+            WorldGenerationSettingsResponse.From(world.ToGenerationOptions()),
+            world.CreationError);
     }
 }
 
@@ -85,7 +91,8 @@ public sealed record WorldGenerationSettingsResponse(
     double ForestRockiness,
     int MinimumIslandTiles,
     double IslandMaxReach,
-    double IslandMinGap)
+    double IslandMinGap,
+    int GenerationVersion)
 {
     public static WorldGenerationSettingsResponse From(WorldGenerationOptions options)
     {
@@ -114,7 +121,8 @@ public sealed record WorldGenerationSettingsResponse(
             options.ForestRockiness,
             options.MinimumIslandTiles,
             options.IslandMaxReach,
-            options.IslandMinGap);
+            options.IslandMinGap,
+            options.GenerationVersion);
     }
 }
 
@@ -147,7 +155,8 @@ public sealed record WorldGenerationSettingsOverrides(
     double? ForestRockiness = null,
     int? MinimumIslandTiles = null,
     double? IslandMaxReach = null,
-    double? IslandMinGap = null);
+    double? IslandMinGap = null,
+    int? GenerationVersion = null);
 
 /// <remarks>
 /// Init-only properties rather than the positional parameters this used to
@@ -184,8 +193,16 @@ public sealed record UpdateWorldSettingsRequest
     /// <summary>Omit to leave unchanged.</summary>
     public bool? FrozenIslesEnabled { get; init; }
 
+    /// <summary>
+    /// Omit to leave unchanged; <c>singleTile</c> or <c>peak</c>. Art only: no reseed, the terrain stays as it is.
+    /// </summary>
+    public string? MountainStyle { get; init; }
+
     /// <summary>Omit to leave unchanged. See <see cref="WorldEntity.Hidden"/>.</summary>
     public bool? Hidden { get; init; }
+
+    /// <summary>Omit to leave unchanged. See <see cref="WorldEntity.RenownFollowsSpeed"/>.</summary>
+    public bool? RenownFollowsSpeed { get; init; }
 
     /// <summary>
     /// Omit to leave unchanged; send explicit <c>null</c> to cancel a scheduled

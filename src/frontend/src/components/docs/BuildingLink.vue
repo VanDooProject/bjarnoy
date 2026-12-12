@@ -4,11 +4,12 @@ import { useI18n } from 'vue-i18n';
 import AtlasSprite from '../AtlasSprite.vue';
 import { useBuildingCatalogueStore } from '../../stores/buildingCatalogue';
 import { useFirstMentions } from '../../composables/useFirstMentions';
-import { buildingName, resourceName, terrainName } from '../../i18n/catalogueNames';
+import { buildingName, resourceName } from '../../i18n/catalogueNames';
 import type { MessageSchema } from '../../i18n/schema';
 import { buildingArt, type ArtRef } from '../../lib/map/buildingArt';
 import { maxLevelFor, type BuildingKind } from '../../lib/map/buildingEconomy';
 import { graphCategoryOf } from '../../lib/techtree/buildingPresentation';
+import { standsOnLabel } from '../../lib/docs/standsOn';
 
 // A building named in docs text. Its first mention on a page (useFirstMentions)
 // is a link to the building's section in the tech tree: a small tile icon, the
@@ -62,13 +63,7 @@ const meta = computed(() => {
   parts.push(t('docs.buildingLink.levels', { max: maxLevel.value }));
   const first = levels?.[0];
   if (first) {
-    parts.push(
-      first.requiresCoastalWater
-        ? t('docs.techTree.terrainCoastal')
-        : first.allowedTerrain.length === 0
-          ? t('docs.techTree.terrainAny')
-          : first.allowedTerrain.map(terrainName).join(', '),
-    );
+    parts.push(standsOnLabel(first));
   }
   return parts.join(' · ');
 });

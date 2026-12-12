@@ -9,6 +9,7 @@ import type { CampReportResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { beastName, campName, resourceName, unitName } from '../../i18n/catalogueNames';
 import { isCampReportVictory, totalCampLoot } from '../../lib/units/campReports';
+import ReportLocationLink from './ReportLocationLink.vue';
 
 const props = defineProps<{ report: CampReportResponse }>();
 
@@ -18,6 +19,8 @@ const victory = computed(() => isCampReportVictory(props.report));
 const camp = computed(() => campName(props.report.camp.family));
 const title = computed(() => t(`hud.campReport.title.${props.report.kind}`, { camp: camp.value }));
 const hasLoot = computed(() => totalCampLoot(props.report.loot) > 0);
+// A fight without ranged units has no volley: the beast table keeps the single "Lost" column.
+const hasVolley = computed(() => props.report.armyVolleyPower > 0);
 </script>
 
 <template>
@@ -29,11 +32,17 @@ const hasLoot = computed(() => totalCampLoot(props.report.loot) > 0);
     <h2 class="title" data-testid="camp-report-title">{{ title }}</h2>
     <p class="occurred">
       {{ d(new Date(report.occurredAt), 'long') }} ·
-      {{ t('hud.campReport.campLevel', { level: report.camp.effectiveLevel, q: report.camp.q, r: report.camp.r }) }}
+      <i18n-t keypath="hud.campReport.campLevel" tag="span" scope="global">
+        <template #level>{{ report.camp.effectiveLevel }}</template>
+        <template #location><ReportLocationLink :coord="{ q: report.camp.q, r: report.camp.r }" /></template>
+      </i18n-t>
     </p>
     <p class="powers">
       {{ t('hud.campReport.armyPower') }}: {{ Math.round(report.armyPower) }} ·
       {{ t('hud.campReport.campPower') }}: {{ Math.round(report.campPower) }}
+      <template v-if="hasVolley">
+        · <span data-testid="camp-report-volley">{{ t('hud.battleReport.volleyPower') }}: {{ Math.round(report.armyVolleyPower) }}</span>
+      </template>
     </p>
 
     <div class="sides">
@@ -69,14 +78,22 @@ const hasLoot = computed(() => totalCampLoot(props.report.loot) > 0);
               <tr>
                 <th>{{ t('hud.campReport.beast') }}</th>
                 <th>{{ t('hud.campReport.before') }}</th>
-                <th>{{ t('hud.battleReport.lost') }}</th>
+                <template v-if="hasVolley">
+                  <th>{{ t('hud.battleReport.lostVolley') }}</th>
+                  <th>{{ t('hud.battleReport.lostFight') }}</th>
+                </template>
+                <th v-else>{{ t('hud.battleReport.lost') }}</th>
               </tr>
             </thead>
             <tbody>
               <tr v-for="row in report.beasts" :key="row.tier" :data-tier="row.tier">
                 <td>{{ beastName(report.camp.family, row.tier) }}</td>
                 <td>{{ row.before }}</td>
-                <td class="lost">{{ row.lost }}</td>
+                <template v-if="hasVolley">
+                  <td class="lost" data-testid="lost-volley">{{ row.volleyLost }}</td>
+                  <td class="lost" data-testid="lost-fight">{{ row.lost - row.volleyLost }}</td>
+                </template>
+                <td v-else class="lost">{{ row.lost }}</td>
               </tr>
             </tbody>
           </table>
@@ -87,12 +104,10 @@ const hasLoot = computed(() => totalCampLoot(props.report.loot) > 0);
     <p v-if="report.campCleared" class="note cleared" data-testid="camp-report-cleared">
       {{ t('hud.campReport.cleared', { camp }) }}
     </p>
-    <p v-if="report.kind === 'tower'" class="note" :class="report.towerBurned ? 'burned' : 'held'" data-testid="camp-report-tower">
-      {{
-        report.towerBurned
-          ? t('hud.campReport.towerBurned', { q: report.tower?.q ?? 0, r: report.tower?.r ?? 0 })
-          : t('hud.campReport.towerHeld', { q: report.tower?.q ?? 0, r: report.tower?.r ?? 0 })
-      }}
+    <p v-if="report.kind === 'tower' && report.tower" class="note" :class="report.towerBurned ? 'burned' : 'held'" data-testid="camp-report-tower">
+      <i18n-t :keypath="report.towerBurned ? 'hud.campReport.towerBurned' : 'hud.campReport.towerHeld'" tag="span" scope="global">
+        <template #location><ReportLocationLink :coord="{ q: report.tower.q, r: report.tower.r }" /></template>
+      </i18n-t>
     </p>
 
     <div v-if="hasLoot" class="loot" data-testid="camp-report-loot">

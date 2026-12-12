@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  MINIMUM_SPACING,
-  settlerCostMultiplier,
   feastCost,
   feastRenown,
   foundingStock,
@@ -12,13 +10,8 @@ import catalogue from '../../data/building-catalogue.json';
 import units from '../../data/unit-catalogue.json';
 
 describe('foundingDocs', () => {
-  it('doubles the settler price with every settlement already held', () => {
-    expect([1, 2, 3, 4].map(settlerCostMultiplier)).toEqual([1, 2, 4, 8]);
-    expect(settlerCostMultiplier(0)).toBe(1);
-  });
-
-  it('asks 55,000 renown for the 2nd settlement and doubles it from there', () => {
-    expect([1, 2, 3, 4, 5].map(renownRequired)).toEqual([0, 55_000, 110_000, 220_000, 440_000]);
+  it('asks 80,000 renown for the 2nd settlement and doubles it from there', () => {
+    expect([1, 2, 3, 4, 5].map(renownRequired)).toEqual([0, 80_000, 160_000, 320_000, 640_000]);
   });
 
   it('prices a feast at 800 of each resource and 3,500 renown at level 1, growing with the level', () => {
@@ -33,9 +26,8 @@ describe('foundingDocs', () => {
     expect(foundingStock(longhouse.storageCapacity.wood)).toEqual({ wood: 700, stone: 700, food: 700, iron: 0 });
   });
 
-  it('founds with exactly five settlers, 15 hexes clear of every claim', () => {
+  it('founds with exactly five settlers', () => {
     expect(SETTLERS_PER_FOUNDING).toBe(5);
-    expect(MINIMUM_SPACING).toBe(15);
   });
 
   it('trains Settlers at the Cart Workshop, so the page can name it from the unit catalogue', () => {

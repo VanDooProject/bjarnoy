@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Domain.Settlers;
+using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
@@ -13,6 +14,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -26,7 +28,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SettlementConcurrencyTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _baseFactory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _baseFactory = BjarnoyApiFactory.Create();
     private readonly RaceInjector _injector = new();
     private WebApplicationFactory<Program> _factory = null!;
 
@@ -37,7 +39,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         await _baseFactory.MigrateAsync(Ct);
         _factory = _baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
-                services.ConfigureDbContext<GameDbContext>(options => options.AddInterceptors(_injector))));
+                services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(_injector))));
     }
 
     public async ValueTask DisposeAsync()
@@ -54,7 +56,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
 
     private sealed record Player(
         HttpClient Client, HttpClient Admin, AuthResponse Auth, Guid WorldId, SettlementResponse Settlement,
-        IReadOnlyList<AdminSettlementHexResponse> FreeGrass);
+        IReadOnlyList<AdminSettlementHexResponse> FreeGrass, string Crop, string OtherCrop);
 
     /// <summary>
     /// A world with one settlement owned by a registered player (so the renown
@@ -67,8 +69,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         var admin = _factory.CreateClient();
         var world = await _baseFactory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.Where(i => i.StartPositions.Count > 3).OrderByDescending(i => i.TileCount).First();
         var plot = island.StartPositions[0];
 
@@ -89,11 +90,11 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
             new GrantResourcesRequest(Wood: 100_000, Stone: 100_000, Food: 100_000, Iron: 100_000), Ct);
         Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
         var garrison = await admin.PostJsonAsync(
-            $"/api/v1/admin/settlements/{founded.Id}/garrison", new AdjustGarrisonRequest("spearman", 10), Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/garrison", new AdjustGarrisonRequest("spearman", founded.Spot(), 10), Ct);
         Assert.Equal(HttpStatusCode.OK, garrison.StatusCode);
 
         var layout = await admin.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{founded.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{founded.Id}/layout", ApiFixture.StrictJson, Ct);
         var freeGrass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").ToList();
         Assert.True(freeGrass.Count >= 4, "the fixture needs a few free grass hexes");
 
@@ -117,7 +118,20 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
             new GrantResourcesRequest(Wood: 1_000_000, Stone: 1_000_000, Food: 1_000_000, Iron: 1_000_000), Ct);
         Assert.Equal(HttpStatusCode.OK, topUp.StatusCode);
 
-        return new Player(client, admin, auth, world.Id, founded, freeGrass);
+        // Each island grows one crop (Farm on Wheat soil, PumpkinFarm on Pumpkin soil), so build the one this island takes.
+        var soil = await IslandSoilAsync(world.Id, island.Id);
+        var (crop, otherCrop) = soil == SoilType.Wheat ? ("farm", "pumpkinfarm") : ("pumpkinfarm", "farm");
+
+        return new Player(client, admin, auth, world.Id, founded, freeGrass, crop, otherCrop);
+    }
+
+    private async Task<SoilType> IslandSoilAsync(Guid worldId, Guid islandId)
+    {
+        await using var scope = _baseFactory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var world = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
+        var island = await db.Islands.SingleAsync(i => i.Id == islandId, Ct);
+        return new TerrainSampler(world.ToGenerationOptions()).SoilAt(new HexCoord(island.CentreQ, island.CentreR));
     }
 
     private async Task<string> CreateAdminTokenAsync(HttpClient client)
@@ -140,30 +154,70 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         return (await loggedIn.ReadStrictAsync<AuthResponse>(Ct)).AccessToken;
     }
 
-    private static Task<HttpResponseMessage> QueueFarm(HttpClient client, Guid settlementId, AdminSettlementHexResponse hex) =>
-        client.PostJsonAsync(
-            $"/api/v1/settlements/{settlementId}/builds", new QueueBuildRequest("farm", hex.Q, hex.R), Ct);
+    private static Task<HttpResponseMessage> QueueFarm(Player p, AdminSettlementHexResponse hex, string? type = null) =>
+        p.Client.PostJsonAsync(
+            $"/api/v1/settlements/{p.Settlement.Id}/builds", new QueueBuildRequest(type ?? p.Crop, hex.Q, hex.R), Ct);
 
     private static Task<SettlementResponse?> GetSettlement(HttpClient client, Guid id) =>
-        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+        client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
-    private async Task<ResourceLine> FarmCostAsync(HttpClient client)
+    private async Task<ResourceLine> FarmCostAsync(Player p)
     {
-        var catalogue = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings", SqliteApiFixture.StrictJson, Ct);
-        return catalogue!.Single(b => b.Type == "farm" && b.Level == 1).Cost;
+        var catalogue = await p.Client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
+            "/api/v1/buildings", ApiFixture.StrictJson, Ct);
+        return catalogue!.Single(b => b.Type == p.Crop && b.Level == 1).Cost;
+    }
+
+    [Fact]
+    public async Task Queuing_the_crop_this_island_does_not_grow_is_refused()
+    {
+        // SettlementService has to resolve the island's soil for both farm types, or PlanBuild never sees it.
+        var p = await SetUpAsync();
+
+        var response = await QueueFarm(p, p.FreeGrass[0], p.OtherCrop);
+
+        Assert.NotEqual(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("WrongCropForIslandSoil", await response.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task The_meadery_asks_for_the_farm_this_island_grows()
+    {
+        // The Meadery has no soil of its own, so this only holds if SettlementService resolves the soil for every build
+        // order: the other crop's farm at level 5 does not unlock it, the island's own crop at level 5 does.
+        var p = await SetUpAsync();
+        var level = await p.Admin.PutJsonAsync(
+            $"/api/v1/admin/settlements/{p.Settlement.Id}/buildings/{p.Settlement.Q}/{p.Settlement.R}/level",
+            new SetBuildingLevelRequest(11), Ct);
+        Assert.Equal(HttpStatusCode.OK, level.StatusCode);
+        await PlaceAsync(p, p.FreeGrass[1], p.OtherCrop, 5);
+
+        var refused = await QueueFarm(p, p.FreeGrass[0], "meadery");
+        Assert.NotEqual(HttpStatusCode.Accepted, refused.StatusCode);
+        Assert.Equal("RequiredBuildingTooLow", await refused.RejectionAsync(Ct));
+
+        await PlaceAsync(p, p.FreeGrass[2], p.Crop, 5);
+        var accepted = await QueueFarm(p, p.FreeGrass[0], "meadery");
+        Assert.True(accepted.StatusCode == HttpStatusCode.Accepted, await accepted.Content.ReadAsStringAsync(Ct));
+    }
+
+    private static async Task PlaceAsync(Player p, AdminSettlementHexResponse hex, string type, int level)
+    {
+        var placed = await p.Admin.PutJsonAsync(
+            $"/api/v1/admin/settlements/{p.Settlement.Id}/buildings/{hex.Q}/{hex.R}", new PlaceBuildingRequest(type, level), Ct);
+        Assert.True(placed.IsSuccessStatusCode, await placed.Content.ReadAsStringAsync(Ct));
     }
 
     [Fact]
     public async Task Two_overlapping_build_orders_both_keep_their_cost_deduction()
     {
         var p = await SetUpAsync();
-        var cost = await FarmCostAsync(p.Client);
+        var cost = await FarmCostAsync(p);
         var before = (await GetSettlement(p.Client, p.Settlement.Id))!.Resources.Stock;
 
         HttpResponseMessage? competing = null;
-        _injector.ArmOnce(async () => competing = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[1]));
-        var first = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[0]);
+        _injector.ArmOnce(async () => competing = await QueueFarm(p, p.FreeGrass[1]));
+        var first = await QueueFarm(p, p.FreeGrass[0]);
 
         Assert.Equal(1, _injector.Fired);
         Assert.True(first.StatusCode == HttpStatusCode.Accepted, await first.Content.ReadAsStringAsync(Ct));
@@ -181,7 +235,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
     public async Task A_build_racing_an_army_dispatch_keeps_both_effects()
     {
         var p = await SetUpAsync();
-        var cost = await FarmCostAsync(p.Client);
+        var cost = await FarmCostAsync(p);
         var before = (await GetSettlement(p.Client, p.Settlement.Id))!;
         var spearmenBefore = before.Garrison.Single(g => g.Unit == "spearman").Count;
         var target = p.FreeGrass[2];
@@ -189,9 +243,9 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         HttpResponseMessage? competing = null;
         _injector.ArmOnce(async () => competing = await p.Client.PostJsonAsync(
             $"/api/v1/settlements/{p.Settlement.Id}/armies",
-            new DispatchArmyRequest([new UnitCountRequest("spearman", 4)], null, new HexPointRequest(target.Q, target.R), 5),
+            new DispatchArmyRequest([new(p.Settlement.Spot(), [new UnitCountRequest("spearman", 4)])], null, new HexPointRequest(target.Q, target.R), 5),
             Ct));
-        var build = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[0]);
+        var build = await QueueFarm(p, p.FreeGrass[0]);
 
         Assert.Equal(1, _injector.Fired);
         Assert.True(build.StatusCode == HttpStatusCode.Accepted, await build.Content.ReadAsStringAsync(Ct));
@@ -223,7 +277,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.True(started.StatusCode == HttpStatusCode.Accepted, await started.Content.ReadAsStringAsync(Ct));
 
         var baseline = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
 
         // The feast ends, and nobody has read the settlement since.
         _baseFactory.Time.Advance(TimeSpan.FromHours(13));
@@ -235,14 +289,14 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         // on it) and, before it saves, the renown endpoint collects that
         // renown and zeroes it. The stale build must not put it back.
         _injector.ArmOnce(async () => await p.Client.GetAsync($"/api/v1/worlds/{p.WorldId}/renown", Ct));
-        var build = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[0]);
+        var build = await QueueFarm(p, p.FreeGrass[0]);
         Assert.Equal(1, _injector.Fired);
         Assert.True(build.StatusCode == HttpStatusCode.Accepted, await build.Content.ReadAsStringAsync(Ct));
 
         var first = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
         var second = await p.Client.GetFromJsonAsync<RenownResponse>(
-            $"/api/v1/worlds/{p.WorldId}/renown", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{p.WorldId}/renown", ApiFixture.StrictJson, Ct);
 
         // Building renown over 13 hours is small next to the feast's gain; a
         // double credit would add a second `gain`.
@@ -254,13 +308,13 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
     public async Task A_world_speed_change_racing_a_build_is_retried_and_keeps_both_effects()
     {
         var p = await SetUpAsync();
-        var cost = await FarmCostAsync(p.Client);
+        var cost = await FarmCostAsync(p);
         var before = (await GetSettlement(p.Client, p.Settlement.Id))!.Resources.Stock;
 
         // The speed retune reads (and rewrites) every settlement in the world;
         // right after that read, a player queues a build on one of them.
         HttpResponseMessage? competing = null;
-        _injector.ArmOnce(async () => competing = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[0]));
+        _injector.ArmOnce(async () => competing = await QueueFarm(p, p.FreeGrass[0]));
         var patch = await p.Admin.PatchJsonAsync(
             $"/api/v1/admin/worlds/{p.WorldId}/settings", new UpdateWorldSettingsRequest { SpeedFactor = 7 }, Ct);
 
@@ -268,7 +322,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         Assert.True(competing!.StatusCode == HttpStatusCode.Accepted, await competing.Content.ReadAsStringAsync(Ct));
         Assert.True(patch.IsSuccessStatusCode, await patch.Content.ReadAsStringAsync(Ct));
 
-        var world = await patch.Content.ReadFromJsonAsync<AdminWorldResponse>(SqliteApiFixture.StrictJson, Ct);
+        var world = await patch.Content.ReadFromJsonAsync<AdminWorldResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal(7, world!.SpeedFactor);
 
         var after = (await GetSettlement(p.Client, p.Settlement.Id))!;
@@ -286,7 +340,7 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
         // Every read of the settlement is followed by a competing write.
         _injector.ArmAlways(async () => await p.Admin.PostJsonAsync(
             $"/api/v1/admin/settlements/{p.Settlement.Id}/resources", new GrantResourcesRequest(Wood: -1), Ct));
-        var response = await QueueFarm(p.Client, p.Settlement.Id, p.FreeGrass[0]);
+        var response = await QueueFarm(p, p.FreeGrass[0]);
         _injector.Disarm();
 
         var body = await response.Content.ReadAsStringAsync(Ct);
@@ -384,7 +438,8 @@ public sealed class SettlementConcurrencyTests : IAsyncLifetime
             || command.CommandText.AsSpan().TrimStart().StartsWith("DELETE", StringComparison.Ordinal);
 
         private static bool IsFullSettlementRead(DbCommand command) =>
-            command.CommandText.Contains("FROM \"settlements\"", StringComparison.Ordinal)
-            && command.CommandText.Contains("\"placed_buildings\"", StringComparison.Ordinal);
+            // Npgsql emits identifiers bare ("FROM settlements AS s") unless they need quoting.
+            command.CommandText.Contains("FROM settlements ", StringComparison.Ordinal)
+            && command.CommandText.Contains("placed_buildings", StringComparison.Ordinal);
     }
 }

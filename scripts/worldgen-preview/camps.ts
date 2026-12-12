@@ -14,6 +14,7 @@ import { generateRivers } from '../../src/frontend/src/lib/map/riverGenerator';
 import { placeGiants } from '../../src/frontend/src/lib/map/giantPlacement';
 import {
   islandDepthAt,
+  peakPlanAt,
   terrainAt,
   wastedDepthAt,
   wastedTerrainAt,
@@ -71,9 +72,9 @@ export function campsOfIsland(
   const terrainOf = (c: AxialCoord): Terrain => (wasted ? wastedTerrainAt(c.q, c.r, world) : terrainAt(c.q, c.r, world));
   const depthAt = (c: AxialCoord) => (wasted ? wastedDepthAt(c.q, c.r, world) : islandDepthAt(c.q, c.r, world));
   const globalIsLand = (c: AxialCoord) => terrainAt(c.q, c.r, world) !== 'sea';
-  const rivers = generateRivers(tiles, terrainOf, depthAt, globalIsLand, world.seed, index, wasted, !wasted);
+  const rivers = generateRivers(tiles, terrainOf, depthAt, globalIsLand, world.seed, index, wasted, !wasted, undefined, wasted ? null : peakPlanAt(tiles[0].q, tiles[0].r, world), world.generation);
   const riverKeys = new Set(rivers.map((t) => `${t.q},${t.r}`));
-  const giants = placeGiants(tiles, terrainOf, world.seed, index, (c) => riverKeys.has(`${c.q},${c.r}`), wasted);
+  const giants = placeGiants(tiles, terrainOf, world.seed, index, (c) => riverKeys.has(`${c.q},${c.r}`), wasted, wasted ? null : peakPlanAt(tiles[0].q, tiles[0].r, world), world.generation);
   return placeCamps(tiles, terrainOf, rivers, giants.map((g) => g.anchor), world.seed, index, wasted).map((p) => {
     const strength: CampStrength = CAMP_FAMILIES.find((f) => f.family === p.family)!.strength;
     return {

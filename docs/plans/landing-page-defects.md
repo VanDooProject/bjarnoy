@@ -19,7 +19,7 @@ hardcode (see "Test debt" at the end).
 ## L1 — The landing header is the full in-game HUD nav
 
 **Symptom.** The top bar shows `WORLD MAP · LEADERBOARDS · REPORTS ·
-ALLIANCE · DOCS · LANDING`, a locale switcher and an avatar, to a visitor who
+GUILD · DOCS · LANDING`, a locale switcher and an avatar, to a visitor who
 has not founded anything.
 
 **Reference.** The mockup's landing header is a hex logo + the wordmark
@@ -37,7 +37,7 @@ settlement and world views use. `HudNav.vue` has no pre-founding variant.
   bounces straight back to `/` while `player.hasFoundedSettlement` is false.
   The visitor clicks it and nothing happens.
 - `LANDING` → `/`, a self-link on the page you are already on.
-- `REPORTS`, `ALLIANCE` are multiplayer surfaces with nothing in them for a
+- `REPORTS`, `GUILD` are multiplayer surfaces with nothing in them for a
   visitor with no settlement.
 
 **Fix.**
@@ -54,7 +54,7 @@ settlement and world views use. `HudNav.vue` has no pre-founding variant.
    today and the same bug would show on any other pre-founding route.
 
 **Tests.** Extend `src/frontend/e2e/landing.spec.ts`: before founding, assert
-`WORLD MAP` / `REPORTS` / `ALLIANCE` are absent and "I already have a realm"
+`WORLD MAP` / `REPORTS` / `GUILD` are absent and "I already have a realm"
 is visible; after `claimLandfall()`, assert the in-game nav is back.
 
 ---

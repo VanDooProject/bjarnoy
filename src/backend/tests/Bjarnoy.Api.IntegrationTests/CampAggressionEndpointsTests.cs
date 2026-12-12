@@ -12,6 +12,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -24,7 +25,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -54,11 +55,10 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
     {
         worldId ??= (await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct)).Id;
         var world = new { Id = worldId.Value };
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         HttpResponseMessage? founded = null;
-        IslandResponse? island = null;
+        FullIslandResponse? island = null;
         TileCoordinate? plot = null;
         foreach (var (candidateIsland, candidate) in islands!.SelectMany(i => i.StartPositions.Select(p => (Island: i, Plot: p))))
         {
@@ -82,12 +82,12 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 10}&qMax={plot.Q + 10}&rMin={plot.R - 10}&rMax={plot.R + 10}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
 
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Axeman, Count = axemen });
+            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Axeman, Count = axemen });
             await db.SaveChangesAsync(Ct);
         }
 
@@ -123,11 +123,11 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
 
     private DateTimeOffset GameNow() => _factory.Time.GetUtcNow();
 
-    private static Task<HttpResponseMessage> MoveAsync(
+    private static async Task<HttpResponseMessage> MoveAsync(
         HttpClient client, Guid settlementId, HexCoord to, int count, double provisions) =>
-        client.PostJsonAsync(
+        await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/armies",
-            new DispatchArmyRequest([new UnitCountRequest("axeman", count)], null, new HexPointRequest(to.Q, to.R), provisions),
+            new DispatchArmyRequest([new(await client.SpotOfAsync(settlementId, Ct), [new UnitCountRequest("axeman", count)])], null, new HexPointRequest(to.Q, to.R), provisions),
             Ct);
 
     /// <summary>
@@ -180,13 +180,18 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         return campHex;
     }
 
-    private Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId) =>
-        client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/settlements/{settlementId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
+    /// <summary>The camp reports of the player owning <paramref name="settlementId"/>, from the player's inbox of its world.</summary>
+    private async Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId)
+    {
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>(
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
+        return await client.GetFromJsonAsync<List<CampReportResponse>>(
+            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", ApiFixture.StrictJson, Ct);
+    }
 
     private async Task<CampStateResponse> CampAtAsync(HttpClient client, Guid worldId, HexCoord hex) =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", SqliteApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
+            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
 
     private async Task<int> ScanAsync(Guid worldId)
     {
@@ -246,21 +251,25 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var army = new ArmyEntity
         {
             SettlementId = setup.Settlement.Id,
+            HomeSpotQ = setup.Settlement.Q,
+            HomeSpotR = setup.Settlement.R,
             Mission = (int)ArmyMission.Move,
             AtHome = false,
             Provisions = 100,
             DepartedAt = GameNow() - TimeSpan.FromHours(1.5),
             Path = [home, new HexPoint(hex.Q, hex.R)],
             CumulativeHours = [0, 0.5],
+            EdgeHours = [0, 0.5],
             ReturnPath = [new HexPoint(hex.Q, hex.R), home],
             ReturnCumulativeHours = [0, 0.5],
+            ReturnEdgeHours = [0, 0.5],
             TurnAroundAt = GameNow() + TimeSpan.FromHours(24),
             Stacks = [new ArmyUnitStackEntity { UnitType = UnitType.Axeman, Count = count }],
         };
 
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        db.Armies.Add(army);
+        db.AddArmyRows(army);
         await db.SaveChangesAsync(Ct);
         return army.Id;
     }
@@ -281,7 +290,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var army = await MarchFarAsync(client, setup, count: 5); // defense 75 against the camp's attack 156
         var campHex = await AmbushSiteAsync(setup, army);
 
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         // Back on its feet only as a smaller army walking home.
         Assert.True(read!.Movement!.IsReturning);
@@ -314,7 +323,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var army = await MarchFarAsync(client, setup, count: 20); // defense 300 against the camp's attack 156
         var campHex = await AmbushSiteAsync(setup, army);
 
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.False(read!.Movement!.IsReturning);
         Assert.Equal(army.Movement!.Path.Count, read.Movement.Path.Count);
@@ -344,7 +353,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
             CampState.Pristine(camp, GameNow()) with { CalmUntil = GameNow() + TimeSpan.FromHours(24) });
         await AmbushSiteAsync(setup, army);
 
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         Assert.False(read!.Movement!.IsReturning);
         Assert.Equal(5, read.Stacks.Single().Count);
@@ -361,7 +370,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         await PlantCampAsync(setup, campHex);
         await StartTowerAsync(setup.Settlement.Id, towerHex);
         var stockBefore = (await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{setup.Settlement.Id}", SqliteApiFixture.StrictJson, Ct))!.Resources.Stock;
+            $"/api/v1/settlements/{setup.Settlement.Id}", ApiFixture.StrictJson, Ct))!.Resources.Stock;
 
         _factory.Time.Advance(TimeSpan.FromMinutes(29));
         Assert.Equal(0, await ScanAsync(setup.WorldId));
@@ -386,7 +395,7 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
 
         // The tower's 120 wood and 200 stone are gone, not handed back (an hour of production is far below that).
         var after = (await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{setup.Settlement.Id}", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/settlements/{setup.Settlement.Id}", ApiFixture.StrictJson, Ct))!;
         Assert.True(after.Resources.Stock.Stone < stockBefore.Stone + 100);
         Assert.True(after.Resources.Stock.Wood < stockBefore.Wood + 100);
         Assert.DoesNotContain(after.Buildings, b => (b.Q, b.R) == (towerHex.Q, towerHex.R));

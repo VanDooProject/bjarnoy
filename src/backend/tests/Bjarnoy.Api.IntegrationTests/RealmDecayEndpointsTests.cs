@@ -9,6 +9,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -22,7 +23,7 @@ public sealed class RealmDecayEndpointsTests : IAsyncLifetime
     private const string OwnerId = "ulf-player";
     private const int LumberjackLevel = 3;
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -48,8 +49,7 @@ public sealed class RealmDecayEndpointsTests : IAsyncLifetime
         var client = _factory.CreateClient();
         worldId ??= (await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct)).Id;
         var world = new { Id = worldId.Value };
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         HttpResponseMessage? founded = null;
         TileCoordinate? plot = null;
         foreach (var (island, candidate) in islands!.SelectMany(i => i.StartPositions.Select(p => (Island: i, Plot: p))))
@@ -91,7 +91,7 @@ public sealed class RealmDecayEndpointsTests : IAsyncLifetime
     }
 
     private static Task<SettlementResponse> ReadAsync(Scene scene) =>
-        scene.Client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.Settlement.Id}", SqliteApiFixture.StrictJson, Ct)!;
+        scene.Client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.Settlement.Id}", ApiFixture.StrictJson, Ct)!;
 
     private async Task RazeTowerAsync(Scene scene)
     {

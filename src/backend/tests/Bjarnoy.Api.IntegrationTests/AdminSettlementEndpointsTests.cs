@@ -7,6 +7,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -17,7 +18,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class AdminSettlementEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -73,8 +74,7 @@ public sealed class AdminSettlementEndpointsTests : IAsyncLifetime
     {
         var world = await _factory.CreateWorldAsync(Unique("w"), seed, radius, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
@@ -110,11 +110,11 @@ public sealed class AdminSettlementEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var byWorld = await client.GetFromJsonAsync<PagedAdminSettlementsResponse>(
-            $"/api/v1/admin/settlements?worldId={worldId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements?worldId={worldId}", ApiFixture.StrictJson, Ct);
         Assert.Single(byWorld!.Items, s => s.Id == settlement.Id);
 
         var byOwner = await client.GetFromJsonAsync<PagedAdminSettlementsResponse>(
-            "/api/v1/admin/settlements?owner=ragnar", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/settlements?owner=ragnar", ApiFixture.StrictJson, Ct);
         Assert.Contains(byOwner!.Items, s => s.Id == settlement.Id);
     }
 

@@ -25,6 +25,27 @@ public enum UserStatusChangeOutcome
 public sealed record UsersPage(
     IReadOnlyList<UserEntity> Users, IReadOnlyDictionary<Guid, int> SettlementCounts, int TotalCount);
 
+/// <summary>How a <see cref="UserService.LookupAsync"/> hit was found; the order is the ranking.</summary>
+public enum UserLookupVia
+{
+    User = 0,
+    Settlement = 1,
+    Jarl = 2,
+}
+
+/// <summary>
+/// One autocomplete hit. A registered account has <see cref="User"/>; an anonymous player (settlements owned by the
+/// Abandoned system user) has none, only <see cref="SettlementId"/> and the names, and never its client-local owner id.
+/// </summary>
+public sealed record UserLookupMatch(
+    UserEntity? User,
+    UserLookupVia Via,
+    string? MatchedName,
+    string? WorldName,
+    Guid? SettlementId = null,
+    string? JarlName = null,
+    string? SettlementName = null);
+
 public sealed record UserDetail(UserEntity User, IReadOnlyList<SettlementEntity> Settlements);
 
 /// <summary>
@@ -34,9 +55,10 @@ public sealed record UserDetail(UserEntity User, IReadOnlyList<SettlementEntity>
 /// lands in #26 (<see cref="AuthService"/>, <c>ActiveUserEndpointFilter</c>);
 /// this service is only the admin-facing control over it.
 /// </summary>
-public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class UserService(GameDbContext dbContext, WorldDbContext worldDb, TimeProvider timeProvider)
 {
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _worldDb = worldDb;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<UsersPage> GetUsersAsync(
@@ -64,8 +86,8 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
         var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
         // Guid v7 sorts time-ordered, so this is a stable creation-order
-        // paging key on both providers — see WorldService for the same
-        // convention (SQLite cannot order by DateTimeOffset).
+        // paging key — see WorldService for the same
+        // convention.
         var users = await query
             .OrderBy(u => u.Id)
             .Skip((page - 1) * pageSize)
@@ -74,7 +96,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             .ConfigureAwait(false);
 
         var ids = users.Select(u => u.Id).ToList();
-        var counts = await _dbContext.Settlements
+        var counts = await _worldDb.Settlements
             .Where(s => ids.Contains(s.UserId))
             .GroupBy(s => s.UserId)
             .Select(g => new { UserId = g.Key, Count = g.Count() })
@@ -82,6 +104,101 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             .ConfigureAwait(false);
 
         return new UsersPage(users, counts, totalCount);
+    }
+
+    /// <summary>
+    /// Autocomplete for "pick an account": matches the user name and display name, and also the name and jarl
+    /// (<see cref="SettlementEntity.OwnerName"/>) of settlements, resolving those to the owning account.
+    /// One row per user, best match first (user, then settlement, then jarl). Needs at least two characters.
+    /// </summary>
+    public async Task<IReadOnlyList<UserLookupMatch>> LookupAsync(
+        string? query, int limit, CancellationToken cancellationToken = default)
+    {
+        var term = query?.Trim().ToLowerInvariant();
+        if (term is null || term.Length < 2 || limit < 1)
+        {
+            return [];
+        }
+
+        var matches = new Dictionary<Guid, UserLookupMatch>();
+
+        var byUser = await _dbContext.Users.AsNoTracking()
+            .Where(u => !u.IsSystem
+                && (u.NormalizedUserName.Contains(term)
+                    || (u.DisplayName != null && u.DisplayName.ToLower().Contains(term))))
+            .OrderBy(u => u.Id)
+            .Take(limit)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var user in byUser)
+        {
+            matches[user.Id] = new UserLookupMatch(user, UserLookupVia.User, null, null);
+        }
+
+        var bySettlement = await _worldDb.Settlements.AsNoTracking()
+            .Include(s => s.World)
+            .Where(s => !SystemUserIds.All.Contains(s.UserId)
+                && (s.Name.ToLower().Contains(term) || s.OwnerName.ToLower().Contains(term)))
+            .OrderBy(s => s.Id)
+            .Take(limit * 3)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        // Settlements only carry the owner's id; the account itself is resolved here in one batch.
+        var ownerIds = bySettlement.Select(s => s.UserId).Distinct().ToList();
+        var owners = await _dbContext.Users.AsNoTracking()
+            .Where(u => ownerIds.Contains(u.Id) && !u.IsSystem)
+            .ToDictionaryAsync(u => u.Id, cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var settlement in bySettlement)
+        {
+            if (!owners.TryGetValue(settlement.UserId, out var owner))
+            {
+                continue;
+            }
+
+            if (matches.Count >= limit)
+            {
+                break;
+            }
+
+            var via = settlement.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                ? UserLookupVia.Settlement
+                : UserLookupVia.Jarl;
+            var label = via == UserLookupVia.Settlement ? settlement.Name : settlement.OwnerName;
+            if (!matches.TryGetValue(settlement.UserId, out var existing))
+            {
+                matches[settlement.UserId] = new UserLookupMatch(owner, via, label, settlement.World?.Name);
+            }
+            else if (existing.Via == UserLookupVia.Jarl && via == UserLookupVia.Settlement)
+            {
+                matches[settlement.UserId] = existing with { Via = via, MatchedName = label, WorldName = settlement.World?.Name };
+            }
+        }
+
+        var anonymous = new Dictionary<string, UserLookupMatch>();
+        var anonymousHits = await _worldDb.Settlements.AsNoTracking()
+            .Include(s => s.World)
+            .Where(s => s.UserId == SystemUserIds.Abandoned
+                && (s.Name.ToLower().Contains(term) || s.OwnerName.ToLower().Contains(term)))
+            .OrderBy(s => s.Id)
+            .Take(limit * 3)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        foreach (var settlement in anonymousHits)
+        {
+            var via = settlement.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+                ? UserLookupVia.Settlement
+                : UserLookupVia.Jarl;
+            var label = via == UserLookupVia.Settlement ? settlement.Name : settlement.OwnerName;
+            if (!anonymous.TryGetValue(settlement.OwnerId, out var existing)
+                || (existing.Via == UserLookupVia.Jarl && via == UserLookupVia.Settlement))
+            {
+                anonymous[settlement.OwnerId] = new UserLookupMatch(
+                    null, via, label, settlement.World?.Name, settlement.Id, settlement.OwnerName, settlement.Name);
+            }
+        }
+
+        return [.. matches.Values.Concat(anonymous.Values).OrderBy(m => m.Via).Take(limit)];
     }
 
     public async Task<UserDetail?> GetUserDetailAsync(Guid id, CancellationToken cancellationToken = default)
@@ -95,7 +212,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             return null;
         }
 
-        var settlements = await _dbContext.Settlements
+        var settlements = await _worldDb.Settlements
             .AsNoTracking()
             .Include(s => s.World)
             .Where(s => s.UserId == id)
@@ -107,7 +224,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
     }
 
     public Task<int> GetSettlementCountAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        _dbContext.Settlements.CountAsync(s => s.UserId == userId, cancellationToken);
+        _worldDb.Settlements.CountAsync(s => s.UserId == userId, cancellationToken);
 
     public async Task<(UserEditOutcome Outcome, UserEntity? User)> UpdateUserAsync(
         Guid id, string? displayName, UserRole? role, CancellationToken cancellationToken = default)
@@ -196,6 +313,50 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
         }
 
         user.IsPremium = isPremium;
+
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return (UserEditOutcome.Success, user);
+    }
+
+    /// <summary>
+    /// Sets the account's renown total (admin correction / testing). Only
+    /// <see cref="UserEntity.RenownTotal"/> changes: <c>RenownSettledAt</c> is
+    /// left alone, so the building accrual not yet settled since the last read
+    /// still lands on top of the value set here, exactly as it would have on the
+    /// old one.
+    /// </summary>
+    public async Task<(UserEditOutcome Outcome, UserEntity? User)> SetRenownAsync(
+        Guid id, double renown, CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == id && !u.IsSystem, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (user is null)
+        {
+            return (UserEditOutcome.NotFound, null);
+        }
+
+        user.RenownTotal = renown;
+
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return (UserEditOutcome.Success, user);
+    }
+
+    /// <summary>Sets the account's extra waiting-queue slots (admin-granted paid add-on, see <see cref="UserEntity.ExtraQueueSlots"/>).</summary>
+    public async Task<(UserEditOutcome Outcome, UserEntity? User)> SetExtraQueueSlotsAsync(
+        Guid id, int extraQueueSlots, CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == id && !u.IsSystem, cancellationToken)
+            .ConfigureAwait(false);
+
+        if (user is null)
+        {
+            return (UserEditOutcome.NotFound, null);
+        }
+
+        user.ExtraQueueSlots = extraQueueSlots;
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         return (UserEditOutcome.Success, user);

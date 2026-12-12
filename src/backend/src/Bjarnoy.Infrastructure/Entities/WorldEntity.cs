@@ -8,6 +8,12 @@ public enum WorldStatus
     Active = 0,
     Inactive = 1,
     Full = 2,
+
+    /// <summary>Created through the admin endpoint and still being generated: no islands yet, nobody can join.</summary>
+    Creating = 3,
+
+    /// <summary>Generation ended without a usable map; <see cref="WorldEntity.CreationError"/> says why.</summary>
+    Failed = 4,
 }
 
 /// <summary>Why <see cref="WorldEntity.DetermineJoinability"/> refused a join.</summary>
@@ -107,6 +113,12 @@ public class WorldEntity
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>Why generation failed, set together with <see cref="WorldStatus.Failed"/>; null otherwise.</summary>
+    public string? CreationError { get; set; }
+
+    /// <summary>False while the world is still being generated or when its generation failed: it has no map to play on.</summary>
+    public bool IsProvisioned => Status is not (WorldStatus.Creating or WorldStatus.Failed);
+
     /// <summary>What the world is doing: running, paused, locked, maintenance.</summary>
     public WorldRunState RunState { get; set; } = WorldRunState.Running;
 
@@ -150,6 +162,25 @@ public class WorldEntity
     public bool FrozenIslesEnabled { get; set; }
 
     /// <summary>
+    /// Which green-island mountain rule generated this world (<see cref="GenerationVersions"/>). Set when the world
+    /// is created or reseeded, never changed in place, so the terrain of a running world stays as it was.
+    /// </summary>
+    public int GenerationVersion { get; set; } = GenerationVersions.NewWorldDefault;
+
+    /// <summary>
+    /// How this world's mountains are drawn. Art only: an admin can switch it on a running world without a reseed.
+    /// Wasted and frozen islands always render single tiles.
+    /// </summary>
+    public MountainStyle MountainStyle { get; set; } = MountainStyles.NewWorldDefault;
+
+    /// <summary>
+    /// Whether the renown that buildings earn follows <see cref="SpeedFactor"/>
+    /// (economy.md, world speed). Off: renown runs per real hour on every
+    /// world. One of the per-world flags for what the speed factor covers.
+    /// </summary>
+    public bool RenownFollowsSpeed { get; set; }
+
+    /// <summary>
     /// The world is left out of every public world listing for non-admins
     /// (<c>GET /worlds</c> and <c>GET /worlds/joinable</c>). Admins always see
     /// every world.
@@ -164,6 +195,12 @@ public class WorldEntity
     /// due worlds does not fire it a second time.
     /// </summary>
     public DateTimeOffset? EndbossTriggeredAt { get; set; }
+
+    /// <summary>
+    /// The game instant the endboss fired (<see cref="EndbossTriggeredAt"/> through the world's clock): what the army rules compare
+    /// against, since armies move on game time. Null until it has fired.
+    /// </summary>
+    public DateTimeOffset? EndbossTriggeredGameAt { get; set; }
 
     public List<IslandEntity> Islands { get; set; } = [];
 
@@ -222,6 +259,7 @@ public class WorldEntity
         IslandMaxWidth = IslandMaxWidth,
         BeachThreshold = BeachThreshold,
         MountainThreshold = MountainThreshold,
+        GenerationVersion = GenerationVersion,
         MountainRockiness = MountainRockiness,
         ForestRockiness = ForestRockiness,
         MinimumIslandTiles = MinimumIslandTiles,
@@ -253,6 +291,7 @@ public class WorldEntity
         IslandMaxWidth = options.IslandMaxWidth;
         BeachThreshold = options.BeachThreshold;
         MountainThreshold = options.MountainThreshold;
+        GenerationVersion = options.GenerationVersion;
         MountainRockiness = options.MountainRockiness;
         ForestRockiness = options.ForestRockiness;
         MinimumIslandTiles = options.MinimumIslandTiles;

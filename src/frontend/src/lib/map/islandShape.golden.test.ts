@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import goldenFixtureJson from '../../../../shared/island-shape-golden.json';
 import {
   enumerateIslandShapes,
+  GENERATION_V1,
   islandDepthAt,
   terrainAt,
   wastedDepthAt,
@@ -43,7 +44,11 @@ interface Scenario {
   samples: [number, number, number | null, number | null, string, string][];
 }
 
-const scenarios = (goldenFixtureJson as unknown as { scenarios: Scenario[] }).scenarios;
+// The fixture predates the generation version: its terrain samples are version 1.
+const scenarios = (goldenFixtureJson as unknown as { scenarios: Scenario[] }).scenarios.map((scenario) => ({
+  ...scenario,
+  generation: { ...scenario.generation, generationVersion: GENERATION_V1 },
+}));
 
 describe('island-shape golden fixture (island shape parity)', () => {
   it.each(scenarios)('$name: island cell shapes match', (scenario) => {

@@ -62,11 +62,11 @@ public sealed record ReseedResult(
 /// derive, and answers terrain queries from the stored seed.
 /// </summary>
 public sealed class WorldService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     ILogger<WorldService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<WorldService> _logger = logger;
 
@@ -124,12 +124,7 @@ public sealed class WorldService(
             MaxPlayers = maxPlayers,
             CreatedAt = _timeProvider.GetUtcNow(),
         };
-        world.ApplyGenerationOptions(usedOptions);
-
-        foreach (var island in generated.Islands)
-        {
-            world.Islands.Add(ToIslandEntity(world.Id, island));
-        }
+        FillWorld(world, generated, usedOptions);
 
         _dbContext.Worlds.Add(world);
 
@@ -155,6 +150,158 @@ public sealed class WorldService(
             name, world.Id, generated.Islands.Count, generated.LandTileCount);
 
         return world;
+    }
+
+    /// <summary>
+    /// First half of the admin creation flow: stores the world as <see cref="WorldStatus.Creating"/> with its generation
+    /// parameters and no islands, so the request can answer at once. <see cref="CompleteWorldCreationAsync"/> generates the map.
+    /// A <see cref="WorldStatus.Failed"/> world of the same name is replaced, so a failed attempt never blocks its name.
+    /// </summary>
+    public async Task<WorldEntity> BeginWorldCreationAsync(
+        string name,
+        WorldGenerationOptions options,
+        int maxPlayers,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPlayers);
+
+        options.Validate();
+
+        var sameName = await _dbContext.Worlds.AsNoTracking()
+            .Where(w => w.Name == name)
+            .Select(w => w.Status)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (sameName.Any(status => status != WorldStatus.Failed))
+        {
+            throw new WorldCreationException($"A world named '{name}' already exists.");
+        }
+
+        await _dbContext.Worlds.Where(w => w.Name == name && w.Status == WorldStatus.Failed)
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var world = new WorldEntity
+        {
+            Name = name,
+            MaxPlayers = maxPlayers,
+            Status = WorldStatus.Creating,
+            CreatedAt = _timeProvider.GetUtcNow(),
+        };
+        world.ApplyGenerationOptions(options);
+        _dbContext.Worlds.Add(world);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbUpdateException)
+        {
+            // Same name race as in CreateWorldAsync: the unique index decides.
+            _dbContext.Entry(world).State = EntityState.Detached;
+            throw new WorldCreationException($"A world named '{name}' already exists.");
+        }
+
+        return world;
+    }
+
+    /// <summary>
+    /// Second half: generates the map of a <see cref="WorldStatus.Creating"/> world and stores its islands, then
+    /// activates it. A map that cannot be used, or an error, leaves the world <see cref="WorldStatus.Failed"/> with the reason.
+    /// </summary>
+    /// <param name="autoSeed">See <see cref="CreateWorldAsync"/>: the seed was drawn at random, so an island-less draw is redrawn.</param>
+    public async Task CompleteWorldCreationAsync(Guid worldId, bool autoSeed, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var stored = await _dbContext.Worlds.AsNoTracking().FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken)
+                .ConfigureAwait(false);
+            if (stored is null || stored.Status != WorldStatus.Creating)
+            {
+                return;
+            }
+
+            var (generated, usedOptions) = await GenerateWithRetryAsync(stored.ToGenerationOptions(), autoSeed, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!HasFoundableIslands(generated))
+            {
+                await FailWorldCreationAsync(
+                    worldId,
+                    $"Seed {usedOptions.Seed} at radius {usedOptions.Radius} produced no islands. Try another seed or a larger radius.",
+                    cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            // Loaded only now, after the minute of generation, so a settings change made meanwhile is not overwritten.
+            var world = await _dbContext.Worlds.FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+            if (world is null || world.Status != WorldStatus.Creating)
+            {
+                return;
+            }
+
+            FillWorld(world, generated, usedOptions);
+            world.Status = WorldStatus.Active;
+            world.CreationError = null;
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+            // The world was readable (and its empty island list cacheable) while it was still being generated.
+            WorldIslandCaches.Invalidate(worldId);
+
+            _logger.LogInformation(
+                "World {World} ({WorldId}) created with {Islands} islands and {Land} land hexes.",
+                world.Name, world.Id, generated.Islands.Count, generated.LandTileCount);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Creating world {WorldId} failed.", worldId);
+            _dbContext.ChangeTracker.Clear();
+            await FailWorldCreationAsync(worldId, "Generating the map failed; see the server log.", CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Marks every world still <see cref="WorldStatus.Creating"/> that was created before <paramref name="startedAt"/> as
+    /// failed: the process started at that instant, so no generation of those can be running — a restart interrupted them.
+    /// </summary>
+    public async Task FailInterruptedWorldCreationsAsync(DateTimeOffset startedAt, CancellationToken cancellationToken = default)
+    {
+        // Filtered in memory (a leftover from SQLite support; can move into SQL).
+        var creating = await _dbContext.Worlds.AsNoTracking()
+            .Where(w => w.Status == WorldStatus.Creating)
+            .Select(w => new { w.Id, w.CreatedAt })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        foreach (var id in creating.Where(w => w.CreatedAt < startedAt).Select(w => w.Id))
+        {
+            await FailWorldCreationAsync(id, "Creation was interrupted by a restart. Create the world again.", cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task FailWorldCreationAsync(Guid worldId, string reason, CancellationToken cancellationToken)
+    {
+        await _dbContext.Worlds
+            .Where(w => w.Id == worldId && w.Status == WorldStatus.Creating)
+            .ExecuteUpdateAsync(
+                w => w.SetProperty(x => x.Status, WorldStatus.Failed).SetProperty(x => x.CreationError, reason),
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Puts a generated map into a world: its parameters (the seed may have been redrawn) and its islands.</summary>
+    private static void FillWorld(WorldEntity world, GeneratedWorld generated, WorldGenerationOptions usedOptions)
+    {
+        world.ApplyGenerationOptions(usedOptions);
+
+        foreach (var island in generated.Islands)
+        {
+            world.Islands.Add(ToIslandEntity(world.Id, island));
+        }
     }
 
     /// <summary>
@@ -263,7 +410,7 @@ public sealed class WorldService(
     /// orders, garrison stacks, training orders) do cascade, but armies,
     /// trades and shipments are deliberately <c>Restrict</c> — "nothing should
     /// delete a settlement out from under an army still travelling", see
-    /// <c>GameDbContext</c> — precisely because no ordinary code path deletes a
+    /// <c>WorldDbContext</c> — precisely because no ordinary code path deletes a
     /// settlement. That posture is left as-is: this one admin path names the
     /// rows it destroys instead of loosening a constraint that protects every
     /// other path.
@@ -333,8 +480,8 @@ public sealed class WorldService(
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
 
-        // The old islands' bogland is gone with them.
-        WorldTerrain.Invalidate(worldId);
+        // The old islands' bog, rivers and start positions are gone with them.
+        WorldIslandCaches.Invalidate(worldId);
 
         // Every settlement this world had is now gone — RealmDirectory's
         // cached realms for it (by settlement id, by user, by owner id) would
@@ -370,15 +517,12 @@ public sealed class WorldService(
         }
 
         // Order matters: each step clears the references the next one would
-        // otherwise trip over. Shipments and reports before the offers they
-        // hang off, everything before the settlements themselves.
+        // otherwise trip over. Shipments before the offers they hang off,
+        // everything before the settlements themselves. Reports (battle, field
+        // battle, camp, trade) are not deleted: they belong to the players.
         await _dbContext.Shipments
-            .Where(s => settlementIds.Contains(s.FromSettlementId) || settlementIds.Contains(s.ToSettlementId))
-            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-
-        await _dbContext.TradeReports
-            .Where(r => settlementIds.Contains(r.PosterSettlementId)
-                || settlementIds.Contains(r.AcceptorSettlementId))
+            .Where(s => (s.FromSettlementId != null && settlementIds.Contains(s.FromSettlementId.Value))
+                || (s.ToSettlementId != null && settlementIds.Contains(s.ToSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         await _dbContext.TradeOffers
@@ -387,16 +531,11 @@ public sealed class WorldService(
 
         // Both ends: an army sent *at* one of these settlements is as dangling
         // as one sent *from* it.
+        // An army without a home has no settlement to match, so the world's own armies all go.
         await _dbContext.Armies
-            .Where(a => settlementIds.Contains(a.SettlementId)
+            .Where(a => a.WorldId == worldId
+                || (a.SettlementId != null && settlementIds.Contains(a.SettlementId.Value))
                 || (a.TargetSettlementId != null && settlementIds.Contains(a.TargetSettlementId.Value)))
-            .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
-
-        // No FK to settlements at all (only indexes — see GameDbContext), so
-        // these would survive as unreadable orphans rather than fail loudly.
-        await _dbContext.BattleReports
-            .Where(r => settlementIds.Contains(r.AttackerSettlementId)
-                || settlementIds.Contains(r.DefenderSettlementId))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
         // The settlements themselves last; their own children (buildings,
@@ -430,6 +569,7 @@ public sealed class WorldService(
         FogChunks = FogChunkLayout.ChunksOf(island.Tiles),
         RiverTiles = [.. island.RiverTiles.Select(ToRiverTileRecord)],
         BogTiles = [.. island.BogTiles.Select(ToBogTileRecord)],
+        InlandLakeTiles = [.. island.InlandLakeTiles.Select(p => new HexPoint(p.Q, p.R))],
         Giants = [.. island.Giants.Select(ToGiantRecord)],
         Camps = [.. island.Camps.Select(ToCampRecord)],
         UtgardWalls = [.. island.UtgardWalls.Select(w => new UtgardWallRecord(
@@ -464,7 +604,10 @@ public sealed class WorldService(
     /// Race-safe the same way <see cref="CreateWorldAsync"/> already is: if
     /// two replicas start at once and both pass the emptiness check, only one
     /// insert wins and the other's resulting <see cref="WorldCreationException"/>
-    /// is swallowed here rather than crashing that replica's startup.
+    /// is swallowed here rather than crashing that replica's startup. Only that
+    /// one: a <see cref="WorldCreationException"/> with still no world in the
+    /// database (every auto-drawn seed produced no islands) is rethrown, so the
+    /// caller learns why there is no world.
     /// </para>
     /// </remarks>
     public async Task SeedDefaultWorldIfNoneAsync(
@@ -496,6 +639,11 @@ public sealed class WorldService(
         }
         catch (WorldCreationException ex)
         {
+            if (!await _dbContext.Worlds.AnyAsync(cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+
             logger.LogInformation(
                 ex, "Skipped seeding a default world — one already exists (likely another replica's race).");
         }
@@ -504,9 +652,7 @@ public sealed class WorldService(
     /// <summary>Worlds in creation order.</summary>
     /// <remarks>
     /// Ordered by id, not by <see cref="WorldEntity.CreatedAt"/>: ids are
-    /// UUIDv7, so they already sort by creation time in both providers' storage
-    /// forms, whereas SQLite cannot order by a <see cref="DateTimeOffset"/> at
-    /// all (it has no native type for one).
+    /// UUIDv7, so they already sort by creation time.
     /// </remarks>
     public Task<List<WorldEntity>> GetWorldsAsync(CancellationToken cancellationToken = default) =>
         _dbContext.Worlds
@@ -754,6 +900,8 @@ public sealed class WorldService(
         DateTimeOffset? endbossAt,
         string? name = null,
         bool? hidden = null,
+        bool? renownFollowsSpeed = null,
+        MountainStyle? mountainStyle = null,
         CancellationToken cancellationToken = default)
     {
         var world = await _dbContext.Worlds
@@ -798,6 +946,16 @@ public sealed class WorldService(
         if (frozenIslesEnabled is { } frozenIsles)
         {
             world.FrozenIslesEnabled = frozenIsles;
+        }
+
+        if (mountainStyle is { } style)
+        {
+            world.MountainStyle = style;
+        }
+
+        if (renownFollowsSpeed is { } followsSpeed)
+        {
+            world.RenownFollowsSpeed = followsSpeed;
         }
 
         if (hasEndbossAt)
@@ -897,6 +1055,7 @@ public sealed class WorldService(
         foreach (var world in due)
         {
             world.EndbossTriggeredAt = now;
+            world.EndbossTriggeredGameAt = world.ToClock().ToGameTime(now);
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -911,11 +1070,29 @@ public sealed class WorldService(
         return due;
     }
 
-    public Task<List<IslandEntity>> GetIslandsAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+    /// <summary>
+    /// The islands of a world in index order as summaries: the labels and what changes while the world runs, without the bog tiles,
+    /// river tiles and start positions. Those are the bulk of the row (tens of megabytes for a large world), change only on a reseed
+    /// and are served cached by their own endpoints. A dedicated record, not <see cref="IslandEntity"/>, so no caller can mistake the
+    /// missing terrain columns for an island that has none.
+    /// </summary>
+    public Task<List<IslandSummary>> GetIslandSummariesAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         _dbContext.Islands
             .AsNoTracking()
             .Where(i => i.WorldId == worldId)
             .OrderBy(i => i.Index)
+            .Select(i => new IslandSummary(
+                i.Id,
+                i.Index,
+                i.Name,
+                i.CentreQ,
+                i.CentreR,
+                i.TileCount,
+                i.IsWasted,
+                i.Giants,
+                i.Camps,
+                i.UtgardWalls,
+                i.JotunTowers))
             .ToListAsync(cancellationToken);
 
     /// <summary>
@@ -957,7 +1134,10 @@ public sealed class WorldService(
         }
     }
 
-    /// <summary>The bog overlay (bog / lake per hex) of every island of a world, for <see cref="GetTiles"/> and the game rules.</summary>
+    /// <summary>
+    /// The bog overlay (bog / lake / inland lake per hex) of every island of a world, for <see cref="GetTiles"/>. The game rules ask
+    /// <see cref="WorldTerrain.SamplerAsync"/>, which also lays the wasted islands over the terrain once the endboss has triggered.
+    /// </summary>
     public Task<IReadOnlyDictionary<HexCoord, Terrain>> GetBogOverlayAsync(Guid worldId, CancellationToken cancellationToken = default) =>
         WorldTerrain.OverlayAsync(_dbContext, worldId, cancellationToken);
 

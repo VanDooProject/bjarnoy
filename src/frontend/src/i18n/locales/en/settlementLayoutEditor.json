@@ -8,6 +8,11 @@
   "loadError": "Could not load the settlement layout.",
   "refreshError": "Could not refresh the settlement layout.",
   "gridAriaLabel": "Settlement hexes",
+  "zoomIn": "Zoom in",
+  "zoomOut": "Zoom out",
+  "zoomInSymbol": "+",
+  "zoomOutSymbol": "−",
+  "zoomReset": "Reset zoom",
   "pickHex": "Pick a hex to edit it.",
   "empty": "Empty",
   "buildingLevel": "{building} level {level}",
@@ -19,6 +24,9 @@
   "razeError": "Could not raze the building.",
   "razed": "Razed.",
   "buildingSetToLevel": "{building} set to level {level}.",
+  "warnings": {
+    "placedOnRiverHex": "Placed on a river hex: the normal rules don't allow this building there."
+  },
   "finishedQueue": "Finished {builds} build(s) and {training} training batch(es).",
   "finishQueueError": "Could not finish the queue."
 }

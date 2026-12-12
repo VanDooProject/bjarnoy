@@ -150,7 +150,7 @@ Convoy founding (`ArmyService.ResolveFoundingAsync` /
 `SettlementService.FoundFromConvoyAsync`) is explicitly **out of scope** —
 it uses a separate, pre-existing spacing check and is not wired to
 reservations. If a convoy lands somewhere that became part of a new/grown
-settlement's territory while it was travelling, that founding fails and the
+settlement's realm while it was travelling, that founding fails and the
 convoy waits until its food runs out — a wholly separate mechanic.
 
 ### Reserved-plot visibility

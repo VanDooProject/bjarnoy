@@ -296,13 +296,15 @@ public static class PalisadeRules
     /// <summary>
     /// Whether a land end (<see cref="PalisadePiece.End"/>) at <paramref name="c"/> is half open (any army may pass it, at a penalty)
     /// or sealed. An end that touches a mountain or a wide river is sealed: the wall runs up to a natural barrier and the barrier closes
-    /// it. Anything else, the sea included, leaves it half open.
+    /// it. A river replaces the ground under it, so a mountain with a river tile on it is no barrier (a stream over a mountain is walkable,
+    /// <see cref="Movement.HexPathfinder"/>): it seals only when <paramref name="isRiver"/> says no river lies on it. Anything else, the sea
+    /// included, leaves it half open.
     /// </summary>
-    public static bool IsSealedEnd(HexCoord c, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver)
+    public static bool IsSealedEnd(HexCoord c, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, Func<HexCoord, bool> isRiver)
     {
         foreach (var n in c.Neighbours())
         {
-            if (terrainAt(n) == Terrain.Mountain || isWideRiver(n))
+            if (isWideRiver(n) || (terrainAt(n) == Terrain.Mountain && !isRiver(n)))
             {
                 return true;
             }

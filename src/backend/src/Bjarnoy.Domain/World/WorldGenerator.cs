@@ -61,7 +61,7 @@ public sealed class WorldGenerator
         var islands = new List<GeneratedIsland>(green.Count + wasted.Count);
         foreach (var island in green.Concat(wasted))
         {
-            islands.Add(island with { Name = NextUniqueName(island.Index, usedNames) });
+            islands.Add(island with { Name = IslandNames.NextUnique(_options.Seed, island.Index, usedNames) });
         }
 
         return new GeneratedWorld
@@ -71,6 +71,16 @@ public sealed class WorldGenerator
             LandTileCount = greenMasses.Sum(m => m.Land.Count),
         };
     }
+
+    /// <summary>
+    /// How many threads a generation may use: every core but one (at least one). A radius-4000 world takes about a minute
+    /// of full load, and a generation that takes all cores starves the web requests of the same process for that long.
+    /// The result does not depend on it: every island and every box is computed independently and stored by index.
+    /// </summary>
+    public static int MaxParallelism => Math.Max(1, Environment.ProcessorCount - 1);
+
+    private static ParallelOptions ParallelOptionsFor(CancellationToken cancellationToken) =>
+        new() { CancellationToken = cancellationToken, MaxDegreeOfParallelism = MaxParallelism };
 
     /// <summary>
     /// Turns landmasses (already in index order) into islands, dropping specks below
@@ -88,7 +98,7 @@ public sealed class WorldGenerator
         Parallel.For(
             0,
             kept.Count,
-            new ParallelOptions { CancellationToken = cancellationToken },
+            ParallelOptionsFor(cancellationToken),
             i =>
             {
                 var index = firstIndex + i;
@@ -96,6 +106,8 @@ public sealed class WorldGenerator
                 var tiles = kept[i].SortedTiles();
                 IReadOnlyList<RiverTile> riverTiles;
                 IReadOnlyList<BogTile> bogTiles = [];
+                IReadOnlyList<HexCoord> inlandLakes;
+                IReadOnlyDictionary<HexCoord, Peaks.PeakSpring> peakSprings = new Dictionary<HexCoord, Peaks.PeakSpring>();
                 IReadOnlyList<Giant> giants;
                 IReadOnlyList<Camp> camps;
                 IReadOnlyList<UtgardWall> utgardWalls = [];
@@ -109,20 +121,32 @@ public sealed class WorldGenerator
                         tiles, land, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet(), wasted: true);
                     camps = CampGenerator.Generate(tiles, land, _sampler, _options, index, riverTiles, giants, wasted: true);
                     // Utgard's wall rings and the Jötun watchtowers, after giants and camps (they keep clear of both).
-                    (utgardWalls, jotunTowers) = EndgameGenerator.Generate(tiles, land, _sampler, _options, index, riverTiles, giants, camps);
+                    // Naglfar, the giants' ship, anchors off the island and is stored with the other camps (hidden with the island).
+                    (utgardWalls, jotunTowers, var naglfar) = EndgameGenerator.Generate(tiles, land, _sampler, _options, index, riverTiles, giants, camps);
+                    if (naglfar is { } ship)
+                    {
+                        camps = [.. camps, ship];
+                    }
+
                     startPositions = [];
+                    inlandLakes = EnclosedWater.Tiles(
+                        tiles, c => _sampler.TerrainAt(c).IsLand() || _sampler.WastedTerrainAt(c).IsLand());
                 }
                 else
                 {
                     var generated = RiverGenerator.GenerateWithBogs(tiles, land, _sampler, _options, index);
                     riverTiles = generated.Rivers;
                     bogTiles = generated.Bogs;
+                    inlandLakes = generated.InlandLakes;
+                    peakSprings = generated.SpringLooks;
 
                     // Giants, camps and start positions see the bogland as terrain: they never stand on a bog or a
                     // lake, and only plain bog moss can hold a (bog) camp.
                     var terrainLand = BogTerrain.Overlay(land, bogTiles);
+                    // On a version-2 world the mountain giant sits on a range core of the island's peak plan.
                     giants = GiantGenerator.Generate(
-                        tiles, terrainLand, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet());
+                        tiles, terrainLand, _sampler, _options, index, riverTiles.Select(t => t.Coord).ToHashSet(),
+                        peakPlan: _sampler.PeakPlanAt(tiles[0]));
                     // Camps are placed before start positions; start positions keep away
                     // from the strong ones (weak camps are fine next to a spot).
                     camps = CampGenerator.Generate(
@@ -145,6 +169,8 @@ public sealed class WorldGenerator
                     StartPositions = startPositions,
                     RiverTiles = riverTiles,
                     BogTiles = bogTiles,
+                    InlandLakeTiles = inlandLakes,
+                    PeakSprings = peakSprings,
                     Giants = giants,
                     Camps = camps,
                     UtgardWalls = utgardWalls,
@@ -205,7 +231,7 @@ public sealed class WorldGenerator
         Parallel.For(
             0,
             shapes.Count,
-            new ParallelOptions { CancellationToken = cancellationToken },
+            ParallelOptionsFor(cancellationToken),
             i =>
             {
                 var shape = shapes[i];
@@ -296,37 +322,6 @@ public sealed class WorldGenerator
         }
 
         return new Landmass(land, lowest);
-    }
-
-    /// <summary>
-    /// Picks a name for the island at <paramref name="index"/> that no earlier
-    /// island in this world already has, trying successive candidates from
-    /// <see cref="IslandNames"/> until one is free.
-    /// </summary>
-    private string NextUniqueName(int index, HashSet<string> usedNames)
-    {
-        for (var attempt = 0; attempt < IslandNames.CombinationsPerIsland; attempt++)
-        {
-            var candidate = IslandNames.For(_options.Seed, index, attempt);
-            if (usedNames.Add(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        // Every stem/ending combination is already spoken for (a world with more
-        // islands than the name list has room for): fall back to a numbered
-        // variant of the first candidate rather than looping forever.
-        var fallback = IslandNames.For(_options.Seed, index);
-        var suffix = 2;
-        string numbered;
-        do
-        {
-            numbered = $"{fallback} {suffix++}";
-        }
-        while (!usedNames.Add(numbered));
-
-        return numbered;
     }
 
     /// <summary>
@@ -427,7 +422,8 @@ public sealed class WorldGenerator
             var grass = 0;
             foreach (var neighbour in tile.Neighbours())
             {
-                if (!land.TryGetValue(neighbour, out var terrain))
+                // A river replaces the ground under it: a river neighbour is neither forest nor grass.
+                if (!land.TryGetValue(neighbour, out var terrain) || riverTiles?.Contains(neighbour) == true)
                 {
                     continue;
                 }

@@ -19,7 +19,7 @@ import { generationSettings } from '../../lib/map/testing/generationFixture';
 function testRouter() {
   return createRouter({
     history: createMemoryHistory(),
-    routes: ['worlds', 'users', 'settlements', 'reports', 'activity', 'economy', 'island-lab'].map((tab) => ({
+    routes: ['worlds', 'users', 'settlements', 'reports', 'activity', 'economy', 'pacing-bench', 'api-keys', 'island-lab'].map((tab) => ({
       path: `/admin/${tab}`,
       component: { template: '<div />' },
     })),
@@ -46,6 +46,8 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    mountainStyle: 'singleTile',
+    renownFollowsSpeed: false,
     hidden: false,
     endbossAt: null,
     endbossTriggeredAt: null,
@@ -54,6 +56,7 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     createdAt: '2026-01-01T00:00:00Z',
     seed: 1234,
     generation: generationSettings(),
+    creationError: null,
     ...overrides,
   };
 }

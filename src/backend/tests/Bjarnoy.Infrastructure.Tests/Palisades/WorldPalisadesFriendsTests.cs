@@ -4,7 +4,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Tests.Palisades;
@@ -14,30 +14,31 @@ public sealed class WorldPalisadesFriendsTests : IDisposable
 {
     private static readonly HexCoord GateHex = new(3, 0);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public WorldPalisadesFriendsTests()
+    public WorldPalisadesFriendsTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         using var setup = CreateContext();
-        setup.Database.EnsureCreated();
     }
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private static UserEntity AddUser(GameDbContext db)
+    private static UserEntity AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"u-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user;
     }
 
-    private static GuildEntity AddGuild(GameDbContext db, Guid worldId, string tag, params UserEntity[] members)
+    private static GuildEntity AddGuild(WorldDbContext db, Guid worldId, string tag, params UserEntity[] members)
     {
         var guild = new GuildEntity { WorldId = worldId, Name = tag, Tag = tag };
         foreach (var m in members)
@@ -49,7 +50,7 @@ public sealed class WorldPalisadesFriendsTests : IDisposable
         return guild;
     }
 
-    private static void AddTreaty(GameDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
+    private static void AddTreaty(WorldDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
         db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
         {
             ProposerGuildId = proposer.Id,
@@ -88,7 +89,7 @@ public sealed class WorldPalisadesFriendsTests : IDisposable
         db.Settlements.Add(settlement);
         await db.SaveChangesAsync(Ct);
 
-        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, Ct);
+        var index = await WorldPalisades.IndexAsync(db, world.Id, _ => Terrain.Grass, _ => false, DateTimeOffset.UtcNow, Ct);
 
         bool Opens(UserEntity walker) => index.ForOwner(walker.Id)!.FriendlyGate(GateHex);
         Assert.True(Opens(owner));

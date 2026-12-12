@@ -1,17 +1,17 @@
 {
   "title": "Nachrichten",
-  "empty": "Noch keine Unterhaltungen — besuche das Profil eines Spielers, um ihm eine Nachricht zu senden.",
-  "backToGame": "← Zurück",
+  "empty": "Noch keine Unterhaltungen. Schreibe einem Spieler über sein Profil oder starte mit „Neue Gruppe“ eine Gruppe.",
   "loadError": "Deine Nachrichten konnten nicht geladen werden.",
-  "pager": {
-    "previous": "Zurück",
-    "next": "Weiter",
-    "page": "Seite {page}"
+  "loadMore": "Weitere laden",
+  "unread": "ungelesen",
+  "pickConversation": "Wähle eine Unterhaltung aus",
+  "panel": {
+    "unread": "{count} ungelesen",
+    "open": "Nachrichten öffnen",
+    "back": "Zurück zu den Nachrichten"
   },
   "conversation": {
-    "backToMessages": "Zurück zu den Nachrichten",
     "loadError": "Diese Unterhaltung konnte nicht geladen werden.",
-    "noSuchPlayer": "Diesen Spieler gibt es nicht.",
     "read": "Gelesen {date}",
     "unread": "Ungelesen",
     "report": "Melden",
@@ -28,6 +28,34 @@
       "reasonRequired": "Ein Grund ist erforderlich.",
       "send": "Meldung senden",
       "sendError": "Die Meldung konnte nicht gesendet werden."
+    },
+    "noSuchConversation": "Diese Unterhaltung gibt es nicht.",
+    "leave": "Gruppe verlassen",
+    "leaveConfirm": "Gruppe wirklich verlassen?",
+    "leaveError": "Die Gruppe konnte nicht verlassen werden.",
+    "loadOlder": "Ältere Nachrichten laden"
+  },
+  "attachmentsPreview": "{count} Bericht | {count} Berichte",
+  "previewFrom": "{name}: {text}",
+  "players": "{count} Spieler | {count} Spieler",
+  "members": "{count} Mitglied | {count} Mitglieder",
+  "newGroup": {
+    "button": "Neue Gruppe",
+    "title": "Neue Gruppe",
+    "name": "Name",
+    "players": "Spieler",
+    "search": "Spieler suchen",
+    "loadError": "Die Spieler konnten nicht geladen werden.",
+    "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
+    "start": "Gruppe starten · {count} Spieler | Gruppe starten · {count} Spieler",
+    "retry": "Erneut versuchen",
+    "full": "Eine Gruppe hat höchstens {count} Spieler, dich eingeschlossen.",
+    "errors": {
+      "noGuild": "Du musst in einer Gilde sein, um eine Gruppe zu starten.",
+      "notAllowed": "Diese Spieler können nicht hinzugefügt werden: {names}. Eine Gruppe gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
+      "invalid": "Die Gruppe konnte nicht gestartet werden. Prüfe Name und Spieler.",
+      "other": "Die Gruppe konnte nicht gestartet werden.",
+      "unknownPlayer": "unbekannter Spieler"
     }
   }
 }

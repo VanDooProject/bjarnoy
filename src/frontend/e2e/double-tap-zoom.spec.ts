@@ -1,22 +1,15 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { WorldMapPage, SettlementPage } from './pages';
-import { doubleTap } from './helpers';
+import { doubleTap } from './support/gestures';
+import { cameraZoom, whenDoubleTapZoomDone } from './support/renderer';
 
 // The map canvases suppress the browser's own double-tap zoom (touch-action:
 // none + touchstart preventDefault, which pinch needs), so the renderer
 // recognises a double tap itself (src/lib/map/doubleTap.ts) and zooms 2x
 // around it through the same zoomBy() seam as wheel and pinch. Real touch
 // events via CDP (helpers.ts's `doubleTap`), since it keys on pointerType 'touch'.
-async function cameraZoom(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const win = window as unknown as { __settlementRenderer?: () => { cameraZoom: number } };
-    return win.__settlementRenderer!().cameraZoom;
-  });
-}
-
-test.describe('double tap to zoom on touch', { tag: '@g1' }, () => {
+test.describe('double tap to zoom on touch', { tag: '@g3' }, () => {
   test.use({ hasTouch: true });
 
   test('a double tap on the world map zooms in', async ({ page }) => {
@@ -26,8 +19,9 @@ test.describe('double tap to zoom on touch', { tag: '@g1' }, () => {
     const zoomBefore = await cameraZoom(page);
 
     await doubleTap(page, centre);
+    await whenDoubleTapZoomDone(page);
 
-    await expect.poll(() => cameraZoom(page)).toBeCloseTo(zoomBefore * 2, 2);
+    expect(await cameraZoom(page)).toBeCloseTo(zoomBefore * 2, 2);
   });
 
   test('a double tap in the settlement zooms in without opening the ring menu', async ({ page }) => {
@@ -38,8 +32,9 @@ test.describe('double tap to zoom on touch', { tag: '@g1' }, () => {
     const zoomBefore = await cameraZoom(page);
 
     await doubleTap(page, { x: box.x + target.screen.x, y: box.y + target.screen.y });
+    await whenDoubleTapZoomDone(page);
 
-    await expect.poll(() => cameraZoom(page)).toBeGreaterThan(zoomBefore * 1.5);
+    expect(await cameraZoom(page)).toBeCloseTo(zoomBefore * 2, 2);
     // Past the single-tap hold: neither tap may have reached the tile.
     await page.waitForTimeout(500);
     await expect(settlement.ring.backdrop).toHaveCount(0);

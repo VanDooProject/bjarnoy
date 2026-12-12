@@ -72,12 +72,12 @@ public sealed record TradeCancelResult(TradeCancelOutcome Outcome, TradeOfferEnt
 /// </para>
 /// </remarks>
 public sealed class TradeService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     LinkedGroupLoader groups,
     ILogger<TradeService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly LinkedGroupLoader _groups = groups;
     private readonly ILogger<TradeService> _logger = logger;
@@ -120,7 +120,7 @@ public sealed class TradeService(
 
         var paid = TradeOffer.Post(settled, decision.Offer!, now);
         session.Apply(settlementId, paid);
-        session.WriteBack();
+        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
 
         var entity = new TradeOfferEntity
         {
@@ -180,7 +180,7 @@ public sealed class TradeService(
             Resources = settled.Resources.Deposit(offerEntity.OfferedResource.Only(offerEntity.OfferedAmount), now),
         };
         session.Apply(settlementId, refunded);
-        session.WriteBack();
+        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
 
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -235,10 +235,10 @@ public sealed class TradeService(
 
         if (!decision.Accepted)
         {
-            var changed = posterSession.WriteBack();
+            var changed = await posterSession.WriteBackAsync(cancellationToken).ConfigureAwait(false);
             if (!ReferenceEquals(posterSession, acceptorSession))
             {
-                changed |= acceptorSession.WriteBack();
+                changed |= await acceptorSession.WriteBackAsync(cancellationToken).ConfigureAwait(false);
             }
 
             if (changed)
@@ -253,10 +253,10 @@ public sealed class TradeService(
 
         posterSession.Apply(offerEntity.PosterSettlementId, settledPoster);
         acceptorSession.Apply(acceptorSettlementId, paidAcceptor);
-        posterSession.WriteBack();
+        await posterSession.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         if (!ReferenceEquals(posterSession, acceptorSession))
         {
-            acceptorSession.WriteBack();
+            await acceptorSession.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         }
 
         offerEntity.State = TradeOfferState.Accepted;
@@ -288,9 +288,8 @@ public sealed class TradeService(
         var now = settlement.World.ToClock().ToGameTime(_timeProvider.GetUtcNow());
         var domainSettlement = settlement.ToDomain();
 
-        // SQLite's EF provider cannot translate a DateTimeOffset comparison
-        // server-side (see WorldService's due-endboss check for the same
-        // workaround), so ExpiresAt is filtered client-side after fetching
+        // ExpiresAt is filtered client-side (a leftover from SQLite
+        // support; can move into SQL) after fetching
         // everything else that's cheap to express in SQL.
         var openOffers = (await _dbContext.TradeOffers
             .Where(o => o.WorldId == settlement.WorldId
@@ -330,23 +329,20 @@ public sealed class TradeService(
         await SettleDeliveriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
         await SettleExpiriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
 
-        // Ordered client-side: SQLite's EF provider doesn't support
-        // DateTimeOffset in ORDER BY at all (a stricter limitation than the
-        // WHERE-clause one noted elsewhere in this file).
+        // Ordered client-side (a leftover from SQLite support; can move into SQL).
         var offers = await _dbContext.TradeOffers
             .Where(o => o.PosterSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. offers.OrderByDescending(o => o.PostedAt)];
     }
 
-    /// <summary>Completed trade reports touching this settlement either way, most recently completed first.</summary>
-    public async Task<IReadOnlyList<TradeReportEntity>> ListReportsAsync(
-        Guid settlementId, CancellationToken cancellationToken = default)
+    /// <summary>Completed trade reports of this player in the world, as poster or acceptor, most recently completed first.</summary>
+    public async Task<IReadOnlyList<TradeReportEntity>> ListReportsForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
-        // Ordered client-side: SQLite's EF provider doesn't support
-        // DateTimeOffset in ORDER BY — same workaround as ListMineAsync above.
+        // Ordered client-side — same as ListMineAsync above.
         var reports = await _dbContext.TradeReports
-            .Where(r => r.PosterSettlementId == settlementId || r.AcceptorSettlementId == settlementId)
+            .Where(r => r.WorldId == worldId && (r.PosterOwnerId == ownerId || r.AcceptorOwnerId == ownerId))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. reports.OrderByDescending(r => r.CompletedAt)];
     }
@@ -356,11 +352,48 @@ public sealed class TradeService(
         Guid settlementId, CancellationToken cancellationToken = default)
     {
         await SettleDeliveriesAsync(settlementId, cancellationToken).ConfigureAwait(false);
+        await SettleLostShipmentsAsync(settlementId, cancellationToken).ConfigureAwait(false);
 
         var shipments = await _dbContext.Shipments
             .Where(s => s.FromSettlementId == settlementId || s.ToSettlementId == settlementId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
         return [.. shipments.OrderByDescending(s => s.DepartedAt)];
+    }
+
+    /// <summary>
+    /// Marks the shipments of <paramref name="settlementId"/> whose receiving settlement no longer exists (<see cref="ShipmentEntity.ToSettlementId"/>
+    /// null) as arrived once their carts have walked the whole way: the cargo is lost, nothing is deposited anywhere
+    /// (<c>docs/design/economy.md</c>). Their carts still walk home as usual.
+    /// </summary>
+    private async Task SettleLostShipmentsAsync(Guid settlementId, CancellationToken cancellationToken)
+    {
+        var lost = await _dbContext.Shipments
+            .Where(s => s.FromSettlementId == settlementId && s.ToSettlementId == null && s.DeliveredAt == null)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        if (lost.Count == 0)
+        {
+            return;
+        }
+
+        var session = await _groups.LoadAsync(settlementId, ct: cancellationToken).ConfigureAwait(false);
+        if (session is null)
+        {
+            return;
+        }
+
+        // ArrivesAt is compared client-side, as in SettleDeliveriesAsync.
+        var arrived = lost.Where(s => s.ArrivesAt <= session.Now).ToList();
+        foreach (var shipment in arrived)
+        {
+            shipment.DeliveredAt = shipment.ArrivesAt;
+        }
+
+        if (arrived.Count > 0)
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogInformation(
+                "Settlement {Id}: {Count} shipment(s) arrived at a settlement that no longer exists; their cargo is lost.", settlementId, arrived.Count);
+        }
     }
 
     /// <summary>
@@ -408,7 +441,7 @@ public sealed class TradeService(
         }
 
         session.Apply(settlementId, settled);
-        session.WriteBack();
+        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
 
         // Touch every offer whose shipment lands here, in the same save. The
         // poster's and the acceptor's settlements deliver in separate requests;
@@ -419,7 +452,7 @@ public sealed class TradeService(
         // offer row makes the second writer wait on the row lock, fail its
         // version check and be retried by ConcurrentWriteExecutor, this time
         // seeing both deliveries.
-        var offerIds = due.Select(s => s.OfferId).Distinct().ToList();
+        var offerIds = due.Where(s => s.OfferId is not null).Select(s => s.OfferId!.Value).Distinct().ToList();
         var offers = await _dbContext.TradeOffers
             .Where(o => offerIds.Contains(o.Id))
             .ToListAsync(cancellationToken).ConfigureAwait(false);
@@ -461,6 +494,12 @@ public sealed class TradeService(
             return;
         }
 
+        // A trade that lost an end (a settlement's Longhouse was destroyed) completes without a report: there is no settlement to report to.
+        if (shipments.Any(s => s.FromSettlementId is null || s.ToSettlementId is null))
+        {
+            return;
+        }
+
         var offerEntity = await _dbContext.TradeOffers
             .FirstOrDefaultAsync(o => o.Id == offerId, cancellationToken).ConfigureAwait(false);
         if (offerEntity is null)
@@ -476,8 +515,13 @@ public sealed class TradeService(
             Guid.CreateVersion7(), domainOffer, toAcceptor.ToDomain(), toPoster.ToDomain(),
             guildTrade: domainOffer.GuildOnly);
 
+        var posterOwner = await ReportOwners.OfAsync(_dbContext, report.PosterSettlementId, cancellationToken).ConfigureAwait(false);
+        var acceptorOwner = await ReportOwners.OfAsync(_dbContext, report.AcceptorSettlementId, cancellationToken).ConfigureAwait(false);
         _dbContext.TradeReports.Add(new TradeReportEntity
         {
+            WorldId = posterOwner.WorldId,
+            PosterOwnerId = posterOwner.OwnerId,
+            AcceptorOwnerId = acceptorOwner.OwnerId,
             Id = report.Id,
             OfferId = report.OfferId,
             CompletedAt = report.CompletedAt,
@@ -533,7 +577,7 @@ public sealed class TradeService(
         }
 
         session.Apply(settlementId, settled);
-        session.WriteBack();
+        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -561,12 +605,13 @@ public sealed class TradeService(
             .Include(s => s.Buildings)
             .Include(s => s.Queue)
             .Include(s => s.Runes)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken);
 
     /// <summary>Writes the session back and saves when settling changed anything: a real change worth keeping even if the request was refused.</summary>
     private async Task SaveIfChangedAsync(LinkedGroupSession session, CancellationToken cancellationToken)
     {
-        if (session.WriteBack())
+        if (await session.WriteBackAsync(cancellationToken).ConfigureAwait(false))
         {
             await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
         }

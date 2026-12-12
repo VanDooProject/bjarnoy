@@ -5,7 +5,7 @@ import { useI18n } from 'vue-i18n';
 import { api, ApiError } from '../../api/client';
 import type { ReportResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
-import { profileLocation } from '../../lib/profileRoute';
+import { profileLocation } from '../../lib/modalRoute';
 
 const router = useRouter();
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });

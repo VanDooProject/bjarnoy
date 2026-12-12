@@ -74,7 +74,7 @@ test.describe('admin activity view', { tag: '@g2' }, () => {
     // Step 2 of the scenario: an authenticated page visited before the
     // activity view, exercising the same auth/session path a real
     // heartbeat-tracked request would.
-    await page.goto('/profile');
+    await page.goto('/settlement?profile');
     await expect(page.getByRole('button', { name: 'Add a bio' })).toBeVisible();
 
     // Step 3: navigate to the admin activity view via the real admin nav,

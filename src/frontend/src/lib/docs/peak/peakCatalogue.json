@@ -1,0 +1,1415 @@
+{
+ "source": {
+  "repo": "VanDooProject/3D_assets",
+  "checkoutHead": "833782fafd4e6e5c0b6fc107cf8aa2056495345a",
+  "refs": {
+   "main": "f46893552af0e9a833cb958c5da8fd5fee70c3ae"
+  },
+  "rule": "compose_peakstyle.ChainPlan + compose_peak_water.WaterPlan"
+ },
+ "pieces": {
+  "peaks_grove": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaks_knoll": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaks_massif3": {
+   "group": "base",
+   "hexes": 3,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  "peaks_massif7": {
+   "group": "base",
+   "hexes": 7,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ]
+  },
+  "peaks_pair": {
+   "group": "base",
+   "hexes": 2,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaks_pair_b": {
+   "group": "base",
+   "hexes": 2,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  "peaks_range3": {
+   "group": "base",
+   "hexes": 3,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaks_single_l": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaks_single_m": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaks_single_s": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaks_twin": {
+   "group": "base",
+   "hexes": 1,
+   "exits": 0,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_bar": {
+   "group": "connected",
+   "hexes": 4,
+   "exits": 2,
+   "straight": true,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  "peaksc_bend": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_bend60": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_ell": {
+   "group": "connected",
+   "hexes": 4,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "peaksc_ell_m": {
+   "group": "connected",
+   "hexes": 4,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     2,
+     -1
+    ]
+   ]
+  },
+  "peaksc_end_a": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 1,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_end_b": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 1,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_flower_fork": {
+   "group": "connected",
+   "hexes": 7,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ]
+  },
+  "peaksc_flower_link": {
+   "group": "connected",
+   "hexes": 7,
+   "exits": 2,
+   "straight": true,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ]
+  },
+  "peaksc_flower_turn": {
+   "group": "connected",
+   "hexes": 7,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ]
+  },
+  "peaksc_fork1": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_line": {
+   "group": "connected",
+   "hexes": 3,
+   "exits": 3,
+   "straight": true,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_line_fork": {
+   "group": "connected",
+   "hexes": 3,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_line_turn": {
+   "group": "connected",
+   "hexes": 3,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_link": {
+   "group": "connected",
+   "hexes": 1,
+   "exits": 2,
+   "straight": true,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ]
+  },
+  "peaksc_massif10": {
+   "group": "connected",
+   "hexes": 10,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     2,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ]
+  },
+  "peaksc_massif12": {
+   "group": "connected",
+   "hexes": 12,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     3,
+     -1
+    ],
+    [
+     3,
+     -2
+    ],
+    [
+     2,
+     -2
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  "peaksc_massif12_turn": {
+   "group": "connected",
+   "hexes": 12,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     3,
+     -1
+    ],
+    [
+     3,
+     -2
+    ],
+    [
+     2,
+     -2
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  "peaksc_massif19": {
+   "group": "connected",
+   "hexes": 19,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     -2,
+     0
+    ],
+    [
+     -2,
+     1
+    ],
+    [
+     -2,
+     2
+    ],
+    [
+     -1,
+     -1
+    ],
+    [
+     -1,
+     2
+    ],
+    [
+     0,
+     -2
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     -2
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     -2
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  "peaksc_massif19_turn": {
+   "group": "connected",
+   "hexes": 19,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     -2,
+     0
+    ],
+    [
+     -2,
+     1
+    ],
+    [
+     -2,
+     2
+    ],
+    [
+     -1,
+     -1
+    ],
+    [
+     -1,
+     2
+    ],
+    [
+     0,
+     -2
+    ],
+    [
+     0,
+     2
+    ],
+    [
+     1,
+     -2
+    ],
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     -2
+    ],
+    [
+     2,
+     -1
+    ],
+    [
+     2,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 2,
+   "straight": true,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_fork": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_side": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_side_m": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_spur": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_spur_m": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_turn": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_pair_turn_m": {
+   "group": "connected",
+   "hexes": 2,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ]
+  },
+  "peaksc_rhomb": {
+   "group": "connected",
+   "hexes": 4,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  "peaksc_tri": {
+   "group": "connected",
+   "hexes": 3,
+   "exits": 3,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  "peaksc_tri_turn": {
+   "group": "connected",
+   "hexes": 3,
+   "exits": 2,
+   "straight": false,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ]
+  },
+  "peakt_cirque7": {
+   "group": "tarn",
+   "hexes": 7,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakt_cirque7_outflow",
+    "part": "q0_r1"
+   },
+   "slotPieces": [
+    "peaksc_flower_turn"
+   ]
+  },
+  "peakt_gorge1": {
+   "group": "gorge",
+   "hexes": 1,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "waterBase": {
+    "family": "peakt_gorge1_base",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_bend"
+   ]
+  },
+  "peakt_meltwater7": {
+   "group": "tarn",
+   "hexes": 7,
+   "exits": 3,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakt_meltwater7_outflow",
+    "part": "q1_r-1"
+   },
+   "slotPieces": [
+    "peaksc_flower_fork"
+   ]
+  },
+  "peakt_paternoster3": {
+   "group": "tarn",
+   "hexes": 3,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakt_paternoster3_outflow",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_tri_turn"
+   ]
+  },
+  "peakt_saddle4": {
+   "group": "tarn",
+   "hexes": 4,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakt_saddle4_outflow",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_rhomb"
+   ]
+  },
+  "peakspring_bend_crook": {
+   "group": "spring",
+   "hexes": 1,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "waterBase": {
+    "family": "peakspring_bend_crook_base",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_bend"
+   ]
+  },
+  "peakspring_end_mouth": {
+   "group": "spring",
+   "hexes": 1,
+   "exits": 1,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "waterBase": {
+    "family": "peakspring_end_mouth_base",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_end_a",
+    "peaksc_end_b"
+   ]
+  },
+  "peakspring_flower_snowmelt": {
+   "group": "spring",
+   "hexes": 7,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakspring_flower_snowmelt_base",
+    "part": "q0_r-1"
+   },
+   "slotPieces": [
+    "peaksc_flower_turn"
+   ]
+  },
+  "peakspring_pair_hollow": {
+   "group": "spring",
+   "hexes": 2,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakspring_pair_hollow_base",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_pair_turn"
+   ]
+  },
+  "peakspring_seep": {
+   "group": "spring",
+   "hexes": 1,
+   "exits": 1,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "waterBase": {
+    "family": "peakspring_seep_base",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_end_a",
+    "peaksc_end_b"
+   ]
+  },
+  "peakfall_melt1": {
+   "group": "waterfall",
+   "hexes": 1,
+   "exits": 1,
+   "cells": [
+    [
+     0,
+     0
+    ]
+   ],
+   "waterBase": {
+    "family": "peakfall_melt1_pool",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_end_a",
+    "peaksc_end_b"
+   ]
+  },
+  "peakfall_ribbon7": {
+   "group": "waterfall",
+   "hexes": 7,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakfall_ribbon7_pool",
+    "part": "q0_r1"
+   },
+   "slotPieces": [
+    "peaksc_flower_turn"
+   ]
+  },
+  "peakfall_saddle3": {
+   "group": "waterfall",
+   "hexes": 3,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     -1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakfall_saddle3_pool",
+    "part": "q1_r-1"
+   },
+   "slotPieces": [
+    "peaksc_tri_turn"
+   ]
+  },
+  "peakfall_steps3": {
+   "group": "waterfall",
+   "hexes": 3,
+   "exits": 2,
+   "cells": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "waterBase": {
+    "family": "peakfall_steps3_pool",
+    "part": "q0_r0"
+   },
+   "slotPieces": [
+    "peaksc_tri_turn"
+   ]
+  }
+ }
+}

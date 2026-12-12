@@ -130,6 +130,11 @@ internal sealed class BogGenerator
     /// <summary>The water tiles of accepted pockets: sea that became lake. A river's drainage counts them as land it cannot enter.</summary>
     public HashSet<HexCoord> PocketWater { get; } = [];
 
+    /// <summary>Enclosed water the bog did not fill (a pocket too small or too large, or whose ring broke a rule): it stays water and becomes an inland lake.</summary>
+    public HashSet<HexCoord> InlandLake { get; } = [];
+
+    internal List<HexCoord> InlandLakeTiles() => Sorted(InlandLake);
+
     /// <summary>The bog ring tiles of accepted pockets (non-lake): drainage treats them as blocked.</summary>
     public HashSet<HexCoord> PocketRing { get; } = [];
 
@@ -252,7 +257,7 @@ internal sealed class BogGenerator
     /// <summary>
     /// Finds enclosed sea pockets (sea not connected to the open sea: the inside of an O-shaped island),
     /// builds each one's lake and bog ring on scratch state and keeps the ones that satisfy every rule
-    /// (a pocket whose ring would touch the open sea, sand-to-sea, a mountain shore or another bog is left as sea).
+    /// (a pocket whose ring would touch the open sea, sand, a mountain shore or another bog becomes an inland lake, as does a pocket outside the size limits).
     /// </summary>
     public void FindPockets()
     {
@@ -261,130 +266,11 @@ internal sealed class BogGenerator
             return;
         }
 
-        var minQ = int.MaxValue;
-        var maxQ = int.MinValue;
-        var minR = int.MaxValue;
-        var maxR = int.MinValue;
-        foreach (var t in _islandTiles)
-        {
-            minQ = Math.Min(minQ, t.Q);
-            maxQ = Math.Max(maxQ, t.Q);
-            minR = Math.Min(minR, t.R);
-            maxR = Math.Max(maxR, t.R);
-        }
-
-        minQ--;
-        maxQ++;
-        minR--;
-        maxR++;
-        var w = maxQ - minQ + 1;
-        var h = maxR - minR + 1;
-        var state = new byte[w * h]; // 0 water not yet seen, 1 island land, 2 open sea
-        foreach (var t in _islandTiles)
-        {
-            state[((t.R - minR) * w) + (t.Q - minQ)] = 1;
-        }
-
-        var queue = new Queue<int>();
-        for (var q = 0; q < w; q++)
-        {
-            foreach (var r in new[] { 0, h - 1 })
-            {
-                var idx = (r * w) + q;
-                if (state[idx] == 0)
-                {
-                    state[idx] = 2;
-                    queue.Enqueue(idx);
-                }
-            }
-        }
-
-        for (var r = 0; r < h; r++)
-        {
-            foreach (var q in new[] { 0, w - 1 })
-            {
-                var idx = (r * w) + q;
-                if (state[idx] == 0)
-                {
-                    state[idx] = 2;
-                    queue.Enqueue(idx);
-                }
-            }
-        }
-
-        while (queue.Count > 0)
-        {
-            var idx = queue.Dequeue();
-            var q = (idx % w) + minQ;
-            var r = (idx / w) + minR;
-            for (var d = 0; d < 6; d++)
-            {
-                var n = Nb(new HexCoord(q, r), d);
-                var nq = n.Q - minQ;
-                var nr = n.R - minR;
-                if (nq < 0 || nr < 0 || nq >= w || nr >= h)
-                {
-                    continue;
-                }
-
-                var ni = (nr * w) + nq;
-                if (state[ni] == 0)
-                {
-                    state[ni] = 2;
-                    queue.Enqueue(ni);
-                }
-            }
-        }
-
-        // Remaining water cells are enclosed: group them.
-        var seen = new HashSet<int>();
-        var components = new List<List<HexCoord>>();
-        for (var r = 0; r < h; r++)
-        {
-            for (var q = 0; q < w; q++)
-            {
-                var idx = (r * w) + q;
-                if (state[idx] != 0 || !seen.Add(idx))
-                {
-                    continue;
-                }
-
-                var comp = new List<HexCoord>();
-                var pending = new Stack<int>();
-                pending.Push(idx);
-                while (pending.Count > 0)
-                {
-                    var cur = pending.Pop();
-                    var c = new HexCoord((cur % w) + minQ, (cur / w) + minR);
-                    comp.Add(c);
-                    for (var d = 0; d < 6; d++)
-                    {
-                        var n = Nb(c, d);
-                        var nq = n.Q - minQ;
-                        var nr = n.R - minR;
-                        if (nq < 0 || nr < 0 || nq >= w || nr >= h)
-                        {
-                            continue;
-                        }
-
-                        var ni = (nr * w) + nq;
-                        if (state[ni] == 0 && seen.Add(ni))
-                        {
-                            pending.Push(ni);
-                        }
-                    }
-                }
-
-                components.Add(comp);
-            }
-        }
-
-        // Nothing but sea-level water may be in the pocket: another landmass inside it means it is not ours.
-        components = [.. components.Where(c => !c.Any(_isLand))];
-        foreach (var comp in components)
+        foreach (var comp in EnclosedWater.Pockets(_islandTiles, _isLand))
         {
             if (comp.Count < _options.BogPocketMinTiles || comp.Count > _options.BogPocketMaxTiles)
             {
+                InlandLake.UnionWith(comp);
                 continue;
             }
 
@@ -393,7 +279,11 @@ internal sealed class BogGenerator
                 _stats.BogPocketsFound++;
             }
 
-            if (TryBuildPocket(comp) && _stats is not null)
+            if (!TryBuildPocket(comp))
+            {
+                InlandLake.UnionWith(comp);
+            }
+            else if (_stats is not null)
             {
                 _stats.BogPocketsFilled++;
             }
@@ -512,8 +402,7 @@ internal sealed class BogGenerator
             layer = next;
         }
 
-        // R7 for the whole ring: nothing touches the open sea. (Sand is fine here: the pocket is inside the island, its own
-        // beach and the sand beside it turn to bog as far as the ring reaches; see docs/design/bog.md.)
+        // R7 for the whole ring: nothing touches the open sea or sand.
         foreach (var t in ring)
         {
             foreach (var n in Nb6(t))
@@ -524,6 +413,11 @@ internal sealed class BogGenerator
                 }
 
                 if (OpenSea(n))
+                {
+                    return false;
+                }
+
+                if (_islandLand.Contains(n) && _land[n] == Terrain.Sand)
                 {
                     return false;
                 }
@@ -567,7 +461,7 @@ internal sealed class BogGenerator
 
         if (connected.Count != ring.Count)
         {
-            // A stranded piece would have to be dropped, and the sand rule may need it: keep only the connected part
+            // A stranded piece would have to be dropped, and R7 may need it: keep only the connected part
             // when nothing was dropped that touches sand, else give the pocket up.
             foreach (var t in ring.Where(t => !connected.Contains(t)))
             {
@@ -948,7 +842,6 @@ internal sealed class BogGenerator
         }
 
         PlaceGuarantee(bp, widthTrial, traceRiver);
-        FillGaps(bp, widthTrial, traceRiver);
         FillHoles(bp);
     }
 
@@ -1890,14 +1783,16 @@ internal sealed class BogGenerator
 
     /// <summary>
     /// Landing-spot candidates by terrain alone (the rules of <c>WorldGenerator.FindStartPositions</c> minus giants, strong camps and the
-    /// bog rule, which do not exist yet at this point): grass with a forest and two grass neighbours and no water within two.
+    /// bog rule, which do not exist yet at this point): grass off any river with a forest and two grass neighbours and no water within two.
+    /// A river replaces the ground under it, so a river neighbour counts as neither forest nor grass.
     /// </summary>
-    private List<HexCoord> GuaranteeCandidates()
+    private List<HexCoord> GuaranteeCandidates(BogPaths bp)
     {
+        var rivers = RiverHexes(bp);
         var result = new List<HexCoord>();
         foreach (var tile in _islandTiles)
         {
-            if (_land[tile] != Terrain.Grass)
+            if (_land[tile] != Terrain.Grass || rivers.Contains(tile))
             {
                 continue;
             }
@@ -1906,7 +1801,7 @@ internal sealed class BogGenerator
             var grass = 0;
             for (var d = 0; d < 6; d++)
             {
-                if (_land.TryGetValue(Nb(tile, d), out var terrain))
+                if (!rivers.Contains(Nb(tile, d)) && _land.TryGetValue(Nb(tile, d), out var terrain))
                 {
                     if (terrain == Terrain.Forest)
                     {
@@ -1943,10 +1838,13 @@ internal sealed class BogGenerator
         return result;
     }
 
-    /// <summary>Whether <paramref name="c"/> is still a candidate with the bog placed so far laid over the terrain.</summary>
-    private bool StillCandidate(HexCoord c)
+    /// <summary>Every tile of the river paths of <paramref name="bp"/> as they stand now.</summary>
+    private static HashSet<HexCoord> RiverHexes(BogPaths bp) => [.. bp.Paths.SelectMany(p => p)];
+
+    /// <summary>Whether <paramref name="c"/> is still a candidate with the bog placed so far laid over the terrain and the river of <paramref name="bp"/> over the ground.</summary>
+    private bool StillCandidate(HexCoord c, HashSet<HexCoord> rivers)
     {
-        if (_bog.Contains(c) || _lake.Contains(c))
+        if (_bog.Contains(c) || _lake.Contains(c) || rivers.Contains(c))
         {
             return false;
         }
@@ -1956,7 +1854,7 @@ internal sealed class BogGenerator
         for (var d = 0; d < 6; d++)
         {
             var n = Nb(c, d);
-            if (!_land.TryGetValue(n, out var terrain) || _lake.Contains(n) || _bog.Contains(n))
+            if (!_land.TryGetValue(n, out var terrain) || _lake.Contains(n) || _bog.Contains(n) || rivers.Contains(n))
             {
                 continue;
             }
@@ -1988,8 +1886,9 @@ internal sealed class BogGenerator
     }
 
     /// <summary>How many of the candidates are still candidates and have plain bog moss within <paramref name="reach"/> of them.</summary>
-    private int CoveredCandidates(List<HexCoord> candidates, int reach)
+    private int CoveredCandidates(List<HexCoord> candidates, int reach, BogPaths bp)
     {
+        var rivers = RiverHexes(bp);
         var reachSet = new HashSet<HexCoord>();
         foreach (var t in _bog)
         {
@@ -2012,7 +1911,7 @@ internal sealed class BogGenerator
         var covered = 0;
         foreach (var c in candidates)
         {
-            if (reachSet.Contains(c) && StillCandidate(c))
+            if (reachSet.Contains(c) && StillCandidate(c, rivers))
             {
                 covered++;
             }
@@ -2132,94 +2031,7 @@ internal sealed class BogGenerator
         Func<HexCoord, int, BogPaths, HashSet<HexCoord>, List<HexCoord>?> traceRiver)
     {
         PlaceGuarantee(bp, widthTrial, traceRiver);
-        FillGaps(bp, widthTrial, traceRiver);
         FillHoles(bp);
-    }
-
-    /// <summary>
-    /// The gap fill, after the guarantee: while at least <see cref="WorldGenerationOptions.BogGapMinCandidates"/> landing candidates lie further
-    /// than <see cref="WorldGenerationOptions.BogGapReach"/> from every plain bog tile, one more bog is placed for them: through-river first,
-    /// else a spawn bog. At most <c>land / BogGapTilesPerRound</c> rounds.
-    /// </summary>
-    private void FillGaps(
-        BogPaths bp,
-        Func<BogPaths, List<RiverTile>> widthTrial,
-        Func<HexCoord, int, BogPaths, HashSet<HexCoord>, List<HexCoord>?> traceRiver)
-    {
-        if (!GuaranteeApplies)
-        {
-            return;
-        }
-
-        var rounds = _islandTiles.Count / _options.BogGapTilesPerRound;
-        for (var round = 0; round < rounds; round++)
-        {
-            var covered = PlainBogReach(_options.BogGapReach);
-            var uncovered = GuaranteeCandidates().Where(c => !covered.Contains(c)).ToList();
-            if (uncovered.Count < _options.BogGapMinCandidates)
-            {
-                return;
-            }
-
-            var coverage = CoverageMap(uncovered, _options.BogReach);
-            if (GuaranteeThrough(bp, uncovered, coverage, widthTrial))
-            {
-                if (_stats is not null)
-                {
-                    _stats.BogGapThrough++;
-                }
-            }
-            else if (GuaranteeSpawn(bp, uncovered, coverage, widthTrial, traceRiver))
-            {
-                if (_stats is not null)
-                {
-                    _stats.BogGapSpawns++;
-                }
-            }
-            else
-            {
-                return;
-            }
-        }
-    }
-
-    /// <summary>Every hex (land or sea) within <paramref name="reach"/> of a plain bog tile, by a multi-source breadth-first search.</summary>
-    private HashSet<HexCoord> PlainBogReach(int reach)
-    {
-        var seen = new HashSet<HexCoord>();
-        var frontier = new List<HexCoord>();
-        foreach (var t in _bog)
-        {
-            if (_lake.Contains(t) || _creek.ContainsKey(t) || _mouth.ContainsKey(t) || _spring.ContainsKey(t) || LakeMask(t, _lake) != 0)
-            {
-                continue;
-            }
-
-            if (seen.Add(t))
-            {
-                frontier.Add(t);
-            }
-        }
-
-        for (var depth = 0; depth < reach && frontier.Count > 0; depth++)
-        {
-            var next = new List<HexCoord>();
-            foreach (var c in frontier)
-            {
-                for (var d = 0; d < 6; d++)
-                {
-                    var n = Nb(c, d);
-                    if (seen.Add(n))
-                    {
-                        next.Add(n);
-                    }
-                }
-            }
-
-            frontier = next;
-        }
-
-        return seen;
     }
 
     private void PlaceGuarantee(
@@ -2233,8 +2045,8 @@ internal sealed class BogGenerator
             return;
         }
 
-        var candidates = GuaranteeCandidates();
-        if (candidates.Count == 0 || CoveredCandidates(candidates, reach) > 0)
+        var candidates = GuaranteeCandidates(bp);
+        if (candidates.Count == 0 || CoveredCandidates(candidates, reach, bp) > 0)
         {
             return;
         }
@@ -2337,7 +2149,7 @@ internal sealed class BogGenerator
             if (site is not null)
             {
                 BuildRegion(bp, site);
-                if (PadOrCount(bp, site) && CoveredCandidates(candidates, _options.BogReach) > 0)
+                if (PadOrCount(bp, site) && CoveredCandidates(candidates, _options.BogReach, bp) > 0)
                 {
                     return true;
                 }
@@ -2398,7 +2210,7 @@ internal sealed class BogGenerator
             var saved = Save(bp);
             if (TrySpawnSite(bp, anchor.Tile, widthTrial, traceRiver))
             {
-                if (PadOrCount(bp, _sites[^1]) && CoveredCandidates(candidates, _options.BogReach) > 0)
+                if (PadOrCount(bp, _sites[^1]) && CoveredCandidates(candidates, _options.BogReach, bp) > 0)
                 {
                     return true;
                 }

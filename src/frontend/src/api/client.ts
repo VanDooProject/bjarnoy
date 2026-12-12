@@ -1,7 +1,18 @@
 import { API_BASE_URL } from '../config';
 import { clientFingerprint } from '../lib/clientFingerprint';
 import { checkBuildHeader } from '../lib/appUpdate';
+import type { InboxKind } from '../lib/units/inbox';
 import type {
+  ExternalCompleteRequest,
+  ExternalCompleteResponse,
+  ExternalProviderInfo,
+  ExternalLinksResponse,
+  TwoFactorRecoveryCodesResponse,
+  TwoFactorSetupResponse,
+  TwoFactorStatusResponse,
+  ExternalStartRequest,
+  ExternalStartResponse,
+  SetPasswordRequest,
   AcceptTradeOfferRequest,
   ActivitySummaryResponse,
   AdjustGarrisonRequest,
@@ -10,10 +21,15 @@ import type {
   AdminSettlementLayoutResponse,
   AdminUserActivityDetailResponse,
   AdminUserDetailResponse,
+  AdminUserLookupResponse,
   AdminUserResponse,
   AdminWorldResponse,
+  ApiKeyFeatureInfo,
+  ApiKeyRequestResponse,
+  ApiKeyResponse,
+  ApiKeyTokenResponse,
+  ApproveApiKeyRequestBody,
   ArmyResponse,
-  ArmySummary,
   BattleReportResponse,
   BuildingDefinitionResponse,
   CancelTradeOfferRequest,
@@ -27,16 +43,17 @@ import type {
   FieldBattleReportResponse,
   FieldOrderRequest,
   FogChunksResponse,
+  FogOverviewResponse,
   FoundSettlementRequest,
   GrantResourcesRequest,
   GrantRuneRequest,
-  GuestArmySummary,
   GuildBoardTopicResponse,
   GuildMemberResponse,
   GuildCapsResponse,
   GuildResponse,
   GuildTreatyResponse,
   IslandResponse,
+  IslandTerrainResponse,
   JoinableWorldResponse,
   LeaderboardBoardResponse,
   PagedAdminActivityUsersResponse,
@@ -46,7 +63,14 @@ import type {
   LeaderboardScope,
   WeeklyStatsPageResponse,
   MarkReadResponse,
-  MessageResponse,
+  ConversationItemResponse,
+  ConversationMessageResponse,
+  CreateGroupRequest,
+  GroupCandidateResponse,
+  PagedConversationItemsResponse,
+  PagedConversationMessagesResponse,
+  SendConversationMessageRequest,
+  UnreadCountResponse,
   PagedAdminSettlementsResponse,
   PagedAdminUsersResponse,
   PreviewWorldSeedRequest,
@@ -55,10 +79,9 @@ import type {
   WorldSeedPreviewResponse,
   ReviewWorldSeedsRequest,
   WorldSeedReviewResponse,
-  PagedConversationsResponse,
-  PagedMessagesResponse,
   PagedReportsResponse,
   PlaceBuildingRequest,
+  AdminPlaceBuildingResponse,
   PlotSuggestionResponse,
   PostTradeOfferRequest,
   ProblemDetails,
@@ -72,17 +95,21 @@ import type {
   ReportResponse,
   ResolveReportRequest,
   RetargetFoundingRequest,
-  SendMessageRequest,
   SetBuildingLevelRequest,
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
+  SetUserRenownRequest,
+  SetUserExtraQueueSlotsRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
   SettlementResponse,
+  TerrainChunkManifestResponse,
+  TerrainChunkResponse,
   SettlementViewResponse,
   SlotRuneRequest,
   SettlementSummary,
-  WorldWall,
+  RivalBuilding,
+  OwnBuildOrders,
   ShipmentResponse,
   SimulatorRequest,
   SimulatorResponse,
@@ -92,6 +119,7 @@ import type {
   TrainUnitsRequest,
   TrainUnitsResponse,
   UnitDefinitionResponse,
+  SaveApiKeyRequest,
   UpdateAdminUserRequest,
   UpdateBioRequest,
   UpdateLocaleRequest,
@@ -100,8 +128,10 @@ import type {
   WorldMembershipResponse,
   WorldResponse,
   WorldSummaryResponse,
+  ArmyReportResponse,
   CampReportResponse,
   CampStateResponse,
+  VisibleArmiesResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -142,6 +172,15 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
 }
 
 /**
+ * The connection failed or the server had an error, so the request may be repeated as it was: a one-time code sent with
+ * it is still good. Any other `ApiError` is the server's verdict on the request itself.
+ */
+export function isTransientFailure(err: unknown): boolean {
+  if (!(err instanceof ApiError)) return true;
+  return err.status === 0 || err.status >= 500;
+}
+
+/**
  * True for a 404 whose body says the *world itself* doesn't exist — see
  * `WorldEndpoints.WorldNotFoundProblem` — as opposed to a bare 404 for some
  * other reason. A caller can safely drop a stored world id on this signal
@@ -149,6 +188,14 @@ async function fetchOrThrow(method: string, path: string, init: RequestInit): Pr
  */
 export function isWorldNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.problem?.error === 'world_not_found';
+}
+
+/**
+ * True for the 404 of a terrain chunk the world no longer has — see `WorldEndpoints.GetTerrainChunk`: the world was reseeded
+ * between reading the chunk manifest and the chunk, so the island list read next to it is stale too.
+ */
+export function isTerrainChunkNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.problem?.error === 'terrain_chunk_not_found';
 }
 
 /**
@@ -217,31 +264,30 @@ export interface FogChunkRect {
 }
 
 /**
- * Result of a conditional fog-chunks fetch: either the rectangle is unchanged
- * since the `ETag` the caller sent (`notModified`, no body), or the new body
- * plus the `ETag` to send next time.
+ * Result of a conditional fog fetch (chunks or overview): either the body is
+ * unchanged since the `ETag` the caller sent (`notModified`, no body), or the
+ * new body plus the `ETag` to send next time.
  */
-export type FogChunksResult =
+export type ConditionalFogResult<T> =
   | { notModified: true }
-  | { notModified: false; data: FogChunksResponse; etag: string | null };
+  | { notModified: false; data: T; etag: string | null };
+
+export type FogChunksResult = ConditionalFogResult<FogChunksResponse>;
+export type FogOverviewResult = ConditionalFogResult<FogOverviewResponse>;
 
 /**
- * `GET /worlds/{id}/fog-chunks` (map-fog-v2.md §3) — one batched, conditional
- * read of a chunk rectangle. Not `request<T>` because of the 304, which has no
- * body to parse. No 401-refresh retry either: the endpoint doesn't require a
- * JWT — anonymous play proves ownership via `ownerId` the same way the
- * mutating endpoints do — so there is no access token whose expiry this call
- * needs to react to.
+ * One conditional, owner-proving GET of a fog endpoint (map-fog-v2.md §3).
+ * Not `request<T>` because of the 304, which has no body to parse. No
+ * 401-refresh retry either: the endpoints don't require a JWT — anonymous play
+ * proves ownership via `ownerId` the same way the mutating endpoints do — so
+ * there is no access token whose expiry this call needs to react to.
  */
-async function requestFogChunks(
-  worldId: string,
+async function requestFogResource<T>(
+  path: string,
   ownerId: string,
-  rect: FogChunkRect,
   etag?: string | null,
-): Promise<FogChunksResult> {
+): Promise<ConditionalFogResult<T>> {
   const accessToken = authHooks.getAccessToken();
-  const path =
-    `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`;
   const res = await fetchOrThrow('GET', path, {
     headers: {
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
@@ -257,26 +303,81 @@ async function requestFogChunks(
     throw new ApiError(res.status, problem, 'GET', path);
   }
 
-  return { notModified: false, data: (await res.json()) as FogChunksResponse, etag: res.headers.get('ETag') };
+  return { notModified: false, data: (await res.json()) as T, etag: res.headers.get('ETag') };
 }
 
 export const api = {
+  // External (OAuth) login. `start` sends the bearer when there is one (REQUIRED for intent=link).
+  getExternalProviders: () => request<{ providers: ExternalProviderInfo[] }>('/auth/external/providers'),
+  startExternalLogin: (provider: string, body: ExternalStartRequest) =>
+    request<ExternalStartResponse>(`/auth/external/${encodeURIComponent(provider)}/start`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  // Sends the bearer when logged in: a link-intent completion needs it.
+  completeExternalLogin: (body: ExternalCompleteRequest) =>
+    request<ExternalCompleteResponse>('/auth/external/complete', { method: 'POST', body: JSON.stringify(body) }),
+  getExternalLinks: () => request<ExternalLinksResponse>('/auth/external/links'),
+  unlinkExternal: (provider: string) =>
+    request<void>(`/auth/external/links/${encodeURIComponent(provider)}`, { method: 'DELETE' }),
+  setPassword: (body: SetPasswordRequest) =>
+    request<void>('/auth/password', { method: 'POST', body: JSON.stringify(body) }),
+  // Two-factor (TOTP) management; the login's own second step is `loginTwoFactor` in stores/auth.ts.
+  getTwoFactorStatus: () => request<TwoFactorStatusResponse>('/auth/2fa'),
+  setupTwoFactor: (password?: string) =>
+    request<TwoFactorSetupResponse>('/auth/2fa/setup', { method: 'POST', body: JSON.stringify({ password }) }),
+  // `refreshToken` is this session's own: the server keeps it and revokes the account's other sessions.
+  enableTwoFactor: (code: string, refreshToken?: string | null) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/enable', {
+      method: 'POST',
+      body: JSON.stringify({ code, refreshToken: refreshToken ?? undefined }),
+    }),
+  disableTwoFactor: (code: string) =>
+    request<void>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ code }) }),
+  regenerateRecoveryCodes: (code: string) =>
+    request<TwoFactorRecoveryCodesResponse>('/auth/2fa/recovery-codes', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
+  adminResetUserTwoFactor: (userId: string) =>
+    request<void>(`/admin/users/${encodeURIComponent(userId)}/two-factor/reset`, { method: 'POST' }),
   // World creation is admin-only (POST /api/v1/admin/worlds — see
   // adminCreateWorld below); this listing is the minimal public info a
   // player picks a world from, not the game-client config getWorld returns.
   listWorlds: () => request<WorldSummaryResponse[]>('/worlds'),
   getWorld: (worldId: string) => request<WorldResponse>(`/worlds/${worldId}`),
-  // "Join another world": the public world picker — no auth/owner header
-  // required, unlike getWorldMembership just below.
-  listJoinableWorlds: () => request<JoinableWorldResponse[]>('/worlds/joinable'),
+  // "Join another world": the public world picker — the owner header is
+  // optional, unlike getWorldMembership just below. `ownerId` keeps a world
+  // closed to new players in the list when the caller already has a
+  // settlement there.
+  listJoinableWorlds: (ownerId?: string) =>
+    request<JoinableWorldResponse[]>('/worlds/joinable', { headers: ownerHeader(ownerId) }),
   // Whether `ownerId` already has a realm in `worldId` — same X-Owner-Id
   // anonymous-play ownership proof as the rest of this file's `ownerHeader`
   // calls (e.g. getFogChunks/getPlotSuggestion below). 400s without it.
   getWorldMembership: (worldId: string, ownerId: string) =>
     request<WorldMembershipResponse>(`/worlds/${worldId}/membership`, { headers: ownerHeader(ownerId) }),
-  getWorldCamps: (worldId: string, islandId?: string) =>
-    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`),
-  getIslands: (worldId: string) => request<IslandResponse[]>(`/worlds/${worldId}/islands`),
+  // The camps of /islands and /camps are cut off to the islands the *caller* has seen, and an account-less player is
+  // identified by `X-Owner-Id` alone (CallerRealmResolver): without it the server answers no camps at all.
+  getWorldCamps: (worldId: string, ownerId?: string, islandId?: string) =>
+    request<CampStateResponse[]>(`/worlds/${worldId}/camps${islandId ? `?islandId=${encodeURIComponent(islandId)}` : ''}`, {
+      headers: ownerHeader(ownerId),
+    }),
+  getIslands: (worldId: string, ownerId?: string) =>
+    request<IslandResponse[]>(`/worlds/${worldId}/islands`, { headers: ownerHeader(ownerId) }),
+  // The river and bog tiles of every island, in island order: the manifest says how many chunks there are, then all chunks are
+  // read in parallel. The server sends them gzipped and cached (revalidated by ETag), so a repeat visit costs 304s.
+  getTerrainChunks: async (worldId: string): Promise<IslandTerrainResponse[]> => {
+    const manifest = await request<TerrainChunkManifestResponse>(`/worlds/${worldId}/terrain-chunks`);
+    const chunks = await Promise.all(
+      manifest.chunks.map((info) => request<TerrainChunkResponse>(`/worlds/${worldId}/terrain-chunks/${info.index}`)),
+    );
+    return chunks.flatMap((chunk) => chunk.islands);
+  },
+  // Every army the caller sees in the world in one read: all their own (settled as of now, like `GET /armies/{id}`), the guests at
+  // their settlements and the foreign armies in their sight. An account-less player is identified by `X-Owner-Id` alone.
+  getVisibleArmies: (worldId: string, ownerId?: string) =>
+    request<VisibleArmiesResponse>(`/worlds/${worldId}/armies`, { headers: ownerHeader(ownerId) }),
   foundSettlement: (worldId: string, body: FoundSettlementRequest) =>
     request<SettlementResponse>(`/worlds/${worldId}/settlements`, {
       method: 'POST',
@@ -288,10 +389,12 @@ export const api = {
   // anonymous caller with no realm at all) just gets an empty list back.
   listSettlements: (worldId: string, ownerId?: string) =>
     request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
-  // Every standing palisade/gate hex of the rival settlements the caller has explored (their own walls excluded) — same fog rule
-  // and X-Owner-Id handling as `listSettlements`, so the live client can draw, hit-test and route around other players' walls.
-  listWalls: (worldId: string, ownerId?: string) =>
-    request<WorldWall[]>(`/worlds/${worldId}/walls`, { headers: ownerHeader(ownerId) }),
+  listRivalBuildings: (worldId: string, ownerId?: string) =>
+    request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  listOwnBuildOrders: (worldId: string, ownerId?: string) =>
+    request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
+  listOwnBuildings: (worldId: string, ownerId?: string) =>
+    request<RivalBuilding[]>(`/worlds/${worldId}/own-buildings`, { headers: ownerHeader(ownerId) }),
   // `ownerId` becomes the `X-Owner-Id` header the backend's ownership
   // filter reads for an anonymous (unclaimed) settlement — see
   // SettlementOwnershipEndpointFilter. Harmless to omit or send stale for a
@@ -308,6 +411,14 @@ export const api = {
     request<SettlementViewResponse>(`/settlements/${settlementId}/view`, { headers: ownerHeader(ownerId) }),
   queueBuild: (settlementId: string, body: QueueBuildRequest, ownerId?: string) =>
     request<unknown>(`/settlements/${settlementId}/builds`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: ownerHeader(ownerId),
+    }),
+  // Razes one level of the building on a hex (docs/design/construction-slots.md, "Razing"): an order like a build, cancellable
+  // through cancelBuild. Same ownership proof as queueBuild.
+  razeBuilding: (settlementId: string, body: { q: number; r: number }, ownerId?: string) =>
+    request<unknown>(`/settlements/${settlementId}/razes`, {
       method: 'POST',
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
@@ -329,6 +440,12 @@ export const api = {
   // proof as queueBuild.
   cancelBuild: (settlementId: string, orderId: string, ownerId?: string) =>
     request<unknown>(`/settlements/${settlementId}/builds/${orderId}/cancel`, {
+      method: 'POST',
+      headers: ownerHeader(ownerId),
+    }),
+  // Cancels any order of a building's training queue; the units not trained yet are refunded at 50 %.
+  cancelTraining: (settlementId: string, orderId: string, ownerId?: string) =>
+    request<unknown>(`/settlements/${settlementId}/units/${orderId}/cancel`, {
       method: 'POST',
       headers: ownerHeader(ownerId),
     }),
@@ -355,8 +472,9 @@ export const api = {
     request<ShipmentResponse[]>(`/settlements/${settlementId}/shipments`, {
       headers: ownerHeader(ownerId),
     }),
-  getSettlementTradeReports: (settlementId: string, ownerId?: string) =>
-    request<TradeReportResponse[]>(`/settlements/${settlementId}/trade-reports`, {
+  // Reports belong to the player, not to a settlement: one list per world, across all the player's settlements.
+  getWorldTradeReports: (worldId: string, ownerId?: string) =>
+    request<TradeReportResponse[]>(`/worlds/${worldId}/trade-reports`, {
       headers: ownerHeader(ownerId),
     }),
   // The acting settlement is in the body and is ownership-checked
@@ -389,30 +507,50 @@ export const api = {
       body: JSON.stringify({}),
       headers: ownerHeader(ownerId),
     }),
+  renameSettlement: (settlementId: string, name: string, ownerId?: string) =>
+    request<SettlementResponse>(`/settlements/${settlementId}/name`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+      headers: ownerHeader(ownerId),
+    }),
   claimQuest: (settlementId: string, questId: string, ownerId?: string) =>
     request<SettlementResponse>(`/settlements/${settlementId}/quests/${encodeURIComponent(questId)}/claim`, {
       method: 'POST',
       body: JSON.stringify({}),
       headers: ownerHeader(ownerId),
     }),
-  sendMessage: (body: SendMessageRequest) =>
-    request<MessageResponse>('/messages', { method: 'POST', body: JSON.stringify(body) }),
   listConversations: (params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedConversationsResponse>(`/messages/conversations${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationItemsResponse>(`/conversations${qs ? `?${qs}` : ''}`);
   },
-  getConversation: (otherUserId: string, params?: { page?: number; pageSize?: number }) => {
+  getConversationsUnreadCount: () => request<UnreadCountResponse>('/conversations/unread-count'),
+  openDirectConversation: (userId: string) =>
+    request<ConversationItemResponse>('/conversations/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
+  /** A new group, or the existing one when the same members already have a group (the server answers 200 then): either way it is the one to open. */
+  createGroupConversation: (body: CreateGroupRequest) =>
+    request<ConversationItemResponse>('/conversations/groups', { method: 'POST', body: JSON.stringify(body) }),
+  /** The players a group may be started with (own guild and allied guilds); 403 when the player is in no guild. */
+  getGroupCandidates: () => request<GroupCandidateResponse[]>('/conversations/group-candidates'),
+  getConversation: (conversationId: string) => request<ConversationItemResponse>(`/conversations/${conversationId}`),
+  leaveConversation: (conversationId: string) =>
+    request<void>(`/conversations/${conversationId}/members/me`, { method: 'DELETE' }),
+  getConversationMessages: (conversationId: string, params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedMessagesResponse>(`/messages/conversations/${otherUserId}${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationMessagesResponse>(`/conversations/${conversationId}/messages${qs ? `?${qs}` : ''}`);
   },
-  markConversationRead: (otherUserId: string) =>
-    request<MarkReadResponse>(`/messages/conversations/${otherUserId}/read`, { method: 'POST' }),
+  sendConversationMessage: (conversationId: string, body: SendConversationMessageRequest) =>
+    request<ConversationMessageResponse>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  markConversationRead: (conversationId: string) =>
+    request<MarkReadResponse>(`/conversations/${conversationId}/read`, { method: 'POST' }),
   reportMessage: (messageId: string, body: ReportMessageRequest) =>
     request<ReportResponse>(`/messages/${messageId}/report`, {
       method: 'POST',
@@ -420,7 +558,7 @@ export const api = {
     }),
   // Settlement expansion (issue #55): settler founding convoys ride the
   // same generic army-dispatch endpoints the troop system's backend exposes
-  // (dispatchArmy/getSettlementArmies/getArmy/recallArmy below); only the
+  // (dispatchArmy/recallArmy below); only the
   // founding-specific retarget and renown reads are new here.
   retargetFounding: (armyId: string, body: RetargetFoundingRequest) =>
     request<ArmyResponse>(`/armies/${armyId}/retarget-founding`, {
@@ -490,6 +628,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  adminLookupUsers: (q: string, signal?: AbortSignal) =>
+    request<AdminUserLookupResponse[]>(`/admin/users/lookup?q=${encodeURIComponent(q)}&limit=10`, { signal }),
   adminListUsers: (params?: { search?: string; status?: string; page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.search) query.set('search', params.search);
@@ -509,6 +649,16 @@ export const api = {
     }),
   adminSetUserPremium: (userId: string, body: SetUserPremiumRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/premium`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminSetUserExtraQueueSlots: (userId: string, body: SetUserExtraQueueSlotsRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/extra-queue-slots`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -546,7 +696,7 @@ export const api = {
   adminGetSettlementLayout: (settlementId: string) =>
     request<AdminSettlementLayoutResponse>(`/admin/settlements/${settlementId}/layout`),
   adminPlaceBuilding: (settlementId: string, q: number, r: number, body: PlaceBuildingRequest) =>
-    request<SettlementResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
+    request<AdminPlaceBuildingResponse>(`/admin/settlements/${settlementId}/buildings/${q}/${r}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
@@ -589,6 +739,27 @@ export const api = {
     const query = new URLSearchParams({ from: params.from, to: params.to });
     return request<AdminUserActivityDetailResponse>(`/admin/activity/users/${userId}?${query.toString()}`);
   },
+  // Debug API keys (docs/tech/api-keys.md). The feature catalogue is public;
+  // everything else is admin-only and never callable with a key itself.
+  getApiKeyFeatures: () => request<ApiKeyFeatureInfo[]>('/api-keys/features'),
+  adminListApiKeys: (includeInactive = false) =>
+    request<ApiKeyResponse[]>(`/admin/api-keys?includeInactive=${includeInactive}`),
+  adminCreateApiKey: (body: SaveApiKeyRequest) =>
+    request<ApiKeyTokenResponse>('/admin/api-keys', { method: 'POST', body: JSON.stringify(body) }),
+  adminUpdateApiKey: (id: string, body: SaveApiKeyRequest) =>
+    request<ApiKeyResponse>(`/admin/api-keys/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  adminRecreateApiKey: (id: string) =>
+    request<ApiKeyTokenResponse>(`/admin/api-keys/${id}/recreate`, { method: 'POST' }),
+  adminRevokeApiKey: (id: string) => request<void>(`/admin/api-keys/${id}/revoke`, { method: 'POST' }),
+  adminListApiKeyRequests: (status?: string) =>
+    request<ApiKeyRequestResponse[]>(`/admin/api-key-requests${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  adminApproveApiKeyRequest: (id: string, body: ApproveApiKeyRequestBody) =>
+    request<ApiKeyRequestResponse>(`/admin/api-key-requests/${id}/approve`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminDenyApiKeyRequest: (id: string) =>
+    request<ApiKeyRequestResponse>(`/admin/api-key-requests/${id}/deny`, { method: 'POST' }),
   // Plain authenticated user action, not admin-only — see useActivityHeartbeat.
   heartbeat: () => request<void>('/activity/heartbeat', { method: 'POST' }),
   getLeaderboardDirectory: (worldId: string) =>
@@ -626,12 +797,11 @@ export const api = {
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
     }),
-  getSettlementArmies: (settlementId: string, ownerId?: string) =>
-    request<ArmySummary[]>(`/settlements/${settlementId}/armies`, { headers: ownerHeader(ownerId) }),
-  getArmy: (armyId: string, ownerId?: string) =>
-    request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
+  // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
+  haltArmy: (armyId: string, ownerId?: string) =>
+    request<ArmyResponse>(`/armies/${armyId}/halt`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // The host's recall of a guest army stationed at its settlement. Mirrors
   // ArmyEndpoints.cs's `/settlements/{id}/guests/{armyId}/send-home`: 204, no
   // body — the guest's full ArmyResponse is owner-only. `ownerId` proves the
@@ -650,39 +820,45 @@ export const api = {
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
     }),
-  // Issue #40 phase 4: the host's read-only view of who is currently
-  // supporting this settlement. Mirrors ArmyEndpoints.cs's
-  // `/settlements/{id}/guests`.
-  // `ownerId` proves either the host settlement's ownership (full guest
-  // list) or a listed guest army's own home-settlement ownership (that
-  // guest only) — see ArmyEndpoints.ListGuestArmies.
-  getSettlementGuests: (settlementId: string, ownerId?: string) =>
-    request<GuestArmySummary[]>(`/settlements/${settlementId}/guests`, { headers: ownerHeader(ownerId) }),
   // Issue #40 phase 3: battle reports. Mirrors ArmyEndpoints.cs's
-  // `/reports/{reportId}` and `/settlements/{settlementId}/reports` — the
-  // latter is a flat newest-first list, not paged (BattleReportService has
-  // no pagination), so the reports store just holds it as-is. `ownerId`
-  // proves ownership of either the attacking or the defending settlement —
-  // ReportOwnershipEndpointFilter accepts either.
+  // `/reports/{reportId}` and `/worlds/{worldId}/reports` — the latter is the
+  // player's flat newest-first list (one inbox across all their settlements),
+  // not paged (BattleReportService has no pagination), so the reports store
+  // just holds it as-is. `ownerId` is the caller's client-local id; the
+  // backend resolves the player's realm in the world from it (or the JWT), and
+  // ReportOwnershipEndpointFilter lets either party of a battle read it.
   getReport: (reportId: string, ownerId?: string) =>
     request<BattleReportResponse>(`/reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementReports: (settlementId: string, ownerId?: string) =>
-    request<BattleReportResponse[]>(`/settlements/${settlementId}/reports`, { headers: ownerHeader(ownerId) }),
+  getWorldReports: (worldId: string, ownerId?: string) =>
+    request<BattleReportResponse[]>(`/worlds/${worldId}/reports`, { headers: ownerHeader(ownerId) }),
   // Issue #206: field battle reports (in-flight interception). Mirrors
   // ArmyEndpoints.cs's `/field-reports/{reportId}` and
-  // `/settlements/{settlementId}/field-reports` — same flat, unpaged shape
+  // `/worlds/{worldId}/field-reports` — same flat, unpaged shape
   // and same either-party `ownerId` rule as the battle-report endpoints above.
   getFieldReport: (reportId: string, ownerId?: string) =>
     request<FieldBattleReportResponse>(`/field-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementFieldReports: (settlementId: string, ownerId?: string) =>
-    request<FieldBattleReportResponse[]>(`/settlements/${settlementId}/field-reports`, {
+  getWorldFieldReports: (worldId: string, ownerId?: string) =>
+    request<FieldBattleReportResponse[]>(`/worlds/${worldId}/field-reports`, {
       headers: ownerHeader(ownerId),
     }),
   // Wildlife camp fights (hunt / ambush / tower attack) — `ArmyEndpoints`' camp-report routes.
   getCampReport: (reportId: string, ownerId?: string) =>
     request<CampReportResponse>(`/camp-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
-  getSettlementCampReports: (settlementId: string, ownerId?: string) =>
-    request<CampReportResponse[]>(`/settlements/${settlementId}/camp-reports`, { headers: ownerHeader(ownerId) }),
+  getWorldCampReports: (worldId: string, ownerId?: string) =>
+    request<CampReportResponse[]>(`/worlds/${worldId}/camp-reports`, { headers: ownerHeader(ownerId) }),
+  // Army reports (army stuck / army starved) belong to the player: listed per world by the caller's own realm, no settlement id.
+  getArmyReport: (reportId: string, ownerId?: string) =>
+    request<ArmyReportResponse>(`/army-reports/${reportId}`, { headers: ownerHeader(ownerId) }),
+  getWorldArmyReports: (worldId: string, ownerId?: string) =>
+    request<ArmyReportResponse[]>(`/worlds/${worldId}/army-reports`, { headers: ownerHeader(ownerId) }),
+  // Per-player read state of the report inbox. Mirrors ReportReadEndpoints.cs: marking one report is 204 with no body
+  // (404 when the caller is not a party to it), marking all returns how many were newly marked.
+  // `keepalive`: the player often reloads or leaves right after opening a report, and a plain fetch is cancelled with
+  // the page, which would lose the read state the badge already dropped.
+  markReportRead: (worldId: string, kind: InboxKind, reportId: string, ownerId?: string) =>
+    request<void>(`/worlds/${worldId}/reports/${kind}/${reportId}/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
+  markAllReportsRead: (worldId: string, ownerId?: string) =>
+    request<MarkReadResponse>(`/worlds/${worldId}/reports/read`, { method: 'POST', keepalive: true, headers: ownerHeader(ownerId) }),
   getMyLeaderboardRank: (
     worldId: string,
     scope: LeaderboardScope,
@@ -748,7 +924,15 @@ export const api = {
   // the way there's a public settlement list. Pass the previous response's
   // `etag` for the same rectangle to get a body-less 304 when nothing changed.
   getFogChunks: (worldId: string, ownerId: string, rect: FogChunkRect, etag?: string | null) =>
-    requestFogChunks(worldId, ownerId, rect, etag),
+    requestFogResource<FogChunksResponse>(
+      `/worlds/${worldId}/fog-chunks?cuMin=${rect.cuMin}&cuMax=${rect.cuMax}&cvMin=${rect.cvMin}&cvMax=${rect.cvMax}`,
+      ownerId,
+      etag,
+    ),
+  // The whole-world coarse fog mask the shader falls back to past the chunk
+  // window. Same auth, ownership proof and conditional-GET behaviour as getFogChunks.
+  getFogOverview: (worldId: string, ownerId: string, etag?: string | null) =>
+    requestFogResource<FogOverviewResponse>(`/worlds/${worldId}/fog-overview`, ownerId, etag),
   // The backend-owned plot suggestion (see PlotReservationService): pinned
   // per `ownerId` across reloads, held with a short exclusive reservation.
   // `ownerId` is required, same reasoning as getFogChunks's own.

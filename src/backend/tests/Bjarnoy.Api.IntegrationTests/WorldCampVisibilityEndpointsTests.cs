@@ -7,6 +7,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -21,7 +22,7 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
     /// <summary>A chunk far outside any test world: no vision disc ever reaches it.</summary>
     private static readonly FogChunkCoord FarChunk = new(900, 900);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -79,13 +80,12 @@ public sealed class WorldCampVisibilityEndpointsTests : IAsyncLifetime
         return await response.ReadStrictAsync<SettlementResponse>(Ct);
     }
 
-    private static async Task<List<IslandResponse>> IslandsAsync(HttpClient client, Guid worldId) =>
-        (await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{worldId}/islands", SqliteApiFixture.StrictJson, Ct))!;
+    private static async Task<List<FullIslandResponse>> IslandsAsync(HttpClient client, Guid worldId) =>
+        (await client.GetFullIslandsAsync(worldId, Ct))!;
 
     private static async Task<List<CampStateResponse>> CampStatesAsync(HttpClient client, Guid worldId) =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", SqliteApiFixture.StrictJson, Ct))!;
+            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task An_island_whose_chunk_the_caller_explored_ships_its_camps_and_the_others_ship_none()

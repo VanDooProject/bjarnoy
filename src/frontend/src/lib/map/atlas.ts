@@ -32,6 +32,21 @@ export { atlasManifestVersion, loadAtlasManifests };
 export interface AtlasFrameMeta {
   family: string;
   layer: 'base' | 'top' | 'composite';
+  /** Placement of one part of a multi-hex piece (peak mountains): see `AtlasGiantPlacement`. Absent on every ordinary frame. */
+  giant?: AtlasGiantPlacement;
+}
+
+/**
+ * Where one part of a multi-hex piece is drawn, from a part frame's `bjarnoy.giant` (3D_assets "Giant parts of any footprint"):
+ * `part` is the name's `q<dq>_r<dr>` suffix and `axial` its own cell in the piece's unturned footprint; `hex` is the map axial offset from
+ * the anchor to the hex the part is drawn on, already turned for the frame's camera (place parts by this, never by the name); `offset`
+ * is the same offset in pixels, `(150 * dq, round(92 * (dr + dq / 2)))`.
+ */
+export interface AtlasGiantPlacement {
+  part: string;
+  axial: [number, number];
+  hex: [number, number];
+  offset: [number, number];
 }
 
 /**
@@ -187,7 +202,7 @@ const ATLAS_WEBP = import.meta.glob('../../../vendor/bg_assets_hextile/atlas/*.w
  * degrades gracefully to "not found" for a pack, same as for any other
  * missing category.
  */
-export const ATLAS_PACKS = ['wasted', 'frozen'] as const;
+export const ATLAS_PACKS = ['wasted', 'frozen', 'peak'] as const;
 export type AtlasPack = (typeof ATLAS_PACKS)[number];
 
 // Exported (only) so atlas.test.ts can build a synthetic index for
@@ -340,6 +355,49 @@ export function findFrameIn(index: AtlasPageIndex, category: string, name: strin
   return undefined;
 }
 
+/** A frame found by name prefix: its pixel rect plus its `bjarnoy` per-frame meta (when the page carries one). */
+export interface AtlasFrameWithMeta {
+  name: string;
+  rect: AtlasFrameRect;
+  meta?: AtlasFrameMeta;
+}
+
+/**
+ * Every frame of `category` (searched like `findFrameIn`: core first, then each pack) whose name starts with `prefix`, in page order.
+ * A name already found on an earlier page of the search is not listed again, so a pack cannot shadow the core.
+ */
+export function findFramesByPrefixIn(index: AtlasPageIndex, category: string, prefix: string): AtlasFrameWithMeta[] {
+  // See findFrameIn: re-runs a computed once more manifests have arrived.
+  void atlasManifestVersion.value;
+  const out: AtlasFrameWithMeta[] = [];
+  const seen = new Set<string>();
+  for (const cat of categorySearchOrder(category, index)) {
+    for (const { manifest, webpUrl } of pagesForIndex(index, cat)) {
+      for (const [name, frame] of Object.entries(manifest.frames)) {
+        if (!name.startsWith(prefix) || seen.has(name)) continue;
+        seen.add(name);
+        out.push({
+          name,
+          meta: frame.bjarnoy,
+          rect: {
+            webpUrl,
+            frame: frame.frame,
+            pageSize: manifest.meta.size,
+            spriteSourceSize: frame.spriteSourceSize,
+            sourceSize: frame.sourceSize,
+          },
+        });
+      }
+    }
+  }
+  return out;
+}
+
+/** `findFramesByPrefixIn` over the real atlas. */
+export function findAtlasFramesByPrefix(category: string, prefix: string): AtlasFrameWithMeta[] {
+  return findFramesByPrefixIn(REAL_INDEX, category, prefix);
+}
+
 /** Searches the core `category` first, then `${pack}-${category}` for every `AtlasPack` (see `categorySearchOrder`) — so a caller (docs pages, tooltips, HTML overlays) keeps working unchanged once wasted/frozen art moves into pack pages. */
 export function findAtlasFrame(category: string, name: string): AtlasFrameRect | undefined {
   return findFrameIn(REAL_INDEX, category, name);
@@ -438,8 +496,10 @@ function evictOnReject(key: string, promise: Promise<LoadedAtlas>): void {
  * from 1, `total` is the category's page count known up front (`pages.length`,
  * fixed before the loop starts) — a best-effort progress signal for
  * HexMapRenderer's loading-state overlay (see `MapLoadState.progress`).
- * Pages are counted in page order (see `loadPages` on when their downloads
- * overlap), so this is exact, not an estimate.
+ * `loaded` never decreases and reaches `total` exactly once per page. When
+ * the pages are fetched in parallel (no `onPartial`, see `loadPages`) a page
+ * counts as soon as its download finished, in completion order; otherwise
+ * pages are counted in page order.
  */
 export type AtlasPageProgress = (loaded: number, total: number) => void;
 
@@ -511,15 +571,21 @@ async function loadPages(
   // Each early start gets a no-op catch so a page that fails while an earlier
   // one is still awaited is not reported as an unhandled rejection; the
   // failure still surfaces when the loop reaches that page.
+  // In the parallel case progress is counted as each download resolves
+  // (completion order), so a page that finished early is not held back by an
+  // earlier, slower one; in the sequential case it is counted per parsed page.
+  let loaded = 0;
   const prefetched = onPartial
     ? null
     : pages.map(({ webpUrl }) => {
         const load = Assets.load<Texture>(webpUrl);
-        load.catch(() => {});
+        load.then(
+          () => onPage?.(++loaded, pages.length),
+          () => {},
+        );
         return load;
       });
 
-  let loaded = 0;
   for (const [i, { manifest, webpUrl }] of pages.entries()) {
     const pageTexture = await (prefetched ? prefetched[i] : Assets.load<Texture>(webpUrl));
     const sheet = new Spritesheet(pageTexture, manifest);
@@ -530,7 +596,7 @@ async function loadPages(
     }
     Object.assign(clips, manifest.clips ?? {});
     Object.assign(aliases, manifest.meta.bjarnoy?.aliases ?? {});
-    onPage?.(++loaded, pages.length);
+    if (!prefetched) onPage?.(++loaded, pages.length);
 
     if (onPartial && loaded < pages.length) {
       const snapshot: LoadedAtlas = { textures: { ...textures }, frameMeta: { ...frameMeta }, clips: { ...clips } };
@@ -635,15 +701,16 @@ export function loadAtlasPackCategory(
 /**
  * Loads a *core* (non-pack) category that may not exist at all yet — same
  * empty-if-missing degradation as `loadAtlasPackCategory`, but for a plain
- * category name rather than a `${pack}-${category}` one. Used for
+ * category name rather than a `${pack}-${category}` one. `onPage` is only
+ * invoked on the first (uncached) load, as in `loadAtlasCategory`. Used for
  * `buildings-level1` (see `textures.ts`'s `loadLevel1Atlases`): the older
  * atlas has no such category at all (every building frame still lives in
  * `buildings-static`), which must degrade to "nothing to draw yet" rather
  * than the hard failure `loadAtlasCategory` gives a genuinely-missing core
  * category.
  */
-export function loadOptionalAtlasCategory(category: string): Promise<LoadedAtlas> {
-  return loadCategoryOrEmpty(category);
+export function loadOptionalAtlasCategory(category: string, onPage?: AtlasPageProgress): Promise<LoadedAtlas> {
+  return loadCategoryOrEmpty(category, onPage);
 }
 
 /**
@@ -706,6 +773,17 @@ function manifestPriority(category: string): number {
 }
 
 /** Page-byte order: buildings-anim, then the packs, then the showcase pages (docs art, CSS-loaded on demand anyway). */
+/**
+ * Packs only some worlds ever draw, so the background warm-up leaves them alone: the `peak` pack belongs to worlds whose
+ * `mountainStyle` is `peak` and is fetched by `HexMapRenderer.maybeLoadPeakPack` there, never on another world.
+ */
+const WORLD_STYLE_PACKS: readonly AtlasPack[] = ['peak'];
+
+// Exported (only) so atlas.test.ts can check it.
+export function isPrefetchedCategory(category: string): boolean {
+  return !WORLD_STYLE_PACKS.some((pack) => category.startsWith(`${pack}-`));
+}
+
 function prefetchPriority(category: string): number {
   if (category === 'buildings-anim') return 0;
   return isShowcaseCategory(category) ? 2 : 1;
@@ -806,7 +884,7 @@ export function startBackgroundAtlasLoad(): Promise<void> {
     } catch (err) {
       console.warn('atlas.ts: background manifest preload failed', err);
     }
-    await prefetchAtlasPages(byPriority(discoveredCategories(), prefetchPriority));
+    await prefetchAtlasPages(byPriority(discoveredCategories().filter(isPrefetchedCategory), prefetchPriority));
   })();
   return backgroundLoad;
 }

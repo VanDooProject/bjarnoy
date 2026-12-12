@@ -48,6 +48,7 @@ public sealed class ConcurrencyRetryPolicyTests
         "GET /api/v1/settlements/{settlementId:guid}/view",
         "GET /api/v1/armies/{armyId:guid}",
         "GET /api/v1/worlds/{worldId:guid}/renown",
+        "GET /api/v1/worlds/{worldId:guid}/own-build-orders",
         "GET /api/v1/settlements/{settlementId:guid}/trade-offers/board",
         "GET /api/v1/settlements/{settlementId:guid}/trade-offers/mine",
         "GET /api/v1/settlements/{settlementId:guid}/shipments",
@@ -57,7 +58,7 @@ public sealed class ConcurrencyRetryPolicyTests
 
     private static async Task<Dictionary<string, RouteEndpoint>> MapEndpointsAsync()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         var mapped = new Dictionary<string, RouteEndpoint>();

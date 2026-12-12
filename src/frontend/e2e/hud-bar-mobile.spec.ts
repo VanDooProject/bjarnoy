@@ -25,7 +25,8 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { loginTestUser, openHudDrawer } from './helpers';
+import { openHudDrawer } from './helpers';
+import { loginTestUser } from './support/session';
 import { SettlementPage } from './pages';
 
 // DOM and game state only: water pixels cannot change these results (see `mapLayers` in fixtures.ts).
@@ -491,7 +492,7 @@ test.describe('mobile HUD bar', () => {
     await expect(logout).toBeVisible();
 
     await profile.click();
-    await expect(page).toHaveURL('/profile');
+    await expect(page).toHaveURL(/\/settlement\?profile(#.*)?$/);
   });
 
   // Regression: the drawer's resting height used to come from the content
@@ -747,12 +748,16 @@ test.describe('mobile HUD drawer on non-map pages', () => {
   // mount outside the HUD drawer hides itself at phone width.
   test('no page shows the language switcher outside the drawer', async ({ page }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/reports', '/impressum', '/docs', '/docs/tech-tree']) {
+    for (const path of ['/#no-intro', '/login', '/register', '/worlds', '/?reports', '/impressum', '/docs', '/docs/tech-tree']) {
       await page.goto(path);
-      // The page has rendered (its HUD bar, or a standalone page's own
-      // switcher), so this can't pass just because nothing is there yet. HUD
-      // pages keep the switcher in their dropdown menu, which is closed here.
-      await expect(page.locator('.hud-bar, .locale-switcher:not(.in-drawer)').first(), path).toBeAttached();
+      // The page has rendered (its HUD bar, a standalone page's own switcher,
+      // or the bar-less pre-founding map view's floating links), so this can't
+      // pass just because nothing is there yet. HUD pages keep the switcher in
+      // their dropdown menu, which is closed here.
+      await expect(
+        page.locator('.hud-bar, .locale-switcher:not(.in-drawer), [data-testid="map-how-to-play"]').first(),
+        path,
+      ).toBeAttached();
       await expect(page.locator('.locale-switcher:not(.in-drawer):visible'), path).toHaveCount(0);
     }
   });
@@ -796,8 +801,8 @@ test.describe('mobile HUD drawer on non-map pages', () => {
       expect(openBox.height).toBeGreaterThan(100);
     }).toPass();
 
-    await page.getByRole('link', { name: /Reports/ }).first().click();
-    await expect(page).toHaveURL(/\/reports/);
+    await page.getByRole('link', { name: /Guild/ }).first().click();
+    await expect(page).toHaveURL(/\?guild/);
   });
 });
 
@@ -866,16 +871,7 @@ test('bottom docking clears the QueueDrawer handle', async ({ page }) => {
   // at all when there's no queue/garrison/guest to show, per its own
   // `hasAnything` guard).
   await page.evaluate(() => {
-    const world = (
-      window as unknown as {
-        __demoWorld: () => {
-          hud: { queueFetchedAt: number; queue: unknown[]; construction: { slots: number; slotsUsed: number; maxWaitingOrders: number; waitingOrders: number; maxOrdersPerHex: number; towerLimit: number; towersHeld: number }; tick: number };
-          selectedSettlementId: string;
-          model: { getSettlement: (id: string) => { q: number; r: number } };
-          syncHud: () => void;
-        };
-      }
-    ).__demoWorld();
+    const world = window.__demoWorld() as { hud: { queueFetchedAt: number; queue: unknown[]; construction: { slots: number; slotsUsed: number; maxWaitingOrders: number; waitingOrders: number; maxOrdersPerHex: number; towerLimit: number; towersHeld: number }; tick: number }; selectedSettlementId: string; model: { getSettlement: (id: string) => { q: number; r: number } }; syncHud: () => void; };
     const settlement = world.model.getSettlement(world.selectedSettlementId);
     world.hud.queueFetchedAt = Date.now();
     world.hud.queue = [

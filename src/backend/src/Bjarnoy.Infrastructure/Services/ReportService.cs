@@ -22,7 +22,7 @@ public sealed record ReportsPage(IReadOnlyList<ReportEntity> Reports, int TotalC
 
 /// <summary>
 /// The generic moderation queue behind both chat message reports (issue #41,
-/// <see cref="ChatService.ReportMessageAsync"/>) and profile reports (issue
+/// <see cref="ConversationService.ReportMessageAsync"/>) and profile reports (issue
 /// #42, <see cref="ProfileService.ReportProfileAsync"/>) — originally two
 /// separate systems, unified onto one <see cref="ReportEntity"/> table keyed
 /// by <see cref="ReportSourceType"/>/<c>SourceId</c> so the admin queue and
@@ -104,8 +104,7 @@ public sealed class ReportService(GameDbContext dbContext, TimeProvider timeProv
         var totalCount = await query.CountAsync(cancellationToken).ConfigureAwait(false);
 
         // Guid v7 is time-ordered, so this pages newest-first within each
-        // status group without ordering by DateTimeOffset (which SQLite
-        // cannot) — the same convention as UserService.GetUsersAsync.
+        // status group without ordering by DateTimeOffset — the same convention as UserService.GetUsersAsync.
         var reports = await query
             .OrderBy(r => r.Status)
             .ThenByDescending(r => r.Id)

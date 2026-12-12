@@ -40,15 +40,14 @@ function testRouter() {
     history: createMemoryHistory(),
     routes: [
       { path: '/settlement', name: 'settlement', component: { template: '<div />' } },
-      { path: '/profile', name: 'own-profile', component: { template: '<div />' } },
-      { path: '/profile/:userName', name: 'profile', component: { template: '<div />' } },
     ],
   });
 }
 
 async function mountModal(router: Router) {
   const wrapper = mount(ProfileModal, {
-    global: { plugins: [router, createTestI18n({ profile: enProfile })] },
+    // The report dialog is teleported to body; stubbed, it renders in place so the wrapper can reach it.
+    global: { plugins: [router, createTestI18n({ profile: enProfile })], stubs: { teleport: true } },
   });
   await flushPromises();
   return wrapper;
@@ -92,20 +91,20 @@ afterEach(() => {
 });
 
 describe('ProfileModal', () => {
-  it('closes on backdrop click, going back to the stashed backgroundView', async () => {
+  it('closes on backdrop click, back to the page underneath', async () => {
     getProfileByName.mockResolvedValue(profile());
     ownProfileAuth();
 
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/profile', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?profile');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('.modal-backdrop').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('closes on Escape when the report dialog is not open', async () => {
@@ -123,14 +122,14 @@ describe('ProfileModal', () => {
 
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/profile/ragnar', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?profile=ragnar');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('[role="dialog"]').trigger('keydown', { key: 'Escape' });
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('Escape closes only the report dialog, not the whole profile modal, while it is open', async () => {
@@ -148,7 +147,7 @@ describe('ProfileModal', () => {
 
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/profile/ragnar', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?profile=ragnar');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -161,21 +160,21 @@ describe('ProfileModal', () => {
     // The report dialog closed, but the profile modal (and the route) did not.
     expect(wrapper.find('.report-dialog').exists()).toBe(false);
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
-    expect(router.currentRoute.value.path).toBe('/profile/ragnar');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement?profile=ragnar');
   });
 
-  it('closing on a directly-loaded route (no backgroundView) replaces with /settlement', async () => {
+  it('closing on a directly-loaded URL replaces it with the page without the window key', async () => {
     getProfileByName.mockResolvedValue(profile({ userName: 'floki' }));
 
     const router = testRouter();
-    await router.push('/profile/floki');
+    await router.push('/settlement?profile=floki');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('.modal-backdrop').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 
   it('shows a close (X) button, no back chevron, on desktop', async () => {
@@ -184,7 +183,7 @@ describe('ProfileModal', () => {
     setIsMobile(false);
 
     const router = testRouter();
-    await router.push('/profile');
+    await router.push('/settlement?profile');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -199,7 +198,7 @@ describe('ProfileModal', () => {
     setIsMobile(true);
 
     const router = testRouter();
-    await router.push('/profile');
+    await router.push('/settlement?profile');
     await router.isReady();
 
     const wrapper = await mountModal(router);
@@ -218,13 +217,13 @@ describe('ProfileModal', () => {
 
     const router = testRouter();
     await router.push('/settlement');
-    await router.push({ path: '/profile', state: { backgroundView: '/settlement' } });
+    await router.push('/settlement?profile');
     await router.isReady();
 
     const wrapper = await mountModal(router);
     await wrapper.find('.back-button').trigger('click');
     await flushPromises();
 
-    expect(router.currentRoute.value.path).toBe('/settlement');
+    expect(router.currentRoute.value.fullPath).toBe('/settlement');
   });
 });

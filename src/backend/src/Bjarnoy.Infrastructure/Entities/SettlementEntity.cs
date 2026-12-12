@@ -68,8 +68,6 @@ public class SettlementEntity
     /// </summary>
     public Guid UserId { get; set; }
 
-    public UserEntity? Owner { get; set; }
-
     /// <summary>Hex the longhouse stands on.</summary>
     public int CentreQ { get; set; }
 
@@ -162,22 +160,23 @@ public class SettlementEntity
     private static BuildingType Merged(BuildingType type) =>
         type == BuildingType.FisherHut ? BuildingType.FishingHut : type;
 
-    /// <summary>
-    /// The hex <paramref name="army"/> departs from and returns to: <see cref="Army.HomeHex"/> over this settlement's centre
-    /// and (loaded) <see cref="Buildings"/>. The one place that maps stored settlement columns to an army's home hex.
-    /// </summary>
-    public HexCoord HomeHexFor(Army army, Func<HexCoord, Terrain> terrainAt)
+    /// <summary>The hex <paramref name="army"/> departs from and returns to: its home garrison spot.</summary>
+    public HexCoord HomeHexFor(Army army)
     {
         ArgumentNullException.ThrowIfNull(army);
-        return army.HomeHex(new HexCoord(CentreQ, CentreR), Buildings.Select(b => b.ToPlacedBuilding()), terrainAt);
+        return army.HomeSpot;
     }
 
-    /// <summary>Rebuilds the domain aggregate from the stored columns.</summary>
-    public Settlement ToDomain() => new()
+    /// <summary>
+    /// Rebuilds the domain aggregate from the stored columns. <paramref name="terrainAt"/> tells whether the centre can harbour
+    /// ships (<see cref="Settlement.CentreHarboursShips"/>, never stored); without it the centre does not.
+    /// </summary>
+    public Settlement ToDomain(Func<HexCoord, Terrain>? terrainAt = null) => new()
     {
         Id = Id,
         Name = Name,
         Centre = new HexCoord(CentreQ, CentreR),
+        CentreHarboursShips = terrainAt is not null && Army.CentreHarbours(new HexCoord(CentreQ, CentreR), terrainAt),
         Resources = ResourcePool.Create(Stock, Rate, Capacity, SettledAt),
         // Every write path (PlaceBuildingAsync, SetBuildingLevelAsync, PlanBuild's
         // own leveling) already clamps a level to BuildingCatalogue's 1..MaxLevelFor(type)
@@ -198,7 +197,7 @@ public class SettlementEntity
                 .Where(b => BuildingCatalogue.MaxLevelFor(Merged(b.Type)) > 0)
                 .OrderBy(b => b.Q).ThenBy(b => b.R)
                 .Select(b => new PlacedBuilding(
-                    new HexCoord(b.Q, b.R), Merged(b.Type), Math.Min(b.Level, BuildingCatalogue.MaxLevelFor(Merged(b.Type))), b.OutsideRealmSince)),
+                    new HexCoord(b.Q, b.R), Merged(b.Type), Math.Min(b.Level, BuildingCatalogue.MaxLevelFor(Merged(b.Type))), b.OutsideRealmSince, b.StandingSince)),
         ],
         Queue =
         [
@@ -214,6 +213,7 @@ public class SettlementEntity
                     Id = o.Id,
                     Type = Merged(o.Type),
                     TargetLevel = o.TargetLevel,
+                    Kind = o.Kind,
                     Coord = new HexCoord(o.Q, o.R),
                     QueuedAt = o.QueuedAt,
                     BaseDuration = o.BaseDuration,
@@ -221,9 +221,10 @@ public class SettlementEntity
                     CompletesAt = o.CompletesAt,
                 }),
         ],
-        Garrison =
+        SpotStacks =
         [
-            .. Garrison.OrderBy(g => g.UnitType).Select(g => new UnitStack(g.UnitType, g.Count)),
+            .. Garrison.OrderBy(g => g.SpotQ).ThenBy(g => g.SpotR).ThenBy(g => g.UnitType)
+                .Select(g => new SpotStack(new HexCoord(g.SpotQ, g.SpotR), g.UnitType, g.Count)),
         ],
         TrainingQueue =
         [
@@ -235,6 +236,7 @@ public class SettlementEntity
                 Count = o.Count,
                 StartedAt = o.StartedAt,
                 PerUnitDuration = o.PerUnitDuration,
+                Delivered = o.Delivered,
             }),
         ],
         Feast = FeastStartedAt is { } startedAt && FeastEndsAt is { } endsAt
@@ -242,6 +244,7 @@ public class SettlementEntity
             : null,
         PendingFeastRenown = PendingFeastRenown,
         ClaimedQuests = ClaimedQuests,
+        OwnerRegistered = UserId != SystemUserIds.Abandoned,
         HuntStarted = HuntStarted,
         TroopsTrained = TroopsTrained,
         Runes =
@@ -320,11 +323,13 @@ public class SettlementEntity
                 Buildings.Add(new PlacedBuildingEntity
                 {
                     SettlementId = Id,
+                    IslandId = IslandId,
                     Q = placed.Coord.Q,
                     R = placed.Coord.R,
                     Type = placed.Type,
                     Level = placed.Level,
                     OutsideRealmSince = placed.OutsideRealmSince,
+                    StandingSince = placed.StandingSince,
                 });
             }
             else
@@ -332,6 +337,7 @@ public class SettlementEntity
                 existing.Type = placed.Type;
                 existing.Level = placed.Level;
                 existing.OutsideRealmSince = placed.OutsideRealmSince;
+                existing.StandingSince = placed.StandingSince;
             }
         }
     }
@@ -355,6 +361,7 @@ public class SettlementEntity
                     SettlementId = Id,
                     Type = order.Type,
                     TargetLevel = order.TargetLevel,
+                    Kind = order.Kind,
                     Q = order.Coord.Q,
                     R = order.Coord.R,
                     QueuedAt = order.QueuedAt,
@@ -377,20 +384,21 @@ public class SettlementEntity
 
     private void SyncGarrison(Settlement settlement)
     {
-        // A stack with a type no longer present (fully starved or otherwise
-        // removed) simply drops out; the rest are updated or added in place,
-        // same shape as SyncBuildings.
-        var present = settlement.Garrison.Select(g => g.Type).ToHashSet();
-        Garrison.RemoveAll(g => !present.Contains(g.UnitType));
+        // A stack whose (spot, type) is no longer present (fully starved, left, or moved) simply drops out; the rest are
+        // updated or added in place, same shape as SyncBuildings.
+        var present = settlement.SpotStacks.Where(g => g.Count > 0).Select(g => (g.Coord.Q, g.Coord.R, g.Type)).ToHashSet();
+        Garrison.RemoveAll(g => !present.Contains((g.SpotQ, g.SpotR, g.UnitType)));
 
-        foreach (var stack in settlement.Garrison)
+        foreach (var stack in settlement.SpotStacks.Where(g => g.Count > 0))
         {
-            var existing = Garrison.FirstOrDefault(g => g.UnitType == stack.Type);
+            var existing = Garrison.FirstOrDefault(g => g.SpotQ == stack.Coord.Q && g.SpotR == stack.Coord.R && g.UnitType == stack.Type);
             if (existing is null)
             {
                 Garrison.Add(new UnitStackEntity
                 {
                     SettlementId = Id,
+                    SpotQ = stack.Coord.Q,
+                    SpotR = stack.Coord.R,
                     UnitType = stack.Type,
                     Count = stack.Count,
                 });
@@ -413,8 +421,14 @@ public class SettlementEntity
 
         foreach (var order in settlement.TrainingQueue)
         {
-            if (TrainingQueue.Any(o => o.Id == order.Id))
+            var existing = TrainingQueue.FirstOrDefault(o => o.Id == order.Id);
+            if (existing is not null)
             {
+                // Units join the garrison one by one while the order stays queued, and cancelling an order moves the
+                // orders behind it in the same building to an earlier start.
+                existing.Delivered = order.Delivered;
+                existing.StartedAt = order.StartedAt;
+                existing.PerUnitDuration = order.PerUnitDuration;
                 continue;
             }
 
@@ -428,6 +442,7 @@ public class SettlementEntity
                 Count = order.Count,
                 StartedAt = order.StartedAt,
                 PerUnitDuration = order.PerUnitDuration,
+                Delivered = order.Delivered,
             });
         }
     }
@@ -470,9 +485,50 @@ public class PlacedBuildingEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement the building belongs to; null when it belongs to no one (its settlement ended with its Longhouse and no realm
+    /// has taken it over yet, <c>docs/design/economy.md</c>). Such a building stays on <see cref="IslandId"/>.
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The island the building stands on. Always set, owner or not: a building that belongs to no one is found through its island
+    /// (and the island's world), not through a settlement.
+    /// </summary>
+    public Guid IslandId { get; set; }
+
+    public IslandEntity? Island { get; set; }
+
+    /// <summary>
+    /// Set by <see cref="ReleaseToNoOne"/> and never stored: tells the context that a building taken out of its settlement is to
+    /// stay, owned by no one, instead of being deleted (a building a settlement drops from its list, razed or decayed, has no settlement
+    /// and no claim to stay).
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool IsReleasedToNoOne { get; private set; }
+
+    /// <summary>
+    /// Takes the building out of its settlement and keeps it, owned by no one (<c>docs/design/economy.md</c>: a destroyed Longhouse ends its
+    /// settlement, the other buildings stay): it is marked outside every realm from <paramref name="at"/> (<see cref="OutsideRealmSince"/>)
+    /// unless it already was, and decays from then until a realm takes it over.
+    /// </summary>
+    public void ReleaseToNoOne(DateTimeOffset at)
+    {
+        Settlement?.Buildings.Remove(this);
+        Settlement = null;
+        SettlementId = null;
+        OutsideRealmSince ??= at;
+        IsReleasedToNoOne = true;
+    }
+
+    /// <summary>A realm took the building over: it belongs to <paramref name="settlementId"/> from now on.</summary>
+    public void TakeOver(Guid settlementId)
+    {
+        SettlementId = settlementId;
+        IsReleasedToNoOne = false;
+    }
 
     public int Q { get; set; }
 
@@ -488,8 +544,14 @@ public class PlacedBuildingEntity
     /// </summary>
     public DateTimeOffset? OutsideRealmSince { get; set; }
 
+    /// <summary>
+    /// For a palisade or gate, the game instant it became a standing wall (<see cref="PlacedBuilding.StandingSince"/>); null for every
+    /// other building and for walls that stood before it was recorded.
+    /// </summary>
+    public DateTimeOffset? StandingSince { get; set; }
+
     /// <summary>The domain value of this building (stored columns as they are, no catalogue clamp).</summary>
-    public PlacedBuilding ToPlacedBuilding() => new(new HexCoord(Q, R), Type, Level, OutsideRealmSince);
+    public PlacedBuilding ToPlacedBuilding() => new(new HexCoord(Q, R), Type, Level, OutsideRealmSince, StandingSince);
 }
 
 /// <summary>A build in progress. Completes by clock; nothing advances it.</summary>
@@ -509,6 +571,9 @@ public class BuildOrderEntity
 
     public int TargetLevel { get; set; }
 
+    /// <summary>Whether the order builds a level or razes one — <see cref="BuildOrder.Kind"/>.</summary>
+    public BuildOrderKind Kind { get; set; }
+
     /// <summary>When the player ordered it — <see cref="BuildOrder.QueuedAt"/>.</summary>
     public DateTimeOffset QueuedAt { get; set; }
 
@@ -522,7 +587,7 @@ public class BuildOrderEntity
     public DateTimeOffset? CompletesAt { get; set; }
 }
 
-/// <summary>Some number of one unit type standing in a settlement's garrison.</summary>
+/// <summary>Some number of one unit type standing at one garrison spot of a settlement.</summary>
 public class UnitStackEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -530,6 +595,11 @@ public class UnitStackEntity
     public Guid SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>The hex of the garrison spot (longhouse, tower or dock) the units stand at.</summary>
+    public int SpotQ { get; set; }
+
+    public int SpotR { get; set; }
 
     public UnitType UnitType { get; set; }
 
@@ -559,6 +629,9 @@ public class TrainingOrderEntity
 
     /// <summary>Time to train a single unit; the batch trains one after another.</summary>
     public TimeSpan PerUnitDuration { get; set; }
+
+    /// <summary>How many units of this order already joined the garrison.</summary>
+    public int Delivered { get; set; }
 }
 
 /// <summary>
@@ -570,9 +643,22 @@ public class RuneInstanceEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
-    public Guid SettlementId { get; set; }
+    /// <summary>
+    /// The settlement that holds the rune; null while the rune is ownerless: it was slotted in a building that belongs to no one
+    /// (<see cref="BuildingId"/>) when its settlement ended, and goes to the realm that takes the building over
+    /// (<c>docs/design/economy.md</c>).
+    /// </summary>
+    public Guid? SettlementId { get; set; }
 
     public SettlementEntity? Settlement { get; set; }
+
+    /// <summary>
+    /// The building an ownerless rune stays slotted in; set only while <see cref="SettlementId"/> is null. The rune goes with the
+    /// building when it decays away or is deleted.
+    /// </summary>
+    public Guid? BuildingId { get; set; }
+
+    public PlacedBuildingEntity? Building { get; set; }
 
     public RuneType Type { get; set; }
 

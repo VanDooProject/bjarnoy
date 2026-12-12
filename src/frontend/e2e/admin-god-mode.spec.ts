@@ -47,6 +47,7 @@ function settlement(overrides: SettlementOverrides = {}) {
     buildings: overrides.buildings ?? [{ q: 0, r: 0, type: 'longhouse', level: 1 }],
     queue: overrides.queue ?? [],
     garrison: overrides.garrison ?? [],
+    garrisonSpots: [{ kind: 'longhouse', q: 0, r: 0, stacks: overrides.garrison ?? [], guests: [], holdsLand: true, holdsShips: false }],
     trainingQueue: [],
     world: { state: 'running', running: true, acceptsCommands: true, gameTime: '2026-01-01T00:00:00Z' },
   };
@@ -82,6 +83,7 @@ function armyEntry(overrides: { stacks?: { unit: string; count: number }[]; posi
     worldId: 'world-1',
     settlementName: 'Bjornstad',
     ownerName: 'Ragnar',
+    loot: { wood: 0, stone: 0, food: 0, iron: 0 },
     army: {
       id: ARMY_ID,
       settlementId: SETTLEMENT_ID,
@@ -98,9 +100,11 @@ function armyEntry(overrides: { stacks?: { unit: string; count: number }[]; posi
         departedAt: '2026-01-01T00:00:00Z',
         path: [],
         cumulativeHours: [],
+        edgeHours: [],
         arrivesAt: '2026-01-01T10:00:00Z',
         returnPath: [],
         returnCumulativeHours: [],
+        returnEdgeHours: [],
         turnAroundAt: '2026-01-01T20:00:00Z',
         returnArrivesAt: '2026-01-02T06:00:00Z',
         isReturning: false,
@@ -194,12 +198,15 @@ async function mockSettlementsApi(page: Page) {
       const body = route.request().postDataJSON() as { building: string; level: number };
       state.placed = [{ q: 1, r: 0, building: body.building, level: body.level }];
       return route.fulfill({
-        json: settlement({
-          buildings: [
-            { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
-            { q: 1, r: 0, type: body.building, level: body.level },
-          ],
-        }),
+        json: {
+          settlement: settlement({
+            buildings: [
+              { q: 0, r: 0, type: 'longhouse', level: state.longhouseLevel },
+              { q: 1, r: 0, type: body.building, level: body.level },
+            ],
+          }),
+          warnings: [],
+        },
       });
     }
 
@@ -301,7 +308,7 @@ test.describe('admin god mode', { tag: '@g2' }, () => {
     await mockSettlementsApi(page);
     await admin.openManagePanel();
 
-    await admin.garrisonForm.locator('select').selectOption('spearman');
+    await admin.garrisonForm.getByLabel('Unit').selectOption('spearman');
     await admin.garrisonForm.locator('input[type="number"]').fill('25');
     await admin.garrisonForm.getByRole('button', { name: 'Create' }).click();
 
@@ -343,13 +350,15 @@ test.describe('admin god mode', { tag: '@g2' }, () => {
       runState: 'running',
       runStateSince: '2026-01-01T00:00:00Z',
       createdAt: '2026-01-01T00:00:00Z',
+      mountainStyle: 'singleTile',
+      generation: { generationVersion: 1 },
     };
 
     await page.route('**/api/v1/admin/worlds', (route: Route) => {
       if (route.request().method() === 'POST') {
         const body = route.request().postDataJSON() as { name: string; maxPlayers: number };
         return route.fulfill({
-          status: 201,
+          status: 202,
           json: { ...existing, id: 'world-2', name: body.name, maxPlayers: body.maxPlayers, playerCount: 0 },
         });
       }

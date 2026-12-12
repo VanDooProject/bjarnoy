@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isHostileWallTile, siegeAttackOptions } from './siegeRules';
+import { isAttackableSettlement, isHostileWallTile, siegeAttackOptions } from './siegeRules';
 
 const wall = { buildingType: 'palisade', buildingLevel: 2, ownerId: 's-enemy' };
 const none = new Set<string>();
@@ -52,5 +52,18 @@ describe('siegeAttackOptions', () => {
 
   it('has nothing to attack on a hex without a settlement', () => {
     expect(siegeAttackOptions({}, { q: 4, r: -2 })).toBeNull();
+  });
+});
+
+describe('isAttackableSettlement', () => {
+  // Regression: the ring offered Attack on every settlement that was not one of the open player's realms, so an own, a guildmate's or
+  // a peace partner's hex offered it and the server refused with CannotAttackFriendlySettlement.
+  it('offers an attack only on a settlement the server reports as no friend', () => {
+    expect(isAttackableSettlement({})).toBe(true);
+    for (const relation of ['mine', 'guild', 'treaty'] as const) expect(isAttackableSettlement({ relation }), relation).toBe(false);
+  });
+
+  it('never on a settlement the client does not know', () => {
+    expect(isAttackableSettlement(undefined)).toBe(false);
   });
 });

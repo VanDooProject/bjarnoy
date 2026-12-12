@@ -2,7 +2,8 @@ import type { Page, Route } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HEAVY_MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
-import { buildThroughOpenRing, enterSettlementAfterOnboarding, openHudDrawer, waitForMapReady } from './helpers';
+import { buildThroughOpenRing, enterSettlementAfterOnboarding, openHudDrawer } from './helpers';
+import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 /**
  * The full onboarding happy path, driven through the real UI end to end:
@@ -71,7 +72,7 @@ async function foundAndFinishGuidedBuilds(page: Page) {
 
   await settlement.claimLandfall();
   await expect(settlement.banner).toBeVisible();
-  await expect(settlement.banner).toContainText('Landfall made.');
+  await expect(settlement.banner).toContainText('Your longhouse stands.');
 
   // --- Guided build 1: Reindeer Herder on a grass hex, via the real ring menu -------
   const grassHex = await settlement.findHex({ terrain: 'grass' });
@@ -95,7 +96,7 @@ async function foundAndFinishGuidedBuilds(page: Page) {
   const forestHex = await settlement.findHex({ terrain: 'forest' });
   await settlement.clickHex(forestHex);
   const buildingsBeforeLumberjack = await settlement.countBuildings();
-  await buildThroughOpenRing(settlement, 'Resource', 'Lumberjack');
+  await buildThroughOpenRing(settlement, null, 'Lumberjack');
   // Synchronous placement, as for the farm above.
   expect(await settlement.countBuildings()).toBe(buildingsBeforeLumberjack + 1);
 
@@ -104,7 +105,7 @@ async function foundAndFinishGuidedBuilds(page: Page) {
   await expect(settlement.profileNudge).toBeVisible();
   await expect(settlement.banner).toHaveCount(0);
   await enterSettlementAfterOnboarding(page);
-  await page.waitForURL('**/settlement');
+  await waitForSettlementRoute(page);
   await waitForMapReady(page);
 
   return { settlement, username, password, getRegisterRequestBody: () => registerRequestBody, playerIdAtRegistration };
@@ -222,10 +223,16 @@ for (const size of SCREEN_SIZES) {
         await expect(settlement.returningLoginPanel).toBeVisible();
         await expect(page).toHaveURL('/');
 
+        // The reload lands on the landing page (no `#no-intro`), which covers the
+        // gate until the player picks "Go to the map".
+        await page.getByTestId('landing-map').click();
+        // armed while the atlases still load; opens by itself once they are in (same wait as landing-intro.spec.ts)
+        await expect(page.getByTestId('landing-page')).toHaveCount(0, { timeout: 15_000 });
+
         // The founding hero and the guided-onboarding UI must not reappear
         // underneath the gate — a visitor who just logged out of a real account
         // must not be nudged toward starting a throwaway new realm on top of it.
-        await expect(page.getByRole('heading', { name: /put your longhouse somewhere/i })).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toHaveCount(0);
         await expect(settlement.guidancePointer).toHaveCount(0);
         await expect(settlement.checklist).toHaveCount(0);
 
@@ -276,7 +283,7 @@ for (const size of SCREEN_SIZES) {
         // which is exactly what
         // Bjarnoy.AppHost.Tests/OnboardingHappyPathTests.cs (the companion
         // real-backend test for this same flow) asserts instead.
-        await expect(page.getByRole('heading', { name: /put your longhouse somewhere/i })).toBeVisible();
+        await expect(page.getByRole('heading', { name: /choose where your settlement begins/i })).toBeVisible();
         await expect(page.getByTestId('returning-player-trigger')).toBeVisible();
         await expect(settlement.accountMenuTrigger).toHaveCount(0);
       },
@@ -285,7 +292,7 @@ for (const size of SCREEN_SIZES) {
   /**
    * The same onboarding, but the player answers the "Name your jarl" nudge
    * with "Later". The HUD must then still lead with "Name your jarl" (not
-   * "I already have a realm" — the realm is the one on screen, the jarl is
+   * "I have a settlement" — the realm is the one on screen, the jarl is
    * what's missing): on desktop the top-right trigger and the first row of
    * its panel, on a phone the drawer's account section. Either way it must
    * reach a real registration and land back in the game authenticated.
@@ -315,7 +322,7 @@ for (const size of SCREEN_SIZES) {
         await page.locator('.hud-grip').click();
         const trigger = page.getByTestId('returning-player-trigger');
         await expect(trigger).toBeVisible();
-        await expect(trigger).toContainText('Name your jarl');
+        await expect(trigger).toContainText('Create account');
         await trigger.click();
         const rows = page.getByTestId('returning-player-menu').getByRole('menuitem');
         await expect(rows.nth(0)).toHaveAttribute('data-testid', 'returning-player-name-jarl');
@@ -323,8 +330,8 @@ for (const size of SCREEN_SIZES) {
         await rows.nth(0).click();
       } else {
         const trigger = page.getByTestId('returning-player-trigger');
-        await expect(trigger).toContainText('Name your jarl');
-        await expect(trigger).toContainText('or I already have a realm');
+        await expect(trigger).toContainText('Create account');
+        await expect(trigger).toContainText('or I have a settlement');
 
         await trigger.click();
         const menu = page.getByTestId('returning-player-menu');

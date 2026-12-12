@@ -8,6 +8,7 @@
 // `src/shared/bog-generation-golden.json` and against the server's own output for whole worlds. Keep the
 // iteration orders, the tie-breaks and the hash salts identical to the C# when changing either side.
 import { coordKey, hexDistance, type AxialCoord } from '../hex/coords';
+import { enclosedWaterPockets } from './enclosedWater';
 import { hash2, valueNoise } from './worldGenerator';
 import { TILE_ORIENTATIONS } from './types';
 import type { BogTile, BogTileKind, RiverTile, Terrain } from './types';
@@ -45,19 +46,24 @@ export const BOG_REACH = 12;
  */
 export const BOG_GUARANTEE_MIN_TILES = 150;
 export const BOG_GUARANTEE_RADIUS = 5;
+
+/**
+ * The two world settings that steer the bog guarantee and the landing-spot bog rule — `WorldGenerationOptions.BogReach` /
+ * `BogGuaranteeMinTiles`. 0 turns the guarantee (either one) off, as in C# (the compact preset sets both to 0).
+ */
+export interface BogOptions {
+  bogReach: number;
+  bogGuaranteeMinTiles: number;
+}
+
+/** The defaults of a normal world (`BOG_REACH` / `BOG_GUARANTEE_MIN_TILES`). */
+export const DEFAULT_BOG_OPTIONS: BogOptions = { bogReach: BOG_REACH, bogGuaranteeMinTiles: BOG_GUARANTEE_MIN_TILES };
 /** Attempt cap of the normal site pass (the guarantee keeps `MAX_SITE_ATTEMPTS`) — mirrors `BogSiteAttempts`. */
 export const BOG_SITE_ATTEMPTS = 200;
 /** Anchors may lie this many hexes closer to the coast than the disc needs — mirrors `BogCoastSlack`. */
 export const BOG_COAST_SLACK = 3;
 /** A bog's moss reaches this many hexes beyond the site's disc radius — mirrors `BogRegionReachExtra`. */
 export const BOG_REGION_REACH_EXTRA = 2;
-/**
- * The gap fill after the guarantee — mirrors `BogGapReach`, `BogGapTilesPerRound`, `BogGapMinCandidates`: up to `land / tilesPerRound` rounds
- * that each give one more bog to the landing candidates further than `reach` from every plain bog tile (stopping below `minCandidates`).
- */
-export const BOG_GAP_REACH = 18;
-export const BOG_GAP_TILES_PER_ROUND = 1000;
-export const BOG_GAP_MIN_CANDIDATES = 40;
 
 const SINK_EXTRA_REACH = 6;
 const MAX_CREEK_LENGTH = 40;
@@ -82,9 +88,6 @@ export interface BogStats {
   guaranteeWithoutBog: number;
   guaranteeThrough: number;
   guaranteeSpawns: number;
-  /** Bogs the gap fill placed: through-river, and spawn bogs. */
-  gapThrough: number;
-  gapSpawns: number;
   guaranteeMissed: number;
   /** Sites dropped because their water features could not get a full ring of bog (rule R12): the normal pass, and the guarantee's attempts. */
   paddingRejected: number;
@@ -105,8 +108,6 @@ export function emptyBogStats(): BogStats {
     guaranteeWithoutBog: 0,
     guaranteeThrough: 0,
     guaranteeSpawns: 0,
-    gapThrough: 0,
-    gapSpawns: 0,
     guaranteeMissed: 0,
     paddingRejected: 0,
     guaranteePaddingRejected: 0,
@@ -280,9 +281,12 @@ export class BogGenerator {
   private readonly isLand: (c: AxialCoord) => boolean;
   private readonly seed: number;
   private readonly stats: BogStats | undefined;
+  private readonly options: BogOptions;
 
   /** The water tiles of accepted pockets: sea that became lake. */
   readonly pocketWater = new HexSet();
+  /** Enclosed water the bog did not fill (a pocket too small or too large, or whose ring broke a rule): it becomes an inland lake. */
+  readonly inlandLake = new HexSet();
   /** The bog ring tiles of accepted pockets (and the island tiles filled into their lakes): drainage treats them as blocked. */
   readonly pocketRing = new HexSet();
 
@@ -292,7 +296,9 @@ export class BogGenerator {
     isLand: (c: AxialCoord) => boolean,
     seed: number,
     stats?: BogStats,
+    options: BogOptions = DEFAULT_BOG_OPTIONS,
   ) {
+    this.options = options;
     this.islandTiles = islandTiles;
     this.terrainOf = terrainOf;
     this.isLand = isLand;
@@ -333,101 +339,23 @@ export class BogGenerator {
 
   // ---------------------------------------------------------------- pockets
 
+  /** The inland-lake hexes, sorted by (q, r). */
+  inlandLakeTiles(): AxialCoord[] {
+    return sorted(this.inlandLake);
+  }
+
   /** Finds enclosed sea pockets and turns the ones that satisfy every rule into lakes with a bog ring — mirrors `FindPockets`. */
   findPockets(): void {
     if (this.islandTiles.length === 0) return;
-
-    let minQ = Number.MAX_SAFE_INTEGER;
-    let maxQ = -Number.MAX_SAFE_INTEGER;
-    let minR = Number.MAX_SAFE_INTEGER;
-    let maxR = -Number.MAX_SAFE_INTEGER;
-    for (const t of this.islandTiles) {
-      minQ = Math.min(minQ, t.q);
-      maxQ = Math.max(maxQ, t.q);
-      minR = Math.min(minR, t.r);
-      maxR = Math.max(maxR, t.r);
-    }
-    minQ--;
-    maxQ++;
-    minR--;
-    maxR++;
-    const w = maxQ - minQ + 1;
-    const h = maxR - minR + 1;
-    const state = new Uint8Array(w * h); // 0 water not yet seen, 1 island land, 2 open sea
-    for (const t of this.islandTiles) state[(t.r - minR) * w + (t.q - minQ)] = 1;
-
-    const queue: number[] = [];
-    for (let q = 0; q < w; q++) {
-      for (const r of [0, h - 1]) {
-        const idx = r * w + q;
-        if (state[idx] === 0) {
-          state[idx] = 2;
-          queue.push(idx);
-        }
+    for (const comp of enclosedWaterPockets(this.islandTiles, this.isLand)) {
+      if (comp.length < BOG_POCKET_MIN_TILES || comp.length > BOG_POCKET_MAX_TILES) {
+        for (const t of comp) this.inlandLake.add(t);
+        continue;
       }
-    }
-    for (let r = 0; r < h; r++) {
-      for (const q of [0, w - 1]) {
-        const idx = r * w + q;
-        if (state[idx] === 0) {
-          state[idx] = 2;
-          queue.push(idx);
-        }
-      }
-    }
-    for (let head = 0; head < queue.length; head++) {
-      const idx = queue[head]!;
-      const q = (idx % w) + minQ;
-      const r = Math.floor(idx / w) + minR;
-      for (let d = 0; d < 6; d++) {
-        const n = nb({ q, r }, d);
-        const nq = n.q - minQ;
-        const nr = n.r - minR;
-        if (nq < 0 || nr < 0 || nq >= w || nr >= h) continue;
-        const ni = nr * w + nq;
-        if (state[ni] === 0) {
-          state[ni] = 2;
-          queue.push(ni);
-        }
-      }
-    }
-
-    // Remaining water cells are enclosed: group them.
-    const seen = new Set<number>();
-    let components: AxialCoord[][] = [];
-    for (let r = 0; r < h; r++) {
-      for (let q = 0; q < w; q++) {
-        const idx = r * w + q;
-        if (state[idx] !== 0 || seen.has(idx)) continue;
-        seen.add(idx);
-        const comp: AxialCoord[] = [];
-        const pending: number[] = [idx];
-        while (pending.length > 0) {
-          const cur = pending.pop()!;
-          const c = { q: (cur % w) + minQ, r: Math.floor(cur / w) + minR };
-          comp.push(c);
-          for (let d = 0; d < 6; d++) {
-            const n = nb(c, d);
-            const nq = n.q - minQ;
-            const nr = n.r - minR;
-            if (nq < 0 || nr < 0 || nq >= w || nr >= h) continue;
-            const ni = nr * w + nq;
-            if (state[ni] === 0 && !seen.has(ni)) {
-              seen.add(ni);
-              pending.push(ni);
-            }
-          }
-        }
-        components.push(comp);
-      }
-    }
-
-    // Nothing but sea-level water may be in the pocket: another landmass inside it means it is not ours.
-    components = components.filter((c) => !c.some((t) => this.isLand(t)));
-    for (const comp of components) {
-      if (comp.length < BOG_POCKET_MIN_TILES || comp.length > BOG_POCKET_MAX_TILES) continue;
       if (this.stats) this.stats.pocketsFound++;
-      if (this.tryBuildPocket(comp) && this.stats) this.stats.pocketsFilled++;
+      if (!this.tryBuildPocket(comp)) {
+        for (const t of comp) this.inlandLake.add(t);
+      } else if (this.stats) this.stats.pocketsFilled++;
     }
 
     // The pockets' rings are now bog: re-measure the distance to anything a bog site must keep away from.
@@ -503,13 +431,13 @@ export class BogGenerator {
       layer = next;
     }
 
-    // R7 for the whole ring: nothing touches the open sea. (Sand is fine here: the pocket is inside the island, its own
-    // beach and the sand beside it turn to bog as far as the ring reaches; see docs/design/bog.md.)
+    // R7 for the whole ring: nothing touches the open sea or sand.
     for (const t of ring) {
       for (let d = 0; d < 6; d++) {
         const n = nb(t, d);
         if (lake.has(n) || ring.has(n)) continue;
         if (openSea(n)) return false;
+        if (this.inIsland(n) && this.terrainOf(n) === 'sand') return false;
       }
     }
 
@@ -536,7 +464,7 @@ export class BogGenerator {
     }
 
     if (connected.size !== ring.size) {
-      // A stranded piece would have to be dropped, and the sand rule may need it: keep only the connected part
+      // A stranded piece would have to be dropped, and R7 may need it: keep only the connected part
       // when nothing was dropped that touches sand, else give the pocket up.
       for (const t of [...ring].filter((x) => !connected.has(x))) {
         for (let d = 0; d < 6; d++) if (connected.has(nb(t, d))) return false;
@@ -769,7 +697,6 @@ export class BogGenerator {
     }
 
     this.placeGuarantee(bp, widthTrial, traceRiver);
-    this.fillGaps(bp, widthTrial, traceRiver);
     this.fillHoles(bp);
   }
 
@@ -1426,13 +1353,12 @@ export class BogGenerator {
 
   /** Whether the guarantee is on for this island (by its size) — mirrors `GuaranteeApplies`. */
   get guaranteeApplies(): boolean {
-    return this.islandTiles.length >= BOG_GUARANTEE_MIN_TILES;
+    return this.options.bogGuaranteeMinTiles > 0 && this.options.bogReach > 0 && this.islandTiles.length >= this.options.bogGuaranteeMinTiles;
   }
 
   /** The guarantee alone, for an island with no river candidates at all: only a spawn bog — mirrors `PlaceGuaranteeOnly`. */
   placeGuaranteeOnly(bp: BogPaths, widthTrial: WidthTrial, traceRiver: TraceRiver): void {
     this.placeGuarantee(bp, widthTrial, traceRiver);
-    this.fillGaps(bp, widthTrial, traceRiver);
     this.fillHoles(bp);
   }
 
@@ -1444,17 +1370,28 @@ export class BogGenerator {
     return result;
   }
 
-  /** Landing-spot candidates by terrain alone — mirrors `GuaranteeCandidates`. */
-  private guaranteeCandidates(): AxialCoord[] {
+  /** Every tile of the river paths of `bp` as they stand now — mirrors `RiverHexes`. */
+  private static riverHexes(bp: BogPaths): HexSet {
+    const rivers = new HexSet();
+    for (const path of bp.paths) for (const c of path) rivers.add(c);
+    return rivers;
+  }
+
+  /**
+   * Landing-spot candidates by terrain alone — mirrors `GuaranteeCandidates`. A river replaces the ground under it: a river hex is no
+   * candidate and a river neighbour counts as neither forest nor grass.
+   */
+  private guaranteeCandidates(bp: BogPaths): AxialCoord[] {
+    const rivers = BogGenerator.riverHexes(bp);
     const result: AxialCoord[] = [];
     for (const tile of this.islandTiles) {
-      if (this.terrainOf(tile) !== 'grass') continue;
+      if (this.terrainOf(tile) !== 'grass' || rivers.has(tile)) continue;
 
       let forest = 0;
       let grass = 0;
       for (let d = 0; d < 6; d++) {
         const n = nb(tile, d);
-        if (!this.inIsland(n)) continue;
+        if (!this.inIsland(n) || rivers.has(n)) continue;
         const terrain = this.terrainOf(n);
         if (terrain === 'forest') forest++;
         else if (terrain === 'grass') grass++;
@@ -1474,14 +1411,14 @@ export class BogGenerator {
   }
 
   /** Whether `c` is still a candidate with the bog placed so far laid over the terrain — mirrors `StillCandidate`. */
-  private stillCandidate(c: AxialCoord): boolean {
-    if (this.bog.has(c) || this.lake.has(c)) return false;
+  private stillCandidate(c: AxialCoord, rivers: HexSet): boolean {
+    if (this.bog.has(c) || this.lake.has(c) || rivers.has(c)) return false;
 
     let forest = 0;
     let grass = 0;
     for (let d = 0; d < 6; d++) {
       const n = nb(c, d);
-      if (!this.inIsland(n) || this.lake.has(n) || this.bog.has(n)) continue;
+      if (!this.inIsland(n) || this.lake.has(n) || this.bog.has(n) || rivers.has(n)) continue;
       const terrain = this.terrainOf(n);
       if (terrain === 'forest') forest++;
       else if (terrain === 'grass') grass++;
@@ -1493,7 +1430,8 @@ export class BogGenerator {
   }
 
   /** How many candidates are still candidates and have plain bog moss within `reach` — mirrors `CoveredCandidates`. */
-  private coveredCandidates(candidates: AxialCoord[], reach: number): number {
+  private coveredCandidates(candidates: AxialCoord[], reach: number, bp: BogPaths): number {
+    const rivers = BogGenerator.riverHexes(bp);
     const reachSet = new HexSet();
     for (const t of this.bog) {
       const tk = coordKey(t);
@@ -1503,7 +1441,7 @@ export class BogGenerator {
     if (reachSet.size === 0) return 0;
 
     let covered = 0;
-    for (const c of candidates) if (reachSet.has(c) && this.stillCandidate(c)) covered++;
+    for (const c of candidates) if (reachSet.has(c) && this.stillCandidate(c, rivers)) covered++;
     return covered;
   }
 
@@ -1562,15 +1500,15 @@ export class BogGenerator {
   private placeGuarantee(bp: BogPaths, widthTrial: WidthTrial, traceRiver: TraceRiver): void {
     if (!this.guaranteeApplies) return;
 
-    const candidates = this.guaranteeCandidates();
-    if (candidates.length === 0 || this.coveredCandidates(candidates, BOG_REACH) > 0) return;
+    const candidates = this.guaranteeCandidates(bp);
+    if (candidates.length === 0 || this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return;
 
     if (this.stats) {
       this.stats.guaranteeIslands++;
       if (this.sites.length === 0) this.stats.guaranteeWithoutBog++;
     }
 
-    const coverage = BogGenerator.coverageMap(candidates, BOG_REACH);
+    const coverage = BogGenerator.coverageMap(candidates, this.options.bogReach);
     if (this.guaranteeThrough(bp, candidates, coverage, widthTrial)) {
       if (this.stats) this.stats.guaranteeThrough++;
       return;
@@ -1582,61 +1520,6 @@ export class BogGenerator {
     }
 
     if (this.stats) this.stats.guaranteeMissed++;
-  }
-
-  /**
-   * The gap fill, after the guarantee: while landing candidates lie further than `BOG_GAP_REACH` from every plain bog tile (at least
-   * `BOG_GAP_MIN_CANDIDATES` of them), one more bog is placed for them, through-river first, else a spawn bog — mirrors `FillGaps`.
-   */
-  private fillGaps(bp: BogPaths, widthTrial: WidthTrial, traceRiver: TraceRiver): void {
-    if (!this.guaranteeApplies) return;
-
-    const rounds = Math.floor(this.islandTiles.length / BOG_GAP_TILES_PER_ROUND);
-    for (let round = 0; round < rounds; round++) {
-      const covered = this.plainBogReach(BOG_GAP_REACH);
-      const uncovered = this.guaranteeCandidates().filter((c) => !covered.has(coordKey(c)));
-      if (uncovered.length < BOG_GAP_MIN_CANDIDATES) return;
-
-      const coverage = BogGenerator.coverageMap(uncovered, BOG_REACH);
-      if (this.guaranteeThrough(bp, uncovered, coverage, widthTrial)) {
-        if (this.stats) this.stats.gapThrough++;
-      } else if (this.guaranteeSpawn(bp, uncovered, coverage, widthTrial, traceRiver)) {
-        if (this.stats) this.stats.gapSpawns++;
-      } else {
-        return;
-      }
-    }
-  }
-
-  /** Every hex (land or sea) within `reach` of a plain bog tile, by a multi-source BFS — mirrors `PlainBogReach`. */
-  private plainBogReach(reach: number): Set<string> {
-    const seen = new Set<string>();
-    let frontier: AxialCoord[] = [];
-    for (const t of this.bog) {
-      const tk = coordKey(t);
-      if (this.lake.has(t) || this.creek.has(tk) || this.mouth.has(tk) || this.spring.has(tk) || this.lakeMask(t, this.lake) !== 0) continue;
-      if (!seen.has(tk)) {
-        seen.add(tk);
-        frontier.push(t);
-      }
-    }
-
-    for (let depth = 0; depth < reach && frontier.length > 0; depth++) {
-      const next: AxialCoord[] = [];
-      for (const c of frontier) {
-        for (let d = 0; d < 6; d++) {
-          const n = nb(c, d);
-          const nk = coordKey(n);
-          if (seen.has(nk)) continue;
-          seen.add(nk);
-          next.push(n);
-        }
-      }
-
-      frontier = next;
-    }
-
-    return seen;
   }
 
   private guaranteeThrough(bp: BogPaths, candidates: AxialCoord[], coverage: Map<string, number>, widthTrial: WidthTrial): boolean {
@@ -1672,7 +1555,7 @@ export class BogGenerator {
       const site = this.tryPlaceSite(bp, pathCount(bp), anchor.path, anchor.index, radius, GUARANTEE_LAKE_MAX, GUARANTEE_MIN_FROM_SPRING, widthTrial, true);
       if (site !== null) {
         this.buildRegion(bp, site);
-        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, BOG_REACH) > 0) return true;
+        if (this.padOrCount(bp, site) && this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return true;
       }
 
       this.restore(saved, bp);
@@ -1712,7 +1595,7 @@ export class BogGenerator {
       attempts++;
       const saved = this.save(bp);
       if (this.trySpawnSite(bp, anchor.tile, widthTrial, traceRiver)) {
-        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, BOG_REACH) > 0) return true;
+        if (this.padOrCount(bp, this.sites[this.sites.length - 1]!) && this.coveredCandidates(candidates, this.options.bogReach, bp) > 0) return true;
       }
 
       this.restore(saved, bp);

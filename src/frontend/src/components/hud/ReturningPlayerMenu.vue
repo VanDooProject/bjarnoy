@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// "I already have a realm" / "or want to join another world" — the entry
+// "I have a settlement" / "or want to join another world" — the entry
 // point for a returning/anonymous visitor to either log in or pick a
 // different world to join. Replaces two previous, separate things:
 // LandingView's pre-founding `.have-realm-link` and HudNav's anonymous-state
@@ -16,16 +16,23 @@
 // (WorldList.vue, `compact`, shared with WorldPickerView.vue's full-page
 // use) — two clicks. "Log in" stays reachable in the same single click that
 // opened the dropdown, just not the first thing the panel shows.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
+import { computed, ref } from 'vue';
+import { useRouter, type RouteLocationRaw } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import WorldList from './WorldList.vue';
 import { useWorldStore } from '../../stores/world';
 import type { MessageSchema } from '../../i18n/schema';
 import HudMenuLocaleRow from './HudMenuLocaleRow.vue';
+import HudNavLink from './HudNavLink.vue';
+import { settingsLocation } from '../../lib/modalRoute';
+import { usePreloadRoute } from '../../composables/usePreloadRoute';
+import { barMenuHorizontal, useAnchoredMenu } from '../../composables/useAnchoredMenu';
+import { vPhoneHidden } from '../../composables/usePhoneLayer';
+import { introMounted } from '../../intro/introSignal';
+import { mountLandingIntro } from '../../intro/startLandingIntro';
 
 // `unclaimedRealm`: the player already founded a realm but hasn't named a
-// jarl (registered) yet — for them "I already have a realm" as the headline
+// jarl (registered) yet — for them "I have a settlement" as the headline
 // reads wrong, since the realm they have is the one on screen. The trigger
 // then leads with "Name your jarl" (same /register route as ProfileNudge's
 // CTA, so it stays reachable after that nudge is dismissed with "Later"),
@@ -36,19 +43,39 @@ import HudMenuLocaleRow from './HudMenuLocaleRow.vue';
 // sitting on a dark bar (the founded landing's floating header, and the
 // in-game bar's top-right chip — see HudNav.vue), so it gets a
 // background of its own, the same chip look as the settlement bubble.
-withDefaults(defineProps<{ nudging?: boolean; unclaimedRealm?: boolean; chip?: boolean }>(), {
-  nudging: false,
-  unclaimedRealm: false,
-  chip: false,
-});
+//
+// `landingEntries`: the pre-founding landing bar has no HudNav, so this menu is
+// its only menu ("How to play" floats beside it): it adds a "Start page" row (the intro's landing
+// page, otherwise only shown on a fresh device) and, on phones (where the
+// floating PlayIntroButton is left out), a "Play intro" row.
+const props = withDefaults(
+  defineProps<{ nudging?: boolean; unclaimedRealm?: boolean; chip?: boolean; landingEntries?: boolean }>(),
+  {
+    nudging: false,
+    unclaimedRealm: false,
+    chip: false,
+    landingEntries: false,
+  },
+);
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
-const route = useRoute();
 const router = useRouter();
 const world = useWorldStore();
 
-const open = ref(false);
+// The "Name your jarl" row (and the trigger's label) lead to /register for an unclaimed realm:
+// loaded ahead so that row opens the form at once.
+usePreloadRoute('/register', () => props.unclaimedRealm);
 const rootEl = ref<HTMLDivElement | null>(null);
+const triggerEl = ref<HTMLButtonElement | null>(null);
+const panelEl = ref<HTMLElement | null>(null);
+// The panel is teleported (the bar hides under a phone layer, see usePhoneLayer) and hangs from the trigger.
+const { open, layer, style: panelStyle, side, isMobile, toggle, close } = useAnchoredMenu({
+  trigger: triggerEl,
+  root: rootEl,
+  panel: panelEl,
+  gap: 10,
+  horizontal: barMenuHorizontal(300),
+});
 
 // "Log in" carries the currently-joined world along as context (login↔world
 // linkage in the plan doc above): logging in from within a specific world's
@@ -65,47 +92,27 @@ const loginTarget = computed<RouteLocationRaw>(() => {
   return { path: '/login', query };
 });
 
-function toggle() {
-  open.value = !open.value;
-}
-
-function close() {
-  open.value = false;
-}
-
 function go(to: RouteLocationRaw) {
   close();
   router.push(to);
 }
 
-function onDocumentPointerDown(event: PointerEvent) {
-  if (!open.value) return;
-  const target = event.target as Node | null;
-  if (rootEl.value && target && !rootEl.value.contains(target)) close();
+function openIntro(playNow: boolean) {
+  close();
+  mountLandingIntro({ playNow });
 }
 
-function onDocumentKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') close();
+const settingsHref = computed(() => router.resolve(settingsLocation(router)).href);
+function goToSettings() {
+  close();
+  router.push(settingsLocation(router));
 }
-
-onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown, true);
-  document.addEventListener('keydown', onDocumentKeydown);
-});
-onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
-  document.removeEventListener('keydown', onDocumentKeydown);
-});
-
-// A navigation while the panel is open (e.g. the browser back button, or
-// some other control on the page) should close it same as clicking a row
-// would — it makes no sense pinned open over a different route.
-watch(() => route.fullPath, close);
 </script>
 
 <template>
   <div ref="rootEl" class="returning-player-menu">
     <button
+      ref="triggerEl"
       type="button"
       class="trigger"
       :class="{ 'is-nudging': nudging, 'trigger--chip': chip }"
@@ -134,11 +141,18 @@ watch(() => route.fullPath, close);
            LandingView.vue's `.signup-facts-sep`. -->
       <span class="caret" aria-hidden="true"></span>
       <span v-if="nudging" class="nudge-dot" aria-hidden="true" />
-      <!-- Caller-provided corner badge (HudNav: the unread reports count). -->
-      <slot name="trigger-badge" />
     </button>
-    <div v-if="open" class="panel menu" role="menu" data-testid="returning-player-menu">
-      <div class="notch" />
+    <Teleport to="body">
+    <div
+      v-if="open"
+      ref="panelEl"
+      v-phone-hidden="layer.hidden.value"
+      class="panel menu"
+      role="menu"
+      data-testid="returning-player-menu"
+      :style="panelStyle"
+    >
+      <div v-if="side === 'below' && !isMobile" class="notch" />
       <button
         v-if="unclaimedRealm"
         type="button"
@@ -163,10 +177,36 @@ watch(() => route.fullPath, close);
            above. `close` lets a row dismiss the panel. The account actions
            stay first: they are what this menu is for. -->
       <slot name="entries" :close="close" />
+      <template v-if="landingEntries">
+        <template v-if="!introMounted">
+          <button type="button" role="menuitem" class="row" data-testid="returning-player-start-page" @click="openIntro(false)">
+            {{ t('intro.startPage') }}
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            class="row play-intro-row"
+            data-testid="returning-player-play-intro"
+            @click="openIntro(true)"
+          >
+            {{ t('intro.playIntro') }}
+          </button>
+        </template>
+      </template>
+      <HudNavLink
+        :href="settingsHref"
+        role="menuitem"
+        class="row settings-row"
+        data-testid="returning-player-settings"
+        @navigate="goToSettings"
+      >
+        {{ t('hud.returningPlayer.settings') }}
+      </HudNavLink>
       <div class="divider" role="separator" />
       <HudMenuLocaleRow />
-      <WorldList compact />
+      <WorldList compact @joined="close" />
     </div>
+    </Teleport>
     <slot name="nudge" />
   </div>
 </template>
@@ -269,12 +309,9 @@ html[data-hud-motion='reduced'] .trigger.is-nudging {
   border: 2px solid var(--shell);
 }
 .menu {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
+  position: fixed;
   z-index: 50;
-  width: 300px;
-  max-width: calc(100vw - 32px);
+  box-sizing: border-box;
   max-height: 70vh;
   overflow-y: auto;
   padding: 8px;
@@ -318,6 +355,10 @@ html[data-hud-motion='reduced'] .trigger.is-nudging {
 }
 .name-jarl-row {
   color: var(--gold);
+}
+.settings-row {
+  display: block;
+  text-decoration: none;
 }
 .row:hover {
   background: rgba(255, 255, 255, 0.06);
@@ -370,5 +411,11 @@ html[data-hud-motion='reduced'] .trigger.is-nudging {
 }
 .trigger-main--short {
   display: none;
+}
+/* Desktop has the floating PlayIntroButton (intro/PlayIntroButton.vue); phones only get this row. Same breakpoint. */
+@media (min-width: 769px) and (min-height: 501px) {
+  .play-intro-row {
+    display: none;
+  }
 }
 </style>

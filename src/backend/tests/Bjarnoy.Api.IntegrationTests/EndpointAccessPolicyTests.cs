@@ -61,9 +61,14 @@ public sealed class EndpointAccessPolicyTests
     {
         // --- Auth: credential exchange has to be reachable before any session exists ---
         ["POST /api/v1/auth/login"] = "Credential exchange — must be callable before a session exists.",
+        ["POST /api/v1/auth/login/2fa"] = "Second step of a password login — exchanged for a session by challenge and code, before a session exists.",
         ["POST /api/v1/auth/register"] = "Account creation — must be callable before a session exists.",
         ["POST /api/v1/auth/refresh"] = "Exchanges a refresh token for a new access token — must be callable without a (possibly expired) access token.",
         ["POST /api/v1/auth/logout"] = "Revokes a caller-supplied refresh token; there is no session left to authorize against once it's revoked.",
+        ["GET /api/v1/auth/external/providers"] = "Lists the configured login providers for the login screen — needed before a session exists.",
+        ["POST /api/v1/auth/external/{provider}/start"] = "Begins an external login before a session exists; a link intent checks the bearer itself and answers 401 without one.",
+        ["GET /api/v1/auth/external/{provider}/callback"] = "Provider-facing redirect target; the browser arrives from the provider with no session, authenticity is the single-use state.",
+        ["POST /api/v1/auth/external/complete"] = "Exchanges the single-use code from the callback for a session — must be callable before one exists.",
 
         // --- Static catalogues: the same data for every player, every world ---
         ["GET /api/v1/buildings"] = "Public catalogue — building costs/durations (BuildingCatalogue.cs) are static game data, not per-player.",
@@ -71,9 +76,12 @@ public sealed class EndpointAccessPolicyTests
 
         // --- Public world/leaderboard/profile surfaces: aggregate or public-by-design ---
         ["GET /api/v1/worlds/"] = "Public world listing (WorldSummaryResponse) — name, joinability and seat counts only, no seed/radius/generation/movement and no per-player data. World creation itself is admin-only (POST /api/v1/admin/worlds).",
-        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse), still no per-player data.",
+        ["GET /api/v1/worlds/joinable"] = "The public 'join another world' picker — deliberately narrower than ListWorlds still (JoinableWorldResponse). Its one per-caller part: a world closed to new players is kept only for a caller whose realm (CallerRealmResolver) has a settlement there, which GET .../membership already reveals.",
         ["GET /api/v1/worlds/{worldId:guid}"] = "The game client's own world config (seed/radius/generation/movement), deliberately still public: bootstrapLiveWorld builds the local map straight from this seed, including anonymously — the landing page previews terrain before anyone has founded anything — and GET .../tiles already serves the same terrain to any caller anyway, so nothing is gated by hiding this too.",
         ["GET /api/v1/worlds/{worldId:guid}/tiles"] = "Public terrain — derived from the world's public seed on every call (WorldService), not per-player.",
+        ["GET /api/v1/worlds/{worldId:guid}/terrain-chunks"] = "Public manifest of the islands' river and bog tiles — the same world-wide generated terrain as GET .../tiles and the island list, identical for every caller, no per-player data.",
+        ["GET /api/v1/worlds/{worldId:guid}/terrain-chunks/{chunk:int}"] = "Public river and bog tiles of a range of islands — world-wide generated terrain, identical for every caller (it used to ship inside GET .../islands), no per-player data.",
+        ["GET /api/v1/worlds/{worldId:guid}/start-positions"] = "Public founding plots of every island — world-wide generated data, identical for every caller (it used to ship inside GET .../islands); who holds a plot is decided by the plot suggestion and founding checks, not by hiding this list.",
         ["GET /api/v1/worlds/{worldId:guid}/leaderboards/"] = "Public leaderboard directory — which boards exist, not per-player data.",
         ["GET /api/v1/worlds/{worldId:guid}/leaderboards/{scope}/{category}"] = "A ranked, public leaderboard board — public by design, like any competitive leaderboard.",
         ["GET /api/v1/worlds/{worldId:guid}/stats/users/{userId:guid}/weekly"] = "Public per-user weekly stat cards (score gained) backing the public leaderboard — same visibility as the leaderboard itself, not private resource data.",
@@ -90,6 +98,11 @@ public sealed class EndpointAccessPolicyTests
         ["GET /api/v1/guilds/{guildId:guid}/board/topics"] = "Public guild board listing — visible to anyone deciding whether to join, per GuildEndpoints' own AllowAnonymous design.",
         ["GET /api/v1/guilds/{guildId:guid}/board/topics/{topicId:guid}"] = "Public guild board topic detail — same reasoning as the topic listing above.",
         ["GET /api/v1/guilds/{guildId:guid}/treaties"] = "Public guild treaty listing — diplomatic state between guilds is public information, not a member secret.",
+
+        // --- API keys: the agent-facing half of getting a key has to work before any credential exists ---
+        ["GET /api/v1/api-keys/features"] = "Static catalogue of the features an API key can be granted — the same list for everyone, so an agent knows what to ask for before it has any credential.",
+        ["POST /api/v1/api-key-requests/"] = "Opens an anonymous API key request (device-flow style): it grants nothing until an admin approves it by its code, and is capped per address and in total (ApiKeyOptions).",
+        ["POST /api/v1/api-key-requests/{requestId:guid}/token"] = "The requester's poll for its token, authorised by the poll secret in the body (hash-compared) rather than a session; unknown id and wrong secret are both 404.",
 
         // --- Onboarding: anonymous play is the model, not a gap ---
         ["POST /api/v1/worlds/{worldId:guid}/settlements"] = "Anonymous founding is the onboarding model — it binds the new realm to the caller's own X-Owner-Id.",
@@ -152,7 +165,7 @@ public sealed class EndpointAccessPolicyTests
     /// </summary>
     private static async Task<Dictionary<string, RouteEndpoint>> MapEndpointsAsync()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.Create();
         using var client = factory.CreateClient();
 
         var mapped = new Dictionary<string, RouteEndpoint>();

@@ -42,6 +42,9 @@ export function useHexMapRenderer(
   // 'settlement'-mode mount says otherwise, since a 'world'-mode mount never
   // narrates a loading state at all (see HexMapRenderer's `startTextureLoad`).
   const loadState = shallowRef<MapLoadState>(options.mode === 'settlement' ? { phase: 'terrain' } : READY_LOAD_STATE);
+  // Page count of the core building-animation atlas, fed by the renderer's `onAnimationLoad` — null until the first
+  // page lands (animations load lazily, and not at all while they are off).
+  const animLoad = shallowRef<{ loaded: number; total: number } | null>(null);
   // Set when building/mounting the renderer throws (most commonly the
   // terrain atlas failing to load) — SettlementCanvas shows it through
   // MapStatusOverlay, whose Retry calls `retry()`. Without this the failure
@@ -52,6 +55,7 @@ export function useHexMapRenderer(
   let stopWaterMotionWatch: (() => void) | null = null;
   let stopLakeMotionWatch: (() => void) | null = null;
   let stopFogMotionWatch: (() => void) | null = null;
+  let stopHudMotionWatch: (() => void) | null = null;
   let stopCoverWatch: (() => void) | null = null;
   // Bumped on every (re)mount attempt and on unmount, so a mount that
   // resolves after being superseded (retry, or the component going away)
@@ -69,6 +73,8 @@ export function useHexMapRenderer(
     stopLakeMotionWatch = null;
     stopFogMotionWatch?.();
     stopFogMotionWatch = null;
+    stopHudMotionWatch?.();
+    stopHudMotionWatch = null;
     stopCoverWatch?.();
     stopCoverWatch = null;
     r?.destroy();
@@ -87,6 +93,10 @@ export function useHexMapRenderer(
       onLoadState: (state) => {
         loadState.value = state;
         options.onLoadState?.(state);
+      },
+      onAnimationLoad: (pages) => {
+        animLoad.value = pages;
+        options.onAnimationLoad?.(pages);
       },
     });
     try {
@@ -123,6 +133,10 @@ export function useHexMapRenderer(
     stopFogMotionWatch = watch(() => motionPreferences.fogEnabled, (enabled) => r.setFogMotion(enabled), {
       immediate: true,
     });
+    // The mill reach overlay draws and pops, or only fades when the HUD motion setting is off.
+    stopHudMotionWatch = watch(() => motionPreferences.hudEnabled, (enabled) => r.setHudMotion(enabled), {
+      immediate: true,
+    });
     // Stop the ticker while an opaque surface (phone route modal) hides the map.
     stopCoverWatch = watch(mapCovered, (covered) => r.setCovered(covered), { immediate: true });
     // Real lifecycle signal for "the renderer is mounted and has drawn its
@@ -145,6 +159,7 @@ export function useHexMapRenderer(
   async function retry() {
     teardown(renderer.value);
     loadState.value = options.mode === 'settlement' ? { phase: 'terrain' } : READY_LOAD_STATE;
+    animLoad.value = null;
     await mountRenderer();
   }
 
@@ -155,5 +170,5 @@ export function useHexMapRenderer(
     teardown(renderer.value);
   });
 
-  return { renderer, loadState, mountError, retry };
+  return { renderer, loadState, animLoad, mountError, retry };
 }

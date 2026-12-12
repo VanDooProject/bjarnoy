@@ -38,6 +38,8 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     startsAt: null,
     joinsClosed: false,
     frozenIslesEnabled: false,
+    mountainStyle: 'singleTile',
+    renownFollowsSpeed: false,
     hidden: false,
     endbossAt: null,
     endbossTriggeredAt: null,
@@ -46,6 +48,7 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     createdAt: '2026-01-01T00:00:00Z',
     seed: 1234,
     generation: generationSettings(),
+    creationError: null,
     ...overrides,
   };
 }
@@ -66,6 +69,47 @@ beforeEach(() => {
 });
 
 describe('AdminWorldsView', () => {
+  it('shows a world that is being created without its settings and polls until it is active', async () => {
+    vi.useFakeTimers();
+    try {
+      adminListWorlds.mockResolvedValue([world({ id: 'new', name: 'Alfheim', status: 'creating' })]);
+      const wrapper = mount(AdminWorldsView, {
+        global: { stubs: { RouterLink: RouterLinkStub }, plugins: [createTestI18n({ adminWorlds })] },
+      });
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(adminWorlds.statuses.creating);
+      expect(wrapper.text()).toContain(adminWorlds.creatingNote);
+      expect(wrapper.find('.panel .fields').exists()).toBe(false);
+      expect(wrapper.find('.panel .actions').exists()).toBe(false);
+
+      adminListWorlds.mockResolvedValue([world({ id: 'new', name: 'Alfheim', status: 'active', seed: 99 })]);
+      await vi.advanceTimersByTimeAsync(3000);
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(adminWorlds.statuses.active);
+      expect(wrapper.text()).not.toContain(adminWorlds.creatingNote);
+      expect(wrapper.find('.panel .fields').exists()).toBe(true);
+
+      // Nothing is being created any more, so the poll has stopped.
+      const calls = adminListWorlds.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(adminListWorlds.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows why a world failed to be created', async () => {
+    const wrapper = await mountView([
+      world({ id: 'bad', name: 'Niflheim', status: 'failed', creationError: 'Seed 7 at radius 30 produced no islands.' }),
+    ]);
+
+    expect(wrapper.text()).toContain(adminWorlds.statuses.failed);
+    expect(wrapper.text()).toContain('Seed 7 at radius 30 produced no islands.');
+    expect(wrapper.find('.panel .fields').exists()).toBe(false);
+  });
+
   it('lists every world with its admin-only fields', async () => {
     const wrapper = await mountView([
       world(),
@@ -244,6 +288,35 @@ describe('AdminWorldsView', () => {
     );
   });
 
+  it('saves the mountain style alongside the other settings', async () => {
+    const wrapper = await mountView();
+    adminUpdateWorldSettings.mockResolvedValue(world({ mountainStyle: 'peak' }));
+
+    const select = wrapper.find('select#mountain-style-world-1');
+    expect((select.element as HTMLSelectElement).value).toBe('singleTile');
+    await select.setValue('peak');
+
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ mountainStyle: 'peak' }),
+    );
+  });
+
+  it('shows the mountain style and generation version in the world table', async () => {
+    const v1 = world({ id: 'world-v1', name: 'Old', playerCount: 10, generation: { ...generationSettings(), generationVersion: 1 } });
+    const v2 = world({ id: 'world-v2', name: 'New', playerCount: 10, generation: { ...generationSettings(), generationVersion: 2 } });
+    const wrapper = await mountView([v1, v2]);
+    const rows = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text()));
+    expect(rows[0]).toContain('Single tile');
+    // the version is the cell right after the mountain style
+    const versionAfterStyle = (cells: string[]) => cells[cells.indexOf('Single tile') + 1];
+    expect(versionAfterStyle(rows[0])).toBe('1');
+    expect(versionAfterStyle(rows[1])).toBe('2');
+  });
+
   it('shows dates as text in the UI language layout and sends them back as ISO', async () => {
     const startsAt = new Date(2026, 2, 5, 19, 30);
     const wrapper = await mountView([world({ startsAt: startsAt.toISOString() })]);
@@ -325,6 +398,36 @@ describe('AdminWorldsView', () => {
       'world-1',
       expect.objectContaining({ name: 'Asgard', hidden: true }),
     );
+  });
+
+  it('sends the renown-follows-speed flag from the panel checkbox', async () => {
+    const wrapper = await mountView();
+    adminUpdateWorldSettings.mockResolvedValue(world({ renownFollowsSpeed: true }));
+
+    const box = wrapper.find('input#renown-speed-world-1');
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    await box.setValue(true);
+    await wrapper.find('.actions button').trigger('click');
+    await flushPromises();
+
+    expect(adminUpdateWorldSettings).toHaveBeenCalledWith(
+      'world-1',
+      expect.objectContaining({ renownFollowsSpeed: true }),
+    );
+  });
+
+  it('shows the renown-follows-speed flag as a column of the overview table', async () => {
+    const wrapper = await mountView([
+      world(),
+      world({ id: 'world-2', name: 'Utgard', renownFollowsSpeed: true }),
+    ]);
+
+    const col = wrapper.findAll('thead th').map((th) => th.text()).indexOf('Renown follows speed');
+    expect(col).toBeGreaterThan(-1);
+
+    const [off, on] = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text()));
+    expect(off[col]).toBe('No');
+    expect(on[col]).toBe('Yes');
   });
 
   it('refuses a panel name shorter than three characters without calling the API', async () => {

@@ -13,8 +13,12 @@ namespace Bjarnoy.Domain.Buildings;
 /// player's realm (<c>docs/design/economy.md</c> section 5, "Buildings outside the realm decay"), or <see langword="null"/>
 /// while it is inside: a building with a value there has no function (<see cref="IsFunctioning"/>) and loses a level every
 /// <see cref="BuildingCatalogue.DecayInterval(BuildingType, double)"/>. Only <see cref="Settlement.ApplyRealmState"/> sets or clears it.
+/// <paramref name="StandingSince"/> is, for a palisade or a gate, the game instant its build order raised it to a standing wall (level 1,
+/// or a palisade turned gate or back): armies already marching react to a wall from then on (<c>docs/design/troop-movement-range.md</c>
+/// §5). <see langword="null"/> for every other building and for walls that stood before it was recorded.
 /// </summary>
-public readonly record struct PlacedBuilding(HexCoord Coord, BuildingType Type, int Level, DateTimeOffset? OutsideRealmSince = null)
+public readonly record struct PlacedBuilding(
+    HexCoord Coord, BuildingType Type, int Level, DateTimeOffset? OutsideRealmSince = null, DateTimeOffset? StandingSince = null)
 {
     /// <summary>Whether the hex is inside the realm, so the building produces, boosts and trains.</summary>
     public bool IsFunctioning => OutsideRealmSince is null;
@@ -41,14 +45,25 @@ public readonly record struct PlacedBuilding(HexCoord Coord, BuildingType Type, 
 public sealed record Settlement
 {
     /// <summary>
-    /// Waiting-queue depth for a premium settlement (issue #158) — orders
-    /// queued behind whatever is already occupying every construction slot.
-    /// Zero for non-premium and anonymous settlements
-    /// (<c>SettlementService.QueueBuildAsync</c> passes 0 for those), which is
-    /// how a client tells "queue is premium-locked" apart from "queue is
-    /// full" — see <see cref="BuildRejection.NoFreeSlot"/>.
+    /// Smallest waiting-queue depth a premium settlement gets (issue #158), however few construction slots it has.
     /// </summary>
-    public const int MaxWaitingOrders = 3;
+    public const int MinWaitingOrders = 3;
+
+    /// <summary>
+    /// Waiting-queue depth for a premium settlement — orders queued behind whatever is already occupying every
+    /// construction slot: as many as it has <see cref="ConstructionSlots"/>, at least <see cref="MinWaitingOrders"/>.
+    /// The callers pass 0 instead for non-premium and anonymous settlements (<c>SettlementService.QueueBuildAsync</c>),
+    /// which is how a client tells "queue is premium-locked" apart from "queue is full" — see
+    /// <see cref="BuildRejection.NoFreeSlot"/>.
+    /// </summary>
+    public int MaxWaitingOrders => Math.Max(MinWaitingOrders, ConstructionSlots);
+
+    /// <summary>
+    /// The waiting-queue cap for the owning account: <see cref="MaxWaitingOrders"/> when it is premium, else 0, plus the
+    /// <paramref name="extraQueueSlots"/> an admin granted the account, which count with and without premium. This is the one
+    /// rule; every caller that hands a cap to <c>PlanBuild</c>/<c>PlanRaze</c> or a response goes through it.
+    /// </summary>
+    public int MaxWaitingOrdersFor(bool premium, int extraQueueSlots) => (premium ? MaxWaitingOrders : 0) + extraQueueSlots;
 
     /// <summary>
     /// Default cap on simultaneously queued/building orders on one hex
@@ -86,8 +101,121 @@ public sealed record Settlement
 
     public IReadOnlyList<BuildOrder> Queue { get; init; } = [];
 
-    /// <summary>Units standing at this settlement. Not armies in the field — see issue #40 phase 2+.</summary>
-    public IReadOnlyList<UnitStack> Garrison { get; init; } = [];
+    /// <summary>
+    /// The units standing at this settlement, one entry per spot and unit type (<see cref="SpotStack"/>). Not armies in the
+    /// field. Read through <see cref="GarrisonSpots"/>/<see cref="GarrisonAt"/> and written through
+    /// <see cref="WithGarrisonAt"/>/<see cref="AddToGarrisonAt"/>; <see cref="Garrison"/> is their total.
+    /// </summary>
+    public IReadOnlyList<SpotStack> SpotStacks { get; init; } = [];
+
+    /// <summary>
+    /// Whether the centre (the Longhouse hex) can harbour ships: it is sand and a shoreline hex. The domain knows no terrain,
+    /// so the infrastructure fills this when it builds the settlement; never persisted.
+    /// </summary>
+    public bool CentreHarboursShips { get; init; }
+
+    /// <summary>
+    /// Everything standing at this settlement, pooled by type over all its garrison spots (what upkeep, the quests and the
+    /// fight read). Writes go through <see cref="WithGarrisonAt"/>.
+    /// </summary>
+    public IReadOnlyList<UnitStack> Garrison => TotalOf(SpotStacks);
+
+    /// <summary>
+    /// The garrison spots: the Longhouse hex first, then every standing Tower, Harbour and Shipyard by Q, then R — one entry each, empty
+    /// ones included. A tower outside the realm is still a building and still a spot; a foundation still under construction
+    /// (level 0) is not standing yet.
+    /// </summary>
+    public IReadOnlyList<GarrisonSpot> GarrisonSpots
+    {
+        get
+        {
+            var coords = new List<(HexCoord Coord, GarrisonSpotKind Kind)> { (Centre, IsBeachCamp ? GarrisonSpotKind.BeachCamp : GarrisonSpotKind.Longhouse) };
+            coords.AddRange(Buildings
+                .Where(b => b.Type.HoldsGarrison() && b.Level >= 1 && b.Coord != Centre)
+                .OrderBy(b => b.Coord.Q).ThenBy(b => b.Coord.R)
+                .Select(b => (b.Coord, b.Type == BuildingType.Tower ? GarrisonSpotKind.Tower : GarrisonSpotKind.Dock)));
+
+            return
+            [
+                .. coords.Select(c =>
+                {
+                    var (land, ships) = GarrisonSpot.Rule(c.Kind, CentreHarboursShips);
+                    return new GarrisonSpot(c.Coord, c.Kind, GarrisonAt(c.Coord), land, ships);
+                }),
+            ];
+        }
+    }
+
+    /// <summary>The garrison spot at <paramref name="coord"/>, or <see langword="null"/> when that hex is none.</summary>
+    public GarrisonSpot? SpotAt(HexCoord coord) => GarrisonSpots.FirstOrDefault(s => s.Coord == coord);
+
+    /// <summary>The units standing at <paramref name="coord"/> (empty when none, or when it is no spot).</summary>
+    public IReadOnlyList<UnitStack> GarrisonAt(HexCoord coord) =>
+        [.. SpotStacks.Where(s => s.Coord == coord && s.Count > 0).OrderBy(s => (int)s.Type).Select(s => new UnitStack(s.Type, s.Count))];
+
+    /// <summary>This settlement with the units at <paramref name="coord"/> replaced by <paramref name="stacks"/>.</summary>
+    public Settlement WithGarrisonAt(HexCoord coord, IEnumerable<UnitStack> stacks)
+    {
+        ArgumentNullException.ThrowIfNull(stacks);
+
+        return this with
+        {
+            SpotStacks =
+            [
+                .. SpotStacks.Where(s => s.Coord != coord),
+                .. stacks.Where(s => s.Count > 0).GroupBy(s => s.Type)
+                    .Select(g => new SpotStack(coord, g.Key, g.Sum(s => s.Count))),
+            ],
+        };
+    }
+
+    /// <summary>This settlement with <paramref name="stacks"/> added to the units standing at <paramref name="coord"/>.</summary>
+    public Settlement AddToGarrisonAt(HexCoord coord, IEnumerable<UnitStack> stacks) =>
+        WithGarrisonAt(coord, GarrisonAt(coord).Concat(stacks));
+
+    /// <summary>
+    /// The nearest spot (by hex distance from <paramref name="from"/>, ties by Q, then R) that can hold every one of
+    /// <paramref name="stacks"/>; <see langword="null"/> when there is none.
+    /// </summary>
+    public GarrisonSpot? NearestSpotFor(HexCoord from, IEnumerable<UnitStack> stacks)
+    {
+        var list = stacks.ToList();
+        return GarrisonSpots
+            .Where(s => s.HoldsAll(list))
+            .OrderBy(s => s.Coord.DistanceTo(from)).ThenBy(s => s.Coord.Q).ThenBy(s => s.Coord.R)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Splits off the units standing at a coordinate that is no longer a garrison spot (its Tower, Harbour or Shipyard was destroyed,
+    /// however that happened) and returns this settlement without them, plus what stood there. The one place such a garrison is
+    /// found; the infrastructure marches each group to a new spot when it persists the settlement.
+    /// </summary>
+    public (Settlement Settlement, IReadOnlyList<OrphanedGarrison> Orphaned) TakeOrphanedGarrisons()
+    {
+        var spots = GarrisonSpots.Select(s => s.Coord).ToHashSet();
+        var orphans = SpotStacks.Where(s => s.Count > 0 && !spots.Contains(s.Coord)).ToList();
+        if (orphans.Count == 0)
+        {
+            return (this, []);
+        }
+
+        var groups = orphans
+            .GroupBy(s => s.Coord)
+            .OrderBy(g => g.Key.Q).ThenBy(g => g.Key.R)
+            .Select(g => new OrphanedGarrison(
+                g.Key, [.. g.OrderBy(s => (int)s.Type).Select(s => new UnitStack(s.Type, s.Count))]))
+            .ToList();
+        return (this with { SpotStacks = [.. SpotStacks.Where(s => spots.Contains(s.Coord))] }, groups);
+    }
+
+    /// <summary>This settlement with the garrison at <paramref name="orphans"/> put back (a march that found no spot to go to).</summary>
+    public Settlement WithOrphanedGarrison(OrphanedGarrison orphan) =>
+        this with { SpotStacks = [.. SpotStacks, .. orphan.Stacks.Select(s => new SpotStack(orphan.From, s.Type, s.Count))] };
+
+    /// <summary>Pools <paramref name="stacks"/> by type, ordered by unit type.</summary>
+    internal static List<UnitStack> TotalOf(IEnumerable<SpotStack> stacks) =>
+        [.. stacks.Where(s => s.Count > 0).GroupBy(s => s.Type).OrderBy(g => (int)g.Key).Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))];
 
     public IReadOnlyList<TrainingOrder> TrainingQueue { get; init; } = [];
 
@@ -118,6 +246,12 @@ public sealed record Settlement
     /// reward pay exactly once.
     /// </summary>
     public int ClaimedQuests { get; init; }
+
+    /// <summary>
+    /// Whether the owner is a registered account rather than anonymous play (not persisted; set when the settlement is loaded).
+    /// Completes the register quest (<see cref="Quests"/>).
+    /// </summary>
+    public bool OwnerRegistered { get; init; }
 
     /// <summary>
     /// Whether this settlement has ever dispatched an army with
@@ -173,6 +307,20 @@ public sealed record Settlement
         Buildings.FirstOrDefault(b => b.Type == BuildingType.Longhouse).Level;
 
     /// <summary>
+    /// Whether this is a beach camp: a <see cref="BuildingType.BeachCamp"/> stands at the <see cref="Centre"/> (one hex, a stock
+    /// and a garrison, no production). It has no Longhouse, so <see cref="LonghouseLevel"/> stays 0 and nothing that asks for a
+    /// Longhouse is satisfied by it.
+    /// </summary>
+    public bool IsBeachCamp => HasBeachCampAt(Buildings, Centre);
+
+    /// <summary>Whether a <see cref="BuildingType.BeachCamp"/> stands at <paramref name="centre"/> among <paramref name="buildings"/>.</summary>
+    public static bool HasBeachCampAt(IEnumerable<PlacedBuilding> buildings, HexCoord centre) =>
+        buildings.Any(b => b.Type == BuildingType.BeachCamp && b.Coord == centre && b.Level >= 1);
+
+    /// <summary>The level of the highest standing Tower (0 when there is none). Completes the onboarding quest <c>tower3</c>.</summary>
+    public int TowerLevel => HighestLevelOf(BuildingType.Tower);
+
+    /// <summary>
     /// The level of this settlement's best building of <paramref name="type"/>,
     /// or 0 when it has none. A settlement may hold several buildings of one
     /// type (two storage houses, a second tower), so a prerequisite asking for
@@ -207,8 +355,7 @@ public sealed record Settlement
     /// same defensive clamp <c>SettlementEntity.ToDomain</c> applies). Level 0 is a settlement whose Longhouse was destroyed
     /// (every settlement is founded with a level-1 Longhouse, so there is no other level-0 state): it has no claim, so this
     /// reads 0. A radius of 0 is <em>not</em> a disc — <see cref="LonghouseDisc"/> is the one place that decides whether
-    /// there is a centre disc at all; this number is for callers that only measure distance from the centre (founding's
-    /// spacing, <c>SettlementService.GetClaimedSettlementsAsync</c>). Public so callers with only a raw longhouse level on
+    /// there is a centre disc at all; this number is for callers that only measure distance from the centre. Public so callers with only a raw longhouse level on
     /// hand (a lightweight DB projection) can compute the same number without a full <see cref="Settlement"/>.
     /// </summary>
     public static int ClaimRadiusForLonghouseLevel(int longhouseLevel) =>
@@ -223,6 +370,13 @@ public sealed record Settlement
     /// </summary>
     public static (HexCoord Centre, int Radius)? LonghouseDisc(HexCoord centre, int longhouseLevel) =>
         longhouseLevel <= 0 ? null : (centre, ClaimRadiusForLonghouseLevel(longhouseLevel));
+
+    /// <summary>
+    /// The claim disc of a settlement's centre: for a beach camp (<paramref name="isBeachCamp"/>) always its own hex only (radius
+    /// 0, fixed, never grows); otherwise <see cref="LonghouseDisc"/>. The one place callers read a settlement's centre claim.
+    /// </summary>
+    public static (HexCoord Centre, int Radius)? CentreDisc(HexCoord centre, int longhouseLevel, bool isBeachCamp) =>
+        isBeachCamp ? (centre, 0) : LonghouseDisc(centre, longhouseLevel);
 
     /// <summary>
     /// How many towers the whole (linked) realm may hold: this settlement's limit (<see cref="BuildingCatalogue.MaxTowers"/>) plus
@@ -247,8 +401,8 @@ public sealed record Settlement
 
     /// <summary>
     /// How many orders may build in parallel right now (issue #158):
-    /// <c>2 + max(0, (longhouseLevel − 5) / 5)</c> — 2 slots at level 1–9, 3 at
-    /// 10, 4 at 15, 5 at 20, 7 at 30. A razed settlement
+    /// <c>max(2, 1 + floor(longhouseLevel / 2))</c> — level 1 has 2 slots (the exception), then one more every
+    /// second level (2, 2, 3, 3, 4, 4, 5, 5, 6 at levels 2–10; 11 at level 20, 16 at 30). A razed settlement
     /// (<see cref="LonghouseLevel"/> 0) still reads 2 — harmless, since every
     /// building needs <see cref="BuildingDefinition.RequiredLonghouseLevel"/>
     /// &gt;= 1 and nothing can be queued there anyway.
@@ -265,14 +419,14 @@ public sealed record Settlement
     /// </summary>
     public LinkedQueueContext? Linked { get; init; }
 
-    /// <summary>The earliest instant an active (non-waiting) build order or a training batch completes, or <see langword="null"/> when none is running.</summary>
+    /// <summary>The earliest instant an active (non-waiting) build order completes or the next unit of a training batch finishes, or <see langword="null"/> when none is running.</summary>
     public DateTimeOffset? NextCompletionAt
     {
         get
         {
             DateTimeOffset? next = null;
             foreach (var at in Queue.Where(o => !o.IsWaiting && o.CompletesAt is not null).Select(o => o.CompletesAt!.Value)
-                .Concat(TrainingQueue.Select(t => t.CompletesAt)))
+                .Concat(TrainingQueue.Where(t => t.NextUnitAt is not null).Select(t => t.NextUnitAt!.Value)))
             {
                 if (next is null || at < next)
                 {
@@ -286,9 +440,21 @@ public sealed record Settlement
 
     private static int ConstructionSlotsFor(IReadOnlyList<PlacedBuilding> buildings)
     {
+        // A beach camp has no Longhouse and builds nothing of its own: no slots, so it adds none to a linked realm.
+        if (!buildings.Any(b => b.Type == BuildingType.Longhouse) && buildings.Any(b => b.Type == BuildingType.BeachCamp))
+        {
+            return 0;
+        }
+
         var longhouseLevel = buildings.FirstOrDefault(b => b.Type == BuildingType.Longhouse).Level;
-        return 2 + Math.Max(0, (longhouseLevel - 5) / 5);
+        return Math.Max(2, 1 + (longhouseLevel / 2));
     }
+
+    /// <summary>
+    /// Slots a Longhouse order occupies out of <paramref name="constructionSlots"/>: 90 %, rounded down, at least 1
+    /// (level 10: 5 of 6 slots). The rest stay free for other construction.
+    /// </summary>
+    public static int LonghouseSlotCost(int constructionSlots) => Math.Max(1, constructionSlots * 9 / 10);
 
     /// <summary>Queued orders already under construction — see <see cref="BuildOrder.IsWaiting"/>.</summary>
     public IEnumerable<BuildOrder> ActiveOrders => Queue.Where(o => !o.IsWaiting);
@@ -301,8 +467,8 @@ public sealed record Settlement
 
     private static int EffectiveSlotCost(BuildOrder order, int constructionSlots)
     {
-        var definition = BuildingCatalogue.Get(order.Type, order.TargetLevel);
-        return definition.OccupiesAllSlots ? constructionSlots : definition.SlotCost;
+        var definition = BuildingCatalogue.Get(order.Type, order.LevelInWork);
+        return definition.OccupiesMostSlots ? LonghouseSlotCost(constructionSlots) : definition.SlotCost;
     }
 
     private static int UsedSlotsFor(IReadOnlyList<BuildOrder> queue, int constructionSlots) =>
@@ -322,7 +488,7 @@ public sealed record Settlement
     /// Derived, never stored.
     /// </summary>
     public ResourceAmounts ReservedResources =>
-        GroupWaitingOrders.Aggregate(ResourceAmounts.Zero, (sum, o) => sum + BuildingCatalogue.Get(o.Type, o.TargetLevel).Cost);
+        GroupWaitingOrders.Aggregate(ResourceAmounts.Zero, (sum, o) => sum + o.Cost);
 
     /// <summary>
     /// What is actually free to spend at <paramref name="now"/> — the settled
@@ -500,6 +666,21 @@ public sealed record Settlement
     public int Score => Buildings.Sum(b => b.Level * (b.Level + 1) / 2);
 
     /// <summary>
+    /// <see cref="PlacedBuilding.StandingSince"/> after <paramref name="order"/> completes at <paramref name="completedAt"/> on
+    /// <paramref name="before"/> (<see langword="null"/>: nothing stood there): a palisade or gate that becomes a standing wall (from
+    /// below level 1, or turned from one kind into the other) stands from then; an upgrade keeps the instant it already had.
+    /// </summary>
+    private static DateTimeOffset? WallStandsFrom(PlacedBuilding? before, BuildOrder order, DateTimeOffset completedAt)
+    {
+        if (order.Type is not (BuildingType.Palisade or BuildingType.PalisadeGate) || order.TargetLevel < 1)
+        {
+            return before?.StandingSince;
+        }
+
+        return before is { Level: >= 1 } standing && standing.Type == order.Type ? standing.StandingSince : completedAt;
+    }
+
+    /// <summary>
     /// The settlement as of <paramref name="now"/>: every order whose time has
     /// come is applied, and production and capacity are recomputed from what is
     /// then standing.
@@ -538,11 +719,8 @@ public sealed record Settlement
     /// across the actual guest <c>ArmyEntity</c> rows.
     /// </param>
     /// <param name="terrainAt">
-    /// Terrain lookup for a terrain-bound producer's neighbour-adjacency
-    /// boost (<see cref="BuildingCatalogue.BoostMultiplier"/>).
-    /// <see langword="null"/> (the default) settles with no boost applied —
-    /// callers with no terrain source (e.g. tests exercising other rules)
-    /// still get a correct, if unboosted, total.
+    /// Unused by production (terrain no longer boosts production);
+    /// see <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>.
     /// </param>
     public SettleResult SettleTo(
         DateTimeOffset now,
@@ -553,7 +731,7 @@ public sealed record Settlement
         guestStacks ??= [];
 
         var buildings = Buildings.ToList();
-        var garrison = Garrison.ToList();
+        var spotStacks = SpotStacks.ToList();
         var guestPool = guestStacks.ToList();
         var queue = Queue.ToList();
         var trainingQueue = TrainingQueue.ToList();
@@ -562,6 +740,7 @@ public sealed record Settlement
         var completedBuilds = new List<BuildOrder>();
         var completedTraining = new List<TrainingOrder>();
         var promotedAny = false;
+        var deliveredAny = false;
 
         // Bounded loop: each iteration applies the single earliest still-due
         // completion (a building or a training batch — merged into one
@@ -572,19 +751,19 @@ public sealed record Settlement
         // an instant is normative: complete -> promote -> (after the loop)
         // starvation, so a promotion's food spend is visible to the
         // starvation pass at that same instant. Terminates because every
-        // iteration removes exactly one order from Queue/TrainingQueue, both
-        // finite.
+        // iteration either removes an order from Queue/TrainingQueue or
+        // delivers at least one more unit of a training order, both finite.
         while (true)
         {
             var dueBuild = queue.Where(o => !o.IsWaiting && o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
-            var dueTrain = trainingQueue.Where(o => o.IsComplete(now)).OrderBy(o => o.CompletesAt).FirstOrDefault();
+            var dueTrain = trainingQueue.Where(o => o.NextUnitAt <= now).OrderBy(o => o.NextUnitAt).FirstOrDefault();
 
             if (dueBuild is null && dueTrain is null)
             {
                 break;
             }
 
-            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.CompletesAt);
+            var takeBuild = dueBuild is not null && (dueTrain is null || dueBuild.CompletesAt!.Value <= dueTrain.NextUnitAt!.Value);
 
             DateTimeOffset eventTime;
             if (takeBuild)
@@ -593,13 +772,34 @@ public sealed record Settlement
                 eventTime = order.CompletesAt!.Value;
 
                 var index = buildings.FindIndex(b => b.Coord == order.Coord);
-                if (index >= 0)
+                if (order.IsRaze)
                 {
-                    buildings[index] = buildings[index] with { Type = order.Type, Level = order.TargetLevel };
+                    // A raze takes one level off; at 0 the building is gone. A hex that is no longer standing (destroyed
+                    // meanwhile) has nothing to lower. Never raises: a siege may already have taken the level lower.
+                    if (index >= 0 && order.TargetLevel >= 1)
+                    {
+                        buildings[index] = buildings[index] with { Level = Math.Min(buildings[index].Level, order.TargetLevel) };
+                    }
+                    else if (index >= 0)
+                    {
+                        buildings.RemoveAt(index);
+                    }
+                }
+                else if (index >= 0)
+                {
+                    var before = buildings[index];
+                    buildings[index] = before with
+                    {
+                        Type = order.Type,
+                        Level = order.TargetLevel,
+                        StandingSince = WallStandsFrom(before, order, eventTime),
+                    };
                 }
                 else
                 {
-                    buildings.Add(new PlacedBuilding(order.Coord, order.Type, order.TargetLevel));
+                    buildings.Add(new PlacedBuilding(
+                        order.Coord, order.Type, order.TargetLevel,
+                        StandingSince: WallStandsFrom(null, order, eventTime)));
                 }
 
                 queue.Remove(order);
@@ -608,22 +808,56 @@ public sealed record Settlement
             else
             {
                 var train = dueTrain!;
-                eventTime = train.CompletesAt;
+                eventTime = train.NextUnitAt!.Value;
 
-                // The whole batch lands in the garrison at once, at the
-                // instant the last unit finishes — see TrainingOrder's
-                // remarks for why a batch is not split as it partially
-                // completes.
-                AddToGarrison(garrison, train.UnitType, train.Count);
-                trainingQueue.Remove(train);
-                completedTraining.Add(train);
+                // Every unit joins the garrison at the instant it finishes (and counts for upkeep from then on).
+                var remaining = train.Count - train.Delivered;
+                var units = train.PerUnitDuration <= TimeSpan.Zero ? remaining : 1;
+
+                // It joins the nearest spot that can hold it, measured from the building that trained it.
+                var batch = new[] { new UnitStack(train.UnitType, units) };
+                var standing = this with { Buildings = buildings, SpotStacks = spotStacks };
+                var spot = standing.NearestSpotFor(train.BuildingCoord, batch)?.Coord ?? Centre;
+                spotStacks = [.. standing.AddToGarrisonAt(spot, batch).SpotStacks];
+                deliveredAny = true;
+
+                var delivered = train.Delivered + units;
+                var at = trainingQueue.IndexOf(train);
+                if (delivered >= train.Count)
+                {
+                    trainingQueue.RemoveAt(at);
+                    completedTraining.Add(train);
+                }
+                else
+                {
+                    trainingQueue[at] = train with { Delivered = delivered };
+                }
             }
 
             // Each completion changes the rate from its own instant, so a
             // building (or batch) finished an hour ago has applied for that
             // hour.
             var (production, capacity) = BoostedTotals(buildings, Runes, terrainAt);
-            resources = resources.WithRate(ApplyUpkeep(production * speedFactor, garrison, guestPool), capacity, eventTime);
+            resources = resources.WithRate(ApplyUpkeep(production * speedFactor, TotalOf(spotStacks), guestPool), capacity, eventTime);
+
+            // A finished raze pays its refund after the re-rate, so it is capped by the storage left standing.
+            if (takeBuild && dueBuild!.IsRaze)
+            {
+                // A member of a linked realm leaves the refund to LinkedStore, which pays it into the pooled stock.
+                if (Linked is null)
+                {
+                    resources = resources.Deposit(dueBuild.Refund, eventTime);
+                }
+
+                if (dueBuild.TargetLevel == 0)
+                {
+                    // Queued training of the removed building is refunded in full, as for a destroyed building.
+                    var cleared = (this with { Buildings = buildings, Queue = queue, TrainingQueue = trainingQueue, Resources = resources })
+                        .CancelTrainingAt(new HashSet<HexCoord> { dueBuild.Coord }, eventTime);
+                    trainingQueue = cleared.TrainingQueue.ToList();
+                    resources = cleared.Resources;
+                }
+            }
 
             // A build completion (or, harmlessly, a training one) may have
             // freed a construction slot — promote at this same instant, so
@@ -634,7 +868,7 @@ public sealed record Settlement
                 Buildings = buildings,
                 Queue = queue,
                 TrainingQueue = trainingQueue,
-                Garrison = garrison,
+                SpotStacks = spotStacks,
                 Resources = resources,
             };
             var (promoted, promotionChanged) = soFar.PromoteWaitingOrders(eventTime, speedFactor);
@@ -659,7 +893,12 @@ public sealed record Settlement
         IReadOnlyList<UnitStack> guestDeaths = [];
         if (Linked is null)
         {
-            (deaths, guestDeaths) = ApplyStarvation(ref resources, garrison, guestPool, finalProduction, finalCapacity, now);
+            var pooledGarrison = TotalOf(spotStacks);
+            (deaths, guestDeaths) = ApplyStarvation(ref resources, pooledGarrison, guestPool, finalProduction, finalCapacity, now);
+            if (deaths.Count > 0)
+            {
+                spotStacks = [.. TakeDeathsProRata(spotStacks, deaths)];
+            }
         }
 
         // A guest army arriving or departing changes upkeep from outside this
@@ -672,7 +911,7 @@ public sealed record Settlement
         // re-writing) keeps the "nothing due, nothing to persist" contract
         // intact for the overwhelming majority of settles where nothing
         // guest-related changed.
-        var correctNetProduction = ApplyUpkeep(finalProduction, garrison, guestPool);
+        var correctNetProduction = ApplyUpkeep(finalProduction, TotalOf(spotStacks), guestPool);
         var rateIsStale = Linked is null && !ApproximatelyEqual(resources.RatePerHour, correctNetProduction);
         if (rateIsStale)
         {
@@ -700,7 +939,7 @@ public sealed record Settlement
             feast = null;
         }
 
-        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deaths.Count > 0
+        var changed = completedBuilds.Count > 0 || completedTraining.Count > 0 || deliveredAny || deaths.Count > 0
             || guestDeaths.Count > 0 || rateIsStale || promotedAny || droppedAny || feastEnded;
         if (!changed)
         {
@@ -713,7 +952,7 @@ public sealed record Settlement
         var settled = (this with
         {
             Buildings = buildings,
-            Garrison = garrison,
+            SpotStacks = spotStacks,
             Queue = queue,
             TrainingQueue = trainingQueue,
             Resources = resources,
@@ -774,8 +1013,8 @@ public sealed record Settlement
 
     /// <summary>
     /// The waiting order that may start next out of <paramref name="fifoQueue"/> (the whole queue in FIFO/plan order): the first
-    /// waiting order with no earlier order on its hex (stage 1d contiguity), provided its slot cost fits the free slots
-    /// (head-of-line: a smaller order behind it never jumps). <see langword="null"/> when none may start.
+    /// waiting order, provided no earlier order on its hex is unfinished and its slot cost fits the free slots (head-of-line:
+    /// no order behind it ever jumps). <see langword="null"/> when none may start.
     /// </summary>
     internal static BuildOrder? NextPromotable(IReadOnlyList<BuildOrder> fifoQueue, int constructionSlots)
     {
@@ -786,25 +1025,22 @@ public sealed record Settlement
         }
 
         // List position — not QueuedAt — is the tiebreaker that actually matters: two orders planned in the same instant
-        // (identical QueuedAt) still have a real, distinguishable plan order here.
-        var candidate = fifoQueue
-            .Where(o => o.IsWaiting)
-            .FirstOrDefault(o =>
-            {
-                var index = IndexOfOrder(fifoQueue, o);
-                return !fifoQueue.Any(other => other.Coord == o.Coord && other.Id != o.Id && IndexOfOrder(fifoQueue, other) < index);
-            });
-
+        // (identical QueuedAt) still have a real, distinguishable plan order here. Strict FIFO: only the oldest waiting
+        // order may start; whatever holds it back (slots, an unfinished earlier order on its hex) holds back everything
+        // behind it too.
+        var candidate = fifoQueue.FirstOrDefault(o => o.IsWaiting);
         if (candidate is null)
         {
             return null;
         }
 
-        var definition = BuildingCatalogue.Get(candidate.Type, candidate.TargetLevel);
-        var slotCost = definition.OccupiesAllSlots ? constructionSlots : definition.SlotCost;
+        var index = IndexOfOrder(fifoQueue, candidate);
+        if (fifoQueue.Any(other => other.Coord == candidate.Coord && other.Id != candidate.Id && IndexOfOrder(fifoQueue, other) < index))
+        {
+            return null;
+        }
 
-        // Head-of-line blocking: the waiting queue is FIFO, not a pool a smaller order can jump.
-        return slotCost > free ? null : candidate;
+        return EffectiveSlotCost(candidate, constructionSlots) > free ? null : candidate;
     }
 
     private static int IndexOfOrder(IReadOnlyList<BuildOrder> queue, BuildOrder order)
@@ -835,8 +1071,7 @@ public sealed record Settlement
         }
 
         var order = Queue[index];
-        var definition = BuildingCatalogue.Get(order.Type, order.TargetLevel);
-        if (!Resources.TrySpend(definition.Cost, now, out var paid))
+        if (!Resources.TrySpend(order.Cost, now, out var paid))
         {
             return null;
         }
@@ -846,7 +1081,7 @@ public sealed record Settlement
         queue[index] = started;
 
         var buildings = Buildings.ToList();
-        if (!buildings.Any(b => b.Coord == started.Coord))
+        if (!order.IsRaze && !buildings.Any(b => b.Coord == started.Coord))
         {
             buildings.Add(new PlacedBuilding(started.Coord, started.Type, Level: 0));
         }
@@ -899,7 +1134,7 @@ public sealed record Settlement
 
         foreach (var order in waitingFifo)
         {
-            var candidateTotal = running + BuildingCatalogue.Get(order.Type, order.TargetLevel).Cost;
+            var candidateTotal = running + order.Cost;
             if (!stock.Covers(candidateTotal))
             {
                 break;
@@ -1042,15 +1277,28 @@ public sealed record Settlement
     }
 
     /// <summary>This settlement with <paramref name="deaths"/> removed from its home garrison.</summary>
-    internal Settlement WithHomeDeaths(IReadOnlyList<UnitStack> deaths)
+    internal Settlement WithHomeDeaths(IReadOnlyList<UnitStack> deaths) =>
+        this with { SpotStacks = TakeDeathsProRata(SpotStacks, deaths) };
+
+    /// <summary>
+    /// <paramref name="stacks"/> after <paramref name="deaths"/> (pooled per type over the whole settlement): each type's deaths
+    /// are split across the spots proportional to each spot's count of that type (<see cref="ProportionalAllocator"/>).
+    /// </summary>
+    private static List<SpotStack> TakeDeathsProRata(IReadOnlyList<SpotStack> stacks, IReadOnlyList<UnitStack> deaths)
     {
-        var garrison = Garrison.ToList();
-        foreach (var death in deaths)
+        var result = stacks.ToList();
+        foreach (var death in deaths.GroupBy(d => d.Type).Select(g => new UnitStack(g.Key, g.Sum(d => d.Count))))
         {
-            Reduce(garrison, death.Type, death.Count);
+            var indices = Enumerable.Range(0, result.Count).Where(i => result[i].Type == death.Type).ToList();
+            var split = ProportionalAllocator.Allocate(death.Count, [.. indices.Select(i => result[i].Count)]);
+            for (var k = 0; k < indices.Count; k++)
+            {
+                result[indices[k]] = result[indices[k]] with { Count = result[indices[k]].Count - split[k] };
+            }
         }
 
-        return this with { Garrison = garrison };
+        result.RemoveAll(s => s.Count <= 0);
+        return result;
     }
 
     /// <summary>Merges two stack lists into a new one, aggregated by type — never mutates either input.</summary>
@@ -1086,19 +1334,6 @@ public sealed record Settlement
         else
         {
             stacks[index] = stacks[index] with { Count = remaining };
-        }
-    }
-
-    private static void AddToGarrison(List<UnitStack> garrison, UnitType type, int count)
-    {
-        var index = garrison.FindIndex(s => s.Type == type);
-        if (index >= 0)
-        {
-            garrison[index] = garrison[index] with { Count = garrison[index].Count + count };
-        }
-        else
-        {
-            garrison.Add(new UnitStack(type, count));
         }
     }
 
@@ -1155,11 +1390,14 @@ public sealed record Settlement
     /// (the fishing hut) cares; <paramref name="terrain"/> alone can't say,
     /// since it reports plain <see cref="Terrain.Sea"/> either way.
     /// </param>
+    /// <param name="isInlandLakeShore">
+    /// Whether <paramref name="coord"/> is an inland-lake hex with a land neighbour (<see cref="World.TerrainSampler.IsInlandLakeShore"/>).
+    /// Only a <see cref="BuildingDefinition.AlsoOnInlandLakeShore"/> building (the fishing hut) cares.
+    /// </param>
     /// <param name="maxWaitingOrders">
-    /// How many orders may sit in the waiting queue at once — 0 for
-    /// non-premium/anonymous play, <see cref="MaxWaitingOrders"/> for premium
-    /// (<c>SettlementService.QueueBuildAsync</c> decides which, from the
-    /// settlement's owning user).
+    /// How many orders may sit in the waiting queue at once — 0 without premium and without extra queue slots
+    /// (also for anonymous play), see <see cref="MaxWaitingOrdersFor"/> (<c>SettlementService.QueueBuildAsync</c>
+    /// passes it, from the settlement's owning user).
     /// </param>
     /// <param name="maxOrdersPerHex">
     /// How many orders (building + waiting) may target one hex at once —
@@ -1193,11 +1431,11 @@ public sealed record Settlement
     /// <see cref="Settlement"/> has no notion of its siblings.
     /// </param>
     /// <param name="islandSoil">
-    /// Which crop this settlement's island grows (<see cref="SoilType"/>) —
-    /// only <see cref="BuildingType.PumpkinFarm"/> cares: it's only buildable
-    /// on a Pumpkin-soil island, the bonus a "more fertile" island unlocks.
-    /// <see cref="BuildingType.Farm"/> stays buildable everywhere regardless
-    /// of soil. The caller resolves this once from the island's centre
+    /// Which crop this settlement's island grows (<see cref="SoilType"/>). A building with a
+    /// <see cref="BuildingDefinition.RequiredSoil"/> (<see cref="BuildingType.Farm"/> and <see cref="BuildingType.CropMill"/>
+    /// on Wheat, <see cref="BuildingType.PumpkinFarm"/> on Pumpkin) is only newly buildable on that soil, and a
+    /// <see cref="BuildingPrerequisite.Soil"/>-tagged prerequisite applies only on its soil. <see langword="null"/> (soil
+    /// unknown) refuses nothing and skips the soil-tagged prerequisites. The caller resolves this once from the island's centre
     /// (<c>SettlementService.QueueBuildAsync</c>, <see cref="TerrainSampler.SoilAt"/>).
     /// </param>
     /// <param name="realm">
@@ -1242,6 +1480,11 @@ public sealed record Settlement
     /// <see cref="BuildingType.Bridge"/> cares: streams are already passable, so it is refused there
     /// (<see cref="BuildRejection.BridgeNeedsWideRiver"/>).
     /// </param>
+    /// <param name="onRiverTile">
+    /// Whether any river tile (of any width) stands on <paramref name="coord"/>. Every building but the river ones
+    /// (<see cref="BuildingDefinition.RequiresRiverShape"/>), the bridge and the walls is refused there
+    /// (<see cref="BuildRejection.TerrainNotAllowed"/>).
+    /// </param>
     /// <param name="onWastedIsland">
     /// Whether <paramref name="coord"/> lies on a wasted (lava) island, where no bridge is built. Only a <see cref="BuildingType.Bridge"/> cares.
     /// </param>
@@ -1266,7 +1509,9 @@ public sealed record Settlement
         bool isWideRiverAt = false,
         bool onWastedIsland = false,
         World.IEndgameSiteIndex? endgameSites = null,
-        ConnectedRealm? realm = null)
+        ConnectedRealm? realm = null,
+        bool onRiverTile = false,
+        bool isInlandLakeShore = false)
     {
         var giantIndex = giants ?? World.GiantIndex.Empty;
         var connected = realm ?? ConnectedRealm.Resolve([AsRealmSettlement()]);
@@ -1293,7 +1538,7 @@ public sealed record Settlement
 
         // Queue is already in FIFO/plan order — see PromoteWaitingOrders' remarks.
         var ordersOnHex = Queue.Where(o => o.Coord == coord).ToList();
-        if (ordersOnHex.Count >= maxOrdersPerHex)
+        if (ordersOnHex.Count >= maxOrdersPerHex || ordersOnHex.Any(o => o.IsRaze))
         {
             return BuildDecision.Rejected(BuildRejection.AlreadyQueuedOnHex);
         }
@@ -1339,44 +1584,21 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.NewPlacementDisabled);
         }
 
-        if (!definition.AllowsHex(terrain, isCoastalWater, bogKindAt))
+        if (!definition.AllowsHex(terrain, isCoastalWater, bogKindAt, isInlandLakeShore))
         {
             return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
         }
 
-        if (definition.RequiresRiverShape is { } requiredShapes)
+        if (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is { } riverRefusal)
         {
-            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-        }
-
-        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
-        // streams are passable already. A wasted island has no bridges.
-        if (type == BuildingType.Bridge)
-        {
-            if (onWastedIsland)
-            {
-                return BuildDecision.Rejected(BuildRejection.TerrainNotAllowed);
-            }
-
-            if (!isWideRiverAt)
-            {
-                return BuildDecision.Rejected(BuildRejection.BridgeNeedsWideRiver);
-            }
+            return BuildDecision.Rejected(riverRefusal);
         }
 
         // A new wall hex must keep every wall hex drawable: no branch, a gate only on a straight, no river, the sea end on exactly
         // one land wall (Palisades.PalisadeRules). Raising a standing wall hex a level is never refused for this.
         if (type is BuildingType.Palisade or BuildingType.PalisadeGate && baseLevel == 0)
         {
-            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, riverShapeAt is not null, bogKindAt, palisades);
+            var wallRefusal = PalisadeRefusalFor(type, coord, terrain, onRiverTile || riverShapeAt is not null, bogKindAt, palisades);
             if (wallRefusal is not null)
             {
                 return BuildDecision.Rejected(wallRefusal.Value);
@@ -1409,15 +1631,11 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.ShrineGodAlreadyOnIsland);
         }
 
-        // Farm is the settlement's always-available staple — never gated.
-        // PumpkinFarm is the bonus crop a Pumpkin-soil island additionally
-        // unlocks (see SoilType), which is what makes such an island "more
-        // fertile" rather than just different. Only gates a *new*
-        // PumpkinFarm (!occupied); leveling up one already standing here is
-        // always allowed, so a settlement from before this rule existed
-        // never gets bricked by its own earlier build.
-        if (!occupied && type == BuildingType.PumpkinFarm
-            && islandSoil is { } soil && soil == SoilType.Wheat)
+        // Each island grows one crop (see SoilType): Farm and Crop Mill need Wheat soil, PumpkinFarm Pumpkin soil
+        // (BuildingDefinition.RequiredSoil). Only gates a *new* building (!occupied); levelling up one already
+        // standing here is always allowed. Unknown soil (null) never refuses.
+        if (!occupied && islandSoil is { } soil
+            && definition.RequiredSoil is { } requiredSoil && requiredSoil != soil)
         {
             return BuildDecision.Rejected(BuildRejection.WrongCropForIslandSoil);
         }
@@ -1451,28 +1669,6 @@ public sealed record Settlement
             }
         }
 
-        // Storage houses keep their Longhouse cap, and an additional one is only
-        // allowed once enough of them stand high enough
-        // (BuildingCatalogue.AdditionalStorageHouseRequirement). Only a *new*
-        // storage house counts (baseLevel 0) — upgrading one is never refused.
-        if (type == BuildingType.StorageHouse && baseLevel == 0)
-        {
-            // A linked realm counts all of its storage houses, in every member.
-            var storageHexes = Buildings.Where(b => b.Type == BuildingType.StorageHouse).Select(b => b.Coord)
-                .Concat(Queue.Where(o => o.Type == BuildingType.StorageHouse).Select(o => o.Coord))
-                .Concat(Linked?.OtherBuildings.Where(b => b.Type == BuildingType.StorageHouse).Select(b => b.Coord) ?? [])
-                .Concat(Linked?.OtherQueue.Where(o => o.Type == BuildingType.StorageHouse).Select(o => o.Coord) ?? [])
-                .Distinct()
-                .Count();
-            var (needCount, needLevel) = BuildingCatalogue.AdditionalStorageHouseRequirement(storageHexes);
-            if (storageHexes >= 1
-                && Buildings.Count(b => b.Type == BuildingType.StorageHouse && b.Level >= needLevel)
-                    + (Linked?.OtherBuildings.Count(b => b.Type == BuildingType.StorageHouse && b.Level >= needLevel) ?? 0) < needCount)
-            {
-                return BuildDecision.Rejected(BuildRejection.StorageHouseTooLow);
-            }
-        }
-
         // Every prerequisite must be met, and each is judged against the
         // settlement's *highest-level* building of that type — not the first
         // one in coordinate order, which would let a second, lower building of
@@ -1480,6 +1676,12 @@ public sealed record Settlement
         // answer.
         foreach (var prerequisite in definition.Prerequisites)
         {
+            // A soil-tagged prerequisite applies only on that soil; on an unknown soil only the untagged ones do.
+            if (prerequisite.Soil is { } prerequisiteSoil && prerequisiteSoil != islandSoil)
+            {
+                continue;
+            }
+
             // A linked realm is one realm: a prerequisite standing in another member counts.
             var highest = Math.Max(
                 HighestLevelOf(prerequisite.Type),
@@ -1487,6 +1689,26 @@ public sealed record Settlement
             if (highest < prerequisite.Level)
             {
                 return BuildDecision.Rejected(BuildRejection.RequiredBuildingTooLow, prerequisite);
+            }
+        }
+
+        // The n-th Great Storehouse needs n Storage Houses standing at the top
+        // level (BuildingCatalogue.GreatStorehouseStorageHouseLevel). Only a
+        // *new* Great Storehouse counts (baseLevel 0) — upgrading one is never
+        // refused. A linked realm counts every member's buildings and orders.
+        if (type == BuildingType.GreatStorehouse && baseLevel == 0)
+        {
+            var held = Buildings.Where(b => b.Type == BuildingType.GreatStorehouse).Select(b => b.Coord)
+                .Concat(Queue.Where(o => o.Type == BuildingType.GreatStorehouse).Select(o => o.Coord))
+                .Concat(Linked?.OtherBuildings.Where(b => b.Type == BuildingType.GreatStorehouse).Select(b => b.Coord) ?? [])
+                .Concat(Linked?.OtherQueue.Where(o => o.Type == BuildingType.GreatStorehouse).Select(o => o.Coord) ?? [])
+                .Distinct()
+                .Count();
+            var maxed = Buildings.Count(b => b.Type == BuildingType.StorageHouse && b.Level >= BuildingCatalogue.GreatStorehouseStorageHouseLevel)
+                + (Linked?.OtherBuildings.Count(b => b.Type == BuildingType.StorageHouse && b.Level >= BuildingCatalogue.GreatStorehouseStorageHouseLevel) ?? 0);
+            if (maxed < held + 1)
+            {
+                return BuildDecision.Rejected(BuildRejection.GreatStorehouseNeedsStorageHouses);
             }
         }
 
@@ -1498,7 +1720,87 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.NotEnoughResources);
         }
 
-        var slotCost = definition.OccupiesAllSlots ? ConstructionSlots : definition.SlotCost;
+        return StartOrQueue(
+            new BuildOrder
+            {
+                Id = orderId,
+                Type = type,
+                TargetLevel = targetLevel,
+                Coord = coord,
+                QueuedAt = now,
+                BaseDuration = definition.BuildDuration,
+            },
+            definition,
+            earlierOnHexUnfinished: ordersOnHex.Count > 0,
+            now, speedFactor, maxWaitingOrders);
+    }
+
+    /// <summary>
+    /// Asks to raze one level of the building on <paramref name="coord"/> (<c>docs/design/construction-slots.md</c>, "Razing"):
+    /// the level takes <see cref="BuildingCatalogue.RazeTimeFactor"/> of its build time and as many construction slots as
+    /// building it took, costs nothing, and goes through the queue like a build. The building keeps working at its current
+    /// level until the order completes (<see cref="SettleTo"/>).
+    /// </summary>
+    public BuildDecision PlanRaze(
+        HexCoord coord,
+        DateTimeOffset now,
+        Guid orderId,
+        double speedFactor = 1.0,
+        int maxWaitingOrders = 0,
+        int maxOrdersPerHex = 1)
+    {
+        var existing = Buildings.FirstOrDefault(b => b.Coord == coord);
+        if (!Buildings.Any(b => b.Coord == coord) || existing.Level < 1)
+        {
+            return BuildDecision.Rejected(BuildRejection.NoBuildingOnHex);
+        }
+
+        if (existing.Type == BuildingType.Longhouse)
+        {
+            return BuildDecision.Rejected(BuildRejection.LonghouseCannotBeRazed);
+        }
+
+        // A raze is an order on its hex like any other: the maxOrdersPerHex rule applies, and a raze never stacks behind a
+        // queued order (the level it would lower is not known yet).
+        var ordersOnHex = Queue.Where(o => o.Coord == coord).ToList();
+        if (ordersOnHex.Count > 0 || ordersOnHex.Count >= maxOrdersPerHex)
+        {
+            return BuildDecision.Rejected(BuildRejection.AlreadyQueuedOnHex);
+        }
+
+        var definition = BuildingCatalogue.Get(existing.Type, existing.Level);
+        var baseDuration = TimeSpan.FromTicks((long)(definition.BuildDuration.Ticks * BuildingCatalogue.RazeTimeFactor));
+
+        return StartOrQueue(
+            new BuildOrder
+            {
+                Id = orderId,
+                Type = existing.Type,
+                TargetLevel = existing.Level - 1,
+                Kind = BuildOrderKind.Raze,
+                Coord = coord,
+                QueuedAt = now,
+                BaseDuration = baseDuration,
+            },
+            definition,
+            earlierOnHexUnfinished: false,
+            now, speedFactor, maxWaitingOrders);
+    }
+
+    /// <summary>
+    /// The slot logic shared by <see cref="PlanBuild"/> and <see cref="PlanRaze"/>: the order starts now when nothing in the realm is waiting and its slot cost
+    /// (<paramref name="slotDefinition"/>, the level in work) fits the free slots, waits in the premium queue when there is room
+    /// for it, and is refused otherwise.
+    /// </summary>
+    private BuildDecision StartOrQueue(
+        BuildOrder draft,
+        BuildingDefinition slotDefinition,
+        bool earlierOnHexUnfinished,
+        DateTimeOffset now,
+        double speedFactor,
+        int maxWaitingOrders)
+    {
+        var slotCost = slotDefinition.OccupiesMostSlots ? LonghouseSlotCost(ConstructionSlots) : slotDefinition.SlotCost;
 
         // A stacked order (maxOrdersPerHex > 1) can only ever start once
         // every earlier order already queued on this same hex is done — an
@@ -1507,42 +1809,78 @@ public sealed record Settlement
         // alone are not enough: two levels of the same hex must never be
         // "under construction" at once, or completion order (and hence the
         // level a hex ends up at) stops being deterministic.
-        var earlierOnHexUnfinished = ordersOnHex.Count > 0;
-        var fitsNow = !earlierOnHexUnfinished && slotCost <= FreeSlots;
+        // A new order never starts ahead of one already waiting (FIFO): with any waiting order in the realm, it waits too,
+        // even when its smaller slot cost would fit the free slots.
+        var fitsNow = !earlierOnHexUnfinished && !GroupWaitingOrders.Any() && slotCost <= FreeSlots;
 
         if (!fitsNow && GroupWaitingOrders.Count() >= maxWaitingOrders)
         {
-            return BuildDecision.Rejected(maxWaitingOrders <= 0 ? BuildRejection.NoFreeSlot : BuildRejection.QueueFull);
+            // Without Premium, orders queued earlier stay and keep going, but nothing new joins them until all have started.
+            var rejection = maxWaitingOrders > 0
+                ? BuildRejection.QueueFull
+                : GroupWaitingOrders.Any() ? BuildRejection.QueueLockedWithoutPremium : BuildRejection.NoFreeSlot;
+            return BuildDecision.Rejected(rejection);
         }
 
         if (fitsNow)
         {
-            var duration = ScaledBuildDuration(definition.BuildDuration, speedFactor);
-
-            return BuildDecision.Accept(new BuildOrder
+            return BuildDecision.Accept(draft with
             {
-                Id = orderId,
-                Type = type,
-                TargetLevel = targetLevel,
-                Coord = coord,
-                QueuedAt = now,
-                BaseDuration = definition.BuildDuration,
                 StartedAt = now,
-                CompletesAt = now + duration,
+                CompletesAt = now + ScaledBuildDuration(draft.BaseDuration, speedFactor),
             });
         }
 
-        return BuildDecision.Accept(new BuildOrder
+        return BuildDecision.Accept(draft with { StartedAt = null, CompletesAt = null });
+    }
+
+    /// <summary>
+    /// What a river hex means for placing <paramref name="type"/> there, the one rule <see cref="PlanBuild"/> refuses by and
+    /// <see cref="PlaceBuilding"/> warns by (an admin may place anyway): <see langword="null"/> when the river allows it. A river replaces
+    /// the ground it lies on, so the hex is judged as a river, not by the ground stored under it. A river hex (any width or shape: stream,
+    /// widening, spring, confluence, mouth, bend, straight) takes no ordinary building: only the river buildings
+    /// (<see cref="BuildingDefinition.RequiresRiverShape"/>, which need a full-width river of a fitting shape and variant) and the bridge
+    /// stand on one (a bridge only spans a wide river, never on a wasted island); a wall has its own, more specific refusal.
+    /// </summary>
+    private static BuildRejection? RiverRefusal(
+        BuildingDefinition definition, BuildingType type, bool onRiverTile, RiverTileShape? riverShapeAt, RiverVariant riverVariantAt,
+        bool isWideRiverAt, bool onWastedIsland)
+    {
+        if (onRiverTile && definition.RequiresRiverShape is null
+            && type is not (BuildingType.Bridge or BuildingType.Palisade or BuildingType.PalisadeGate))
         {
-            Id = orderId,
-            Type = type,
-            TargetLevel = targetLevel,
-            Coord = coord,
-            QueuedAt = now,
-            BaseDuration = definition.BuildDuration,
-            StartedAt = null,
-            CompletesAt = null,
-        });
+            return BuildRejection.TerrainNotAllowed;
+        }
+
+        if (definition.RequiresRiverShape is { } requiredShapes)
+        {
+            if (riverShapeAt is not { } actualShape || !requiredShapes.Contains(actualShape))
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (definition.ExcludedRiverVariants?.Contains(riverVariantAt) == true)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+        }
+
+        // A bridge only spans a wide river: its shape was checked above (spring, confluence and mouth are refused as terrain), and
+        // streams are passable already. A wasted island has no bridges.
+        if (type == BuildingType.Bridge)
+        {
+            if (onWastedIsland)
+            {
+                return BuildRejection.TerrainNotAllowed;
+            }
+
+            if (!isWideRiverAt)
+            {
+                return BuildRejection.BridgeNeedsWideRiver;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1613,15 +1951,14 @@ public sealed record Settlement
             return this with { Queue = [.. Queue, order] };
         }
 
-        var definition = BuildingCatalogue.Get(order.Type, order.TargetLevel);
-        if (!Resources.TrySpend(definition.Cost, now, out var paid))
+        if (!Resources.TrySpend(order.Cost, now, out var paid))
         {
             throw new InvalidOperationException(
                 "Cannot enqueue a build that is not affordable; call PlanBuild first.");
         }
 
         var buildings = Buildings;
-        if (!buildings.Any(b => b.Coord == order.Coord))
+        if (!order.IsRaze && !buildings.Any(b => b.Coord == order.Coord))
         {
             buildings = [.. buildings, new PlacedBuilding(order.Coord, order.Type, Level: 0)];
         }
@@ -1652,16 +1989,18 @@ public sealed record Settlement
 
         // A waiting order never spent anything (its cost is only reserved) —
         // cancelling it just drops it, no refund, no stub to remove (it never
-        // staked one).
+        // staked one). It may have been the head of the FIFO holding back a
+        // smaller order that fits the free slots, so promote right away.
         if (order.IsWaiting)
         {
-            return CancelBuildResult.Accept(this with { Queue = [.. Queue.Where(o => o.Id != orderId)] });
+            var (afterDrop, _) = (this with { Queue = [.. Queue.Where(o => o.Id != orderId)] }).PromoteWaitingOrders(now, speedFactor);
+            return CancelBuildResult.Accept(afterDrop);
         }
 
-        var definition = BuildingCatalogue.Get(order.Type, order.TargetLevel);
-        var refunded = Resources.Deposit(definition.Cost, now);
+        // A raze cost nothing, so there is nothing to refund, and the building it was lowering stays as it is.
+        var refunded = Resources.Deposit(order.Cost, now);
 
-        var buildings = order.TargetLevel == 1
+        var buildings = !order.IsRaze && order.TargetLevel == 1
             ? Buildings.Where(b => b.Coord != order.Coord).ToList()
             : Buildings;
 
@@ -1727,7 +2066,7 @@ public sealed record Settlement
     /// <summary>
     /// Admin god-mode "instant build": rewrites every still-pending order's
     /// <see cref="BuildOrder.CompletesAt"/> (and/or
-    /// <see cref="TrainingOrder.CompletesAt"/>) to <paramref name="now"/>, so
+    /// the remaining units of each <see cref="TrainingOrder"/>) to <paramref name="now"/>, so
     /// the very next <see cref="SettleTo"/> applies them through the ordinary
     /// completion path.
     /// </summary>
@@ -1774,8 +2113,7 @@ public sealed record Settlement
 
                 if (order.IsWaiting)
                 {
-                    var definition = BuildingCatalogue.Get(order.Type, order.TargetLevel);
-                    if (!resources.TrySpend(definition.Cost, now, out var paid))
+                    if (!resources.TrySpend(order.Cost, now, out var paid))
                     {
                         // Defensive only: reserved resources should already
                         // cover this. Leave it waiting rather than starting
@@ -1784,7 +2122,7 @@ public sealed record Settlement
                     }
 
                     resources = paid;
-                    if (!buildings.Any(b => b.Coord == order.Coord))
+                    if (!order.IsRaze && !buildings.Any(b => b.Coord == order.Coord))
                     {
                         buildings.Add(new PlacedBuilding(order.Coord, order.Type, Level: 0));
                     }
@@ -1845,7 +2183,13 @@ public sealed record Settlement
         World.IGiantIndex? giants = null,
         World.BogTileKind? bogKindAt = null,
         Palisades.PalisadeLayout? palisades = null,
-        ConnectedRealm? realm = null)
+        ConnectedRealm? realm = null,
+        bool isInlandLakeShore = false,
+        bool onRiverTile = false,
+        RiverTileShape? riverShapeAt = null,
+        RiverVariant riverVariantAt = RiverVariant.Plain,
+        bool isWideRiverAt = false,
+        bool onWastedIsland = false)
     {
         var giantIndex = giants ?? World.GiantIndex.Empty;
         if (giantIndex.TryGetGiant(coord, out _))
@@ -1878,7 +2222,7 @@ public sealed record Settlement
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.LonghouseIsFixed);
         }
 
-        if (!definition.AllowsHex(terrain, isCoastalWater, bogKindAt))
+        if (!definition.AllowsHex(terrain, isCoastalWater, bogKindAt, isInlandLakeShore))
         {
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.TerrainNotAllowed);
         }
@@ -1893,7 +2237,15 @@ public sealed record Settlement
             buildings.Add(placed);
         }
 
-        return AdminBuildingEditResult.Accept(WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt));
+        // The river is judged by the normal build rules (a wall too: no wall on any river hex). An admin may still place there: it is
+        // a warning, not a refusal.
+        var onRiverAgainstRules = onRiverTile
+            && (RiverRefusal(definition, type, onRiverTile, riverShapeAt, riverVariantAt, isWideRiverAt, onWastedIsland) is not null
+                || type is BuildingType.Palisade or BuildingType.PalisadeGate);
+
+        return AdminBuildingEditResult.Accept(
+            WithBuildings(buildings, coord, now, speedFactor, guestStacks, terrainAt),
+            onRiverAgainstRules ? AdminBuildingEditWarning.PlacedOnRiverHex : AdminBuildingEditWarning.None);
     }
 
     /// <summary>
@@ -1938,6 +2290,7 @@ public sealed record Settlement
     /// <see cref="SetBuildingLevel"/> follows.
     /// </remarks>
     public AdminGarrisonEditResult AdjustGarrison(
+        HexCoord spot,
         UnitType type,
         int delta,
         DateTimeOffset now,
@@ -1950,37 +2303,24 @@ public sealed record Settlement
             return AdminGarrisonEditResult.Rejected(AdminGarrisonEditRejection.InvalidCount);
         }
 
-        var garrison = Garrison.ToList();
-        var index = garrison.FindIndex(s => s.Type == type);
-        var standing = index >= 0 ? garrison[index].Count : 0;
+        if (SpotAt(spot) is not { } target || !target.Holds(type))
+        {
+            return AdminGarrisonEditResult.Rejected(AdminGarrisonEditRejection.NoFittingSpot);
+        }
 
+        var standing = target.Stacks.Where(s => s.Type == type).Sum(s => s.Count);
         if (standing + delta < 0)
         {
             return AdminGarrisonEditResult.Rejected(AdminGarrisonEditRejection.NotEnoughUnits);
         }
 
-        if (index >= 0)
-        {
-            var remaining = standing + delta;
-            if (remaining == 0)
-            {
-                garrison.RemoveAt(index);
-            }
-            else
-            {
-                garrison[index] = garrison[index] with { Count = remaining };
-            }
-        }
-        else
-        {
-            garrison.Add(new UnitStack(type, delta));
-        }
+        var edited = WithGarrisonAt(spot, target.Stacks.Where(s => s.Type != type).Append(new UnitStack(type, standing + delta)));
 
         var (production, capacity) = BoostedTotals(Buildings, Runes, terrainAt);
         var resources = Resources.WithRate(
-            ApplyUpkeep(production * speedFactor, garrison, guestStacks ?? []), capacity, now);
+            ApplyUpkeep(production * speedFactor, edited.Garrison.ToList(), guestStacks ?? []), capacity, now);
 
-        return AdminGarrisonEditResult.Accept((this with { Garrison = garrison, Resources = resources }).WithQuestLatches());
+        return AdminGarrisonEditResult.Accept((edited with { Resources = resources }).WithQuestLatches());
     }
 
     /// <summary>
@@ -2161,8 +2501,8 @@ public sealed record Settlement
     }
 
     /// <summary>
-    /// Cancels and refunds in full (cost x count x cost multiplier) every queued training part of the buildings on
-    /// <paramref name="coords"/>: they left the realm, are gone or no longer train.
+    /// Cancels and refunds in full (cost x units not yet delivered) every queued training part of the buildings on
+    /// <paramref name="coords"/>: they left the realm, are gone or no longer train. Units that already joined the garrison stay there and are not refunded.
     /// </summary>
     private Settlement CancelTrainingAt(IReadOnlySet<HexCoord> coords, DateTimeOffset now)
     {
@@ -2172,7 +2512,7 @@ public sealed record Settlement
         {
             if (coords.Contains(order.BuildingCoord))
             {
-                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * order.Count * order.CostMultiplier, now);
+                resources = resources.Deposit(UnitCatalogue.Get(order.UnitType).TrainingCost * (order.Count - order.Delivered), now);
             }
             else
             {
@@ -2200,7 +2540,7 @@ public sealed record Settlement
             Buildings = buildings,
             Queue = [.. Queue.Where(o => o.Coord != editedCoord)],
             Resources = resources,
-        }).CancelTrainingAt(new HashSet<HexCoord> { editedCoord }, now);
+        }).CancelTrainingAt(new HashSet<HexCoord> { editedCoord }, now).PromoteWaitingOrders(now, speedFactor).Settlement;
     }
 
     /// <summary>
@@ -2418,7 +2758,7 @@ public sealed record Settlement
     /// <see cref="BuildingCatalogue.Totals(IEnumerable{PlacedBuilding}, Func{HexCoord, Terrain}?)"/>,
     /// with shrine favour and slotted runes applied as a percentage on top —
     /// the multiplicative layer, evaluated after that method's own
-    /// terrain-adjacency boost.
+    /// radius boosts.
     /// </summary>
     private static (ResourceAmounts ProductionPerHour, ResourceAmounts Capacity) BoostedTotals(
         IEnumerable<PlacedBuilding> buildings, IReadOnlyList<RuneInstance> runes, Func<HexCoord, Terrain>? terrainAt)
@@ -2454,15 +2794,6 @@ public sealed record Settlement
     /// independent of any future Shipyard building); ignored for every other
     /// class.
     /// </param>
-    /// <param name="costMultiplier">
-    /// Multiplies the catalogue's flat per-unit cost (issue #55 §4: settlers
-    /// cost more the more settlements the player already holds — see
-    /// <see cref="Settlers.Founding.CostMultiplier"/>). 1.0 for every ordinary
-    /// unit; the caller (<c>SettlementService.TrainUnitsAsync</c>) is the one
-    /// that knows how many settlements the owning player holds, so it
-    /// computes this rather than <see cref="Settlement"/> reaching outside
-    /// its own aggregate for it.
-    /// </param>
     /// <param name="speedFactor">
     /// The world's current <c>SpeedFactor</c> — divides per-unit training
     /// duration, the same way <see cref="PlanBuild"/> already divides build
@@ -2479,7 +2810,7 @@ public sealed record Settlement
     public TrainDecision PlanTrain(
         UnitType type, int count, DateTimeOffset now, Func<Guid> newOrderId, HexCoord buildingCoord,
         TrainingSplit split = TrainingSplit.Here, bool isPremium = false, bool hasShoreline = false,
-        double costMultiplier = 1.0, double speedFactor = 1.0)
+        double speedFactor = 1.0)
     {
         if (count <= 0)
         {
@@ -2491,12 +2822,14 @@ public sealed record Settlement
             return TrainDecision.Rejected(TrainRejection.PremiumRequired);
         }
 
-        if (!UnitCatalogue.IsAvailable(type, LonghouseLevel, t => HighestLevelOf(t)))
+        if (!UnitCatalogue.IsAvailable(type, LonghouseLevel, t => HighestLevelOf(t), checkOwnBuildingLevel: false))
         {
             // The same check counting every building: the unit is only missing because its training building stands
             // outside the realm.
             return TrainDecision.Rejected(
-                UnitCatalogue.IsAvailable(type, LonghouseLevel, t => Buildings.Where(b => b.Type == t).Select(b => b.Level).DefaultIfEmpty(0).Max())
+                UnitCatalogue.IsAvailable(
+                    type, LonghouseLevel, t => Buildings.Where(b => b.Type == t).Select(b => b.Level).DefaultIfEmpty(0).Max(),
+                    checkOwnBuildingLevel: false)
                     ? TrainRejection.BuildingOutsideRealm
                     : TrainRejection.UnitNotAvailable);
         }
@@ -2513,13 +2846,27 @@ public sealed record Settlement
             return TrainDecision.Rejected(TrainRejection.WrongBuilding);
         }
 
-        var candidates = split == TrainingSplit.Here
+        // "This building" needs the ordering building's own level. A distributed order goes to the buildings of the type that have
+        // the level, so it may be placed from a building below it.
+        if (split == TrainingSplit.Here && here.Level < definition.RequiredBuildingLevel)
+        {
+            return TrainDecision.Rejected(TrainRejection.BuildingLevelTooLow);
+        }
+
+        var functioning = (split == TrainingSplit.Here
             ? new List<PlacedBuilding> { here }
-            : Buildings.Where(b => b.Type == definition.RequiredBuildingType).ToList();
-        candidates.RemoveAll(b => b.Level < 1 || !b.IsFunctioning);
-        if (candidates.Count == 0)
+            : Buildings.Where(b => b.Type == definition.RequiredBuildingType).ToList())
+            .Where(b => b.Level >= 1 && b.IsFunctioning)
+            .ToList();
+        if (functioning.Count == 0)
         {
             return TrainDecision.Rejected(TrainRejection.BuildingOutsideRealm);
+        }
+
+        var candidates = functioning.Where(b => b.Level >= definition.RequiredBuildingLevel).ToList();
+        if (candidates.Count == 0)
+        {
+            return TrainDecision.Rejected(TrainRejection.BuildingLevelTooLow);
         }
 
         var slots = candidates
@@ -2535,7 +2882,7 @@ public sealed record Settlement
             return TrainDecision.Rejected(TrainRejection.TrainingQueueFull);
         }
 
-        var totalCost = definition.TrainingCost * count * costMultiplier;
+        var totalCost = definition.TrainingCost * count;
         // Issue #158 stage 1c: a reservation earmarked for the waiting build
         // queue must be unspendable on anything else, training included.
         if (!CanAffordAvailable(totalCost, now))
@@ -2558,12 +2905,11 @@ public sealed record Settlement
             Count = share.Units,
             StartedAt = share.Slot.Start,
             PerUnitDuration = share.Slot.UnitTime,
-            CostMultiplier = costMultiplier,
         })]);
     }
 
     /// <summary>
-    /// Pays for <paramref name="orders"/> (the parts of one <see cref="PlanTrain"/> decision; cost × units × <see cref="TrainingOrder.CostMultiplier"/>,
+    /// Pays for <paramref name="orders"/> (the parts of one <see cref="PlanTrain"/> decision; cost × units,
     /// charged once) and appends them to the training queue.
     /// </summary>
     public Settlement EnqueueTraining(IReadOnlyList<TrainingOrder> orders, DateTimeOffset now)
@@ -2571,8 +2917,8 @@ public sealed record Settlement
         ArgumentNullException.ThrowIfNull(orders);
 
         var totalCost = orders
-            .GroupBy(o => (o.UnitType, o.CostMultiplier))
-            .Aggregate(ResourceAmounts.Zero, (sum, g) => sum + UnitCatalogue.Get(g.Key.UnitType).TrainingCost * g.Sum(o => o.Count) * g.Key.CostMultiplier);
+            .GroupBy(o => o.UnitType)
+            .Aggregate(ResourceAmounts.Zero, (sum, g) => sum + UnitCatalogue.Get(g.Key).TrainingCost * g.Sum(o => o.Count));
         if (!TrySpendAvailable(totalCost, now, out var paid))
         {
             throw new InvalidOperationException(
@@ -2580,6 +2926,62 @@ public sealed record Settlement
         }
 
         return this with { Resources = paid, TrainingQueue = [.. TrainingQueue, .. orders] };
+    }
+
+    /// <summary>Share of the cost of units not yet trained that cancelling a training order pays back (<c>docs/design/economy.md</c>).</summary>
+    public const double TrainingCancelRefundShare = 0.5;
+
+    /// <summary>
+    /// What cancelling <paramref name="order"/> at <paramref name="now"/> pays back: 50 % of the cost of the units not yet trained, floored to whole resources.
+    /// Units of a running order that are already trained are not part of it.
+    /// </summary>
+    public static ResourceAmounts TrainingCancelRefund(TrainingOrder order, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+
+        var untrained = order.Count - order.CompletedCount(now);
+        var half = UnitCatalogue.Get(order.UnitType).TrainingCost * (untrained * TrainingCancelRefundShare);
+
+        // Whole resources only, floored: the training window shows the same number.
+        return new ResourceAmounts(Math.Floor(half.Wood), Math.Floor(half.Stone), Math.Floor(half.Food), Math.Floor(half.Iron));
+    }
+
+    /// <summary>
+    /// Cancels any order of the training queue (running or waiting): the units not trained yet are refunded at 50 % of their
+    /// cost, the units of a running order that are already trained join the garrison, and the orders behind it in the same
+    /// building move up. Call on an already-settled settlement, like <see cref="CancelBuild"/>.
+    /// </summary>
+    public CancelTrainingResult CancelTraining(Guid orderId, DateTimeOffset now)
+    {
+        var order = TrainingQueue.FirstOrDefault(o => o.Id == orderId);
+        if (order is null || order.IsComplete(now))
+        {
+            return CancelTrainingResult.Rejected(CancelTrainingRejection.OrderNotFound);
+        }
+
+        var done = Math.Max(0, order.CompletedCount(now) - order.Delivered);
+        var freed = order.CompletesAt - (order.StartedAt > now ? order.StartedAt : now);
+        var queue = TrainingQueue
+            .Where(o => o.Id != orderId)
+            .Select(o => o.BuildingCoord == order.BuildingCoord && o.StartedAt >= order.CompletesAt
+                ? o with { StartedAt = o.StartedAt - freed }
+                : o)
+            .ToList();
+
+        var settled = this with
+        {
+            Resources = Resources.Deposit(TrainingCancelRefund(order, now), now),
+            TrainingQueue = queue,
+        };
+
+        if (done > 0)
+        {
+            var batch = new[] { new UnitStack(order.UnitType, done) };
+            var spot = settled.NearestSpotFor(order.BuildingCoord, batch)?.Coord ?? Centre;
+            settled = settled.AddToGarrisonAt(spot, batch);
+        }
+
+        return CancelTrainingResult.Accept(settled);
     }
 
     /// <summary>
@@ -2699,65 +3101,101 @@ public sealed record Settlement
     /// <see cref="PlanTrain"/>.
     /// </remarks>
     public SettlementDispatchDecision PlanDispatch(
-        IReadOnlyList<UnitStack> requestedUnits, double provisions, DateTimeOffset now)
+        HexCoord fromSpot, IReadOnlyList<UnitStack> requestedUnits, double provisions, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(requestedUnits);
 
-        var normalised = requestedUnits
-            .Where(s => s.Count > 0)
-            .GroupBy(s => s.Type)
-            .Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))
-            .ToList();
+        var decision = PlanDispatch([(fromSpot, requestedUnits)], provisions, now);
+        return decision.Accepted
+            ? SettlementDispatchDecision.Accept(decision.Settlement!, decision.GroupStacks![0].Units)
+            : SettlementDispatchDecision.Rejected(decision.Rejection);
+    }
 
-        if (normalised.Count == 0)
+    /// <summary>
+    /// The settlement-side half of sending an army put together from the units of several garrison spots
+    /// (<c>docs/design/garrison.md</c>, "Training, sending out, losing a spot"): every group must stand at a garrison spot of its
+    /// own and hold the units asked for, the provisions must not exceed what all the units together can carry, and they are
+    /// paid once. Returns the settlement with every group's units and the food removed, and each group's normalised stacks (in the
+    /// order of <paramref name="groups"/>; a spot listed twice is one group). The single-spot overload is this with one group.
+    /// </summary>
+    public GatheredSettlementDispatchDecision PlanDispatch(
+        IReadOnlyList<(HexCoord Spot, IReadOnlyList<UnitStack> Units)> groups, double provisions, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+
+        var normalisedGroups = new List<(HexCoord Spot, List<UnitStack> Units)>();
+        foreach (var (spot, units) in groups)
         {
-            return SettlementDispatchDecision.Rejected(DispatchRejection.NoUnitsRequested);
+            ArgumentNullException.ThrowIfNull(units);
+            if (SpotAt(spot) is null)
+            {
+                return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.NotAGarrisonSpot);
+            }
+
+            var merged = units
+                .Where(s => s.Count > 0)
+                .GroupBy(s => s.Type)
+                .Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))
+                .ToList();
+            var existing = normalisedGroups.FindIndex(g => g.Spot == spot);
+            if (existing >= 0)
+            {
+                normalisedGroups[existing] = (spot, [.. normalisedGroups[existing].Units.Concat(merged)
+                    .GroupBy(s => s.Type).Select(g => new UnitStack(g.Key, g.Sum(s => s.Count)))]);
+            }
+            else
+            {
+                normalisedGroups.Add((spot, merged));
+            }
         }
 
-        var garrison = Garrison.ToList();
-        foreach (var stack in normalised)
+        if (normalisedGroups.Count == 0 || normalisedGroups.All(g => g.Units.Count == 0))
         {
-            var index = garrison.FindIndex(g => g.Type == stack.Type);
-            if (index < 0 || garrison[index].Count < stack.Count)
+            return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.NoUnitsRequested);
+        }
+
+        normalisedGroups.RemoveAll(g => g.Units.Count == 0);
+
+        foreach (var (spot, units) in normalisedGroups)
+        {
+            var atSpot = GarrisonAt(spot);
+            foreach (var stack in units)
             {
-                return SettlementDispatchDecision.Rejected(DispatchRejection.InsufficientGarrison);
+                if (atSpot.Where(g => g.Type == stack.Type).Sum(g => g.Count) < stack.Count)
+                {
+                    return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.InsufficientGarrison);
+                }
             }
         }
 
         if (provisions < 0)
         {
-            return SettlementDispatchDecision.Rejected(DispatchRejection.ProvisionsExceedCarryCapacity);
+            return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.ProvisionsExceedCarryCapacity);
         }
 
-        var carryCapacity = normalised.Sum(s => UnitCatalogue.Get(s.Type).FoodCarryCapacity * s.Count);
+        var carryCapacity = normalisedGroups.Sum(g => g.Units.Sum(s => UnitCatalogue.Get(s.Type).FoodCarryCapacity * s.Count));
         if (provisions > carryCapacity)
         {
-            return SettlementDispatchDecision.Rejected(DispatchRejection.ProvisionsExceedCarryCapacity);
+            return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.ProvisionsExceedCarryCapacity);
         }
 
         // Issue #158 stage 1c: provisions are a voluntary spend too — they
         // must not dip into what is reserved for the waiting build queue.
         if (!TrySpendAvailable(new ResourceAmounts(Wood: 0, Stone: 0, Food: provisions, Iron: 0), now, out var paidResources))
         {
-            return SettlementDispatchDecision.Rejected(DispatchRejection.InsufficientResources);
+            return GatheredSettlementDispatchDecision.Rejected(DispatchRejection.InsufficientResources);
         }
 
-        foreach (var stack in normalised)
+        var updated = this with { Resources = paidResources };
+        foreach (var (spot, units) in normalisedGroups)
         {
-            var index = garrison.FindIndex(g => g.Type == stack.Type);
-            var remaining = garrison[index].Count - stack.Count;
-            if (remaining <= 0)
-            {
-                garrison.RemoveAt(index);
-            }
-            else
-            {
-                garrison[index] = garrison[index] with { Count = remaining };
-            }
+            var left = updated.GarrisonAt(spot)
+                .Select(g => g with { Count = g.Count - units.Where(n => n.Type == g.Type).Sum(n => n.Count) })
+                .Where(g => g.Count > 0);
+            updated = updated.WithGarrisonAt(spot, left);
         }
 
-        var updated = this with { Garrison = garrison, Resources = paidResources };
-        return SettlementDispatchDecision.Accept(updated, normalised);
+        return GatheredSettlementDispatchDecision.Accept(updated, [.. normalisedGroups.Select(g => (g.Spot, (IReadOnlyList<UnitStack>)g.Units))]);
     }
 }
 

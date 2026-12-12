@@ -11,6 +11,7 @@ import {
   enumerateIslandShapes,
   generateTile,
   islandsTooClose,
+  GENERATION_V1,
   MOUNTAIN_SHAPE_WEIGHTS,
   soilAt,
   terrainAt,
@@ -81,8 +82,10 @@ describe('enumerateIslands', () => {
   });
 
   it('places each island label on actual land (a crescent\'s middle is water), so WorldModel.islandFootprint has something to measure', () => {
-    const model = new WorldModel(SEED.seed, SEED.generation);
-    const islands = enumerateIslands(SEED, WORLD_RADIUS);
+    // Version 1: `isLand` on every island of a production-size world would build a peak plan per island under version 2.
+    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, generationVersion: GENERATION_V1 } };
+    const model = new WorldModel(v1.seed, v1.generation);
+    const islands = enumerateIslands(v1, WORLD_RADIUS);
     expect(islands.length).toBeGreaterThan(0);
     for (const island of islands) {
       expect(model.isLand(island.q, island.r)).toBe(true);
@@ -95,10 +98,12 @@ describe('mountain shape ratios', () => {
     expect(MOUNTAIN_SHAPE_WEIGHTS.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
     expect(MOUNTAIN_SHAPE_WEIGHTS[1]).toBeLessThan(0.05);
 
+    // The weights are the version-1 rule's: a version-2 world takes its shapes from the peak plan's roles instead.
+    const v1: WorldSeed = { seed: SEED.seed, generation: { ...SEED.generation, generationVersion: GENERATION_V1 } };
     const counts = [0, 0, 0, 0];
     for (let q = 0; q < 400; q++) {
       for (let r = 0; r < 400; r++) {
-        if (terrainAt(q, r, SEED) === 'mountain') counts[variantAt(q, r, SEED)]!++;
+        if (terrainAt(q, r, v1) === 'mountain') counts[variantAt(q, r, v1)]!++;
       }
     }
     const total = counts.reduce((a, b) => a + b, 0);
@@ -170,5 +175,23 @@ describe('wasted islands and the min gap', () => {
     const world: WorldSeed = { seed: 1, generation };
     const green = enumerateIslandShapes(world, false);
     expect(enumerateIslandShapes(world, true).some((w) => green.some((g) => islandsTooClose(w, g, 24)))).toBe(true);
+  });
+});
+
+describe('generateTile and inland lakes', () => {
+  const world: WorldSeed = { seed: 1, generation: DEFAULT_GENERATION };
+  const lake = { q: 0, r: 0 };
+
+  it('treats an inland lake as water in the coastal mask: coastal beside land, not coastal among other lake hexes', () => {
+    const besideLand = (q: number, r: number) => (q === lake.q && r === lake.r ? 'inlandlake' : 'grass');
+    expect(generateTile(lake.q, lake.r, world, besideLand)).toMatchObject({ terrain: 'inlandlake', isCoastalWater: true });
+
+    const allLake = () => 'inlandlake' as const;
+    expect(generateTile(lake.q, lake.r, world, allLake).isCoastalWater).toBeFalsy();
+  });
+
+  it('does not count a neighbouring inland-lake hex as land for a sea hex', () => {
+    const terrainOf = (q: number, r: number) => (q === 1 && r === 0 ? 'inlandlake' : 'sea');
+    expect(generateTile(0, 0, world, terrainOf).isCoastalWater).toBeFalsy();
   });
 });

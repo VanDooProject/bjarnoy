@@ -25,8 +25,18 @@
     "joinable": "Joinable",
     "endboss": "Endboss",
     "frozenIsles": "Frozen isles",
+    "mountainStyle": "Mountain style",
+    "generationVersion": "Generation version",
+    "renownFollowsSpeed": "Renown follows speed",
     "hidden": "Hidden",
     "seed": "Seed"
+  },
+  "statuses": {
+    "active": "Active",
+    "inactive": "Inactive",
+    "full": "Full",
+    "creating": "Being created…",
+    "failed": "Failed"
   },
   "joins": {
     "closed": "Closed",
@@ -41,6 +51,10 @@
     "enabled": "Enabled",
     "disabled": "Disabled"
   },
+  "mountainStyles": {
+    "singleTile": "Single tile",
+    "peak": "Peak"
+  },
   "yes": "Yes",
   "no": "No",
   "fields": {
@@ -49,6 +63,8 @@
     "startsAt": "Starts at",
     "closedToNewPlayers": "Closed to new players",
     "frozenIslesEnabled": "Frozen isles enabled",
+    "mountainStyle": "Mountain style",
+    "renownFollowsSpeed": "Renown follows world speed",
     "hidden": "Hidden from players",
     "endbossAt": "Endboss at"
   },
@@ -74,5 +90,7 @@
     "locked": "Locked"
   },
   "runStateSince": "{state} since {date} ({relative})",
-  "applyRunState": "Apply"
+  "applyRunState": "Apply",
+  "creatingNote": "The map is being generated. This page updates when it is done; the world can be set up then.",
+  "failedNote": "Creating the world failed: {reason} Create it again with the same name."
 }

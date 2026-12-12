@@ -12,7 +12,7 @@
 // requirement that this feature never changes anything outside mobile.
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import TopBar from './TopBar.vue';
 import { useWorldStore } from '../../stores/world';
 import { useHudPrefsStore } from '../../stores/hudPrefs';
@@ -22,12 +22,13 @@ import { hudBarHeightPx, hudRailHeightPx, hudRailWidthPx } from '../../composabl
 import { HUD_COMPACT_QUERY, HUD_RAIL_QUERY } from '../../lib/breakpoints';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
+import enCommon from '../../i18n/locales/en/common.json';
 
 function mountTopBar(props?: Record<string, unknown>, slots?: Record<string, string>) {
   return mount(TopBar, {
     props,
     slots,
-    global: { plugins: [createTestI18n({ hud: enHud })] },
+    global: { plugins: [createTestI18n({ hud: enHud, common: enCommon })], stubs: { transition: false } },
   });
 }
 
@@ -64,6 +65,151 @@ describe('TopBar', () => {
     });
   });
 
+  it('the hex logo takes you home, inline and in the phone bubble; the name opens the picker', async () => {
+    useWorldStore().hud.settlementName = 'Bjørnstad';
+    stubCompactMediaQuery(false);
+    const inline = mountTopBar();
+    await inline.find('.brand .logo-btn').trigger('click');
+    expect(inline.emitted('focus-home')).toHaveLength(1);
+    // The name opens the realm picker; it does not go home.
+    await inline.find('.titles .menu-trigger').trigger('click');
+    expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
+    expect(inline.emitted('focus-home')).toHaveLength(1);
+    inline.unmount();
+
+    stubCompactMediaQuery(true);
+    const phone = mountTopBar();
+    await phone.vm.$nextTick();
+    await phone.find('.settlement-bubble .logo-btn').trigger('click');
+    expect(phone.emitted('focus-home')).toHaveLength(1);
+  });
+
+  it('the hex logo takes you home and the name block opens the realm picker', async () => {
+    useWorldStore().hud.settlementName = 'Bjørnstad';
+    stubCompactMediaQuery(false);
+    const wrapper = mountTopBar();
+    await wrapper.find('.brand .logo-btn').trigger('click');
+    expect(wrapper.emitted('focus-home')).toHaveLength(1);
+
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    await wrapper.find('.titles .menu-trigger').trigger('click');
+    expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
+    wrapper.unmount();
+  });
+
+  it('Rename… opens the desktop popover; Escape cancels it and Enter saves through the store', async () => {
+    const world = useWorldStore();
+    world.hud.settlementName = 'Bjørnstad';
+    const renameSettlement = vi.spyOn(world, 'renameSettlement').mockResolvedValue();
+    stubCompactMediaQuery(false);
+    const wrapper = mountTopBar();
+    await wrapper.find('.titles .menu-trigger').trigger('click');
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
+    await wrapper.vm.$nextTick();
+
+    const card = wrapper.find('.rename-card');
+    expect(card.exists()).toBe(true);
+    const input = card.find('input');
+    expect((input.element as HTMLInputElement).value).toBe('Bjørnstad');
+    await input.setValue('a');
+    expect(card.text()).toContain('At least 2 characters');
+    expect(card.find('.btn-primary').attributes('disabled')).toBeDefined();
+
+    await input.setValue('Nyhavn');
+    expect(card.text()).toContain('6 / 100');
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(renameSettlement).toHaveBeenCalledWith('Nyhavn');
+
+    await vi.waitFor(() => expect(wrapper.find('.rename-card').exists()).toBe(false));
+    wrapper.unmount();
+  });
+
+  it('Escape closes the rename popover without saving', async () => {
+    const world = useWorldStore();
+    world.hud.settlementName = 'Bjørnstad';
+    const renameSettlement = vi.spyOn(world, 'renameSettlement').mockResolvedValue();
+    stubCompactMediaQuery(false);
+    const wrapper = mountTopBar();
+    await wrapper.find('.titles .menu-trigger').trigger('click');
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
+    await wrapper.vm.$nextTick();
+    await wrapper.find('.rename-card input').trigger('keydown', { key: 'Escape' });
+    await vi.waitFor(() => expect(wrapper.find('.rename-card').exists()).toBe(false));
+    expect(renameSettlement).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('a page title has no settlement menu', () => {
+    stubCompactMediaQuery(false);
+    const wrapper = mountTopBar({ title: 'Docs' });
+    expect(wrapper.find('.menu-trigger').exists()).toBe(false);
+    expect(wrapper.find('.logo-btn').exists()).toBe(false);
+  });
+
+  it('phone bubble: the hex goes home, the name opens the picker sheet, Rename… turns the bubble into the field', async () => {
+    const world = useWorldStore();
+    world.hud.settlementName = 'Bjørnstad';
+    const renameSettlement = vi.spyOn(world, 'renameSettlement').mockResolvedValue();
+    stubCompactMediaQuery(true);
+    const wrapper = mountTopBar();
+    await wrapper.vm.$nextTick();
+    const bubble = wrapper.find('.settlement-bubble');
+
+    await bubble.find('.logo-btn').trigger('click');
+    expect(wrapper.emitted('focus-home')).toHaveLength(1);
+
+    expect(bubble.find('.menu-trigger').classes()).toContain('menu-trigger--touch');
+    await bubble.find('.menu-trigger').trigger('click');
+    await flushPromises();
+    expect(document.body.querySelector('[data-testid="realm-picker-sheet"]')).not.toBeNull();
+    [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
+    await wrapper.vm.$nextTick();
+
+    expect(bubble.classes()).toContain('settlement-bubble--editing');
+    expect(bubble.find('.menu-trigger').isVisible()).toBe(false);
+    expect(wrapper.find('.rename-card').exists()).toBe(false);
+    const input = bubble.find('input');
+    expect((input.element as HTMLInputElement).value).toBe('Bjørnstad');
+    expect(bubble.find('.bubble-counter').text()).toBe('9 / 100');
+
+    await input.setValue(' ');
+    expect(bubble.find('.bubble-error').text()).toBe('At least 2 characters');
+    expect(bubble.find('.bubble-action--save').attributes('disabled')).toBeDefined();
+
+    await input.setValue('Nyhavn');
+    expect(bubble.find('.bubble-error').text()).toBe('');
+    await bubble.find('.bubble-action--save').trigger('click');
+    expect(renameSettlement).toHaveBeenCalledWith('Nyhavn');
+    await vi.waitFor(() => expect(wrapper.find('.settlement-bubble--editing').exists()).toBe(false));
+    wrapper.unmount();
+  });
+
+  it('phone bubble: the cancel button leaves edit mode without saving', async () => {
+    const world = useWorldStore();
+    world.hud.settlementName = 'Bjørnstad';
+    const renameSettlement = vi.spyOn(world, 'renameSettlement').mockResolvedValue();
+    stubCompactMediaQuery(true);
+    const wrapper = mountTopBar();
+    await wrapper.vm.$nextTick();
+    await wrapper.find('.settlement-bubble .menu-trigger').trigger('click');
+    await flushPromises();
+    [...document.body.querySelectorAll<HTMLElement>('[data-action="rename"]')].at(-1)!.click();
+    await wrapper.vm.$nextTick();
+    const cancel = wrapper.findAll('.settlement-bubble .bubble-action')[1]!;
+    await cancel.trigger('click');
+    expect(wrapper.find('.settlement-bubble--editing').exists()).toBe(false);
+    expect(renameSettlement).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it('does not make a page title tappable', () => {
+    stubCompactMediaQuery(false);
+    const wrapper = mountTopBar({ title: 'Docs' });
+    expect(wrapper.find('.name-btn').exists()).toBe(false);
+  });
+
   it('renders nothing but the logo when there is no settlement and no title', () => {
     const wrapper = mountTopBar();
 
@@ -72,15 +218,16 @@ describe('TopBar', () => {
     wrapper.unmount();
   });
 
-  it('names the settlement and its island/longhouse caption from the world store', () => {
+  it('names the settlement on the picker trigger: island line over the name, no Longhouse level', () => {
     const world = useWorldStore();
     world.hud.settlementName = 'Unnamed realm';
     world.hud.level = 4;
 
     const wrapper = mountTopBar();
 
-    expect(wrapper.get('.name').text()).toBe('Unnamed realm');
-    expect(wrapper.get('.caption').text()).toBe('LONGHOUSE 4');
+    expect(wrapper.get('.trigger-name').text()).toBe('Unnamed realm');
+    expect(wrapper.find('.caption').exists()).toBe(false);
+    expect(wrapper.get('.titles').text()).not.toMatch(/longhouse/i);
     wrapper.unmount();
   });
 
@@ -248,19 +395,19 @@ describe('TopBar', () => {
       wrapper.unmount();
     });
 
-    it('shows a settlement bubble instead of the inline title, ignoring hideTitle', async () => {
+    it('shows a settlement bubble instead of the inline title', async () => {
       const world = useWorldStore();
       world.hud.settlementName = 'Bjørnstad';
       world.hud.level = 4;
       world.hud.claimedHexes = 19;
 
-      const wrapper = mountTopBar({ hideTitle: true });
+      const wrapper = mountTopBar();
       await wrapper.vm.$nextTick();
 
       expect(wrapper.find('.titles').exists()).toBe(false); // inline title stays hidden on mobile
       const bubble = wrapper.get('.settlement-bubble');
-      expect(bubble.get('.bubble-name').text()).toBe('Bjørnstad');
-      expect(bubble.get('.bubble-meta').text()).toBe('Lv 4 · 19 hexes');
+      expect(bubble.get('.trigger-name').text()).toBe('Bjørnstad');
+      expect(bubble.find('.bubble-meta').exists()).toBe(false);
       wrapper.unmount();
     });
 
@@ -371,7 +518,7 @@ describe('TopBar', () => {
       await wrapper.vm.$nextTick();
 
       await wrapper.get('.hud-grip').trigger('click');
-      expect(wrapper.get('.hud-drawer-backdrop').attributes('style')).toContain('opacity: 0.6');
+      expect(wrapper.get('.hud-drawer-backdrop').attributes('style')).toContain('opacity: 1');
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       await wrapper.vm.$nextTick();
       expect(wrapper.get('.hud-grip').attributes('aria-expanded')).toBe('false');

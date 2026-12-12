@@ -2,7 +2,7 @@
 
 Design notes captured from product direction on PR #235 (`ReturningPlayerMenu.vue`,
 `WorldPickerView.vue`) — the entry point that replaced the anonymous avatar in
-`HudNav.vue` and PR #232's pre-founding "I already have a realm" link.
+`HudNav.vue` and PR #232's pre-founding "I have a settlement" link.
 
 ## Shipped in #235
 
@@ -32,7 +32,7 @@ action.
 
 Right now, logging in is explicit per world: picking "log in" in the context
 of a specific world (a world row an anonymous visitor doesn't yet have a
-realm in) carries that world along to `/login`, and the login page offers to
+settlement in) carries that world along to `/login`, and the login page offers to
 found a settlement there immediately after authenticating — instead of
 logging in generically and having to navigate back to the world list
 afterward to finish what you came to do.

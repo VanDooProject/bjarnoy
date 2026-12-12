@@ -247,7 +247,8 @@ public static class MigrationCommand
             .ConfigureAwait(false);
 
         // Not assumed: SeedDefaultWorldIfNoneAsync swallows the race it can lose
-        // to another migrator running at the same time, so ask the database.
+        // to another migrator running at the same time, so ask the database. A
+        // seeding that found no islands throws instead and is reported above.
         var seeded = await worldService.GetWorldsAsync(cancellationToken).ConfigureAwait(false);
         await output
             .WriteLineAsync(

@@ -2,6 +2,7 @@
 //
 // The docs page footer: the related cards with their reason lines, then previous/next in hub order across groups.
 import { afterEach, describe, expect, it } from 'vitest';
+import { createPinia } from 'pinia';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import DocsPageFooter from './DocsPageFooter.vue';
@@ -14,7 +15,7 @@ afterEach(() => wrapper?.unmount());
 
 function mountFooter(id: DocsPageId) {
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:p(.*)*', component: { template: '<div />' } }] });
-  wrapper = mount(DocsPageFooter, { props: { page: docsPageById(id) }, global: { plugins: [createTestI18n({ docs: enDocs }), router] } });
+  wrapper = mount(DocsPageFooter, { props: { page: docsPageById(id) }, global: { plugins: [createPinia(), createTestI18n({ docs: enDocs }), router] } });
   return wrapper;
 }
 
@@ -42,14 +43,14 @@ describe('DocsPageFooter', () => {
   });
 
   it('has no next link on the last page', () => {
-    const w = mountFooter('wastedLands');
+    const w = mountFooter('premium');
     expect(w.find('[data-testid=docs-next]').exists()).toBe(false);
-    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wildlife-camps');
+    expect(w.get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/wasted-lands');
   });
 
   it('walks across groups: the last of one group links to the first of the next', () => {
     expect(mountFooter('bogLands').get('[data-testid=docs-next]').attributes('href')).toBe('/docs/tech-tree');
     wrapper!.unmount();
-    expect(mountFooter('training').get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/walls');
+    expect(mountFooter('training').get('[data-testid=docs-prev]').attributes('href')).toBe('/docs/realm');
   });
 });

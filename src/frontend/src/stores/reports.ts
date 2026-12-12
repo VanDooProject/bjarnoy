@@ -1,13 +1,22 @@
 import { defineStore } from 'pinia';
 import { ApiError, api } from '../api/client';
 import type {
+  ArmyReportResponse,
   BattleReportResponse,
   CampReportResponse,
   FieldBattleReportResponse,
   TradeReportResponse,
 } from '../api/types';
 import { DEMO_MODE } from '../config';
-import { type InboxItem, inboxUnreadCount, mergeInbox } from '../lib/units/inbox';
+import {
+  type InboxItem,
+  type InboxKind,
+  inboxKey,
+  inboxUnreadByKind,
+  inboxUnreadCount,
+  isInboxItemUnread,
+  mergeInbox,
+} from '../lib/units/inbox';
 
 // How often the badge/inbox re-polls while a HUD nav is mounted — battle
 // reports arrive at unpredictable times (whenever another player's army
@@ -15,10 +24,8 @@ import { type InboxItem, inboxUnreadCount, mergeInbox } from '../lib/units/inbox
 // channel, matching ARMY_POLL_MS's own reasoning in stores/world.ts.
 const REPORT_POLL_MS = 5000;
 
-const LAST_SEEN_KEY = 'bjarnoy.reportsLastSeenAt';
-
 /**
- * Battle reports for the player's own settlement (issue #40 phase 3). Kept
+ * Battle reports of the player in the current world (issue #40 phase 3). Kept
  * as its own store rather than folded into `stores/world.ts`'s `hud` —
  * reports are read-at-leisure history, not part of the live settlement
  * snapshot, and this store's own polling only needs to run while a HUD nav
@@ -26,10 +33,12 @@ const LAST_SEEN_KEY = 'bjarnoy.reportsLastSeenAt';
  * `stopPolling`), unlike `hud.garrison`/`armies` which poll for as long as
  * the settlement/world view itself is open.
  *
- * "Unread" is a purely client-side notion — the backend does not track a
- * per-player read state for reports (see `BattleReportService`) — so it's
- * just "occurred after the last time this browser looked at the inbox",
- * persisted in `localStorage` (per `lastSeenAt`'s own comment).
+ * Whether a report was read is kept by the backend per player (each report
+ * response carries `read`), so it follows the player across browsers and
+ * devices. `localRead` is only an optimistic overlay: opening a report marks
+ * it here at once and a poll that still says `read: false` (it raced the
+ * request) cannot flip it back; `load` clears the overlay when the world or
+ * owner changes. A failed request takes the report out of the overlay again.
  *
  * Issue #46 phase 3 folds `TradeReport`s into the same inbox/badge — see
  * the design doc's §7 note that both kinds share one per-player inbox.
@@ -44,7 +53,7 @@ const LAST_SEEN_KEY = 'bjarnoy.reportsLastSeenAt';
  */
 export const useReportsStore = defineStore('reports', {
   state: () => ({
-    settlementId: null as string | null,
+    worldId: null as string | null,
     // The client-local owner id these reports were last loaded under — see
     // `load`'s own comment. Needed again by `getById`/`getFieldById`'s deep
     // links, which don't otherwise carry it.
@@ -53,48 +62,56 @@ export const useReportsStore = defineStore('reports', {
     tradeItems: [] as TradeReportResponse[],
     fieldItems: [] as FieldBattleReportResponse[],
     campItems: [] as CampReportResponse[],
+    armyItems: [] as ArmyReportResponse[],
     loading: false,
     error: null as string | null,
-    lastSeenAt: (() => {
-      try {
-        return localStorage.getItem(LAST_SEEN_KEY);
-      } catch {
-        return null;
-      }
-    })() as string | null,
+    // Reports marked read in this session, keyed by `inboxKey` — see the store comment.
+    localRead: {} as Record<string, true>,
     pollHandle: null as ReturnType<typeof setInterval> | null,
   }),
   getters: {
-    /** All three report kinds, merged newest-first — see `lib/units/inbox.ts`. */
+    /** All report kinds, merged newest-first — see `lib/units/inbox.ts`. */
     inboxItems(state): InboxItem[] {
-      return mergeInbox(state.items, state.tradeItems, state.fieldItems, state.campItems);
+      return mergeInbox(state.items, state.tradeItems, state.fieldItems, state.campItems, state.armyItems);
+    },
+    isUnread(state): (item: InboxItem) => boolean {
+      return (item) => isInboxItemUnread(item, state.localRead);
     },
     unreadCount(state): number {
-      return inboxUnreadCount(mergeInbox(state.items, state.tradeItems, state.fieldItems, state.campItems), state.lastSeenAt);
+      return inboxUnreadCount(mergeInbox(state.items, state.tradeItems, state.fieldItems, state.campItems, state.armyItems), state.localRead);
+    },
+    unreadCountByKind(state): Record<InboxKind, number> {
+      return inboxUnreadByKind(mergeInbox(state.items, state.tradeItems, state.fieldItems, state.campItems, state.armyItems), state.localRead);
     },
   },
   actions: {
     /**
-     * Fetches (or re-fetches) this settlement's battle, field-battle, and
-     * trade reports, each newest first. `ownerId` is the caller's own
-     * client-local id (`stores/player.ts`'s `id`) — proves ownership of
-     * `settlementId` to the backend's ownership filters; remembered so
+     * Fetches (or re-fetches) the player's battle, field-battle, camp and
+     * trade reports in a world, each newest first — one inbox across all their
+     * settlements, because reports belong to the player. `ownerId` is the
+     * caller's own client-local id (`stores/player.ts`'s `id`) — the backend
+     * resolves the player's realm in `worldId` from it; remembered so
      * `getById`/`getFieldById` can reuse it for a deep-linked report not in
      * the already-loaded list.
      */
-    async load(settlementId: string, ownerId?: string) {
-      this.settlementId = settlementId;
+    async load(worldId: string, ownerId?: string) {
+      if (this.worldId !== (worldId ?? null) || this.ownerId !== (ownerId ?? null)) this.localRead = {};
       this.ownerId = ownerId ?? null;
+      this.worldId = worldId ?? null;
       this.loading = true;
       this.error = null;
       try {
         // Wildlife camp fights exist only against a live backend (the demo has no army simulation).
-        const [battleItems, tradeItems, fieldItems, campItems] = await Promise.all([
-          api.getSettlementReports(settlementId, ownerId),
-          api.getSettlementTradeReports(settlementId, ownerId),
-          api.getSettlementFieldReports(settlementId, ownerId),
-          DEMO_MODE ? Promise.resolve([] as CampReportResponse[]) : api.getSettlementCampReports(settlementId, ownerId),
+        const [battleItems, tradeItems, fieldItems, campItems, armyItems] = await Promise.all([
+          api.getWorldReports(worldId, ownerId),
+          api.getWorldTradeReports(worldId, ownerId),
+          api.getWorldFieldReports(worldId, ownerId),
+          DEMO_MODE ? Promise.resolve([] as CampReportResponse[]) : api.getWorldCampReports(worldId, ownerId),
+          DEMO_MODE ? Promise.resolve([] as ArmyReportResponse[]) : api.getWorldArmyReports(worldId, ownerId),
         ]);
+        this.armyItems = [...armyItems].sort(
+          (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+        );
         this.campItems = [...campItems].sort(
           (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
         );
@@ -146,20 +163,50 @@ export const useReportsStore = defineStore('reports', {
         return null;
       }
     },
-    /** Marks every currently-known report as seen — call when the player opens the inbox. */
-    markAllSeen() {
-      this.lastSeenAt = new Date().toISOString();
+    /** The army-report sibling of `getById` — see its own comment. */
+    async getArmyById(reportId: string): Promise<ArmyReportResponse | null> {
+      const cached = this.armyItems.find((r) => r.id === reportId);
+      if (cached) return cached;
       try {
-        localStorage.setItem(LAST_SEEN_KEY, this.lastSeenAt);
+        return await api.getArmyReport(reportId, this.ownerId ?? undefined);
       } catch {
-        // Private-browsing/storage-disabled: unread badge just won't persist across reloads.
+        return null;
       }
     },
-    /** Starts (or restarts, if already polling for a different settlement) the light background poll HudNav's badge relies on. */
-    startPolling(settlementId: string, ownerId?: string) {
+    /** Marks one report read for the player: optimistic, undone when the request fails. No-op in the demo, without a world, or when it is already read. */
+    async markRead(item: InboxItem) {
+      const worldId = this.worldId;
+      if (DEMO_MODE || !worldId || !isInboxItemUnread(item, this.localRead)) return;
+      const key = inboxKey(item);
+      this.localRead = { ...this.localRead, [key]: true };
+      try {
+        await api.markReportRead(worldId, item.kind, item.report.id, this.ownerId ?? undefined);
+      } catch {
+        const { [key]: _undone, ...rest } = this.localRead;
+        this.localRead = rest;
+      }
+    },
+    /** Marks every unread report read for the player: optimistic, undone for the whole batch when the request fails. */
+    async markAllRead() {
+      const worldId = this.worldId;
+      if (DEMO_MODE || !worldId) return;
+      const unread = this.inboxItems.filter((item) => isInboxItemUnread(item, this.localRead));
+      if (!unread.length) return;
+      const keys = unread.map(inboxKey);
+      this.localRead = { ...this.localRead, ...Object.fromEntries(keys.map((key) => [key, true as const])) };
+      try {
+        await api.markAllReportsRead(worldId, this.ownerId ?? undefined);
+      } catch {
+        const rest = { ...this.localRead };
+        for (const key of keys) delete rest[key];
+        this.localRead = rest;
+      }
+    },
+    /** Starts (or restarts, if already polling for a different world) the light background poll HudNav's badge relies on. */
+    startPolling(worldId: string, ownerId?: string) {
       this.stopPolling();
-      void this.load(settlementId, ownerId);
-      this.pollHandle = setInterval(() => void this.load(settlementId, ownerId), REPORT_POLL_MS);
+      void this.load(worldId, ownerId);
+      this.pollHandle = setInterval(() => void this.load(worldId, ownerId), REPORT_POLL_MS);
     },
     stopPolling() {
       if (this.pollHandle) clearInterval(this.pollHandle);

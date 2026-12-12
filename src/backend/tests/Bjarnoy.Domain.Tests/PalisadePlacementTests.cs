@@ -31,7 +31,7 @@ public sealed class PalisadePlacementTests
             Name = "Bjornstad",
             Centre = Centre,
             Buildings = buildings,
-            Resources = ResourcePool.Create(ResourceAmounts.Uniform(1_000_000), production, capacity, T0),
+            Resources = ResourcePool.Create(ResourceAmounts.Uniform(1_000_000), production, capacity + ResourceAmounts.Uniform(1_000_000), T0),
         };
     }
 
@@ -42,11 +42,11 @@ public sealed class PalisadePlacementTests
     private static BuildDecision Plan(
         Settlement settlement, BuildingType type, HexCoord at, Terrain terrain = Terrain.Grass, bool coastal = false,
         RiverTileShape? river = null, IReadOnlyDictionary<HexCoord, Terrain>? terrainAround = null,
-        BogTileKind? bogKind = null)
+        BogTileKind? bogKind = null, bool onRiverTile = false)
     {
         Terrain TerrainAt(HexCoord c) => terrainAround is not null && terrainAround.TryGetValue(c, out var t) ? t : Terrain.Grass;
         return settlement.PlanBuild(
-            type, at, terrain, T0, Guid.CreateVersion7(), maxWaitingOrders: 5, isCoastalWater: coastal, riverShapeAt: river, bogKindAt: bogKind,
+            type, at, terrain, T0, Guid.CreateVersion7(), maxWaitingOrders: 5, isCoastalWater: coastal, riverShapeAt: river, onRiverTile: onRiverTile, bogKindAt: bogKind,
             palisades: new PalisadeLayout(new HashSet<HexCoord>(), new HashSet<HexCoord>(), TerrainAt));
     }
 
@@ -66,16 +66,16 @@ public sealed class PalisadePlacementTests
             Assert.Null(BuildingCatalogue.TryGet(type, 4));
 
             var one = BuildingCatalogue.Get(type, 1);
-            Assert.Equal(new ResourceAmounts(Wood: 40, Stone: 10, Food: 0, Iron: 0), one.Cost);
-            Assert.Equal(TimeSpan.FromMinutes(2), one.BuildDuration);
+            Assert.Equal(new ResourceAmounts(Wood: 540, Stone: 150, Food: 40, Iron: 0), one.Cost);
+            Assert.Equal(TimeSpan.FromMinutes(10), one.BuildDuration);
             Assert.Equal(7, one.RequiredLonghouseLevel);
             Assert.Equal(new BuildingPrerequisite(BuildingType.Tower, 5), Assert.Single(one.Prerequisites));
 
-            // The standard growth: cost x1.30, time x1.33 per level, and the Longhouse never has to be above the unlock level... except
+            // The standard growth: cost x1.30 per level, build time on the tech curve, and the Longhouse never has to be above the unlock level... except
             // that a building's level can never exceed it, so level 3 still only needs LH 7.
             var three = BuildingCatalogue.Get(type, 3);
-            Assert.Equal(one.Cost * 1.30 * 1.30, three.Cost);
-            Assert.Equal(TimeSpan.FromSeconds(Math.Round(120 * 1.33 * 1.33)), three.BuildDuration);
+            Assert.Equal(BuildingCatalogue.NiceRound(one.Cost * 1.30 * 1.30), three.Cost);
+            Assert.Equal(TimeSpan.FromHours(1), three.BuildDuration);
             Assert.Equal(7, three.RequiredLonghouseLevel);
         }
     }
@@ -89,7 +89,7 @@ public sealed class PalisadePlacementTests
         Assert.Equal(new BuildingPrerequisite(BuildingType.Tower, 5), weakTower.MissingPrerequisite);
         var ok = Plan(Walled(), BuildingType.Palisade, new HexCoord(1, 0));
         Assert.True(ok.Accepted, ok.Rejection.ToString());
-        Assert.Equal(new ResourceAmounts(Wood: 40, Stone: 10, Food: 0, Iron: 0), BuildingCatalogue.Get(BuildingType.Palisade, 1).Cost);
+        Assert.Equal(new ResourceAmounts(Wood: 540, Stone: 150, Food: 40, Iron: 0), BuildingCatalogue.Get(BuildingType.Palisade, 1).Cost);
     }
 
     [Theory]
@@ -130,8 +130,17 @@ public sealed class PalisadePlacementTests
     [Theory]
     [InlineData(Terrain.Mountain)]
     [InlineData(Terrain.Lake)]
+    [InlineData(Terrain.InlandLake)]
     public void A_palisade_is_refused_on_a_mountain_bog_or_lake(Terrain terrain) =>
         Assert.Equal(BuildRejection.TerrainNotAllowed, Plan(Walled(), BuildingType.Palisade, new HexCoord(1, 0), terrain).Rejection);
+
+    [Theory]
+    [InlineData(BuildingType.Palisade)]
+    [InlineData(BuildingType.PalisadeGate)]
+    public void A_wall_is_refused_on_a_stream_or_widening_that_reports_no_shape(BuildingType type) =>
+        // RiverSite reports a shape only for river width: a stream or widening hex is onRiverTile with no shape. The river replaces the
+        // ground, so the wall's own refusal must see it too (grass here is only the visual leftover).
+        Assert.Equal(BuildRejection.TerrainNotAllowed, Plan(Walled(), type, new HexCoord(1, 0), onRiverTile: true).Rejection);
 
     [Theory]
     [InlineData(RiverTileShape.Straight)]

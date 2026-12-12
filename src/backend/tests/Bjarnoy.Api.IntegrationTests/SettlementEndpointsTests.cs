@@ -10,6 +10,7 @@ using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -19,7 +20,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SettlementEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -53,8 +54,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
     {
         var world = await _factory.CreateWorldAsync(Unique("w"), seed, radius, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
@@ -74,7 +74,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
 
     private Task<SettlementResponse?> GetAsync(HttpClient client, Guid id) =>
         client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct);
 
     [Fact]
     public async Task Founding_a_settlement_gives_it_a_longhouse_and_a_starting_stock()
@@ -92,37 +92,12 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_settlement_whose_longhouse_is_destroyed_claims_nothing()
-    {
-        using var client = Client();
-        var (_, settlement) = await FoundAsync(client);
-        var before = (await GetAsync(client, settlement.Id))!;
-        Assert.Equal(2, before.ClaimRadius);
-        Assert.NotEmpty(Assert.Single(before.Realm).Discs);
-
-        await using (var scope = _factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            db.PlacedBuildings.RemoveRange(
-                db.PlacedBuildings.Where(b => b.SettlementId == settlement.Id && b.Type == BuildingType.Longhouse));
-            await db.SaveChangesAsync(Ct);
-        }
-
-        var after = (await GetAsync(client, settlement.Id))!;
-
-        Assert.Equal(0, after.LonghouseLevel);
-        Assert.Equal(0, after.ClaimRadius);
-        Assert.Empty(Assert.Single(after.Realm).Discs);
-    }
-
-    [Fact]
     public async Task A_plot_that_is_not_a_start_position_is_refused()
     {
         using var client = Client();
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
 
         var response = await client.PostJsonAsync(
@@ -140,8 +115,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         // there leaves every land dispatch without a way home, so the founding path filters them out.
         using var client = Client();
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 1);
         var onRiver = island.StartPositions[0];
         var dry = island.StartPositions[1];
@@ -174,8 +148,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
         var (worldId, settlement) = await FoundAsync(client);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{worldId}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(worldId, Ct);
         var island = islands!.First(i => i.Id == settlement.IslandId);
 
         var again = await client.PostJsonAsync(
@@ -197,8 +170,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
         var (worldId, settlement) = await FoundAsync(client);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{worldId}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(worldId, Ct);
         // A different island's start position: still a legal plot on its own,
         // so only the per-player rule (checked ahead of spacing) can refuse it.
         var island = islands!.First(i => i.Id != settlement.IslandId && i.StartPositions.Count > 0);
@@ -218,7 +190,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         Assert.Equal("AlreadyFounded", await again.RejectionAsync(Ct));
 
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
         Assert.Single(list!);
     }
 
@@ -228,8 +200,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
         var (worldId, settlement) = await FoundAsync(client);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{worldId}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(worldId, Ct);
         // A different island entirely, so this can never collide with the
         // spacing rule — only the per-player uniqueness this test targets.
         var island = islands!.First(i => i.Id != settlement.IslandId && i.StartPositions.Count > 0);
@@ -261,8 +232,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         // start position that close to the first — the cross-island case below.
         var world = await _factory.CreateWorldAsync(Unique("w"), 31, 300, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         // Two start positions on the very same island, closer together than
         // MinimumSpacing — with an island's start positions this dense
@@ -355,8 +325,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         // Two start positions on the same island, far enough apart that the
         // cheap phase-1 filter (MinimumSpacing, longhouse-only) alone would
@@ -412,10 +381,10 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
             var domain = entity.ToDomain();
 
             var line = HexLine(centre, candidateCoord);
-            // Each tower stands inside the previous one's disc (the first within the founding longhouse's own radius of 2), so the
-            // whole chain is connected and claims (the chain rule).
+            // Each tower stands inside the previous one's disc (a level-5 tower claims 5 rings; the first stands within the founding
+            // longhouse's own radius of 2), so the whole chain is connected and claims (the chain rule).
             var towerCoords = Enumerable.Range(0, line.Length)
-                .Select(step => 2 + (step * 9))
+                .Select(step => 2 + (step * 4))
                 .TakeWhile(index => index < line.Length - 1)
                 .Select(index => line[index])
                 .ToList();
@@ -676,7 +645,13 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
     /// takes for <c>Role</c>, rather than going through the admin premium
     /// endpoint), and returns a client authorized as that account.
     /// </summary>
-    private async Task<HttpClient> MakePremiumAsync(string ownerId)
+    private Task<HttpClient> MakePremiumAsync(string ownerId) => MakeAccountAsync(ownerId, premium: true, extraQueueSlots: 0);
+
+    /// <summary>
+    /// <see cref="MakePremiumAsync"/>'s account setup with the premium flag and the admin-granted
+    /// <see cref="UserEntity.ExtraQueueSlots"/> as parameters (set directly in the DB, like the premium flag).
+    /// </summary>
+    private async Task<HttpClient> MakeAccountAsync(string ownerId, bool premium, int extraQueueSlots)
     {
         var client = _factory.CreateClient();
         var userName = Unique("premium");
@@ -689,7 +664,8 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var user = await db.Users.SingleAsync(u => u.Id == auth.User.Id, Ct);
-            user.IsPremium = true;
+            user.IsPremium = premium;
+            user.ExtraQueueSlots = extraQueueSlots;
             await db.SaveChangesAsync(Ct);
         }
 
@@ -780,9 +756,44 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
 
         var after = await GetAsync(client, settlement.Id);
         Assert.Equal(1, after!.Construction.WaitingOrders);
-        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MaxWaitingOrders
+        Assert.Equal(3, after.Construction.MaxWaitingOrders); // Settlement.MinWaitingOrders (2 slots at longhouse level 1)
         Assert.True(after.Resources.Reserved.Wood > 0);
         Assert.Equal(after.Resources.Stock.Wood - after.Resources.Reserved.Wood, after.Resources.Available.Wood, 0);
+    }
+
+    /// <summary>
+    /// A non-premium account with one admin-granted extra queue slot gets a waiting-queue depth of exactly that one:
+    /// the third build is accepted as waiting instead of 409/NoFreeSlot.
+    /// </summary>
+    [Fact]
+    public async Task Non_premium_account_with_one_extra_queue_slot_queues_a_third_build_as_waiting()
+    {
+        using var anon = Client();
+        var (_, settlement) = await FoundAsync(anon);
+
+        using var client = await MakeAccountAsync(OwnerId, premium: false, extraQueueSlots: 1);
+        var usedHexes = new HashSet<(int, int)>();
+
+        await QueueDistinctFarmsAsync(client, settlement, count: 2, usedHexes);
+        var third = await QueueDistinctFarmsAsync(client, settlement, count: 1, usedHexes);
+        Assert.Equal("waiting", third[0].State);
+
+        var after = await GetAsync(client, settlement.Id);
+        Assert.Equal(1, after!.Construction.MaxWaitingOrders);
+        Assert.Equal(1, after.Construction.WaitingOrders);
+    }
+
+    /// <summary>A premium account's extra queue slots add to the premium depth, max(3, slots) + extra.</summary>
+    [Fact]
+    public async Task Premium_account_with_extra_queue_slots_gets_the_premium_depth_plus_the_extra()
+    {
+        using var anon = Client();
+        var (_, settlement) = await FoundAsync(anon);
+
+        using var client = await MakeAccountAsync(OwnerId, premium: true, extraQueueSlots: 2);
+
+        var after = await GetAsync(client, settlement.Id);
+        Assert.Equal(5, after!.Construction.MaxWaitingOrders); // max(3, 2 slots at longhouse level 1) + 2
     }
 
     /// <summary>Cancelling a still-waiting order drops it with no refund (nothing was ever deducted) and it disappears from the queue.</summary>
@@ -873,7 +884,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var catalogue = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=1", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(catalogue);
         var lumber = catalogue.Single(d => d.Type == "lumberjack");
@@ -890,34 +901,78 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_building_catalogue_reports_where_each_building_sits_in_the_ring_and_its_bog_and_river_rules()
+    {
+        using var client = Client();
+
+        var catalogue = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
+
+        Assert.NotNull(catalogue);
+        BuildingDefinitionResponse Of(string type) => catalogue.Single(d => d.Type == type);
+
+        Assert.Null(Of("longhouse").RingCategory);
+        Assert.Equal("defense", Of("tower").RingCategory);
+        Assert.Equal(["bog"], Of("tower").AlsoOnBogKinds);
+        Assert.Equal("military", Of("smithy").RingCategory);
+        Assert.Equal("resource", Of("fishinghut").RingCategory);
+        Assert.Equal("religion", Of("shrineofnjord").RingCategory);
+        Assert.Equal("ships", Of("harbour").RingCategory);
+        Assert.Equal("ships", Of("shipyard").RingCategory);
+        Assert.Equal(["grass"], Of("smithy").AllowedTerrain);
+        Assert.Equal(["creek"], Of("hammerschmiede").RequiresBogKinds);
+        Assert.Equal(["half", "inlet", "shore"], Of("fishinghut").LakeShoreKinds);
+        Assert.Equal(["bend", "bend60", "straight"], Of("sawmill").RequiresRiverShapes);
+        Assert.Equal(["loop"], Of("sawmill").ExcludedRiverVariants);
+        Assert.Equal(["bend", "straight"], Of("cropmill").RequiresRiverShapes);
+        Assert.True(Of("quarry").NewPlacementDisabled);
+        Assert.False(Of("farm").NewPlacementDisabled);
+        Assert.True(Of("palisade").AlsoOnCoastalWater);
+        Assert.False(Of("palisadegate").AlsoOnCoastalWater);
+        Assert.True(Of("fishinghut").AlsoOnInlandLakeShore);
+        Assert.False(Of("farm").AlsoOnInlandLakeShore);
+    }
+
+    [Fact]
     public async Task The_building_catalogue_reports_cross_building_prerequisites()
     {
         using var client = Client();
 
         var levelOne = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=1", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=1", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(levelOne);
         Assert.Empty(levelOne.Single(d => d.Type == "lumberjack").Prerequisites);
 
         Assert.Equal(
-            [new BuildingPrerequisiteResponse("fishinghut", 5)],
-            levelOne.Single(d => d.Type == "dockyard").Prerequisites);
+            [new BuildingPrerequisiteResponse("fishinghut", 3)],
+            levelOne.Single(d => d.Type == "harbour").Prerequisites);
+        Assert.Equal(
+            [new BuildingPrerequisiteResponse("harbour", 5)],
+            levelOne.Single(d => d.Type == "shipyard").Prerequisites);
         Assert.Empty(levelOne.Single(d => d.Type == "storagehouse").Prerequisites);
         Assert.Equal(
             [new BuildingPrerequisiteResponse("smithy", 5)],
             levelOne.Single(d => d.Type == "shrineofthor").Prerequisites);
         Assert.Equal(
-            [new BuildingPrerequisiteResponse("storagehouse", 15)],
+            [new BuildingPrerequisiteResponse("storagehouse", 25)],
             levelOne.Single(d => d.Type == "greatstorehouse").Prerequisites);
+
+        // A soil-tagged prerequisite applies only on islands of that soil, and a soil-bound building names its soil.
+        Assert.Equal(
+            [new BuildingPrerequisiteResponse("cropmill", 5, "wheat"), new BuildingPrerequisiteResponse("pumpkinfarm", 15, "pumpkin")],
+            levelOne.Single(d => d.Type == "shrineoffreyja").Prerequisites);
+        Assert.Equal("wheat", levelOne.Single(d => d.Type == "cropmill").RequiredSoil);
+        Assert.Equal("pumpkin", levelOne.Single(d => d.Type == "pumpkinfarm").RequiredSoil);
+        Assert.Null(levelOne.Single(d => d.Type == "meadery").RequiredSoil);
 
         // Prerequisites gate placement, so they sit on level 1 only — the
         // Great Storehouse no longer carries its own on every level.
         var levelTwo = await client.GetFromJsonAsync<List<BuildingDefinitionResponse>>(
-            "/api/v1/buildings?level=2", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/buildings?level=2", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(levelTwo);
-        Assert.Empty(levelTwo.Single(d => d.Type == "dockyard").Prerequisites);
+        Assert.Empty(levelTwo.Single(d => d.Type == "harbour").Prerequisites);
         Assert.Empty(levelTwo.Single(d => d.Type == "greatstorehouse").Prerequisites);
     }
 
@@ -934,8 +989,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         // player would use, not hard-coded.
         var world = await _factory.CreateWorldAsync(Unique("w"), 1, 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         TileCoordinate? start = null;
         HexCoord waterCoord = default;
@@ -946,7 +1000,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
                 var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
                     $"/api/v1/worlds/{world.Id}/tiles?qMin={candidate.Q - 3}&qMax={candidate.Q + 3}"
                     + $"&rMin={candidate.R - 3}&rMax={candidate.R + 3}",
-                    SqliteApiFixture.StrictJson, Ct);
+                    ApiFixture.StrictJson, Ct);
 
                 var candidateCentre = new HexCoord(candidate.Q, candidate.R);
                 var water = chunk!.Tiles.FirstOrDefault(t =>
@@ -1261,7 +1315,7 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
         var (worldId, settlement) = await FoundAsync(client);
 
         var list = await client.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{worldId}/settlements", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{worldId}/settlements", ApiFixture.StrictJson, Ct);
 
         var only = Assert.Single(list!);
         Assert.Equal(settlement.Id, only.Id);
@@ -1419,6 +1473,89 @@ public sealed class SettlementEndpointsTests : IAsyncLifetime
             Ct);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
+    // ---------------------------------------------------------------- razing
+
+    private Task<HttpResponseMessage> RazeAsync(HttpClient client, Guid settlementId, int q, int r) =>
+        client.PostJsonAsync($"/api/v1/settlements/{settlementId}/razes", new RazeBuildingRequest(q, r), Ct);
+
+    [Fact]
+    public async Task A_razed_building_keeps_working_until_the_raze_finishes_then_is_gone_and_pays_a_third_back()
+    {
+        using var client = Client();
+        var (_, settlement) = await FoundAsync(client);
+        var built = await QueueFarmAsync(client, settlement);
+        Assert.NotNull(built);
+        _factory.Time.Advance(TimeSpan.FromHours(2));
+
+        var standing = await GetAsync(client, settlement.Id);
+        Assert.Contains(standing!.Buildings, b => b.Q == built!.Q && b.R == built.R && b.Level == 1);
+        var woodBefore = standing.Resources.Stock.Wood;
+
+        var response = await RazeAsync(client, settlement.Id, built!.Q, built.R);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        var order = await response.ReadStrictAsync<BuildOrderResponse>(Ct);
+        Assert.Equal("raze", order.Kind);
+        Assert.Equal(0, order.TargetLevel);
+        Assert.Equal("building", order.State);
+
+        // Free, and the building stands at its level while the order runs.
+        var during = await GetAsync(client, settlement.Id);
+        var queued = Assert.Single(during!.Queue);
+        Assert.Equal("raze", queued.Kind);
+        Assert.Contains(during.Buildings, b => b.Q == built.Q && b.R == built.R && b.Level == 1);
+        Assert.True(during.Resources.Stock.Wood >= woodBefore);
+
+        _factory.Time.Advance(TimeSpan.FromHours(2));
+        var after = await GetAsync(client, settlement.Id);
+
+        Assert.Empty(after!.Queue);
+        Assert.DoesNotContain(after.Buildings, b => b.Q == built.Q && b.R == built.R);
+        Assert.True(after.Resources.RatePerHour.Food < during.Resources.RatePerHour.Food);
+    }
+
+    [Fact]
+    public async Task Razing_the_longhouse_or_an_empty_hex_is_a_409_with_a_machine_readable_rejection()
+    {
+        using var client = Client();
+        var (_, settlement) = await FoundAsync(client);
+
+        var longhouse = await RazeAsync(client, settlement.Id, settlement.Q, settlement.R);
+        Assert.Equal(HttpStatusCode.Conflict, longhouse.StatusCode);
+        Assert.Equal("LonghouseCannotBeRazed", await longhouse.RejectionAsync(Ct));
+
+        var empty = await RazeAsync(client, settlement.Id, settlement.Q + 1, settlement.R);
+        Assert.Equal(HttpStatusCode.Conflict, empty.StatusCode);
+        Assert.Equal("NoBuildingOnHex", await empty.RejectionAsync(Ct));
+    }
+
+    [Fact]
+    public async Task A_hex_with_a_raze_queued_refuses_a_second_one_and_cancelling_the_raze_leaves_the_building()
+    {
+        using var client = Client();
+        var (_, settlement) = await FoundAsync(client);
+        var built = await QueueFarmAsync(client, settlement);
+        Assert.NotNull(built);
+        _factory.Time.Advance(TimeSpan.FromHours(2));
+
+        var woodBefore = (await GetAsync(client, settlement.Id))!.Resources.Stock.Wood;
+        var first = await RazeAsync(client, settlement.Id, built!.Q, built.R);
+        Assert.Equal(HttpStatusCode.Accepted, first.StatusCode);
+        var order = await first.ReadStrictAsync<BuildOrderResponse>(Ct);
+
+        var second = await RazeAsync(client, settlement.Id, built.Q, built.R);
+        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+        Assert.Equal("AlreadyQueuedOnHex", await second.RejectionAsync(Ct));
+
+        var cancel = await client.PostAsync(
+            $"/api/v1/settlements/{settlement.Id}/builds/{order.Id}/cancel", content: null, Ct);
+        Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+
+        var after = await GetAsync(client, settlement.Id);
+        Assert.Empty(after!.Queue);
+        Assert.Contains(after.Buildings, b => b.Q == built.Q && b.R == built.R && b.Level == 1);
+        Assert.Equal(woodBefore, after.Resources.Stock.Wood, 0);
     }
 
     // ---------------------------------------------------------------- helpers

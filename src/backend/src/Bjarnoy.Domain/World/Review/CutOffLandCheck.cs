@@ -78,7 +78,10 @@ public sealed class CutOffLandCheck : IWorldReviewCheck
         var walkable = new HashSet<HexCoord>();
         foreach (var (coord, terrain) in island.Land)
         {
-            if (IsWalkable(terrain) && !(island.Rivers.TryGetValue(coord, out var river) && IsWideRiver(river, island.Rivers)))
+            // A river replaces the ground under it (HexPathfinder.LandStepCost): a river tile is walkable whatever its stored ground,
+            // mountain included, unless it is wide; any other hex is walkable by its ground.
+            var walkableHere = island.Rivers.TryGetValue(coord, out var river) ? !IsWideRiver(river, island.Rivers) : IsWalkable(terrain);
+            if (walkableHere)
             {
                 walkable.Add(coord);
             }
@@ -86,14 +89,14 @@ public sealed class CutOffLandCheck : IWorldReviewCheck
 
         walkableCount = walkable.Count;
 
-        // Start from every walkable hex on the open sea (a bog lake, pocket lakes included, is not a shore) and every landing spot.
+        // Start from every walkable hex on the open sea (a bog lake or inland lake is not a shore) and every landing spot.
         var reached = new HashSet<HexCoord>();
         var stack = new Stack<HexCoord>();
         foreach (var coord in walkable)
         {
             foreach (var n in coord.Neighbours())
             {
-                if (!island.Land.ContainsKey(n) && !island.BogLakes.Contains(n))
+                if (!island.Land.ContainsKey(n) && !island.BogLakes.Contains(n) && !island.InlandLakes.Contains(n))
                 {
                     if (reached.Add(coord))
                     {
@@ -162,7 +165,7 @@ public sealed class CutOffLandCheck : IWorldReviewCheck
         }
     }
 
-    /// <summary>Land a land army may enter under #366's rules, before the wide-river test: grass, sand, forest and bog moss.</summary>
+    /// <summary>Land a land army may enter under #366's rules, before the river test: grass, sand, forest and bog moss. A river hex is judged as a river, not by this.</summary>
     public static bool IsWalkable(Terrain terrain) => terrain is Terrain.Grass or Terrain.Sand or Terrain.Forest or Terrain.Bog;
 
     /// <summary>

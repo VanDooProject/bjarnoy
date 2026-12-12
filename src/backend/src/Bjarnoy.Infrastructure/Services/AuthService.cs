@@ -14,6 +14,16 @@ public enum AuthOutcome
     UserNameTaken,
     InvalidCredentials,
     Banned,
+
+    /// <summary>The password was right but the account has two-factor on: no session yet, a code is still needed.</summary>
+    TwoFactorRequired,
+}
+
+public enum PasswordChangeOutcome
+{
+    Success,
+    InvalidPassword,
+    NotFound,
 }
 
 public enum RefreshOutcome
@@ -46,6 +56,7 @@ public sealed record RefreshResult(RefreshOutcome Outcome, UserEntity? User, str
 /// </remarks>
 public sealed class AuthService(
     GameDbContext dbContext,
+    GuestIslandClaim guestIslandClaim,
     TimeProvider timeProvider,
     IUserActivityTracker activityTracker,
     ILogger<AuthService> logger)
@@ -54,11 +65,13 @@ public sealed class AuthService(
     public static readonly TimeSpan RefreshTokenLifetime = TimeSpan.FromDays(30);
 
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly GuestIslandClaim _guestIslandClaim = guestIslandClaim;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IUserActivityTracker _activityTracker = activityTracker;
     private readonly ILogger<AuthService> _logger = logger;
     private readonly PasswordHasher<UserEntity> _hasher = new();
 
+    /// <summary>Creates a password account, claims the browser's guest island and logs it in.</summary>
     /// <param name="existingOwnerId">
     /// The client-generated local id (<c>SettlementEntity.OwnerId</c>) this
     /// browser was already playing under, if any. Every settlement still
@@ -71,8 +84,24 @@ public sealed class AuthService(
     public async Task<AuthResult> RegisterAsync(
         string userName, string password, string? existingOwnerId, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userName);
         ArgumentException.ThrowIfNullOrWhiteSpace(password);
+
+        return await CreateAccountAsync(userName, password, existingOwnerId, beforeSave: null, cancellationToken);
+    }
+
+    /// <summary>
+    /// The one account-creation path (password register and external signup): user row and first refresh token in one
+    /// SaveChanges, then the guest-island claim on the world side. <paramref name="password"/> null creates a provider-only account.
+    /// <paramref name="beforeSave"/> adds rows that must commit atomically with the account (the external identity).
+    /// </summary>
+    public async Task<AuthResult> CreateAccountAsync(
+        string userName,
+        string? password,
+        string? existingOwnerId,
+        Action<UserEntity>? beforeSave,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userName);
 
         var normalized = Normalize(userName);
         if (await _dbContext.Users.AnyAsync(u => u.NormalizedUserName == normalized, cancellationToken))
@@ -84,7 +113,6 @@ public sealed class AuthService(
         {
             UserName = userName.Trim(),
             NormalizedUserName = normalized,
-            PasswordHash = string.Empty,
             Role = UserRole.Player,
             Status = UserStatus.Active,
             CreatedAt = _timeProvider.GetUtcNow(),
@@ -94,56 +122,93 @@ public sealed class AuthService(
             // by never leaving it at the C# default in the first place.
             RenownSettledAt = _timeProvider.GetUtcNow(),
         };
-        user.PasswordHash = _hasher.HashPassword(user, password);
+        if (password is not null)
+        {
+            user.PasswordHash = _hasher.HashPassword(user, password);
+        }
 
         _dbContext.Users.Add(user);
 
-        // Worlds touched by the claim below, for the RealmDirectory
-        // invalidation after SaveChangesAsync succeeds — populated only when
-        // there is something to claim.
-        IReadOnlyList<Guid> claimedWorldIds = [];
-
-        if (!string.IsNullOrWhiteSpace(existingOwnerId))
-        {
-            // Tracked updates, not ExecuteUpdateAsync: that issues its UPDATE
-            // immediately, ahead of the user row's own INSERT below (which
-            // only happens at SaveChangesAsync), and would violate the
-            // UserId foreign key. Letting the change tracker hold both means
-            // SaveChangesAsync orders the insert before the update itself.
-            var toClaim = await _dbContext.Settlements
-                .Where(s => s.OwnerId == existingOwnerId && s.UserId == SystemUserIds.Abandoned)
-                .ToListAsync(cancellationToken);
-
-            foreach (var settlement in toClaim)
-            {
-                settlement.UserId = user.Id;
-            }
-
-            claimedWorldIds = [.. toClaim.Select(s => s.WorldId).Distinct()];
-        }
+        beforeSave?.Invoke(user);
 
         var (raw, token) = IssueRefreshToken(user.Id);
         _dbContext.RefreshTokens.Add(token);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // RealmDirectory's per-settlement and per-(world,owner) cache entries
-        // for every settlement just claimed above are stale once this commits
-        // (UserId changed from Abandoned to this new account) — flush each
-        // affected world so the next lookup re-reads the real, now-claimed row
-        // rather than serving the unclaimed one for up to RealmDirectory's
-        // sliding expiration. Deferred to after the commit, not run right after
-        // SaveChangesAsync: /auth/register runs in a unit of work that commits
-        // only after this method returns, and a concurrent read in between
-        // would re-cache the stale Abandoned ownership. A failed or retried
-        // attempt drops the callback, so it never invalidates for nothing.
-        foreach (var worldId in claimedWorldIds)
-        {
-            _dbContext.OnCommitted(() => RealmDirectory.InvalidateWorld(worldId));
-        }
+        // The guest island's settlements point at this user with a foreign key and are saved by the world context on
+        // its own connection, so the account has to be committed for real before the claim runs. Inside a unit of
+        // work that means committing the account's transaction now instead of at the end of the request.
+        await _dbContext.CommitUnitOfWorkAsync(cancellationToken);
+        await _guestIslandClaim.ClaimAsync(user.Id, existingOwnerId, cancellationToken);
 
         return new AuthResult(AuthOutcome.Success, user, raw);
     }
+
+    /// <summary>
+    /// Signs an existing account in without a password (a verified external identity). Same status gate as
+    /// <see cref="LoginAsync"/>.
+    /// </summary>
+    public async Task<AuthResult> SignInAsync(UserEntity user, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        if (user.IsSystem)
+        {
+            return new AuthResult(AuthOutcome.InvalidCredentials, null, null);
+        }
+
+        if (user.Status == UserStatus.Banned)
+        {
+            return new AuthResult(AuthOutcome.Banned, user, null);
+        }
+
+        user.LastLoginAt = _timeProvider.GetUtcNow();
+        var (raw, token) = IssueRefreshToken(user.Id);
+        _dbContext.RefreshTokens.Add(token);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        return new AuthResult(AuthOutcome.Success, user, raw);
+    }
+
+    /// <summary>
+    /// Sets or changes the password. <paramref name="currentPassword"/> is required (and checked) only when one is
+    /// already set.
+    /// </summary>
+    public async Task<PasswordChangeOutcome> SetPasswordAsync(
+        Guid userId, string newPassword, string? currentPassword, CancellationToken cancellationToken = default)
+    {
+        var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user is null || user.IsSystem)
+        {
+            return PasswordChangeOutcome.NotFound;
+        }
+
+        if (HasPassword(user))
+        {
+            if (string.IsNullOrEmpty(currentPassword)
+                || _hasher.VerifyHashedPassword(user, user.PasswordHash!, currentPassword) == PasswordVerificationResult.Failed)
+            {
+                return PasswordChangeOutcome.InvalidPassword;
+            }
+        }
+
+        user.PasswordHash = _hasher.HashPassword(user, newPassword);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        return PasswordChangeOutcome.Success;
+    }
+
+    /// <summary>Whether <paramref name="password"/> is the account's password. False for an account without one.</summary>
+    public bool VerifyPassword(UserEntity user, string password)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+
+        return HasPassword(user)
+            && !string.IsNullOrEmpty(password)
+            && _hasher.VerifyHashedPassword(user, user.PasswordHash!, password) != PasswordVerificationResult.Failed;
+    }
+
+    public static bool HasPassword(UserEntity user) => !string.IsNullOrEmpty(user.PasswordHash);
 
     public async Task<AuthResult> LoginAsync(
         string userName, string password, CancellationToken cancellationToken = default)
@@ -160,12 +225,12 @@ public sealed class AuthService(
         // belt and braces, since it also means a system account can never
         // even reach the hasher (whose VerifyHashedPassword throws
         // FormatException on a hash it didn't produce, like our sentinel).
-        if (user is null || user.IsSystem)
+        if (user is null || user.IsSystem || !HasPassword(user))
         {
             return new AuthResult(AuthOutcome.InvalidCredentials, null, null);
         }
 
-        var verification = _hasher.VerifyHashedPassword(user, user.PasswordHash, password);
+        var verification = _hasher.VerifyHashedPassword(user, user.PasswordHash!, password);
         if (verification == PasswordVerificationResult.Failed)
         {
             return new AuthResult(AuthOutcome.InvalidCredentials, null, null);
@@ -179,6 +244,17 @@ public sealed class AuthService(
         if (verification == PasswordVerificationResult.SuccessRehashNeeded)
         {
             user.PasswordHash = _hasher.HashPassword(user, password);
+        }
+
+        if (user.TotpEnabledAt is not null)
+        {
+            // Password logins with two-factor on get a session only through TwoFactorService.CompleteLoginAsync.
+            if (verification == PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                await _dbContext.SaveChangesAsync(cancellationToken);
+            }
+
+            return new AuthResult(AuthOutcome.TwoFactorRequired, user, null);
         }
 
         user.LastLoginAt = _timeProvider.GetUtcNow();
@@ -281,10 +357,10 @@ public sealed class AuthService(
     {
         var found = await _dbContext.Users
             .Where(u => u.Id == id)
-            .Select(u => new { u.IsPremium })
+            .Select(u => new { u.IsPremium, u.PremiumUntil })
             .FirstOrDefaultAsync(cancellationToken);
 
-        return found?.IsPremium;
+        return found is null ? null : found.IsPremium || (found.PremiumUntil is { } until && until > _timeProvider.GetUtcNow());
     }
 
     /// <summary>
@@ -328,7 +404,6 @@ public sealed class AuthService(
         {
             UserName = userName.Trim(),
             NormalizedUserName = normalized,
-            PasswordHash = string.Empty,
             Role = UserRole.Admin,
             Status = UserStatus.Active,
             CreatedAt = _timeProvider.GetUtcNow(),

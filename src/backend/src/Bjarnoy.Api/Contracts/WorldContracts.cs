@@ -38,6 +38,7 @@ public sealed record WorldResponse(
     DateTimeOffset? StartsAt,
     bool EndbossTriggered,
     bool FrozenIslesEnabled,
+    string MountainStyle,
     double SpeedFactor,
     WorldGenerationResponse Generation,
     WorldMovementResponse Movement)
@@ -62,6 +63,7 @@ public sealed record WorldResponse(
             world.StartsAt,
             world.EndbossTriggeredAt is not null,
             world.FrozenIslesEnabled,
+            world.MountainStyle.ToWireName(),
             world.SpeedFactor,
             WorldGenerationResponse.From(world.ToGenerationOptions()),
             WorldMovementResponse.Current);
@@ -75,6 +77,7 @@ public sealed record WorldResponse(
 /// data a player picking a world from a list needs, and handing it out would
 /// let a client precompute the whole map before ever landing on it.
 /// </summary>
+/// <param name="Hidden">The world is hidden from players; only admins are sent hidden worlds, so it is only ever true for them.</param>
 /// <param name="FreeSlots"><c>max(0, MaxPlayers - PlayerCount)</c> — what the picker actually needs to show, without making every caller re-derive it.</param>
 public sealed record JoinableWorldResponse(
     Guid Id,
@@ -87,7 +90,8 @@ public sealed record JoinableWorldResponse(
     DateTimeOffset? StartsAt,
     double SpeedFactor,
     DateTimeOffset CreatedAt,
-    string Status)
+    string Status,
+    bool Hidden)
 {
     public static JoinableWorldResponse From(WorldEntity world, int playerCount, DateTimeOffset now)
     {
@@ -106,7 +110,8 @@ public sealed record JoinableWorldResponse(
             world.StartsAt,
             world.SpeedFactor,
             world.CreatedAt,
-            world.Status.ToString().ToLowerInvariant());
+            world.Status.ToString().ToLowerInvariant(),
+            world.Hidden);
     }
 }
 
@@ -192,7 +197,10 @@ public sealed record WorldGenerationResponse(
     double BeachThreshold,
     double MountainThreshold,
     double MountainRockiness,
-    double ForestRockiness)
+    double ForestRockiness,
+    int GenerationVersion,
+    int BogReach,
+    int BogGuaranteeMinTiles)
 {
     public static WorldGenerationResponse From(WorldGenerationOptions options)
     {
@@ -221,7 +229,10 @@ public sealed record WorldGenerationResponse(
             options.BeachThreshold,
             options.MountainThreshold,
             options.MountainRockiness,
-            options.ForestRockiness);
+            options.ForestRockiness,
+            options.GenerationVersion,
+            options.BogReach,
+            options.BogGuaranteeMinTiles);
     }
 }
 
@@ -244,6 +255,12 @@ public sealed record WorldMovementResponse(
         HexPathfinder.RiverCrossingCost);
 }
 
+/// <summary>
+/// One island as <c>GET /worlds/{id}/islands</c> lists it: the labels and everything that changes while the world runs (camps, walls,
+/// towers). The island's terrain data — river, bog and inland-lake tiles (<see cref="IslandTerrainResponse"/>, served in chunks) and its start
+/// positions (<see cref="IslandStartPositionsResponse"/>) — is big and only changes when the world is reseeded, so it has its own
+/// cached endpoints.
+/// </summary>
 public sealed record IslandResponse(
     Guid Id,
     int Index,
@@ -251,18 +268,15 @@ public sealed record IslandResponse(
     int Q,
     int R,
     int TileCount,
-    IReadOnlyList<TileCoordinate> StartPositions,
-    IReadOnlyList<RiverTileResponse> RiverTiles,
     IReadOnlyList<GiantResponse> Giants,
     bool Wasted,
     IReadOnlyList<CampResponse> Camps,
-    IReadOnlyList<BogTileResponse> BogTiles,
     IReadOnlyList<UtgardWallResponse> UtgardWalls,
     IReadOnlyList<JotunTowerResponse> JotunTowers)
 {
-    /// <param name="island">The stored island.</param>
+    /// <param name="island">The island summary (no terrain columns).</param>
     /// <param name="includeCamps">Whether the island's camps ship; false answers an empty list (the island is not one the caller has seen).</param>
-    public static IslandResponse From(IslandEntity island, bool includeCamps = true)
+    public static IslandResponse From(IslandSummary island, bool includeCamps = true)
     {
         ArgumentNullException.ThrowIfNull(island);
 
@@ -273,16 +287,43 @@ public sealed record IslandResponse(
             island.CentreQ,
             island.CentreR,
             island.TileCount,
-            [.. island.StartPositions.Select(p => new TileCoordinate(p.Q, p.R))],
-            [.. island.RiverTiles.Select(RiverTileResponse.From)],
             [.. island.Giants.Select(GiantResponse.From)],
             island.IsWasted,
             [.. (includeCamps ? island.Camps : []).Select(CampResponse.From)],
-            [.. island.BogTiles.Select(BogTileResponse.From)],
             [.. island.UtgardWalls.Select(UtgardWallResponse.From)],
             [.. island.JotunTowers.Select(JotunTowerResponse.From)]);
     }
 }
+
+/// <summary>The river, bog and inland-lake tiles of one island — the same tile shapes the island list used to carry.</summary>
+/// <param name="InlandLakeTiles">Enclosed water the bog did not fill (<see cref="Bjarnoy.Domain.World.Terrain.InlandLake"/>).</param>
+public sealed record IslandTerrainResponse(
+    Guid Id,
+    IReadOnlyList<RiverTileResponse> RiverTiles,
+    IReadOnlyList<BogTileResponse> BogTiles,
+    IReadOnlyList<TileCoordinate> InlandLakeTiles)
+{
+    public static IslandTerrainResponse From(
+        Guid id, IEnumerable<RiverTileRecord> riverTiles, IEnumerable<BogTileRecord> bogTiles, IEnumerable<HexPoint> inlandLakeTiles) => new(
+        id,
+        [.. riverTiles.Select(RiverTileResponse.From)],
+        [.. bogTiles.Select(BogTileResponse.From)],
+        [.. inlandLakeTiles.Select(p => new TileCoordinate(p.Q, p.R))]);
+}
+
+/// <summary>One chunk of <c>GET /worlds/{id}/terrain-chunks/{chunk}</c>: the terrain of a fixed range of islands (by <see cref="IslandResponse.Index"/> order).</summary>
+public sealed record TerrainChunkResponse(int Chunk, IReadOnlyList<IslandTerrainResponse> Islands);
+
+/// <param name="Index">The chunk's number, as used in <c>/terrain-chunks/{chunk}</c>.</param>
+/// <param name="ETag">The chunk's strong entity tag; changes exactly when its content does.</param>
+public sealed record TerrainChunkInfo(int Index, string ETag);
+
+/// <summary>What <c>GET /worlds/{id}/terrain-chunks</c> answers: how many chunks the world's terrain is cut into.</summary>
+/// <param name="ChunkSize">Islands per chunk (the last one may hold fewer).</param>
+public sealed record TerrainChunkManifestResponse(int ChunkSize, int ChunkCount, IReadOnlyList<TerrainChunkInfo> Chunks);
+
+/// <summary>The founding plots of one island, best first (<see cref="IslandEntity.StartPositions"/>).</summary>
+public sealed record IslandStartPositionsResponse(Guid Id, IReadOnlyList<TileCoordinate> StartPositions);
 
 /// <summary>
 /// One hex of an Utgard wall ring — see <see cref="Bjarnoy.Domain.World.UtgardWall"/> and <c>docs/design/endgame.md</c>.
@@ -554,6 +595,19 @@ public sealed record FogChunksResponse(
     }
 }
 
+/// <summary>
+/// <c>GET /worlds/{id}/fog-overview</c>: the whole world's coarse fog mask (map-fog-v2.md §3, "Overview"), one
+/// overview texel per <paramref name="Factor"/> x <paramref name="Factor"/> block of detailed texels.
+/// </summary>
+/// <param name="Factor">Detailed texels per overview texel, per axis.</param>
+/// <param name="MinU">Detailed-texel u of the grid's left edge.</param>
+/// <param name="MinV">Detailed-texel v of the grid's top edge.</param>
+/// <param name="Width">Overview grid width in texels.</param>
+/// <param name="Height">Overview grid height in texels.</param>
+/// <param name="Version">Hash of every input that shapes the pixels (also the ETag).</param>
+/// <param name="Png">Base64 RGBA8 PNG of <paramref name="Width"/> x <paramref name="Height"/>: R unknown, G out of sight, B 0.</param>
+public sealed record FogOverviewResponse(int Factor, int MinU, int MinV, int Width, int Height, string Version, string Png);
+
 public sealed record TileChunkResponse(
     Guid WorldId,
     int QMin,
@@ -622,7 +676,7 @@ public sealed record CampStateResponse(
             camp.Strong,
             camp.GuardRange,
             CampGarrisonResponse.From(garrison),
-            CampGarrisonResponse.From(CampGarrison.Full(camp.Strong ? CampStrength.Strong : CampStrength.Weak, effectiveLevel)),
+            CampGarrisonResponse.From(CampGarrison.Full(camp, effectiveLevel)),
             garrison.IsEmpty,
             state.IsCalmAt(now) ? state.CalmUntil : null,
             state.IsAggressiveAt(camp, now, inside),
@@ -637,7 +691,22 @@ public sealed record CampStateResponse(
 /// palisade piece, hit-test it for the siege action and tell friendly walls from hostile ones.
 /// </summary>
 /// <param name="Type">"palisade" or "palisadegate".</param>
-/// <param name="SettlementId">The settlement the wall belongs to.</param>
-/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user).</param>
+/// <param name="SettlementId">The settlement the wall belongs to; null when it belongs to no one (its settlement ended with its Longhouse).</param>
+/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user) or a wall that belongs to no one.</param>
 public sealed record WallResponse(
-    int Q, int R, string Type, int Level, Guid SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
+    int Q, int R, string Type, int Level, Guid? SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
+
+/// <summary>
+/// One building of another player's settlement, standing or under construction (level 0), on a hex the caller sees, or a tower or Longhouse whose claim disc reaches ground they see (<c>GET /worlds/{id}/rival-buildings</c>).
+/// </summary>
+/// <param name="Type">The building's wire name.</param>
+/// <param name="SettlementId">The settlement the building belongs to; null when it belongs to no one (its settlement ended with its Longhouse).</param>
+/// <param name="OwnerUserId">The owning account; null for an anonymous settlement (owned by the shared abandoned user) or a building that belongs to no one.</param>
+public sealed record RivalBuildingResponse(
+    int Q, int R, string Type, int Level, Guid? SettlementId, Guid? OwnerUserId, bool OutsideRealm = false);
+
+/// <summary>
+/// The active build queue of one of the caller's realms (<c>GET /worlds/{id}/own-build-orders</c>), the same orders <c>GET /settlements/{id}</c> lists for it.
+/// </summary>
+/// <param name="SettlementId">The realm's oldest member, whose view the queue is (it merges the linked members' queues).</param>
+public sealed record OwnBuildOrdersResponse(Guid SettlementId, IReadOnlyList<BuildOrderResponse> Queue);

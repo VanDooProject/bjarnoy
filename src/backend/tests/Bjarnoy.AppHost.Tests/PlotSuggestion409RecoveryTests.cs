@@ -75,6 +75,10 @@ public class PlotSuggestion409RecoveryTests(AppHostFixture fixture)
         // A hard reload — not client-side navigation — since
         // `persistedSettlementId` (stores/player.ts) is only ever read once,
         // at module load, from `localStorage`.
+        // With no settlement id left, `/` counts as a first visit and would play the landing intro over the page
+        // (the clicks below would land on it); like every other spec here, opt out with `#no-intro`. The intro strips
+        // that hash on load, so put it back on the current entry right before reloading.
+        await page.EvaluateAsync("() => history.replaceState(history.state, '', location.pathname + location.search + '#no-intro')");
         await page.ReloadAsync(new PageReloadOptions { Timeout = 120_000 });
 
         var playerIdAfter = await page.EvaluateAsync<string>("() => localStorage.getItem('bjarnoy.playerId')");
@@ -107,7 +111,7 @@ public class PlotSuggestion409RecoveryTests(AppHostFixture fixture)
         // the real settlement/tile data `restoreLiveSettlement` fetched.
         var canvas = page.Locator("canvas");
         await canvas.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 60_000 });
-        var detailsBubble = page.GetByRole(AriaRole.Button, new() { Name = "Details" });
+        var ringBubble = page.GetByRole(AriaRole.Button, new() { Name = "Upgrade" });
         var ringOpened = false;
         for (var attempt = 0; attempt < 10 && !ringOpened; attempt++)
         {
@@ -116,7 +120,7 @@ public class PlotSuggestion409RecoveryTests(AppHostFixture fixture)
             await page.Mouse.ClickAsync(box.X + box.Width / 2, box.Y + box.Height / 2);
             try
             {
-                await Assertions.Expect(detailsBubble).ToBeVisibleAsync(new() { Timeout = 2_000 });
+                await Assertions.Expect(ringBubble).ToBeVisibleAsync(new() { Timeout = 2_000 });
                 ringOpened = true;
             }
             catch (PlaywrightException)

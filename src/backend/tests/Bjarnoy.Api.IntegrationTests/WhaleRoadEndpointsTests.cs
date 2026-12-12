@@ -9,6 +9,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -17,11 +18,11 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// and brings food home, a fleet sailing through its hex is ambushed, and land units and fleets are refused each
 /// other's camps — through HTTP, the EF model and a real database, with the clock under the test's control.
 /// </summary>
-public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
+public sealed partial class WhaleRoadEndpointsTests : IAsyncLifetime
 {
     private const string OwnerId = "ulf-player";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -80,14 +81,13 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
     private async Task<Setup> FoundOnTheCoastAsync(HttpClient client)
     {
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{world.Id}/tiles?qMin={plot.Q - 25}&qMax={plot.Q + 25}&rMin={plot.R - 25}&rMax={plot.R + 25}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => (t.Q, t.R), t => t.Terrain);
 
         // A grass hex of this island with sea on at least three neighbours, nearest the start position, whose open
@@ -120,9 +120,9 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Longship, Count = 10 });
-            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Karve, Count = 10 });
-            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, UnitType = UnitType.Axeman, Count = 20 });
+            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Snekkja, Count = 10 });
+            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Karve, Count = 10 });
+            db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Axeman, Count = 20 });
             await db.SaveChangesAsync(Ct);
         }
 
@@ -139,32 +139,37 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
             .OrderBy(h => h.Q).ThenBy(h => h.R),
     ];
 
-    private async Task PlantCampAsync(Setup setup, HexCoord hex, string family, int level = 1)
+    private async Task PlantCampAsync(Setup setup, HexCoord hex, string family, int level = 1, Guid? islandId = null)
     {
         using var scope = _factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var island = await db.Islands.SingleAsync(i => i.Id == setup.IslandId, Ct);
+        var island = await db.Islands.SingleAsync(i => i.Id == (islandId ?? setup.IslandId), Ct);
         island.Camps = [.. island.Camps, new CampRecord(hex.Q, hex.R, family, level, 0)];
         await db.SaveChangesAsync(Ct);
     }
 
-    private Task<HttpResponseMessage> DispatchAsync(
+    private async Task<HttpResponseMessage> DispatchAsync(
         HttpClient client, Guid settlementId, string unit, int count, HexCoord to, double provisions, string? mission = null) =>
-        client.PostJsonAsync(
+        await client.PostJsonAsync(
             $"/api/v1/settlements/{settlementId}/armies",
-            new DispatchArmyRequest([new UnitCountRequest(unit, count)], null, new HexPointRequest(to.Q, to.R), provisions, mission),
+            new DispatchArmyRequest([new(await client.SpotOfAsync(settlementId, Ct), [new UnitCountRequest(unit, count)])], null, new HexPointRequest(to.Q, to.R), provisions, mission),
             Ct);
 
-    private Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId) =>
-        client.GetFromJsonAsync<List<CampReportResponse>>(
-            $"/api/v1/settlements/{settlementId}/camp-reports", SqliteApiFixture.StrictJson, Ct);
+    /// <summary>The camp reports of the player owning <paramref name="settlementId"/>, from the player's inbox of its world.</summary>
+    private async Task<List<CampReportResponse>?> CampReportsAsync(HttpClient client, Guid settlementId)
+    {
+        var settlement = await client.GetFromJsonAsync<SettlementResponse>(
+            $"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
+        return await client.GetFromJsonAsync<List<CampReportResponse>>(
+            $"/api/v1/worlds/{settlement!.WorldId}/camp-reports", ApiFixture.StrictJson, Ct);
+    }
 
     private async Task<CampStateResponse> CampAtAsync(HttpClient client, Guid worldId, HexCoord hex) =>
         (await client.GetFromJsonAsync<List<CampStateResponse>>(
-            $"/api/v1/worlds/{worldId}/camps", SqliteApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
+            $"/api/v1/worlds/{worldId}/camps", ApiFixture.StrictJson, Ct))!.Single(c => (c.Q, c.R) == (hex.Q, hex.R));
 
     private async Task<SettlementResponse> SettlementAsync(HttpClient client, Guid id) =>
-        (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", SqliteApiFixture.StrictJson, Ct))!;
+        (await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{id}", ApiFixture.StrictJson, Ct))!;
 
     [Fact]
     public async Task A_fleet_hunts_the_whale_road_clears_it_and_brings_food_home_within_its_capacity()
@@ -177,7 +182,7 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
         var camp = await CampAtAsync(client, setup.WorldId, whale);
         Assert.Equal((CampFamilies.Whaleroad, true, 0), (camp.Family, camp.Strong, camp.GuardRange));
 
-        var dispatched = await DispatchAsync(client, setup.Settlement.Id, "longship", 5, whale, 200, "hunt");
+        var dispatched = await DispatchAsync(client, setup.Settlement.Id, "snekkja", 5, whale, 200, "hunt");
         Assert.Equal(HttpStatusCode.Created, dispatched.StatusCode);
         var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
         Assert.Equal("hunt", army.Mission);
@@ -200,10 +205,13 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
         Assert.True(report.Loot.Food > 0);
         Assert.Equal((0d, 0d, 0d), (report.Loot.Wood, report.Loot.Stone, report.Loot.Iron));
         var survivors = 5 - report.Units.Single().Lost;
-        Assert.True(report.Loot.Food <= survivors * UnitCatalogue.Get(UnitType.Longship).CarryCapacity);
+        Assert.True(report.Loot.Food <= survivors * UnitCatalogue.Get(UnitType.Snekkja).CarryCapacity);
 
-        // What the ships could not carry stays on the whale road.
-        Assert.Equal(1800, report.Loot.Food + after.Leftover.Food);
+        // The food of the pool first refilled the provisions of the ships that survived (320 food each; the fleet set out with at most
+        // 200), then the ships took what they could carry; the rest stays on the whale road.
+        var refill = 1800 - (report.Loot.Food + after.Leftover.Food);
+        var foodCapacity = survivors * UnitCatalogue.Get(UnitType.Snekkja).FoodCarryCapacity;
+        Assert.InRange(refill, Math.Min(1800, foodCapacity - 200), Math.Min(1800, foodCapacity));
     }
 
     [Fact]
@@ -222,7 +230,7 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Conflict, landAtSea.StatusCode);
         Assert.Equal("HuntRequiresFleet", await landAtSea.RejectionAsync(Ct));
 
-        var seaAtLand = await DispatchAsync(client, setup.Settlement.Id, "longship", 5, landHex, 50, "hunt");
+        var seaAtLand = await DispatchAsync(client, setup.Settlement.Id, "snekkja", 5, landHex, 50, "hunt");
         Assert.Equal(HttpStatusCode.Conflict, seaAtLand.StatusCode);
         Assert.Equal("HuntRequiresLandUnits", await seaAtLand.RejectionAsync(Ct));
 
@@ -248,7 +256,7 @@ public sealed class WhaleRoadEndpointsTests : IAsyncLifetime
         var arrival = movement.DepartedAt + TimeSpan.FromHours(movement.CumulativeHours[3]) + TimeSpan.FromMinutes(1);
         _factory.Time.Advance(arrival - _factory.Time.GetUtcNow());
 
-        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", SqliteApiFixture.StrictJson, Ct);
+        var read = await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{army.Id}", ApiFixture.StrictJson, Ct);
 
         // Karves (defense 30) against a level 3 pack's attack: beaten, the survivors walk home immune.
         Assert.True(read!.Movement!.IsReturning);

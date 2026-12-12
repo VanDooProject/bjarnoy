@@ -16,7 +16,7 @@ const DOMAIN_WORDS: Record<string, { en: string; de: string }> = {
 describe('shrine texts in the tech tree', () => {
   for (const type of ['shrineofthor', 'shrineoffreyja', 'shrineofullr', 'shrineofnjord'] as const) {
     it(`${type} names the favour the game gives`, () => {
-      const modifier = buildingStatsFor(type, 1, 0, false).modifier;
+      const modifier = buildingStatsFor(type, 1, false).modifier;
       expect(modifier?.kind).toBe('shrineFavour');
       const words = DOMAIN_WORDS[(modifier as { domain: string }).domain]!;
       expect(en.techTree.lore[type]).toContain(words.en);

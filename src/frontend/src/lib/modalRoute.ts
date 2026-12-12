@@ -1,59 +1,142 @@
-import type { Router, RouteLocationRaw } from 'vue-router';
+import { stringifyQuery, type LocationQuery, type LocationQueryRaw, type RouteLocationRaw, type Router } from 'vue-router';
 
 /**
- * Every route that renders as a modal over whatever page was showing before
- * — see App.vue's background-route pattern and RouteModal.vue's dialog
- * chrome. `own-profile`/`profile` were the first (ProfileModal.vue);
- * `leaderboards`/`guild` and the battle-reports inbox (`reports`/
- * `report-detail`) reuse the exact same pattern instead of rendering as
- * full pages through `<router-view>`.
+ * The modal windows (reports, one report, messages, profiles, leaderboards, guild, settings) are not routes: each is a query key on
+ * whatever page it sits over, so the URL holds the page underneath and its camera hash
+ * (`/settlement?report=01a2…#q=3&r=4&z=0.40`). App.vue renders the page through its one `<router-view>` and the window
+ * from `openWindow(route.query)` on top. This file is the one place that knows the keys.
  */
-export const MODAL_ROUTE_NAMES = ['own-profile', 'profile', 'leaderboards', 'guild', 'reports', 'report-detail'] as const;
 
-export type ModalRouteName = (typeof MODAL_ROUTE_NAMES)[number];
+/** The window keys, in the order the first present one wins when a URL carries several. */
+export const WINDOW_KEYS = ['report', 'reports', 'messages', 'profile', 'leaderboards', 'guild', 'settings'] as const;
 
-export function isModalRouteName(name: unknown): name is ModalRouteName {
-  return typeof name === 'string' && (MODAL_ROUTE_NAMES as readonly string[]).includes(name);
+export type OpenWindow =
+  | { kind: 'report'; id: string }
+  | { kind: 'reports' }
+  /** `conversationId` null: the conversation list with nothing selected; `NEW_GROUP_ID`: the new-group screen. */
+  | { kind: 'messages'; conversationId: string | null }
+  /** `userName` null: the own profile. */
+  | { kind: 'profile'; userName: string | null }
+  | { kind: 'leaderboards' }
+  | { kind: 'guild' }
+  | { kind: 'settings' };
+
+function firstValue(value: LocationQuery[string] | undefined): string | null {
+  return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
+}
+
+/** The window a query asks for, or null. A valueless key (`?reports`) is a query value of null. */
+export function openWindow(query: LocationQuery): OpenWindow | null {
+  for (const key of WINDOW_KEYS) {
+    if (!(key in query)) continue;
+    const value = firstValue(query[key]);
+    switch (key) {
+      case 'report':
+        // `?report=` names no report: not a window.
+        if (value) return { kind: 'report', id: value };
+        break;
+      case 'profile':
+        return { kind: 'profile', userName: value || null };
+      case 'messages':
+        return { kind: 'messages', conversationId: value || null };
+      default:
+        return { kind: key };
+    }
+  }
+  return null;
+}
+
+/** Whether the window needs a signed-in user: Messages, and the own profile (someone else's is public). */
+export function windowRequiresAuth(query: LocationQuery): boolean {
+  const window = openWindow(query);
+  return window?.kind === 'messages' || (window?.kind === 'profile' && window.userName === null);
+}
+
+function windowQuery(window: OpenWindow): LocationQueryRaw {
+  switch (window.kind) {
+    case 'report':
+      return { report: window.id };
+    case 'profile':
+      return { profile: window.userName };
+    case 'messages':
+      return { messages: window.conversationId };
+    default:
+      return { [window.kind]: null };
+  }
+}
+
+function withoutWindowKeys(query: LocationQuery): LocationQuery {
+  const rest: LocationQuery = { ...query };
+  for (const key of WINDOW_KEYS) delete rest[key];
+  return rest;
 }
 
 /**
- * Builds the `RouteLocationRaw` for opening `path` as a modal over whatever
- * page is currently showing (see App.vue's background-route pattern). The
- * current route's full path is stashed in `history.state.backgroundView` so
- * App.vue knows what to keep rendering underneath, and the modal component
- * knows what to return to on close.
- *
- * If the caller is already on any modal route, that route's own
- * `backgroundView` is reused instead of stashing the modal route itself —
- * otherwise a modal-to-modal navigation (e.g. profile -> leaderboards)
- * would stack a modal behind another modal once the first one closes.
+ * The current page with `window` open over it: the current path, hash and query, with every window key replaced by the new
+ * one. A modal-to-modal navigation (profile -> leaderboards, list -> one report) swaps the key and keeps the page underneath.
+ * `null` is the current page with no window.
  */
-export function modalLocation(router: Router, path: string): RouteLocationRaw {
+export function windowLocation(router: Router, window: OpenWindow | null): RouteLocationRaw {
   const current = router.currentRoute.value;
-  const onModalRoute = isModalRouteName(current.name);
-  // Read via the router's own history object (not the global `window.
-  // history`) so this also works against a `createMemoryHistory` router in
-  // tests, which keeps its state internally rather than in the real
-  // browser history.
-  const currentState = router.options.history.state as { backgroundView?: unknown };
-  const backgroundView = onModalRoute
-    ? typeof currentState.backgroundView === 'string'
-      ? currentState.backgroundView
-      : undefined
-    : current.fullPath;
-
   return {
-    path,
-    state: backgroundView ? { backgroundView } : undefined,
+    path: current.path,
+    hash: current.hash,
+    query: { ...withoutWindowKeys(current.query), ...(window ? windowQuery(window) : {}) },
   };
 }
 
-/**
- * The reports inbox (the list, or one report's detail) as a modal location
- * — see `modalLocation`. List -> detail and back stay on modal routes, so
- * they keep the original background rather than stacking the list behind
- * the detail.
- */
+/** The reports inbox (the list, or with `reportId` the list with that report's row open) over the current page. */
 export function reportsLocation(router: Router, reportId?: string): RouteLocationRaw {
-  return modalLocation(router, reportId ? `/reports/${reportId}` : '/reports');
+  return windowLocation(router, reportId ? { kind: 'report', id: reportId } : { kind: 'reports' });
+}
+
+/** The `?messages=` value of the new-group screen (a conversation id is a GUID, so it never collides). */
+export const NEW_GROUP_ID = 'new';
+
+/** The Messages window (the conversation list, or with `conversationId` that conversation open) over the current page. */
+export function messagesLocation(router: Router, conversationId?: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'messages', conversationId: conversationId || null });
+}
+
+/** The Messages window on the new-group screen. */
+export function newGroupLocation(router: Router): RouteLocationRaw {
+  return messagesLocation(router, NEW_GROUP_ID);
+}
+
+/** A profile (someone's by user name, the own one without) over the current page. */
+export function profileLocation(router: Router, userName?: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'profile', userName: userName || null });
+}
+
+export function leaderboardsLocation(router: Router): RouteLocationRaw {
+  return windowLocation(router, { kind: 'leaderboards' });
+}
+
+export function guildLocation(router: Router): RouteLocationRaw {
+  return windowLocation(router, { kind: 'guild' });
+}
+
+/** The per-device settings (HUD, ring size, graphics) over the current page. */
+export function settingsLocation(router: Router): RouteLocationRaw {
+  return windowLocation(router, { kind: 'settings' });
+}
+
+/**
+ * Closes the open window: back in history when the entry before is the page underneath (same path and query, whatever camera
+ * hash it carries; scroll position and all), otherwise a replace with the current page without the window keys (a direct
+ * load, a reload, a link opened in a new tab). The one implementation every window close uses (RouteModal.vue's ×, Escape,
+ * backdrop and mobile chevron, and anything that closes the window on purpose, e.g. a report's "show on map" link).
+ */
+export function closeWindow(router: Router): void {
+  const target = windowLocation(router, null) as { path: string; hash: string; query: LocationQuery };
+  // Via the router's own history object, not the global `window.history`, so it works against a memory history in tests too.
+  const state = router.options.history.state as { back?: unknown };
+  if (typeof state.back === 'string') {
+    const back = router.resolve(state.back);
+    if (back.path === target.path && stringifyQuery(back.query) === stringifyQuery(target.query)) {
+      router.back();
+      return;
+    }
+  }
+  void router.replace(target);
 }

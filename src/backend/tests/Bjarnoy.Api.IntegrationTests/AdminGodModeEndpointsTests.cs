@@ -10,6 +10,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -21,7 +22,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -34,6 +35,24 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
     }
 
     private HttpClient Client() => _factory.CreateClient();
+
+    /// <summary>Polls the admin listing until the world has left "creating"; the worker generates it in the background.</summary>
+    private async Task<AdminWorldResponse> WaitForWorldAsync(HttpClient adminClient, Guid worldId)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (true)
+        {
+            var listed = await adminClient.GetFromJsonAsync<List<AdminWorldResponse>>(
+                "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
+            var world = listed!.Single(w => w.Id == worldId);
+            if (world.Status != "creating" || DateTime.UtcNow > deadline)
+            {
+                return world;
+            }
+
+            await Task.Delay(100, Ct);
+        }
+    }
 
     private static string Unique(string prefix) => $"{prefix}-{Guid.CreateVersion7():N}"[..20];
 
@@ -84,8 +103,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
     {
         var world = await _factory.CreateWorldAsync(Unique("w"), seed, radius, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
 
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
@@ -133,7 +151,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Forbidden, queue.StatusCode);
 
         var garrison = await playerWriting.PostJsonAsync(
-            $"/api/v1/admin/settlements/{settlement.Id}/garrison", new AdjustGarrisonRequest("thrall", 5), Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/garrison", new AdjustGarrisonRequest("thrall", settlement.Spot(), 5), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, garrison.StatusCode);
 
         var world = await playerWriting.PostJsonAsync(
@@ -159,7 +177,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
             new SetBuildingLevelRequest(3), Ct);
         Assert.Equal(HttpStatusCode.OK, leveled.StatusCode);
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").Take(2).ToList();
         Assert.Equal(2, grass.Count);
         client.DefaultRequestHeaders.Authorization = null;
@@ -197,7 +215,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         async Task<AdminSettlementLayoutResponse> LayoutAsync() =>
             (await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-                $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct))!;
+                $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct))!;
 
         // The next link of the chain: a free grass hex three away from the last tower, as far out as the layout allows.
         async Task<HexCoord> PlaceTowerAsync(HexCoord from, bool insideLonghouseDisc)
@@ -284,18 +302,17 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A second storage house is refused with <c>StorageHouseTooLow</c> while the
-    /// first (queued, level 0 stub) is below level 10.
+    /// Any number of storage houses can be queued: a second one is accepted while the first is still a level 0 stub.
     /// </summary>
     [Fact]
-    public async Task A_second_storage_house_is_refused_with_StorageHouseTooLow_below_level_10()
+    public async Task A_second_storage_house_is_accepted_whatever_the_first_ones_level()
     {
         using var client = Client();
         var (_, settlement) = await FoundAsync(client);
 
         Authorize(client, await CreateAdminTokenAsync(client));
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var grass = layout!.Hexes.Where(h => !h.IsCentre && h.Building is null && h.Terrain == "grass").Take(2).ToList();
         Assert.Equal(2, grass.Count);
         client.DefaultRequestHeaders.Authorization = null;
@@ -306,8 +323,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var second = await client.PostJsonAsync(
             $"/api/v1/settlements/{settlement.Id}/builds", new QueueBuildRequest("storagehouse", grass[1].Q, grass[1].R), Ct);
-        Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
-        Assert.Equal("StorageHouseTooLow", await second.RejectionAsync(Ct));
+        Assert.Equal(HttpStatusCode.Accepted, second.StatusCode);
     }
 
     [Fact]
@@ -329,7 +345,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Accepted, queued.StatusCode);
 
         var stillRunning = await client.GetFromJsonAsync<SettlementResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
         Assert.Single(stillRunning!.Queue);
 
         var response = await client.PostJsonAsync(
@@ -357,7 +373,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         // Thrall trains at a Barracks (see UnitCatalogue), so grant one
         // before training below.
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         var barracksHex = FirstGrassOrSandHex(layout!);
         await client.PutJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/buildings/{barracksHex.Q}/{barracksHex.R}",
@@ -376,6 +392,91 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(1, completed.CompletedTraining);
         Assert.Empty(completed.Settlement.TrainingQueue);
         Assert.Equal(3, completed.Settlement.Garrison.Single(s => s.Unit == "thrall").Count);
+    }
+
+    /// <summary>
+    /// The editor draws rivers and bog shores from the island's persisted tiles (the terrain sampler alone shows a river hex as
+    /// plain land): seeded rows must come back on exactly their hex, with their flow, width and lake-shore edges.
+    /// </summary>
+    [Fact]
+    public async Task The_layout_carries_the_persisted_river_and_bog_tile_of_each_hex()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
+        // The claim may already hold a river or bog of the world's own: write onto two hexes that hold neither.
+        var free = plain!.Hexes.Where(h => !h.IsCentre && h.River is null && h.Bog is null).Take(2).ToList();
+        var alreadyWet = plain.Hexes.Count(h => h.River is not null || h.Bog is not null);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = await db.Islands.FirstAsync(i => i.WorldId == worldId, Ct);
+            // Shape 1 = straight, width 1 = stream; directions are TileOrientation indices (0 = E, 3 = W); bog kind 4 = half.
+            island.RiverTiles = [.. island.RiverTiles, new RiverTileRecord(free[0].Q, free[0].R, 1, [3], 0, 1)];
+            island.BogTiles = [.. island.BogTiles, new BogTileRecord(free[1].Q, free[1].R, 4, [], null, [0, 1, 5])];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
+
+        var riverHex = layout!.Hexes.Single(h => h.Q == free[0].Q && h.R == free[0].R);
+        Assert.NotNull(riverHex.River);
+        Assert.Equal("straight", riverHex.River.Shape);
+        Assert.Equal(["W"], riverHex.River.InDirections);
+        Assert.Equal("E", riverHex.River.OutDirection);
+        Assert.Equal("stream", riverHex.River.Width);
+        Assert.Null(riverHex.Bog);
+
+        var bogHex = layout.Hexes.Single(h => h.Q == free[1].Q && h.R == free[1].R);
+        Assert.NotNull(bogHex.Bog);
+        Assert.Equal("half", bogHex.Bog.Kind);
+        Assert.Equal(["E", "NE", "SE"], bogHex.Bog.WaterEdges);
+        Assert.Null(bogHex.River);
+
+        Assert.Equal(alreadyWet + 2, layout.Hexes.Count(h => h.River is not null || h.Bog is not null));
+    }
+
+    /// <summary>
+    /// A river replaces the ground under it: the normal build rules refuse an ordinary building on a river hex whatever its stored ground,
+    /// but an admin's placement still goes through. The response says so (<c>placedOnRiverHex</c>), and says nothing on plain land.
+    /// </summary>
+    [Fact]
+    public async Task Placing_a_building_on_a_river_hex_succeeds_and_reports_a_warning()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var plain = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
+        var grass = plain!.Hexes.Where(h => h.Terrain == "grass" && h.Building is null && !h.IsCentre).Take(2).ToList();
+        var (riverHex, landHex) = (grass[0], grass[1]);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var island = await db.Islands.FirstAsync(i => i.WorldId == worldId, Ct);
+            // Shape 1 = straight, width 1 = stream: a stream reports no buildable shape, so a herder has no business there.
+            island.RiverTiles = [.. island.RiverTiles, new RiverTileRecord(riverHex.Q, riverHex.R, 1, [3], 0, 1)];
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var onRiver = await client.PutJsonAsync(
+            $"/api/v1/admin/settlements/{settlement.Id}/buildings/{riverHex.Q}/{riverHex.R}", new PlaceBuildingRequest("reindeerherder", 1), Ct);
+        Assert.Equal(HttpStatusCode.OK, onRiver.StatusCode);
+        var onRiverBody = await onRiver.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct);
+        Assert.Equal(["placedOnRiverHex"], onRiverBody.Warnings);
+        Assert.Contains(onRiverBody.Settlement.Buildings, b => b.Q == riverHex.Q && b.R == riverHex.R && b.Type == "reindeerherder");
+
+        var onLand = await client.PutJsonAsync(
+            $"/api/v1/admin/settlements/{settlement.Id}/buildings/{landHex.Q}/{landHex.R}", new PlaceBuildingRequest("reindeerherder", 1), Ct);
+        Assert.Equal(HttpStatusCode.OK, onLand.StatusCode);
+        Assert.Empty((await onLand.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct)).Warnings);
     }
 
     [Fact]
@@ -398,7 +499,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
 
         Assert.NotNull(layout);
         Assert.Equal(settlement.ClaimRadius, layout.ClaimRadius);
@@ -422,7 +523,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Authorize(client, await CreateAdminTokenAsync(client));
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
 
         // Which building is legal depends on the hex's terrain, and a start
         // position's neighbours are whatever the generator put there — so the
@@ -434,8 +535,9 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
             new PlaceBuildingRequest(building, 4), Ct);
 
         Assert.Equal(HttpStatusCode.OK, placed.StatusCode);
-        var withBuilding = await placed.ReadStrictAsync<SettlementResponse>(Ct);
-        var built = withBuilding.Buildings.Single(b => b.Q == target.Q && b.R == target.R);
+        var placedResponse = await placed.ReadStrictAsync<AdminPlaceBuildingResponse>(Ct);
+        Assert.Empty(placedResponse.Warnings);
+        var built = placedResponse.Settlement.Buildings.Single(b => b.Q == target.Q && b.R == target.R);
         Assert.Equal(building, built.Type);
         Assert.Equal(4, built.Level);
 
@@ -459,7 +561,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, razed.StatusCode);
 
         var layout = await client.GetFromJsonAsync<AdminSettlementLayoutResponse>(
-            $"/api/v1/admin/settlements/{settlement.Id}/layout", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/admin/settlements/{settlement.Id}/layout", ApiFixture.StrictJson, Ct);
         // Terrain is irrelevant here: PlaceBuilding rejects a second longhouse
         // before it ever looks at what the hex is made of.
         var empty = layout!.Hexes.First(h => !h.IsCentre && h.Building is null);
@@ -479,7 +581,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var created = await client.PostJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/garrison",
-            new AdjustGarrisonRequest("spearman", 12), Ct);
+            new AdjustGarrisonRequest("spearman", settlement.Spot(), 12), Ct);
 
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         var withTroops = await created.ReadStrictAsync<SettlementResponse>(Ct);
@@ -487,11 +589,25 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var removed = await client.PostJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/garrison",
-            new AdjustGarrisonRequest("spearman", -12), Ct);
+            new AdjustGarrisonRequest("spearman", settlement.Spot(), -12), Ct);
 
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
         var emptied = await removed.ReadStrictAsync<SettlementResponse>(Ct);
         Assert.DoesNotContain(emptied.Garrison, s => s.Unit == "spearman");
+    }
+
+    [Fact]
+    public async Task Creating_troops_at_a_hex_that_is_no_garrison_spot_is_refused()
+    {
+        using var client = Client();
+        var (_, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+
+        var nowhere = await client.PostJsonAsync(
+            $"/api/v1/admin/settlements/{settlement.Id}/garrison",
+            new AdjustGarrisonRequest("spearman", new HexPointRequest(settlement.Q + 1, settlement.R), 3), Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, nowhere.StatusCode);
     }
 
     [Fact]
@@ -503,12 +619,12 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var unknown = await client.PostJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/garrison",
-            new AdjustGarrisonRequest("dragon", 1), Ct);
+            new AdjustGarrisonRequest("dragon", settlement.Spot(), 1), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
 
         var tooMany = await client.PostJsonAsync(
             $"/api/v1/admin/settlements/{settlement.Id}/garrison",
-            new AdjustGarrisonRequest("thrall", -1), Ct);
+            new AdjustGarrisonRequest("thrall", settlement.Spot(), -1), Ct);
         Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
     }
 
@@ -522,8 +638,9 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         var armyId = await PlantArmyAsync(settlement);
 
         var listed = await client.GetFromJsonAsync<List<AdminArmyResponse>>(
-            $"/api/v1/admin/armies?worldId={worldId}", SqliteApiFixture.StrictJson, Ct);
-        Assert.Single(listed!, a => a.Army.Id == armyId);
+            $"/api/v1/admin/armies?worldId={worldId}", ApiFixture.StrictJson, Ct);
+        var plantedEntry = Assert.Single(listed!, a => a.Army.Id == armyId);
+        Assert.Equal(0, plantedEntry.Loot.Wood);
 
         var retimed = await client.PatchJsonAsync(
             $"/api/v1/admin/armies/{armyId}", new AdminEditArmyRequest(ArriveInMinutes: 0), Ct);
@@ -555,6 +672,34 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Editing_an_army_with_the_same_unit_listed_twice_sums_the_lines()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var armyId = await PlantArmyAsync(settlement);
+
+        var edited = await client.PatchJsonAsync(
+            $"/api/v1/admin/armies/{armyId}",
+            new AdminEditArmyRequest(Units:
+            [
+                new AdminUnitCountRequest("spearman", 10),
+                new AdminUnitCountRequest("spearman", 5),
+            ]),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var response = await edited.ReadStrictAsync<AdminArmyResponse>(Ct);
+        var spearmen = Assert.Single(response.Army.Stacks);
+        Assert.Equal(("spearman", 15), (spearmen.Unit, spearmen.Count));
+
+        var listed = await client.GetFromJsonAsync<List<AdminArmyResponse>>(
+            $"/api/v1/admin/armies?worldId={worldId}", ApiFixture.StrictJson, Ct);
+        var persisted = Assert.Single(listed!, a => a.Army.Id == armyId);
+        Assert.Equal(15, Assert.Single(persisted.Army.Stacks, s => s.Unit == "spearman").Count);
+    }
+
+    [Fact]
     public async Task Editing_an_unknown_army_is_a_404_and_emptying_one_is_refused()
     {
         using var client = Client();
@@ -582,13 +727,16 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         var created = await client.PostJsonAsync(
             "/api/v1/admin/worlds", TestWorlds.CreateRequest(name, seed: 21, radius: 40, maxPlayers: 42), Ct);
 
-        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        // Answered at once, before the map exists; the background worker then activates it.
+        Assert.Equal(HttpStatusCode.Accepted, created.StatusCode);
         var world = await created.ReadStrictAsync<AdminWorldResponse>(Ct);
         Assert.Equal(name, world.Name);
         Assert.Equal(42, world.MaxPlayers);
+        Assert.Equal("creating", world.Status);
+        Assert.Equal("active", (await WaitForWorldAsync(client, world.Id)).Status);
 
         var listed = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/admin/worlds", ApiFixture.StrictJson, Ct);
         Assert.Contains(listed!, w => w.Id == world.Id);
 
         var duplicate = await client.PostJsonAsync(
@@ -604,14 +752,15 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         var response = await client.PostJsonAsync(
             "/api/v1/admin/worlds", TestWorlds.CreateRequest(Unique("seedless"), seed: null, radius: 30), Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
 
-        // Whatever seed was drawn must be persisted, or the map is not reproducible.
+        // Whatever seed was drawn must be persisted, or the map is not reproducible. The drawn seed may still be
+        // redrawn by the worker when it has no islands, so the stored seed is read once the world is active.
         var world = await response.ReadStrictAsync<AdminWorldResponse>(Ct);
-        var listed = await client.GetFromJsonAsync<List<AdminWorldResponse>>(
-            "/api/v1/admin/worlds", SqliteApiFixture.StrictJson, Ct);
+        var active = await WaitForWorldAsync(client, world.Id);
 
-        Assert.Equal(world.Seed, listed!.Single(w => w.Id == world.Id).Seed);
+        Assert.Equal("active", active.Status);
+        Assert.NotEqual(0, active.Seed);
     }
 
     [Theory]
@@ -679,6 +828,8 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
         var army = new ArmyEntity
         {
             SettlementId = settlement.Id,
+            HomeSpotQ = settlement.Q,
+            HomeSpotR = settlement.R,
             Mission = (int)ArmyMission.Move,
             AtHome = false,
             IsSupporting = false,
@@ -686,8 +837,10 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
             DepartedAt = departedAt,
             Path = [new HexPoint(settlement.Q, settlement.R), new HexPoint(settlement.Q + 1, settlement.R)],
             CumulativeHours = [0, 10],
+            EdgeHours = [0, 10],
             ReturnPath = [new HexPoint(settlement.Q + 1, settlement.R), new HexPoint(settlement.Q, settlement.R)],
             ReturnCumulativeHours = [0, 10],
+            ReturnEdgeHours = [0, 10],
             TurnAroundAt = departedAt + TimeSpan.FromHours(100),
             IsReturning = false,
             Stacks = [new ArmyUnitStackEntity { UnitType = UnitType.Thrall, Count = 5 }],
@@ -695,7 +848,7 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        db.Armies.Add(army);
+        db.AddArmyRows(army);
         await db.SaveChangesAsync(Ct);
 
         return army.Id;

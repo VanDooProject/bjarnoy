@@ -16,7 +16,11 @@ import deDemoModeBadge from './locales/de/demoModeBadge.json';
 import enLogin from './locales/en/login.json';
 import deLogin from './locales/de/login.json';
 import enRegister from './locales/en/register.json';
+import enExternalLogin from './locales/en/externalLogin.json';
 import deRegister from './locales/de/register.json';
+import deExternalLogin from './locales/de/externalLogin.json';
+import enTwoFactor from './locales/en/twoFactor.json';
+import deTwoFactor from './locales/de/twoFactor.json';
 import enAccountRestrictedBanner from './locales/en/accountRestrictedBanner.json';
 import deAccountRestrictedBanner from './locales/de/accountRestrictedBanner.json';
 import enHud from './locales/en/hud.json';
@@ -46,7 +50,9 @@ import deAdminWorlds from './locales/de/adminWorlds.json';
 import enAdminActivityChart from './locales/en/adminActivityChart.json';
 import enAdminActivity from './locales/en/adminActivity.json';
 import enAdminEconomy from './locales/en/adminEconomy.json';
+import enAdminPacingBench from './locales/en/adminPacingBench.json';
 import enAdminIslandLab from './locales/en/adminIslandLab.json';
+import enAdminApiKeys from './locales/en/adminApiKeys.json';
 import enAdminLayout from './locales/en/adminLayout.json';
 import enAdminReports from './locales/en/adminReports.json';
 import enAdminSettlements from './locales/en/adminSettlements.json';
@@ -93,6 +99,8 @@ export const i18n = createI18n({
       demoModeBadge: enDemoModeBadge,
       login: enLogin,
       register: enRegister,
+      externalLogin: enExternalLogin,
+      twoFactor: enTwoFactor,
       accountRestrictedBanner: enAccountRestrictedBanner,
       hud: enHud,
       apiErrors: enApiErrors,
@@ -111,7 +119,9 @@ export const i18n = createI18n({
       adminActivityChart: enAdminActivityChart,
       adminActivity: enAdminActivity,
       adminEconomy: enAdminEconomy,
+      adminPacingBench: enAdminPacingBench,
       adminIslandLab: enAdminIslandLab,
+      adminApiKeys: enAdminApiKeys,
       adminLayout: enAdminLayout,
       adminReports: enAdminReports,
       adminSettlements: enAdminSettlements,
@@ -135,6 +145,8 @@ export const i18n = createI18n({
       demoModeBadge: deDemoModeBadge,
       login: deLogin,
       register: deRegister,
+      externalLogin: deExternalLogin,
+      twoFactor: deTwoFactor,
       accountRestrictedBanner: deAccountRestrictedBanner,
       hud: deHud,
       apiErrors: deApiErrors,

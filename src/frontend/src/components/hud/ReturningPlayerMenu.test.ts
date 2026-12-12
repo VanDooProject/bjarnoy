@@ -14,11 +14,16 @@ import { useWorldStore } from '../../stores/world';
 import { createTestI18n } from '../../test/i18n';
 import enHud from '../../i18n/locales/en/hud.json';
 import enWorlds from '../../i18n/locales/en/worlds.json';
+import enIntro from '../../i18n/locales/en/intro.json';
+import { introMounted } from '../../intro/introSignal';
 
 const { listJoinableWorlds, getWorldMembership } = vi.hoisted(() => ({
   listJoinableWorlds: vi.fn(),
   getWorldMembership: vi.fn(),
 }));
+
+const { mountLandingIntro } = vi.hoisted(() => ({ mountLandingIntro: vi.fn() }));
+vi.mock('../../intro/startLandingIntro', () => ({ mountLandingIntro }));
 
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
@@ -35,17 +40,18 @@ function testRouter() {
       { path: '/', name: 'landing', component: { template: '<div />' } },
       { path: '/login', name: 'login', component: { template: '<div />' } },
       { path: '/register', name: 'register', component: { template: '<div />' } },
+      { path: '/docs', name: 'docs', component: { template: '<div />' } },
     ],
   });
 }
 
-async function mountMenu(props: { unclaimedRealm?: boolean } = {}) {
+async function mountMenu(props: { unclaimedRealm?: boolean; landingEntries?: boolean } = {}) {
   const router = testRouter();
   await router.push('/');
   await router.isReady();
   const wrapper = mount(ReturningPlayerMenu, {
     props,
-    global: { plugins: [router, createTestI18n({ hud: enHud, worlds: enWorlds })] },
+    global: { plugins: [router, createTestI18n({ hud: enHud, worlds: enWorlds, intro: enIntro })], stubs: { teleport: true } },
   });
   return { wrapper, router };
 }
@@ -140,5 +146,83 @@ describe('ReturningPlayerMenu unclaimed realm', () => {
     const { wrapper } = await mountMenu();
     await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
     expect(wrapper.find('[data-testid="returning-player-name-jarl"]').exists()).toBe(false);
+  });
+});
+
+describe('ReturningPlayerMenu settings row', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    listJoinableWorlds.mockReset().mockResolvedValue([]);
+    getWorldMembership.mockReset();
+  });
+
+  it('offers the device settings to an anonymous player, opening ?settings over the page', async () => {
+    const world = useWorldStore();
+    world.worldId = null;
+    world.worldName = null;
+
+    const { wrapper, router } = await mountMenu();
+    await wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
+    await flushPromises();
+
+    const row = wrapper.find('[data-testid="returning-player-settings"]');
+    expect(row.exists()).toBe(true);
+    expect(row.text()).toBe('Settings');
+    expect(row.attributes('href')).toBe('/?settings');
+
+    await row.trigger('click');
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe('/?settings');
+    expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
+  });
+});
+
+describe('ReturningPlayerMenu landing entries', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    listJoinableWorlds.mockReset().mockResolvedValue([]);
+    getWorldMembership.mockReset();
+    mountLandingIntro.mockReset();
+    introMounted.value = false;
+  });
+
+  async function openMenu(props: { landingEntries?: boolean }) {
+    const mounted = await mountMenu(props);
+    await mounted.wrapper.find('[data-testid="returning-player-trigger"]').trigger('click');
+    await flushPromises();
+    return mounted;
+  }
+
+  it('has no Start page or Play intro row by default, and never a Docs row ("How to play" floats beside the trigger)', async () => {
+    const { wrapper } = await openMenu({});
+    expect(wrapper.find('[data-testid="returning-player-start-page"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="returning-player-play-intro"]').exists()).toBe(false);
+  });
+
+  it('has no Docs row among the landing entries', async () => {
+    const { wrapper } = await openMenu({ landingEntries: true });
+    expect(wrapper.find('[data-testid="returning-player-docs"]').exists()).toBe(false);
+  });
+
+  it('plays the intro and closes the menu', async () => {
+    const { wrapper } = await openMenu({ landingEntries: true });
+    await wrapper.find('[data-testid="returning-player-play-intro"]').trigger('click');
+    expect(mountLandingIntro).toHaveBeenCalledWith({ playNow: true });
+    expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
+  });
+
+  it('opens the start page (the intro waiting for play) and closes the menu', async () => {
+    const { wrapper } = await openMenu({ landingEntries: true });
+    await wrapper.find('[data-testid="returning-player-start-page"]').trigger('click');
+    expect(mountLandingIntro).toHaveBeenCalledWith({ playNow: false });
+    expect(wrapper.find('[data-testid="returning-player-menu"]').exists()).toBe(false);
+  });
+
+  it('drops the Play intro row while the intro is on screen', async () => {
+    introMounted.value = true;
+    const { wrapper } = await openMenu({ landingEntries: true });
+    expect(wrapper.find('[data-testid="returning-player-play-intro"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="returning-player-start-page"]').exists()).toBe(false);
   });
 });

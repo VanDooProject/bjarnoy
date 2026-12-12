@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Shared by the backend test projects: the PostgreSQL server they all run
+       against (see PostgresTestServer). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3.extensibility.core" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Bjarnoy.Infrastructure\Bjarnoy.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\Bjarnoy.Migrations.PostgreSql\Bjarnoy.Migrations.PostgreSql.csproj" />
+  </ItemGroup>
+
+</Project>

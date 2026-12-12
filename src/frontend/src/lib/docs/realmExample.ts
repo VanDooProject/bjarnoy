@@ -128,6 +128,24 @@ export function buildRealmExampleGround(): Tile[] {
  */
 export function applyRealmExampleStep(world: StaticWorldModel, step: number): void {
   const towers = REALM_EXAMPLE_STEPS[step] ?? [];
+  applyRealmExampleBuildings(
+    world,
+    towers.map((t) => ({ ...t.coord, type: 'tower', level: t.level })),
+  );
+}
+
+/** A building on the example island besides the longhouse. */
+export interface RealmExampleBuilding extends AxialCoord {
+  type: string;
+  level: number;
+}
+
+/**
+ * Fresh ground on `world`, then the settlement with the longhouse and `buildings`, claimed by the model itself. Other docs maps that
+ * need a small realm of the viewer's own (the Premium page's scenes) stand on the same island. The caller redraws the renderer
+ * afterwards (`forceRebuild`).
+ */
+export function applyRealmExampleBuildings(world: StaticWorldModel, buildings: readonly RealmExampleBuilding[]): void {
   world.setTiles(buildRealmExampleGround());
   world.registerSettlement({
     id: REALM_EXAMPLE_SETTLEMENT,
@@ -150,7 +168,7 @@ export function applyRealmExampleStep(world: StaticWorldModel, step: number): vo
     capacity: zero,
     buildings: [
       { ...REALM_EXAMPLE_LONGHOUSE, type: 'longhouse', level: REALM_EXAMPLE_LONGHOUSE_LEVEL },
-      ...towers.map((t) => ({ ...t.coord, type: 'tower', level: t.level })),
+      ...buildings.map((b) => ({ q: b.q, r: b.r, type: b.type, level: b.level })),
     ],
   });
 }

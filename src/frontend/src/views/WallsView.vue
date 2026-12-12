@@ -7,6 +7,7 @@ import DocsPicker from '../components/docs/DocsPicker.vue';
 import DocsTileEntry from '../components/docs/DocsTileEntry.vue';
 import DocsToc from '../components/docs/DocsToc.vue';
 import DocsAdminNote from '../components/docs/DocsAdminNote.vue';
+import DocsPageLink from '../components/docs/DocsPageLink.vue';
 import { useDocsAdminNotes } from '../composables/useDocsAdminNotes';
 import WallExample from '../components/docs/WallExample.vue';
 import WallMovementDiagram from '../components/docs/WallMovementDiagram.vue';
@@ -48,6 +49,7 @@ const { visible: adminNotes } = useDocsAdminNotes();
 const tocLinks = computed(() => [
   { href: '#choosing', label: t('docs.walls.choosing.heading') },
   { href: '#where', label: t('docs.walls.where.heading') },
+  { href: '#painting', label: t('docs.walls.painting.heading') },
   { href: '#movement', label: t('docs.walls.movement.heading') },
   { href: '#sieges', label: t('docs.walls.sieges.heading') },
   ...PIECES.map((p) => ({ href: `#${p.id}`, label: t(`docs.walls.pieces.${p.key}.name`) })),
@@ -81,6 +83,22 @@ const tocLinks = computed(() => [
           <figcaption>{{ $t(`docs.walls.where.grounds.${ground.id}`) }}</figcaption>
         </figure>
       </div>
+    </section>
+
+    <section id="painting" class="block">
+      <h2>{{ $t('docs.walls.painting.heading') }}</h2>
+      <p class="group-body">{{ $t('docs.walls.painting.body') }}</p>
+      <ul class="rules">
+        <li>{{ $t('docs.walls.painting.rules.line') }}</li>
+        <li>{{ $t('docs.walls.painting.rules.ghosts') }}</li>
+        <li>{{ $t('docs.walls.painting.rules.stock') }}</li>
+        <li>{{ $t('docs.walls.painting.rules.confirm') }}</li>
+      </ul>
+      <i18n-t keypath="docs.walls.painting.desktop" tag="p" class="group-body" scope="global">
+        <template #premium>
+          <DocsPageLink to="/docs/premium">{{ $t('docs.walls.painting.premiumLink') }}</DocsPageLink>
+        </template>
+      </i18n-t>
     </section>
 
     <section id="movement" class="block">

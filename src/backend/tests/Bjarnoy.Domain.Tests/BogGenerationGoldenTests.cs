@@ -26,7 +26,8 @@ public class BogGenerationGoldenTests
             land[tiles[i]] = Enum.Parse<Terrain>(scenario.Tiles[i][2].GetString()!, ignoreCase: true);
         }
 
-        var options = TestWorlds.Options(scenario.WorldSeed);
+        // The fixture's islands are version-1 terrain: pin the version, the default world is version 2.
+        var options = TestWorlds.Options(scenario.WorldSeed) with { GenerationVersion = GenerationVersions.V1 };
         var sampler = new TerrainSampler(options);
         var actual = RiverGenerator.GenerateWithBogs(tiles, land, sampler, options, scenario.IslandIndex);
 
@@ -56,6 +57,14 @@ public class BogGenerationGoldenTests
                 && expected.InDirections.SequenceEqual(got.InDirections.Select(d => d.ToWireName()))
                 && expected.WaterEdges.SequenceEqual(got.WaterEdges.Select(d => d.ToWireName())),
                 $"{scenario.Name}: bog tile #{i} ({expected.Q},{expected.R}) differs - got {got.Kind} in [{string.Join(",", got.InDirections)}] out {got.OutDirection} water [{string.Join(",", got.WaterEdges)}].");
+        }
+
+        Assert.Equal(scenario.InlandLakes.Count, actual.InlandLakes.Count);
+        for (var i = 0; i < scenario.InlandLakes.Count; i++)
+        {
+            Assert.True(
+                scenario.InlandLakes[i][0] == actual.InlandLakes[i].Q && scenario.InlandLakes[i][1] == actual.InlandLakes[i].R,
+                $"{scenario.Name}: inland lake #{i} differs - got ({actual.InlandLakes[i].Q},{actual.InlandLakes[i].R}).");
         }
 
         // The frozen result is also a legal bog: the rules hold on it.
@@ -94,6 +103,8 @@ public class BogGenerationGoldenTests
         public List<RiverDto> Rivers { get; set; } = [];
 
         public List<BogDto> Bogs { get; set; } = [];
+
+        public List<List<int>> InlandLakes { get; set; } = [];
 
         public override string ToString() => Name;
     }

@@ -7,6 +7,8 @@
     "reports": "Reports",
     "activity": "Activity",
     "economy": "Economy",
+    "pacingBench": "Pacing bench",
+    "apiKeys": "API keys",
     "tools": "Tools"
   },
   "noWorlds": "No worlds yet — create one",

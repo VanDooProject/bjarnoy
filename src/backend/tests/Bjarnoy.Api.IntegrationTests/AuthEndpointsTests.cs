@@ -7,6 +7,7 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Bjarnoy.TestSupport;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -16,7 +17,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class AuthEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -53,6 +54,15 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var user = await db.Users.SingleAsync(u => u.Id == userId, Ct);
         user.Status = status;
+        await db.SaveChangesAsync(Ct);
+    }
+
+    private async Task SetPremiumUntilAsync(Guid userId, DateTimeOffset until)
+    {
+        await using var scope = _factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var user = await db.Users.SingleAsync(u => u.Id == userId, Ct);
+        user.PremiumUntil = until;
         await db.SaveChangesAsync(Ct);
     }
 
@@ -97,6 +107,46 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         var afterLogout = await client.PostJsonAsync(
             "/api/v1/auth/refresh", new RefreshRequest(refreshed.RefreshToken), Ct);
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task Registering_with_a_guest_island_claims_its_settlements_and_armies_but_not_another_guests()
+    {
+        var guestOwnerId = Unique("guest-");
+        var otherOwnerId = Unique("other-");
+        Guid guestSettlementId, otherSettlementId, armyId;
+        Guid worldId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
+            var world = new WorldEntity { Name = Unique("w-"), MaxPlayers = 100 };
+            var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "Isle", CentreQ = 0, CentreR = 0 };
+            SettlementEntity Guest(string owner, int q) => new()
+            {
+                WorldId = world.Id, IslandId = island.Id, Name = "Home", OwnerName = owner, OwnerId = owner,
+                UserId = SystemUserIds.Abandoned, CentreQ = q, CentreR = 0,
+            };
+            var guest = Guest(guestOwnerId, 0);
+            var other = Guest(otherOwnerId, 9);
+            var army = new ArmyEntity { SettlementId = guest.Id };
+            db.Worlds.Add(world);
+            db.Islands.Add(island);
+            db.Settlements.AddRange(guest, other);
+            await db.SaveChangesAsync(Ct);
+            db.AddArmyRows(army);
+            await db.SaveChangesAsync(Ct);
+            (worldId, guestSettlementId, otherSettlementId, armyId) = (world.Id, guest.Id, other.Id, army.Id);
+        }
+
+        using var client = Client();
+        var registered = await RegisterAsync(client, existingOwnerId: guestOwnerId);
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var worldDb = verify.ServiceProvider.GetRequiredService<WorldDbContext>();
+        Assert.Equal(registered.User.Id, (await worldDb.Settlements.AsNoTracking().SingleAsync(s => s.Id == guestSettlementId, Ct)).UserId);
+        Assert.Equal(registered.User.Id, (await worldDb.Armies.AsNoTracking().SingleAsync(a => a.Id == armyId, Ct)).UserId);
+        Assert.Equal(SystemUserIds.Abandoned, (await worldDb.Settlements.AsNoTracking().SingleAsync(s => s.Id == otherSettlementId, Ct)).UserId);
+        Assert.Equal(1, await worldDb.Settlements.CountAsync(s => s.WorldId == worldId && s.UserId == registered.User.Id, Ct));
     }
 
     [Fact]
@@ -228,7 +278,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         Authorize(client, registered.AccessToken);
 
         var before = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.Equal("active", before!.Status);
 
         // The access token itself never changes, but /me still reflects the
@@ -236,7 +286,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         await SetStatusAsync(registered.User.Id, UserStatus.Locked);
 
         var after = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.Equal("locked", after!.Status);
     }
 
@@ -257,8 +307,27 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         await SetPremiumAsync(registered.User.Id, true);
 
         var me = await client.GetFromJsonAsync<UserResponse>(
-            "/api/v1/auth/me", SqliteApiFixture.StrictJson, Ct);
+            "/api/v1/auth/me", ApiFixture.StrictJson, Ct);
         Assert.True(me!.IsPremium);
+    }
+
+    [Fact]
+    public async Task Premium_until_makes_the_account_premium_only_until_it_expires()
+    {
+        using var client = Client();
+        var userName = Unique("premiumuntil-");
+        var registered = await RegisterAsync(client, userName);
+
+        // Logs in afresh each time: the 14 days pass the access token's lifetime on the test clock.
+        async Task<bool> IsPremiumAsync() =>
+            (await (await client.PostJsonAsync("/api/v1/auth/login", new LoginRequest(userName, "correct-horse"), Ct))
+                .ReadStrictAsync<AuthResponse>(Ct)).User.IsPremium;
+
+        await SetPremiumUntilAsync(registered.User.Id, _factory.Time.GetUtcNow().AddDays(14));
+        Assert.True(await IsPremiumAsync());
+
+        _factory.Time.Advance(TimeSpan.FromDays(14) + TimeSpan.FromSeconds(1));
+        Assert.False(await IsPremiumAsync());
     }
 
     [Fact]
@@ -268,8 +337,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
 
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
 
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -303,8 +371,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 
@@ -346,8 +413,7 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
         using var client = Client();
 
         var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var islands = await client.GetFromJsonAsync<List<IslandResponse>>(
-            $"/api/v1/worlds/{world.Id}/islands", SqliteApiFixture.StrictJson, Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
         var island = islands!.First(i => i.StartPositions.Count > 0);
         var plot = island.StartPositions[0];
 

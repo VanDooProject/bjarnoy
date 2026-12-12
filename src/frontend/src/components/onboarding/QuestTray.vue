@@ -5,38 +5,72 @@
 // this tray walks the player through six goals that each pay a resource
 // reward on a manual Claim. It shows the first unclaimed quest prominently,
 // any *other* completed-but-unclaimed quest as a small claimable row (quests
-// can be claimed in any order), and hides itself once all six are claimed.
-import { computed, ref } from 'vue';
+// can be claimed in any order), and hides itself once all of them are claimed.
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
 import { apiErrorMessage } from '../../i18n/apiErrors';
-import { resourceName } from '../../i18n/catalogueNames';
 import { useWorldStore } from '../../stores/world';
-import { rewardOverflows } from '../../lib/quests';
+import { questProgressKind, rewardOverflows } from '../../lib/quests';
+import { useQuests } from '../../composables/useQuests';
+import QuestIcon from './QuestIcon.vue';
+import QuestReward from './QuestReward.vue';
+import QuestProgress from './QuestProgress.vue';
+import { useHiddenUnderPhoneLayer, vPhoneHidden } from '../../composables/usePhoneLayer';
 import { useMediaQuery } from '../../composables/useMediaQuery';
 import { HUD_COMPACT_QUERY } from '../../lib/breakpoints';
 import type { QuestResponse } from '../../api/types';
 
-const { t, te } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
+const { t, locale } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const world = useWorldStore();
 
-const REWARD_KINDS = ['wood', 'stone', 'food'] as const;
-
-// A quest id from a newer server that this build has no copy for is left out
-// rather than shown as a raw key.
-const known = computed(() => world.hud.quests.filter((q) => te(`quests.items.${q.id}.title`)));
-const unclaimed = computed(() => known.value.filter((q) => !q.claimed));
+const { known, unclaimed, current, alsoReady, nextUp, noticeKeys, hasNew, markSeen } = useQuests();
 const claimedCount = computed(() => known.value.length - unclaimed.value.length);
-const current = computed<QuestResponse | undefined>(() => unclaimed.value[0]);
-const alsoReady = computed(() => unclaimed.value.slice(1).filter((q) => q.completed));
 
-// Phones: the tray is a round quest button until tapped open — the full card
-// covered a third of a landscape screen. The dot says a reward is waiting to
-// be claimed (there is always an open quest while the tray exists at all).
+// Phones: the tray is a peek strip (quest title + progress) until tapped open —
+// the full card covered a third of a landscape screen. The dot says there is
+// something the player has not seen in the opened card yet: a quest that became
+// current, or one that became claimable.
 const isCompact = useMediaQuery(HUD_COMPACT_QUERY);
+const hudHidden = useHiddenUnderPhoneLayer();
 const expanded = ref(false);
 const collapsed = computed(() => isCompact.value && !expanded.value);
-const hasReady = computed(() => unclaimed.value.some((q) => q.completed));
+
+// Whatever the opened card shows counts as seen (always open on desktop).
+// Only once mounted: the media query is read in onMounted, so before that a
+// phone still looks like a desktop and would mark everything seen unseen.
+const mounted = ref(false);
+watchEffect(() => {
+  if (mounted.value && current.value && !collapsed.value) markSeen(noticeKeys.value);
+});
+
+function progressOf(q: QuestResponse) {
+  const kind = questProgressKind(q.id);
+  return kind && q.progress && !q.completed ? { kind, progress: q.progress } : null;
+}
+const currentProgress = computed(() => (current.value ? progressOf(current.value) : null));
+const nextUpProgress = computed(() => (nextUp.value ? progressOf(nextUp.value) : null));
+
+// Phone card: the hint clamps to two lines; "More" shows only when it overflows.
+const hintEl = ref<HTMLElement | null>(null);
+const hintOpen = ref(false);
+const hintOverflows = ref(false);
+function measureHint() {
+  const el = hintEl.value;
+  if (!el || hintOpen.value) return;
+  hintOverflows.value = el.scrollHeight > el.clientHeight + 1;
+}
+watch([hintEl, () => current.value?.id, () => locale.value, isCompact], async () => {
+  hintOpen.value = false;
+  hintOverflows.value = false;
+  await nextTick();
+  measureHint();
+});
+onMounted(() => {
+  mounted.value = true;
+  window.addEventListener('resize', measureHint);
+});
+onBeforeUnmount(() => window.removeEventListener('resize', measureHint));
 
 const busyId = ref<string | null>(null);
 const error = ref<string | null>(null);
@@ -60,24 +94,29 @@ async function claim(q: QuestResponse) {
 </script>
 
 <template>
+  <Transition name="quest-swap" mode="out-in">
   <button
     v-if="current && collapsed"
+    key="strip"
+    v-phone-hidden="hudHidden"
     type="button"
     class="quest-toggle"
     data-testid="quest-toggle"
     :aria-label="t('quests.open')"
-    :title="t('quests.title')"
     @click="expanded = true"
   >
-    <svg class="quest-icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M18 17V6a2 2 0 0 0-2-2H5" />
-      <path d="M8 20h11a2 2 0 0 0 2-2v-.5a.5.5 0 0 0-.5-.5H10.5a.5.5 0 0 0-.5.5v.5a2 2 0 1 1-4 0V6a2 2 0 1 0-4 0v1.5a.5.5 0 0 0 .5.5H6" />
-      <path d="M10 9h5M10 12.5h5" />
-    </svg>
-    <span v-if="hasReady" class="quest-dot" data-testid="quest-ready-dot" aria-hidden="true" />
+    <span class="quest-icon-wrap">
+      <QuestIcon />
+      <span v-if="hasNew" class="quest-dot" data-testid="quest-ready-dot" aria-hidden="true" />
+    </span>
+    <span class="strip-text">
+      <span class="strip-title" data-testid="quest-strip-title">{{ t(`quests.items.${current.id}.title`) }}</span>
+      <QuestProgress v-if="currentProgress" compact :kind="currentProgress.kind" :progress="currentProgress.progress" />
+    </span>
+    <span class="strip-chevron" aria-hidden="true" />
   </button>
-  <aside v-else-if="current" class="quest-tray" data-testid="quest-tray" :aria-label="t('quests.title')">
-    <div class="quest-header">
+  <aside v-else-if="current" key="card" v-phone-hidden="hudHidden" class="quest-tray" data-testid="quest-tray" :aria-label="t('quests.title')">
+    <div class="quest-header" data-dock-handle>
       <span class="quest-heading">{{ t('quests.title') }}</span>
       <span class="quest-progress" data-testid="quest-progress">
         {{ t('quests.progress', { done: claimedCount, total: known.length }) }}
@@ -94,13 +133,20 @@ async function claim(q: QuestResponse) {
 
     <div class="quest-current" :class="{ 'is-ready': current.completed }" data-testid="quest-current" :data-quest-id="current.id">
       <div class="quest-title">{{ t(`quests.items.${current.id}.title`) }}</div>
-      <div class="quest-hint">{{ t(`quests.items.${current.id}.hint`) }}</div>
+      <div ref="hintEl" class="quest-hint" :class="{ clamped: isCompact && !hintOpen }">{{ t(`quests.items.${current.id}.hint`) }}</div>
+      <button
+        v-if="isCompact && (hintOverflows || hintOpen)"
+        type="button"
+        class="quest-more"
+        data-testid="quest-more"
+        :aria-expanded="hintOpen"
+        @click="hintOpen = !hintOpen"
+      >
+        {{ hintOpen ? t('quests.less') : t('quests.more') }}
+      </button>
+      <QuestProgress v-if="currentProgress" :kind="currentProgress.kind" :progress="currentProgress.progress" />
       <div class="quest-footer">
-        <span class="quest-reward" :aria-label="t('quests.rewardLabel')">
-          <span v-for="kind in REWARD_KINDS" :key="kind" class="reward-item" :title="resourceName(kind)">
-            <span class="hex-icon" :style="{ background: `var(--${kind})` }" />{{ current.reward[kind] }}
-          </span>
-        </span>
+        <QuestReward :quest="current" />
         <button
           v-if="current.completed"
           type="button"
@@ -122,11 +168,7 @@ async function claim(q: QuestResponse) {
       <div v-for="q in alsoReady" :key="q.id" class="quest-row" data-testid="quest-ready-row" :data-quest-id="q.id">
         <div class="quest-row-main">
           <div class="quest-row-title">{{ t(`quests.items.${q.id}.title`) }}</div>
-          <span class="quest-reward">
-            <span v-for="kind in REWARD_KINDS" :key="kind" class="reward-item" :title="resourceName(kind)">
-              <span class="hex-icon" :style="{ background: `var(--${kind})` }" />{{ q.reward[kind] }}
-            </span>
-          </span>
+          <QuestReward :quest="q" />
           <div v-if="overflows(q)" class="quest-note">{{ t('quests.overflowNote') }}</div>
         </div>
         <button type="button" class="claim-button" :disabled="busyId !== null" @click="claim(q)">
@@ -135,14 +177,22 @@ async function claim(q: QuestResponse) {
       </div>
     </div>
 
+    <div v-if="nextUp" class="quest-also" data-testid="quest-next-up" :data-quest-id="nextUp.id">
+      <div class="quest-also-label">{{ t('quests.nextUp') }}</div>
+      <div class="quest-row-title">{{ t(`quests.items.${nextUp.id}.title`) }}</div>
+      <div class="quest-hint">{{ t(`quests.items.${nextUp.id}.hint`) }}</div>
+      <QuestProgress v-if="nextUpProgress" :kind="nextUpProgress.kind" :progress="nextUpProgress.progress" />
+      <div class="quest-next-reward"><QuestReward :quest="nextUp" /></div>
+    </div>
+
     <div v-if="error" class="quest-error" role="alert" data-testid="quest-error">{{ error }}</div>
   </aside>
+  </Transition>
 </template>
 
 <style scoped>
-/* Bottom-left of the settlement view: the queue/expansion cards hang from the
-   top-left, the army panel sits bottom-right, and the bottom bar of a
-   bottom-docked mobile HUD is cleared through --hud-inset-bottom (MapView). */
+/* Phones: a strip / card at the bottom-left of the settlement view, the bottom bar of a bottom-docked HUD cleared through
+   --hud-inset-bottom (MapView). Desktop: one of the dockable panels; HudPanelDock overrides this positioning. */
 .quest-tray {
   position: absolute;
   /* `--hud-inset-left` is the landscape rail's width (0 everywhere else): the
@@ -207,25 +257,6 @@ async function claim(q: QuestResponse) {
   gap: 8px;
   margin-top: 8px;
 }
-.quest-reward {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-}
-.reward-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.hex-icon {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
-}
 .claim-button {
   flex: none;
   padding: 5px 12px;
@@ -278,6 +309,9 @@ async function claim(q: QuestResponse) {
   font-size: 13px;
   color: var(--text);
 }
+.quest-next-reward {
+  margin-top: 6px;
+}
 
 /* Mobile: a full-width strip along the bottom edge (above a bottom-docked
    HUD bar) instead of a 280px card, and the hint drops to a single line so it
@@ -294,10 +328,10 @@ async function claim(q: QuestResponse) {
     padding-bottom: 5px;
     margin-bottom: 6px;
   }
-  .quest-hint {
+  .quest-hint.clamped {
     display: -webkit-box;
-    -webkit-line-clamp: 1;
-    line-clamp: 1;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
@@ -305,7 +339,7 @@ async function claim(q: QuestResponse) {
     margin-top: 6px;
   }
 }
-/* Phones: the collapsed tray, a round quest button in the same corner. */
+/* Phones: the collapsed tray, a peek strip in the same corner. */
 .quest-toggle {
   position: absolute;
   /* The corner itself, not right of the landscape rail like the open card:
@@ -314,37 +348,84 @@ async function claim(q: QuestResponse) {
   /* 20px, not 12: clear of the demo-mode tag in the very corner. */
   bottom: calc(20px + var(--hud-inset-bottom, 0px) + env(safe-area-inset-bottom, 0px));
   z-index: 10;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border-radius: 50%;
-  background: rgba(6, 12, 16, 0.94);
+  width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  max-width: 360px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 12px;
+  background: var(--panel-bg);
   border: 1px solid var(--panel-border);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+  font: inherit;
+  color: var(--text);
+  text-align: left;
   cursor: pointer;
 }
 .quest-icon {
   width: 22px;
   height: 22px;
+  flex: none;
+  --quest-icon-stroke: var(--gold);
+  --quest-icon-width: 1.6;
 }
-.quest-icon path {
-  fill: none;
-  stroke: var(--gold);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.strip-text {
+  flex: 1;
+  min-width: 0;
+}
+.strip-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strip-chevron {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 4px;
+  border-left: 2px solid var(--muted);
+  border-top: 2px solid var(--muted);
+  transform: translateY(2px) rotate(45deg);
+}
+.quest-more {
+  display: block;
+  margin: 2px 0 0 auto;
+  padding: 6px 0 6px 10px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gold);
+  cursor: pointer;
+}
+.quest-swap-enter-active,
+.quest-swap-leave-active {
+  transition: opacity 0.15s ease;
+}
+.quest-swap-enter-from,
+.quest-swap-leave-to {
+  opacity: 0;
+}
+/* The dot sits on the quest icon, not on the strip's corner. */
+.quest-icon-wrap {
+  position: relative;
+  flex: none;
+  display: grid;
 }
 .quest-dot {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: -3px;
+  right: -4px;
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: #e5533d;
-  box-shadow: 0 0 0 2px rgba(6, 12, 16, 0.94);
+  box-shadow: 0 0 0 2px var(--panel-bg);
 }
 /* The open card's collapse control: a CSS-drawn chevron (no raw text). */
 .quest-collapse {

@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Asp.Versioning;
 using Asp.Versioning.Builder;
+using Bjarnoy.Api.Auth.ApiKeys;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Services;
@@ -25,11 +26,16 @@ public static class AdminUserEndpoints
             .WithApiVersionSet(versionSet)
             .HasApiVersion(new ApiVersion(1, 0))
             .WithTags("Admin", "Users")
-            .RequireAuthorization("Admin");
+            .RequireAuthorization("Admin")
+            .WithApiKeyFeature(ApiKeyFeature.AdminUsers);
 
         users.MapGet("/", ListUsers)
             .WithName("AdminListUsers")
             .WithSummary("Lists users, paged, with optional search and status filter.");
+
+        users.MapGet("/lookup", LookupUsers)
+            .WithName("AdminLookupUsers")
+            .WithSummary("Account autocomplete: matches user names and also settlement and jarl names, resolved to the owning account.");
 
         users.MapGet("/{userId:guid}", GetUser)
             .WithName("AdminGetUser")
@@ -46,6 +52,20 @@ public static class AdminUserEndpoints
         users.MapPost("/{userId:guid}/premium", SetPremium)
             .WithName("AdminSetUserPremium")
             .WithSummary("Grants or revokes a user's premium flag (gates the fight simulator).");
+
+        users.MapPost("/{userId:guid}/two-factor/reset", ResetTwoFactor)
+            .WithName("AdminResetUserTwoFactor")
+            .WithSummary("Turns a user's two-factor off (lost authenticator and recovery codes), clears its secret and recovery codes and revokes the user's sessions.")
+            // Not for API keys: a key must not be able to lower an account's protection.
+            .ApiKeyForbidden();
+
+        users.MapPost("/{userId:guid}/renown", SetRenown)
+            .WithName("AdminSetUserRenown")
+            .WithSummary("Sets a user's renown total (the account-level figure that gates founding more settlements).");
+
+        users.MapPost("/{userId:guid}/extra-queue-slots", SetExtraQueueSlots)
+            .WithName("AdminSetUserExtraQueueSlots")
+            .WithSummary("Sets a user's extra waiting-queue slots: places added to the waiting build queue of every settlement the user owns, with or without premium.");
 
         return app;
     }
@@ -76,6 +96,17 @@ public static class AdminUserEndpoints
         ];
 
         return TypedResults.Ok(new PagedAdminUsersResponse(items, result.TotalCount, effectivePage, effectivePageSize));
+    }
+
+    private static async Task<Ok<IReadOnlyList<AdminUserLookupResponse>>> LookupUsers(
+        string? q,
+        int? limit,
+        UserService userService,
+        CancellationToken cancellationToken)
+    {
+        var matches = await userService.LookupAsync(q, limit is > 0 and <= 25 ? limit.Value : 10, cancellationToken);
+        IReadOnlyList<AdminUserLookupResponse> items = [.. matches.Select(AdminUserLookupResponse.From)];
+        return TypedResults.Ok(items);
     }
 
     private static async Task<Results<Ok<AdminUserDetailResponse>, NotFound>> GetUser(
@@ -180,6 +211,74 @@ public static class AdminUserEndpoints
         ArgumentNullException.ThrowIfNull(request);
 
         var (outcome, user) = await userService.SetPremiumAsync(userId, request.IsPremium, cancellationToken);
+
+        if (outcome == UserEditOutcome.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var settlementCount = await userService.GetSettlementCountAsync(userId, cancellationToken);
+        return TypedResults.Ok(AdminUserResponse.From(user!, settlementCount));
+    }
+
+    private static async Task<Results<NoContent, NotFound>> ResetTwoFactor(
+        Guid userId,
+        TwoFactorService twoFactor,
+        ClaimsPrincipal principal,
+        CancellationToken cancellationToken)
+    {
+        // The "Admin" policy already requires a valid, authenticated JWT, so NameIdentifier is always present here.
+        var actingUserId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
+
+        return await twoFactor.ResetAsync(userId, actingUserId, cancellationToken)
+            ? TypedResults.NoContent()
+            : TypedResults.NotFound();
+    }
+
+    private static async Task<Results<Ok<AdminUserResponse>, NotFound, ValidationProblem>> SetRenown(
+        Guid userId,
+        SetUserRenownRequest request,
+        UserService userService,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (!double.IsFinite(request.Renown) || request.Renown < 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(request.Renown)] = ["Renown must be a number of zero or more."],
+            });
+        }
+
+        var (outcome, user) = await userService.SetRenownAsync(userId, request.Renown, cancellationToken);
+
+        if (outcome == UserEditOutcome.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+
+        var settlementCount = await userService.GetSettlementCountAsync(userId, cancellationToken);
+        return TypedResults.Ok(AdminUserResponse.From(user!, settlementCount));
+    }
+
+    private static async Task<Results<Ok<AdminUserResponse>, NotFound, ValidationProblem>> SetExtraQueueSlots(
+        Guid userId,
+        SetUserExtraQueueSlotsRequest request,
+        UserService userService,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.ExtraQueueSlots < 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(request.ExtraQueueSlots)] = ["Extra queue slots must be a whole number of zero or more."],
+            });
+        }
+
+        var (outcome, user) = await userService.SetExtraQueueSlotsAsync(userId, request.ExtraQueueSlots, cancellationToken);
 
         if (outcome == UserEditOutcome.NotFound)
         {

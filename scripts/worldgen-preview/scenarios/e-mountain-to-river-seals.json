@@ -3,49 +3,49 @@
  "title": "a five-hex wall from a mountain to a wide river seals the land behind it: no route in",
  "seed": 11,
  "radius": 1000,
- "generation": {
+ "generation": { "generationVersion": 1,
   "islandCellSize": 260,
   "islandMaxReach": 0,
   "islandMinGap": 0,
   "islandLargeShare": 0.12
  },
  "window": {
-  "q": -50,
-  "r": -332,
+  "q": -52,
+  "r": -327,
   "size": 24
  },
  "px": 36,
  "walls": [
   [
+   -54,
+   -325
+  ],
+  [
+   -53,
+   -326
+  ],
+  [
    -52,
-   -330
+   -327
   ],
   [
    -51,
-   -331
+   -328
   ],
   [
    -50,
-   -332
-  ],
-  [
-   -49,
-   -333
-  ],
-  [
-   -48,
-   -334
+   -329
   ]
  ],
  "routes": [
   {
    "from": [
-    -49,
-    -332
+    -52,
+    -328
    ],
    "to": [
-    -50,
-    -333
+    -51,
+    -327
    ],
    "army": "enemy"
   }
