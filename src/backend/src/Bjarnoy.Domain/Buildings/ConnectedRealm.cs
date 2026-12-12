@@ -28,15 +28,18 @@ public sealed class ConnectedRealm
     private readonly List<(HexCoord Centre, int Radius)> _allDiscs;
     private readonly HashSet<(Guid SettlementId, HexCoord Coord)> _connectedTowers;
     private readonly Func<HexCoord, bool>? _holds;
+    private readonly Func<Guid, IEnumerable<HexCoord>>? _heldHexesOf;
 
     private ConnectedRealm(
         Dictionary<Guid, List<(HexCoord Centre, int Radius)>> discsBySettlement,
         HashSet<(Guid SettlementId, HexCoord Coord)> connectedTowers,
-        Func<HexCoord, bool>? holds = null)
+        Func<HexCoord, bool>? holds = null,
+        Func<Guid, IEnumerable<HexCoord>>? heldHexesOf = null)
     {
         _discsBySettlement = discsBySettlement;
         _connectedTowers = connectedTowers;
         _holds = holds;
+        _heldHexesOf = heldHexesOf;
         _allDiscs = [.. discsBySettlement.Values.SelectMany(d => d)];
     }
 
@@ -72,6 +75,15 @@ public sealed class ConnectedRealm
             ? _allDiscs.Any(d => d.Centre.DistanceTo(coord) <= d.Radius)
             : Territory.Claims(_allDiscs, coord, giants);
     }
+
+    /// <summary>
+    /// The hexes <paramref name="settlementId"/> holds: those the realm holds whose holder settlement it is (the realm's oldest
+    /// settlement whose connected claim covers the hex). A realm made by <see cref="Resolve"/> holds every hex inside its discs.
+    /// </summary>
+    public IEnumerable<HexCoord> HeldHexesOf(Guid settlementId) =>
+        _heldHexesOf is not null
+            ? _heldHexesOf(settlementId)
+            : DiscsOf(settlementId).SelectMany(d => d.Centre.WithinRadius(d.Radius)).Distinct();
 
     /// <summary>Same as <see cref="Holds"/>: the hex is held by the realm.</summary>
     public bool Covers(HexCoord coord) => Holds(coord);
@@ -117,7 +129,7 @@ public sealed class ConnectedRealm
             }
         }
 
-        return new ConnectedRealm(discs, connected, hex => claims.Holds(key, hex));
+        return new ConnectedRealm(discs, connected, hex => claims.Holds(key, hex), claims.HeldHexesOf);
     }
 
     /// <summary>Resolves one player's settlements on one island.</summary>

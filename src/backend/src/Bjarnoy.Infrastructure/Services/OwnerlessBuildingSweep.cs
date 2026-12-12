@@ -13,8 +13,8 @@ namespace Bjarnoy.Infrastructure.Services;
 public static class OwnerlessBuildingSweep
 {
     /// <summary>
-    /// Hands every building of <paramref name="worldId"/> that belongs to no one and lies inside a settlement's claim to the oldest
-    /// such settlement and, with <paramref name="decay"/>, lets the others lose their levels (removed at level 0, a foundation at once).
+    /// Hands every building of <paramref name="worldId"/> that belongs to no one and lies on ground a realm holds to that realm's
+    /// settlement that covers it (the stored claims, <see cref="RealmClaims"/>) and, with <paramref name="decay"/>, lets the others lose their levels (removed at level 0, a foundation at once).
     /// A taken building keeps its outside-the-realm mark: the new owner's next realm step (<c>Settlement.ApplyRealmState</c>) clears it
     /// and re-rates the settlement, the one path every return to a realm goes through. Saves when anything changed.
     /// </summary>
@@ -40,19 +40,13 @@ public static class OwnerlessBuildingSweep
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToLookup(r => r.BuildingId!.Value);
 
-        var realms = await PlayerRealms.ForWorldAsync(dbContext, worldId, now, cancellationToken).ConfigureAwait(false);
-        var founded = await dbContext.Settlements
-            .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new { s.Id, s.FoundedAt })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var candidates = founded.Select(s => new TakeoverCandidate(s.Id, s.FoundedAt, realms[s.Id].DiscsOf(s.Id))).ToList();
+        var holders = (await PlayerRealms.ResolveWorldAsync(dbContext, worldId, now, giants, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
 
         var takers = new HashSet<Guid>();
         foreach (var row in rows)
         {
             var building = row.ToPlacedBuilding();
-            if (OwnerlessBuildings.TakenBy(building.Coord, candidates, giants) is { } taker)
+            if (OwnerlessBuildings.TakenBy(building.Coord, holders) is { } taker)
             {
                 row.OutsideRealmSince ??= now;
                 row.TakeOver(taker);

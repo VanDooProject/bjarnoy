@@ -572,7 +572,7 @@ public class ArmyAttackTests
         var decision = TestArmy.PlanDispatch(
             settlement, [new UnitStack(UnitType.Karve, 5)], 100, [], TargetHex, T0,
             Guid.CreateVersion7(), TerrainAt, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetBuildingCoord: TargetHex, targetClaimDiscs: [(TargetHex, 0)]);
+            targetBuildingCoord: TargetHex, targetHolds: h => h.DistanceTo(TargetHex) <= 0);
 
         Assert.True(decision.Accepted, $"expected accept, got {decision.Rejection}");
     }
@@ -587,7 +587,7 @@ public class ArmyAttackTests
         var decision = TestArmy.PlanDispatch(
             settlement, [new UnitStack(UnitType.Karve, 5)], 100, [], TargetHex, T0,
             Guid.CreateVersion7(), TerrainAt, ArmyMission.Attack, Guid.CreateVersion7(),
-            targetBuildingCoord: TargetHex, targetClaimDiscs: [(TargetHex, 0)]);
+            targetBuildingCoord: TargetHex, targetHolds: h => h.DistanceTo(TargetHex) <= 0);
 
         Assert.Equal(DispatchRejection.FleetTargetBuildingNotOnShore, decision.Rejection);
     }

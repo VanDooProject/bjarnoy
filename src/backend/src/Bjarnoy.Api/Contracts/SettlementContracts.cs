@@ -440,7 +440,9 @@ public sealed record SettlementResponse(
             [.. store.Realm.SettlementIds
                 .OrderBy(other => other == entity.Id ? 0 : 1)
                 .Select(other => new RealmMemberResponse(
-                    other, [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))]))],
+                    other,
+                    [.. store.Realm.DiscsOf(other).Select(d => new ClaimDiscResponse(d.Centre.Q, d.Centre.R, d.Radius))],
+                    HexRunResponse.From(store.Realm.HeldHexesOf(other))))],
             realmId,
             [.. component]);
     }
@@ -461,7 +463,10 @@ public sealed record GarrisonSpotResponse(
 public sealed record ClaimDiscResponse(int Q, int R, int Radius);
 
 /// <summary>One settlement of the owner's realm and the connected claim discs it contributes (longhouse disc first).</summary>
-public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs);
+/// <param name="SettlementId">The settlement.</param>
+/// <param name="Discs">Its connected claim discs (vision and previews), longhouse disc first.</param>
+/// <param name="Held">The hexes it holds (<c>docs/tech/realm-claims.md</c>): the part of its discs the realm owns under the first-claim rule.</param>
+public sealed record RealmMemberResponse(Guid SettlementId, IReadOnlyList<ClaimDiscResponse> Discs, IReadOnlyList<HexRunResponse> Held);
 
 /// <param name="Running">Whether game time is advancing.</param>
 /// <param name="AcceptsCommands">Whether new actions are being taken.</param>

@@ -51,3 +51,40 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   stored coverage with `now` = the game time of the request.
 - `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
   `RealmDecay.IsInside` and the tower limit (`Settlement.TowersHeld`).
+
+## Readers (who asks "who holds this hex")
+
+Every reader resolves once per request against the stored coverage, read-only, `now` = game time of the request
+(`PlayerRealms.ResolveWorldAsync` -> `ResolvedClaims(Realms, Holders)`; `Holders` is a `ClaimHolders`, the claims of every island).
+
+- `TerritoryHolders.HolderOf` / `WorldTerritory`: the holder of a hex is `RealmClaims.TryGetHolder` (realm + settlement); the defence bonus is
+  `FieldBattleResolver.ClaimAt` for that settlement. There is no "oldest settlement id wins" any more; a beach camp's hex is the camp's
+  (already in `RealmClaims`).
+- Fleet target (`ArmyService.ResolveTargetSettlementAsync` -> `Army.PlanDispatch(targetHolds)`): the building the fleet is sent at must be a
+  hex the target's realm holds (`ConnectedRealm.Holds`) and on its shore.
+- Ownerless buildings (`OwnerlessBuildings.TakenBy`, `OwnerlessBuildingSweep`): the holder settlement of the realm that holds the hex takes it;
+  a hex no realm holds has no taker.
+- Wildlife camps (`RealmIndex.InsideRealm`, `CampService.LoadRealmAsync`): inside a realm = some realm holds the hex.
+- Link detection (`LinkedGroups.Components`, `LinkedGroups.RealmIds`, `LinkedStore.BookingMemberFor`, `LinkedRealmNames`): a member's claimed
+  hexes are the hexes of its active discs that its realm holds; ground another realm claimed first does not link. The `realmId` the lists
+  send is the oldest member of the linked group over these claims.
+- Vision (`ExploredAreaService.AddVision`) and rival reveal (`RivalVisibility.ClaimDiscs`): the active discs of the claims (a tower counts when
+  `IsTowerConnected`).
+- Founding spacing (`Founding`, `SettlementService.GetForeignClaimDiscsAsync`, `WorldService.GetSpawnCapacityAsync`,
+  `PlotReservationService`) stays disc-based on purpose (a distance rule, not a holder rule) but reads the claims' active discs (connected
+  towers).
+
+## For the map
+
+- `GET /worlds/{worldId}/claim-holders` (caller must resolve to a realm): the holder of every held hex in the caller's visible area (the
+  `RivalVisibility` rule: `ExploredAreaService.VisibleAmongAsync`), the caller's own ground included. Shape:
+
+  ```json
+  { "holders": [ { "settlementId": "...", "realmId": "...", "runs": [ { "q": -3, "r": 0, "length": 7 } ] } ] }
+  ```
+
+  One entry per holder settlement; `realmId` is its linked group's oldest member (the key the client draws a rival border by); a run is the
+  hexes `(q .. q + length - 1, r)`. A hex no realm holds is in no entry.
+- `GET /settlements/{id}` (`realm[]`): every member keeps `discs` (vision, previews) and gets `held`, the same run encoding: the hexes it holds
+  (the holder settlement of a hex is the realm's oldest settlement whose active disc covers it).
+- Unchanged and still used: `claimRadius`, `outsideRealm`, `realm[].discs`.

@@ -72,48 +72,20 @@ public sealed class CampService(WorldDbContext dbContext)
     }
 
     /// <summary>
-    /// The world's realms and buildings (<see cref="RealmIndex"/>), built from every settlement's centre and
-    /// standing buildings.
+    /// The world's realms and buildings (<see cref="RealmIndex"/>): inside a realm is a hex some realm holds (the stored claims,
+    /// read-only, <paramref name="now"/> = game time of the request), and every standing building counts.
     /// </summary>
-    public async Task<RealmIndex> LoadRealmAsync(Guid worldId, CancellationToken cancellationToken = default)
+    public async Task<RealmIndex> LoadRealmAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var settlements = await _dbContext.Settlements
+        var holders = (await PlayerRealms.ResolveWorldAsync(_dbContext, worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false)).Holders;
+
+        // Every building stands on its hex, one that belongs to no one too (it claims nothing).
+        var standing = await _dbContext.PlacedBuildings
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new
-            {
-                s.Id,
-                s.UserId,
-                s.OwnerId,
-                s.IslandId,
-                s.CentreQ,
-                s.CentreR,
-                Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
-            })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var rows = settlements
-            .Select(s => new PlayerRealms.Row(
-                s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
-                [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
-            .ToList();
-        var realms = PlayerRealms.Resolve(rows);
-
-        var realm = new RealmIndex();
-        foreach (var row in rows)
-        {
-            realm.Add(realms[row.Id].DiscsOf(row.Id), row.Buildings);
-        }
-
-        // A building that belongs to no one still stands on its hex (and claims nothing).
-        var ownerless = await _dbContext.PlacedBuildings
-            .AsNoTracking()
-            .Where(b => b.SettlementId == null && b.Island!.WorldId == worldId)
+            .Where(b => b.Island!.WorldId == worldId)
             .Select(b => new { b.Q, b.R, b.Type, b.Level })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        realm.Add([], [.. ownerless.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]);
-
-        return realm;
+        return new RealmIndex().Add(holders, standing.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level)));
     }
 
     /// <summary>
@@ -129,7 +101,7 @@ public sealed class CampService(WorldDbContext dbContext)
             return CampIndex.Empty;
         }
 
-        var realm = await LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realm = await LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
         return CampIndex.Blocking(camps.Select(c => (c.Camp, c.State)), now, realm.InsideRealm);
     }
 

@@ -29,6 +29,7 @@ public sealed class RealmClaims
     private readonly Dictionary<RealmKey, HashSet<HexCoord>> _reach;
     private readonly Dictionary<Guid, List<(HexCoord Centre, int Radius)>> _discs;
     private readonly HashSet<(Guid SettlementId, HexCoord Tower)> _connectedTowers;
+    private readonly Lazy<ILookup<Guid, HexCoord>> _heldBy;
 
     private RealmClaims(
         Dictionary<HexCoord, (RealmKey, Guid)> holders,
@@ -41,6 +42,7 @@ public sealed class RealmClaims
         _reach = reach;
         _discs = discs;
         _connectedTowers = connectedTowers;
+        _heldBy = new Lazy<ILookup<Guid, HexCoord>>(() => holders.ToLookup(h => h.Value.Item2, h => h.Key));
         Coverage = coverage;
     }
 
@@ -61,6 +63,13 @@ public sealed class RealmClaims
         settlementId = default;
         return false;
     }
+
+    /// <summary>Every held hex with its realm and holder settlement (the ground the map draws).</summary>
+    public IEnumerable<(HexCoord Hex, RealmKey Realm, Guid SettlementId)> Holders() =>
+        _holders.Select(h => (h.Key, h.Value.Realm, h.Value.SettlementId));
+
+    /// <summary>The hexes whose holder settlement is <paramref name="settlementId"/>.</summary>
+    public IEnumerable<HexCoord> HeldHexesOf(Guid settlementId) => _heldBy.Value[settlementId];
 
     /// <summary>Whether <paramref name="realm"/> holds <paramref name="hex"/> (it is the holder).</summary>
     public bool Holds(RealmKey realm, HexCoord hex) => _holders.TryGetValue(hex, out var h) && h.Realm == realm;

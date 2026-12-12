@@ -219,8 +219,8 @@ public sealed class LinkedStore
 
     /// <summary>
     /// The member a build on <paramref name="coord"/> is booked on: the member of <paramref name="requestedId"/>'s component
-    /// that already has a building or queued order there; otherwise the oldest member whose own realm claims the hex; otherwise
-    /// the requested member.
+    /// that already has a building or queued order there; otherwise the oldest member that holds the hex (the realm holds it and the
+    /// member's own connected claim covers it); otherwise the requested member.
     /// </summary>
     public Guid BookingMemberFor(Guid requestedId, HexCoord coord)
     {
@@ -233,7 +233,9 @@ public sealed class LinkedStore
             return holder.Id;
         }
 
-        var claimant = component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants));
+        var claimant = Realm.Holds(coord)
+            ? component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants))
+            : null;
         return claimant?.Id ?? requestedId;
     }
 

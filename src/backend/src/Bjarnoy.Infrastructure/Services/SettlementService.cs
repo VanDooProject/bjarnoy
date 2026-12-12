@@ -389,13 +389,16 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // A neighbour's towers can be connected through another settlement of the same player (the chain rule), so its
-        // claim discs come from the whole realm, not from the one settlement alone.
+        // claim discs come from the whole realm, not from the one settlement alone: the active discs of the stored claims.
         var neighbourRows = neighbours
             .Select(n => new PlayerRealms.Row(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var neighbourRealms = PlayerRealms.Resolve(neighbourRows);
+        var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
+            _dbContext, worldId, neighbourRows,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            giants: null, cancellationToken).ConfigureAwait(false)).Realms;
         var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
@@ -1946,7 +1949,7 @@ public sealed class SettlementService(
             {
                 var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
 
-                // Buildings that belong to no one first: the ones a realm reaches go to the oldest settlement covering them (its realm step
+                // Buildings that belong to no one first: the ones a realm reaches go to the holder settlement of the realm that holds their hex (its realm step
                 // is due below, so it is applied in this same pass), the others lose a level per interval.
                 if (await OwnerlessBuildingSweep.AnyAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false))
                 {

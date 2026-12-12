@@ -52,7 +52,7 @@ public class FleetDepartureTests
         TestArmy.PlanDispatch(
             settlement, [new UnitStack(UnitType.Karve, 5)], 100, [], CoastalTarget, T0,
             Guid.CreateVersion7(), Strait, ArmyMission.Raid, Guid.CreateVersion7(),
-            targetBuildingCoord: CoastalTarget, targetClaimDiscs: [(CoastalTarget, 3)]);
+            targetBuildingCoord: CoastalTarget, targetHolds: h => h.DistanceTo(CoastalTarget) <= 3);
 
     private static Bjarnoy.Domain.Movement.Movement MovementOf(Army army) => ((ArmyLocation.InTransit)army.Location).Movement;
 
