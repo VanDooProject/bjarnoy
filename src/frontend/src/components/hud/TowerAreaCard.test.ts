@@ -51,7 +51,7 @@ describe('TowerAreaCard', () => {
 
   it('says a cut-off tower claims and sees nothing, without numbers', () => {
     const wrapper = card(areaOf(4, false));
-    expect(wrapper.get('[data-testid="tower-card-cut-off"]').text()).toContain('Cut off from your longhouses');
+    expect(wrapper.get('[data-testid="tower-card-cut-off"]').text()).toContain('cut off from your longhouses');
     expect(wrapper.find('[data-testid="tower-card-rows"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="tower-card-next"]').exists()).toBe(false);
   });

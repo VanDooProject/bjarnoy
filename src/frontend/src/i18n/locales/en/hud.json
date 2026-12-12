@@ -844,6 +844,6 @@
     "nextClaim": "claim {count} ring | claim {count} rings",
     "nextVision": "vision {count} ring | vision {count} rings",
     "nextDefence": "defence +{percent}%",
-    "cutOff": "Cut off from your longhouses: this tower claims and sees nothing."
+    "cutOff": "This tower is cut off from your longhouses. It claims and sees nothing."
   }
 }

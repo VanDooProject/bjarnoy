@@ -844,6 +844,6 @@
     "nextClaim": "Anspruch {count} Ring | Anspruch {count} Ringe",
     "nextVision": "Sicht {count} Ring | Sicht {count} Ringe",
     "nextDefence": "Verteidigung +{percent} %",
-    "cutOff": "Von deinen Langhäusern abgeschnitten: Dieser Turm beansprucht nichts und sieht nichts."
+    "cutOff": "Dieser Turm ist von deinen Langhäusern abgeschnitten. Er beansprucht nichts und sieht nichts."
   }
 }
