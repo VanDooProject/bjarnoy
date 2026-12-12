@@ -3421,11 +3421,9 @@ export class HexMapRenderer {
     const waterDelta = this.slowMotionClock.step(this.app!.ticker.deltaMS);
     // waterDebugTuning.mapAnimationSpeed: debug playback speed of every map animation (1 ships), so they all slow down together.
     if (waterDelta !== null) this.mapAnimMs += waterDelta * waterDebugTuning.mapAnimationSpeed;
-    if (motionDelta !== null) {
-      this.motionNowMs = performance.now();
-      this.advanceTopAnimations(clampAnimationDeltaMs(motionDelta) * waterDebugTuning.mapAnimationSpeed);
-    }
+    if (motionDelta !== null) this.motionNowMs = performance.now();
     if (waterDelta !== null) {
+      this.advanceTopAnimations(clampAnimationDeltaMs(waterDelta) * waterDebugTuning.mapAnimationSpeed);
       this.lakeClockMs = this.animClockMs;
       this.slowMotionNowMs = performance.now();
     }

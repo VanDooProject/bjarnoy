@@ -226,9 +226,9 @@ describe('MotionClock', () => {
     expect(stepsOver(1000 / 144, 11)).toEqual([0, 5, 10]);
   });
 
-  it('steps the slow motion every sixth tick at 60 Hz and every fourteenth at 144 Hz (10 fps)', () => {
-    expect(stepsOver(1000 / 60, 13, SLOW_MOTION_STEP_MS)).toEqual([0, 6, 12]);
-    expect(stepsOver(1000 / 144, 31, SLOW_MOTION_STEP_MS)).toEqual([0, 14, 28]);
+  it('steps the shared motion every fifth tick at 60 Hz and every twelfth at 144 Hz (12 fps)', () => {
+    expect(stepsOver(1000 / 60, 11, SLOW_MOTION_STEP_MS)).toEqual([0, 5, 10]);
+    expect(stepsOver(1000 / 144, 25, SLOW_MOTION_STEP_MS)).toEqual([0, 12, 24]);
   });
 
   it('returns the accumulated delta', () => {
