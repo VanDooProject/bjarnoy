@@ -16,7 +16,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ConversationEndpointsTests : IAsyncLifetime
 {
-    private readonly SqliteApiFixture _fixture = new();
+    private readonly ApiFixture _fixture = new();
     private ConversationTestKit _kit = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -728,7 +728,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         Assert.Equal("battle", shared.Kind);
         // The world the report is from, so a viewer in another world is not sent to its coordinates on their own map.
         Assert.Equal(worldId, shared.WorldId);
-        var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(SqliteApiFixture.StrictJson)!;
+        var dto = ((JsonElement)shared.Report).Deserialize<BattleReportResponse>(ApiFixture.StrictJson)!;
         Assert.Equal(report, dto.Id);
         Assert.Equal("attacker", dto.ViewerSide);
 
@@ -791,7 +791,7 @@ public sealed class ConversationEndpointsTests : IAsyncLifetime
         using var reader = _kit.As(friend);
         var tradeCard = await reader.GetAsync($"/api/v1/conversations/{chatId}/attachments/{two.Attachments[1].AttachmentId}", Ct);
         var dto = ((JsonElement)(await tradeCard.ReadStrictAsync<SharedReportResponse>(Ct)).Report)
-            .Deserialize<TradeReportResponse>(SqliteApiFixture.StrictJson)!;
+            .Deserialize<TradeReportResponse>(ApiFixture.StrictJson)!;
         Assert.Equal("acceptor", dto.ViewerSide);
     }
 

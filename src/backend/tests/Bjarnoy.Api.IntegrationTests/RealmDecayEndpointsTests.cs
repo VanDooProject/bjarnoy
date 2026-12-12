@@ -23,7 +23,7 @@ public sealed class RealmDecayEndpointsTests : IAsyncLifetime
     private const string OwnerId = "ulf-player";
     private const int LumberjackLevel = 3;
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -91,7 +91,7 @@ public sealed class RealmDecayEndpointsTests : IAsyncLifetime
     }
 
     private static Task<SettlementResponse> ReadAsync(Scene scene) =>
-        scene.Client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.Settlement.Id}", SqliteApiFixture.StrictJson, Ct)!;
+        scene.Client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.Settlement.Id}", ApiFixture.StrictJson, Ct)!;
 
     private async Task RazeTowerAsync(Scene scene)
     {

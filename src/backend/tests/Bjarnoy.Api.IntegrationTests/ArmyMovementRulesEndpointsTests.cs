@@ -23,7 +23,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -103,9 +103,51 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         var refused = await client.PostJsonAsync($"/api/v1/settlements/{settlement.Id}/armies", ToTarget(), Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.Equal("No land route: mountains and wide rivers can't be crossed.", problem!.Detail);
         Assert.Equal("UnreachableLeg", problem.Extensions["rejection"]?.ToString());
+    }
+
+    [Fact]
+    public async Task A_move_without_provisions_onto_its_own_garrison_spot_is_home_again_at_once_and_answers_with_the_army()
+    {
+        using var client = _factory.CreateClient();
+        var world = await _factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
+        var islands = await client.GetFullIslandsAsync(world.Id, Ct);
+        var island = islands!.Where(i => i.StartPositions.Count > 3).OrderByDescending(i => i.TileCount).First();
+        var plot = island.StartPositions[0];
+
+        var ownerId = Unique("local-owner-");
+        var settlement = await (await client.PostJsonAsync(
+            $"/api/v1/worlds/{world.Id}/settlements",
+            new FoundSettlementRequest(island.Id, plot.Q, plot.R, "Bjornstad", "Ulf", ownerId), Ct))
+            .ReadStrictAsync<SettlementResponse>(Ct);
+        var player = await (await client.PostJsonAsync(
+            "/api/v1/auth/register", new RegisterRequest(Unique("ulf-"), "correct-horse-battery", ownerId), Ct))
+            .ReadStrictAsync<AuthResponse>(Ct);
+        Authorize(client, player.AccessToken);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            db.UnitStacks.Add(new UnitStackEntity
+            {
+                SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = Bjarnoy.Domain.Units.UnitType.Spearman, Count = 3,
+            });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var dispatched = await client.PostJsonAsync(
+            $"/api/v1/settlements/{settlement.Id}/armies",
+            new DispatchArmyRequest([new(settlement.Spot(), [new UnitCountRequest("spearman", 1)])], null, settlement.Spot(), 0),
+            Ct);
+
+        // The march has no length and no food to stand anywhere: the army is folded back into the garrison by the read that
+        // builds the answer, which describes the army as it was dispatched.
+        Assert.True(dispatched.StatusCode == HttpStatusCode.Created, await dispatched.Content.ReadAsStringAsync(Ct));
+        var army = await dispatched.ReadStrictAsync<ArmyResponse>(Ct);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/v1/armies/{army.Id}", Ct)).StatusCode);
+        var home = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlement.Id}", ApiFixture.StrictJson, Ct);
+        Assert.Equal(3, home!.Garrison.Single(g => g.Unit == "spearman").Count);
     }
 
     [Fact]
@@ -135,7 +177,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
             Ct);
 
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.Equal("TooManyWaypoints", problem!.Extensions["rejection"]?.ToString());
         Assert.Equal("Too many waypoints: an order takes at most 5, or 10 with premium.", problem.Detail);
     }
@@ -187,7 +229,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var worldEntity = await db.Worlds.SingleAsync(w => w.Id == world.Id, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
             isLand = hex => sampler.TerrainAt(hex).IsLand();
 
             var coastalWater = start.WithinRadius(40)
@@ -215,12 +257,12 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
 
         var refused = await client.PostJsonAsync($"/api/v1/settlements/{settlement.Id}/armies", Via(exploredWater), Ct);
         Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await refused.Content.ReadFromJsonAsync<ProblemDetails>(ApiFixture.StrictJson, Ct);
         Assert.Equal("WaypointNotLand", problem!.Extensions["rejection"]?.ToString());
 
         var accepted = await client.PostJsonAsync($"/api/v1/settlements/{settlement.Id}/armies", Via(unexploredWater), Ct);
         Assert.True(accepted.IsSuccessStatusCode, await accepted.Content.ReadAsStringAsync(Ct));
-        var army = await accepted.Content.ReadFromJsonAsync<ArmyResponse>(SqliteApiFixture.StrictJson, Ct);
+        var army = await accepted.Content.ReadFromJsonAsync<ArmyResponse>(ApiFixture.StrictJson, Ct);
         var path = army!.Movement!.Path.Select(p => new HexCoord(p.Q, p.R)).ToList();
         Assert.DoesNotContain(unexploredWater, path);
         Assert.All(path, hex => Assert.True(isLand(hex), $"{hex} is not land"));
@@ -239,7 +281,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => new HexCoord(t.Q, t.R), t => t.Terrain);
         var start = new HexCoord(settlement.Q, settlement.R);
 
@@ -249,8 +291,8 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var worldEntity = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
 
         bool Plain(HexCoord c) => terrain.TryGetValue(c, out var t) && t is "grass" or "sand" or "forest" && !rivers.IsRiver(c);
 

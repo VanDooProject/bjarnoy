@@ -31,6 +31,8 @@ const props = defineProps<{
   highlightCoord?: AxialCoord;
   highlightCoords?: AxialCoord[];
   screenBiasX?: number;
+  // Pixels at the bottom the pre-founding preview must stay clear of — see HexMapRendererOptions.screenInsetBottomPx.
+  screenInsetBottomPx?: number;
   // Overrides the container's default fog-matching backdrop — the landing
   // page's preview (water not drawn at all, see HexMapRenderer) needs its
   // own themed backdrop instead, not the light shade tuned to blend with
@@ -99,6 +101,7 @@ const { renderer, loadState, animLoad, mountError, retry: retryMount } = useHexM
   highlightCoord: props.highlightCoord,
   highlightCoords: props.highlightCoords,
   screenBiasX: props.screenBiasX,
+  screenInsetBottomPx: props.screenInsetBottomPx,
   hideSettlementBadge: props.hideSettlementBadge,
   lockCamera: props.lockCamera,
   previewSea: props.previewSea,

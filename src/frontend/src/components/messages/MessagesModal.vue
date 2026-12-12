@@ -4,7 +4,7 @@
 // right one. "New group" sits in the list pane's header (desktop) or under the list (phone).
 // Desktop shows both panes side by side; on a phone the list comes first and picking a conversation shows its thread, with
 // the header's back chevron stepping from the thread back to the list (and only from the list closing the window).
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import RouteModal from '../modal/RouteModal.vue';
@@ -13,6 +13,7 @@ import ConversationThread from './ConversationThread.vue';
 import NewGroupForm from './NewGroupForm.vue';
 import { useMediaQuery } from '../../composables/useMediaQuery';
 import { MOBILE_MODAL_QUERY } from '../../lib/breakpoints';
+import { useMessagesStore } from '../../stores/messages';
 import { NEW_GROUP_ID, messagesLocation, newGroupLocation, openWindow } from '../../lib/modalRoute';
 import type { MessageSchema } from '../../i18n/schema';
 
@@ -22,6 +23,11 @@ const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const isMobile = useMediaQuery(MOBILE_MODAL_QUERY);
 
 const modal = ref<InstanceType<typeof RouteModal> | null>(null);
+
+// A player in no guild can only start a group with nobody: the button is for guild members (once the server has said otherwise it goes).
+const messages = useMessagesStore();
+onMounted(() => void messages.probeGuild());
+const canStartGroup = computed(() => messages.inGuild !== false);
 
 const selected = computed(() => {
   const window = openWindow(route.query);
@@ -55,10 +61,10 @@ function onBack() {
       <aside v-show="!(isMobile && selected)" class="list-pane">
         <div v-if="!isMobile" class="list-head">
           <h2 class="title">{{ t('messages.title') }}</h2>
-          <button type="button" class="new-group" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
+          <button v-if="canStartGroup" type="button" class="new-group" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
         </div>
         <ConversationList :selected-id="conversationId" @open="open" />
-        <button v-if="isMobile" type="button" class="new-group wide" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
+        <button v-if="isMobile && canStartGroup" type="button" class="new-group wide" data-testid="new-group-button" @click="newGroup">{{ t('messages.newGroup.button') }}</button>
       </aside>
       <section v-show="selected || !isMobile" class="thread-pane">
         <NewGroupForm v-if="creating" @created="open" />

@@ -12,9 +12,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// queries, no settle-on-read step, like <see cref="CampReportService"/>. A report belongs to the player
 /// (<see cref="ArmyReportEntity.OwnerId"/>), not to a settlement.
 /// </summary>
-public sealed class ArmyReportService(GameDbContext dbContext)
+public sealed class ArmyReportService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>Stages a report on the context; the caller saves.</summary>
     /// <remarks>The report goes to the army's own owner (<see cref="ArmyEntity.OwnerId"/>), so an army without a home gets one too.</remarks>
@@ -39,7 +39,7 @@ public sealed class ArmyReportService(GameDbContext dbContext)
     public async Task<List<ArmyReportEntity>> GetForPlayerAsync(
         Guid worldId, string ownerId, CancellationToken cancellationToken = default)
     {
-        // Sorted in memory: the SQLite provider cannot ORDER BY a DateTimeOffset column (see BattleReportService).
+        // Sorted in memory: (a leftover from SQLite support; can move into SQL).
         var reports = await _dbContext.ArmyReports
             .AsNoTracking()
             .Include(r => r.UnitLines)

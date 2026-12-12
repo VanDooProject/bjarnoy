@@ -5,10 +5,11 @@ using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.TestSupport;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Npgsql;
 
 namespace Bjarnoy.Api.IntegrationTests;
 
@@ -22,11 +23,12 @@ public sealed class MigrationTests
     [Fact]
     public async Task An_unmigrated_database_reports_every_migration_as_pending()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
 
         var status = await factory.GetMigrationStatusAsync(Ct);
 
-        Assert.False(status.Reachable);
+        // The empty database exists, so it answers; it just has no schema yet.
+        Assert.True(status.Reachable);
         Assert.Empty(status.Applied);
         Assert.NotEmpty(status.Pending);
         Assert.False(status.IsUpToDate);
@@ -35,7 +37,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task Migrating_applies_everything_and_leaves_nothing_pending()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
 
         await factory.MigrateAsync(Ct);
         var status = await factory.GetMigrationStatusAsync(Ct);
@@ -49,7 +51,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task Migrating_twice_is_a_no_op_the_second_time()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
 
         await factory.MigrateAsync(Ct);
         var before = await factory.GetMigrationStatusAsync(Ct);
@@ -125,7 +127,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task Running_the_apply_command_reports_what_it_did_and_exits_zero()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var output = new StringWriter();
 
         var exitCode = await MigrationCommand.RunAsync(
@@ -141,7 +143,7 @@ public sealed class MigrationTests
         // The deployment case: the app migrates in a separate container and so
         // never runs Program.cs's own seeding, which would otherwise leave the
         // server with an empty world list and nothing able to fill it.
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var output = new StringWriter();
 
         var exitCode = await MigrationCommand.RunAsync(
@@ -159,7 +161,7 @@ public sealed class MigrationTests
         // A redeploy runs the migrator again against a database that is already
         // being played in; a second world (or a replaced one) would be a
         // catastrophe rather than a nuisance.
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var first = new StringWriter();
         var firstExitCode = await MigrationCommand.RunAsync(
             factory.Services, MigrationCommandKind.ApplyAndEnsureWorld, first, Ct);
@@ -182,7 +184,7 @@ public sealed class MigrationTests
         // No island fits in radius 1, so every seed the seeding draws comes up
         // empty. The deploy must stop on that and its log must say so, not
         // "No world was created" with no reason.
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var tiny = factory.WithWebHostBuilder(
             b => b.UseSetting(MigrationCommand.DefaultWorldRadiusKey, "1"));
         await using var output = new StringWriter();
@@ -197,7 +199,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task The_status_command_exits_two_while_migrations_are_pending()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var output = new StringWriter();
 
         var exitCode = await MigrationCommand.RunAsync(
@@ -210,7 +212,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task The_status_command_exits_zero_once_the_schema_is_current()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await factory.MigrateAsync(Ct);
         await using var output = new StringWriter();
 
@@ -224,7 +226,7 @@ public sealed class MigrationTests
     [Fact]
     public async Task The_script_command_emits_the_sql_it_would_run()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite();
+        await using var factory = BjarnoyApiFactory.CreateUnmigrated();
         await using var output = new StringWriter();
 
         var exitCode = await MigrationCommand.RunAsync(
@@ -255,12 +257,11 @@ public sealed class MigrationTests
     [Fact]
     public async Task An_existing_in_flight_build_order_survives_the_construction_slots_migration()
     {
-        var file = Path.Combine(Path.GetTempPath(), $"bjarnoy-migration-test-{Guid.CreateVersion7():N}.db");
-        var connectionString = $"Data Source={file}";
+        var connectionString = await PostgresTestServer.Current.CreateEmptyDatabaseAsync();
         try
         {
             var options = new DbContextOptionsBuilder<GameDbContext>()
-                .UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(MigrationAssemblies.Sqlite))
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql))
                 .Options;
 
             await using (var context = new GameDbContext(options))
@@ -271,7 +272,7 @@ public sealed class MigrationTests
                 // AddConstructionSlots — the last one where build_orders'
                 // StartedAt/CompletesAt are still NOT NULL and QueuedAt/
                 // BaseDuration do not exist yet.
-                await migrator.MigrateAsync("20260829180835_AddUserActivity", Ct);
+                await migrator.MigrateAsync("20260829180847_AddUserActivity", Ct);
             }
 
             var worldId = Guid.CreateVersion7();
@@ -282,7 +283,7 @@ public sealed class MigrationTests
             var startedAt = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
             var completesAt = new DateTimeOffset(2026, 1, 1, 12, 30, 0, TimeSpan.Zero);
 
-            await using (var connection = new SqliteConnection(connectionString))
+            await using (var connection = new NpgsqlConnection(connectionString))
             {
                 await connection.OpenAsync(Ct);
 
@@ -290,55 +291,55 @@ public sealed class MigrationTests
                     connection,
                     """
                     INSERT INTO worlds
-                        (Id, Name, Seed, Radius, IslandCellSize, IslandChance, IslandMinRadius, IslandMaxRadius,
-                         BeachThreshold, MountainThreshold, MountainRockiness, ForestRockiness, MinimumIslandTiles,
-                         MaxPlayers, Status, CreatedAt)
+                        ("Id", "Name", "Seed", "Radius", "IslandCellSize", "IslandChance", "IslandMinRadius", "IslandMaxRadius",
+                         "BeachThreshold", "MountainThreshold", "MountainRockiness", "ForestRockiness", "MinimumIslandTiles",
+                         "MaxPlayers", "Status", "CreatedAt")
                     VALUES
-                        ($worldId, 'Migration test world', 1, 40, 8, 0.5, 3, 8, 0.2, 0.7, 0.5, 0.5, 5, 20, 0, $now)
+                        (@worldId, 'Migration test world', 1, 40, 8, 0.5, 3, 8, 0.2, 0.7, 0.5, 0.5, 5, 20, 0, @now)
                     """,
-                    ("$worldId", worldId.ToString()), ("$now", startedAt.ToString("o")));
+                    ("worldId", worldId), ("now", startedAt));
 
                 await ExecuteAsync(
                     connection,
                     """
-                    INSERT INTO islands (Id, WorldId, "Index", Name, CentreQ, CentreR, TileCount, StartPositions)
-                    VALUES ($islandId, $worldId, 0, 'Test isle', 0, 0, 10, '[]')
+                    INSERT INTO islands ("Id", "WorldId", "Index", "Name", "CentreQ", "CentreR", "TileCount", "StartPositions")
+                    VALUES (@islandId, @worldId, 0, 'Test isle', 0, 0, 10, '[]')
                     """,
-                    ("$islandId", islandId.ToString()), ("$worldId", worldId.ToString()));
+                    ("islandId", islandId), ("worldId", worldId));
 
                 await ExecuteAsync(
                     connection,
                     """
-                    INSERT INTO users (Id, UserName, NormalizedUserName, PasswordHash, Role, Status, CreatedAt, IsSystem)
-                    VALUES ($userId, 'migration-test-user', 'MIGRATION-TEST-USER', 'x', 0, 0, $now, 0)
+                    INSERT INTO users ("Id", "UserName", "NormalizedUserName", "PasswordHash", "Role", "Status", "CreatedAt", "IsSystem")
+                    VALUES (@userId, 'migration-test-user', 'MIGRATION-TEST-USER', 'x', 0, 0, @now, false)
                     """,
-                    ("$userId", userId.ToString()), ("$now", startedAt.ToString("o")));
+                    ("userId", userId), ("now", startedAt));
 
                 await ExecuteAsync(
                     connection,
                     """
                     INSERT INTO settlements
-                        (Id, WorldId, IslandId, UserId, Name, OwnerId, OwnerName, CentreQ, CentreR,
-                         StockWood, StockStone, StockFood, StockIron, RateWood, RateStone, RateFood, RateIron,
-                         CapacityWood, CapacityStone, CapacityFood, CapacityIron, SettledAt, FoundedAt)
+                        ("Id", "WorldId", "IslandId", "UserId", "Name", "OwnerId", "OwnerName", "CentreQ", "CentreR",
+                         "StockWood", "StockStone", "StockFood", "StockIron", "RateWood", "RateStone", "RateFood", "RateIron",
+                         "CapacityWood", "CapacityStone", "CapacityFood", "CapacityIron", "SettledAt", "FoundedAt")
                     VALUES
-                        ($settlementId, $worldId, $islandId, $userId, 'Migration test settlement', 'owner', 'Owner',
-                         0, 0, 100, 100, 100, 0, 0, 0, 0, 0, 500, 500, 500, 500, $now, $now)
+                        (@settlementId, @worldId, @islandId, @userId, 'Migration test settlement', 'owner', 'Owner',
+                         0, 0, 100, 100, 100, 0, 0, 0, 0, 0, 500, 500, 500, 500, @now, @now)
                     """,
-                    ("$settlementId", settlementId.ToString()), ("$worldId", worldId.ToString()),
-                    ("$islandId", islandId.ToString()), ("$userId", userId.ToString()), ("$now", startedAt.ToString("o")));
+                    ("settlementId", settlementId), ("worldId", worldId),
+                    ("islandId", islandId), ("userId", userId), ("now", startedAt));
 
                 // The row under test: an in-flight Farm order, already
                 // started under the pre-migration schema.
                 await ExecuteAsync(
                     connection,
                     """
-                    INSERT INTO build_orders (Id, SettlementId, Q, R, Type, TargetLevel, StartedAt, CompletesAt)
-                    VALUES ($orderId, $settlementId, 1, 0, $type, 1, $startedAt, $completesAt)
+                    INSERT INTO build_orders ("Id", "SettlementId", "Q", "R", "Type", "TargetLevel", "StartedAt", "CompletesAt")
+                    VALUES (@orderId, @settlementId, 1, 0, @type, 1, @startedAt, @completesAt)
                     """,
-                    ("$orderId", orderId.ToString()), ("$settlementId", settlementId.ToString()),
-                    ("$type", ((int)BuildingType.Farm).ToString()),
-                    ("$startedAt", startedAt.ToString("o")), ("$completesAt", completesAt.ToString("o")));
+                    ("orderId", orderId), ("settlementId", settlementId),
+                    ("type", (int)BuildingType.Farm),
+                    ("startedAt", startedAt), ("completesAt", completesAt));
             }
 
             await using (var context = new GameDbContext(options))
@@ -349,14 +350,7 @@ public sealed class MigrationTests
 
             await using (var context = new GameDbContext(options))
             {
-                // Filtered client-side (ToListAsync then Single) rather than
-                // via a server-side .Where(o => o.Id == orderId): the row was
-                // inserted with a hand-written Guid.ToString(), which is not
-                // guaranteed to match the exact TEXT format the Sqlite
-                // provider's own parameter translation produces for a raw
-                // Guid comparison — irrelevant for real inserts (always
-                // through EF), but this table has exactly one row anyway.
-                var order = (await context.BuildOrders.AsNoTracking().ToListAsync(Ct)).Single(o => o.Id == orderId);
+                var order = await context.BuildOrders.AsNoTracking().SingleAsync(o => o.Id == orderId, Ct);
 
                 // Lossless: the row survived, and StartedAt/CompletesAt are
                 // exactly what they were before the migration.
@@ -386,8 +380,7 @@ public sealed class MigrationTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            File.Delete(file);
+            await PostgresTestServer.Current.DropDatabaseAsync(connectionString);
         }
     }
 
@@ -400,12 +393,11 @@ public sealed class MigrationTests
     [Fact]
     public async Task The_garrison_spots_migration_puts_existing_garrisons_armies_and_guests_on_spots()
     {
-        var file = Path.Combine(Path.GetTempPath(), $"bjarnoy-migration-test-{Guid.CreateVersion7():N}.db");
-        var connectionString = $"Data Source={file}";
+        var connectionString = await PostgresTestServer.Current.CreateEmptyDatabaseAsync();
         try
         {
             var options = new DbContextOptionsBuilder<GameDbContext>()
-                .UseSqlite(connectionString, sqlite => sqlite.MigrationsAssembly(MigrationAssemblies.Sqlite))
+                .UseNpgsql(connectionString, npgsql => npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql))
                 .Options;
 
             var harbour = Guid.CreateVersion7(); // centre (3,4), docks at (7,4), (5,6) (both 4 away) and (9,9)
@@ -468,7 +460,7 @@ public sealed class MigrationTests
 
                 // Back to the schema without the spot columns, then forward again: the data step sees these rows.
                 var migrator = context.GetInfrastructure().GetRequiredService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
-                await migrator.MigrateAsync("20261109051620_AddApiKeyAnonymousAccounts", Ct);
+                await migrator.MigrateAsync("20261109051630_AddApiKeyAnonymousAccounts", Ct);
                 await migrator.MigrateAsync(cancellationToken: Ct);
             }
 
@@ -496,13 +488,12 @@ public sealed class MigrationTests
         }
         finally
         {
-            SqliteConnection.ClearAllPools();
-            File.Delete(file);
+            await PostgresTestServer.Current.DropDatabaseAsync(connectionString);
         }
     }
 
     private static async Task ExecuteAsync(
-        SqliteConnection connection, string sql, params (string Name, object Value)[] parameters)
+        NpgsqlConnection connection, string sql, params (string Name, object Value)[] parameters)
     {
         await using var command = connection.CreateCommand();
         command.CommandText = sql;

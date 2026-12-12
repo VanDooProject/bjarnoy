@@ -1,8 +1,9 @@
 using Bjarnoy.Domain.Buildings;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
-using Microsoft.Data.Sqlite;
+using Bjarnoy.TestSupport;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Bjarnoy.Infrastructure.Tests.Persistence;
@@ -16,28 +17,32 @@ namespace Bjarnoy.Infrastructure.Tests.Persistence;
 /// </summary>
 public sealed class SettlementConcurrencyTests : IDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly GameDbContext _db;
+    private readonly PostgresTestServer _postgres;
+    private readonly string _connectionString;
+    private readonly WorldDbContext _db;
+    private readonly GameDbContext _account;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public SettlementConcurrencyTests()
+    public SettlementConcurrencyTests(PostgresTestServer postgres)
     {
-        _connection.Open();
+        _postgres = postgres;
+        _connectionString = postgres.CreateDatabase();
         _db = NewContext();
-        _db.Database.EnsureCreated();
+        _account = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
     }
 
     public void Dispose()
     {
         _db.Dispose();
-        _connection.Dispose();
+        _account.Dispose();
+        _postgres.DropDatabase(_connectionString);
         GC.SuppressFinalize(this);
     }
 
     /// <summary>A second context on the same database — stands in for a concurrent request.</summary>
-    private GameDbContext NewContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseSqlite(_connection).Options);
+    private WorldDbContext NewContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     private async Task<Guid> SeedSettlementAsync()
     {
@@ -74,7 +79,7 @@ public sealed class SettlementConcurrencyTests : IDisposable
     };
 
     private ConcurrentWriteExecutor Executor() =>
-        new(_db, NullLogger<ConcurrentWriteExecutor>.Instance);
+        new(_db, _account, NullLogger<ConcurrentWriteExecutor>.Instance);
 
     [Fact]
     public async Task Adding_only_a_child_row_bumps_the_settlements_version()
@@ -250,13 +255,16 @@ public sealed class SettlementConcurrencyTests : IDisposable
     }
 
     [Fact]
-    public void Only_lost_races_and_busy_databases_are_retryable()
+    public void Only_lost_races_and_aborted_transactions_are_retryable()
     {
+        static PostgresException Postgres(string sqlState, string? constraint = null) =>
+            new("failed", "ERROR", "ERROR", sqlState, constraintName: constraint);
+
         Assert.True(ConcurrentWriteExecutor.IsRetryable(new DbUpdateConcurrencyException()));
         Assert.True(ConcurrentWriteExecutor.IsRetryable(
-            new DbUpdateException("wrapped", new SqliteException("busy", 5))));
-        Assert.True(ConcurrentWriteExecutor.IsRetryable(new SqliteException("locked", 6)));
-        Assert.False(ConcurrentWriteExecutor.IsRetryable(new SqliteException("constraint", 19)));
+            new DbUpdateException("wrapped", Postgres(PostgresErrorCodes.SerializationFailure))));
+        Assert.True(ConcurrentWriteExecutor.IsRetryable(Postgres(PostgresErrorCodes.DeadlockDetected)));
+        Assert.False(ConcurrentWriteExecutor.IsRetryable(Postgres(PostgresErrorCodes.UniqueViolation, "IX_some_other_index")));
         Assert.False(ConcurrentWriteExecutor.IsRetryable(new InvalidOperationException()));
     }
 }

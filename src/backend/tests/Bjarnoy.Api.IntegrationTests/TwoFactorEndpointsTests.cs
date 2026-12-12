@@ -14,18 +14,16 @@ using Bjarnoy.TestSupport;
 namespace Bjarnoy.Api.IntegrationTests;
 
 /// <summary>TOTP two-factor through the real HTTP stack and database, with the app's own clock moved by hand.</summary>
-public abstract class TwoFactorEndpointsTests : IAsyncLifetime
+public sealed class TwoFactorEndpointsTests : IAsyncLifetime
 {
     private const string Password = "correct-horse-battery";
     private BjarnoyApiFactory _factory = null!;
-
-    protected abstract BjarnoyApiFactory CreateFactory();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        _factory = CreateFactory();
+        _factory = BjarnoyApiFactory.Create();
         await _factory.MigrateAsync(Ct);
     }
 
@@ -659,21 +657,5 @@ public abstract class TwoFactorEndpointsTests : IAsyncLifetime
         using var client = Client();
         var login = await client.PostJsonAsync("/api/v1/auth/login", new LoginRequest(userName, Password), Ct);
         return (await login.ReadStrictAsync<AuthResponse>(Ct)).AccessToken;
-    }
-}
-
-public sealed class TwoFactorEndpointsSqliteTests : TwoFactorEndpointsTests
-{
-    protected override BjarnoyApiFactory CreateFactory() => BjarnoyApiFactory.Sqlite();
-}
-
-/// <summary>The same suite on the production provider; skipped, not failed, when Docker is unavailable.</summary>
-public sealed class TwoFactorEndpointsPostgreSqlTests(PostgreSqlFixture postgres)
-    : TwoFactorEndpointsTests, IClassFixture<PostgreSqlFixture>
-{
-    protected override BjarnoyApiFactory CreateFactory()
-    {
-        Assert.SkipWhen(postgres.SkipReason is not null, postgres.SkipReason ?? string.Empty);
-        return BjarnoyApiFactory.PostgreSql(postgres.ConnectionString);
     }
 }

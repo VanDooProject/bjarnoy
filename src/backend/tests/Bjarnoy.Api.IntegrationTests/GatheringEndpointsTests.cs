@@ -22,7 +22,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
 {
     private const string WinnerOwner = "winner-owner";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -126,7 +126,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
     {
         var response = await client.PostJsonAsync($"/api/v1/settlements/{settlementId}/armies", TwoSpotRequest(), Ct);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<ArmyResponse>(SqliteApiFixture.StrictJson, Ct))!;
+        return (await response.Content.ReadFromJsonAsync<ArmyResponse>(ApiFixture.StrictJson, Ct))!;
     }
 
     private async Task<T> WithDbAsync<T>(Func<GameDbContext, Task<T>> body)
@@ -172,7 +172,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         var departs = dispatched.GatherDepartsAt!.Value;
         AdvanceToDeparture(dispatched);
 
-        var merged = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{dispatched.Id}", SqliteApiFixture.StrictJson, Ct))!;
+        var merged = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{dispatched.Id}", ApiFixture.StrictJson, Ct))!;
 
         Assert.Null(merged.GatheringId);
         Assert.Equal("move", merged.Mission);
@@ -204,13 +204,13 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         var recalled = await client.PostAsync($"/api/v1/armies/{dispatched.Id}/recall", null, Ct);
 
         Assert.Equal(HttpStatusCode.OK, recalled.StatusCode);
-        var recalledArmy = (await recalled.Content.ReadFromJsonAsync<ArmyResponse>(SqliteApiFixture.StrictJson, Ct))!;
+        var recalledArmy = (await recalled.Content.ReadFromJsonAsync<ArmyResponse>(ApiFixture.StrictJson, Ct))!;
         Assert.Null(recalledArmy.GatheringId);
         Assert.True(recalledArmy.Movement!.IsReturning);
         Assert.Equal(1, await WithDbAsync(db => db.Gatherings.CountAsync(Ct)));
 
         AdvanceToDeparture(dispatched);
-        var continuing = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{otherId}", SqliteApiFixture.StrictJson, Ct))!;
+        var continuing = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{otherId}", ApiFixture.StrictJson, Ct))!;
 
         Assert.Null(continuing.GatheringId);
         Assert.False(continuing.Movement!.IsReturning);
@@ -233,7 +233,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
 
         Assert.Equal(0, await WithDbAsync(db => db.Gatherings.CountAsync(Ct)));
         AdvanceToDeparture(dispatched, minutes: 600);
-        var settlementAfter = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlementId}", SqliteApiFixture.StrictJson, Ct);
+        var settlementAfter = await client.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{settlementId}", ApiFixture.StrictJson, Ct);
         Assert.Empty(await WithDbAsync(db => db.Armies.Where(a => a.SettlementId == settlementId).ToListAsync(Ct)));
         Assert.Equal(11, settlementAfter!.Garrison.Sum(s => s.Count));
     }
@@ -298,14 +298,14 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
 
         // Three hours on, the groups have met on the road and the loser lost: it flees home, out of the gathering.
         _factory.Time.Advance(TimeSpan.FromHours(3));
-        var fled = (await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", SqliteApiFixture.StrictJson, Ct))!;
+        var fled = (await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{loserArmyId}", ApiFixture.StrictJson, Ct))!;
         Assert.Null(fled.GatheringId);
         Assert.True(fled.Movement!.IsReturning);
         Assert.Equal(1, await WithDbAsync(db => db.Gatherings.CountAsync(g => g.Id == gatheringId, Ct)));
 
         // The other group still gets to the meeting hex and goes on alone.
         _factory.Time.Advance(TimeSpan.FromHours(5.5));
-        var goingOn = (await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{stayingArmyId}", SqliteApiFixture.StrictJson, Ct))!;
+        var goingOn = (await loserClient.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{stayingArmyId}", ApiFixture.StrictJson, Ct))!;
         Assert.Null(goingOn.GatheringId);
         Assert.False(goingOn.Movement!.IsReturning);
         Assert.Equal(new HexPointResponse(meeting.Q, meeting.R), goingOn.Movement.Path[0]);
@@ -369,7 +369,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(4.5));
 
         // The group that was on the join hex first survives; the other has joined it.
-        var merged = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", SqliteApiFixture.StrictJson, Ct))!;
+        var merged = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", ApiFixture.StrictJson, Ct))!;
 
         Assert.Null(merged.GatheringId);
         Assert.False(merged.Movement!.IsReturning);
@@ -424,7 +424,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         using var client = ClientFor(owner);
         _factory.Time.Advance(TimeSpan.FromHours(4.5));
 
-        var army = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", SqliteApiFixture.StrictJson, Ct))!;
+        var army = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", ApiFixture.StrictJson, Ct))!;
 
         Assert.True(army.Movement!.IsReturning);
         Assert.Null(army.GatheringId);
@@ -439,7 +439,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         using var client = ClientFor(owner);
         _factory.Time.Advance(TimeSpan.FromHours(4.5));
 
-        var army = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", SqliteApiFixture.StrictJson, Ct))!;
+        var army = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupB}", ApiFixture.StrictJson, Ct))!;
 
         Assert.True(army.Movement!.IsReturning);
     }
@@ -452,7 +452,7 @@ public sealed class GatheringEndpointsTests : IAsyncLifetime
         using var client = ClientFor(owner);
         _factory.Time.Advance(TimeSpan.FromHours(4.5));
 
-        var first = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupA}", SqliteApiFixture.StrictJson, Ct))!;
+        var first = (await client.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{groupA}", ApiFixture.StrictJson, Ct))!;
 
         Assert.Null(first.GatheringId);
         Assert.True(first.Movement!.IsReturning);

@@ -16,9 +16,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// length cap, auth), the report POST (auth, self-report and duplicate
 /// guards), and the admin report queue (list, resolve, the 401/403 matrix).
 /// </summary>
-public sealed class ProfileEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class ProfileEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 

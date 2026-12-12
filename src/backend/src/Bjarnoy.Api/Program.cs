@@ -9,6 +9,7 @@ using Bjarnoy.Api.Hosting;
 using Bjarnoy.Api.Json;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Bjarnoy.Infrastructure.World;
@@ -44,6 +45,7 @@ builder.Services.AddScoped<CampService>();
 builder.Services.AddScoped<LinkedGroupLoader>();
 builder.Services.AddScoped<SettlementService>();
 builder.Services.AddScoped<RealmDirectory>();
+builder.Services.AddScoped<IPlayerDirectory, UserPlayerDirectory>();
 builder.Services.AddScoped<TradeService>();
 builder.Services.AddScoped<FieldBattleService>();
 builder.Services.AddScoped<CampAmbushService>();
@@ -55,6 +57,7 @@ builder.Services.AddScoped<CampReportService>();
 builder.Services.AddScoped<ArmyReportService>();
 builder.Services.AddScoped<ReportReadService>();
 builder.Services.AddScoped<Bjarnoy.Api.Chat.SharedReportRenderer>();
+builder.Services.AddScoped<GuestIslandClaim>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<TwoFactorService>();
 // Encrypts the TOTP secrets. The key ring lives in the database so it survives redeploys and is shared by instances.
@@ -274,7 +277,7 @@ builder.Services.AddApiVersioning(options =>
 });
 
 // ASP.NET reads the key ring eagerly at host start. Here that would query the database before the migrations ran (and
-// create an empty SQLite file when there is none), so the ring is only read when a secret is first protected.
+// fail when the database is not there yet), so the ring is only read when a secret is first protected.
 foreach (var eagerKeyRing in builder.Services
              .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "DataProtectionHostedService")
              .ToList())

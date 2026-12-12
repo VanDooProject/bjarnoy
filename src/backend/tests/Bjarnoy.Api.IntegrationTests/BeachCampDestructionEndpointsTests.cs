@@ -31,7 +31,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
     private static readonly HexCoord HomeHex = new(-6, 0);
     private static readonly HexCoord AttackerHome = new(20, 0);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -221,24 +221,24 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
 
         using var owner = await OwnerClientAsync(scene);
         var mine = await owner.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{scene.WorldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal([scene.HomeId], mine!.Select(s => s.Id));
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/v1/settlements/{scene.CampId}", Ct)).StatusCode);
 
         // The report names the camp that is gone; the defender still has it, and so does the attacker.
         var ownerReports = await owner.GetFromJsonAsync<List<BattleReportResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/reports", ApiFixture.StrictJson, Ct);
         var report = Assert.Single(ownerReports!);
         Assert.Equal(scene.CampId, report.DefenderSettlementId);
         Assert.Equal(scene.AttackerArmyId, report.AttackerArmyId);
 
         using var attacker = AttackerClient();
         var attackerReports = await attacker.GetFromJsonAsync<List<BattleReportResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(report.Id, Assert.Single(attackerReports!).Id);
 
         // The attacker walks home with its loot; the camp is no longer its target.
-        var back = await attacker.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.AttackerArmyId}", SqliteApiFixture.StrictJson, Ct);
+        var back = await attacker.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.AttackerArmyId}", ApiFixture.StrictJson, Ct);
         Assert.True(back!.Movement!.IsReturning);
         Assert.Null(back.TargetSettlementId);
         Assert.Equal(scene.AttackerSettlementId, back.SettlementId);
@@ -388,10 +388,10 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
         using (var owner = await OwnerClientAsync(scene))
         {
             var listed = await owner.GetFromJsonAsync<List<ArmySummary>>(
-                $"/api/v1/settlements/{scene.HomeId}/armies", SqliteApiFixture.StrictJson, Ct);
+                $"/api/v1/settlements/{scene.HomeId}/armies", ApiFixture.StrictJson, Ct);
             Assert.Null(Assert.Single(listed!, a => a.Id == scene.CampArmyId).SettlementId);
 
-            var army = await owner.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.CampArmyId}", SqliteApiFixture.StrictJson, Ct);
+            var army = await owner.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.CampArmyId}", ApiFixture.StrictJson, Ct);
             Assert.Null(army!.SettlementId);
             Assert.True(army.Movement!.IsStranded);
             // It stays where it was when the camp fell: four hexes down its road.
@@ -408,7 +408,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
         using var later = await OwnerClientAsync(scene);
         Assert.Equal(HttpStatusCode.NotFound, (await later.GetAsync($"/api/v1/armies/{scene.CampArmyId}", Ct)).StatusCode);
         var reports = await later.GetFromJsonAsync<List<ArmyReportResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/army-reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/army-reports", ApiFixture.StrictJson, Ct);
         var starved = Assert.Single(reports!);
         Assert.Equal("starved", starved.Kind);
         Assert.Equal(scene.CampArmyId, starved.ArmyId);
@@ -432,7 +432,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await attacker.GetAsync($"/api/v1/armies/{scene.AttackerArmyId}", Ct)).StatusCode);
         Assert.False(await InDbAsync(db => db.Settlements.AnyAsync(s => s.Id == scene.CampId, Ct)));
 
-        var army = await owner.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.CampArmyId}", SqliteApiFixture.StrictJson, Ct);
+        var army = await owner.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{scene.CampArmyId}", ApiFixture.StrictJson, Ct);
         return (orderedAt, army!);
     }
 
@@ -491,7 +491,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(4));
         using var later = await OwnerClientAsync(scene);
         Assert.Equal(HttpStatusCode.NotFound, (await later.GetAsync($"/api/v1/armies/{scene.CampArmyId}", Ct)).StatusCode);
-        var home = await later.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.HomeId}", SqliteApiFixture.StrictJson, Ct);
+        var home = await later.GetFromJsonAsync<SettlementResponse>($"/api/v1/settlements/{scene.HomeId}", ApiFixture.StrictJson, Ct);
         Assert.Contains(home!.Garrison, g => g.Unit == "spearman" && g.Count == 5);
         Assert.False(await InDbAsync(db => db.Armies.AnyAsync(a => a.Id == scene.CampArmyId, Ct)));
     }
@@ -520,7 +520,7 @@ public sealed class BeachCampDestructionEndpointsTests : IAsyncLifetime
 
         _factory.Time.Advance(TimeSpan.FromHours(5));
         using var attacker = AttackerClient();
-        var standing = await attacker.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{secondId}", SqliteApiFixture.StrictJson, Ct);
+        var standing = await attacker.GetFromJsonAsync<ArmyResponse>($"/api/v1/armies/{secondId}", ApiFixture.StrictJson, Ct);
         Assert.Equal("move", standing!.Mission);
         Assert.Null(standing.TargetSettlementId);
         Assert.False(standing.Movement!.IsReturning);

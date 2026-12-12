@@ -46,7 +46,7 @@ public static class WorldPalisades
     /// </list>
     /// Three small queries; a world with no wall returns an empty list.
     /// </summary>
-    public static async Task<IReadOnlyList<TimedWall>> TimelineAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default)
+    public static async Task<IReadOnlyList<TimedWall>> TimelineAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
         var rows = await db.PlacedBuildings
@@ -121,7 +121,7 @@ public static class WorldPalisades
     /// completed by <paramref name="now"/> counts even when its owner's settlement was not settled since.
     /// </summary>
     public static async Task<PalisadeIndex> IndexAsync(
-        GameDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
+        WorldDbContext db, Guid worldId, Func<HexCoord, Terrain> terrainAt, Func<HexCoord, bool> isWideRiver, DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
         var timeline = await TimelineAsync(db, worldId, cancellationToken).ConfigureAwait(false);
@@ -130,7 +130,7 @@ public static class WorldPalisades
 
     /// <summary>The walls of <paramref name="timeline"/> standing at <paramref name="at"/> as a <see cref="PalisadeIndex"/>, with the world's friendships for its gates.</summary>
     public static async Task<PalisadeIndex> IndexAtAsync(
-        GameDbContext db, Guid worldId, IReadOnlyList<TimedWall> timeline, DateTimeOffset at, Func<HexCoord, Terrain> terrainAt,
+        WorldDbContext db, Guid worldId, IReadOnlyList<TimedWall> timeline, DateTimeOffset at, Func<HexCoord, Terrain> terrainAt,
         Func<HexCoord, bool> isWideRiver, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -150,7 +150,7 @@ public static class WorldPalisades
     /// Who a gate (or a guarded bridge) also opens for besides its owner: two accounts are friends when they are in the same guild or in guilds with an active
     /// peace treaty. An anonymous settlement's key (the settlement itself) is in no guild and so nobody's friend.
     /// </summary>
-    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken)
+    internal static async Task<Func<Guid, Guid, bool>> FriendsAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
     {
         var relationOf = await GuildRelations.LoadAsync(db, worldId, cancellationToken).ConfigureAwait(false);
         return (a, b) => relationOf(a, b) != GuildRelation.None;
@@ -161,7 +161,7 @@ public static class WorldPalisades
     /// against) for <c>Settlement.PlanBuild</c>'s placement rules, of any settlement in the world.
     /// </summary>
     public static async Task<PalisadeLayout> NearAsync(
-        GameDbContext db, Guid worldId, HexCoord coord, Func<HexCoord, Terrain> terrainAt,
+        WorldDbContext db, Guid worldId, HexCoord coord, Func<HexCoord, Terrain> terrainAt,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(db);

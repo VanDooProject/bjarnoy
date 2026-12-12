@@ -16,7 +16,8 @@ public sealed record AdminUserResponse(
     DateTimeOffset? LastLoginAt,
     bool IsPremium,
     double Renown,
-    bool TwoFactorEnabled)
+    bool TwoFactorEnabled,
+    int ExtraQueueSlots)
 {
     public static AdminUserResponse From(UserEntity user, int settlementCount)
     {
@@ -35,7 +36,8 @@ public sealed record AdminUserResponse(
             user.LastLoginAt,
             user.IsPremium,
             user.RenownTotal,
-            user.TotpEnabledAt is not null);
+            user.TotpEnabledAt is not null,
+            user.ExtraQueueSlots);
     }
 }
 
@@ -133,3 +135,6 @@ public sealed record SetUserPremiumRequest(bool IsPremium);
 
 /// <param name="Renown">The account's new renown total; zero or more.</param>
 public sealed record SetUserRenownRequest(double Renown);
+
+/// <param name="ExtraQueueSlots">Extra places in the waiting build queue of each settlement the account owns; zero or more.</param>
+public sealed record SetUserExtraQueueSlotsRequest(int ExtraQueueSlots);

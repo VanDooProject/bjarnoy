@@ -1,6 +1,6 @@
 {
   "title": "Nachrichten",
-  "empty": "Noch keine Unterhaltungen. Schreibe einem Spieler über sein Profil oder starte mit „Neue Gruppe\" eine Gruppe.",
+  "empty": "Noch keine Unterhaltungen. Schreibe einem Spieler über sein Profil oder starte mit „Neue Gruppe“ eine Gruppe.",
   "loadError": "Deine Nachrichten konnten nicht geladen werden.",
   "loadMore": "Weitere laden",
   "unread": "ungelesen",
@@ -47,7 +47,7 @@
     "search": "Spieler suchen",
     "loadError": "Die Spieler konnten nicht geladen werden.",
     "empty": "Keine Spieler zum Hinzufügen. Gruppen gibt es nur mit Mitgliedern deiner Gilde und verbündeter Gilden.",
-    "start": "Gruppe starten · {count} Spieler",
+    "start": "Gruppe starten · {count} Spieler | Gruppe starten · {count} Spieler",
     "retry": "Erneut versuchen",
     "full": "Eine Gruppe hat höchstens {count} Spieler, dich eingeschlossen.",
     "errors": {

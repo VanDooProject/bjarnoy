@@ -162,17 +162,37 @@ describe('MessagesModal mixed list and new group', () => {
   });
 
   it('says so when the player is in no guild, and offers a retry when the candidates fail to load', async () => {
-    getGroupCandidates.mockRejectedValueOnce(new ApiError(403, { title: 'x' }));
+    getGroupCandidates.mockRejectedValue(new ApiError(403, { title: 'x' }));
     const noGuild = await mountModal('/settlement?messages=new');
     expect(noGuild.wrapper.get('[data-testid="new-group-no-guild"]').text()).toBe('You need to be in a guild to start a group.');
 
-    getGroupCandidates.mockRejectedValueOnce(new Error('offline'));
+    setActivePinia(createPinia());
+    getGroupCandidates.mockRejectedValue(new Error('offline'));
     const failed = await mountModal('/settlement?messages=new');
     expect(failed.wrapper.find('[data-testid="new-group-player"]').exists()).toBe(false);
-    getGroupCandidates.mockResolvedValueOnce([cand('h', 'halla', null)]);
+    getGroupCandidates.mockReset();
+    getGroupCandidates.mockResolvedValue([cand('h', 'halla', null)]);
     await failed.wrapper.get('[data-testid="new-group-retry"]').trigger('click');
     await flushPromises();
     expect(failed.wrapper.findAll('[data-testid="new-group-player"]')).toHaveLength(1);
+  });
+
+  it('hides "New group" for a player in no guild, once the server has said so, and shows it for one in a guild', async () => {
+    getGroupCandidates.mockRejectedValue(new ApiError(403, { title: 'x' }));
+    const guildless = await mountModal('/settlement?messages');
+    expect(guildless.wrapper.find('[data-testid="new-group-button"]').exists()).toBe(false);
+
+    setActivePinia(createPinia());
+    getGroupCandidates.mockReset();
+    getGroupCandidates.mockResolvedValue([]);
+    const member = await mountModal('/settlement?messages');
+    expect(member.wrapper.find('[data-testid="new-group-button"]').exists()).toBe(true);
+  });
+
+  it('labels the start button in the singular for one player', async () => {
+    getGroupCandidates.mockResolvedValue([cand('h', 'halla', null)]);
+    const { wrapper } = await mountModal('/settlement?messages=new');
+    expect(wrapper.get('[data-testid="new-group-start"]').text()).toBe('Start group · 1 player');
   });
 
   it('stops adding players at the cap of 20, you included, and says why', async () => {

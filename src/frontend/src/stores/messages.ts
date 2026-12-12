@@ -18,6 +18,8 @@ export const CONVERSATIONS_PAGE_SIZE = 20;
 export const useMessagesStore = defineStore('messages', {
   state: () => ({
     items: [] as ConversationItemResponse[],
+    /** Whether the player is in a guild, as far as this client knows: null until it has been asked (guild chat in the list, or the group candidates). */
+    inGuild: null as boolean | null,
     /** Ids of the rows the Messages window paged in below the newest page (`loadMore`); the poll keeps those. */
     olderIds: [] as string[],
     /** Conversations that were in the newest page and are not any more (a group left on another device): open threads close. */
@@ -72,10 +74,12 @@ export const useMessagesStore = defineStore('messages', {
         );
         if (seq !== this.loadSeq) return;
         const gone = checked.filter((c) => c.gone).map((c) => c.id);
-        if (gone.length) this.goneIds = [...new Set([...this.goneIds, ...gone])];
+        // Back in the newest page (a guild rejoined): not gone any more, or its chat would close the moment it reopens.
+        this.goneIds = [...new Set([...this.goneIds, ...gone])].filter((id) => !fresh.has(id));
         const slid = checked.filter((c) => !c.gone);
         this.olderIds = [...this.olderIds, ...slid.map((c) => c.id)];
         this.items = sortConversations([...result.items, ...kept, ...slid.map((c) => c.item)]);
+        if (this.items.some((c) => c.kind === 'guild')) this.inGuild = true;
         this.unread = unread.unread;
         if (this.page === 1) this.hasMore = result.items.length >= CONVERSATIONS_PAGE_SIZE;
         this.failed = false;
@@ -103,6 +107,16 @@ export const useMessagesStore = defineStore('messages', {
         this.failed = true;
       } finally {
         this.loadingMore = false;
+      }
+    },
+    /** Asks the server whether the player is in a guild (the group candidates answer 403 without one), once. */
+    async probeGuild() {
+      if (this.inGuild !== null) return;
+      try {
+        await api.getGroupCandidates();
+        this.inGuild = true;
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 403) this.inGuild = false;
       }
     },
     /** Puts a conversation the list may not hold yet (a new group, a first direct chat) into it. */

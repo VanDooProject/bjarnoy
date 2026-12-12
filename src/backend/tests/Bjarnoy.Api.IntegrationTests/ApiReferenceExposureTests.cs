@@ -22,7 +22,7 @@ public sealed class ApiReferenceExposureTests
     [Fact]
     public async Task A_branch_build_serves_the_api_reference()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "0.0.0", commit: "abc", branch: "claude/some-branch", builtAt: "now");
         using var client = factory.CreateClient();
 
@@ -37,7 +37,7 @@ public sealed class ApiReferenceExposureTests
     [InlineData(BuildInfoOptions.Unknown)]
     public async Task A_production_build_does_not(string branch)
     {
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "1.0.0", commit: "abc", branch: branch, builtAt: "now");
         using var client = factory.CreateClient();
 
@@ -49,7 +49,7 @@ public sealed class ApiReferenceExposureTests
     [Fact]
     public async Task A_deployment_can_ask_for_it_on_a_production_build()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "1.0.0", commit: "abc", branch: "main", builtAt: "now")
             .WithDiagnostics(exposeApiReference: true);
         using var client = factory.CreateClient();
@@ -62,7 +62,7 @@ public sealed class ApiReferenceExposureTests
     [Fact]
     public async Task And_can_close_it_on_a_branch_build()
     {
-        await using var factory = BjarnoyApiFactory.Sqlite()
+        await using var factory = BjarnoyApiFactory.Create()
             .WithBuild(version: "0.0.0", commit: "abc", branch: "claude/some-branch", builtAt: "now")
             .WithDiagnostics(exposeApiReference: false);
         using var client = factory.CreateClient();

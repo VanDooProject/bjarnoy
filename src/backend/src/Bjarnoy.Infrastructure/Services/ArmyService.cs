@@ -114,7 +114,7 @@ public sealed record AdminArmyEditResult(
 /// touching the domain, and a read that finds nothing due writes nothing.
 /// </remarks>
 public sealed class ArmyService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     SettlementService settlementService,
     RenownService renownService,
@@ -126,7 +126,7 @@ public sealed class ArmyService(
     ArmyReportService armyReportService,
     ILogger<ArmyService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly SettlementService _settlementService = settlementService;
 
@@ -652,6 +652,69 @@ public sealed class ArmyService(
 
         return outcome == ArmySettleOutcome.FoldedHome ? (null, clock) : (army, clock);
     }
+
+    /// <summary>
+    /// Every army of <paramref name="ownerId"/> in the world as of now, each settled exactly like <see cref="GetAsync"/> settles one
+    /// (field battles, ambushes, gatherings, arrivals, fold-home), loaded with one query. Armies folded home or merged away by an
+    /// earlier settle in the loop are left out. Null when the world does not exist.
+    /// </summary>
+    public async Task<(List<ArmyEntity> Armies, GameClock Clock)?> GetSettledForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default)
+    {
+        var world = await _dbContext.Worlds.AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        if (world is null)
+        {
+            return null;
+        }
+
+        var clock = world.ToClock();
+        var now = clock.ToGameTime(_timeProvider.GetUtcNow());
+
+        var armies = await ArmiesForSettle()
+            .Where(a => a.WorldId == worldId && a.OwnerId == ownerId)
+            .OrderBy(a => a.Id)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+
+        var kept = new List<ArmyEntity>(armies.Count);
+        foreach (var army in armies)
+        {
+            if (IsGone(army))
+            {
+                continue;
+            }
+
+            var outcome = await SettleAndFoldAsync(army, now, cancellationToken).ConfigureAwait(false);
+            if (outcome != ArmySettleOutcome.NoChange)
+            {
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (outcome != ArmySettleOutcome.FoldedHome)
+            {
+                kept.Add(army);
+            }
+        }
+
+        kept.RemoveAll(IsGone);
+        return (kept, clock);
+    }
+
+    /// <summary>
+    /// Guest (<see cref="ArmyMission.Support"/>) armies stationed at any settlement <paramref name="ownerId"/> owns in the world, ordered by
+    /// host then id — the many-hosts version of <see cref="GetGuestArmiesAsync"/>. Not settled; call after <see cref="GetSettledForOwnerAsync"/>.
+    /// </summary>
+    public Task<List<ArmyEntity>> GetGuestArmiesForOwnerAsync(
+        Guid worldId, string ownerId, CancellationToken cancellationToken = default) =>
+        _dbContext.Armies
+            .AsNoTracking()
+            .Include(a => a.Stacks)
+            .Include(a => a.Gathering)
+            .AsSplitQuery()
+            .Where(a => a.IsSupporting && a.TargetSettlementId != null
+                && _dbContext.Settlements.Any(s => s.Id == a.TargetSettlementId && s.WorldId == worldId && s.OwnerId == ownerId))
+            .OrderBy(a => a.TargetSettlementId).ThenBy(a => a.Id)
+            .ToListAsync(cancellationToken);
 
     /// <summary>
     /// Armies belonging to a settlement — in transit, and currently supporting elsewhere — and the armies of its owner in its world
@@ -1416,8 +1479,8 @@ public sealed class ArmyService(
                 .Where(g => g.Settlement!.WorldId == worldId)
                 .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-            // The due ones, oldest departure first: compared and sorted here because SQLite can neither compare nor ORDER BY a
-            // DateTimeOffset in SQL, and a world has few gatherings at a time.
+            // The due ones, oldest departure first: compared and sorted here (a leftover from SQLite support; can move
+            // into SQL), and a world has few gatherings at a time.
             due = [.. due.Where(g => g.DepartAt <= now).OrderBy(g => g.DepartAt).ThenBy(g => g.Id)];
             var resolved = false;
             foreach (var gathering in due)
@@ -3061,7 +3124,7 @@ public sealed class ArmyService(
     private Task<ArmyEntity?> LoadArmyAsync(Guid armyId, CancellationToken cancellationToken) =>
         ArmiesForSettle().FirstOrDefaultAsync(a => a.Id == armyId, cancellationToken);
 
-    /// <summary>Armies with everything a settle needs loaded: its stacks, target, gathering and home settlement with its world, owner and garrison.</summary>
+    /// <summary>Armies with everything a settle needs loaded: its stacks, target, gathering and home settlement with its world and garrison.</summary>
     private IQueryable<ArmyEntity> ArmiesForSettle() =>
         _dbContext.Armies
             .Include(a => a.Stacks)
@@ -3069,7 +3132,6 @@ public sealed class ArmyService(
             .Include(a => a.Gathering)
             .Include(a => a.World)
             .Include(a => a.Settlement!).ThenInclude(s => s.World)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Owner)
             .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
             .Include(a => a.Settlement!).ThenInclude(s => s.Queue)
             .Include(a => a.Settlement!).ThenInclude(s => s.Garrison)

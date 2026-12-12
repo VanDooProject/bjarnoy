@@ -45,6 +45,44 @@ public sealed class ConstructionSlotTests
         Assert.Equal(expected, Found(longhouseLevel).MaxWaitingOrders);
     }
 
+    /// <summary>The cap is the premium depth (if premium) plus the admin-granted extra slots, which count without premium too.</summary>
+    [Theory]
+    [InlineData(false, 0, 0)]
+    [InlineData(false, 2, 2)]
+    [InlineData(true, 0, 3)]
+    [InlineData(true, 2, 5)]
+    public void Waiting_queue_cap_adds_extra_queue_slots_to_the_premium_depth(bool premium, int extra, int expected)
+    {
+        Assert.Equal(expected, Found(1).MaxWaitingOrdersFor(premium, extra));
+    }
+
+    [Fact]
+    public void A_non_premium_settlement_with_one_extra_slot_waits_one_order_and_refuses_the_next()
+    {
+        var settlement = Found(1);
+        var cap = settlement.MaxWaitingOrdersFor(premium: false, extraQueueSlots: 1);
+
+        HexCoord[] coords = [new(1, 0), new(-1, 0), new(0, 1), new(0, -1)];
+        for (var i = 0; i < settlement.ConstructionSlots; i++)
+        {
+            var running = settlement.PlanBuild(
+                BuildingType.ReindeerHerder, coords[i], Terrain.Grass, T0, Guid.CreateVersion7(), maxWaitingOrders: cap);
+            Assert.True(running.Accepted);
+            Assert.False(running.Order!.IsWaiting);
+            settlement = settlement.Enqueue(running.Order!, T0);
+        }
+
+        var waiting = settlement.PlanBuild(
+            BuildingType.ReindeerHerder, coords[2], Terrain.Grass, T0, Guid.CreateVersion7(), maxWaitingOrders: cap);
+        Assert.True(waiting.Accepted);
+        Assert.True(waiting.Order!.IsWaiting);
+        settlement = settlement.Enqueue(waiting.Order!, T0);
+
+        var refused = settlement.PlanBuild(
+            BuildingType.ReindeerHerder, coords[3], Terrain.Grass, T0, Guid.CreateVersion7(), maxWaitingOrders: cap);
+        Assert.Equal(BuildRejection.QueueFull, refused.Rejection);
+    }
+
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 2)]

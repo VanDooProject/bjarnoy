@@ -10,7 +10,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>The wire contract of <c>GET /worlds/{id}/fog-overview</c> (map-fog-v2.md §3, "Overview").</summary>
 public sealed class FogOverviewEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

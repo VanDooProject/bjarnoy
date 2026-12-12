@@ -1,3 +1,4 @@
+using Bjarnoy.TestSupport;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -25,7 +26,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class SendGuestHomeEndpointsTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -105,7 +106,7 @@ public sealed class SendGuestHomeEndpointsTests : IAsyncLifetime
             // Both on open grass with a straight grass line between them, so
             // the recalled guest really has a route home.
             var world = await db.Worlds.SingleAsync(w => w.Id == wId, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, world, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), world, Ct);
             var (q, r) = Enumerable.Range(-300, 601)
                 .SelectMany(r => Enumerable.Range(-300, 601).Select(q => (q, r)))
                 .First(c => Enumerable.Range(0, 4).All(d => sampler.TerrainAt(new HexCoord(c.q + d, c.r)) == Terrain.Grass));
@@ -168,13 +169,13 @@ public sealed class SendGuestHomeEndpointsTests : IAsyncLifetime
 
         // Gone from the host's guest list ...
         var guests = await client.GetFromJsonAsync<List<GuestArmySummary>>(
-            $"/api/v1/settlements/{hostId}/guests", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{hostId}/guests", ApiFixture.StrictJson, Ct);
         Assert.Empty(guests!);
 
         // ... and, to its own owner, simply returning home (no report).
         SetOwner(client, guestOwnerId);
         var army = await client.GetFromJsonAsync<ArmyResponse>(
-            $"/api/v1/armies/{armyId}", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/armies/{armyId}", ApiFixture.StrictJson, Ct);
         Assert.False(army!.Supporting);
         Assert.True(army.Movement!.IsReturning);
     }
@@ -275,12 +276,12 @@ public sealed class SendGuestHomeEndpointsTests : IAsyncLifetime
 
         SetOwner(client, hostOwnerId);
         var guest = Assert.Single((await client.GetFromJsonAsync<List<GuestArmySummary>>(
-            $"/api/v1/settlements/{hostId}/guests", SqliteApiFixture.StrictJson, Ct))!);
+            $"/api/v1/settlements/{hostId}/guests", ApiFixture.StrictJson, Ct))!);
         Assert.True(guest.TotalUpkeepPerHour >= 50, "the guest must cost enough to show up in whole food units");
 
         async Task<double> FoodAsync() =>
             (await client.GetFromJsonAsync<SettlementResponse>(
-                $"/api/v1/settlements/{hostId}", SqliteApiFixture.StrictJson, Ct))!.Resources.Stock.Food;
+                $"/api/v1/settlements/{hostId}", ApiFixture.StrictJson, Ct))!.Resources.Stock.Food;
 
         var start = await FoodAsync();
         _factory.Time.Advance(TimeSpan.FromHours(1));

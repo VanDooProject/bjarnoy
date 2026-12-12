@@ -104,6 +104,14 @@ describe('constructionDialsFromQueue states', () => {
       }
     }
   });
+
+  it('marks the dial of a raze order, so its arc can run counter-clockwise', () => {
+    const dials = constructionDialsFromQueue([order({ q: 1, id: 'r', kind: 'raze' }), order({ q: 2, id: 'b', kind: 'build' })], 0);
+    expect(dials.map((d) => [d.coord.q, d.raze])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+  });
 });
 
 describe('hexPerimeterSegment', () => {

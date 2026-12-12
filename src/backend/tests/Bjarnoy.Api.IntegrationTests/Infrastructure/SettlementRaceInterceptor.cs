@@ -52,7 +52,7 @@ public sealed class SettlementRaceInterceptor : DbCommandInterceptor
     public static async Task BumpAsync(IServiceProvider services, Guid settlementId, CancellationToken cancellationToken)
     {
         await using var scope = services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
         var settlement = await db.Settlements.SingleAsync(s => s.Id == settlementId, cancellationToken);
         settlement.StockWood += 1;
         await db.SaveChangesAsync(cancellationToken);
@@ -107,9 +107,8 @@ public sealed class SettlementRaceInterceptor : DbCommandInterceptor
         && command.Parameters.Cast<DbParameter>().Any(p => p.Value is IEnumerable<Guid> ids && ids.Contains(_settlementId));
 
     private bool IsFullReadOfTarget(DbCommand command) =>
-        // SQLite quotes identifiers, Npgsql emits them bare ("FROM settlements AS s") unless they need quoting; both forms contain the bare table name.
-        (command.CommandText.Contains("FROM \"settlements\"", StringComparison.Ordinal)
-            || command.CommandText.Contains("FROM settlements ", StringComparison.Ordinal))
+        // Npgsql emits identifiers bare ("FROM settlements AS s") unless they need quoting.
+        command.CommandText.Contains("FROM settlements ", StringComparison.Ordinal)
         && command.CommandText.Contains("placed_buildings", StringComparison.Ordinal)
         && command.Parameters.Cast<DbParameter>().Any(p => Guid.TryParse(p.Value?.ToString(), out var id) && id == _settlementId);
 }

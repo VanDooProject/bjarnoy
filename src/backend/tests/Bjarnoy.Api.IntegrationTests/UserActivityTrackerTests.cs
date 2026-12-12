@@ -16,7 +16,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// </summary>
 public sealed class UserActivityTrackerTests : IAsyncLifetime
 {
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -65,8 +65,7 @@ public sealed class UserActivityTrackerTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         // Ordered by Id, not StartedAtUtc — see UserActivityService's remark:
-        // SQLite cannot translate ORDER BY on a DateTimeOffset column, and Id
-        // (UUIDv7) sorts chronologically anyway.
+        // Id (UUIDv7) sorts chronologically.
         return await db.UserActivitySessions.AsNoTracking()
             .Where(s => s.UserId == userId)
             .OrderBy(s => s.Id)

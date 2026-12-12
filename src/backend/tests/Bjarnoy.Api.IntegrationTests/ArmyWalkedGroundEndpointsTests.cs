@@ -25,7 +25,7 @@ public sealed class ArmyWalkedGroundEndpointsTests : IAsyncLifetime
     private const int HomeSafeDistance = 9;
     private const string Password = "correct-horse-battery";
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -102,15 +102,15 @@ public sealed class ArmyWalkedGroundEndpointsTests : IAsyncLifetime
         var chunk = await client.GetFromJsonAsync<TileChunkResponse>(
             $"/api/v1/worlds/{worldId}/tiles?qMin={settlement.Q - Window}&qMax={settlement.Q + Window}" +
             $"&rMin={settlement.R - Window}&rMax={settlement.R + Window}",
-            SqliteApiFixture.StrictJson, Ct);
+            ApiFixture.StrictJson, Ct);
         var terrain = chunk!.Tiles.ToDictionary(t => new HexCoord(t.Q, t.R), t => t.Terrain);
         var start = new HexCoord(settlement.Q, settlement.R);
 
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var worldEntity = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
 
         foreach (var candidate in terrain.Keys.OrderBy(c => c.DistanceTo(start)).ThenBy(c => c.Q).ThenBy(c => c.R))
         {

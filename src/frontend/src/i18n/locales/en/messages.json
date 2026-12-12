@@ -47,7 +47,7 @@
     "search": "Search players",
     "loadError": "Could not load the players.",
     "empty": "No players to add. Groups are for members of your guild and of allied guilds.",
-    "start": "Start group · {count} players",
+    "start": "Start group · {count} player | Start group · {count} players",
     "retry": "Try again",
     "full": "A group holds at most {count} players, you included.",
     "errors": {

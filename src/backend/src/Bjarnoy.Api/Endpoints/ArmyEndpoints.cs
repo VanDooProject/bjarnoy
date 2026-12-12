@@ -10,6 +10,7 @@ using Bjarnoy.Domain.Settlers;
 using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
+using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Services;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -120,6 +121,17 @@ public static class ArmyEndpoints
             .WithSummary("Redirects an in-transit or parked founding convoy to a different target hex (issue #55).")
             .AddEndpointFilter<ActiveUserEndpointFilter>()
             .RequireArmyOwner()
+            .WithConcurrencyRetry();
+
+        var worldArmies = app.MapGroup("/api/v1/worlds")
+            .WithApiVersionSet(versionSet)
+            .WithTags("Armies")
+            .WithApiKeyFeature(ApiKeyFeature.Armies);
+
+        worldArmies.MapGet("/{worldId:guid}/armies", GetVisibleArmies)
+            .WithName("GetVisibleArmies")
+            .WithSummary("Every army the caller can see in the world in one read: all their own (each settled as of now, like GetArmy), the guests stationed at their settlements and the foreign armies in their sight.")
+            .RequireCallerRealm()
             .WithConcurrencyRetry();
 
         var reports = app.MapGroup("/api/v1")
@@ -267,9 +279,12 @@ public static class ArmyEndpoints
             var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
             var (entity, clock) = found!.Value;
 
+            // A move without provisions onto the spot it leaves from is home again at once and folded into the garrison by the
+            // read above: the answer is the army as it was dispatched.
+            var army = entity ?? result.Army!;
             return TypedResults.Created(
-                $"/api/v1/armies/{entity!.Id}",
-                ArmyResponse.From(entity, clock.ToGameTime(time.GetUtcNow())));
+                $"/api/v1/armies/{army.Id}",
+                ArmyResponse.From(army, clock.ToGameTime(time.GetUtcNow())));
         }
 
         var problem = Problem(result.Rejection, result.RouteProgress);
@@ -295,6 +310,47 @@ public static class ArmyEndpoints
 
         var (entity, clock) = found.Value;
         return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+    }
+
+    private static async Task<Results<Ok<VisibleArmiesResponse>, NotFound<ProblemDetails>>> GetVisibleArmies(
+        Guid worldId,
+        HttpContext httpContext,
+        WorldService worlds,
+        ArmyService armies,
+        ForeignArmyService foreignArmies,
+        RealmDirectory realms,
+        WorldDbContext db,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var world = await worlds.GetWorldAsync(worldId, cancellationToken);
+        if (world is null)
+        {
+            return TypedResults.NotFound(WorldEndpoints.WorldNotFoundProblem());
+        }
+
+        var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
+        if (realm.Outcome != CallerRealmOutcome.Resolved)
+        {
+            return TypedResults.Ok(new VisibleArmiesResponse([], [], []));
+        }
+
+        // Settling every own army is what advances them (battles, arrivals, fold-home) — this read is the poll that does it.
+        var settled = await armies.GetSettledForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
+        if (settled is null)
+        {
+            return TypedResults.NotFound(WorldEndpoints.WorldNotFoundProblem());
+        }
+
+        var (own, clock) = settled.Value;
+        var now = clock.ToGameTime(time.GetUtcNow());
+        var guests = await armies.GetGuestArmiesForOwnerAsync(worldId, realm.OwnerId!, cancellationToken);
+        var foreign = await ForeignArmyReads.ForCallerAsync(httpContext, worldId, realm.OwnerId!, now, foreignArmies, db, cancellationToken);
+
+        return TypedResults.Ok(new VisibleArmiesResponse(
+            [.. own.Select(a => ArmyResponse.From(a, now))],
+            [.. guests.Select(GuestArmyAtResponse.From)],
+            foreign));
     }
 
     private static async Task<Ok<IReadOnlyList<ArmySummary>>> ListForSettlement(
@@ -606,7 +662,10 @@ public static class ArmyEndpoints
         // The army that left: the new army when only part of a standing one was sent.
         var found = await armies.GetAsync(result.Army!.Id, cancellationToken);
         var (entity, clock) = found!.Value;
-        return TypedResults.Ok(ArmyResponse.From(entity!, clock.ToGameTime(time.GetUtcNow())));
+
+        // A founding ordered onto the hex the army already stands on founds at once, consuming the army in the read above: the
+        // answer is the army as it was ordered.
+        return TypedResults.Ok(ArmyResponse.From(entity ?? result.Army!, clock.ToGameTime(time.GetUtcNow())));
     }
 
     /// <summary>Why an attack or raid on a friend is refused.</summary>

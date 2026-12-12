@@ -17,9 +17,9 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// (with its self-action guard), and that the status change is actually
 /// enforced elsewhere (login, and <see cref="Bjarnoy.Api.Auth.ActiveUserEndpointFilter"/>).
 /// </summary>
-public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFixture<SqliteApiFixture>
+public sealed class AdminUserEndpointsTests(ApiFixture fixture) : IClassFixture<ApiFixture>
 {
-    private readonly SqliteApiFixture _fixture = fixture;
+    private readonly ApiFixture _fixture = fixture;
 
     private CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -280,7 +280,7 @@ public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFi
             Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, founded.StatusCode);
-        var problem = await founded.Content.ReadFromJsonAsync<AuthErrorResponse>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await founded.Content.ReadFromJsonAsync<AuthErrorResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal("user_locked", problem!.Error);
     }
 
@@ -300,7 +300,7 @@ public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFi
         var loginResponse = await client.PostJsonAsync(
             "/api/v1/auth/login", new LoginRequest(userName, "correct-horse-battery"), Ct);
         Assert.Equal(HttpStatusCode.Forbidden, loginResponse.StatusCode);
-        var problem = await loginResponse.Content.ReadFromJsonAsync<AuthErrorResponse>(SqliteApiFixture.StrictJson, Ct);
+        var problem = await loginResponse.Content.ReadFromJsonAsync<AuthErrorResponse>(ApiFixture.StrictJson, Ct);
         Assert.Equal("user_banned", problem!.Error);
     }
 
@@ -331,6 +331,42 @@ public sealed class AdminUserEndpointsTests(SqliteApiFixture fixture) : IClassFi
         var renownResponse = await client.PostJsonAsync(
             $"/api/v1/admin/users/{missing}/renown", new SetUserRenownRequest(10), Ct);
         Assert.Equal(HttpStatusCode.NotFound, renownResponse.StatusCode);
+
+        var extraSlotsResponse = await client.PostJsonAsync(
+            $"/api/v1/admin/users/{missing}/extra-queue-slots", new SetUserExtraQueueSlotsRequest(1), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, extraSlotsResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Admin_can_set_a_users_extra_queue_slots_and_it_shows_in_the_user_list()
+    {
+        using var client = _fixture.CreateClient();
+        var (_, _, userId) = await CreatePlayerAsync(client);
+        var (adminToken, _) = await CreateAdminAsync(client);
+        Authorize(client, adminToken);
+
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/users/{userId}/extra-queue-slots", new SetUserExtraQueueSlotsRequest(3), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.ReadStrictAsync<AdminUserResponse>(Ct);
+        Assert.Equal(3, updated.ExtraQueueSlots);
+
+        var list = await client.GetAsync("/api/v1/admin/users?pageSize=200", Ct);
+        var page = await list.ReadStrictAsync<PagedAdminUsersResponse>(Ct);
+        Assert.Equal(3, page.Items.Single(u => u.Id == userId).ExtraQueueSlots);
+    }
+
+    [Fact]
+    public async Task Setting_negative_extra_queue_slots_is_rejected()
+    {
+        using var client = _fixture.CreateClient();
+        var (_, _, userId) = await CreatePlayerAsync(client);
+        var (adminToken, _) = await CreateAdminAsync(client);
+        Authorize(client, adminToken);
+
+        var negative = await client.PostJsonAsync(
+            $"/api/v1/admin/users/{userId}/extra-queue-slots", new SetUserExtraQueueSlotsRequest(-1), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
     }
 
     [Fact]

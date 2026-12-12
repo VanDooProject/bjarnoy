@@ -19,7 +19,7 @@ namespace Bjarnoy.Api.IntegrationTests;
 /// <summary>
 /// External login through the real HTTP stack and database; only Discord's own endpoints (token + @me) are stubbed.
 /// </summary>
-public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
+public sealed partial class ExternalLoginEndpointsTests : IAsyncLifetime
 {
     private readonly DiscordStub _discord = new();
     private readonly SteamStub _steam = new();
@@ -28,14 +28,11 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
     private BjarnoyApiFactory _baseFactory = null!;
     private WebApplicationFactory<Program> _factory = null!;
 
-    /// <summary>The database the application runs on in this variant of the suite.</summary>
-    protected abstract BjarnoyApiFactory CreateBaseFactory();
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        _baseFactory = CreateBaseFactory();
+        _baseFactory = BjarnoyApiFactory.Create();
         await _baseFactory.MigrateAsync(Ct);
         _factory = _baseFactory.WithWebHostBuilder(builder =>
         {
@@ -486,7 +483,7 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task A_provider_with_credentials_but_no_public_base_url_is_not_listed_and_start_is_404()
     {
-        await using var noBase = BjarnoyApiFactory.Sqlite();
+        await using var noBase = BjarnoyApiFactory.Create();
         await noBase.MigrateAsync(Ct);
         await using var factory = noBase.WithWebHostBuilder(builder =>
         {
@@ -538,7 +535,7 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
     [Fact]
     public async Task Without_credentials_no_provider_is_listed_and_start_is_404()
     {
-        await using var bare = BjarnoyApiFactory.Sqlite();
+        await using var bare = BjarnoyApiFactory.Create();
         await bare.MigrateAsync(Ct);
         using var client = bare.CreateClient();
 
@@ -762,21 +759,5 @@ public abstract partial class ExternalLoginEndpointsTests : IAsyncLifetime
         Assert.False(await db.ExternalLoginCodes.AnyAsync(c => c.CodeHash == oldCodeHash, Ct));
         Assert.False(await db.ExternalLoginStates.AnyAsync(s => s.StateHash == oldStateHash, Ct));
         Assert.True(await db.ExternalLoginStates.AnyAsync(s => s.StateHash == newStateHash, Ct));
-    }
-}
-
-public sealed class ExternalLoginEndpointsSqliteTests : ExternalLoginEndpointsTests
-{
-    protected override BjarnoyApiFactory CreateBaseFactory() => BjarnoyApiFactory.Sqlite();
-}
-
-/// <summary>The same suite on the production provider; skipped, not failed, when Docker is unavailable.</summary>
-public sealed class ExternalLoginEndpointsPostgreSqlTests(PostgreSqlFixture postgres)
-    : ExternalLoginEndpointsTests, IClassFixture<PostgreSqlFixture>
-{
-    protected override BjarnoyApiFactory CreateBaseFactory()
-    {
-        Assert.SkipWhen(postgres.SkipReason is not null, postgres.SkipReason ?? string.Empty);
-        return BjarnoyApiFactory.PostgreSql(postgres.ConnectionString);
     }
 }

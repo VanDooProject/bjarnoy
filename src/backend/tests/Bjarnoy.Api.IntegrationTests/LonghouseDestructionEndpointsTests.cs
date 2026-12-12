@@ -35,7 +35,7 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
     private static readonly HexCoord HomeHex = new(-6, 0);
     private static readonly HexCoord AttackerHome = new(20, 0);
 
-    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Sqlite();
+    private readonly BjarnoyApiFactory _factory = BjarnoyApiFactory.Create();
 
     private readonly Guid _towerRuneId = Guid.CreateVersion7();
     private readonly Guid _storedRuneId = Guid.CreateVersion7();
@@ -250,10 +250,10 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
         using var owner = await OwnerClientAsync(scene);
         Assert.Equal(HttpStatusCode.NotFound, (await owner.GetAsync($"/api/v1/settlements/{scene.TargetId}", Ct)).StatusCode);
         var mine = await owner.GetFromJsonAsync<List<SettlementSummary>>(
-            $"/api/v1/worlds/{scene.WorldId}/settlements/mine", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/settlements/mine", ApiFixture.StrictJson, Ct);
         Assert.Equal([scene.HomeId], mine!.Select(s => s.Id));
         var reports = await owner.GetFromJsonAsync<List<BattleReportResponse>>(
-            $"/api/v1/worlds/{scene.WorldId}/reports", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/worlds/{scene.WorldId}/reports", ApiFixture.StrictJson, Ct);
         Assert.Equal(scene.TargetId, Assert.Single(reports!).DefenderSettlementId);
     }
 
@@ -303,13 +303,13 @@ public sealed class LonghouseDestructionEndpointsTests : IAsyncLifetime
         _factory.Time.Advance(TimeSpan.FromHours(4));
         using var owner = await OwnerClientAsync(scene);
         var early = await owner.GetFromJsonAsync<List<ShipmentResponse>>(
-            $"/api/v1/settlements/{scene.HomeId}/shipments", SqliteApiFixture.StrictJson, Ct);
+            $"/api/v1/settlements/{scene.HomeId}/shipments", ApiFixture.StrictJson, Ct);
         Assert.Null(Assert.Single(early!).ToSettlementId);
         Assert.Null((await InDbAsync(db => db.Shipments.AsNoTracking().SingleAsync(s => s.Id == scene.ShipmentId, Ct))).DeliveredAt);
 
         _factory.Time.Advance(TimeSpan.FromHours(2));
         using var lateOwner = await OwnerClientAsync(scene);
-        await lateOwner.GetFromJsonAsync<List<ShipmentResponse>>($"/api/v1/settlements/{scene.HomeId}/shipments", SqliteApiFixture.StrictJson, Ct);
+        await lateOwner.GetFromJsonAsync<List<ShipmentResponse>>($"/api/v1/settlements/{scene.HomeId}/shipments", ApiFixture.StrictJson, Ct);
         Assert.NotNull((await InDbAsync(db => db.Shipments.AsNoTracking().SingleAsync(s => s.Id == scene.ShipmentId, Ct))).DeliveredAt);
     }
 }

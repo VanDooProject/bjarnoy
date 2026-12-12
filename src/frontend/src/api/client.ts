@@ -30,7 +30,6 @@ import type {
   ApiKeyTokenResponse,
   ApproveApiKeyRequestBody,
   ArmyResponse,
-  ArmySummary,
   BattleReportResponse,
   BuildingDefinitionResponse,
   CancelTradeOfferRequest,
@@ -48,7 +47,6 @@ import type {
   FoundSettlementRequest,
   GrantResourcesRequest,
   GrantRuneRequest,
-  GuestArmySummary,
   GuildBoardTopicResponse,
   GuildMemberResponse,
   GuildCapsResponse,
@@ -104,6 +102,7 @@ import type {
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
   SetUserRenownRequest,
+  SetUserExtraQueueSlotsRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
   SettlementResponse,
@@ -135,7 +134,7 @@ import type {
   ArmyReportResponse,
   CampReportResponse,
   CampStateResponse,
-  ForeignArmyResponse,
+  VisibleArmiesResponse,
 } from './types';
 
 export class ApiError extends Error {
@@ -350,9 +349,12 @@ export const api = {
   // player picks a world from, not the game-client config getWorld returns.
   listWorlds: () => request<WorldSummaryResponse[]>('/worlds'),
   getWorld: (worldId: string) => request<WorldResponse>(`/worlds/${worldId}`),
-  // "Join another world": the public world picker — no auth/owner header
-  // required, unlike getWorldMembership just below.
-  listJoinableWorlds: () => request<JoinableWorldResponse[]>('/worlds/joinable'),
+  // "Join another world": the public world picker — the owner header is
+  // optional, unlike getWorldMembership just below. `ownerId` keeps a world
+  // closed to new players in the list when the caller already has a
+  // settlement there.
+  listJoinableWorlds: (ownerId?: string) =>
+    request<JoinableWorldResponse[]>('/worlds/joinable', { headers: ownerHeader(ownerId) }),
   // Whether `ownerId` already has a realm in `worldId` — same X-Owner-Id
   // anonymous-play ownership proof as the rest of this file's `ownerHeader`
   // calls (e.g. getFogChunks/getPlotSuggestion below). 400s without it.
@@ -375,9 +377,10 @@ export const api = {
     );
     return chunks.flatMap((chunk) => chunk.islands);
   },
-  // Cut to the *caller's* sight like /camps: an account-less player is identified by `X-Owner-Id` alone.
-  getForeignArmies: (worldId: string, ownerId?: string) =>
-    request<ForeignArmyResponse[]>(`/worlds/${worldId}/foreign-armies`, { headers: ownerHeader(ownerId) }),
+  // Every army the caller sees in the world in one read: all their own (settled as of now, like `GET /armies/{id}`), the guests at
+  // their settlements and the foreign armies in their sight. An account-less player is identified by `X-Owner-Id` alone.
+  getVisibleArmies: (worldId: string, ownerId?: string) =>
+    request<VisibleArmiesResponse>(`/worlds/${worldId}/armies`, { headers: ownerHeader(ownerId) }),
   foundSettlement: (worldId: string, body: FoundSettlementRequest) =>
     request<SettlementResponse>(`/worlds/${worldId}/settlements`, {
       method: 'POST',
@@ -564,7 +567,7 @@ export const api = {
     }),
   // Settlement expansion (issue #55): settler founding convoys ride the
   // same generic army-dispatch endpoints the troop system's backend exposes
-  // (dispatchArmy/getSettlementArmies/getArmy/recallArmy below); only the
+  // (dispatchArmy/recallArmy below); only the
   // founding-specific retarget and renown reads are new here.
   retargetFounding: (armyId: string, body: RetargetFoundingRequest) =>
     request<ArmyResponse>(`/armies/${armyId}/retarget-founding`, {
@@ -660,6 +663,11 @@ export const api = {
     }),
   adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  adminSetUserExtraQueueSlots: (userId: string, body: SetUserExtraQueueSlotsRequest) =>
+    request<AdminUserResponse>(`/admin/users/${userId}/extra-queue-slots`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),
@@ -798,10 +806,6 @@ export const api = {
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
     }),
-  getSettlementArmies: (settlementId: string, ownerId?: string) =>
-    request<ArmySummary[]>(`/settlements/${settlementId}/armies`, { headers: ownerHeader(ownerId) }),
-  getArmy: (armyId: string, ownerId?: string) =>
-    request<ArmyResponse>(`/armies/${armyId}`, { headers: ownerHeader(ownerId) }),
   recallArmy: (armyId: string, ownerId?: string) =>
     request<ArmyResponse>(`/armies/${armyId}/recall`, { method: 'POST', headers: ownerHeader(ownerId) }),
   // Halts an army on the move: it walks on to the centre of the next hex of its route and stands there (200 -> the halted army).
@@ -825,14 +829,6 @@ export const api = {
       body: JSON.stringify(body),
       headers: ownerHeader(ownerId),
     }),
-  // Issue #40 phase 4: the host's read-only view of who is currently
-  // supporting this settlement. Mirrors ArmyEndpoints.cs's
-  // `/settlements/{id}/guests`.
-  // `ownerId` proves either the host settlement's ownership (full guest
-  // list) or a listed guest army's own home-settlement ownership (that
-  // guest only) — see ArmyEndpoints.ListGuestArmies.
-  getSettlementGuests: (settlementId: string, ownerId?: string) =>
-    request<GuestArmySummary[]>(`/settlements/${settlementId}/guests`, { headers: ownerHeader(ownerId) }),
   // Issue #40 phase 3: battle reports. Mirrors ArmyEndpoints.cs's
   // `/reports/{reportId}` and `/worlds/{worldId}/reports` — the latter is the
   // player's flat newest-first list (one inbox across all their settlements),
