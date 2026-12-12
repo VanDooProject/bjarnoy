@@ -116,18 +116,26 @@ export function takesPartInRadiusBoost(tile: Pick<Tile, 'buildingLevel' | 'build
   return (tile.buildingLevel ?? 0) >= 1 && !tile.buildingOutsideRealm && tile.ownerId === owner;
 }
 
+/** A mill that raises a building, and its own share of the boost. */
+export interface BoostingMill {
+  coord: AxialCoord;
+  type: 'sawmill' | 'cropmill' | 'hammerschmiede';
+  level: number;
+  percent: number;
+}
+
 /**
- * Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of every functioning booster of the
- * same settlement (same `ownerId`) within its level's range of `tile` whose targets contain `type`.
+ * Every functioning booster of the same settlement (same `ownerId`) within its level's range of `tile` whose targets contain
+ * `type`, strongest first, then nearest. The one rule the map overlay, the tooltip and `incomingRadiusBoostPercent` share.
  */
-export function incomingRadiusBoostPercent(
+export function boostingMillsFor(
   type: BuildingKind,
   tile: AxialCoord & { ownerId?: string },
   getTile: (q: number, r: number) => Tile,
-): number {
-  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return 0;
+): BoostingMill[] {
+  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return [];
   const owner = tile.ownerId ?? getTile(tile.q, tile.r).ownerId;
-  let percent = 0;
+  const found: (BoostingMill & { distance: number })[] = [];
   for (let dq = -RADIUS_BOOST_MAX_RANGE; dq <= RADIUS_BOOST_MAX_RANGE; dq++) {
     for (let dr = -RADIUS_BOOST_MAX_RANGE; dr <= RADIUS_BOOST_MAX_RANGE; dr++) {
       const c = { q: tile.q + dq, r: tile.r + dr };
@@ -137,10 +145,21 @@ export function incomingRadiusBoostPercent(
       if (!other.buildingType || !RADIUS_BOOST_TARGETS[other.buildingType]?.includes(type)) continue;
       if (!takesPartInRadiusBoost(other, owner)) continue;
       const level = other.buildingLevel ?? 0;
-      if (distance <= radiusBoostRange(level)) percent += radiusBoostPercent(level);
+      if (distance > radiusBoostRange(level)) continue;
+      found.push({ coord: c, type: other.buildingType as BoostingMill['type'], level, percent: radiusBoostPercent(level), distance });
     }
   }
-  return percent;
+  found.sort((a, b) => b.percent - a.percent || a.distance - b.distance);
+  return found.map(({ distance: _distance, ...mill }) => mill);
+}
+
+/** Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of `boostingMillsFor`. */
+export function incomingRadiusBoostPercent(
+  type: BuildingKind,
+  tile: AxialCoord & { ownerId?: string },
+  getTile: (q: number, r: number) => Tile,
+): number {
+  return boostingMillsFor(type, tile, getTile).reduce((sum, mill) => sum + mill.percent, 0);
 }
 
 /** The mill that boosts `type`, for the received-boost line. */
