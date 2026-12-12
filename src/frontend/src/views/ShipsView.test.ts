@@ -120,7 +120,7 @@ describe('ShipsView', () => {
     const wrapper = await mountPage();
 
     const text = wrapper.get('#battles').text();
-    expect(text).toContain('adds 5% defence per level');
+    expect(text).toContain('adds 1% defence per level');
     expect(text).toContain('attack by 10% at level 1, up to 22% at level 5');
     expect(wrapper.find('a[href="/docs/shrines"]').exists()).toBe(true);
     expect(wrapper.find('a[href="/docs/walls"]').exists()).toBe(true);

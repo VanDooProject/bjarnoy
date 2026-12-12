@@ -19,7 +19,7 @@ formula changes, re-run the lab and check all of them.
 | T4 | A settlement is "full" (LH 30, producers maxed) after about **4–7 months** (LH 30 needs Great Storehouses, the Longhouse costs ×1.60 per level from level 11) | simulated: active ≈ d254 (about 8.5 months), 4 check-ins ≈ d300 (about 10 months) |
 | T5 | Later levels still pay off, but ever more slowly | producer payback grows ~8% per level (cost ×1.30 vs the level's added output ×1.20) |
 | T6 | Troops come before settling | Cart Workshop (settlers) at LH 10, after Barracks (LH 5) and Harbour (LH 5) |
-| T7 | Realm grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 3 (§5) |
+| T7 | Realm grows through towers, not the Longhouse | Longhouse claim radius stops growing at LH 4 (§5) |
 
 ### World speed
 
@@ -103,7 +103,7 @@ whole number, 100–999 to the nearest 10, 1 000–9 999 to the nearest 50,
 | Longhouse | 120 / 100 / 60 | +15 wood, +15 food per level (linear; no brick, no iron) | 1 min → 26 h (L30) |
 | Storage House | 90 / 50 / 0, g_c 1.20 | +300 capacity · 1.22^(L−1) | 1 min → 20 h (L25) |
 | Great Storehouse | 4 500 / 3 000 / 0, g_c 1.23 | +50 000 capacity · 1.25^(L−1) | 2 h → 30 h (L10) |
-| Tower | 140 / 200 / 30 | | 10 min → 12 h (L5) |
+| Tower | 140 / 200 / 30 | | 10 min → 12 h (L5) → 48 h (L25) |
 | Barracks | 100 / 78 / 43 | | 15 min → 22 h (L20) |
 | Town Square | 120 / 130 / 44 | | 20 min → 22 h (L20) |
 | Harbour (was Dockyard) | 150 / 37 / 12 (about 35 % of the Longhouse 5 upgrade) | | 30 min → 24 h (L20) |
@@ -120,7 +120,7 @@ whole number, 100–999 to the nearest 10, 1 000–9 999 to the nearest 50,
 | Shrines (Thor, Freyja, Ullr, Njörd, Odin Statue) | 475 000 / 505 000 / 150 000, g_c 2.140 | | 6 h → 24 h (L5) |
 | Palisade, Palisade Gate (per hex) | 540 / 150 / 40 | | 10 min → 1 h (L3) |
 
-- The Longhouse needs no brick up to and including level 10; the Tower, Lumberjack and Reindeer Herder need none up to and including level 8. Brick then phases in: the first three levels that cost brick pay 25 %, 50 % and 75 % of the formula's brick, and the full value from the fourth on. (The Tower tops out at level 5, so it never needs brick.) The Clay Brickworks costs no brick at level 1.
+- The Longhouse needs no brick up to and including level 10; the Lumberjack and Reindeer Herder need none up to and including level 8. Brick then phases in: the first three levels that cost brick pay 25 %, 50 % and 75 % of the formula's brick, and the full value from the fourth on. The Tower needs no brick up to and including level 5 and pays the full brick from level 6 on, without phasing in. The Clay Brickworks costs no brick at level 1.
 - The Longhouse produces wood and food only: no brick, no iron.
 - Each producer level adds 20% more output than the level before it, starting at 8/h for wood and brick.
 - The food buildings are worth different amounts, so where you build food is a choice: Reindeer Herder 8/h (the start building), Farm 12/h, Pumpkin Farm 13/h, Fishing Hut 16/h (going to the shore for fish pays off).
@@ -164,7 +164,7 @@ has 3–8 stages per building, and each level maps onto a stage
 | Resource producers (incl. the bog-ore works), Storage House | 25 |
 | Military and civic buildings (Barracks, Archery Range, Siege Workshop, Harbour, Shipyard, Town Square, Cart Workshop, Druid Hut, Weaponsmith, Meadery) | 20 |
 | Mills (Sawmill, Crop Mill, Hammer Forge) | 20 |
-| Tower | 5 |
+| Tower | 25 |
 | Great Storehouse | 10 |
 | Shrines | 5 (one per settlement) |
 | Palisade | 3 |
@@ -251,9 +251,10 @@ play.
 
 ### Realm and towers
 
-- **The Longhouse grows the realm only until towers are available.** Its
-  claim radius is 2 at LH 1 and 3 from LH 2 on, and it stops there: from
-  LH 3, when the first Tower unlocks, the realm grows only through towers.
+- **The Longhouse grows the realm only until towers take over.** Its claim
+  radius is 2 at LH 1, 3 at LH 2, 4 at LH 3 and 5 from LH 4 on, and it stops
+  there, level with a level-5 tower. From then on the realm grows only
+  through towers.
 - **Tower count follows one rule:** 1 tower from LH 3, then one more for
   every second Longhouse level after LH 5:
 
@@ -291,12 +292,17 @@ play.
 - Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
   they arrive.
 - **How a tower claims:** a tower claims every hex within its level of
-  itself (level 1 its neighbours, level 2 two rings, …), centred on the
-  tower. It has to be built inside the realm, which includes ground another
+  itself, up to level 5 (level 1 its neighbours, level 2 two rings, …, 5
+  rings from level 5 on), centred on the tower. It has to be built inside the realm, which includes ground another
   tower claimed, so towers can chain out across an island. A tower claims
   nothing while it is under construction (a level-0 stub claims only its own
   hex, which is already inside the realm); its ground joins the realm when
   level 1 finishes.
+- **What tower levels 6–25 give.** Above level 5 a tower claims no more
+  ground; its levels add sight and defence. A tower sees as many rings around
+  itself as its level up to level 5, then one more ring every third level (11
+  from level 23). It keeps 1 more ring in line of sight and 3 more explored, so
+  12 and 14 at level 25. Its defence bonus is 1 % per level, 25 % at level 25.
 - **Giants are claimed whole:** a giant's seven hexes join the realm only when
   the claim covers all seven; a claim that reaches some of them takes none.
 - **Buildings outside the realm decay.** A building whose hex is no longer
@@ -944,7 +950,8 @@ level 6), long late so a casual player can keep up.
 
 The tech buildings start at a time that grows with their place in the tech
 tree, so a late building is a real commitment from its first level. Towers
-follow the same logic (10 min at level 1, 12 h at level 5).
+follow the same logic (10 min at level 1, 12 h at level 5), then a straight
+line to 48 h at level 25.
 The active edge there is bounded by the tower count, which grows with the
 Longhouse (§5), so the edge is getting each tower sooner, not getting more
 of them. The premium build queue works the other way: it lets a casual

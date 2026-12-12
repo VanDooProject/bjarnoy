@@ -3,7 +3,8 @@
 // Two curve kinds, in minutes:
 //  - early curve (Longhouse, resource producers, Storage House): 1 min at level 1, 8^(1/2) at level 2, 8 min at level 3, then
 //    doubling up to the knee level, then a log-like tail (`bend`) up to the top-level time at the max level;
-//  - tech curve (everything else): the level-1 time by tech-tree position, then a straight line to the top-level time.
+//  - tech curve (everything else): the level-1 time by tech-tree position, then a straight line to the top-level time; a type with
+//    a knee (`TECH_KNEES`, the Tower) is two straight lines, bending at the knee level.
 
 /** 0..1 → 0..1. k > 0 bends it like a log (fast first, flat at the top), k < 0 like an exponential, k = 0 is a straight line. */
 export function bend(u: number, k: number): number {
@@ -47,9 +48,14 @@ export const DEFAULT_BUILD_TIME_KNOBS: BuildTimeKnobs = {
   gsTopHours: 30,
 };
 
+/** Tech curves with one knee: [knee level, hours at the knee]. Level 1 to the knee is one straight line, the knee to the max level another. */
+export const TECH_KNEES: Readonly<Record<string, readonly [number, number]>> = {
+  tower: [5, 12],
+};
+
 /** Tech curve: [level-1 minutes, top-level hours] per type. */
 export const TECH_TIMES: Readonly<Record<string, readonly [number, number]>> = {
-  tower: [10, 12],
+  tower: [10, 48],
   barracks: [15, 22],
   townsquare: [20, 22],
   palisade: [10, 1],
@@ -114,6 +120,17 @@ export function buildMinutes(type: string, level: number, max: number, k: BuildT
     from = 1;
     top = (type === 'greatstorehouse' ? k.gsTopHours : topH) * 60;
     shape = k.techShape;
+    const knee = TECH_KNEES[type];
+    if (knee) {
+      const [kneeLevel, kneeHours] = knee;
+      if (level <= kneeLevel) {
+        top = kneeHours * 60;
+        max = kneeLevel;
+      } else {
+        start = kneeHours * 60;
+        from = kneeLevel;
+      }
+    }
   }
   return start + (top - start) * bend((level - from) / (max - from), shape);
 }
