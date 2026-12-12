@@ -16,6 +16,12 @@ describe('armyFigure', () => {
     expect(armyFigure([{ unit: 'thrall', count: 5 }, { unit: 'berserker', count: 5 }])?.family).toBe('berserker');
   });
 
+  it('draws shieldmen with their own figure, ranked between axemen and berserkers (Barracks level 8)', () => {
+    expect(armyFigure([{ unit: 'shieldman', count: 20 }, { unit: 'spearman', count: 5 }])?.family).toBe('shieldman');
+    expect(armyFigure([{ unit: 'shieldman', count: 5 }, { unit: 'axeman', count: 5 }])?.family).toBe('shieldman');
+    expect(armyFigure([{ unit: 'berserker', count: 5 }, { unit: 'shieldman', count: 5 }])?.family).toBe('berserker');
+  });
+
   it('leaves ships out: they neither win nor count towards the squad', () => {
     expect(armyFigure([{ unit: 'karve', count: 40 }, { unit: 'spearman', count: 9 }])).toEqual({ family: 'spearman', tier: 0 });
   });

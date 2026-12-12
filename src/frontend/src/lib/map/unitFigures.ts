@@ -13,6 +13,7 @@ export const UNIT_FIGURE_FAMILY: Readonly<Record<string, string>> = {
   thrall: 'thrall',
   spearman: 'spearman',
   axeman: 'axeman',
+  shieldman: 'shieldman',
   berserker: 'berserker',
   bowman: 'bowman',
   skirmisher: 'skirmisher',
