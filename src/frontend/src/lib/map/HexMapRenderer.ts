@@ -620,6 +620,21 @@ export interface MillReachData {
   label: string;
 }
 
+/** What `setMillSources` shows: the mills that boost the selected producer, each with its own share as text. */
+export interface MillSourcesData {
+  sources: { coord: AxialCoord; label: string }[];
+}
+
+interface MillSourcesState {
+  key: string;
+  data: MillSourcesData;
+  /** Each source's pop timing: spread over 0..1 by disc order. */
+  items: { at: number }[];
+  phase: MillReachPhase;
+  startedAt: number;
+  settled: boolean;
+}
+
 interface MillReachState {
   key: string;
   data: MillReachData;
@@ -632,6 +647,10 @@ interface MillReachState {
   startedAt: number;
   /** The phase has run out and what is drawn is final, so `drawMillReach` skips frames until something changes. */
   settled: boolean;
+}
+
+function millSourcesKey(data: MillSourcesData): string {
+  return data.sources.map((c) => `${c.coord.q},${c.coord.r}:${c.label}`).join(';');
 }
 
 function millReachKey(data: MillReachData): string {
@@ -2627,6 +2646,10 @@ export class HexMapRenderer {
     resolution: 3,
   });
   private millReach: MillReachState | null = null;
+  // The mills boosting the selected producer (`setMillSources`): a gold hex and a ground disc with the mill's share on each.
+  private millSourcesGraphics = new Graphics();
+  private millSourcesTexts: Text[] = [];
+  private millSources: MillSourcesState | null = null;
   private hudMotion = true;
   // Construction progress dials — just stores data, drawn every tick into
   // `highlightLayer` (above the buildings) in settlement mode only.
@@ -2935,7 +2958,7 @@ export class HexMapRenderer {
 
   constructor(options: HexMapRendererOptions) {
     this.millReachLabel.visible = false;
-    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel);
+    this.millReachLayer.addChild(this.millReachGraphics, this.millReachLabel, this.millSourcesGraphics);
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
@@ -3500,6 +3523,7 @@ export class HexMapRenderer {
     if ((darkTierVisible || mistVisible) && this.fogField.update(this.app!.renderer)) this.renderRequested = true;
     this.drawHighlight();
     this.drawMillReach();
+    this.drawMillSources();
   };
 
   /**
@@ -3609,19 +3633,110 @@ export class HexMapRenderer {
     this.millReachGraphics.stroke({ width: MILL_REACH_BORDER_WIDTH, color: GOLD, alpha: 1, cap: 'round', join: 'round' });
   }
 
-  /** A flat arrow in a ring lying on the hex: the disc and ring squashed by the ground perspective, the arrow pointing up the map. */
-  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
-    if (pop.alpha <= 0 || pop.scale <= 0) return;
+  /**
+   * The flat ground disc (navy ellipse, gold ring) lying on the hex, squashed by the ground perspective, scaled by `pop`.
+   * Returns its centre and unit (the ring's disc has radius 12 units), or null while it is not visible.
+   */
+  private drawMillGroundDisc(g: Graphics, coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    if (pop.alpha <= 0 || pop.scale <= 0) return null;
     const grid = isoGridPosition(coord, TILE_W, TILE_H);
     const cx = grid.x + TILE_W / 2;
     const cy = grid.y + this.topFaceDrop(coord) + TILE_CENTER_Y_OFFSET;
     const unit = ((TILE_W * MILL_REACH_ARROW_DIAMETER) / 2 / 12) * pop.scale;
     const rx = 12 * unit;
     const ry = rx * MILL_REACH_GROUND_SQUASH;
-    const g = this.millReachGraphics;
     g.ellipse(cx, cy, rx, ry).fill({ color: MILL_REACH_NAVY, alpha: 0.55 * pop.alpha });
     g.ellipse(cx, cy, rx, ry).stroke({ width: rx * 0.09, color: GOLD, alpha: pop.alpha });
-    g.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+    return { cx, cy, unit };
+  }
+
+  /** A flat arrow in a ring lying on the hex, pointing up the map. */
+  private drawMillReachArrow(coord: AxialCoord, pop: { alpha: number; scale: number }) {
+    const disc = this.drawMillGroundDisc(this.millReachGraphics, coord, pop);
+    if (!disc) return;
+    const { cx, cy, unit } = disc;
+    this.millReachGraphics.poly(MILL_REACH_ARROW.flatMap(([x, y]) => [cx + x * unit, cy + y * unit * MILL_REACH_GROUND_SQUASH])).fill({ color: GOLD, alpha: pop.alpha });
+  }
+
+  /**
+   * Marks the mills that boost the selected producer (see `boostingMillsFor`): a gold hex and a ground disc with its share on each.
+   * New sources play the IN pop (replacing what was shown); null plays OUT and then clears. Same motion rules as `setMillReach`.
+   */
+  setMillSources(data: MillSourcesData | null) {
+    const shown = this.millSources;
+    if (!data || data.sources.length === 0) {
+      if (shown && shown.phase === 'in') this.millSources = { ...shown, phase: 'out', startedAt: performance.now(), settled: false };
+      return;
+    }
+    const key = millSourcesKey(data);
+    if (shown && shown.key === key && shown.phase === 'in') return;
+    const n = data.sources.length;
+    this.millSources = {
+      key,
+      data,
+      items: data.sources.map((_, i) => ({ at: n > 1 ? i / (n - 1) : 0 })),
+      phase: 'in',
+      startedAt: performance.now(),
+      settled: false,
+    };
+  }
+
+  /** The currently shown source mill under the client point (`clientX`/`clientY`), or null. A mill on its way out is not one. */
+  millSourceAt(client: { x: number; y: number }): AxialCoord | null {
+    const state = this.millSources;
+    if (!state || state.phase !== 'in') return null;
+    const screen = this.clientToCanvas(client.x, client.y);
+    if (!screen) return null;
+    const coord = this.hexAtPointer(screen).coord;
+    return state.data.sources.find((s) => s.coord.q === coord.q && s.coord.r === coord.r)?.coord ?? null;
+  }
+
+  private drawMillSources(force = false) {
+    const state = this.millSources;
+    if (!state) return;
+    if (state.settled && !force) return;
+    const frame = millReachFrame(performance.now() - state.startedAt, state.phase, state.items, !this.hudMotion);
+    const g = this.millSourcesGraphics;
+    g.clear();
+    const texts = this.millSourcesTexts;
+    texts.forEach((t) => (t.visible = false));
+    if (state.phase === 'out' && frame.done) {
+      this.millSources = null;
+      return;
+    }
+    const sources = state.data.sources;
+    const fill = MILL_REACH_BOOSTED_ALPHA * frame.tintAlpha;
+    for (const { coord } of sources) {
+      drawHexOutline(g, this.hexOutline(coord, MILL_REACH_OUTLINE_WIDTH), GOLD, fill, MILL_REACH_OUTLINE_WIDTH, GOLD, frame.outlineAlpha);
+    }
+    sources.forEach((source, i) => {
+      const pop = frame.arrows[i]!;
+      const disc = this.drawMillGroundDisc(g, source.coord, pop);
+      if (!disc) return;
+      let text = texts[i];
+      if (!text) {
+        text = new Text({
+          text: '',
+          style: {
+            fontFamily: 'Outfit',
+            fontWeight: '800',
+            fontSize: MILL_REACH_FONT_SIZE * 0.6,
+            fill: GOLD,
+          },
+          resolution: 3,
+        });
+        text.anchor.set(0.5);
+        this.millReachLayer.addChild(text);
+        texts[i] = text;
+      }
+      text.text = source.label;
+      text.visible = true;
+      text.position.set(disc.cx, disc.cy);
+      // Lies on the ground like the disc: squashed in y by the same perspective.
+      text.scale.set(pop.scale, pop.scale * MILL_REACH_GROUND_SQUASH);
+      text.alpha = pop.alpha;
+    });
+    if (frame.done) state.settled = true;
   }
 
   private positionMillReachLabel(placement: LabelPlacement | null, frame: MillReachFrame) {
@@ -8004,6 +8119,7 @@ export class HexMapRenderer {
     // The reach wash is static, and its sea hexes sit lower in the settlement view only (see hexOutline).
     this.drawRangeOverlay();
     this.drawMillReach(true);
+    this.drawMillSources(true);
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.syncSeaBackdrop();

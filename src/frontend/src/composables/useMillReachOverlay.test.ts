@@ -23,7 +23,7 @@ function setup() {
   vi.spyOn(world.model, 'getTile').mockImplementation(
     (q, r) => (q === 4 && r === 3 ? { q, r, terrain: 'grass', ownerId: 'mine', buildingType: 'lumberjack', buildingLevel: 2 } : { q, r, terrain: 'grass' }) as Tile,
   );
-  const renderer = { setMillReach: vi.fn() };
+  const renderer = { setMillReach: vi.fn(), setMillSources: vi.fn() };
   const coord = ref<AxialCoord | null>(null);
   const tile = ref<Tile | null>(null);
   const settlement = ref(true);
@@ -73,5 +73,48 @@ describe('useMillReachOverlay', () => {
     settlement.value = false;
     await nextTick();
     expect(renderer.setMillReach).toHaveBeenLastCalledWith(null);
+  });
+
+  it('marks the mills that boost a selected own lumberjack, with each mill\'s own share, and clears when it is deselected', async () => {
+    const { renderer, coord, tile } = setup();
+    // The mocked world holds a level-2 lumberjack at 4,3 and (below) the sawmill at 3,3 beside it.
+    const getTile = vi.mocked(useWorldStore().model.getTile);
+    getTile.mockImplementation(
+      (q, r) =>
+        (q === 3 && r === 3
+          ? sawmill
+          : q === 4 && r === 3
+            ? { q, r, terrain: 'grass', ownerId: 'mine', buildingType: 'lumberjack', buildingLevel: 2 }
+            : { q, r, terrain: 'grass' }) as Tile,
+    );
+    coord.value = { q: 4, r: 3 };
+    tile.value = getTile(4, 3);
+    await flushPromises();
+    expect(renderer.setMillReach).toHaveBeenLastCalledWith(null);
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith({ sources: [{ coord: { q: 3, r: 3 }, label: '+25%' }] });
+
+    coord.value = origin;
+    tile.value = sawmill;
+    await flushPromises();
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+    expect(renderer.setMillReach.mock.lastCall![0]).not.toBeNull();
+
+    coord.value = null;
+    tile.value = null;
+    await flushPromises();
+    expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+  });
+
+  it('marks no mills for a rival producer or a building no mill boosts', async () => {
+    const { renderer, coord, tile } = setup();
+    coord.value = { q: 4, r: 3 };
+    for (const selected of [
+      { q: 4, r: 3, terrain: 'grass', ownerId: 'rival', buildingType: 'lumberjack', buildingLevel: 2 },
+      { q: 4, r: 3, terrain: 'grass', ownerId: 'mine', buildingType: 'longhouse', buildingLevel: 2 },
+    ] as Tile[]) {
+      tile.value = selected;
+      await flushPromises();
+      expect(renderer.setMillSources).toHaveBeenLastCalledWith(null);
+    }
   });
 });
