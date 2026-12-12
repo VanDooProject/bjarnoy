@@ -710,7 +710,9 @@
     "cleared": "The {camp} is cleared.",
     "towerBurned": "The tower at {location} burned down.",
     "towerHeld": "The tower at {location} held.",
-    "summary": "{title}: {lost} units lost, {beasts} beasts slain, {loot} loot"
+    "summary": "{title}: {lost} units lost, {beasts} beasts slain, {loot} loot",
+    "sharerUnits": "{name}'s units",
+    "sharerTower": "{camp} attacked {name}'s tower"
   },
   "buildingHud": {
     "upgrade": "Upgrade",

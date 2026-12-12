@@ -106,7 +106,7 @@ async function ctrlDrag(settlement: SettlementPage, page: Page, hexes: HexCoord[
   }
 }
 
-test.describe('wall painting for a premium account', { tag: '@g2' }, () => {
+test.describe('wall painting for a premium account', () => {
   test('Ctrl+drag over three hexes and Confirm builds the three walls; a second drag and Esc builds nothing', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
@@ -150,7 +150,7 @@ test.describe('wall painting for a premium account', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('wall painting for a free account', { tag: '@g2' }, () => {
+test.describe('wall painting for a free account', () => {
   test('Ctrl+drag pans the map like a plain drag: no dialog, nothing built', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, false);
