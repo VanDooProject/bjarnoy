@@ -511,6 +511,17 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Fog out of view
+
+The fog costs about 5 ms GPU per frame even when no hex in view has any fog. While the view provably has none, the renderer skips all three fog passes: the dark tier's full-screen desaturate filter on `underFogLayer`, the white mist mesh, and the fog field re-render for the drift (`fogField.update`). `fogField.tick` (CPU only) keeps running.
+
+- Condition (`HexMapRenderer.fogInView`): fog coverage exists, no founding reveal cross-fade is running (`fogField.revealing`), no raw/effective mask debug view is on, and `FogCoverage.allFogFreeIn` holds for the visible rect widened by one hex on each side. A hex counts as fog-free when its mask texel and every texel within 2 hex steps lie inside the mask window with R and G both 0 (a raw 0 is alpha 0 in the shader, live army vision only lowers the mask). Anything outside the window, overview-only ground included, counts as fog.
+- With alpha 0 the desaturate filter is the identity, so no pixel changes. The result is cached per camera, viewport, coverage object and reveal state.
+- When fog comes back into view the field is invalidated and re-renders in full on that frame, because the drift advanced while it was skipped.
+- Debug: the fog debug panel flag "Skip fog when none is in view" (`fogDebugFlags.skipOutOfView`, default on) turns it off for comparison; `HexMapRenderer.fogSkipped` reports the state.
+
+Measured: pending.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,

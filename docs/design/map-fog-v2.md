@@ -690,6 +690,11 @@ world-anchored render texture, and the quads only sample it.
   jumping ~5 px eight times a second. Every other render (first, input change, camera, army sources, reveal fade) is
   shown alone (weight 1 on the newest snapshot), so it neither lags nor ghosts; the first drift render after such a
   render covers two intervals of drift over one interval, i.e. the clouds move at up to twice their speed for 125 ms.
+- **Skipped out of view**: while the visible rect plus one hex has no fog (`FogCoverage.allFogFreeIn`: R and G are 0 on
+  every hex texel and its neighbours within 2 hex steps, all inside the mask window; no reveal cross-fade; no raw/effective
+  mask view), the renderer hides the mist quad, removes the desaturation filter and does not call `FogField.update`. The
+  field is invalidated when fog returns, so the first frame with fog re-renders in full. Flag `skipOutOfView`
+  (`docs/tech/performance.md`, "Fog out of view").
 - **Debug views**: `showRawMask` / `showEffectiveMask` are written into the field's RGB by the field pass and shown as-is by
   the mist quad (field resolution, linear filtered; the desaturation filter is off while one is on); `warp` zeroes the noise amplitudes in the field pass.
 - **Unchanged**: the CPU-side lookups (`fogCoverage`, `pickerFogShare`, `fogPerfStats`) do not touch the field.
