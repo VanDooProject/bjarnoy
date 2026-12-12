@@ -78,6 +78,17 @@ public class FoundingSettlementPersistenceTests(AppHostFixture fixture)
             $"/api/v1/worlds/{world.Id}/settlements", cancellationToken);
         Assert.Single(settlements!);
 
+        // The first player is done in the browser: close their page before the
+        // second one founds. Left open, its settlement view keeps drawing
+        // (water, fog) on the same software renderer the second page needs, and
+        // the second page gets about one frame every 1.5 s, with a plain
+        // evaluate taking ~3 s. The founding ease itself (1.4 s) still ends, but
+        // waiting for it then ran out of its 15 s three times on CI (2026-12-09,
+        // -10, -12; FoundStartingSettlementAsync's "camera never settled" with an
+        // already settled state). Two players on one machine is not what this
+        // test is about; a second player has their own machine.
+        await page.CloseAsync();
+
         // Regression coverage for bootstrapLiveWorld() joining the wrong
         // (or no) world for a second player: a fresh browser context, like
         // a second person opening the site in another window, with its own
