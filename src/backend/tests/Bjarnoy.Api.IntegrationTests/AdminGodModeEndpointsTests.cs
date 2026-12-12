@@ -672,6 +672,33 @@ public sealed class AdminGodModeEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Editing_an_army_with_the_same_unit_listed_twice_sums_the_lines()
+    {
+        using var client = Client();
+        var (worldId, settlement) = await FoundAsync(client);
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var armyId = await PlantArmyAsync(settlement);
+
+        var edited = await client.PatchJsonAsync(
+            $"/api/v1/admin/armies/{armyId}",
+            new AdminEditArmyRequest(Units:
+            [
+                new AdminUnitCountRequest("spearman", 10),
+                new AdminUnitCountRequest("spearman", 5),
+            ]),
+            Ct);
+
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        var response = await edited.ReadStrictAsync<AdminArmyResponse>(Ct);
+        Assert.Equal(15, Assert.Single(response.Army.Stacks, s => s.Unit == "spearman").Count);
+
+        var listed = await client.GetFromJsonAsync<List<AdminArmyResponse>>(
+            $"/api/v1/admin/armies?worldId={worldId}", ApiFixture.StrictJson, Ct);
+        var persisted = Assert.Single(listed!, a => a.Army.Id == armyId);
+        Assert.Equal(15, Assert.Single(persisted.Army.Stacks, s => s.Unit == "spearman").Count);
+    }
+
+    [Fact]
     public async Task Editing_an_unknown_army_is_a_404_and_emptying_one_is_refused()
     {
         using var client = Client();
