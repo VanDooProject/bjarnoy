@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -155,6 +156,7 @@ public sealed class ArmyService(
         var armies = _dbContext.ChangeTracker.Entries<ArmyEntity>().Select(e => e.Entity).ToList();
         await _exploredAreaService.StageWalkedLegsAsync(armies, cancellationToken).ConfigureAwait(false);
         await RemoveEmptyGatheringsAsync(cancellationToken).ConfigureAwait(false);
+        await PushCapture.ArmyAndSettlementChangesAsync(_dbContext, cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -1223,8 +1225,8 @@ public sealed class ArmyService(
     /// order, on an army first settled to now like every other read path.
     /// </summary>
     /// <param name="stacks">
-    /// Full replacement for the army's unit stacks (entries with a count of
-    /// zero are dropped). The army's movement is <em>not</em> re-pathed: a
+    /// Full replacement for the army's unit stacks (entries of the same unit
+    /// type are summed, and a type whose total is zero is dropped). The army's movement is <em>not</em> re-pathed: a
     /// stack change alters speed and upkeep from now on, but the leg it is
     /// already flying keeps the timing it was dispatched with — use
     /// <paramref name="arriveIn"/> to retime it deliberately rather than
@@ -1285,7 +1287,8 @@ public sealed class ArmyService(
 
         if (stacks is not null)
         {
-            var kept = stacks.Where(s => s.Count > 0).ToList();
+            // Same-type lines are summed, as a dispatch does, not overwritten.
+            var kept = Army.MergeStacksByType(stacks, []).Where(s => s.Count > 0).ToList();
             if (kept.Count == 0)
             {
                 return await RejectAsync(AdminArmyEditOutcome.NoUnitsLeft).ConfigureAwait(false);

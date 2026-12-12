@@ -42,8 +42,9 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
         return result;
     }
 
-    /// <summary>The full report of an attachment as the sharer's side sees it; null when it cannot be found.</summary>
-    public async Task<SharedReportResponse?> RenderAsync(MessageAttachmentEntity attachment, CancellationToken cancellationToken)
+    /// <summary>The full report of an attachment as the sharer's side sees it, with who the sharer is; null when it cannot be found.</summary>
+    public async Task<SharedReportResponse?> RenderAsync(
+        MessageAttachmentEntity attachment, Guid sharerUserId, string sharerName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(attachment);
 
@@ -54,16 +55,16 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
         switch (attachment.ReportKind)
         {
             case InboxReportKind.Battle when loaded.Battles.TryGetValue(attachment.ReportId, out var battle):
-                return new SharedReportResponse(kind, BattleReportResponse.From(battle, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, BattleReportResponse.From(battle, sharer));
             case InboxReportKind.Field when loaded.Fields.TryGetValue(attachment.ReportId, out var field):
                 var sideNames = await fieldReports.GetSideNamesAsync([field], cancellationToken).ConfigureAwait(false);
-                return new SharedReportResponse(kind, FieldBattleReportResponse.From(field, sideNames, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, FieldBattleReportResponse.From(field, sideNames, sharer));
             case InboxReportKind.Camp when loaded.Camps.TryGetValue(attachment.ReportId, out var camp):
-                return new SharedReportResponse(kind, CampReportResponse.From(camp));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, CampReportResponse.From(camp));
             case InboxReportKind.Army when loaded.Armies.TryGetValue(attachment.ReportId, out var army):
-                return new SharedReportResponse(kind, ArmyReportResponse.From(army));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, ArmyReportResponse.From(army));
             case InboxReportKind.Trade when loaded.Trades.TryGetValue(attachment.ReportId, out var trade):
-                return new SharedReportResponse(kind, TradeReportResponse.From(trade, sharer));
+                return new SharedReportResponse(kind, attachment.WorldId, sharerUserId, sharerName, TradeReportResponse.From(trade, sharer));
             default:
                 return null;
         }
@@ -101,7 +102,7 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
                 var lines = dto.Lines.Where(l => l.Side == dto.ViewerSide).ToList();
                 return new ReportAttachmentSummary(
                     a.Id, kind, a.ReportId, a.WorldId, dto.OccurredAt,
-                    dto.ViewerSide is null || dto.Winner == "tie" ? "other" : dto.Winner == dto.ViewerSide ? "victory" : "defeat",
+                    dto.ViewerSide is null ? "other" : dto.Winner == "tie" ? "tie" : dto.Winner == dto.ViewerSide ? "victory" : "defeat",
                     null,
                     new ReportRouteSummary(Name(dto.SideASettlementId), Name(dto.SideBSettlementId)),
                     [.. lines.GroupBy(l => l.Unit).Select(g => new ReportTroopSummary(
@@ -126,7 +127,7 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
                 var dto = ArmyReportResponse.From(entity);
                 var starved = dto.Kind == "starved";
                 return new ReportAttachmentSummary(
-                    a.Id, kind, a.ReportId, a.WorldId, dto.OccurredAt, "other", dto.Mission, null,
+                    a.Id, kind, a.ReportId, a.WorldId, dto.OccurredAt, "other", dto.Kind, null,
                     [.. dto.Units.Select(l => new ReportTroopSummary(l.Type, starved ? null : l.Count, starved ? l.Count : 0))],
                     null);
             }
@@ -135,7 +136,7 @@ internal sealed class SharedReportRenderer(ReportReadService reports, FieldBattl
             {
                 var dto = TradeReportResponse.From(entity, sharer);
                 return new ReportAttachmentSummary(
-                    a.Id, kind, a.ReportId, a.WorldId, dto.CompletedAt, "other", null,
+                    a.Id, kind, a.ReportId, a.WorldId, dto.CompletedAt, "other", dto.GuildTrade ? "guildtrade" : "trade",
                     new ReportRouteSummary(Name(dto.PosterSettlementId), Name(dto.AcceptorSettlementId)),
                     null, null);
             }

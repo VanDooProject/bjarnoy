@@ -39,7 +39,7 @@ const renderer = {
   hexCenterScreen: vi.fn(() => ({ x: 300, y: 200 })),
   millSourceAt: vi.fn((): { q: number; r: number } | null => null),
   beginDragFrom: vi.fn(),
-  setMillReach: vi.fn(),
+  setAreaOverlay: vi.fn(),
   setMillSources: vi.fn(),
 };
 const stubRenderer = new Proxy(renderer, { get: (t, key) => (key in t ? (t as never)[key] : () => undefined) });
