@@ -555,11 +555,16 @@ public static class LiveFrontendTestHelpers
             string hud;
             try
             {
-                hud = await page.EvaluateAsync<string>(HudStateScript);
+                // Bounded: a wedged page must not hide the original failure behind the runner's timeout.
+                hud = await page.EvaluateAsync<string>(HudStateScript).WaitAsync(TimeSpan.FromSeconds(5));
             }
             catch (PlaywrightException readFailure)
             {
                 hud = $"(could not read: {readFailure.Message})";
+            }
+            catch (System.TimeoutException)
+            {
+                hud = "(could not read: the page did not answer within 5 s)";
             }
             throw new InvalidOperationException(
                 $"The construction card did not hide within {timeout / 1000:0.#} s.\n"
