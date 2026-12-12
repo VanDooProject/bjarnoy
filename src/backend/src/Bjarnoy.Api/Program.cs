@@ -10,6 +10,7 @@ using Bjarnoy.Api.Json;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Players;
+using Bjarnoy.Infrastructure.Scheduling;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Bjarnoy.Infrastructure.World;
@@ -50,6 +51,11 @@ builder.Services.AddScoped<TradeService>();
 builder.Services.AddScoped<FieldBattleService>();
 builder.Services.AddScoped<CampAmbushService>();
 builder.Services.AddScoped<CampAggressionService>();
+
+// The server-side schedulers of what becomes due without a request (build, training, trade, camps; docs/tech/backend.md,
+// "Due schedulers"). Tests that drive them by hand switch the loop off with DueSchedulers:Enabled=false.
+builder.Services.AddSettlementDueScheduler(builder.Configuration);
+builder.Services.AddArmyDueScheduler(builder.Configuration);
 builder.Services.AddScoped<ArmyService>();
 builder.Services.AddScoped<BattleReportService>();
 builder.Services.AddScoped<FieldBattleReportService>();
@@ -73,8 +79,8 @@ builder.Services.AddScoped<ExternalLoginService>();
 builder.Services.AddScoped<UserService>();
 builder.Services.AddScoped<GuildService>();
 builder.Services.AddScoped<ConversationService>();
-builder.Services.AddScoped<ChatService>();
 builder.Services.AddScoped<ReportService>();
+builder.Services.AddSingleton<PushStreamRegistry>();
 builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<LeaderboardService>();
 builder.Services.AddScoped<RenownService>();
@@ -422,6 +428,7 @@ app.MapLeaderboardEndpoints(versionSet);
 app.MapArmyEndpoints(versionSet);
 app.MapReportReadEndpoints(versionSet);
 app.MapSettlerEndpoints(versionSet);
+app.MapPushEndpoints(versionSet);
 app.MapActivityEndpoints(versionSet);
 app.MapSimulatorEndpoints(versionSet);
 app.MapAdminWorldEndpoints(versionSet);

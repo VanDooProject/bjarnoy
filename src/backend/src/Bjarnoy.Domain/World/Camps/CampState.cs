@@ -70,6 +70,79 @@ public sealed record CampState(
     }
 
     /// <summary>
+    /// The first instant after <paramref name="after"/> at which something the player sees about the camp changes: a tier's
+    /// beast count regrows by one (the steps <see cref="GarrisonAt"/> takes), an endgame camp's grace after being cleared ends
+    /// and its regrowth starts, or the calm ends (<see cref="CalmUntil"/>). <see langword="null"/> when nothing will change by
+    /// time alone (a full garrison without a running calm, or a cleared camp inside a realm that does not regrow). Pure, so the
+    /// due scheduler needs no other rule than <see cref="GarrisonAt"/> and <see cref="IsCalmAt"/>.
+    /// </summary>
+    public DateTimeOffset? NextChangeAt(Camp camp, DateTimeOffset after, bool insideRealm)
+    {
+        DateTimeOffset? next = null;
+
+        void Consider(DateTimeOffset at)
+        {
+            if (at > after && (next is null || at < next))
+            {
+                next = at;
+            }
+        }
+
+        if (CalmUntil is { } until)
+        {
+            Consider(until);
+        }
+
+        var cleared = Snapshot.IsEmpty && ClearedAt is not null;
+        if (cleared && insideRealm && camp.Family != CampFamilies.Fenrirbrood && !camp.IsWater)
+        {
+            return next;
+        }
+
+        var regrowFrom = camp.IsEndgame && cleared ? SnapshotAt + EndgameRules.TakenGrace : SnapshotAt;
+        if (camp.IsEndgame && cleared)
+        {
+            Consider(regrowFrom);
+        }
+
+        var full = CampGarrison.Full(camp, EffectiveLevel(camp));
+        var current = GarrisonAt(camp, after, insideRealm);
+        var duration = CampRules.RegrowDuration(camp);
+
+        void Tier(int snap, int fullCount, int now, Func<CampGarrison, int> pick)
+        {
+            if (now >= fullCount || fullCount <= 0)
+            {
+                return;
+            }
+
+            // The count reaches `now + 1` once floor(fullCount * progress) >= now + 1 - snap.
+            var steps = now + 1 - snap;
+            var at = regrowFrom + TimeSpan.FromTicks((long)Math.Ceiling((double)duration.Ticks * steps / fullCount));
+
+            // Progress is a floating-point division: settle on the exact first tick GarrisonAt shows the step.
+            var guard = 0;
+            while (guard++ < 4 && pick(GarrisonAt(camp, at, insideRealm)) <= now)
+            {
+                at = at.AddTicks(1);
+            }
+
+            guard = 0;
+            while (guard++ < 4 && at > regrowFrom && pick(GarrisonAt(camp, at.AddTicks(-1), insideRealm)) > now)
+            {
+                at = at.AddTicks(-1);
+            }
+
+            Consider(at);
+        }
+
+        Tier(Snapshot.Young, full.Young, current.Young, g => g.Young);
+        Tier(Snapshot.Adult, full.Adult, current.Adult, g => g.Adult);
+        Tier(Snapshot.Alpha, full.Alpha, current.Alpha, g => g.Alpha);
+        return next;
+    }
+
+    /// <summary>
     /// The loot a hunt at <paramref name="t"/> can take: <see cref="Leftover"/> plus the level's
     /// <see cref="CampRules.LootPool"/> scaled by how much of the full garrison stands
     /// (defense power fraction, 0 for an empty camp), each resource rounded down.

@@ -1508,6 +1508,7 @@
     "mills": {
       "heading": "Mühlen",
       "body": "Eine Mühle liefert selbst nichts. Sie steigert jedes Gebäude ihrer Art in Reichweite um 5 % pro Stufe: auf Stufe 10 um 50 %, auf Stufe {max} um 100 %. Ihre Reichweite beginnt bei einem Ring, den sechs Feldern um sie herum, und wächst alle vier Stufen um einen Ring. Mehrere Mühlen addieren sich.",
+      "onMap": "Wählst du einen Holzfäller, einen Bauernhof oder eine Raseneisenerz-Grube aus, zeigt die Karte, welche deiner Mühlen sie steigern, jede mit ihrem Anteil. Fahr mit der Maus über die Markierung einer Mühle oder tipp sie an, um ihre Stufe zu sehen. Zeigst du auf das ausgewählte Gebäude, siehst du alle Mühlen und die Summe; auf dem Handy öffnet sich die Liste zusammen mit dem Ring.",
       "columns": {
         "mill": "Mühle",
         "raises": "Steigert",

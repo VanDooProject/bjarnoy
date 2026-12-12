@@ -18,20 +18,12 @@ import {
   mergeInbox,
 } from '../lib/units/inbox';
 
-// How often the badge/inbox re-polls while a HUD nav is mounted — battle
-// reports arrive at unpredictable times (whenever another player's army
-// settles a fight), so this is a light poll rather than a websocket/push
-// channel, matching ARMY_POLL_MS's own reasoning in stores/world.ts.
-const REPORT_POLL_MS = 5000;
-
 /**
  * Battle reports of the player in the current world (issue #40 phase 3). Kept
  * as its own store rather than folded into `stores/world.ts`'s `hud` —
  * reports are read-at-leisure history, not part of the live settlement
- * snapshot, and this store's own polling only needs to run while a HUD nav
- * badge or the reports view is actually mounted (see `startPolling`/
- * `stopPolling`), unlike `hud.garrison`/`armies` which poll for as long as
- * the settlement/world view itself is open.
+ * snapshot. It loads once when the HUD nav mounts (`start`) and again on every `reports` event of the push stream
+ * (`refresh`, called by `stores/world.ts`); there is no poll.
  *
  * Whether a report was read is kept by the backend per player (each report
  * response carries `read`), so it follows the player across browsers and
@@ -67,7 +59,6 @@ export const useReportsStore = defineStore('reports', {
     error: null as string | null,
     // Reports marked read in this session, keyed by `inboxKey` — see the store comment.
     localRead: {} as Record<string, true>,
-    pollHandle: null as ReturnType<typeof setInterval> | null,
   }),
   getters: {
     /** All report kinds, merged newest-first — see `lib/units/inbox.ts`. */
@@ -202,15 +193,14 @@ export const useReportsStore = defineStore('reports', {
         this.localRead = rest;
       }
     },
-    /** Starts (or restarts, if already polling for a different world) the light background poll HudNav's badge relies on. */
-    startPolling(worldId: string, ownerId?: string) {
-      this.stopPolling();
+    /** The initial load HudNav's badge relies on; later changes arrive as `reports` events (see `refresh`). */
+    start(worldId: string, ownerId?: string) {
       void this.load(worldId, ownerId);
-      this.pollHandle = setInterval(() => void this.load(worldId, ownerId), REPORT_POLL_MS);
     },
-    stopPolling() {
-      if (this.pollHandle) clearInterval(this.pollHandle);
-      this.pollHandle = null;
+    /** Reloads for the world and owner last loaded; a no-op before the first `start`. Called on a `reports` push event. */
+    async refresh() {
+      if (!this.worldId) return;
+      await this.load(this.worldId, this.ownerId ?? undefined);
     },
   },
 });

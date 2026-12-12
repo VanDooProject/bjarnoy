@@ -41,6 +41,7 @@ public sealed class ConcurrentWriteExecutor(
             worldDb.UnitOfWorkActive = true;
             accountDb.UnitOfWorkActive = true;
             var worldCommitted = false;
+            var worldPublished = false;
             try
             {
                 var result = await action(cancellationToken).ConfigureAwait(false);
@@ -48,9 +49,15 @@ public sealed class ConcurrentWriteExecutor(
                 // World first, then account: the world rows are the ones a lost write race is about, so a retry
                 // is still possible while nothing has been committed. Once the world side is committed the request
                 // cannot be re-run safely any more, so a failing account commit is not retried.
-                await worldDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+                await worldDb.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
                 worldCommitted = true;
-                await accountDb.CommitUnitOfWorkAsync(cancellationToken).ConfigureAwait(false);
+                await accountDb.CommitTransactionAsync(cancellationToken).ConfigureAwait(false);
+
+                // Only now, with both sides committed, push events and after-commit actions go out: a client that
+                // refetches on a push must see the account rows (premium days, ...) too.
+                worldDb.PublishCommitted();
+                worldPublished = true;
+                accountDb.PublishCommitted();
                 return result;
             }
             catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
@@ -72,6 +79,22 @@ public sealed class ConcurrentWriteExecutor(
             }
             catch
             {
+                if (worldCommitted && !worldPublished)
+                {
+                    // The account commit failed after the world rows were committed: the world's events still go
+                    // out (they describe committed rows), the account's are dropped by the rollback below.
+                    try
+                    {
+                        worldDb.PublishCommitted();
+                    }
+                    finally
+                    {
+                        await RollbackAsync().ConfigureAwait(false);
+                    }
+
+                    throw;
+                }
+
                 await RollbackAsync().ConfigureAwait(false);
                 throw;
             }
@@ -120,6 +143,9 @@ public sealed class ConcurrentWriteExecutor(
     /// <summary>The primary key of the stored explored chunks: two writers inserting the same new chunk collide on it.</summary>
     internal const string ExploredChunkPrimaryKey = "PK_player_explored_chunks";
 
+    /// <summary>The primary key of a camp's stored state: two first fights at one pristine camp both insert its row and collide on it.</summary>
+    internal const string CampStatePrimaryKey = "PK_camp_states";
+
     internal static bool IsExploredChunkInsertRace(Exception exception)
     {
         for (var ex = exception; ex is not null; ex = ex.InnerException)
@@ -153,7 +179,7 @@ public sealed class ConcurrentWriteExecutor(
                 case PostgresException { SqlState: "40001" or "40P01" }:
                     return true;
                 case PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: { } constraint }
-                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint == ExploredChunkPrimaryKey:
+                    when SettlementChildUniqueIndexes.Contains(constraint) || WorldClaimPrimaryKeys.Contains(constraint) || constraint is ExploredChunkPrimaryKey or CampStatePrimaryKey:
                     return true;
             }
         }

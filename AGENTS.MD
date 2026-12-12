@@ -195,6 +195,10 @@
 - a session started for side work runs the same check itself before it
   changes anything, and reports back instead of duplicating the work when
   something already covers it
+- an orchestrator squash-merges the PRs of the work it orchestrates itself, without asking me, once a PR's goal is
+  implemented and done: its part of the agreed plan is built, the review has no open blocking findings, and CI is green
+  on the current head (squash rules above). Don't ask me "merge now?" for such a PR. A PR that isn't done yet, or a
+  merge that changes the agreed plan or scope, still waits for me
 
 # scheduled check-ins / send_later
 - don't poll on a fixed timer for something only I can unblock. A recurring

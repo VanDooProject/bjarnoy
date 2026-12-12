@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Scheduling;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Bjarnoy.Infrastructure.Persistence;
@@ -34,13 +37,24 @@ public static class DatabaseServiceCollectionExtensions
         var connectionString = ResolveConnectionString(configuration, options);
         ValidateConnectionString(connectionString);
 
-        services.AddDbContext<GameDbContext>(builder =>
-            builder.UseNpgsql(connectionString, npgsql =>
-                npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql)));
+        // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it.
+        services.TryAddSingleton<DueNudges>();
+        services.TryAddSingleton<IEventBus>(provider => new InProcessEventBus(
+            provider.GetService<TimeProvider>() ?? TimeProvider.System, provider.GetRequiredService<DueNudges>()));
+        services.TryAddSingleton<PushOutboxInterceptor>();
+
+        services.AddDbContext<GameDbContext>((provider, builder) =>
+            builder
+                .AddInterceptors(provider.GetRequiredService<PushOutboxInterceptor>())
+                .UseNpgsql(connectionString, npgsql =>
+                    npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql)));
 
         // Same database as GameDbContext for now: the world tables are read and written through this context,
         // the schema (migrations) stays with GameDbContext.
-        services.AddDbContext<WorldDbContext>(builder => builder.UseNpgsql(connectionString));
+        services.AddDbContext<WorldDbContext>((provider, builder) =>
+            builder
+                .AddInterceptors(provider.GetRequiredService<PushOutboxInterceptor>())
+                .UseNpgsql(connectionString));
 
         services.AddScoped<DatabaseMigrator>();
         services.AddScoped<ConcurrentWriteExecutor>();
