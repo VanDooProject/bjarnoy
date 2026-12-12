@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetServerClock, serverClockOffsetMs } from '../lib/time/serverClock';
 import { ApiError } from './client';
 import {
   IDLE_TIMEOUT_MS,
@@ -110,6 +111,33 @@ describe('openEventStream', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(events).toEqual(['resync', 'trade']);
     stream.close();
+  });
+
+  it('feeds the server time of resync and ping into the server clock, and starts over on a reconnect', async () => {
+    resetServerClock();
+    vi.setSystemTime(10_000);
+    const first = fakeBody();
+    const second = fakeBody();
+    openStream.mockResolvedValueOnce(first.response).mockResolvedValueOnce(second.response);
+    const { stream, events } = open();
+    await vi.advanceTimersByTimeAsync(0);
+
+    first.send('event: resync\ndata: 25000\n\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(serverClockOffsetMs()).toBe(15_000);
+    // A ping with less latency wins; a trade event without data changes nothing.
+    first.send('event: ping\ndata: 25000\n\nevent: trade\ndata: \n\n');
+    await vi.advanceTimersByTimeAsync(2_000);
+    first.send('event: ping\ndata: 40000\n\n');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(serverClockOffsetMs()).toBe(Math.max(15_000, 40_000 - 12_000));
+    expect(events).toEqual(['resync', 'trade']);
+
+    first.end();
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
+    expect(serverClockOffsetMs()).toBe(0);
+    stream.close();
+    resetServerClock();
   });
 
   it('a stream the server ends cleanly is reconnected without reporting a failure', async () => {

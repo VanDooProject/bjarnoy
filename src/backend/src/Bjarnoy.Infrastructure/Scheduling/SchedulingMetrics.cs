@@ -32,6 +32,9 @@ public static class SchedulingMetrics
     private static readonly Counter<long> Wakeups =
         Meter.CreateCounter<long>("bjarnoy.due.wakeups", description: "Why a scheduler woke: due (an item's time), cap (the sleep limit), nudge (an event).");
 
+    private static readonly Counter<long> SightPublishedCounter =
+        Meter.CreateCounter<long>("bjarnoy.sight.published", description: "Push events the sight items published, by kind (sight, seen, explore, vision).");
+
     // Kept alive by the static field: a gauge that is garbage-collected stops reporting.
     private static readonly ObservableGauge<int> PendingGauge = Meter.CreateObservableGauge(
         "bjarnoy.due.pending",
@@ -43,6 +46,9 @@ public static class SchedulingMetrics
         Settled.Add(1, Tag(scheduler), new KeyValuePair<string, object?>("kind", kind));
         Lag.Record(Math.Max(0, lag.TotalSeconds), Tag(scheduler), new KeyValuePair<string, object?>("kind", kind));
     }
+
+    internal static void SightPublished(string kind, int events) =>
+        SightPublishedCounter.Add(events, new KeyValuePair<string, object?>("kind", kind));
 
     internal static void Conflict(string scheduler, string kind) =>
         Conflicts.Add(1, Tag(scheduler), new KeyValuePair<string, object?>("kind", kind));

@@ -10,9 +10,9 @@ namespace Bjarnoy.Infrastructure.Push;
 /// </summary>
 /// <remarks>
 /// Two things happen here so that every publisher gets them: the due schedulers are nudged (<see cref="DueNudges"/>), and the
-/// world broadcasts that clients answer with a large refetch are throttled per (world, kind): the first goes out at once, the
-/// ones that follow inside the window are folded into a single trailing one at its end (<see cref="ThrottleFor"/>). Events
-/// addressed to one owner are never throttled.
+/// world broadcasts that clients answer with a large refetch are throttled per (world, kind), and the <see cref="PushKind.ForeignArmies"/>
+/// events per (world, owner): the first goes out at once, the ones that follow inside the window are folded into a single trailing
+/// one at its end (<see cref="ThrottleFor"/>, <see cref="OwnerThrottleFor"/>). Other events addressed to one owner are never throttled.
 /// </remarks>
 public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudges? nudges = null) : IEventBus
 {
@@ -29,7 +29,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     private readonly Dictionary<Guid, List<Subscription>> _byWorld = [];
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
     private readonly DueNudges? _nudges = nudges;
-    private readonly Dictionary<(Guid World, PushKind Kind), Throttle> _throttles = [];
+    private readonly Dictionary<(Guid World, string? Owner, PushKind Kind), Throttle> _throttles = [];
 
     /// <summary>The throttle window of a world broadcast of <paramref name="kind"/>, or null when it is not throttled.</summary>
     public static TimeSpan? ThrottleFor(PushKind kind) => kind switch
@@ -38,6 +38,15 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         PushKind.Camps => CampsWindow,
         _ => null,
     };
+
+    /// <summary>
+    /// At most one <see cref="PushKind.ForeignArmies"/> event per (world, owner) in this window: every one makes the client read the armies
+    /// (the cost grows with the world's armies), and an army crossing edges announces itself to everybody who sees it.
+    /// </summary>
+    public static readonly TimeSpan ForeignArmiesWindow = TimeSpan.FromSeconds(1);
+
+    /// <summary>The throttle window of an event addressed to one owner, or null when such events of <paramref name="kind"/> are not throttled.</summary>
+    public static TimeSpan? OwnerThrottleFor(PushKind kind) => kind == PushKind.ForeignArmies ? ForeignArmiesWindow : null;
 
     public void Publish(PushEvent pushEvent)
     {
@@ -49,7 +58,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
             _nudges?.Notify(pushEvent);
         }
 
-        if (pushEvent.OwnerId is null && ThrottleFor(pushEvent.Kind) is { } window)
+        if ((pushEvent.OwnerId is null ? ThrottleFor(pushEvent.Kind) : OwnerThrottleFor(pushEvent.Kind)) is { } window)
         {
             PublishThrottled(pushEvent, window);
             return;
@@ -60,7 +69,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
 
     private void PublishThrottled(PushEvent pushEvent, TimeSpan window)
     {
-        var key = (pushEvent.WorldId, pushEvent.Kind);
+        var key = (pushEvent.WorldId, pushEvent.OwnerId, pushEvent.Kind);
         lock (_gate)
         {
             var now = _time.GetUtcNow();
@@ -89,7 +98,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
         Deliver(pushEvent);
     }
 
-    private void Trailing((Guid World, PushKind Kind) key)
+    private void Trailing((Guid World, string? Owner, PushKind Kind) key)
     {
         PushEvent? toSend;
         lock (_gate)

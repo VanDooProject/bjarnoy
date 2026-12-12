@@ -169,14 +169,14 @@ public sealed class DueEngine<TSource>
 
         if (state.NeedsFullScan || wall - state.LastFullScan >= _options.ReconcileInterval)
         {
-            var items = await ScanAsync(world.Id, null, cancellationToken).ConfigureAwait(false);
+            var items = await ScanAsync(world.Id, null, gameNow, cancellationToken).ConfigureAwait(false);
             state.ReplaceAll(items, wall);
         }
         else
         {
             foreach (var owner in state.TakeOwnerScans())
             {
-                var items = await ScanAsync(world.Id, owner, cancellationToken).ConfigureAwait(false);
+                var items = await ScanAsync(world.Id, owner, gameNow, cancellationToken).ConfigureAwait(false);
                 state.ReplaceOwner(owner, items);
             }
         }
@@ -245,11 +245,11 @@ public sealed class DueEngine<TSource>
             }
             else if (item.OwnerId is { } owner)
             {
-                state.ReplaceOwner(owner, await ScanAsync(world.Id, owner, cancellationToken).ConfigureAwait(false));
+                state.ReplaceOwner(owner, await ScanAsync(world.Id, owner, gameNow, cancellationToken).ConfigureAwait(false));
             }
             else
             {
-                state.ReplaceAll(await ScanAsync(world.Id, null, cancellationToken).ConfigureAwait(false), wall);
+                state.ReplaceAll(await ScanAsync(world.Id, null, gameNow, cancellationToken).ConfigureAwait(false), wall);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -275,12 +275,12 @@ public sealed class DueEngine<TSource>
         return outcome.Settled;
     }
 
-    private async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken)
     {
         var started = _time.GetTimestamp();
         await using var scope = _scopes.CreateAsyncScope();
         var items = await scope.ServiceProvider.GetRequiredService<TSource>()
-            .ScanAsync(worldId, ownerId, cancellationToken).ConfigureAwait(false);
+            .ScanAsync(worldId, ownerId, gameNow, cancellationToken).ConfigureAwait(false);
         SchedulingMetrics.Scanned(Name, ownerId is null ? "full" : "owner", _time.GetElapsedTime(started));
         return items;
     }

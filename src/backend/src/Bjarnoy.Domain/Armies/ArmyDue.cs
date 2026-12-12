@@ -51,6 +51,18 @@ public static class ArmyDueKinds
 
     /// <summary>A gathering leaves and merges its groups.</summary>
     public const string Gather = "gather";
+
+    /// <summary>An army crosses an edge while others see it, or comes into or leaves their sight (<see cref="ArmySight"/>): publishes, settles nothing.</summary>
+    public const string Sight = "sight";
+
+    /// <summary>An army's order, route or stacks changed (or it left the field): the viewers that saw it or see it now are told.</summary>
+    public const string Seen = "seen";
+
+    /// <summary>An army's walk reaches an island or a rival the group has not seen yet.</summary>
+    public const string Explore = "explore";
+
+    /// <summary>The standing sight of a group changed (a tower, a Longhouse, a Raven bonus, a guild change): everything fog-gated is refetched.</summary>
+    public const string Vision = "vision";
 }
 
 /// <summary>An instant something happens to an army without a player asking, and what.</summary>

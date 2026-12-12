@@ -38,6 +38,8 @@ public static class DueSchedulingServiceCollectionExtensions
         services.AddOptions<DueSchedulerOptions>().Bind(configuration.GetSection(DueSchedulerOptions.SectionName));
         services.TryAddScoped<IDueWorlds, DatabaseDueWorlds>();
         services.TryAddSingleton<ArmyDueCache>();
+        services.TryAddSingleton<SightIndex>();
+        services.AddScoped<SightScanner>();
         services.AddDueScheduler<ArmyDueSource>("army", configuration, ArmyDueSource.Nudges, ArmyDueSource.NudgesWholeWorld);
         services.AddScoped<ArmyDueService>();
         return services;

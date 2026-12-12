@@ -1,3 +1,4 @@
+import { noteServerTime, resetServerClock } from '../lib/time/serverClock';
 import { ApiError, openStream } from './client';
 
 /** What a push event says changed; mirrors `PushKind` in the backend (`PushKindNames`). */
@@ -10,6 +11,7 @@ export type PushKind =
   | 'trade'
   | 'worldSettlements'
   | 'camps'
+  | 'fog'
   | 'resync';
 
 const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
@@ -21,6 +23,7 @@ const PUSH_KINDS: ReadonlySet<string> = new Set<PushKind>([
   'trade',
   'worldSettlements',
   'camps',
+  'fog',
   'resync',
 ]);
 
@@ -166,7 +169,13 @@ export function openEventStream(options: EventStreamOptions): EventStream {
         const { done, value } = await reader.read();
         if (done) return;
         touch();
+        const receivedAt = Date.now();
         for (const message of parser.feed(decoder.decode(value, { stream: true }))) {
+          // `resync` and `ping` carry the server's clock (unix ms); read it before pings are dropped.
+          if ((message.event === 'resync' || message.event === 'ping') && message.data !== '') {
+            const serverMs = Number(message.data);
+            if (Number.isFinite(serverMs)) noteServerTime(serverMs, receivedAt);
+          }
           if (isPushKind(message.event)) options.onEvent(message.event);
         }
       }
@@ -192,6 +201,7 @@ export function openEventStream(options: EventStreamOptions): EventStream {
         touch();
         const res = await openStream(path, options.ownerId, ctl.signal);
         upSince = Date.now();
+        resetServerClock();
         connected = true;
         options.onConnected();
         await readStream(res, ctl.signal, touch);

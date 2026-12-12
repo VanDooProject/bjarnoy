@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
@@ -39,7 +40,8 @@ public static class PushEndpoints
             .WithName("OpenWorldEventStream")
             .WithSummary(
                 "Server-sent events naming what changed for the caller's realm (settlement, armies, foreignArmies, reports, renown, " +
-                "trade, worldSettlements, camps, resync). The first event is always resync; ping events keep the connection alive.")
+                "trade, worldSettlements, camps, resync). The first event is always resync; ping events keep the connection alive. " +
+                "resync and ping carry the server's time (unix ms) as their data.")
             .RequireCallerRealm();
 
         return app;
@@ -150,7 +152,7 @@ public static class PushEndpoints
                             yield break;
                         }
 
-                        yield return new SseItem<string>(string.Empty, "ping");
+                        yield return new SseItem<string>(NowMs(), "ping");
                         continue;
                     }
 
@@ -190,7 +192,14 @@ public static class PushEndpoints
 
         private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
-        private static SseItem<string> Event(PushKind kind) => new(string.Empty, PushKindNames.ToWire(kind));
+        /// <summary>
+        /// The server's wall clock (unix ms) that <c>resync</c> and <c>ping</c> carry, so the client can project server instants
+        /// (an army's departure and arrival) with the server's clock instead of its own.
+        /// </summary>
+        private string NowMs() => time.GetUtcNow().ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
+
+        private SseItem<string> Event(PushKind kind) =>
+            new(kind == PushKind.Resync ? NowMs() : string.Empty, PushKindNames.ToWire(kind));
     }
 
     /// <summary>

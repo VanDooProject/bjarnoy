@@ -98,4 +98,45 @@ public sealed class BroadcastThrottleTests
 
         Assert.Equal(6, (await DrainAsync(subscription)).Count);
     }
+
+    [Fact]
+    public async Task Foreign_armies_events_of_one_owner_go_out_once_a_second_with_a_trailing_one_and_owners_do_not_share_a_window()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var a = bus.Subscribe(World, "a");
+        using var b = bus.Subscribe(World, "b");
+
+        // First immediate; the burst inside the window folds into one trailing event at its end.
+        for (var i = 0; i < 5; i++)
+        {
+            bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
+        }
+
+        bus.Publish(new PushEvent(World, "b", PushKind.ForeignArmies));
+        time.Advance(TimeSpan.FromSeconds(0.9));
+        bus.Publish(new PushEvent(World, "a", PushKind.Armies));
+
+        // The folded burst has not come out yet; the other owner's single event never gets a trailing one.
+        time.Advance(InProcessEventBus.ForeignArmiesWindow - TimeSpan.FromSeconds(0.9));
+
+        Assert.Equal([PushKind.ForeignArmies, PushKind.Armies, PushKind.ForeignArmies], (await DrainAsync(a)).Select(e => e.Kind));
+        Assert.Single(await DrainAsync(b));
+    }
+
+    [Fact]
+    public async Task The_trailing_foreign_armies_event_arrives_at_the_end_of_the_window_and_a_later_one_is_immediate_again()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var subscription = bus.Subscribe(World, "a");
+
+        bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
+        bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
+        time.Advance(InProcessEventBus.ForeignArmiesWindow);
+        time.Advance(TimeSpan.FromSeconds(5));
+        bus.Publish(new PushEvent(World, "a", PushKind.ForeignArmies));
+
+        Assert.Equal(3, (await DrainAsync(subscription)).Count);
+    }
 }

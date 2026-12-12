@@ -20,7 +20,7 @@ public sealed class DueNudges
     private readonly List<DueNudgeSubscription> _subscriptions = [];
 
     /// <summary>Whether an event of this kind can change what a scheduler has indexed (the others are about reading, not due times).</summary>
-    public static bool Nudges(PushKind kind) => kind is not (PushKind.Reports or PushKind.Renown or PushKind.ForeignArmies);
+    public static bool Nudges(PushKind kind) => kind is not (PushKind.Reports or PushKind.Renown or PushKind.ForeignArmies or PushKind.Fog);
 
     /// <summary>Whether a broadcast of this kind makes the schedulers rescan the whole world: what it announces is not one realm's.</summary>
     public static bool NudgesWholeWorld(PushKind kind) => kind is PushKind.Trade or PushKind.Camps or PushKind.Resync;

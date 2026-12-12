@@ -38,6 +38,7 @@ public sealed class DueNudgesTests
         nudges.Notify(new PushEvent(World, "a", PushKind.Reports));
         nudges.Notify(new PushEvent(World, "a", PushKind.Renown));
         nudges.Notify(new PushEvent(World, "a", PushKind.ForeignArmies));
+        nudges.Notify(new PushEvent(World, "a", PushKind.Fog));
         Assert.Empty(subscription.Drain());
 
         nudges.Notify(new PushEvent(World, "a", PushKind.Resync));

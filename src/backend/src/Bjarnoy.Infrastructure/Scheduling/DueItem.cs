@@ -37,9 +37,11 @@ public interface IDueSource
     /// <summary>
     /// Every item of <paramref name="worldId"/> that will become due, or only the ones of <paramref name="ownerId"/> (never the
     /// world-level items then) when it is given. The cost of this is what an owner event or a nudge pays: keep it a handful of
-    /// projection queries, no tracked entities.
+    /// projection queries, no tracked entities. <paramref name="gameNow"/> is the instant the engine has settled up to (its own
+    /// clock reading of this pass, not the one at the end of the scan): whatever falls after it is still ahead and must be found as an
+    /// item, even when the scan itself runs later.
     /// </summary>
-    Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DueItem>> ScanAsync(Guid worldId, string? ownerId, DateTimeOffset gameNow, CancellationToken cancellationToken);
 
     /// <summary>
     /// Settles <paramref name="item"/> at <paramref name="gameNow"/> through the code the request paths use, so the two cannot
