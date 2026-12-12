@@ -8,13 +8,14 @@
 // when a tower in the middle falls.
 //
 // Pure and unit-testable with plain data (`realmChain.test.ts`); every
-// consumer of a claim or of a tower's vision reads the answer from here.
-// Live mode takes the realm the server resolved (`realmFromDiscs`, the discs
-// of `SettlementResponse.realm`: the client only knows the selected
-// settlement's towers, so it cannot rebuild the realm itself); demo mode
-// resolves it locally from the settlements the model knows (`resolveRealm`).
+// consumer of a tower's connection or vision reads the answer from here.
+// With a server the realm is the one it resolved (`realmFromDiscs`, the discs
+// of `SettlementResponse.realm`); without one the model resolves every realm
+// together with the first-claim rule of `realmClaims.ts` and reads each realm's
+// view from that. `resolveRealm` is that rule for one realm alone.
 import { hexDistance, type AxialCoord } from '../hex/coords';
-import { centreClaimDiscs, towerClaimRadiusForLevel, type ClaimDisc } from './shoreline';
+import type { ClaimDisc } from './shoreline';
+import { resolveClaims } from './realmClaims';
 
 /** One settlement as the chain rule sees it: its longhouse hex and level, and its standing towers (level 1 or more). */
 export interface RealmSettlementInput {
@@ -48,49 +49,15 @@ function coveredBy(discs: readonly ClaimDisc[], at: AxialCoord): boolean {
   return false;
 }
 
-const towerKey = (id: string, q: number, r: number) => `${id}|${q},${r}`;
-
 /**
- * Resolves one player's settlements on one island. Starting from every
- * longhouse disc, any standing tower whose own hex lies inside a disc already
- * reached joins, and its disc with it, until nothing changes (a fixed point).
- * Pass only settlements of ONE player on ONE island: another player's
- * longhouse never connects your towers, and a tower on another island never
- * connects.
+ * Resolves one player's settlements on one island alone (no other realm contests its ground): the first-claim rule of
+ * `realmClaims.ts` with one realm, which is the chain rule — a tower connects while a path of hexes the realm holds leads from a
+ * longhouse to it. Pass only settlements of ONE player on ONE island. Demo mode and the docs example maps resolve all realms
+ * together through `resolveClaims` and read each realm's view (`realmFromDiscs`) from that.
  */
 export function resolveRealm(settlements: readonly RealmSettlementInput[]): ConnectedRealm {
-  const discsBySettlement = new Map<string, ClaimDisc[]>();
-  const reached: ClaimDisc[] = [];
-  const pending: Array<{ id: string; q: number; r: number; level: number }> = [];
-
-  for (const s of settlements) {
-    // A settlement whose Longhouse is destroyed (level 0) contributes no disc; its towers can still be reached by another
-    // longhouse of the player.
-    const centre = centreClaimDiscs({ q: s.q, r: s.r }, s.level, s.isBeachCamp === true);
-    discsBySettlement.set(s.id, centre);
-    reached.push(...centre);
-    for (const t of s.towers) {
-      if (t.level >= 1) pending.push({ id: s.id, q: t.q, r: t.r, level: t.level });
-    }
-  }
-
-  const connected = new Set<string>();
-  let progressed = true;
-  while (progressed) {
-    progressed = false;
-    for (let i = pending.length - 1; i >= 0; i--) {
-      const t = pending[i]!;
-      if (!coveredBy(reached, t)) continue;
-      const disc: ClaimDisc = { q: t.q, r: t.r, radius: towerClaimRadiusForLevel(t.level) };
-      discsBySettlement.get(t.id)!.push(disc);
-      reached.push(disc);
-      connected.add(towerKey(t.id, t.q, t.r));
-      pending.splice(i, 1);
-      progressed = true;
-    }
-  }
-
-  return buildRealm(reached, discsBySettlement, (id, at) => connected.has(towerKey(id, at.q, at.r)));
+  const resolution = resolveClaims([{ key: 'realm', settlements }], [], 0);
+  return realmFromDiscs(settlements.map((s) => ({ settlementId: s.id, discs: resolution.discsOf(s.id) })));
 }
 
 /**

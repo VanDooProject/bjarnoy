@@ -7,7 +7,7 @@
 - When neither side or both sides claim the hex, both fight with their Attack.
 - "Its realm" here means the side's own realm and its guildmates' realms.
 - This holds for attacks, raids, ship fights and field battles alike.
-- Where two realms overlap, the hex belongs to the older settlement. A beach camp always holds its own hex.
+- Where two realms overlap, the hex belongs to the realm that claimed it first, for as long as that realm's claim still covers it. A new or upgraded tower takes only hexes no realm holds; it never takes a hex from another realm. When the holder's claim stops covering a hex (its tower falls, is cut off or loses levels), the hex goes to the realm among those whose claim still covers it that has covered it longest. If two realms reach a free hex at the same moment, the older settlement takes it. A beach camp always holds its own hex.
 
 ## 2. The order sets the losses on the target hex
 

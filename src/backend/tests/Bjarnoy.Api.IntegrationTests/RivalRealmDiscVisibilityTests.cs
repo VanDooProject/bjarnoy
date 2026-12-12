@@ -157,26 +157,45 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(5)]
-    [InlineData(2)]
-    public async Task A_tower_is_delivered_when_its_claim_radius_from_the_catalogue_reaches_visible_ground_and_not_when_it_falls_short(int level)
+    [InlineData(5, true)]
+    [InlineData(5, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task A_tower_is_delivered_when_its_claim_radius_from_the_catalogue_reaches_visible_ground_and_not_when_it_falls_short(
+        int level, bool reaches)
     {
         var (worldId, own, _, client) = await SetUpAsync();
         using var _ = client;
         var radius = Settlement.TowerClaimRadius(level);
-        var reaching = At(own, LastVisible + radius);
-        var short_ = At(own, LastVisible + radius + 1, 0);
-        // Two rivals, so each tower is judged on its own claim (a Longhouse far away claims nothing visible).
-        var reachingRival = await PlantAsync(worldId, own.IslandId, At(own, 50), 1, (reaching, BuildingType.Tower, level));
-        var shortRival = await PlantAsync(worldId, own.IslandId, At(own, 50, 10), 1, (short_, BuildingType.Tower, level));
+        var tower = At(own, LastVisible + radius + (reaches ? 0 : 1));
+        // A level 1 Longhouse (radius 2) two hexes behind the tower connects it, and its own claim stays out of sight.
+        var rivalId = await PlantAsync(worldId, own.IslandId, At(tower, 2), 1, (tower, BuildingType.Tower, level));
 
         var buildings = await BuildingsAsync(client, worldId);
 
-        var tower = Assert.Single(buildings!);
-        Assert.Equal((reaching.Q, reaching.R, "tower", level, reachingRival), (tower.Q, tower.R, tower.Type, tower.Level, tower.SettlementId));
-        Assert.DoesNotContain(buildings!, b => b.SettlementId == shortRival);
+        if (!reaches)
+        {
+            Assert.Empty(buildings!);
+            Assert.DoesNotContain((await SettlementsAsync(client, worldId))!, s => s.Id == rivalId);
+            return;
+        }
+
+        var delivered = Assert.Single(buildings!);
+        Assert.Equal((tower.Q, tower.R, "tower", level, rivalId), (delivered.Q, delivered.R, delivered.Type, delivered.Level, delivered.SettlementId));
         var listed = Assert.Single((await SettlementsAsync(client, worldId))!, s => !s.Mine);
-        Assert.Equal(reachingRival, listed.Id);
+        Assert.Equal(rivalId, listed.Id);
+    }
+
+    [Fact]
+    public async Task A_tower_cut_off_from_its_longhouse_claims_nothing_so_it_is_not_delivered_through_its_disc()
+    {
+        var (worldId, own, _, client) = await SetUpAsync();
+        using var _ = client;
+        // The tower's disc (level 5, radius 5) reaches visible ground, but it stands far from the rival's Longhouse: not connected, no claim.
+        var rivalId = await PlantAsync(worldId, own.IslandId, At(own, 50), 1, (At(own, LastVisible + 5), BuildingType.Tower, 5));
+
+        Assert.Empty((await BuildingsAsync(client, worldId))!);
+        Assert.DoesNotContain((await SettlementsAsync(client, worldId))!, s => s.Id == rivalId);
     }
 
     [Fact]
@@ -185,11 +204,11 @@ public sealed class RivalRealmDiscVisibilityTests : IAsyncLifetime
         var (worldId, own, owner, client) = await SetUpAsync();
         using var _ = client;
         // Ground explored earlier, far from every current source: the mist fades out from it like from a marching army's vision,
-        // 5.55 hexes straight-line (the farm 3 away shows, the one 7 away does not). A tower whose claim reaches it is delivered too.
+        // 5.55 hexes straight-line (the farm 3 away shows, the one 7 away does not). A connected tower whose claim reaches it is delivered too.
         var old = At(own, 40);
         await _factory.SeedExploredHexesAsync(worldId, owner, [old], Ct);
         await PlantAsync(
-            worldId, own.IslandId, At(own, 70), 1,
+            worldId, own.IslandId, At(old, 10), 1,
             (old, BuildingType.Farm, 1), (At(old, 3), BuildingType.Farm, 1), (At(old, 5), BuildingType.Farm, 1),
             (At(old, 7), BuildingType.Farm, 1), (At(old, 0, 7), BuildingType.Farm, 1), (At(old, 8), BuildingType.Tower, 3));
 

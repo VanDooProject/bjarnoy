@@ -727,7 +727,20 @@ public sealed class WorldService(
                 s.Id, s.UserId, s.OwnerId, s.IslandId, new HexCoord(s.CentreQ, s.CentreR),
                 [.. s.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var realms = PlayerRealms.Resolve(settlementRows);
+        // The active discs of the stored claims (connected towers), world by world.
+        var worldOf = settlements.ToDictionary(s => s.Id, s => s.WorldId);
+        var realms = new Dictionary<Guid, ConnectedRealm>();
+        foreach (var inWorld in settlementRows.GroupBy(r => worldOf[r.Id]))
+        {
+            var resolved = await PlayerRealms.ResolveStoredAsync(
+                _dbContext, inWorld.Key, [.. inWorld],
+                await PlayerRealms.GameNowAsync(_dbContext, inWorld.Key, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+                giants: null, cancellationToken).ConfigureAwait(false);
+            foreach (var (id, realm) in resolved.Realms)
+            {
+                realms[id] = realm;
+            }
+        }
 
         var neighboursByIsland = settlementRows
             .GroupBy(s => s.IslandId)

@@ -64,7 +64,7 @@ public sealed class CampAmbushService(
             return CampAmbushOutcome.None;
         }
 
-        var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
 
         // A camp a building stands on is off the map and attacks nobody.
         var candidates = near.Where(c => !realm.HasBuilding(c.Camp.Coord)).Select(c => (c.Camp, c.State)).ToList();

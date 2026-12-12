@@ -375,7 +375,7 @@ public sealed class SettlementService(
         // Only a candidate clearing both phases against every neighbour is
         // accepted.
         var neighbours = await _dbContext.Settlements
-            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
+            .Where(s => s.WorldId == worldId)
             .Select(s => new
             {
                 s.Id,
@@ -389,14 +389,18 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // A neighbour's towers can be connected through another settlement of the same player (the chain rule), so its
-        // claim discs come from the whole realm, not from the one settlement alone.
+        // claim discs come from the whole realm, not from the one settlement alone: the active discs of the stored claims.
         var neighbourRows = neighbours
             .Select(n => new PlayerRealms.Row(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var neighbourRealms = PlayerRealms.Resolve(neighbourRows);
-        var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
+        // The claims resolve over the whole world (realms of other islands compete too); only this island's settlements are neighbours.
+        var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
+            _dbContext, worldId, neighbourRows,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            giants: null, cancellationToken).ConfigureAwait(false)).Realms;
+        var snapshots = neighbourRows.Where(n => n.IslandId == islandId).Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
         switch (Founding.CheckSpacing(coord, snapshots, MinimumSpacing, FoundingSafetyMargin))
@@ -653,7 +657,10 @@ public sealed class SettlementService(
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
         Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
     {
-        var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var realms = await PlayerRealms.ForWorldAsync(
+            _dbContext, worldId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
         var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
         var owners = await _dbContext.Settlements
@@ -1129,9 +1136,12 @@ public sealed class SettlementService(
     /// The chain-rule realm (<see cref="ConnectedRealm"/>) of <paramref name="settled"/> and the same player's other
     /// settlements on its island: which towers are connected and which ground the player's realm covers.
     /// </summary>
-    public Task<ConnectedRealm> LoadRealmAsync(
+    public async Task<ConnectedRealm> LoadRealmAsync(
         SettlementEntity entity, Settlement settled, CancellationToken cancellationToken = default) =>
-        PlayerRealms.ForSettlementAsync(_dbContext, entity, settled, cancellationToken);
+        await PlayerRealms.ForSettlementAsync(
+            _dbContext, entity, settled,
+            await PlayerRealms.GameNowAsync(_dbContext, entity.WorldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
 
     /// <summary>Queues a build, charging for it up front.</summary>
     public async Task<BuildResult> QueueBuildAsync(
@@ -1940,7 +1950,7 @@ public sealed class SettlementService(
             {
                 var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
 
-                // Buildings that belong to no one first: the ones a realm reaches go to the oldest settlement covering them (its realm step
+                // Buildings that belong to no one first: the ones a realm reaches go to the holder settlement of the realm that holds their hex (its realm step
                 // is due below, so it is applied in this same pass), the others lose a level per interval.
                 if (await OwnerlessBuildingSweep.AnyAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false))
                 {

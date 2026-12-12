@@ -521,6 +521,28 @@ export interface ClaimDiscResponse {
 export interface RealmMemberResponse {
   settlementId: string;
   discs: ClaimDiscResponse[];
+  /** The hexes this member holds (docs/tech/realm-claims.md): the part of its discs the realm owns under the first-claim rule. */
+  held: HexRunResponse[];
+}
+
+/** Hexes `(q .. q + length - 1, r)`: a horizontal run, the compact way the server sends a set of hexes. */
+export interface HexRunResponse {
+  q: number;
+  r: number;
+  length: number;
+}
+
+/** The hexes one settlement holds and the realm it belongs to (`GET /worlds/{id}/claim-holders`). */
+export interface HexHolderResponse {
+  settlementId: string;
+  /** The oldest member of the settlement's linked group: the key a rival's border is drawn by. */
+  realmId: string;
+  runs: HexRunResponse[];
+}
+
+/** Who holds the hexes the caller sees: one entry per holder settlement, a hex nobody holds is in no entry. */
+export interface ClaimHoldersResponse {
+  holders: HexHolderResponse[];
 }
 
 export interface SettlementResponse {

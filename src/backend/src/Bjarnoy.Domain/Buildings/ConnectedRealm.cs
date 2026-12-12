@@ -27,13 +27,19 @@ public sealed class ConnectedRealm
     private readonly Dictionary<Guid, List<(HexCoord Centre, int Radius)>> _discsBySettlement;
     private readonly List<(HexCoord Centre, int Radius)> _allDiscs;
     private readonly HashSet<(Guid SettlementId, HexCoord Coord)> _connectedTowers;
+    private readonly Func<HexCoord, bool>? _holds;
+    private readonly Func<Guid, IEnumerable<HexCoord>>? _heldHexesOf;
 
     private ConnectedRealm(
         Dictionary<Guid, List<(HexCoord Centre, int Radius)>> discsBySettlement,
-        HashSet<(Guid SettlementId, HexCoord Coord)> connectedTowers)
+        HashSet<(Guid SettlementId, HexCoord Coord)> connectedTowers,
+        Func<HexCoord, bool>? holds = null,
+        Func<Guid, IEnumerable<HexCoord>>? heldHexesOf = null)
     {
         _discsBySettlement = discsBySettlement;
         _connectedTowers = connectedTowers;
+        _holds = holds;
+        _heldHexesOf = heldHexesOf;
         _allDiscs = [.. discsBySettlement.Values.SelectMany(d => d)];
     }
 
@@ -51,28 +57,42 @@ public sealed class ConnectedRealm
     public bool IsTowerConnected(Guid settlementId, HexCoord coord) => _connectedTowers.Contains((settlementId, coord));
 
     /// <summary>
-    /// Whether <paramref name="coord"/> lies inside a connected disc of the realm (plain distance test; a tower is never on a
-    /// giant). For a standing tower this equals <see cref="IsTowerConnected"/>; for a level-0 stub or a queued tower it says
-    /// whether the hex it stands on is claimed, which is what counts it against the tower limit.
+    /// Whether the realm holds <paramref name="coord"/>: it is the realm that owns the hex under the first-claim rule
+    /// (<see cref="RealmClaims"/>, <c>docs/design/combat.md</c> section 1). For a standing tower this equals
+    /// <see cref="IsTowerConnected"/>; for a level-0 stub or a queued tower it says whether the hex it stands on is held, which is
+    /// what counts it against the tower limit. A realm made by <see cref="Resolve"/> (no other realm known) holds every hex inside
+    /// its connected discs; <paramref name="giants"/> then keeps a giant's hex out unless a disc covers its whole footprint (a
+    /// realm made by <see cref="FromClaims"/> has that already in its claims).
     /// </summary>
-    public bool Covers(HexCoord coord)
+    public bool Holds(HexCoord coord, IGiantIndex? giants = null)
     {
-        foreach (var (centre, radius) in _allDiscs)
+        if (_holds is not null)
         {
-            if (centre.DistanceTo(coord) <= radius)
-            {
-                return true;
-            }
+            return _holds(coord);
         }
 
-        return false;
+        return giants is null
+            ? _allDiscs.Any(d => d.Centre.DistanceTo(coord) <= d.Radius)
+            : Territory.Claims(_allDiscs, coord, giants);
     }
+
+    /// <summary>
+    /// The hexes <paramref name="settlementId"/> holds: those the realm holds whose holder settlement it is (the realm's oldest
+    /// settlement whose connected claim covers the hex). A realm made by <see cref="Resolve"/> holds every hex inside its discs.
+    /// </summary>
+    public IEnumerable<HexCoord> HeldHexesOf(Guid settlementId) =>
+        _heldHexesOf is not null
+            ? _heldHexesOf(settlementId)
+            : DiscsOf(settlementId).SelectMany(d => d.Centre.WithinRadius(d.Radius)).Distinct();
+
+    /// <summary>Same as <see cref="Holds"/>: the hex is held by the realm.</summary>
+    public bool Covers(HexCoord coord) => Holds(coord);
 
     /// <summary>
     /// The number of distinct tower hexes among <paramref name="towerHexes"/> (a settlement's standing towers and queued
     /// tower orders) that are connected, i.e. count against its tower limit.
     /// </summary>
-    public int CountConnected(IEnumerable<HexCoord> towerHexes) => towerHexes.Distinct().Count(Covers);
+    public int CountConnected(IEnumerable<HexCoord> towerHexes) => towerHexes.Distinct().Count(h => Holds(h));
 
     /// <summary>
     /// The highest level among <paramref name="buildings"/>' towers that are connected (0 when none is): the tower level the
@@ -84,6 +104,33 @@ public sealed class ConnectedRealm
             .Select(b => b.Level)
             .DefaultIfEmpty(0)
             .Max();
+
+    /// <summary>
+    /// The realm of <paramref name="key"/> as a view over <paramref name="claims"/>, the resolved claims of the whole island:
+    /// the discs and connected towers of <paramref name="members"/> (the realm's settlements) are the active ones of the claims,
+    /// and <see cref="Holds"/> asks the claims who holds the hex.
+    /// </summary>
+    public static ConnectedRealm FromClaims(RealmClaims claims, RealmKey key, IEnumerable<RealmSettlement> members)
+    {
+        ArgumentNullException.ThrowIfNull(claims);
+        ArgumentNullException.ThrowIfNull(members);
+
+        var discs = new Dictionary<Guid, List<(HexCoord Centre, int Radius)>>();
+        var connected = new HashSet<(Guid, HexCoord)>();
+        foreach (var member in members)
+        {
+            discs[member.Id] = [.. claims.ActiveDiscsOf(member.Id)];
+            foreach (var building in member.Buildings)
+            {
+                if (building.Type == BuildingType.Tower && claims.IsTowerConnected(member.Id, building.Coord))
+                {
+                    connected.Add((member.Id, building.Coord));
+                }
+            }
+        }
+
+        return new ConnectedRealm(discs, connected, hex => claims.Holds(key, hex), claims.HeldHexesOf);
+    }
 
     /// <summary>Resolves one player's settlements on one island.</summary>
     public static ConnectedRealm Resolve(IEnumerable<RealmSettlement> settlements)

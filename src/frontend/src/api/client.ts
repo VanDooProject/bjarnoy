@@ -105,6 +105,7 @@ import type {
   SlotRuneRequest,
   SettlementSummary,
   RivalBuilding,
+  ClaimHoldersResponse,
   OwnBuildOrders,
   ShipmentResponse,
   SimulatorRequest,
@@ -387,6 +388,8 @@ export const api = {
     request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
   listRivalBuildings: (worldId: string, ownerId?: string) =>
     request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  getClaimHolders: (worldId: string, ownerId?: string) =>
+    request<ClaimHoldersResponse>(`/worlds/${worldId}/claim-holders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>
     request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildings: (worldId: string, ownerId?: string) =>

@@ -15,6 +15,7 @@ const listSettlements = vi.fn();
 const listRivalBuildings = vi.fn();
 const listOwnBuildings = vi.fn();
 const listOwnBuildOrders = vi.fn();
+const getClaimHolders = vi.fn();
 const foundSettlement = vi.fn();
 const getTradeBoard = vi.fn();
 const getMyTradeOffers = vi.fn();
@@ -93,6 +94,8 @@ async function loadStoreModule(demoMode: boolean) {
       listRivalBuildings: async (...args: unknown[]) => (await listRivalBuildings(...args)) ?? [],
       listOwnBuildings: async (...args: unknown[]) => (await listOwnBuildings(...args)) ?? [],
       listOwnBuildOrders: async (...args: unknown[]) => (await listOwnBuildOrders(...args)) ?? [],
+      // Unconfigured, nobody holds ground in the world.
+      getClaimHolders: async (...args: unknown[]) => (await getClaimHolders(...args)) ?? { holders: [] },
       foundSettlement: (...args: unknown[]) => foundSettlement(...args),
       getTradeBoard: (...args: unknown[]) => getTradeBoard(...args),
       getMyTradeOffers: (...args: unknown[]) => getMyTradeOffers(...args),
@@ -1212,8 +1215,8 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
 
     await store.refreshWorldSettlements();
 
-    expect(store.model.countBuildings('rival-near')).toBe(1);
-    expect(store.model.countBuildings('rival-far')).toBe(0);
+    expect(store.model.getTile(0, 0)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-near' });
+    expect(store.model.getTile(40, 40).buildingType).toBeUndefined();
   });
 
   it('paints every rival once the world map is active', async () => {
@@ -1228,8 +1231,8 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
 
     await store.refreshWorldSettlements();
 
-    expect(store.model.countBuildings('rival-near')).toBe(1);
-    expect(store.model.countBuildings('rival-far')).toBe(1);
+    expect(store.model.getTile(0, 0)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-near' });
+    expect(store.model.getTile(40, 40)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-far' });
   });
 });
 
@@ -1253,6 +1256,27 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBeUndefined();
     expect(store.model.getTile(4, 1).buildingType).toBe('palisade');
+  });
+
+  it('hands the fetched claim holders to the model on every refresh and drops a settlement the next answer no longer names', async () => {
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    getClaimHolders.mockReset()
+      .mockResolvedValueOnce({ holders: [{ settlementId: 'rival-near', realmId: 'rival-near', runs: [{ q: 3, r: 1, length: 2 }] }] })
+      .mockResolvedValueOnce({ holders: [] });
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'me';
+
+    await store.refreshWorldSettlements();
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me');
+    expect(store.model.holderOf(3, 1)).toBe('rival-near');
+    expect(store.model.holderOf(4, 1)).toBe('rival-near');
+    expect(store.model.holderOf(5, 1)).toBeUndefined();
+
+    await store.refreshWorldSettlements();
+    expect(store.model.holderOf(3, 1)).toBeUndefined();
   });
 
   // Regression: another own settlement drew no buildings until the player had opened it.

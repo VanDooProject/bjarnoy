@@ -18,6 +18,13 @@ public sealed record LinkedMemberOutcome(
     IReadOnlyList<UnitStack> GuestDeaths);
 
 /// <summary>
+/// What a <see cref="LinkedStore"/> needs to resolve its realm against the rest of the world (<see cref="RealmClaims"/>): the key of
+/// its own realm, the world's other realms as stored (every island), and the stored coverage rows of the whole world.
+/// </summary>
+public sealed record RealmClaimContext(
+    RealmKey Key, IReadOnlyList<ClaimRealm> OtherRealms, IReadOnlyCollection<ClaimCoverage> Coverage);
+
+/// <summary>
 /// The settlements of one player on one island, settled together (<c>docs/design/economy.md</c> section 5, "Linked realms share
 /// their stores"). Settlements whose realms touch form a component; a component shares one pool of stock, production and
 /// capacity, one construction queue (slots add up, FIFO) and one food upkeep.
@@ -45,6 +52,8 @@ public sealed class LinkedStore
     private readonly List<Slot> _slots;
     private readonly IGiantIndex _giants;
     private readonly Func<HexCoord, Terrain>? _terrainAt;
+    private readonly RealmClaimContext? _claimContext;
+    private IReadOnlyCollection<ClaimCoverage> _coverage;
     private double _speedFactor;
 
     // Latest relink: the structural components (every member) and the mechanical groups (members already in force).
@@ -52,26 +61,43 @@ public sealed class LinkedStore
     private List<List<Slot>> _groups = [];
     private Dictionary<Guid, List<Slot>> _groupOf = [];
 
-    private LinkedStore(List<Slot> slots, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants)
+    private LinkedStore(
+        List<Slot> slots, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants, RealmClaimContext? claimContext)
     {
         _slots = slots;
         _speedFactor = speedFactor;
         _terrainAt = terrainAt;
         _giants = giants;
+        _claimContext = claimContext;
+        _coverage = claimContext?.Coverage ?? [];
         Realm = ConnectedRealm.Resolve([]);
     }
 
     /// <summary>The instant every member has been settled to.</summary>
     public DateTimeOffset Cursor { get; private set; }
 
-    /// <summary>The chain rule resolved over all members' current buildings.</summary>
+    /// <summary>
+    /// The realm of all members' current buildings: the first-claim rule against the island's other realms when the store was
+    /// created with a <see cref="RealmClaimContext"/>, else the chain rule alone (<see cref="ConnectedRealm.Resolve"/>).
+    /// </summary>
     public ConnectedRealm Realm { get; private set; }
+
+    /// <summary>
+    /// The coverage rows of the whole island as of the latest resolve (the stored ones when nothing was resolved yet); empty without a
+    /// <see cref="RealmClaimContext"/>. What the caller stores.
+    /// </summary>
+    public IReadOnlyCollection<ClaimCoverage> Coverage => _coverage;
 
     /// <summary>All member ids, oldest first (<c>FoundedAt</c>, then <c>Id</c>).</summary>
     public IReadOnlyList<Guid> MemberIds => [.. _slots.Select(s => s.Id)];
 
+    /// <param name="claimContext">
+    /// The island's other realms and stored coverage: every relink resolves the realm against them with the instant being stepped as
+    /// <c>now</c> (<c>docs/tech/realm-claims.md</c>, "Time of a coverage row"). <see langword="null"/>: no other realm is known.
+    /// </param>
     public static LinkedStore Create(
-        IReadOnlyList<LinkedMember> members, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants)
+        IReadOnlyList<LinkedMember> members, double speedFactor, Func<HexCoord, Terrain>? terrainAt, IGiantIndex giants,
+        RealmClaimContext? claimContext = null)
     {
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(giants);
@@ -85,7 +111,7 @@ public sealed class LinkedStore
             .ThenBy(m => m.Settlement.Id)
             .Select(m => new Slot(m.Settlement with { Linked = null }, m.GuestStacks.ToList()))
             .ToList();
-        var store = new LinkedStore(slots, speedFactor, terrainAt, giants)
+        var store = new LinkedStore(slots, speedFactor, terrainAt, giants, claimContext)
         {
             Cursor = slots.Min(s => s.JoinedAt),
         };
@@ -193,8 +219,8 @@ public sealed class LinkedStore
 
     /// <summary>
     /// The member a build on <paramref name="coord"/> is booked on: the member of <paramref name="requestedId"/>'s component
-    /// that already has a building or queued order there; otherwise the oldest member whose own realm claims the hex; otherwise
-    /// the requested member.
+    /// that already has a building or queued order there; otherwise the oldest member that holds the hex (the realm holds it and the
+    /// member's own connected claim covers it); otherwise the requested member.
     /// </summary>
     public Guid BookingMemberFor(Guid requestedId, HexCoord coord)
     {
@@ -207,7 +233,9 @@ public sealed class LinkedStore
             return holder.Id;
         }
 
-        var claimant = component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants));
+        var claimant = Realm.Holds(coord)
+            ? component.FirstOrDefault(s => Territory.Claims(Realm.DiscsOf(s.Id), coord, _giants))
+            : null;
         return claimant?.Id ?? requestedId;
     }
 
@@ -291,7 +319,20 @@ public sealed class LinkedStore
             slot.Active = t >= slot.JoinedAt;
         }
 
-        Realm = ConnectedRealm.Resolve(_slots.Select(s => s.Settlement.AsRealmSettlement()));
+        var settlements = _slots.Select(s => s.Settlement.AsRealmSettlement()).ToList();
+        if (_claimContext is { } context)
+        {
+            // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
+            // covered since t, and the stored rows of the other realms keep theirs.
+            var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants);
+            _coverage = claims.Coverage;
+            Realm = ConnectedRealm.FromClaims(claims, context.Key, settlements);
+        }
+        else
+        {
+            Realm = ConnectedRealm.Resolve(settlements);
+        }
+
         var ids = _slots.Select(s => s.Id).ToList();
         _components = LinkedGroups.Components(Realm, ids, _giants);
 

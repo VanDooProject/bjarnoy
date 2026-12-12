@@ -1734,17 +1734,20 @@ export const useWorldStore = defineStore('world', {
       // A failed read keeps the last set.
       // The player's own settlements other than the open one come from the same cadence: only the open one's buildings are loaded
       // with its snapshot, so without this the others stay empty until the player switches to them.
-      const [summaries, rivalBuildings, ownBuildings, ownOrders] = await Promise.all([
+      const [summaries, rivalBuildings, ownBuildings, ownOrders, claimHolders] = await Promise.all([
         api.listSettlements(this.worldId, this.ownerId ?? undefined),
         api.listRivalBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildOrders(this.worldId, this.ownerId ?? undefined).catch(() => null),
+        // Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself.
+        api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null),
       ]);
       if (ownOrders) {
         this.otherBuildOrders = ownOrders;
         this.otherBuildOrdersFetchedAt = Date.now();
       }
       this.registerSettlementSummaries(summaries);
+      if (claimHolders) this.model.applyClaimHolders(claimHolders.holders);
       if (rivalBuildings && ownBuildings) this.model.applyRivalBuildings([...rivalBuildings, ...ownBuildings], this.selectedSettlementId);
       if (this.worldMapActive) {
         this.model.claimAllTerritory();

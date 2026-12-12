@@ -1341,7 +1341,7 @@ public class ArmyTests
         FieldOrderResult Attack(HexCoord? building) => Army.PlanFieldOrder(
             fleet, [], CoastalTarget, Dock, now, Strait, isPremium: false,
             mission: ArmyMission.Attack, targetSettlementId: target, targetBuildingCoord: building,
-            targetClaimDiscs: [(CoastalTarget, 3)]);
+            targetHolds: h => h.DistanceTo(CoastalTarget) <= 3);
 
         var accepted = Attack(CoastalTarget);
         Assert.True(accepted.Accepted, $"expected accept, got {accepted.Rejection}");

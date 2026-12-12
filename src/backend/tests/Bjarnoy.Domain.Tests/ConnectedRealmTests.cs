@@ -321,4 +321,35 @@ public class ConnectedRealmTests
         Assert.NotEqual(BuildRejection.TowerLimitReached, allowed.Rejection);
         Assert.Equal(BuildRejection.TowerLimitReached, refused.Rejection);
     }
+
+    [Fact]
+    public void A_realm_view_over_claims_holds_only_the_hexes_the_claims_give_it()
+    {
+        var island = Guid.CreateVersion7();
+        var older = new RealmKey("p-older", island);
+        var first = new RealmKey("p-first", island);
+        var olderSettlement = Settlement(A, new HexCoord(6, 0));
+        var firstSettlement = Settlement(B, new HexCoord(0, 0));
+        var claimed = RealmClaims.Resolve(
+            [new ClaimRealm(first, [firstSettlement])],
+            [],
+            DateTimeOffset.UnixEpoch,
+            GiantIndex.Empty);
+
+        // The older realm arrives later and covers ground the first one already holds (x = 3 is inside both discs).
+        var claims = RealmClaims.Resolve(
+            [new ClaimRealm(older, [olderSettlement]), new ClaimRealm(first, [firstSettlement])],
+            claimed.Coverage,
+            DateTimeOffset.UnixEpoch.AddMinutes(5),
+            GiantIndex.Empty);
+        var olderRealm = ConnectedRealm.FromClaims(claims, older, [olderSettlement]);
+        var firstRealm = ConnectedRealm.FromClaims(claims, first, [firstSettlement]);
+
+        Assert.True(firstRealm.Holds(new HexCoord(3, 0)));
+        Assert.False(olderRealm.Holds(new HexCoord(3, 0)));
+        Assert.True(olderRealm.Holds(new HexCoord(5, 0)));
+        Assert.Contains(olderRealm.AllDiscs, d => d.Centre == new HexCoord(6, 0));
+        Assert.Equal(1, olderRealm.CountConnected([new HexCoord(5, 0)]));
+        Assert.Equal(0, olderRealm.CountConnected([new HexCoord(3, 0)]));
+    }
 }

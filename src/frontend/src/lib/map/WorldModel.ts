@@ -27,8 +27,8 @@ import type { CampStateResponse, IslandSoil, MountainStyle } from '../../api/typ
 import { peakCoverage, type PeakCoverage, type PeakPlacement } from './peakPieces';
 import { centreClaimDiscs, centreVisionDiscs, claimDiscs, type ClaimDisc } from './shoreline';
 import type { FogCoverageLookup } from './fog/fogCoverage';
-import { claimsWithGiants } from './territory';
-import { realmFromDiscs, resolveRealm, type ConnectedRealm } from './realmChain';
+import { realmFromDiscs, type ConnectedRealm } from './realmChain';
+import { expandRuns, resolveClaims, type ClaimCoverage, type ClaimResolution, type HexRun } from './realmClaims';
 import { validateTradeRatio } from '../trade/tradeRatio';
 import {
   DEFAULT_GENERATION,
@@ -398,11 +398,23 @@ export class WorldModel {
    * rival's claim is its Longhouse disc plus the full disc of every tower listed here (`claimDiscsFor`). Towers the server flags `outsideRealm` (cut off) are not listed.
    */
   private rivalTowers = new Map<string, { q: number; r: number; level: number }[]>();
-  /** Bumped whenever something a rival's claim depends on changes; `rivalClaimOwners` is rebuilt lazily when it lags behind. */
-  private rivalClaimRevision = 0;
-  /** Per own settlement: the hexes of its current claim, as `syncOwnClaim` last computed them (without buildings standing outside it). */
-  private ownClaimKeys = new Map<string, Set<string>>();
-  private rivalClaimCache: { revision: number; owners: Map<string, string> } | null = null;
+  /**
+   * Who holds each hex (`"q,r"` -> settlement id): the one place the map reads ownership of ground from, own and rival alike
+   * (`holderOf`). With a server the data is the server's (`applyServerSnapshot`'s `realm[].held`, `applyClaimHolders`); without
+   * one (demo, docs example maps) `syncClaim` fills it from the local port of the same rule (`realmClaims.ts`).
+   */
+  private holders = new Map<string, string>();
+  /** Per settlement: the hexes it holds, the reverse of `holders` (`setHeld` keeps the two in line). */
+  private heldKeys = new Map<string, Set<string>>();
+  /** True once the server delivered holders: from then on nothing is resolved locally. */
+  private serverClaims = false;
+  /** The settlements the last `claim-holders` answer named, so one it stops naming is cleared. */
+  private claimHolderIds = new Set<string>();
+  /** Local resolution (no server): the coverage rows the last committed resolve stored, the step counter used as their time. */
+  private localCoverage: readonly ClaimCoverage[] = [];
+  private localClaimTick = 0;
+  private localClaimCache: { signature: string; tick: number; resolution: ClaimResolution } | null = null;
+  private localClaimCommitted: string | null = null;
   /**
    * The settlements the chain rule resolves together locally (`realmChain.ts`): one player's settlements on one island, keyed
    * by `realmGroupKey`. Kept up to date by `registerSettlement`, the only place a settlement enters the model. Demo mode (and
@@ -1349,7 +1361,6 @@ export class WorldModel {
     const previous = this.settlements.get(settlement.id);
     if (previous) this.realmGroups.get(realmGroupKey(previous))?.delete(previous.id);
     this.settlements.set(settlement.id, settlement);
-    this.rivalClaimRevision++;
     const key = realmGroupKey(settlement);
     const group = this.realmGroups.get(key) ?? new Map<string, Settlement>();
     group.set(settlement.id, settlement);
@@ -1415,7 +1426,7 @@ export class WorldModel {
     const settlement = this.settlements.get(settlementId);
     if (!settlement) return 0;
     let count = 0;
-    for (const c of this.claimedHexes(settlement)) {
+    for (const c of this.heldHexes(settlement)) {
       if (this.getTile(c.q, c.r).ownerId === settlementId && this.getTile(c.q, c.r).buildingType) count++;
     }
     return count;
@@ -1435,7 +1446,7 @@ export class WorldModel {
     const settlement = this.settlements.get(settlementId);
     if (!settlement) return [];
     const types = new Set<Tile['buildingType']>();
-    for (const c of this.claimedHexes(settlement)) {
+    for (const c of this.heldHexes(settlement)) {
       const tile = this.getTile(c.q, c.r);
       if (tile.ownerId === settlementId && tile.buildingType) types.add(tile.buildingType);
     }
@@ -1447,7 +1458,7 @@ export class WorldModel {
     const settlement = this.settlements.get(settlementId);
     if (!settlement) return [];
     const buildings: { q: number; r: number; type: string; level: number }[] = [];
-    for (const c of this.claimedHexes(settlement)) {
+    for (const c of this.heldHexes(settlement)) {
       const tile = this.getTile(c.q, c.r);
       if (tile.ownerId === settlementId && tile.buildingType) {
         buildings.push({ q: c.q, r: c.r, type: tile.buildingType, level: tile.buildingLevel ?? 1 });
@@ -1465,7 +1476,7 @@ export class WorldModel {
     const settlement = this.settlements.get(settlementId);
     const counts: Record<string, number> = {};
     if (!settlement) return counts;
-    for (const c of this.claimedHexes(settlement)) {
+    for (const c of this.heldHexes(settlement)) {
       const tile = this.getTile(c.q, c.r);
       if (tile.ownerId === settlementId && tile.buildingType) {
         counts[tile.buildingType] = (counts[tile.buildingType] ?? 0) + 1;
@@ -1479,7 +1490,7 @@ export class WorldModel {
     const settlement = this.settlements.get(settlementId);
     if (!settlement) return 0;
     let best = 0;
-    for (const c of this.claimedHexes(settlement)) {
+    for (const c of this.heldHexes(settlement)) {
       const tile = this.getTile(c.q, c.r);
       if (tile.ownerId === settlementId && tile.buildingType === type) {
         best = Math.max(best, tile.buildingLevel ?? 1);
@@ -1557,7 +1568,7 @@ export class WorldModel {
    * Radius of the settlement's own centre disc — see `claimRadiusForLevel`.
    * This is only the centre disc: a settlement's full claimed territory
    * also includes one satellite disc per standing Tower (see
-   * `claimDiscsFor`/`claimedHexes`), so this alone under-covers a
+   * `claimDiscsFor`/`heldHexes`), so this alone under-covers a
    * territory with towers. Kept for callers that only ever cared about the
    * centre disc — hex-offset math (`demoFogMask.ts`'s own centre-radius use,
    * `HexMapRenderer.rebuildSettlementLabels`). Fog radius
@@ -1597,16 +1608,101 @@ export class WorldModel {
   private realmOf(settlement: Settlement): ConnectedRealm {
     const server = this.serverRealms.get(settlement.id);
     if (server) return server.realm;
-    return resolveRealm(
-      this.realmMembers(settlement).map((m) => ({
+    const resolution = this.localClaims();
+    return realmFromDiscs(this.realmMembers(settlement).map((m) => ({ settlementId: m.id, discs: resolution.discsOf(m.id) })));
+  }
+
+  /**
+   * The first-claim rule resolved locally over every realm the model knows (`realmClaims.ts`, the port of the backend's
+   * `RealmClaims`): demo mode and the docs example maps, where no server decides. Read-only until `commitLocalClaims`.
+   */
+  private localClaims(): ClaimResolution {
+    const realms = [...this.realmGroups].map(([key, members]) => ({
+      key,
+      settlements: [...members.values()].map((m) => ({
         id: m.id,
         q: m.q,
         r: m.r,
         level: m.level,
         isBeachCamp: this.isBeachCamp(m.id),
-        towers: this.settlementTowers.get(m.id) ?? [],
+        // Another player's realm is what the server showed: its connected towers only (`rivalTowers`).
+        towers: (this.isRivalSettlement(m) ? this.rivalTowers.get(m.id) : this.settlementTowers.get(m.id)) ?? [],
       })),
-    );
+    }));
+    const signature = `${this.giantAnchorByHex.size}|${JSON.stringify(realms)}`;
+    const cached = this.localClaimCache;
+    if (cached && cached.signature === signature && cached.tick === this.localClaimTick) return cached.resolution;
+    const resolution = resolveClaims(realms, this.localCoverage, this.localClaimTick + 1, (c) => this.giantAnchorAt(c));
+    this.localClaimCache = { signature, tick: this.localClaimTick, resolution };
+    return resolution;
+  }
+
+  /** Makes the current local resolution the state later ones continue from: its hexes now count as claimed since this step. */
+  private commitLocalClaims(): ClaimResolution {
+    const resolution = this.localClaims();
+    const cache = this.localClaimCache!;
+    if (this.localClaimCommitted !== cache.signature) {
+      this.localCoverage = resolution.coverage;
+      this.localClaimTick++;
+      this.localClaimCommitted = cache.signature;
+      cache.tick = this.localClaimTick;
+    }
+    return resolution;
+  }
+
+  /** Whether `at` is held by `settlement`'s realm: the one question placement asks (`holderOf`'s answer is a member of the realm). */
+  private realmHolds(settlement: Settlement, at: AxialCoord): boolean {
+    const holder = this.holders.get(coordKey(at));
+    return holder !== undefined && this.realmMembers(settlement).some((m) => m.id === holder);
+  }
+
+  /** The settlement that holds this hex (own or rival), `undefined` when no realm does. The one place ground ownership is read from. */
+  holderOf(q: number, r: number): string | undefined {
+    return this.holders.get(coordKey({ q, r }));
+  }
+
+  /**
+   * Sets the hexes `settlementId` holds (replacing its previous set). Returns whether anything changed. A hex that moved to another
+   * settlement in the meantime is left alone when releasing, so the order the holders of one answer are applied in does not matter.
+   */
+  private setHeld(settlementId: string, keys: ReadonlySet<string>): boolean {
+    const old = this.heldKeys.get(settlementId);
+    if (old && old.size === keys.size && [...keys].every((k) => old.has(k))) return false;
+    if (!old && keys.size === 0) return false;
+    for (const key of old ?? []) if (!keys.has(key) && this.holders.get(key) === settlementId) this.holders.delete(key);
+    for (const key of keys) this.holders.set(key, settlementId);
+    if (keys.size === 0) this.heldKeys.delete(settlementId);
+    else this.heldKeys.set(settlementId, new Set(keys));
+    return true;
+  }
+
+  /** Switches to the server's holders: whatever the local resolution held is dropped. */
+  private useServerClaims(): void {
+    if (this.serverClaims) return;
+    this.serverClaims = true;
+    for (const id of [...this.heldKeys.keys()]) this.setHeld(id, new Set());
+  }
+
+  /**
+   * The server's holders of every hex the player sees (`GET /worlds/{id}/claim-holders`, own ground included): replaces the hexes
+   * of every settlement the answer names, and clears the ones the previous answer named and this one does not.
+   */
+  applyClaimHolders(holders: ReadonlyArray<{ settlementId: string; runs: ReadonlyArray<HexRun> }>): void {
+    this.useServerClaims();
+    const changed: string[] = [];
+    const named = new Set<string>();
+    for (const h of holders) {
+      named.add(h.settlementId);
+      if (this.setHeld(h.settlementId, expandRuns(h.runs))) changed.push(h.settlementId);
+    }
+    for (const id of this.claimHolderIds) {
+      if (!named.has(id) && this.setHeld(id, new Set())) changed.push(id);
+    }
+    this.claimHolderIds = named;
+    for (const id of changed) {
+      const settlement = this.settlements.get(id);
+      if (settlement) this.syncOwnClaim(settlement);
+    }
   }
 
   /**
@@ -1718,64 +1814,40 @@ export class WorldModel {
     return hexes;
   }
 
-  /**
-   * The union of every hex within each of `claimDiscsFor`'s discs that the
-   * territory rule (`claimsWithGiants`, `territory.ts`) actually claims —
-   * this settlement's real claimed territory, towers included, rather than
-   * just the centre disc `borderRadius` alone describes. A hex that is part
-   * of a giant's 7-hex footprint is only included once *every* one of that
-   * footprint's hexes falls inside this same disc union — a disc that only
-   * touches or partially covers a giant excludes all 7 of its hexes, not
-   * just the ones outside the disc.
-   *
-   * Re-derived fresh from the settlement's *current* discs on every call
-   * (rather than cached), which is what makes a giant that only becomes
-   * fully enclosed later (a Tower completing the enclosure) start being
-   * included the next time this runs, with no separate "did a giant just
-   * get enclosed" tracking needed. It only answers "what is claimed now";
-   * `syncClaim` is the one place that turns the answer into tile ownership,
-   * both ways: ground a burnt or razed Tower (or a Tower that lost levels)
-   * no longer claims is released again, like `Settlement.ClaimDiscsFor` on
-   * the server.
-   */
-  private claimedHexes(settlement: Settlement): AxialCoord[] {
-    const discs = this.claimDiscsFor(settlement);
-    const seen = new Set<string>();
-    const hexes: AxialCoord[] = [];
-    for (const disc of discs) {
-      for (const c of hexesInRadius({ q: disc.q, r: disc.r }, disc.radius)) {
-        const key = coordKey(c);
-        if (seen.has(key)) continue;
-        seen.add(key);
-        if (claimsWithGiants(discs, c, (coord) => this.giantAnchorAt(coord))) hexes.push(c);
-      }
-    }
-    return hexes;
+  /** The hexes this settlement holds (`holders`): what its territory is, towers and overlaps already decided. */
+  private heldHexes(settlement: Settlement): AxialCoord[] {
+    return [...(this.heldKeys.get(settlement.id) ?? [])].map(parseKey);
   }
 
   /**
-   * Brings tile ownership in line with `claimedHexes(settlement)` — the one
-   * claim rule every caller shares. Claims every unowned hex of the current
-   * claim; releases every hex the settlement owned from an earlier sync that
-   * the claim no longer covers, unless a building stands on it (the server
-   * keeps buildings standing outside the claim, and `applyServerSnapshot`
-   * owns the hex of every building it renders, walls included). Never
-   * touches another settlement's hexes and never the explored set.
+   * Brings tile ownership in line with the held hexes — the one claim rule every caller shares. A held hex gets this settlement as
+   * owner unless a building of another settlement stands on it; a hex the settlement owned from an earlier sync and no longer
+   * holds is released, unless a building stands on it (the server keeps buildings standing outside the claim, and
+   * `applyServerSnapshot` owns the hex of every building it renders, walls included). Never touches the explored set.
    */
   private syncClaim(settlement: Settlement): void {
-    // A broken or restored link can change another settlement of the same player's towers too, so the whole realm re-syncs.
-    for (const member of this.realmMembers(settlement)) this.syncOwnClaim(member);
+    const touched = new Set(this.realmMembers(settlement).map((m) => m.id));
+    if (!this.serverClaims) {
+      // Without a server every realm is resolved together: one realm's change can move another's ground.
+      const resolution = this.commitLocalClaims();
+      for (const s of this.settlements.values()) {
+        if (this.setHeld(s.id, new Set(resolution.heldHexesOf(s.id).map(coordKey)))) touched.add(s.id);
+      }
+    }
+    for (const id of touched) {
+      const member = this.settlements.get(id);
+      if (member) this.syncOwnClaim(member);
+    }
   }
 
   /** `syncClaim` for one settlement. */
   private syncOwnClaim(settlement: Settlement): void {
     const id = settlement.id;
-    const claimed = new Set<string>();
-    for (const c of this.claimedHexes(settlement)) {
-      const key = coordKey(c);
-      claimed.add(key);
-      const tile = this.getTile(c.q, c.r);
-      if (!tile.ownerId) tile.ownerId = id;
+    const claimed = this.heldKeys.get(id) ?? new Set<string>();
+    for (const key of claimed) {
+      const { q, r } = parseKey(key);
+      const tile = this.getTile(q, r);
+      if (!tile.ownerId || !tile.buildingType) tile.ownerId = id;
     }
     const owned = new Set(claimed);
     for (const key of this.claimedKeys.get(id) ?? []) {
@@ -1787,8 +1859,6 @@ export class WorldModel {
       else tile.ownerId = undefined;
     }
     this.claimedKeys.set(id, owned);
-    this.ownClaimKeys.set(id, claimed);
-    this.rivalClaimRevision++;
   }
 
   /** Marks everything the realm's vision reaches as explored (nothing ever leaves `explored`), for every settlement of the realm. */
@@ -1800,29 +1870,19 @@ export class WorldModel {
     }
   }
 
-  /** Whether `at` is inside this settlement's claimed territory — see `claimedHexes`. */
+  /** Whether `at` is inside this settlement's claimed territory: held by it or by another settlement of its realm. */
   private claims(settlement: Settlement, at: AxialCoord): boolean {
-    // The realm is shared: ground claimed by another connected disc of the same player's settlements on the island counts too.
-    const discs = this.realmOf(settlement).allDiscs;
-    return claimsWithGiants(discs, at, (coord) => this.giantAnchorAt(coord));
+    // Without a server the holders follow the model's current state (a level or a tower changed outside `syncClaim`'s callers).
+    if (!this.serverClaims) {
+      this.localClaims();
+      if (this.localClaimCache!.signature !== this.localClaimCommitted) this.syncClaim(settlement);
+    }
+    return this.realmHolds(settlement, at);
   }
 
-  /**
-   * Hexes this settlement actually owns right now — every `claimedHexes`
-   * disc hex whose tile's `ownerId` still reads back as this settlement,
-   * rather than the raw disc count. That distinction matters once discs can
-   * overlap a neighbour's own territory (whoever claimed a hex first keeps
-   * it — see `claims`' remarks on chaining) or reach open sea (a claim disc
-   * doesn't care about terrain, same as the backend's own `Settlement.Claims`).
-   */
+  /** Number of hexes this settlement holds right now (`holders`). */
   claimedHexCount(settlementId: string): number {
-    const settlement = this.settlements.get(settlementId);
-    if (!settlement) return 0;
-    let count = 0;
-    for (const c of this.claimedHexes(settlement)) {
-      if (this.getTile(c.q, c.r).ownerId === settlementId) count++;
-    }
-    return count;
+    return this.heldKeys.get(settlementId)?.size ?? 0;
   }
 
   /**
@@ -1927,7 +1987,7 @@ export class WorldModel {
       rates: Resources;
       capacity: Resources;
       buildings: { q: number; r: number; type: string; level: number; orientation?: string | null; outsideRealmSince?: string | null }[];
-      realm?: ReadonlyArray<{ settlementId: string; discs: readonly ClaimDisc[] }>;
+      realm?: ReadonlyArray<{ settlementId: string; discs: readonly ClaimDisc[]; held?: ReadonlyArray<HexRun> }>;
     },
   ) {
     const settlement = this.settlements.get(settlementId);
@@ -1935,8 +1995,14 @@ export class WorldModel {
 
     let realmChanged = false;
     let leftRealm: string[] = [];
+    let heldChanged = false;
     if (snapshot.realm) {
-      const signature = JSON.stringify(snapshot.realm);
+      // The server decided who holds what: the realm's own ground comes with it, no local resolution from here on.
+      this.useServerClaims();
+      for (const m of snapshot.realm) {
+        if (m.held && this.setHeld(m.settlementId, expandRuns(m.held))) heldChanged = true;
+      }
+      const signature = JSON.stringify(snapshot.realm.map((m) => ({ settlementId: m.settlementId, discs: m.discs })));
       const old = this.serverRealms.get(settlementId);
       if (old?.signature !== signature) {
         realmChanged = true;
@@ -2058,10 +2124,12 @@ export class WorldModel {
     }
     // After the building pass: a fallen tower's own hex has to be empty before
     // the release step may take it back.
-    if (claimChanged) {
+    if (claimChanged || heldChanged) {
       this.syncClaim(settlement);
       // Settlements that left the realm are no longer covered by `syncClaim`'s members: re-derive (release) their ground too.
       for (const id of leftRealm) {
+        // It is a realm of its own now: what it holds is whatever the server says next.
+        this.setHeld(id, new Set());
         const gone = this.settlements.get(id);
         if (gone) this.syncOwnClaim(gone);
       }
@@ -2184,27 +2252,15 @@ export class WorldModel {
     this.rivalBuildings = next;
     this.rivalTowers = towers;
     this.rivalBeachCampIds = rivalCamps;
-    this.rivalClaimRevision++;
     this.wallRevision++;
   }
 
   /**
-   * The settlement whose realm border is drawn on this hex, ignoring the fog: for the player's own settlements the tile's owner
-   * as `syncClaim` left it, but only where the hex is inside that settlement's claim (else the one of the player's settlements whose
-   * claim covers it, if any); for a rival the owner by claim only
-   * (`rivalClaimOwners`). A building standing outside every claim disc of its realm (a cut-off tower) gets no border of its own.
+   * The settlement whose realm border is drawn on this hex, ignoring the fog: the holder of the hex (`holderOf`), own and rival
+   * alike. A building standing outside every held hex (a cut-off tower) gets no border of its own.
    */
   realmBorderOwnerAt(q: number, r: number): string | undefined {
-    const ownerId = this.getTile(q, r).ownerId;
-    if (ownerId !== undefined && !this.isRivalRealm(ownerId)) {
-      const key = coordKey({ q, r });
-      if (this.ownClaimKeys.get(ownerId)?.has(key)) return ownerId;
-      // The tile's owner does not claim it (its building stands on ground another of the player's settlements claims, e.g. in a
-      // linked realm): the hex is inside the realm of the settlement that does claim it, not a hole in it.
-      for (const [id, claimed] of this.ownClaimKeys) if (claimed.has(key)) return id;
-      return undefined;
-    }
-    return this.rivalClaimOwners().get(coordKey({ q, r }));
+    return this.holderOf(q, r);
   }
 
   /**
@@ -2220,24 +2276,6 @@ export class WorldModel {
     const settlement = this.settlements.get(ownerId);
     if (!settlement) return ownerId;
     return this.isRivalSettlement(settlement) ? (settlement.realmId ?? settlement.id) : `own:${realmGroupKey(settlement)}`;
-  }
-
-  /**
-   * Every hex inside a rival's claim, with the settlement that wins it: where discs of two rivals overlap the oldest one does.
-   * Settlement ids are UUIDv7, which sort by creation time, so the oldest is the smallest id.
-   */
-  private rivalClaimOwners(): Map<string, string> {
-    if (this.rivalClaimCache?.revision === this.rivalClaimRevision) return this.rivalClaimCache.owners;
-    const owners = new Map<string, string>();
-    const rivals = [...this.settlements.values()].filter((s) => this.isRivalSettlement(s)).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    for (const rivalSettlement of rivals) {
-      for (const c of this.claimedHexes(rivalSettlement)) {
-        const key = coordKey(c);
-        if (!owners.has(key)) owners.set(key, rivalSettlement.id);
-      }
-    }
-    this.rivalClaimCache = { revision: this.rivalClaimRevision, owners };
-    return owners;
   }
 
   /**
@@ -2887,7 +2925,6 @@ export class WorldModel {
     }
     tile.giant = { family, anchor, part, orientation };
     this.giantAnchorByHex.set(coordKey(coord), anchor);
-    this.rivalClaimRevision++;
   }
 
   /**

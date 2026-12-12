@@ -13,6 +13,9 @@ namespace Bjarnoy.Infrastructure.Services;
 /// </summary>
 public static class PlayerRealms
 {
+    /// <summary>The settlements' realms (claim-based views, by settlement id) and who holds each hex of the resolved world.</summary>
+    public sealed record ResolvedClaims(IReadOnlyDictionary<Guid, ConnectedRealm> Realms, ClaimHolders Holders);
+
     /// <summary>One settlement row as the grouping needs it.</summary>
     public readonly record struct Row(
         Guid Id, Guid UserId, string OwnerId, Guid IslandId, HexCoord Centre, IReadOnlyList<PlacedBuilding> Buildings);
@@ -24,14 +27,32 @@ public static class PlayerRealms
     public static string PlayerKey(Guid userId, string ownerId) =>
         userId == SystemUserIds.Abandoned ? "owner:" + ownerId : "user:" + userId;
 
-    /// <summary>Resolves every settlement of <paramref name="rows"/> against its own player-and-island group.</summary>
-    public static IReadOnlyDictionary<Guid, ConnectedRealm> Resolve(IEnumerable<Row> rows) =>
-        ConnectedRealm.ResolveGroups(rows.Select(r =>
-            ((PlayerKey(r.UserId, r.OwnerId), r.IslandId), new RealmSettlement(r.Id, r.Centre, r.Buildings))));
+    /// <summary>
+    /// The game time of <paramref name="worldId"/> at the wall-clock instant <paramref name="utcNow"/>: the <c>now</c> the claim-based
+    /// readers below take.
+    /// </summary>
+    public static async Task<DateTimeOffset> GameNowAsync(
+        WorldDbContext dbContext, Guid worldId, DateTimeOffset utcNow, CancellationToken cancellationToken)
+    {
+        var world = await dbContext.Worlds.AsNoTracking().FirstAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
+        return world.ToClock().ToGameTime(utcNow);
+    }
 
-    /// <summary>Every settlement of the world, resolved.</summary>
+    /// <summary>
+    /// Every settlement of the world, resolved: all realms of the world, on every island, with the first-claim rule
+    /// (<see cref="RealmClaims"/>) over the stored coverage, <paramref name="now"/> standing in for hexes no row exists for yet. Read-only.
+    /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, ConnectedRealm>> ForWorldAsync(
-        WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        (await ResolveWorldAsync(dbContext, worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false)).Realms;
+
+    /// <summary>
+    /// <see cref="ForWorldAsync"/> together with who holds each hex (<see cref="ClaimHolders"/>): the one resolve a request does when
+    /// it asks about hexes of several islands.
+    /// </summary>
+    public static async Task<ResolvedClaims> ResolveWorldAsync(
+        WorldDbContext dbContext, Guid worldId, DateTimeOffset now, IGiantIndex? giants = null,
+        CancellationToken cancellationToken = default)
     {
         var rows = await dbContext.Settlements
             .AsNoTracking()
@@ -48,15 +69,54 @@ public static class PlayerRealms
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return Resolve(rows.Select(r => new Row(
-            r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
-            [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])));
+        return await ResolveStoredAsync(
+            dbContext, worldId,
+            [.. rows.Select(r => new Row(
+                r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
+                [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))],
+            now, giants, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Resolves <paramref name="rows"/> (all settlements of the world: realms of every island compete in one resolve) against the
+    /// stored coverage rows (no write): every settlement maps to the claim-based realm of its own player and island.
+    /// </summary>
+    public static async Task<ResolvedClaims> ResolveStoredAsync(
+        WorldDbContext dbContext, Guid worldId, IReadOnlyList<Row> rows, DateTimeOffset now, IGiantIndex? giants,
+        CancellationToken cancellationToken)
+    {
+        giants ??= await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var previous = (await dbContext.RealmClaimCoverage
+                .AsNoTracking()
+                .Where(c => c.WorldId == worldId)
+                .ToListAsync(cancellationToken).ConfigureAwait(false))
+            .Select(c => new ClaimCoverage(new RealmKey(c.PlayerKey, c.IslandId), new HexCoord(c.Q, c.R), c.Since))
+            .ToList();
+
+        var realms = rows
+            .GroupBy(r => new RealmKey(PlayerKey(r.UserId, r.OwnerId), r.IslandId))
+            .Select(g => (Key: g.Key, Members: g.Select(r => new RealmSettlement(r.Id, r.Centre, r.Buildings)).ToList()))
+            .ToList();
+        var claims = RealmClaims.Resolve([.. realms.Select(r => new ClaimRealm(r.Key, r.Members))], previous, now, giants);
+
+        var result = new Dictionary<Guid, ConnectedRealm>();
+        foreach (var (key, members) in realms)
+        {
+            var realm = ConnectedRealm.FromClaims(claims, key, members);
+            foreach (var member in members)
+            {
+                result[member.Id] = realm;
+            }
+        }
+
+        return new ResolvedClaims(result, new ClaimHolders(claims));
     }
 
     /// <summary>
     /// The settlements of <paramref name="worldId"/> that have a realm step due at <paramref name="now"/> (<see cref="RealmDecay.StepFor"/>:
     /// a building that left the realm, one the realm reaches again, one with a level to lose): one pass over the world's buildings,
-    /// so the periodic sweep only loads the settlements it has to change.
+    /// so the periodic sweep only loads the settlements it has to change. Realms are the claim-based ones over the stored coverage
+    /// (<see cref="ForWorldAsync"/>).
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> DueForRealmStepAsync(
         WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, CancellationToken cancellationToken)
@@ -79,7 +139,7 @@ public static class PlayerRealms
         var settlements = rows.Select(r => new Row(
             r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
             [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level, b.OutsideRealmSince))])).ToList();
-        var realms = Resolve(settlements);
+        var realms = (await ResolveStoredAsync(dbContext, worldId, settlements, now, giants, cancellationToken).ConfigureAwait(false)).Realms;
 
         return
         [
@@ -91,36 +151,44 @@ public static class PlayerRealms
 
     /// <summary>
     /// The realm <paramref name="settled"/> belongs to: its own current state (<paramref name="settled"/>, which may be newer
-    /// than the stored row) together with the same player's other settlements on the island.
+    /// than the stored row) together with the same player's other settlements on the island, resolved against the world's other
+    /// realms and stored coverage (<see cref="RealmClaims"/>), <paramref name="now"/> standing in for hexes no row exists for yet.
+    /// Read-only.
     /// </summary>
     public static async Task<ConnectedRealm> ForSettlementAsync(
-        WorldDbContext dbContext, SettlementEntity entity, Settlement settled, CancellationToken cancellationToken)
+        WorldDbContext dbContext, SettlementEntity entity, Settlement settled, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var siblings = await SiblingsAsync(dbContext, entity, cancellationToken).ConfigureAwait(false);
-        return ConnectedRealm.Resolve([settled.AsRealmSettlement(), .. siblings]);
+        var self = settled.AsRealmSettlement();
+        return await ClaimRealmOfAsync(dbContext, entity, self, now, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// The realm of the stored settlement <paramref name="settlementId"/>, or null when it does not exist.
+    /// The realm of the stored settlement <paramref name="settlementId"/>, or null when it does not exist (see <see cref="ForSettlementAsync"/>).
     /// </summary>
     public static async Task<ConnectedRealm?> ForStoredSettlementAsync(
-        WorldDbContext dbContext, Guid settlementId, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid settlementId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var entity = await dbContext.Settlements
             .AsNoTracking()
-            .Include(s => s.Buildings)
             .FirstOrDefaultAsync(s => s.Id == settlementId, cancellationToken).ConfigureAwait(false);
-        if (entity is null)
-        {
-            return null;
-        }
+        return entity is null
+            ? null
+            : await ClaimRealmOfAsync(dbContext, entity, null, now, cancellationToken).ConfigureAwait(false);
+    }
 
-        var self = new RealmSettlement(
-            entity.Id,
-            new HexCoord(entity.CentreQ, entity.CentreR),
-            [.. entity.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]);
-        var siblings = await SiblingsAsync(dbContext, entity, cancellationToken).ConfigureAwait(false);
-        return ConnectedRealm.Resolve([self, .. siblings]);
+    private static async Task<ConnectedRealm> ClaimRealmOfAsync(
+        WorldDbContext dbContext, SettlementEntity entity, RealmSettlement? current, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var giants = await WorldGiants.IndexAsync(dbContext, entity.WorldId, cancellationToken).ConfigureAwait(false);
+        var snapshot = await WorldClaims.LoadAsync(
+            dbContext, entity.WorldId, tracked: false,
+            replacing: current is { } c ? new Dictionary<Guid, RealmSettlement> { [c.Id] = c } : null,
+            cancellationToken: cancellationToken).ConfigureAwait(false);
+        var claims = RealmClaims.Resolve(snapshot.Realms, snapshot.Coverage, now, giants);
+
+        var key = new RealmKey(PlayerKey(entity.UserId, entity.OwnerId), entity.IslandId);
+        var members = snapshot.Realms.FirstOrDefault(r => r.Key == key)?.Settlements ?? [];
+        return ConnectedRealm.FromClaims(claims, key, members);
     }
 
     /// <summary>

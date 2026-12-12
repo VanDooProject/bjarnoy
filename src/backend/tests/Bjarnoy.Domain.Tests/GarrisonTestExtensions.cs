@@ -71,7 +71,7 @@ internal static class TestArmy
         ArmyMission mission = ArmyMission.Move,
         Guid? targetSettlementId = null,
         HexCoord? targetBuildingCoord = null,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs = null,
+        Func<HexCoord, bool>? targetHolds = null,
         Func<HexCoord, bool>? isHexFoundable = null,
         bool renownAndSlotAllowed = true,
         double speedFactor = 1.0,
@@ -89,7 +89,7 @@ internal static class TestArmy
         Func<HexCoord, bool>? isUnexplored = null) =>
         Army.PlanDispatch(
             settlement, fromSpot ?? settlement.SpotOf(requestedUnits), requestedUnits, provisions, waypoints, destination, now, armyId,
-            terrainAt, mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, isHexFoundable, renownAndSlotAllowed,
+            terrainAt, mission, targetSettlementId, targetBuildingCoord, targetHolds, isHexFoundable, renownAndSlotAllowed,
             speedFactor, isRiver, isWideRiver, giants, walls, targetCampCoord, targetCampIsWater, targetCampIsSand, targetSpots,
             routeSearchBudget: routeSearchBudget, isPremium: isPremium, isUnexplored: isUnexplored);
 }

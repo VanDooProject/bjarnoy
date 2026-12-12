@@ -24,6 +24,21 @@ public sealed class ConcurrentWriteExecutorRetryTests
         Assert.True(ConcurrentWriteExecutor.IsRetryable(new DbUpdateException("wrapped", UniqueViolation(constraint))));
     }
 
+    public static TheoryData<string> WorldClaimKeys() => new(ConcurrentWriteExecutor.WorldClaimPrimaryKeys);
+
+    [Theory]
+    [MemberData(nameof(WorldClaimKeys))]
+    public void A_unique_violation_on_a_worlds_claim_rows_is_a_lost_race(string constraint)
+    {
+        Assert.True(ConcurrentWriteExecutor.IsRetryable(new DbUpdateException("wrapped", UniqueViolation(constraint))));
+
+        // The listed names are the real primary keys, not guesses.
+        using var db = new GameDbContext(
+            new DbContextOptionsBuilder<GameDbContext>().UseNpgsql("Host=unused").Options);
+        var keys = db.Model.GetEntityTypes().Select(e => e.FindPrimaryKey()?.GetName()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains(constraint, keys);
+    }
+
     [Fact]
     public void Other_unique_violations_stay_domain_outcomes()
     {
