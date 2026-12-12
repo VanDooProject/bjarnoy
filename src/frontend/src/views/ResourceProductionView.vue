@@ -184,6 +184,7 @@ const tocLinks = computed(() =>
     <section id="mills" class="block">
       <h2>{{ $t('docs.production.mills.heading') }}</h2>
       <p class="text">{{ $t('docs.production.mills.body', { max: millMax }) }}</p>
+      <p class="text">{{ $t('docs.production.mills.onMap') }}</p>
       <DocsTableScroll v-if="loaded">
         <table data-testid="mills-table">
           <thead>
