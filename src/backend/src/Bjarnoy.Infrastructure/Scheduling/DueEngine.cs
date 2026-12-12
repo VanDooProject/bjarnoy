@@ -39,10 +39,11 @@ public sealed class DueEngine<TSource>
         IOptions<DueSchedulerOptions> options,
         ILogger<DueEngine<TSource>> logger,
         string name,
-        Func<PushKind, bool>? nudgeKinds = null)
+        Func<PushKind, bool>? nudgeKinds = null,
+        Func<PushKind, bool>? wholeWorldKinds = null)
     {
         _scopes = scopes;
-        _nudges = nudges.Subscribe(nudgeKinds);
+        _nudges = nudges.Subscribe(nudgeKinds, wholeWorldKinds);
         _time = time;
         _options = options.Value;
         _logger = logger;

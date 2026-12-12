@@ -3099,17 +3099,20 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync records a failing settlement poll under the "settlement" key', async () => {
+  it('a settlement refresh a push event started records its failure under the "settlement" key', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store, connection } = await loadWithConnection();
     const failure = new Error('boom');
     getSettlement.mockReset().mockRejectedValue(failure);
     store.selectedSettlementId = 'settlement-1';
     store.ownerId = 'player-1';
+    store.worldId = 'world-1';
 
-    store.startHudSync();
-    await vi.waitFor(() => expect(connection.issues.settlement?.error).toBe(failure));
-    store.stopHudSync();
+    store.startEventStream();
+    const options = openEventStream.mock.calls.at(-1)![0] as { onEvent: (kind: string) => void };
+    options.onEvent('settlement');
+    await vi.waitFor(() => expect(connection.issues.settlement?.error).toBe(failure), { timeout: 2000 });
+    store.stopEventStream();
     warn.mockRestore();
   });
 
@@ -5006,15 +5009,16 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync opens the stream and stopHudSync closes it; the live poll keeps the world settlements, camps and other realms but no longer reads trade or renown', async () => {
+  it('startHudSync opens the stream and stopHudSync closes it; the live poll keeps the armies, world settlements and camps but no longer reads the settlement, other realms, trade or renown', async () => {
     const { store, refreshes, warn } = await started();
     store.stopEventStream();
     openEventStream.mockClear();
     store.startHudSync();
     expect(openEventStream).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(refreshes.settlement).toHaveBeenCalled();
-    expect(refreshes.otherRealms).toHaveBeenCalled();
+    expect(refreshes.armies).toHaveBeenCalled();
+    expect(refreshes.settlement).not.toHaveBeenCalled();
+    expect(refreshes.otherRealms).not.toHaveBeenCalled();
     expect(refreshes.worldSettlements).toHaveBeenCalled();
     expect(refreshes.camps).toHaveBeenCalled();
     expect(refreshes.trade).not.toHaveBeenCalled();

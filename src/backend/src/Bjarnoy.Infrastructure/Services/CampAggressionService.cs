@@ -82,7 +82,7 @@ public sealed class CampAggressionService(
             return 0;
         }
 
-        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, trackStates: true).ConfigureAwait(false);
         var strong = camps.Where(c => c.Camp.Strong).ToList();
         if (strong.Count == 0)
         {

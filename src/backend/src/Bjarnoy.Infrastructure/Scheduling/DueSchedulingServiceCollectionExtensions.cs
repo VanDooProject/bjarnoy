@@ -25,8 +25,26 @@ public static class DueSchedulingServiceCollectionExtensions
         return services;
     }
 
+    /// <summary>
+    /// Registers the army due scheduler next to the settlement one (same options, same loop class, its own engine and metrics tag): its
+    /// source and service always, the hosted loop only while <c>DueSchedulers:Enabled</c> is not false. Needs the army, camp and ambush
+    /// services and the game database.
+    /// </summary>
+    public static IServiceCollection AddArmyDueScheduler(this IServiceCollection services, IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        services.AddOptions<DueSchedulerOptions>().Bind(configuration.GetSection(DueSchedulerOptions.SectionName));
+        services.TryAddScoped<IDueWorlds, DatabaseDueWorlds>();
+        services.TryAddSingleton<ArmyDueCache>();
+        services.AddDueScheduler<ArmyDueSource>("army", configuration, ArmyDueSource.Nudges, ArmyDueSource.NudgesWholeWorld);
+        services.AddScoped<ArmyDueService>();
+        return services;
+    }
+
     /// <summary>One due scheduler for <typeparamref name="TSource"/>, tagged <paramref name="name"/> in the metrics.</summary>
-    public static IServiceCollection AddDueScheduler<TSource>(this IServiceCollection services, string name, IConfiguration configuration, Func<PushKind, bool>? nudgeKinds = null)
+    public static IServiceCollection AddDueScheduler<TSource>(this IServiceCollection services, string name, IConfiguration configuration, Func<PushKind, bool>? nudgeKinds = null, Func<PushKind, bool>? wholeWorldKinds = null)
         where TSource : class, IDueSource
     {
         services.AddScoped<TSource>();
@@ -37,7 +55,8 @@ public static class DueSchedulingServiceCollectionExtensions
             provider.GetRequiredService<IOptions<DueSchedulerOptions>>(),
             provider.GetRequiredService<ILogger<DueEngine<TSource>>>(),
             name,
-            nudgeKinds));
+            nudgeKinds,
+            wholeWorldKinds));
 
         if (configuration.GetValue($"{DueSchedulerOptions.SectionName}:Enabled", true))
         {

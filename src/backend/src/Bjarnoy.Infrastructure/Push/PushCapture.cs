@@ -15,7 +15,7 @@ namespace Bjarnoy.Infrastructure.Push;
 internal static class PushCapture
 {
     /// <summary>
-    /// Armies and settlements the context tracks as added, modified or deleted: <see cref="PushKind.Armies"/> and
+    /// Armies (or their unit stacks) and settlements the context tracks as added, modified or deleted: <see cref="PushKind.Armies"/> and
     /// <see cref="PushKind.Settlement"/> for each army's owner (units moved in or out of the garrison), for the owner of the
     /// settlement the army is bound to as a guest or a target (its guests list and garrison changed), and
     /// <see cref="PushKind.Settlement"/> with <see cref="PushKind.Renown"/> for every changed settlement's owner.
@@ -34,9 +34,12 @@ internal static class PushCapture
             }
         }
 
+        // An army whose only change is in its unit stacks (losses it took) is changed all the same.
+        var stackChanged = db.ArmiesWithChangedStacks();
         foreach (var entry in db.ChangeTracker.Entries<ArmyEntity>().ToList())
         {
-            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                && !stackChanged.Contains(entry.Entity.Id))
             {
                 continue;
             }
