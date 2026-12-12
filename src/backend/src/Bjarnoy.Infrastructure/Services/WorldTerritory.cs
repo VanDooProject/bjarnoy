@@ -30,7 +30,7 @@ public sealed class WorldTerritory
 
     /// <summary>Loads every settlement of <paramref name="worldId"/> (stored state), its realm and the guild relations.</summary>
     public static async Task<WorldTerritory> LoadAsync(
-        GameDbContext dbContext, Guid worldId, IGiantIndex giants, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, IGiantIndex giants, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         var rows = await dbContext.Settlements

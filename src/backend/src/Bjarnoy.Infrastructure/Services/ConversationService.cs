@@ -107,7 +107,7 @@ public sealed record GroupResult(
 /// message list and reporting a message. Guild channel membership is kept by <see cref="GuildConversations"/>, from the
 /// same transaction as the guild change.
 /// </summary>
-public sealed class ConversationService(GameDbContext dbContext, TimeProvider timeProvider, ReportService reportService, IPlayerDirectory players)
+public sealed class ConversationService(WorldDbContext dbContext, TimeProvider timeProvider, ReportService reportService, IPlayerDirectory players)
 {
     public const int MaxGroupMembers = 20;
 
@@ -115,7 +115,7 @@ public sealed class ConversationService(GameDbContext dbContext, TimeProvider ti
 
     public const int MaxAttachments = 10;
 
-    private readonly GameDbContext _db = dbContext;
+    private readonly WorldDbContext _db = dbContext;
     private readonly TimeProvider _time = timeProvider;
     private readonly ReportService _reports = reportService;
     private readonly IPlayerDirectory _players = players;

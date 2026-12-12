@@ -12,7 +12,7 @@ public class PlotReservationServiceTests : IDisposable
 {
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly TestTimeProvider _time = new(DateTimeOffset.UtcNow);
     private readonly InMemoryPlotReservationStore _store;
     private readonly PlotReservationOptions _options = new();
@@ -23,8 +23,8 @@ public class PlotReservationServiceTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        var dbOptions = new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options;
-        _dbContext = new GameDbContext(dbOptions);
+        var dbOptions = new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options;
+        _dbContext = new WorldDbContext(dbOptions);
         _store = new InMemoryPlotReservationStore(_time);
     }
 

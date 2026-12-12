@@ -77,7 +77,7 @@ public sealed record FogChunksResult(
 /// (<see cref="ExploredAreaService"/>).
 /// </para>
 /// </remarks>
-public sealed class FogChunkService(GameDbContext dbContext, IMemoryCache cache, TimeProvider timeProvider)
+public sealed class FogChunkService(WorldDbContext dbContext, IMemoryCache cache, TimeProvider timeProvider)
 {
     /// <summary>The version of an empty (fully unknown, unencoded) chunk.</summary>
     public const string EmptyVersion = "0";

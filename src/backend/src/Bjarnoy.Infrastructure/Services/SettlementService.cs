@@ -203,7 +203,7 @@ public sealed record CompleteQueuesResult(
 /// that pausing exists.
 /// </remarks>
 public sealed class SettlementService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     IPlotReservationStore reservations,
     CampService campService,
@@ -254,7 +254,7 @@ public sealed class SettlementService(
     /// </summary>
     public const int FoundingSafetyMargin = 2;
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly IPlotReservationStore _reservations = reservations;
     private readonly CampService _campService = campService;
@@ -1530,16 +1530,16 @@ public sealed class SettlementService(
         }
 
         session.Apply(settlementId, settled.ClaimQuest(decision.Quest!, now));
+        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
+        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
         if (decision.Quest!.PremiumDays > 0)
         {
-            // Staged on the shared context, saved by the SaveChangesAsync below together with the quest claim; real time,
-            // since premium is not part of the game clock.
+            // The account lives on the account context, which saves on its own; real time, since premium is not part
+            // of the game clock. Saved after the quest claim, the order the unit of work commits in (world, then account).
             await _players.AddPremiumDaysAsync(
                 session.Anchor.UserId, decision.Quest.PremiumDays, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false);
         }
-
-        await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
-        await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation("Settlement {Id} claimed quest {Quest}.", settlementId, decision.Quest!.Id);
 

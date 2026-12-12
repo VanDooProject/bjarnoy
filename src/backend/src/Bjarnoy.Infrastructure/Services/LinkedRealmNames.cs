@@ -20,7 +20,7 @@ public static class LinkedRealmNames
     /// A realm's members are all in the list (it is the player-and-island group), so the oldest member's name is always at hand.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, RealmLabel>> ForAsync(
-        GameDbContext dbContext, Guid worldId, IReadOnlyCollection<SettlementEntity> settlements, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, IReadOnlyCollection<SettlementEntity> settlements, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(settlements);
@@ -48,7 +48,7 @@ public static class LinkedRealmNames
 
     /// <summary>The realm of one stored settlement (read-only).</summary>
     public static async Task<RealmLabel> ForSettlementAsync(
-        GameDbContext dbContext, SettlementEntity entity, CancellationToken cancellationToken)
+        WorldDbContext dbContext, SettlementEntity entity, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         ArgumentNullException.ThrowIfNull(entity);

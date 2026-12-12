@@ -29,9 +29,9 @@ public enum CampAmbushOutcome
 /// enters the camp's own hex).
 /// </summary>
 public sealed class CampAmbushService(
-    GameDbContext dbContext, CampService campService, ILogger<CampAmbushService> logger)
+    WorldDbContext dbContext, CampService campService, ILogger<CampAmbushService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly CampService _campService = campService;
     private readonly ILogger<CampAmbushService> _logger = logger;
 

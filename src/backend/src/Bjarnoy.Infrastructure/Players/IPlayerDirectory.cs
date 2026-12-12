@@ -33,8 +33,8 @@ public interface IPlayerDirectory
 
     /// <summary>
     /// Extends the account's time-limited premium by <paramref name="days"/> (stacking on an unexpired grant, else from
-    /// <paramref name="now"/>). Only stages the change on the shared scoped context: it is persisted by the caller's next
-    /// <c>SaveChangesAsync</c>, so a caller's own save stays one atomic unit.
+    /// <paramref name="now"/>) and saves it on the account side. Inside a unit of work that save commits with the
+    /// account's transaction, after the world's.
     /// </summary>
     Task AddPremiumDaysAsync(Guid userId, int days, DateTimeOffset now, CancellationToken cancellationToken);
 }

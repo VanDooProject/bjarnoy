@@ -19,7 +19,7 @@ namespace Bjarnoy.Infrastructure.Tests.Combat;
 /// hostility short-circuits, home-hex exclusion, a full end-to-end
 /// interception (winner keeps marching, loser is force-retreated home),
 /// an exact tie, and the exactly-once claim under a simulated race between
-/// two independent <see cref="GameDbContext"/> instances sharing one
+/// two independent <see cref="WorldDbContext"/> instances sharing one
 /// connection. Uses the same PostgreSQL template-database pattern as
 /// <c>PlotReservationServiceTests</c>.
 /// </summary>
@@ -41,8 +41,8 @@ public sealed class FieldBattleServiceTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
     /// <summary>
     /// All-land generation options: a single, huge island covering every hex
@@ -78,7 +78,7 @@ public sealed class FieldBattleServiceTests : IDisposable
         ForestRockiness = 2.0,
     };
 
-    private Guid AddWorld(GameDbContext db)
+    private Guid AddWorld(WorldDbContext db)
     {
         var options = LandOptions;
         var world = new WorldEntity { Name = "Test", MaxPlayers = 100 };
@@ -87,7 +87,7 @@ public sealed class FieldBattleServiceTests : IDisposable
         return world.Id;
     }
 
-    private Guid AddUser(GameDbContext db)
+    private Guid AddUser(WorldDbContext db)
     {
         var user = new UserEntity
         {
@@ -95,12 +95,12 @@ public sealed class FieldBattleServiceTests : IDisposable
             NormalizedUserName = $"user-{Guid.NewGuid()}",
             PasswordHash = "hash",
         };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user.Id;
     }
 
     /// <summary>A guild of <paramref name="worldId"/> with <paramref name="members"/> as real memberships (what <c>GuildRelations</c> reads).</summary>
-    private static Guid AddGuild(GameDbContext db, Guid worldId, params Guid[] members)
+    private static Guid AddGuild(WorldDbContext db, Guid worldId, params Guid[] members)
     {
         var guild = new GuildEntity { WorldId = worldId, Name = $"Guild {Guid.NewGuid()}", Tag = Guid.NewGuid().ToString("N")[..5] };
         db.Guilds.Add(guild);
@@ -112,13 +112,13 @@ public sealed class FieldBattleServiceTests : IDisposable
         return guild.Id;
     }
 
-    private static void AddPeaceTreaty(GameDbContext db, Guid guildA, Guid guildB, PeaceTreatyStatus status = PeaceTreatyStatus.Active) =>
+    private static void AddPeaceTreaty(WorldDbContext db, Guid guildA, Guid guildB, PeaceTreatyStatus status = PeaceTreatyStatus.Active) =>
         db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
         {
             ProposerGuildId = guildA, TargetGuildId = guildB, ProposedByUserId = Guid.NewGuid(), Status = status,
         });
 
-    private Guid AddIsland(GameDbContext db, Guid worldId)
+    private Guid AddIsland(WorldDbContext db, Guid worldId)
     {
         var island = new IslandEntity
         {
@@ -133,7 +133,7 @@ public sealed class FieldBattleServiceTests : IDisposable
         return island.Id;
     }
 
-    private Guid AddSettlement(GameDbContext db, Guid worldId, Guid islandId, Guid userId, int centreQ, int centreR)
+    private Guid AddSettlement(WorldDbContext db, Guid worldId, Guid islandId, Guid userId, int centreQ, int centreR)
     {
         var settlement = new SettlementEntity
         {
@@ -184,11 +184,10 @@ public sealed class FieldBattleServiceTests : IDisposable
     }
 
     /// <summary>Mirrors <c>ArmyService</c>'s own <c>LoadArmyAsync</c> include chain — everything <see cref="FieldBattleService"/> touches.</summary>
-    private static Task<ArmyEntity?> LoadAsync(GameDbContext db, Guid armyId, CancellationToken ct) =>
+    private static Task<ArmyEntity?> LoadAsync(WorldDbContext db, Guid armyId, CancellationToken ct) =>
         db.Armies
             .Include(a => a.Stacks)
             .Include(a => a.Settlement!).ThenInclude(s => s.World)
-            .Include(a => a.Settlement!).ThenInclude(s => s.Owner)
             .Include(a => a.Settlement!).ThenInclude(s => s.Buildings)
             .FirstOrDefaultAsync(a => a.Id == armyId, ct);
 
@@ -221,7 +220,7 @@ public sealed class FieldBattleServiceTests : IDisposable
     /// Two armies that march through each other's path at hour 3: the user pair is set up by <paramref name="setup"/> (guild
     /// memberships and treaties) and the result is whether a field battle happened.
     /// </summary>
-    private async Task<FieldBattleOutcome> MeetAsync(Func<GameDbContext, Guid, Guid, Guid, bool> setup)
+    private async Task<FieldBattleOutcome> MeetAsync(Func<WorldDbContext, Guid, Guid, Guid, bool> setup)
     {
         using var db = CreateContext();
         var worldId = AddWorld(db);
@@ -658,7 +657,7 @@ public sealed class FieldBattleServiceTests : IDisposable
     [Fact]
     public async Task Concurrent_resolution_of_the_same_meeting_happens_exactly_once()
     {
-        // Two independent GameDbContext instances (the shape two concurrent
+        // Two independent WorldDbContext instances (the shape two concurrent
         // requests would use) racing to resolve the very same interception —
         // the deterministic claim id must let only one of them win.
         using var setupDb = CreateContext();

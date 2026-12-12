@@ -55,9 +55,10 @@ public sealed record UserDetail(UserEntity User, IReadOnlyList<SettlementEntity>
 /// lands in #26 (<see cref="AuthService"/>, <c>ActiveUserEndpointFilter</c>);
 /// this service is only the admin-facing control over it.
 /// </summary>
-public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvider)
+public sealed class UserService(GameDbContext dbContext, WorldDbContext worldDb, TimeProvider timeProvider)
 {
     private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _worldDb = worldDb;
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<UsersPage> GetUsersAsync(
@@ -95,7 +96,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             .ConfigureAwait(false);
 
         var ids = users.Select(u => u.Id).ToList();
-        var counts = await _dbContext.Settlements
+        var counts = await _worldDb.Settlements
             .Where(s => ids.Contains(s.UserId))
             .GroupBy(s => s.UserId)
             .Select(g => new { UserId = g.Key, Count = g.Count() })
@@ -134,17 +135,27 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             matches[user.Id] = new UserLookupMatch(user, UserLookupVia.User, null, null);
         }
 
-        var bySettlement = await _dbContext.Settlements.AsNoTracking()
+        var bySettlement = await _worldDb.Settlements.AsNoTracking()
             .Include(s => s.World)
-            .Include(s => s.Owner)
-            .Where(s => !s.Owner!.IsSystem
+            .Where(s => !SystemUserIds.All.Contains(s.UserId)
                 && (s.Name.ToLower().Contains(term) || s.OwnerName.ToLower().Contains(term)))
             .OrderBy(s => s.Id)
             .Take(limit * 3)
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
+        // Settlements only carry the owner's id; the account itself is resolved here in one batch.
+        var ownerIds = bySettlement.Select(s => s.UserId).Distinct().ToList();
+        var owners = await _dbContext.Users.AsNoTracking()
+            .Where(u => ownerIds.Contains(u.Id) && !u.IsSystem)
+            .ToDictionaryAsync(u => u.Id, cancellationToken)
+            .ConfigureAwait(false);
         foreach (var settlement in bySettlement)
         {
+            if (!owners.TryGetValue(settlement.UserId, out var owner))
+            {
+                continue;
+            }
+
             if (matches.Count >= limit)
             {
                 break;
@@ -156,7 +167,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             var label = via == UserLookupVia.Settlement ? settlement.Name : settlement.OwnerName;
             if (!matches.TryGetValue(settlement.UserId, out var existing))
             {
-                matches[settlement.UserId] = new UserLookupMatch(settlement.Owner!, via, label, settlement.World?.Name);
+                matches[settlement.UserId] = new UserLookupMatch(owner, via, label, settlement.World?.Name);
             }
             else if (existing.Via == UserLookupVia.Jarl && via == UserLookupVia.Settlement)
             {
@@ -165,7 +176,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
         }
 
         var anonymous = new Dictionary<string, UserLookupMatch>();
-        var anonymousHits = await _dbContext.Settlements.AsNoTracking()
+        var anonymousHits = await _worldDb.Settlements.AsNoTracking()
             .Include(s => s.World)
             .Where(s => s.UserId == SystemUserIds.Abandoned
                 && (s.Name.ToLower().Contains(term) || s.OwnerName.ToLower().Contains(term)))
@@ -201,7 +212,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
             return null;
         }
 
-        var settlements = await _dbContext.Settlements
+        var settlements = await _worldDb.Settlements
             .AsNoTracking()
             .Include(s => s.World)
             .Where(s => s.UserId == id)
@@ -213,7 +224,7 @@ public sealed class UserService(GameDbContext dbContext, TimeProvider timeProvid
     }
 
     public Task<int> GetSettlementCountAsync(Guid userId, CancellationToken cancellationToken = default) =>
-        _dbContext.Settlements.CountAsync(s => s.UserId == userId, cancellationToken);
+        _worldDb.Settlements.CountAsync(s => s.UserId == userId, cancellationToken);
 
     public async Task<(UserEditOutcome Outcome, UserEntity? User)> UpdateUserAsync(
         Guid id, string? displayName, UserRole? role, CancellationToken cancellationToken = default)

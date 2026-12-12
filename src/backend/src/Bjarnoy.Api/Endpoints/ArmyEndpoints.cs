@@ -319,7 +319,7 @@ public static class ArmyEndpoints
         ArmyService armies,
         ForeignArmyService foreignArmies,
         RealmDirectory realms,
-        GameDbContext db,
+        WorldDbContext db,
         TimeProvider time,
         CancellationToken cancellationToken)
     {

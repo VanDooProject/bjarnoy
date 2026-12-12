@@ -11,7 +11,7 @@ public static class DatabaseServiceCollectionExtensions
     public const string ConnectionName = "gamedb";
 
     /// <summary>
-    /// Registers <see cref="GameDbContext"/> against PostgreSQL, along with the migrator and the
+    /// Registers <see cref="GameDbContext"/> and <see cref="WorldDbContext"/> against PostgreSQL, along with the migrator and the
     /// <see cref="ConcurrentWriteExecutor"/> that endpoints wrap writes in.
     /// </summary>
     /// <remarks>
@@ -37,6 +37,10 @@ public static class DatabaseServiceCollectionExtensions
         services.AddDbContext<GameDbContext>(builder =>
             builder.UseNpgsql(connectionString, npgsql =>
                 npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql)));
+
+        // Same database as GameDbContext for now: the world tables are read and written through this context,
+        // the schema (migrations) stays with GameDbContext.
+        services.AddDbContext<WorldDbContext>(builder => builder.UseNpgsql(connectionString));
 
         services.AddScoped<DatabaseMigrator>();
         services.AddScoped<ConcurrentWriteExecutor>();

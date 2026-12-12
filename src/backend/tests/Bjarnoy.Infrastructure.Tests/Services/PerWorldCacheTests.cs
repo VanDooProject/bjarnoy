@@ -85,7 +85,7 @@ public class PerWorldCacheTests(PostgresTestServer postgres)
     {
         var connectionString = await postgres.CreateDatabaseAsync();
         var services = new ServiceCollection();
-        services.AddDbContext<GameDbContext>(o => o.UseNpgsql(connectionString));
+        services.AddDbContext<WorldDbContext>(o => o.UseNpgsql(connectionString));
         await using var provider = services.BuildServiceProvider();
 
         var cache = new PerWorldCache<int>();
@@ -96,7 +96,7 @@ public class PerWorldCacheTests(PostgresTestServer postgres)
         Task<int> firstCall;
         var requestScope = provider.CreateAsyncScope();
         {
-            var options = WorldIslandCaches.OptionsOf(requestScope.ServiceProvider.GetRequiredService<GameDbContext>());
+            var options = WorldIslandCaches.OptionsOf(requestScope.ServiceProvider.GetRequiredService<WorldDbContext>());
             firstCall = cache.GetAsync(
                 world,
                 () => WorldIslandCaches.LoadAsync(options, async db =>

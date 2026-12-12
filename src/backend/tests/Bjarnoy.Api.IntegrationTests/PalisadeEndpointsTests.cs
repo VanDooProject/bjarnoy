@@ -190,8 +190,8 @@ public sealed class PalisadeEndpointsTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var worldEntity = await db.Worlds.SingleAsync(w => w.Id == world.Id, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
-            var index = await WorldRivers.IndexAsync(db, world.Id, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
+            var index = await WorldRivers.IndexAsync(db.AsWorld(), world.Id, Ct);
             int? Steps(HexCoord from, HexCoord to) =>
                 HexPathfinder.FindPath(from, to, sampler.TerrainAt, true, index.IsRiver, index.IsWide)?.Count;
 

@@ -37,7 +37,6 @@ public sealed class UserPlayerDirectory(GameDbContext db) : IPlayerDirectory
 
     public async Task AddPremiumDaysAsync(Guid userId, int days, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        // Tracked on purpose: the caller's SaveChangesAsync persists this together with its own changes.
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, cancellationToken).ConfigureAwait(false);
         if (user is null)
         {
@@ -47,5 +46,6 @@ public sealed class UserPlayerDirectory(GameDbContext db) : IPlayerDirectory
         // Stacks on whatever premium is left; real time, since premium is not part of the game clock.
         var from = user.PremiumUntil is { } current && current > now ? current : now;
         user.PremiumUntil = from.AddDays(days);
+        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
     }
 }

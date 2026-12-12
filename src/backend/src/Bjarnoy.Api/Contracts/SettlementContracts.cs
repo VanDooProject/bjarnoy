@@ -328,12 +328,12 @@ public sealed record SettlementResponse(
     /// <see cref="Build"/>.
     /// </summary>
     public static async Task<SettlementResponse> ForOwnerAsync(
-        GameDbContext db, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
+        WorldDbContext db, IPlayerDirectory players, SettlementEntity entity, GameClock clock, DateTimeOffset gameNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entity);
 
-        var session = await new LinkedGroupLoader(db, TimeProvider.System, new UserPlayerDirectory(db)).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
+        var session = await new LinkedGroupLoader(db, TimeProvider.System, players).LoadAsync(entity.Id, gameNow, ct: ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Settlement {entity.Id} no longer exists.");
         return Build(session, entity.Id, clock, gameNow);
     }
@@ -621,7 +621,7 @@ public static class SettlementRelations
     /// everything that is not theirs is a rival. Loads the guild data once, not per settlement.
     /// </summary>
     public static async Task<Func<SettlementEntity, string>> ForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, Func<SettlementEntity, bool> isMine, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(isMine);
         var relationOfUser = await OfUserForCallerAsync(db, worldId, callerUserId, cancellationToken);
@@ -634,7 +634,7 @@ public static class SettlementRelations
     /// key a client colours by when it must not learn the owner's ids (a foreign army: <see cref="ForeignArmyResponse"/>).
     /// </summary>
     public static async Task<Func<Guid, string>> OfUserForCallerAsync(
-        GameDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
+        WorldDbContext db, Guid worldId, Guid? callerUserId, CancellationToken cancellationToken)
     {
         var guildRelation = callerUserId is not null
             ? await GuildRelations.LoadAsync(db, worldId, cancellationToken)
