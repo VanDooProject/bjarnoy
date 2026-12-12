@@ -45,6 +45,10 @@ browser via `--channel chrome`.
 powershell -File scripts\load-bench\stack.ps1                       # builds frontend + API, starts everything
 powershell -File scripts\load-bench\stack.ps1 -SkipBuild            # reuse the last build
 powershell -File scripts\load-bench\stack.ps1 -WorldRadius 60       # smaller world (World__DefaultRadius)
+# No working Docker? Native Postgres from the EnterpriseDB binaries zip (get.enterprisedb.com/postgresql/,
+# postgresql-18.x-windows-x64-binaries.zip, unzipped anywhere; no install, no admin):
+powershell -File scripts\load-bench\stack.ps1 -PgBin C:\path\to\pgsql\bin
+powershell -File scripts\load-bench\stack.ps1 -Stop -PgBin C:\path\to\pgsql\bin
 
 # 2. Benchmark
 node scripts/load-bench/run.mjs

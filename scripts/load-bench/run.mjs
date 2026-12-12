@@ -24,7 +24,7 @@ import {
   templateFromBrowser,
 } from './lib/players.mjs';
 import { buildFrameStats, buildRequestStats, buildServerStats, renderSummary } from './lib/report.mjs';
-import { DockerSampler, ProcessSampler, machineInfo } from './lib/server-stats.mjs';
+import { DockerSampler, NativePgSampler, ProcessSampler, machineInfo } from './lib/server-stats.mjs';
 import { log, randomHex, sleep } from './lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -157,7 +157,10 @@ async function main() {
   const browserRecorder = new Recorder();
   const api = new ApiClient({ base, recorder, getPhase });
   const processSampler = stack.apiPid ? new ProcessSampler({ pid: stack.apiPid, getPhase, scriptDir: outDir }) : null;
-  const dockerSampler = new DockerSampler({ container: stack.pgContainer ?? 'bjarnoy-bench-pg', getPhase });
+  // stack.ps1 -PgBin runs Postgres from native binaries (no container): sum the postgres processes instead.
+  const dockerSampler = stack.pgBin
+    ? new NativePgSampler({ getPhase, scriptDir: outDir })
+    : new DockerSampler({ container: stack.pgContainer ?? 'bjarnoy-bench-pg', getPhase });
 
   const meta = {
     runId,
@@ -339,7 +342,8 @@ async function main() {
       eventLoop,
       notes: {
         processSamplerStderr: processSampler?.stderr || null,
-        dockerSamplerLastError: dockerSampler.lastError,
+        dockerSamplerLastError: dockerSampler.lastError ?? (dockerSampler.stderr || null),
+        postgres: stack.pgBin ? `native ${stack.pgBin}` : `container ${stack.pgContainer ?? 'bjarnoy-bench-pg'}`,
       },
     };
     fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results));

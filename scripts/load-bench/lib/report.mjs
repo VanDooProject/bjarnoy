@@ -184,7 +184,7 @@ export function renderSummary(r) {
 
   // ---- server
   out.push('## Server resources per phase', '');
-  out.push('API CPU is percent of the whole machine (all logical cores = 100); "cores" is busy cores. Postgres CPU is percent of ONE core (docker stats).', '');
+  out.push('API CPU is percent of the whole machine (all logical cores = 100); "cores" is busy cores. Postgres CPU is percent of ONE core (docker stats, or the sum of all postgres processes with -PgBin).', '');
   const sv = r.server;
   out.push(
     table(

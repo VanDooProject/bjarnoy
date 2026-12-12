@@ -42,6 +42,10 @@ export class ProcessSampler {
   start() {
     const file = path.join(this.scriptDir, 'server-sampler.ps1');
     fs.writeFileSync(file, PS_SCRIPT(this.pid), 'utf8');
+    this.spawnScript(file);
+  }
+
+  spawnScript(file) {
     this.child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file], {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -144,6 +148,54 @@ export function aggregateByPhase(samples, field) {
     out[phase] = { samples: values.length, mean: values.reduce((a, b) => a + b, 0) / values.length, max: Math.max(...values) };
   }
   return out;
+}
+
+// Native (non-docker) Postgres: one postmaster plus one backend per connection, all named postgres. Sums their CPU
+// (per-PID deltas, so a backend that starts mid-interval counts its CPU since start) and private memory.
+const PG_PS_SCRIPT = `
+$ErrorActionPreference = 'Continue'
+$sw = [System.Diagnostics.Stopwatch]::StartNew()
+$prev = @{}
+$prevT = $sw.Elapsed.TotalSeconds
+$first = $true
+while ($true) {
+  Start-Sleep -Milliseconds 2000
+  $procs = @(Get-Process -Name postgres -ErrorAction SilentlyContinue)
+  $t = $sw.Elapsed.TotalSeconds
+  $delta = 0.0
+  $mem = 0
+  $next = @{}
+  foreach ($p in $procs) {
+    try { $cpu = $p.TotalProcessorTime.TotalSeconds } catch { continue }
+    $before = 0.0
+    if ($prev.ContainsKey($p.Id)) { $before = $prev[$p.Id] }
+    $delta += ($cpu - $before)
+    $next[$p.Id] = $cpu
+    $mem += $p.PrivateMemorySize64
+  }
+  $busy = $delta / ($t - $prevT)
+  $prev = $next
+  $prevT = $t
+  if ($first) { $first = $false; continue }
+  $ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $inv = [Globalization.CultureInfo]::InvariantCulture
+  [Console]::Out.WriteLine('{"t":' + $ts + ',"cpuPct":' + (100 * $busy).ToString('0.##', $inv) + ',"memMB":' + ($mem / 1MB).ToString('0.#', $inv) + ',"procs":' + $procs.Count + '}')
+  [Console]::Out.Flush()
+}
+`;
+
+/** Same sample shape as DockerSampler (cpuPct = percent of ONE core, memMB), for Postgres run from native binaries. */
+export class NativePgSampler extends ProcessSampler {
+  constructor({ getPhase, scriptDir }) {
+    super({ pid: 0, getPhase, scriptDir });
+    this.lastError = null;
+  }
+
+  start() {
+    const file = path.join(this.scriptDir, 'pg-sampler.ps1');
+    fs.writeFileSync(file, PG_PS_SCRIPT, 'utf8');
+    this.spawnScript(file);
+  }
 }
 
 export function machineInfo() {

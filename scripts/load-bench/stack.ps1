@@ -22,6 +22,9 @@ param(
     [switch]$Stop,
     [int]$Port = 5290,
     [int]$PgPort = 55432,
+    # Run Postgres from native binaries instead of docker: the folder holding initdb.exe/pg_ctl.exe
+    # (e.g. the EnterpriseDB "binaries" zip's pgsql\bin). A fresh data dir in -OutDir every start.
+    [string]$PgBin = '',
     [int]$HealthTimeoutSeconds = 300
 )
 
@@ -85,9 +88,24 @@ function Stop-BenchApi {
     }
 }
 
+$PgData = Join-Path $OutDir 'pgdata'
+
+function Stop-NativePg {
+    $bin = $PgBin
+    if (-not $bin -and (Test-Path $StackFile)) {
+        $stack = Get-Content $StackFile -Raw | ConvertFrom-Json
+        if ($stack.pgBin) { $bin = $stack.pgBin }
+    }
+    if ($bin -and (Test-Path (Join-Path $PgData 'postmaster.pid'))) {
+        Write-Host 'Stopping native Postgres'
+        Invoke-Native (Join-Path $bin 'pg_ctl.exe') @('stop', '-D', $PgData, '-m', 'fast', '-w')
+    }
+}
+
 if ($Stop) {
     Stop-BenchApi
-    Remove-BenchContainer
+    Stop-NativePg
+    if (-not $PgBin) { Remove-BenchContainer }
     Write-Host 'Stopped.'
     return
 }
@@ -95,7 +113,21 @@ if ($Stop) {
 # A previous run's API would hold the port and the DB connection.
 Stop-BenchApi
 
-# --- 1. Postgres: always a fresh container, so every run starts from an empty database. ----------
+# --- 1. Postgres: always fresh, so every run starts from an empty database. ------------------------
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+if ($PgBin) {
+    Stop-NativePg
+    if (Test-Path $PgData) { Remove-Item -Recurse -Force $PgData }
+    $pwFile = Join-Path $OutDir 'pgpass.tmp'
+    Set-Content -Path $pwFile -Value 'bench' -Encoding ASCII -NoNewline
+    Write-Host "Initialising native Postgres in $PgData"
+    Invoke-Native (Join-Path $PgBin 'initdb.exe') @('-D', $PgData, '-U', 'postgres', '--pwfile', $pwFile, '-A', 'scram-sha-256', '-E', 'UTF8', '--locale=C')
+    Remove-Item $pwFile
+    # Same knobs the postgres:18-alpine image runs with by default (stock postgresql.conf), only the port differs.
+    Write-Host "Starting native Postgres on port $PgPort"
+    Invoke-Native (Join-Path $PgBin 'pg_ctl.exe') @('start', '-D', $PgData, '-l', (Join-Path $OutDir 'pg.log'), '-o', "-p $PgPort -c listen_addresses=127.0.0.1", '-w', '-t', '60')
+}
+else {
 Remove-BenchContainer
 Write-Host "Starting Postgres ($ContainerName on port $PgPort)"
 Invoke-Native 'docker' @('run', '-d', '--name', $ContainerName, '-e', 'POSTGRES_PASSWORD=bench', '-p', "${PgPort}:5432", 'postgres:18-alpine')
@@ -118,6 +150,7 @@ if (-not $ready) { throw 'Postgres did not become ready within 60 s.' }
 # pg_isready can answer once during the image's init restart; wait a moment and confirm again.
 Start-Sleep -Seconds 3
 Invoke-Native 'docker' @('exec', $ContainerName, 'pg_isready')
+}
 
 # --- 2. + 3. Frontend and API build ---------------------------------------------------------------
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
@@ -183,7 +216,8 @@ $stackInfo = [ordered]@{
     apiPid        = $proc.Id
     adminUser     = $adminUser
     adminPassword = $adminPassword
-    pgContainer   = $ContainerName
+    pgContainer   = $(if ($PgBin) { $null } else { $ContainerName })
+    pgBin         = $(if ($PgBin) { $PgBin } else { $null })
     worldRadius   = $(if ($WorldRadius -gt 0) { $WorldRadius } else { $null })
     startedAt     = (Get-Date).ToUniversalTime().ToString('o')
 }
