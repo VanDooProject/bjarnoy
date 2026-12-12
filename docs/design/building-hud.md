@@ -7,6 +7,10 @@
 - Only a maxed Longhouse shows the crown.
 - The time until a short-of-resources upgrade becomes affordable is a premium feature, in the box and on the ring card. Free accounts see only that
   resources are short.
+- While an upgrade of the building waits in the construction queue, the box's upgrade row is about that order: its target
+  level and the estimated time until it starts (the queue replayed first in, first out: the slots it needs free and no
+  earlier order on its hex unfinished, the waiting orders ahead running their full build time). It does not show the level
+  after it.
 - The dial scales with the map like the construction dial and sits at the same height above its tile. Zoomed out far
   enough that the construction dial drops its time, a countdown in the dial goes too, but the level (or queue place) stays
   until its own, larger number would be too small to read; from there the dial is empty: ring only, no number, no box.
