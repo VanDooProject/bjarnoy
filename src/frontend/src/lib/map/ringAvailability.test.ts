@@ -3,6 +3,8 @@ import {
   computeAvailability,
   isActionable,
   missingPrerequisites,
+  waitingOrderStartsInSeconds,
+  type QueuePlanOrder,
   nextSlotFreeInSeconds,
   resourceShortfall,
   resourcesReadyInSeconds,
@@ -229,5 +231,42 @@ describe('isActionable', () => {
     expect(isActionable(undefined)).toBe(true);
     expect(isActionable('waiting')).toBe(false);
     expect(isActionable('locked')).toBe(false);
+  });
+});
+
+describe('waitingOrderStartsInSeconds', () => {
+  const o = (id: string, over: Partial<QueuePlanOrder> = {}): QueuePlanOrder => ({
+    id, q: Number(id.replace(/\D/g, '')) || 0, r: 0, state: 'building', slotCost: 1, completesInSeconds: 60, totalSeconds: 100, ...over,
+  });
+  const w = (id: string, over: Partial<QueuePlanOrder> = {}) => o(id, { state: 'waiting', completesInSeconds: null, ...over });
+
+  it('starts once enough slots are free', () => {
+    const queue = [o('a1', { completesInSeconds: 10 }), o('a2', { completesInSeconds: 30 }), w('w3', { slotCost: 2 })];
+    expect(waitingOrderStartsInSeconds(queue, 2, 2, 'w3')).toBe(30);
+  });
+
+  it('waits behind the orders ahead of it, strictly first in, first out', () => {
+    // w3 starts at 10 and runs 100; w4 needs both slots, so it waits for w3 (110) though a2 frees one at 30.
+    const queue = [o('a1', { completesInSeconds: 10 }), o('a2', { completesInSeconds: 30 }), w('w3'), w('w4', { slotCost: 2 })];
+    expect(waitingOrderStartsInSeconds(queue, 2, 2, 'w3')).toBe(10);
+    expect(waitingOrderStartsInSeconds(queue, 2, 2, 'w4')).toBe(110);
+  });
+
+  it('waits for an earlier order on its own hex', () => {
+    const queue = [o('a1', { completesInSeconds: 50 }), w('w2', { q: 1 })];
+    expect(waitingOrderStartsInSeconds(queue, 3, 1, 'w2')).toBe(50);
+  });
+
+  it('counts an order whose time is already up as done', () => {
+    expect(waitingOrderStartsInSeconds([o('a1', { completesInSeconds: -5 }), w('w2')], 1, 1, 'w2')).toBe(0);
+  });
+
+  it('is unknown while slots are taken by orders it cannot see (a linked realm\'s other members)', () => {
+    expect(waitingOrderStartsInSeconds([o('a1', { completesInSeconds: 10 }), w('w2')], 2, 2, 'w2')).toBeNull();
+  });
+
+  it('is unknown for a running order without a time and for orders that do not wait', () => {
+    expect(waitingOrderStartsInSeconds([o('a1', { completesInSeconds: null }), w('w2')], 1, 1, 'w2')).toBeNull();
+    expect(waitingOrderStartsInSeconds([o('a1')], 1, 1, 'a1')).toBeNull();
   });
 });

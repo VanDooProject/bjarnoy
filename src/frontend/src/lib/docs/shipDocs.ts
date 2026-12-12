@@ -2,4 +2,4 @@
 // Keep these in step with the C# files named on each line.
 
 /** `BuildingCatalogue.TowerDefenseBonusPercent`: defence a Watchtower adds per level, for the defender. */
-export const TOWER_DEFENCE_PERCENT_PER_LEVEL = 5;
+export const TOWER_DEFENCE_PERCENT_PER_LEVEL = 1;
