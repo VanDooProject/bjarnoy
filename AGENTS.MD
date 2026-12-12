@@ -176,7 +176,7 @@
   start a new session for it instead of fixing it here, so the main PR
   stays scoped to its own change. This is the same ask-first + dedupe-check
   flow as "unrelated/pre-existing CI failures" above, just run in its own
-  session
+  session (a flake skips the ask and gets its session right away, see below)
 - when you find new details about a bug another session is already working
   on (repro steps, failing test names, logs, root cause), send them to that
   session as an informational message
