@@ -831,5 +831,16 @@
   },
   "millReach": {
     "boost": "+{percent}%"
+  },
+  "millBoost": {
+    "title": "Mühlenbonus",
+    "millLevel": "{mill} · Stufe {level}",
+    "share": "+{percent} %",
+    "resourceInline": {
+      "wood": "Holz",
+      "food": "Nahrung",
+      "iron": "Eisen"
+    },
+    "shareResource": "+{percent} % {resource}"
   }
 }

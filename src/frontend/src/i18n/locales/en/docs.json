@@ -1508,6 +1508,7 @@
     "mills": {
       "heading": "Mills",
       "body": "A mill makes nothing itself. It raises every building of its kind within reach by 5% per level: 50% at level 10 and 100% at level {max}. Its reach starts at one ring, the six hexes around it, and grows by one ring every four levels. Several mills add up.",
+      "onMap": "Select a Lumberjack, Farm or Bog-Ore Works to see which of your mills raise it: each one shows its share on the map. Point at a mill's mark or tap it for that mill's level; point at the selected building for all of them and the sum, which on a phone opens together with its ring.",
       "columns": {
         "mill": "Mill",
         "raises": "Raises",
