@@ -65,17 +65,17 @@ public static class IslandPayloads
     private static readonly PerWorldCache<GzipPayload> StartsRevealed = WorldIslandCaches.Register(new PerWorldCache<GzipPayload>());
 
     public static Task<TerrainChunks> TerrainAsync(
-        DbContextOptions<GameDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed, CancellationToken cancellationToken) =>
+        DbContextOptions<WorldDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed, CancellationToken cancellationToken) =>
         (wastedRevealed ? TerrainRevealed : TerrainHidden).GetAsync(
             worldId, () => LoadTerrainAsync(dbOptions, json, worldId, wastedRevealed), cancellationToken);
 
     public static Task<GzipPayload> StartPositionsAsync(
-        DbContextOptions<GameDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed, CancellationToken cancellationToken) =>
+        DbContextOptions<WorldDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed, CancellationToken cancellationToken) =>
         (wastedRevealed ? StartsRevealed : StartsHidden).GetAsync(
             worldId, () => LoadStartPositionsAsync(dbOptions, json, worldId, wastedRevealed), cancellationToken);
 
     // The cached task outlives the request that started it, so it reads through a DbContext of its own, not the request's.
-    private static async Task<TerrainChunks> LoadTerrainAsync(DbContextOptions<GameDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed)
+    private static async Task<TerrainChunks> LoadTerrainAsync(DbContextOptions<WorldDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed)
     {
         var rows = await WorldIslandCaches.LoadAsync(dbOptions, db => db.Islands
             .AsNoTracking()
@@ -96,7 +96,7 @@ public static class IslandPayloads
         return new TerrainChunks(chunks);
     }
 
-    private static async Task<GzipPayload> LoadStartPositionsAsync(DbContextOptions<GameDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed)
+    private static async Task<GzipPayload> LoadStartPositionsAsync(DbContextOptions<WorldDbContext> dbOptions, JsonSerializerOptions json, Guid worldId, bool wastedRevealed)
     {
         var rows = await WorldIslandCaches.LoadAsync(dbOptions, db => db.Islands
             .AsNoTracking()

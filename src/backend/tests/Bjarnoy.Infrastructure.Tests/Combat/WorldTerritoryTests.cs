@@ -26,10 +26,10 @@ public sealed class WorldTerritoryTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private sealed record Scene(GameDbContext Db, Guid WorldId, Guid IslandId);
+    private sealed record Scene(WorldDbContext Db, Guid WorldId, Guid IslandId);
 
     private Scene NewScene()
     {
@@ -41,10 +41,10 @@ public sealed class WorldTerritoryTests : IDisposable
         return new Scene(db, world.Id, island.Id);
     }
 
-    private static Guid AddUser(GameDbContext db)
+    private static Guid AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"U-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user.Id;
     }
 

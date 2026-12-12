@@ -36,7 +36,7 @@ public sealed record FogOverviewResult(
 /// the client samples it wherever its detailed chunk window has no data. The PNG is cached by a hash of
 /// the inputs, so an unchanged world costs a hash and a cache lookup.
 /// </summary>
-public sealed class FogOverviewService(GameDbContext dbContext, IMemoryCache cache, TimeProvider timeProvider)
+public sealed class FogOverviewService(WorldDbContext dbContext, IMemoryCache cache, TimeProvider timeProvider)
 {
     private static readonly TimeSpan CacheSlidingExpiration = TimeSpan.FromMinutes(10);
 

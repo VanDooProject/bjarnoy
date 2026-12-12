@@ -8,7 +8,7 @@ namespace Bjarnoy.Infrastructure.Services;
 public static class WorldGiants
 {
     /// <summary>Every giant across every island of <paramref name="worldId"/>, built into one lookup.</summary>
-    public static async Task<IGiantIndex> IndexAsync(GameDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
+    public static async Task<IGiantIndex> IndexAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
     {
         var islands = await dbContext.Islands
             .AsNoTracking()

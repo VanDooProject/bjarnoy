@@ -15,19 +15,19 @@ namespace Bjarnoy.Infrastructure.Services;
 /// every resource or queue write works on (<c>docs/design/economy.md</c> section 5, "Linked realms share their stores").
 /// </summary>
 /// <remarks>
-/// All members are tracked in the same <see cref="GameDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
+/// All members are tracked in the same <see cref="WorldDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
 /// covers every member's concurrency token (<see cref="SettlementEntity.Version"/>) and a retry re-runs the whole body.
 /// </remarks>
 public sealed class LinkedGroupSession
 {
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly Dictionary<Guid, SettlementEntity> _entities;
     private readonly ILookup<Guid, ArmyEntity> _guestArmies;
     private readonly Dictionary<Guid, Dictionary<UnitType, int>> _appliedGuestDeaths = [];
     private IGiantIndex? _giants;
 
     internal LinkedGroupSession(
-        GameDbContext dbContext,
+        WorldDbContext dbContext,
         SettlementEntity anchor,
         IReadOnlyList<SettlementEntity> members,
         IReadOnlyList<ArmyEntity> guestArmies,
@@ -245,9 +245,9 @@ public sealed class LinkedGroupSession
 }
 
 /// <summary>Loads a <see cref="LinkedGroupSession"/>.</summary>
-public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players)
+public sealed class LinkedGroupLoader(WorldDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
 

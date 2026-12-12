@@ -17,9 +17,9 @@ public sealed record WorldCamp(Camp Camp, Guid IslandId, CampState State);
 /// has, their lazily settled garrisons, and the realm/building facts the camp rules need. Every question
 /// about a camp is a pure function in the domain (<see cref="CampState"/>); this only loads the inputs.
 /// </summary>
-public sealed class CampService(GameDbContext dbContext)
+public sealed class CampService(WorldDbContext dbContext)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
 
     /// <summary>
     /// Every camp of <paramref name="worldId"/> (optionally one island's), joined with its state row.

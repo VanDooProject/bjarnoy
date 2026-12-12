@@ -114,7 +114,7 @@ public sealed record AdminArmyEditResult(
 /// touching the domain, and a read that finds nothing due writes nothing.
 /// </remarks>
 public sealed class ArmyService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     TimeProvider timeProvider,
     SettlementService settlementService,
     RenownService renownService,
@@ -126,7 +126,7 @@ public sealed class ArmyService(
     ArmyReportService armyReportService,
     ILogger<ArmyService> logger)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly SettlementService _settlementService = settlementService;
 

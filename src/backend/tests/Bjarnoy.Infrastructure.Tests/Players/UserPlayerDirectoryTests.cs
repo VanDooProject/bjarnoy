@@ -124,12 +124,11 @@ public sealed class UserPlayerDirectoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPremiumDaysAsync_starts_from_now_when_there_is_no_premium_and_is_saved_with_the_callers_save()
+    public async Task AddPremiumDaysAsync_starts_from_now_when_there_is_no_premium_and_and_saves_it()
     {
         var user = await SeedAsync("kim");
 
         await _directory.AddPremiumDaysAsync(user.Id, 14, Now, Ct);
-        await _db.SaveChangesAsync(Ct);
 
         _db.ChangeTracker.Clear();
         Assert.Equal(Now.AddDays(14), (await _db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id, Ct)).PremiumUntil);
@@ -143,7 +142,6 @@ public sealed class UserPlayerDirectoryTests : IDisposable
 
         await _directory.AddPremiumDaysAsync(running.Id, 14, Now, Ct);
         await _directory.AddPremiumDaysAsync(lapsed.Id, 14, Now, Ct);
-        await _db.SaveChangesAsync(Ct);
 
         _db.ChangeTracker.Clear();
         var users = await _db.Users.AsNoTracking().Where(u => u.Id == running.Id || u.Id == lapsed.Id).ToDictionaryAsync(u => u.Id, Ct);
@@ -152,13 +150,21 @@ public sealed class UserPlayerDirectoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AddPremiumDaysAsync_is_not_persisted_until_the_caller_saves()
+    public async Task AddPremiumDaysAsync_is_visible_to_another_context_without_the_caller_saving()
     {
         var user = await SeedAsync("nia");
 
         await _directory.AddPremiumDaysAsync(user.Id, 14, Now, Ct);
 
         await using var other = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
-        Assert.Null((await other.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id, Ct)).PremiumUntil);
+        Assert.Equal(Now.AddDays(14), (await other.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id, Ct)).PremiumUntil);
+    }
+
+    [Fact]
+    public async Task AddPremiumDaysAsync_for_an_unknown_account_changes_nothing()
+    {
+        await _directory.AddPremiumDaysAsync(Guid.CreateVersion7(), 14, Now, Ct);
+
+        Assert.False(_db.ChangeTracker.HasChanges());
     }
 }

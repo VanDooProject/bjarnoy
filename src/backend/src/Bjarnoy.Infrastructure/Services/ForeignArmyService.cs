@@ -25,9 +25,9 @@ public sealed record ForeignArmy(Guid Id, Guid? SettlementId, Guid UserId, bool 
 /// viewer's sight right now (<see cref="ExploredArea.SightDiscs"/>), each reduced to <see cref="ForeignRouteStretch"/>.
 /// Armies at home or standing as a guest garrison are never listed.
 /// </summary>
-public sealed class ForeignArmyService(GameDbContext dbContext, ExploredAreaService exploredArea)
+public sealed class ForeignArmyService(WorldDbContext dbContext, ExploredAreaService exploredArea)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly ExploredAreaService _exploredArea = exploredArea;
 
     public async Task<IReadOnlyList<ForeignArmy>> GetAsync(

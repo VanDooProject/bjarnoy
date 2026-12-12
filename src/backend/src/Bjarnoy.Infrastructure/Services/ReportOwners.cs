@@ -13,7 +13,7 @@ public readonly record struct ReportOwner(Guid WorldId, string OwnerId);
 /// </summary>
 internal static class ReportOwners
 {
-    public static async Task<ReportOwner> OfAsync(GameDbContext dbContext, Guid settlementId, CancellationToken cancellationToken)
+    public static async Task<ReportOwner> OfAsync(WorldDbContext dbContext, Guid settlementId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
 

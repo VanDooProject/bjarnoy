@@ -19,7 +19,7 @@ namespace Bjarnoy.Infrastructure.Services;
 /// Nothing but this service ever writes a <see cref="LeaderboardSnapshotEntity"/>.
 /// </remarks>
 public sealed class LeaderboardService(
-    GameDbContext dbContext,
+    WorldDbContext dbContext,
     IPlayerDirectory players,
     TimeProvider timeProvider,
     ILogger<LeaderboardService> logger)
@@ -48,7 +48,7 @@ public sealed class LeaderboardService(
         (LeaderboardScope.Settlement, LeaderboardCategory.BiggestSettlement),
     ];
 
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly ILogger<LeaderboardService> _logger = logger;

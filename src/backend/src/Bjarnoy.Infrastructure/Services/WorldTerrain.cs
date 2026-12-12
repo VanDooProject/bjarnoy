@@ -34,7 +34,7 @@ public static class WorldTerrain
     private static readonly PerWorldCache<BogData> Cache = WorldIslandCaches.Register(new PerWorldCache<BogData>(MaxCachedWorlds));
 
     /// <summary>The sampler for <paramref name="world"/>, with its bog laid over the seed's terrain.</summary>
-    public static async Task<TerrainSampler> SamplerAsync(GameDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    public static async Task<TerrainSampler> SamplerAsync(WorldDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(world);
         var data = await DataAsync(db, world.Id, cancellationToken).ConfigureAwait(false);
@@ -48,7 +48,7 @@ public static class WorldTerrain
     /// Which hexes rise from the sea when the endboss fires: sea before the reveal, not sea after (the wasted islands' land and inland lakes).
     /// <see langword="null"/> while the endboss has not triggered, when nothing rises.
     /// </summary>
-    public static async Task<Func<HexCoord, bool>?> RisenLandAsync(GameDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
+    public static async Task<Func<HexCoord, bool>?> RisenLandAsync(WorldDbContext db, WorldEntity world, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(world);
         if (world.EndbossTriggeredAt is null)
@@ -64,27 +64,27 @@ public static class WorldTerrain
     }
 
     /// <summary>The overlay (bog / lake / inland lake per hex) of a world's islands.</summary>
-    public static async Task<IReadOnlyDictionary<HexCoord, Terrain>> OverlayAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
+    public static async Task<IReadOnlyDictionary<HexCoord, Terrain>> OverlayAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).Overlay;
 
     /// <summary>
     /// What kind of bog hex stands on <paramref name="coord"/> (plain moss, a shore, a creek, ...), or <see langword="null"/> when it is not a
     /// bog hex. Buildings that only stand on some bog kinds (bog-ore works, Hammerschmiede, the lake Fishing Hut) ask this.
     /// </summary>
-    public static async Task<BogTileKind?> BogKindAtAsync(GameDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default)
+    public static async Task<BogTileKind?> BogKindAtAsync(WorldDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default)
     {
         var data = await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false);
         return data.Kinds.TryGetValue(coord, out var kind) ? kind : null;
     }
 
-    private static Task<BogData> DataAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken)
+    private static Task<BogData> DataAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         var options = WorldIslandCaches.OptionsOf(db);
         return Cache.GetAsync(worldId, () => WorldIslandCaches.LoadAsync(options, loadDb => LoadAsync(loadDb, worldId)), cancellationToken);
     }
 
-    private static async Task<BogData> LoadAsync(GameDbContext db, Guid worldId)
+    private static async Task<BogData> LoadAsync(WorldDbContext db, Guid worldId)
     {
         var islands = await db.Islands
             .AsNoTracking()

@@ -22,7 +22,7 @@ public enum GuildRelation
 public static class GuildRelations
 {
     /// <summary>Loads a world's guild memberships and active peace treaties (two queries) into a lookup of two user ids.</summary>
-    public static async Task<Func<Guid, Guid, GuildRelation>> LoadAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken)
+    public static async Task<Func<Guid, Guid, GuildRelation>> LoadAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         var memberships = await db.GuildMemberships

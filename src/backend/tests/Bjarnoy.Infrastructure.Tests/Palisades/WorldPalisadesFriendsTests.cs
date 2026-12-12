@@ -28,17 +28,17 @@ public sealed class WorldPalisadesFriendsTests : IDisposable
 
     public void Dispose() => _postgres.DropDatabase(_connectionString);
 
-    private GameDbContext CreateContext() =>
-        new(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options);
+    private WorldDbContext CreateContext() =>
+        new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private static UserEntity AddUser(GameDbContext db)
+    private static UserEntity AddUser(WorldDbContext db)
     {
         var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"u-{Guid.NewGuid()}", PasswordHash = "h" };
-        db.Users.Add(user);
+        db.AddUsers(user);
         return user;
     }
 
-    private static GuildEntity AddGuild(GameDbContext db, Guid worldId, string tag, params UserEntity[] members)
+    private static GuildEntity AddGuild(WorldDbContext db, Guid worldId, string tag, params UserEntity[] members)
     {
         var guild = new GuildEntity { WorldId = worldId, Name = tag, Tag = tag };
         foreach (var m in members)
@@ -50,7 +50,7 @@ public sealed class WorldPalisadesFriendsTests : IDisposable
         return guild;
     }
 
-    private static void AddTreaty(GameDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
+    private static void AddTreaty(WorldDbContext db, GuildEntity proposer, GuildEntity target, PeaceTreatyStatus status) =>
         db.GuildPeaceTreaties.Add(new GuildPeaceTreatyEntity
         {
             ProposerGuildId = proposer.Id,

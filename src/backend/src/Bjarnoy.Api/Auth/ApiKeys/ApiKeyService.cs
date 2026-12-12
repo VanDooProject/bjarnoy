@@ -40,6 +40,7 @@ public sealed record ApiKeyValidation(IReadOnlyDictionary<string, string[]> Erro
 /// </remarks>
 public sealed class ApiKeyService(
     GameDbContext dbContext,
+    WorldDbContext worldDb,
     TimeProvider timeProvider,
     IOptions<ApiKeyOptions> options,
     ILogger<ApiKeyService> logger)
@@ -202,7 +203,7 @@ public sealed class ApiKeyService(
         var ownerIds = anonymous.Select(a => a.OwnerId).ToList();
         if (ownerIds.Count > 0)
         {
-            var anonymousNow = await dbContext.Settlements.AsNoTracking()
+            var anonymousNow = await worldDb.Settlements.AsNoTracking()
                 .Where(s => s.UserId == SystemUserIds.Abandoned && ownerIds.Contains(s.OwnerId))
                 .Select(s => s.OwnerId)
                 .Distinct()
@@ -231,7 +232,7 @@ public sealed class ApiKeyService(
         var settlementIds = inputs.Where(i => i.Id is null && i.SettlementId is not null).Select(i => i.SettlementId!.Value).ToList();
         var settlements = settlementIds.Count == 0
             ? []
-            : await dbContext.Settlements.AsNoTracking()
+            : await worldDb.Settlements.AsNoTracking()
                 .Where(s => settlementIds.Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, cancellationToken);
 
@@ -269,7 +270,7 @@ public sealed class ApiKeyService(
         var duplicated = grants.GroupBy(g => g.Label, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (duplicated.Count > 0)
         {
-            var names = await dbContext.Settlements.AsNoTracking()
+            var names = await worldDb.Settlements.AsNoTracking()
                 .Where(s => grants.Select(g => g.SourceSettlementId).Contains(s.Id))
                 .ToDictionaryAsync(s => s.Id, s => s.Name, cancellationToken);
             grants = [.. grants.Select(g => duplicated.Contains(g.Label) && g.SourceSettlementId is { } sid && names.TryGetValue(sid, out var n)
@@ -290,7 +291,7 @@ public sealed class ApiKeyService(
             return [];
         }
 
-        var settlements = await dbContext.Settlements.AsNoTracking()
+        var settlements = await worldDb.Settlements.AsNoTracking()
             .Include(s => s.World)
             .Where(s => ownerIds.Contains(s.OwnerId))
             .OrderBy(s => s.Id)

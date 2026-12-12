@@ -15,7 +15,7 @@ public class FogChunkServiceTests : IDisposable
 {
     private readonly PostgresTestServer _postgres;
     private readonly string _connectionString;
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly IMemoryCache _cache = new MemoryCache(new MemoryCacheOptions());
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -24,10 +24,10 @@ public class FogChunkServiceTests : IDisposable
     {
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
-        var options = new DbContextOptionsBuilder<GameDbContext>()
+        var options = new DbContextOptionsBuilder<WorldDbContext>()
             .UseNpgsql(_connectionString)
             .Options;
-        _dbContext = new GameDbContext(options);
+        _dbContext = new WorldDbContext(options);
     }
 
     public void Dispose()
