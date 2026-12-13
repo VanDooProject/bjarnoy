@@ -81,6 +81,8 @@ changed, through `db.Outbox` (`docs/tech/backend.md`, "How an event gets out"). 
   (`island_id` is the island of the realm; a player's realms on two islands can cover the same sea hex).
 - `world_claim_state (world_id, version)`: the concurrency token of one world's coverage. Every write of a world's rows bumps
   it; two requests recomputing the same world conflict and `ConcurrentWriteExecutor` retries the loser.
+- A reseed (`WorldService`, which deletes the world's settlements) deletes the world's coverage rows and gives its `world_claim_state` a new
+  version in the same transaction, so readers resolve again and the new map starts with no rows.
 - Existing worlds: the tables start empty. The first write of a world fills them with `since` = that instant for every
   realm and `held` = false, so settlement age decides every overlap once; first claim from then on.
 

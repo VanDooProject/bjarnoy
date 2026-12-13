@@ -543,6 +543,10 @@ public sealed class WorldService(
                 || (a.TargetSettlementId != null && settlementIds.Contains(a.TargetSettlementId.Value)))
             .ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
 
+        // The claims go with the settlements they came from: the world's coverage rows are deleted and its claim version changes, so a
+        // reader holding the resolved claims (ResolvedClaimsCache) resolves again and a founding on the new map starts from no rows.
+        await WorldClaimsStore.ClearAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+
         // The settlements themselves last; their own children (buildings,
         // build orders, garrison stacks, training orders) cascade.
         return await _dbContext.Settlements

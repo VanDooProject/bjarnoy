@@ -75,6 +75,16 @@ public static class WorldClaimsStore
             .Where(s => worldIds.Contains(s.WorldId))
             .ExecuteUpdateAsync(set => set.SetProperty(s => s.Version, _ => Guid.NewGuid()), cancellationToken);
 
+    /// <summary>
+    /// Deletes the world's coverage rows and gives its claim state a fresh version, in one go (a reseed removes every settlement the
+    /// rows were resolved from).
+    /// </summary>
+    public static async Task ClearAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
+    {
+        await dbContext.RealmClaimCoverage.Where(r => r.WorldId == worldId).ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);
+        await InvalidateAsync(dbContext, [worldId], cancellationToken).ConfigureAwait(false);
+    }
+
     /// <summary>The world's stored coverage rows, untracked.</summary>
     public static async Task<IReadOnlyCollection<ClaimCoverage>> LoadCoverageAsync(
         WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
