@@ -57,8 +57,6 @@ import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
 import { atlasPageCount } from './atlasManifests';
-import { onAtlasPageArrived } from './atlas';
-import { createPageUploadQueue } from './pageUploadQueue';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
 import { CoveredWarmup } from './coveredWarmup';
@@ -2433,9 +2431,6 @@ const ARMY_RESYNC_MS = 450;
 export class HexMapRenderer {
   private app: Application | null = null;
   private detachFramePacing?: () => void;
-  /** Atlas pages that arrived while this map is up, uploaded to the GPU one per tick (`uploadArrivedPage`). */
-  private pageUploads = createPageUploadQueue();
-  private detachPageUploads?: () => void;
   private world = new Container();
   private terrainBase = createSpriteLayer();
   private terrainTop = createSpriteLayer();
@@ -3363,9 +3358,6 @@ export class HexMapRenderer {
     this.watchShaders();
     // See framePacing.ts: a loop whose frames outlast the vsync interval otherwise starves input and timers.
     this.detachFramePacing = attachFramePacing(app.ticker);
-    // Atlas pages go to the GPU one per tick as they arrive, not all in the first frame that draws them.
-    this.detachPageUploads = onAtlasPageArrived((source) => this.pageUploads.push(source));
-    app.ticker.add(this.uploadArrivedPage, undefined, UPDATE_PRIORITY.UTILITY);
 
     this.applyCameraTransform();
     this.rebuildAll();
@@ -3443,10 +3435,6 @@ export class HexMapRenderer {
     this.renderRequested = false;
     this.drawn++;
     this.app!.render();
-  };
-
-  private uploadArrivedPage = () => {
-    this.pageUploads.step((source) => this.app!.renderer.texture.initSource(source));
   };
 
   private onTick = () => {
@@ -8227,9 +8215,6 @@ export class HexMapRenderer {
     this.shaderWatch.destroy();
     this.detachFramePacing?.();
     this.detachFramePacing = undefined;
-    this.app?.ticker.remove(this.uploadArrivedPage);
-    this.detachPageUploads?.();
-    this.detachPageUploads = undefined;
     // app.destroy({ children: true }) destroys everything still attached to
     // the stage, but the fog mist mesh is — see mount()'s addChild —
     // so this covers them too; only the mask textures they hold are

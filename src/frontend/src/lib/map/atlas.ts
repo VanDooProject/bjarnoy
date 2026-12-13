@@ -17,7 +17,7 @@
 // `buildings-anim` page's manifest additionally carries a `clips` block
 // (playback/fps/pause per clip) alongside the frames Spritesheet already
 // understands — read directly off the raw manifest, not through Spritesheet.
-import { Assets, Spritesheet, Texture, type TextureSource } from 'pixi.js';
+import { Assets, Spritesheet, Texture } from 'pixi.js';
 import {
   MANIFESTS,
   PAGE_NAME_RE,
@@ -530,28 +530,6 @@ async function resolveAliases(
   }
 }
 
-const pageListeners = new Set<(source: TextureSource) => void>();
-
-/**
- * Calls `listener` with each atlas page's texture source as its image arrives (decoded, not yet on the GPU), so a renderer can
- * upload the pages one per frame while the rest load (`HexMapRenderer.uploadArrivedPages`) instead of all at its first draw.
- * Returns the unsubscribe.
- */
-export function onAtlasPageArrived(listener: (source: TextureSource) => void): () => void {
-  pageListeners.add(listener);
-  return () => pageListeners.delete(listener);
-}
-
-function notifyPageArrived(texture: Texture): void {
-  for (const listener of pageListeners) {
-    try {
-      listener(texture.source);
-    } catch (err) {
-      console.warn('atlas.ts: page listener threw', err);
-    }
-  }
-}
-
 /**
  * Loads and parses every page already discovered for one category (see
  * `pagesFor`), merging them into a single frame/clip lookup. Shared by
@@ -602,10 +580,7 @@ async function loadPages(
     : pages.map(({ webpUrl }) => {
         const load = Assets.load<Texture>(webpUrl);
         load.then(
-          (texture) => {
-            notifyPageArrived(texture);
-            onPage?.(++loaded, pages.length);
-          },
+          () => onPage?.(++loaded, pages.length),
           () => {},
         );
         return load;
@@ -613,7 +588,6 @@ async function loadPages(
 
   for (const [i, { manifest, webpUrl }] of pages.entries()) {
     const pageTexture = await (prefetched ? prefetched[i] : Assets.load<Texture>(webpUrl));
-    if (!prefetched) notifyPageArrived(pageTexture);
     const sheet = new Spritesheet(pageTexture, manifest);
     await sheet.parse();
     Object.assign(textures, sheet.textures);
