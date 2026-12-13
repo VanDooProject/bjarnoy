@@ -97,7 +97,7 @@ describe('progressive building art', () => {
     expect(expected.length).toBeLessThan(await allPageCount());
   });
 
-  it('a second unit adds its pages and keeps the first unit\'s clips; a repeated unit loads nothing', async () => {
+  it('a second unit adds its pages and keeps the first unit\'s clips; a repeated unit loads nothing and hands out what is loaded', async () => {
     unloadAnimAtlases();
     const units = await allUnits();
     const first = 'forest_taiga/SE';
@@ -114,7 +114,27 @@ describe('progressive building art', () => {
     const calls = results.length;
     await requestAnimUnits([first, second], (t) => results.push(t));
     expect(vi.mocked(Assets.load)).not.toHaveBeenCalled();
-    expect(results.length).toBe(calls);
+    expect(results.length).toBe(calls + 1);
+    expect(count(results.at(-1)!).anim).toBe(count(results.at(-2)!).anim);
+  });
+
+  // The landing page's founding preview and the settlement view are two maps on one loader: the second must get the clips too,
+  // whether the first already loaded them or is still loading them.
+  it('a second caller asking for a unit another caller already loaded, or is still loading, gets its clips', async () => {
+    unloadAnimAtlases();
+    const unit = 'forest_taiga/SE';
+    const key = (Object.keys(KEY_FAMILY) as (keyof typeof KEY_FAMILY)[]).find((k) => KEY_FAMILY[k] === 'forest_taiga')!;
+    const plays = (t: TileTextures | undefined) => !!t?.animTop[key]?.SE?.some(Boolean);
+
+    const a: TileTextures[] = [];
+    const b: TileTextures[] = [];
+    await Promise.all([requestAnimUnits([unit], (t) => a.push(t)), requestAnimUnits([unit], (t) => b.push(t))]);
+    expect(plays(a.at(-1))).toBe(true);
+    expect(plays(b.at(-1))).toBe(true);
+
+    const c: TileTextures[] = [];
+    await requestAnimUnits([unit], (t) => c.push(t));
+    expect(plays(c.at(-1))).toBe(true);
   });
 
   it('loads again after an unload', async () => {

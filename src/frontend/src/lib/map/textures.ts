@@ -1579,7 +1579,11 @@ interface AnimStatics {
  * shared by every result: only the clips change page by page.
  */
 interface AnimLoader {
-  /** Loads the pages of `units` that no earlier request asked for. Resolves once they are all loaded and handed out; a unit with nothing new loads nothing and calls nothing. `onPage` counts cumulatively (loaded, requested). */
+  /**
+   * Loads the pages of `units` that no earlier request asked for, and waits for those an earlier request is still loading. Hands out a
+   * result after each of them; when all are loaded already, hands out the current result once (another map may be asking). Resolves
+   * once everything is handed out. `onPage` counts this loader's own page loads cumulatively (loaded, requested).
+   */
   request(units: Iterable<string>, onTextures: (textures: TileTextures) => void, onPage?: AtlasPageProgress): Promise<void>;
   /** Forgets every request and releases the pages' GPU textures (the caller points its sprites back at static art first). A request still in flight stops handing out results. */
   reset(): void;
@@ -1591,7 +1595,8 @@ function createAnimLoader<S>(
   build: (statics: S, atlas: LoadedAtlas) => TileTextures,
 ): AnimLoader {
   let epoch = 0;
-  let requestedPages = new Set<number>();
+  // Every page asked for, with a promise that settles once it is loaded (or failed).
+  let requestedPages = new Map<number, Promise<void>>();
   let loadedPages = new Map<number, LoadedAtlas>();
   let loaded = 0;
   let total = 0;
@@ -1619,27 +1624,61 @@ function createAnimLoader<S>(
       const myEpoch = epoch;
       const [pools, unitPages] = await Promise.all([memoStatics(), animUnitPages(category)]);
       if (epoch !== myEpoch) return;
-      const wanted = new Set<number>();
-      for (const unit of units) {
-        for (const page of pagesOfAnimUnit(unitPages, unit)) if (!requestedPages.has(page)) wanted.add(page);
+      const needed = new Set<number>();
+      for (const unit of units) for (const page of pagesOfAnimUnit(unitPages, unit)) needed.add(page);
+      if (needed.size === 0) return;
+      const handOut = () => {
+        chain = chain
+          .then(() => {
+            if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
+          })
+          .catch(() => {}); // The request's own rejection is what callers handle.
+      };
+      const fresh = [...needed].filter((page) => !requestedPages.has(page)).sort((a, b) => a - b);
+      // Pages an earlier request is still loading: this caller waits for them too (it may be another map, which also needs them).
+      const inFlight = [...needed].filter((page) => requestedPages.has(page) && !loadedPages.has(page));
+      if (fresh.length === 0 && inFlight.length === 0) {
+        // Everything is loaded already: hand out what there is, once.
+        handOut();
+        await chain;
+        return;
       }
-      const fresh = [...wanted].sort((a, b) => a - b);
-      for (const page of fresh) requestedPages.add(page);
+      const settled = new Map<number, { promise: Promise<void>; resolve: () => void; reject: (err: unknown) => void }>();
+      for (const page of fresh) {
+        let resolve!: () => void;
+        let reject!: (err: unknown) => void;
+        const promise = new Promise<void>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        });
+        promise.catch(() => {}); // Rejected for whoever waits on it; nobody may.
+        settled.set(page, { promise, resolve, reject });
+        requestedPages.set(page, promise);
+      }
       total += fresh.length;
-      try {
+      const loadFresh = async () => {
         for (const page of fresh) {
           const atlas = await loadAtlasPages(category, [page]);
-          if (epoch !== myEpoch) return;
+          if (epoch !== myEpoch) {
+            // Reset meanwhile: let whoever waits on these pages go (they check the epoch and hand out nothing).
+            for (const { resolve } of settled.values()) resolve();
+            return;
+          }
           loadedPages.set(page, atlas);
+          settled.get(page)!.resolve();
           onPage?.(++loaded, total);
-          chain = chain
-            .then(() => {
-              if (epoch === myEpoch) onTextures(build(pools, unionOfLoaded()));
-            })
-            .catch(() => {}); // The request's own rejection is what callers handle.
+          handOut();
         }
-        await chain;
-      } catch (err) {
+      };
+      const waitInFlight = inFlight.map((page) =>
+        requestedPages.get(page)!.then(() => {
+          if (epoch === myEpoch) handOut();
+        }),
+      );
+      // Both run to their end before a failure is reported, so no page is still loading when the failed ones are forgotten.
+      const failure = (await Promise.allSettled([loadFresh(), ...waitInFlight])).find((r) => r.status === 'rejected');
+      if (failure) {
+        for (const { reject } of settled.values()) reject(failure.reason); // a no-op for the pages that loaded
         if (epoch === myEpoch) {
           // What this request did not get is asked for again by the next one.
           for (const page of fresh) {
@@ -1648,12 +1687,13 @@ function createAnimLoader<S>(
             total -= 1;
           }
         }
-        throw err;
+        throw failure.reason;
       }
+      await chain;
     },
     reset() {
       epoch += 1;
-      requestedPages = new Set();
+      requestedPages = new Map();
       loadedPages = new Map();
       loaded = 0;
       total = 0;
@@ -1683,7 +1723,7 @@ const coreAnimLoader = createAnimLoader<AnimStatics>(
  * `base`/`top`/... `buildTileTextures` derives from `buildings-static`/`buildings-level1`/`terrain` along the way - harmless, already
  * loaded duplicates, simplest to re-merge via `mergeTileTextures`). Only the pages that hold those clips are loaded, once each:
  * the whole category is ~750 MiB, so what the map does not draw is never paid for. Each call hands `onTextures` everything loaded so far
- * (a superset of the previous result); a call whose pages are all loaded already calls nothing. Used only while
+ * (a superset of the previous result); a call whose pages are all loaded already gets that result once. Used only while
  * `animationPreference.effective` is true (see `HexMapRenderer.syncAnimationAtlases`).
  *
  * `buildings-static`, `buildings-level1` and `terrain` come from atlas.ts's own per-category cache: by the time animations turn on they
