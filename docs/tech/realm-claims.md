@@ -58,8 +58,9 @@ them share one claims state per world and request (`WorldClaims` is scoped): the
 settled realm, and the coverage is written once, at the end, as one diff against the stored rows. The state keeps, per realm,
 the latest input a group settled and that realm's coverage rows; a group replaces only its own realm, whatever order the groups
 write back in (trade accept loads acceptor then poster and writes back poster then acceptor). `Write` then resolves once more over
-the merged realms with the merged rows as `previous`; holders, connected towers and the `held` flags come from that resolve,
-the rows keep the instants the groups stepped to.
+the merged realms with the merged rows as `previous`; holders, connected towers and the `held` flags come from that resolve, and
+so do the rows written: every realm's connected-disc hexes, also those of a realm no group settled (a tower of it that reconnected
+gets its rows, a disc it lost loses them). A row keeps the instant it had in the merged rows; a new row gets the resolve's instant.
 
 ## Cache
 
@@ -114,7 +115,8 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   `world_claim_state.version` gets a fresh value once, when the rows, a holder or a connected tower changed, or when a settled realm no longer has
   the members, centre levels or tower positions and levels it was loaded with, or a settlement was founded (readers' resolved claims hold the
   members and disc radii too, and a change inside ground the realm already holds moves no row and no holder). Calling it again after another group
-  wrote back changes nothing more. A concurrent writer of the same world from the same stored state fails the `UPDATE ... WHERE version = old`
+  wrote back, or after the first write was saved, changes and pushes nothing more (what was pushed becomes the new "before", what was
+  written the new "loaded"). A concurrent writer of the same world from the same stored state fails the `UPDATE ... WHERE version = old`
   (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key violation, listed in
   `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.
 - Founding (`SettlementService.FoundAsync`, `FoundFromConvoyAsync`, `FoundCampFromConvoyAsync`) calls `WorldClaims.FoundAsync` before the save:
@@ -125,8 +127,8 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   `settlement` for the owner of every settlement that held or holds a changed hex to `db.Outbox`; the interceptor publishes them after the
   save.
 - A change to the world's settlements that no settled group carries writes the rows itself: a settlement that ended (`ArmyService`, a razed
-  Longhouse or a fallen camp) keeps the claims as stored before it leaves the request (`WorldClaims.EndingAsync`, before `Drop`), and once the
-  delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
+  Longhouse or a fallen camp) is dropped from its group (`Drop`) after the group's store kept the claims as loaded, ended settlement included
+  (`WorldClaimsState.Settled`); once the delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
   request's clock) and saves rows and version; the push goes to the owners whose held hexes changed, the ended settlement's owner included.
   Settlements handed to an account (`GuestIslandClaim`, the realm key changes) move the realm's coverage rows and give
   the world a new version in the same save (the tracked `world_claim_state` row, its version being the concurrency token), so
