@@ -480,6 +480,30 @@ So the filter stays. Its look was tuned in the same change instead (greying ramp
 adds one `pow` per pixel and no pass. The fog's 5–7 ms in the layer A/B is both tiers plus
 the field pass, not this filter alone.
 
+## Landing load behind the intro (measured 2026-12-13)
+
+The landing intro plays while the founding-preview map behind it loads its terrain and building pages; the intro exits once
+they are in. The page bytes of the other categories are warmed into the HTTP cache in the same window (`startBackgroundAtlasLoad`,
+fetch only, no decode). Pixi decodes atlas pages in a worker (`createImageBitmap`); the GPU upload happens at the map's first draw.
+
+Desktop (Intel UHD, Edge, 1440 × 900, cold cache, demo build, 3 runs of 20 s each), main at 3a83854: 12–16 long animation frames over 50 ms in the first
+20 s, about 2.1 s together. The large ones:
+
+| When | Length | What |
+|---|---|---|
+| ~0.4 s | ~450 ms | the intro's first style and layout (no script) |
+| ~4 s | 340–375 ms | `LandingView` setup; ~200 ms of it is the demo world (`buildDemoModel`), demo mode only |
+| ~5 s | 120–150 ms | the map's WebGL context (`createContext`) |
+| ~7.5–9.5 s | 300–345 ms | the map's first draw: shader compiles (~half), page uploads (~70 ms), scene build |
+
+After about 10 s the landing holds 45–53 fps, limited by the intro's painting; the smoke canvas (PR 1015) takes it to 59.
+
+- The guidance arrow's placement loop (`GuidancePointer`) measured layout every frame behind the intro: 1.0–1.5 s self time per 20 s.
+  It now does nothing while the intro is mounted. Fps on the desktop did not change (45–53 either way).
+- Uploading each page to the GPU as it arrives (instead of at the first draw) was tried and dropped: it uploaded pages the landing
+  never draws (all animation pages), `uploadImageWebGL2` went from 65–75 ms to 490–575 ms, and the first-draw frame stayed at
+  330–350 ms because uploads are a small part of it.
+
 ## Possible next steps
 
 - A small showcase thumbnail atlas (one camera, 200 × 300) for in-game UI,
