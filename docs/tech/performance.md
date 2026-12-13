@@ -200,7 +200,22 @@ clear, the transform the mask was drawn with), so the gust is the first mesh in 
   cache on vs off on the same build with default settings: world map idle 23.1 → 11.9 ms GPU per drawn frame, settlement idle
   36.5 → 29.3 ms; the water was shaded 9–11 times a second. With water motion Off: world idle 8.8 ms, settlement idle 25.9 ms, with no
   shades while the camera stands still.
-- Ground and top caches: pending (desktop GPU run).
+- All three caches, run 7 (2026-12-13, same machine, Edge, 10 s windows, the drag 5 s; top cache on while clips play), all on vs all off
+  vs only the top cache off:
+
+  | Scene | All on: drawn/s, GPU median/p95 ms, GPU ms/s | All off | Top cache off | Shades/s ground / top / water (all on) |
+  |---|---|---|---|---|
+  | settlement idle, animations On | 11.8, 32.6/56.5, 399 | 11.8, 34.3/57.8, 411 | 11.8, 30.9/41.4, 356 | 0 / 5.8 / 11.8 |
+  | settlement idle, animations Off | 9.9, 37.7/47.0, 354 | 9.8, 43.4/53.4, 378 | 9.8, 31.6/52.2, 315 | 0 / 0 / 9.9 |
+  | drag pan | 40.9, 9.9/41.5, 737 | 25.5, 29.7/46.1, 790 | 35.8, 18.6/36.0, 768 | 3.7 / 10.4 / 15.4 |
+  | wheel zoom | 41.6, 10.7/38.8, 724 | 34.3, 20.8/35.9, 747 | 34.9, 21.4/41.9, 741 | 4.3 / 10.3 / 17.2 |
+  | world map idle | 13.0, 28.8/61.0, 388 | 12.3, 28.6/46.6, 352 | 13.1, 27.8/57.3, 367 | 0 / 0 / 9.8 |
+
+  A moving camera is where the caches pay: a drag draws 41 instead of 25 frames a second at a third of the GPU time per frame, a zoom
+  42 instead of 34 at half; the top cache carries most of it. Idle, the water is shaded on every drawn frame and the top cache 6 times
+  a second with the clips playing, and the three variants lie within the run's noise (one repeated base window in the same run moved
+  from 22.5 to 15.8 ms); "top off" came out lowest in all three idle rows, which is not explained yet. The world map has no ground or
+  top cache.
 - Visual parity (software renderer, flags on vs off, fog off, water clock frozen): mean difference below 0.3 of 255 per channel, from 8-bit
   rounding of the extra render pass; stroke edges (realm border, river banks) differ by up to 40 on a few hundred pixels (multisample
   resolve pattern), nothing else above 10.
