@@ -49,6 +49,11 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                     army.UserId = userId;
                 }
 
+                await MoveClaimCoverageAsync(
+                    PlayerRealms.PlayerKey(SystemUserIds.Abandoned, existingOwnerId),
+                    PlayerRealms.PlayerKey(userId, existingOwnerId),
+                    cancellationToken).ConfigureAwait(false);
+
                 await worldDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
                 // RealmDirectory's per-settlement and per-(world,owner) cache entries for every settlement just
@@ -73,6 +78,48 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                 await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
                 worldDb.ChangeTracker.Clear();
             }
+        }
+    }
+
+    /// <summary>
+    /// The realm keeps its claim times when its key changes from the guest owner to the account
+    /// (<c>docs/tech/realm-claims.md</c>, "Storage"): every coverage row of <paramref name="fromKey"/> moves to
+    /// <paramref name="toKey"/>. Where the account already has a row on the same hex, the earlier time stays.
+    /// </summary>
+    private async Task MoveClaimCoverageAsync(string fromKey, string toKey, CancellationToken cancellationToken)
+    {
+        var rows = await worldDb.RealmClaimCoverage
+            .Where(r => r.PlayerKey == fromKey)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var worldIds = rows.Select(r => r.WorldId).Distinct().ToList();
+        var existing = (await worldDb.RealmClaimCoverage
+                .Where(r => r.PlayerKey == toKey && worldIds.Contains(r.WorldId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToDictionary(r => (r.WorldId, r.IslandId, r.Q, r.R));
+
+        foreach (var row in rows)
+        {
+            worldDb.RealmClaimCoverage.Remove(row);
+            if (existing.TryGetValue((row.WorldId, row.IslandId, row.Q, row.R), out var target))
+            {
+                if (row.Since < target.Since)
+                {
+                    target.Since = row.Since;
+                }
+                continue;
+            }
+
+            worldDb.RealmClaimCoverage.Add(new RealmClaimCoverageEntity
+            {
+                WorldId = row.WorldId, IslandId = row.IslandId, PlayerKey = toKey, Q = row.Q, R = row.R, Since = row.Since,
+            });
         }
     }
 }
