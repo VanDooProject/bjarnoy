@@ -378,6 +378,24 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task The_state_survives_a_save_that_deletes_rows_and_is_dropped_when_the_tracking_is_cleared()
+    {
+        var (worldId, _) = await SeedAsync();
+        await using var db = NewContext();
+        var claims = new WorldClaims(db);
+        var state = await claims.StateAsync(worldId, Ct);
+
+        // A deleted row leaves the tracker as Detached after the save: that is no reason to forget what this request settled.
+        db.Settlements.Remove(await db.Settlements.SingleAsync(s => s.Id == IdB, Ct));
+        await db.SaveChangesAsync(Ct);
+        Assert.Same(state, await claims.StateAsync(worldId, Ct));
+
+        // A retry or the next scheduler item clears the tracker through ClearTracking: the rows the state holds are gone with it.
+        db.ClearTracking();
+        Assert.NotSame(state, await claims.StateAsync(worldId, Ct));
+    }
+
+    [Fact]
     public async Task A_write_that_changes_a_holder_publishes_the_world_list_and_the_owners_whose_hexes_changed()
     {
         var (worldId, islandId) = await SeedAsync();

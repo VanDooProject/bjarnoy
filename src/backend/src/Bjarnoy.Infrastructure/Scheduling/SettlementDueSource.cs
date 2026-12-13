@@ -124,7 +124,7 @@ public sealed class SettlementDueSource(
         }
         finally
         {
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class SettlementDueSource(
                 }
             }
 
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 

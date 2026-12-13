@@ -36,6 +36,20 @@ public abstract class BjarnoyDbContext : DbContext
     /// </summary>
     internal bool UnitOfWorkActive { get; set; }
 
+    /// <summary>Raised by <see cref="ClearTracking"/>: whatever was loaded from this context is no longer tracked (<see cref="Services.WorldClaims"/>).</summary>
+    internal event Action? TrackingCleared;
+
+    /// <summary>
+    /// Forgets every tracked entity (a retry of <see cref="ConcurrentWriteExecutor"/>, the next item of a scheduler, a lost write
+    /// race) and tells whoever holds state loaded from the tracked rows. The one way to clear the change tracker of a game
+    /// context: a bare <c>ChangeTracker.Clear()</c> leaves such state pointing at detached rows.
+    /// </summary>
+    public void ClearTracking()
+    {
+        ChangeTracker.Clear();
+        TrackingCleared?.Invoke();
+    }
+
     /// <summary>The transaction this context began for the unit of work, if any.</summary>
     private IDbContextTransaction? _unitOfWorkTransaction;
 

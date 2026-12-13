@@ -59,12 +59,12 @@ public sealed class CampAggressionService(
             }
             catch (Exception ex) when (ex is DbUpdateConcurrencyException or ConcurrentUpdateException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogInformation(ex, "Camp aggression in world {WorldId} lost a write race; will retry next scan.", world.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogError(ex, "Camp aggression in world {WorldId} failed; will retry next scan.", world.Id);
             }
         }
@@ -121,7 +121,7 @@ public sealed class CampAggressionService(
             }
             finally
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
             }
         }
 

@@ -76,7 +76,7 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                 // Inside a unit of work the failed save ran in the world context's lazy transaction, which Postgres
                 // has aborted: roll it back so the next attempt opens a fresh one.
                 await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
-                worldDb.ChangeTracker.Clear();
+                worldDb.ClearTracking();
             }
         }
     }

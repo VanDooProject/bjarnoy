@@ -63,8 +63,8 @@ public sealed class ConcurrentWriteExecutor(
             catch (Exception ex) when (!worldCommitted && IsRetryable(ex))
             {
                 await RollbackAsync().ConfigureAwait(false);
-                worldDb.ChangeTracker.Clear();
-                accountDb.ChangeTracker.Clear();
+                worldDb.ClearTracking();
+                accountDb.ClearTracking();
 
                 if (attempt >= MaxAttempts)
                 {

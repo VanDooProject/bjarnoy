@@ -258,7 +258,7 @@ public sealed class WorldService(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogError(ex, "Creating world {WorldId} failed.", worldId);
-            _dbContext.ChangeTracker.Clear();
+            _dbContext.ClearTracking();
             await FailWorldCreationAsync(worldId, "Generating the map failed; see the server log.", CancellationToken.None)
                 .ConfigureAwait(false);
         }

@@ -1993,7 +1993,7 @@ public sealed class SettlementService(
                         async ct => (await OwnerlessBuildingSweep.RunAsync(
                             _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, decay: true, ct).ConfigureAwait(false)).Count,
                         cancellationToken).ConfigureAwait(false);
-                    _dbContext.ChangeTracker.Clear();
+                    _dbContext.ClearTracking();
                 }
 
                 var due = await PlayerRealms.DueForRealmStepAsync(
@@ -2027,18 +2027,18 @@ public sealed class SettlementService(
                     }
                     finally
                     {
-                        _dbContext.ChangeTracker.Clear();
+                        _dbContext.ClearTracking();
                     }
                 }
             }
             catch (DbUpdateConcurrencyException ex)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogInformation(ex, "Realm sweep in world {WorldId} lost a write race; will retry next sweep.", world.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogError(ex, "Realm sweep in world {WorldId} failed; will retry next sweep.", world.Id);
             }
         }

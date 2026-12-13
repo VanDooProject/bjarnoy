@@ -136,9 +136,6 @@ public sealed class WorldClaimsState
     /// <summary>The coverage of the world as far as this request has settled it (the stored rows until the first group is settled).</summary>
     public IReadOnlyCollection<ClaimCoverage> Coverage { get; private set; }
 
-    /// <summary>Set while <see cref="Write"/> detaches rows itself, so the owner does not mistake it for a cleared change tracker.</summary>
-    internal bool Writing { get; private set; }
-
     /// <summary>
     /// The world's realms as stored, minus <paramref name="excluding"/> (the group that brings its own), with the realms this request
     /// settled already in place of their stored rows: the later group sees the earlier one.
@@ -309,50 +306,42 @@ public sealed class WorldClaimsState
         }
 
         var changed = false;
-        Writing = true;
-        try
+        foreach (var (key, row) in _rows.ToList())
         {
-            foreach (var (key, row) in _rows.ToList())
+            if (!wanted.TryGetValue(key, out var target))
             {
-                if (!wanted.TryGetValue(key, out var target))
-                {
-                    _dbContext.RealmClaimCoverage.Remove(row);
-                    _rows.Remove(key);
-                    changed = true;
-                }
-                else if (row.Since != target.Since || row.Held != target.Held)
-                {
-                    row.Since = target.Since;
-                    row.Held = target.Held;
-                    changed = true;
-                }
+                _dbContext.RealmClaimCoverage.Remove(row);
+                _rows.Remove(key);
+                changed = true;
             }
-
-            foreach (var (key, target) in wanted)
+            else if (row.Since != target.Since || row.Held != target.Held)
             {
-                if (_rows.ContainsKey(key))
-                {
-                    continue;
-                }
-
-                var row = new RealmClaimCoverageEntity
-                {
-                    WorldId = WorldId,
-                    IslandId = key.Island,
-                    PlayerKey = key.Player,
-                    Q = key.Q,
-                    R = key.R,
-                    Since = target.Since,
-                    Held = target.Held,
-                };
-                _dbContext.RealmClaimCoverage.Add(row);
-                _rows[key] = row;
+                row.Since = target.Since;
+                row.Held = target.Held;
                 changed = true;
             }
         }
-        finally
+
+        foreach (var (key, target) in wanted)
         {
-            Writing = false;
+            if (_rows.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var row = new RealmClaimCoverageEntity
+            {
+                WorldId = WorldId,
+                IslandId = key.Island,
+                PlayerKey = key.Player,
+                Q = key.Q,
+                R = key.R,
+                Since = target.Since,
+                Held = target.Held,
+            };
+            _dbContext.RealmClaimCoverage.Add(row);
+            _rows[key] = row;
+            changed = true;
         }
 
         var holdersChanged = _before is not null && _after is not null && Differs(_before, _after);
@@ -453,13 +442,7 @@ public sealed class WorldClaims
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         _dbContext = dbContext;
-        dbContext.ChangeTracker.StateChanged += (_, e) =>
-        {
-            if (e.NewState == EntityState.Detached && _states.Count > 0 && !_states.Values.Any(s => s.Writing))
-            {
-                _states.Clear();
-            }
-        };
+        dbContext.TrackingCleared += _states.Clear;
     }
 
     /// <summary>The world's state for this request: loaded once (rows and version tracked), then shared.</summary>

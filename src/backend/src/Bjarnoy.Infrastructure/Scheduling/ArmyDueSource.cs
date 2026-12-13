@@ -89,7 +89,7 @@ public sealed class ArmyDueSource(
             // The state the settle runs against: when it changes nothing, the scan must not come back with the same instant.
             var version = await dbContext.Armies.AsNoTracking().Where(a => a.Id == armyId).Select(a => (Guid?)a.Version)
                 .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
             var changed = await executor.ExecuteAsync(
                 ct => armies.SettleDueAsync(worldId, [armyId], gameNow, ct), cancellationToken).ConfigureAwait(false);
             if (changed == 0 && version is { } unchangedVersion)
@@ -101,7 +101,7 @@ public sealed class ArmyDueSource(
         }
         finally
         {
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
