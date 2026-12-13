@@ -12,6 +12,7 @@ import { FrameCollector } from './lib/frames.mjs';
 import { launchBrowserPlayer } from './lib/browser.mjs';
 import {
   SimPlayer,
+  pushStats,
   clearQueues,
   fallbackTemplate,
   fireBurst,
@@ -24,7 +25,7 @@ import {
   templateFromBrowser,
 } from './lib/players.mjs';
 import { buildFrameStats, buildRequestStats, buildServerStats, renderSummary } from './lib/report.mjs';
-import { DockerSampler, NativePgSampler, ProcessSampler, machineInfo } from './lib/server-stats.mjs';
+import { DockerSampler, MachineSampler, NativePgSampler, ProcessSampler, machineInfo } from './lib/server-stats.mjs';
 import { log, randomHex, sleep } from './lib/util.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -43,6 +44,7 @@ const DEFAULTS = {
   out: null,
   headless: false,
   'no-browser': false,
+  'no-push': false,
   channel: null,
   'setup-concurrency': 8,
   'admin-user': null,
@@ -50,7 +52,7 @@ const DEFAULTS = {
   pid: null,
   help: false,
 };
-const BOOLEAN = new Set(['headless', 'no-browser', 'help']);
+const BOOLEAN = new Set(['headless', 'no-browser', 'no-push', 'help']);
 const NUMBER = new Set(['users', 'burst', 'burst-window', 'bursts', 'phase-seconds', 'setup-concurrency', 'pid']);
 
 function parseArgs(argv) {
@@ -89,6 +91,7 @@ const HELP = `node scripts/load-bench/run.mjs [flags]
   --out <dir>              result directory (default scripts/load-bench/results/<timestamp>/)
   --headless               run the browser headless (default: headed, real GPU)
   --no-browser             load only, no browser, no frame data
+  --no-push                players do not hold GET /worlds/{id}/events (for a backend from before the push channel)
   --channel <name>         use an installed browser (chrome, msedge) instead of Playwright's Chromium
   --setup-concurrency <n>  parallel player setups (default 8)
   --admin-user/--admin-password/--pid   when there is no stack file`;
@@ -156,6 +159,7 @@ async function main() {
   const recorder = new Recorder();
   const browserRecorder = new Recorder();
   const api = new ApiClient({ base, recorder, getPhase });
+  const machineSampler = new MachineSampler({ getPhase });
   const processSampler = stack.apiPid ? new ProcessSampler({ pid: stack.apiPid, getPhase, scriptDir: outDir }) : null;
   // stack.ps1 -PgBin runs Postgres from native binaries (no container): sum the postgres processes instead.
   const dockerSampler = stack.pgBin
@@ -185,6 +189,7 @@ async function main() {
   try {
     log(`run ${runId} against ${base}, output ${outDir}`);
     await setPhase('setup');
+    machineSampler.start();
     processSampler?.start();
     dockerSampler.start();
 
@@ -265,17 +270,17 @@ async function main() {
       template = { source: 'browser', ...fromBrowser };
       if (template.entries.length === 0) {
         log('warning: the browser showed no repeated GETs in the capture window; using the built-in template');
-        template = { source: 'fallback (browser captured nothing)', ...fallbackTemplate() };
+        template = { source: 'fallback (browser captured nothing)', ...fallbackTemplate({ push: !args['no-push'] }) };
       }
       await sleep(phaseMs - captureMs, signal);
     }
-    if (!template) template = { source: 'fallback (pollLive in world.ts)', ...fallbackTemplate() };
+    if (!template) template = { source: args['no-push'] ? 'fallback (pollLive in world.ts)' : 'fallback (push channel + messages poll)', ...fallbackTemplate({ push: !args['no-push'] }) };
     meta.pollTemplate = { source: template.source, entries: template.entries, dropped: template.dropped };
     log(`poll template (${template.source}): ${template.entries.length} URLs${template.dropped.length ? `, ${template.dropped.length} dropped (foreign ids)` : ''}`);
 
     simPlayers = players
       .filter((p) => p !== browserPlayer)
-      .map((player) => new SimPlayer({ player, api, template }));
+      .map((player) => new SimPlayer({ player, api, template, push: !args['no-push'] }));
 
     if (!signal.aborted) {
       await setPhase('players', `${simPlayers.length} polling players, ${args['phase-seconds']} s`);
@@ -311,10 +316,12 @@ async function main() {
     fatal = err;
     log(`FATAL: ${err?.stack ?? err}`);
   } finally {
+    meta.push = args['no-push'] ? null : pushStats;
     meta.aborted = signal.aborted || fatal !== null;
     meta.finishedAt = new Date().toISOString();
     closePhase();
     simPlayers.forEach((s) => s.stop());
+    machineSampler.stop();
     processSampler?.stop();
     dockerSampler.stop();
     loopHistogram.disable();
@@ -337,7 +344,7 @@ async function main() {
       requests: requestStats,
       browserRequests: { byPhase: browserStats.byPhase, byLabel: browserStats.byLabel },
       bursts,
-      server: buildServerStats({ processSamples: processSampler?.samples ?? [], dockerSamples: dockerSampler.samples }),
+      server: buildServerStats({ processSamples: processSampler?.samples ?? [], dockerSamples: dockerSampler.samples, machineSamples: machineSampler.samples }),
       frames: buildFrameStats(frames, phases),
       eventLoop,
       notes: {

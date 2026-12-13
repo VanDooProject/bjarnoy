@@ -16,7 +16,7 @@ export function summarizeRequests(samples, durationS) {
     p99: d.p99,
     max: d.max,
     mean: d.mean,
-    statuses: countBy(samples, (s) => (s.status === 0 ? 'error' : String(s.status))),
+    statuses: countBy(samples, (s) => (s.status === 0 ? `error(${String(s.error ?? '').replace(/\d+/g, 'N').slice(0, 40)})` : String(s.status))),
     errors: samples.filter((s) => s.status === 0 || s.error).length,
     serverErrors: samples.filter((s) => s.status >= 500).length,
   };
@@ -61,8 +61,9 @@ export function buildFrameStats(collector, phases) {
   return out;
 }
 
-export function buildServerStats({ processSamples, dockerSamples }) {
+export function buildServerStats({ processSamples, dockerSamples, machineSamples = [] }) {
   return {
+    machine: { cpuPct: aggregateByPhase(machineSamples, 'cpuPct') },
     api: {
       cpuPct: aggregateByPhase(processSamples, 'cpuPct'),
       cpuCores: aggregateByPhase(processSamples, 'cpuCores'),
@@ -111,6 +112,10 @@ export function renderSummary(r) {
   out.push(`- Parameters: \`${JSON.stringify(m.args)}\``);
   if (m.pollTemplate) {
     out.push(`- Poll template: ${m.pollTemplate.source}, ${m.pollTemplate.entries.length} URLs per player`);
+  }
+  if (m.push) {
+    const ev = Object.entries(m.push.events).sort((x, y) => y[1] - x[1]).map(([k, v]) => `${k} ${v}`).join(', ') || 'none';
+    out.push(`- Push stream (GET /worlds/{id}/events): ${m.push.connects} opened, ${m.push.connectFailures} refused or failed, ${m.push.drops} closed; events: ${ev}; ${m.push.refetches} refetches`);
   }
   out.push('');
 
@@ -184,18 +189,19 @@ export function renderSummary(r) {
 
   // ---- server
   out.push('## Server resources per phase', '');
-  out.push('API CPU is percent of the whole machine (all logical cores = 100); "cores" is busy cores. Postgres CPU is percent of ONE core (docker stats, or the sum of all postgres processes with -PgBin).', '');
+  out.push('Machine CPU is everything on the host, other programs included. API CPU is percent of the whole machine (all logical cores = 100); "cores" is busy cores. Postgres CPU is percent of ONE core (docker stats, or the sum of all postgres processes with -PgBin).', '');
   const sv = r.server;
   out.push(
     table(
-      ['Phase', 'API CPU % mean', 'API CPU % max', 'API cores max', 'API WS MB mean', 'API WS MB max', 'PG CPU % mean', 'PG CPU % max', 'PG mem MB max'],
+      ['Phase', 'Machine CPU % mean', 'Machine CPU % max', 'API CPU % mean', 'API CPU % max', 'API cores max', 'API WS MB mean', 'API WS MB max', 'PG CPU % mean', 'PG CPU % max', 'PG mem MB max'],
       measured.map((n) => {
         const a = sv.api.cpuPct[n];
         const c = sv.api.cpuCores[n];
         const w = sv.api.workingSetMB[n];
         const pc = sv.postgres.cpuPctOfOneCore[n];
         const pm = sv.postgres.memMB[n];
-        return [n, fmt(a?.mean), fmt(a?.max), fmt(c?.max, 2), fmt(w?.mean, 0), fmt(w?.max, 0), fmt(pc?.mean), fmt(pc?.max), fmt(pm?.max, 0)];
+        const mc = sv.machine?.cpuPct?.[n];
+        return [n, fmt(mc?.mean), fmt(mc?.max), fmt(a?.mean), fmt(a?.max), fmt(c?.max, 2), fmt(w?.mean, 0), fmt(w?.max, 0), fmt(pc?.mean), fmt(pc?.max), fmt(pm?.max, 0)];
       }),
     ),
     '',

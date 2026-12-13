@@ -136,6 +136,45 @@ function parseMem(text) {
   return value;
 }
 
+/**
+ * Whole-machine CPU (all logical cores = 100) every 2 s from os.cpus() deltas: on a desktop that also runs other programs,
+ * this shows when the host itself is the limit rather than the API or Postgres.
+ */
+export class MachineSampler {
+  constructor({ getPhase, intervalMs = 2000 }) {
+    this.getPhase = getPhase;
+    this.intervalMs = intervalMs;
+    this.samples = [];
+    this.timer = null;
+    this.last = null;
+  }
+
+  static totals() {
+    let idle = 0;
+    let all = 0;
+    for (const c of os.cpus()) {
+      idle += c.times.idle;
+      all += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+    }
+    return { idle, all };
+  }
+
+  start() {
+    this.last = MachineSampler.totals();
+    this.timer = setInterval(() => {
+      const now = MachineSampler.totals();
+      const all = now.all - this.last.all;
+      if (all > 0) this.samples.push({ t: Date.now(), phase: this.getPhase(), cpuPct: (100 * (all - (now.idle - this.last.idle))) / all });
+      this.last = now;
+    }, this.intervalMs);
+  }
+
+  stop() {
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+}
+
 /** Per-phase mean/max of a numeric field. */
 export function aggregateByPhase(samples, field) {
   const byPhase = {};

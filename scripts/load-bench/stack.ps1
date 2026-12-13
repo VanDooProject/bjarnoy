@@ -25,6 +25,8 @@ param(
     # Run Postgres from native binaries instead of docker: the folder holding initdb.exe/pg_ctl.exe
     # (e.g. the EnterpriseDB "binaries" zip's pgsql\bin). A fresh data dir in -OutDir every start.
     [string]$PgBin = '',
+    # Npgsql "Maximum Pool Size" for the API's connection string. 0 = leave unset (Npgsql's default, 100).
+    [int]$MaxPoolSize = 0,
     [int]$HealthTimeoutSeconds = 300
 )
 
@@ -125,7 +127,15 @@ if ($PgBin) {
     Remove-Item $pwFile
     # Same knobs the postgres:18-alpine image runs with by default (stock postgresql.conf), only the port differs.
     Write-Host "Starting native Postgres on port $PgPort"
-    Invoke-Native (Join-Path $PgBin 'pg_ctl.exe') @('start', '-D', $PgData, '-l', (Join-Path $OutDir 'pg.log'), '-o', "-p $PgPort -c listen_addresses=127.0.0.1", '-w', '-t', '60')
+    # Not through Invoke-Native: the postmaster inherits pg_ctl's stdout, so a PowerShell pipe on it never closes.
+    # A batch file's own redirection hands the server a file handle instead, and cmd returns when pg_ctl does.
+    $pgCtlLog = Join-Path $OutDir 'pg_ctl.log'
+    $pgStartCmd = Join-Path $OutDir 'pg-start.cmd'
+    $pgLine = '"' + (Join-Path $PgBin 'pg_ctl.exe') + '" start -D "' + $PgData + '" -l "' + (Join-Path $OutDir 'pg.log') + '" -o "-p ' + $PgPort + ' -c listen_addresses=127.0.0.1 -c shared_preload_libraries=pg_stat_statements" -w -t 60 > "' + $pgCtlLog + '" 2>&1'
+    Set-Content -Path $pgStartCmd -Value @('@echo off', $pgLine) -Encoding ASCII
+    $pgStart = Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', "`"$pgStartCmd`"") -WindowStyle Hidden -PassThru
+    $pgStart.WaitForExit()
+    if ($pgStart.ExitCode -ne 0) { throw "pg_ctl start failed ($($pgStart.ExitCode)), see $pgCtlLog" }
 }
 else {
 Remove-BenchContainer
@@ -194,6 +204,7 @@ $env:ASPNETCORE_ENVIRONMENT = 'Production'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:ExposeHealthChecks = 'true'                       # /health outside Development (deploy/Dockerfile sets the same)
 $env:Database__ConnectionString = "Host=127.0.0.1;Port=$PgPort;Database=gamedb;Username=postgres;Password=bench"
+if ($MaxPoolSize -gt 0) { $env:Database__ConnectionString += ";Maximum Pool Size=$MaxPoolSize" }
 $env:Database__MigrateOnStartup = 'true'
 $env:Jwt__SigningKey = $jwtKey
 # The default 15 min access token would expire mid-run; the load generator does not refresh.

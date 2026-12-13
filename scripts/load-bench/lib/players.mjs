@@ -300,8 +300,16 @@ export function templateFromBrowser(requests, browser) {
  * The poll set of pollLive()/startHudSync in src/frontend/src/stores/world.ts, used with --no-browser.
  * Paths from src/frontend/src/api/client.ts. fog-chunks' window is a guess (a small window around the world origin).
  */
-export function fallbackTemplate() {
+export function fallbackTemplate({ push = true } = {}) {
   const get = (path, extra = {}) => ({ path: `${API}${path}`, periodMs: 4000, auth: true, owner: true, seen: 0, ...extra });
+  // With the push channel the client polls only the messages store (MESSAGE_POLL_MS in src/frontend/src/stores/messages.ts);
+  // everything else is refetched on push events (PUSH_REFRESH).
+  if (push) {
+    return {
+      entries: [get('/conversations?page=1&pageSize=20', { periodMs: 15_000 }), get('/conversations/unread-count', { periodMs: 15_000 })],
+      dropped: [],
+    };
+  }
   return {
     entries: [
       get('/settlements/{settlementId}'),
@@ -323,8 +331,36 @@ export function fallbackTemplate() {
   };
 }
 
+/**
+ * What the client refetches per push event kind: startEventStream() in src/frontend/src/stores/world.ts, with the URLs of
+ * the refresh* actions it calls (refreshLiveSettlement, refreshOtherRealms -> refreshMyRealms, refreshArmies,
+ * refreshWorldSettlements, refreshTradeAsync, refreshCampStates, refreshRenown, the reports store, fetchFogMask and
+ * fetchFogOverview). fog-chunks' window is a guess (a small window around the world origin).
+ */
+const FOG = ['/worlds/{worldId}/fog-chunks?cuMin=-2&cuMax=2&cvMin=-2&cvMax=2', '/worlds/{worldId}/fog-overview'];
+const PUSH_REFRESH = {
+  settlement: ['/settlements/{settlementId}', '/worlds/{worldId}/settlements/mine'],
+  armies: ['/worlds/{worldId}/armies', ...FOG],
+  foreignArmies: ['/worlds/{worldId}/armies'],
+  fog: FOG,
+  reports: ['/worlds/{worldId}/reports', '/worlds/{worldId}/army-reports', '/worlds/{worldId}/camp-reports', '/worlds/{worldId}/field-reports', '/worlds/{worldId}/trade-reports'],
+  renown: ['/worlds/{worldId}/renown'],
+  trade: ['/settlements/{settlementId}/trade-offers/board', '/settlements/{settlementId}/trade-offers/mine', '/settlements/{settlementId}/shipments'],
+  worldSettlements: ['/worlds/{worldId}/own-build-orders', '/worlds/{worldId}/own-buildings', '/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements'],
+  camps: ['/worlds/{worldId}/camps'],
+};
+PUSH_REFRESH.resync = [...new Set(Object.values(PUSH_REFRESH).flat())];
+/** PUSH_COALESCE_MS in src/frontend/src/lib/push/pushDispatcher.ts. */
+const PUSH_COALESCE_MS = 250;
+
+/** Counters of every player's push stream, for the report. */
+export const pushStats = { connects: 0, connectFailures: 0, drops: 0, events: {}, refetches: 0 };
+
 export class SimPlayer {
-  constructor({ player, api, template, tickMs = 4000 }) {
+  constructor({ player, api, template, tickMs = 4000, push = false }) {
+    this.push = push;
+    this.pushQueued = new Map(); // url -> 'scheduled' | 'running' | 'rerun'
+    this.stream = null;
     this.player = player;
     this.api = api;
     this.tickMs = tickMs;
@@ -339,8 +375,9 @@ export class SimPlayer {
     this.stopped = false;
   }
 
-  /** Starts after a random 0..tickMs jitter, then every tickMs (LIVE_POLL_MS). */
+  /** Starts after a random 0..tickMs jitter, then every tickMs (LIVE_POLL_MS); with push, also holds the event stream. */
   start() {
+    if (this.push) this.openStream(0);
     const jitter = Math.floor(Math.random() * this.tickMs);
     this.timers.push(
       setTimeout(() => {
@@ -353,6 +390,8 @@ export class SimPlayer {
 
   stop() {
     this.stopped = true;
+    if (this.stream) this.stream.destroy();
+    this.stream = null;
     for (const t of this.timers) {
       clearTimeout(t);
       clearInterval(t);
@@ -371,10 +410,71 @@ export class SimPlayer {
     }
   }
 
+  /** GET /worlds/{id}/events, held open like openEventStream() in src/frontend/src/api/eventStream.ts (reconnects with backoff). */
+  openStream(attempt) {
+    if (this.stopped) return;
+    const retry = () => {
+      if (this.stopped) return;
+      const ms = Math.min(1000 * 2 ** attempt, 30_000) * (0.5 + Math.random() * 0.5);
+      this.timers.push(setTimeout(() => this.openStream(attempt + 1), ms));
+    };
+    this.stream = this.api.stream({
+      path: `${API}/worlds/${this.player.worldId}/events`,
+      client: this.player.userId,
+      token: this.player.token,
+      ownerId: this.player.ownerId,
+      onOpen: (status) => {
+        if (status === 200) pushStats.connects++;
+        else pushStats.connectFailures++;
+      },
+      onEvent: (kind) => {
+        pushStats.events[kind] = (pushStats.events[kind] ?? 0) + 1;
+        this.onPush(kind);
+      },
+      onClose: (failed) => {
+        if (this.stopped) return;
+        pushStats.drops++;
+        if (failed) retry();
+        else this.openStream(0);
+      },
+    });
+  }
+
+  onPush(kind) {
+    for (const path of PUSH_REFRESH[kind] ?? []) {
+      const url = path.split('{settlementId}').join(this.player.settlementId).split('{worldId}').join(this.player.worldId);
+      const state = this.pushQueued.get(url);
+      if (state === 'scheduled' || state === 'rerun') continue;
+      if (state === 'running') {
+        this.pushQueued.set(url, 'rerun'); // trackPoll: an event during the read runs it again
+        continue;
+      }
+      this.pushQueued.set(url, 'scheduled');
+      this.timers.push(setTimeout(() => this.refetch(url), PUSH_COALESCE_MS));
+    }
+  }
+
+  async refetch(url) {
+    if (this.stopped) return;
+    this.pushQueued.set(url, 'running');
+    pushStats.refetches++;
+    try {
+      await this.api.call({ path: url, client: this.player.userId, token: this.player.token, ownerId: this.player.ownerId });
+    } finally {
+      const again = this.pushQueued.get(url) === 'rerun';
+      this.pushQueued.delete(url);
+      if (again && !this.stopped) {
+        this.pushQueued.set(url, 'scheduled');
+        void this.refetch(url);
+      }
+    }
+  }
+
   async fire(entry) {
     try {
       const res = await this.api.call({
         path: entry.resolved,
+        client: this.player.userId,
         token: entry.auth ? this.player.token : undefined,
         ownerId: entry.owner ? this.player.ownerId : undefined,
         headers: entry.etag ? { 'If-None-Match': entry.etag } : {},
@@ -406,6 +506,7 @@ export async function fireBurst({ players, api, windowMs, signal }) {
             const res = await api.call({
               method: 'POST',
               path: `${API}/settlements/${p.settlementId}/builds`,
+              client: p.userId,
               token: p.token,
               ownerId: p.ownerId,
               body: trigger,

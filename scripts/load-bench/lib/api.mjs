@@ -30,6 +30,17 @@ export class Recorder {
   }
 }
 
+/**
+ * A stable private address per simulated player, sent as X-Forwarded-For (the API honours it, see ForwardedHeaders in
+ * Program.cs) so per-address limits (MaxStreamsPerAddress, rate limiters) see one client per player as in production,
+ * not every player behind 127.0.0.1.
+ */
+export function addressFor(client) {
+  let h = 2166136261;
+  for (const ch of String(client)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return `10.${(h >>> 16) & 255}.${(h >>> 8) & 255}.${(h & 253) + 1}`;
+}
+
 export class ApiClient {
   /**
    * @param {object} opts
@@ -37,16 +48,31 @@ export class ApiClient {
    * @param {Recorder} opts.recorder
    * @param {() => string} opts.getPhase phase tag a request gets when it STARTS
    */
-  constructor({ base, recorder, getPhase, timeoutMs = 30_000 }) {
+  constructor({ base, recorder, getPhase, timeoutMs = 30_000, connectionsPerClient = 6 }) {
     this.url = new URL(base);
     this.recorder = recorder;
     this.getPhase = getPhase;
     this.timeoutMs = timeoutMs;
     this.agent = new http.Agent({ keepAlive: true, maxSockets: Infinity, maxFreeSockets: 512 });
+    // One pool per simulated player, capped like a browser's per-host connection limit (HTTP/1.1: 6), so a player's
+    // burst queues on its own connections the way a real client's does instead of opening one socket per request.
+    this.connectionsPerClient = connectionsPerClient;
+    this.clientAgents = new Map();
+  }
+
+  agentFor(client) {
+    if (client === undefined || client === null) return this.agent;
+    let agent = this.clientAgents.get(client);
+    if (!agent) {
+      agent = new http.Agent({ keepAlive: true, maxSockets: this.connectionsPerClient, maxFreeSockets: this.connectionsPerClient });
+      this.clientAgents.set(client, agent);
+    }
+    return agent;
   }
 
   destroy() {
     this.agent.destroy();
+    for (const agent of this.clientAgents.values()) agent.destroy();
   }
 
   /**
@@ -56,7 +82,7 @@ export class ApiClient {
    *
    * @returns {Promise<{status:number, ms:number, headers:object, json:any, text:string, error:string|null, rejection:string|null}>}
    */
-  async call({ method = 'GET', path, token, ownerId, body, headers = {}, label, wantBody = false, phase }) {
+  async call({ method = 'GET', path, token, ownerId, body, headers = {}, label, wantBody = false, phase, client }) {
     const tag = phase ?? this.getPhase();
     const wallStart = Date.now();
     const started = performance.now();
@@ -67,6 +93,7 @@ export class ApiClient {
     };
     if (token) reqHeaders.Authorization = `Bearer ${token}`;
     if (ownerId) reqHeaders['X-Owner-Id'] = ownerId;
+    if (client !== undefined && client !== null) reqHeaders['X-Forwarded-For'] = addressFor(client);
     let payload = null;
     if (body !== undefined) {
       payload = Buffer.from(JSON.stringify(body));
@@ -87,7 +114,7 @@ export class ApiClient {
       try {
         req = http.request(
         {
-          agent: this.agent,
+          agent: this.agentFor(client),
           protocol: this.url.protocol,
           hostname: this.url.hostname,
           port: this.url.port,
@@ -134,6 +161,63 @@ export class ApiClient {
     return { status: raw.status, ms, headers: raw.headers, json, text, error: raw.error, rejection };
   }
 }
+
+/**
+ * Opens a server-sent event stream and keeps reading it. Not recorded as a request sample (it is long-lived); the caller
+ * counts opens, events and closes. Returns an object with destroy().
+ */
+ApiClient.prototype.stream = function stream({ path, token, ownerId, client, onOpen, onEvent, onClose }) {
+  const headers = { Accept: 'text/event-stream' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (ownerId) headers['X-Owner-Id'] = ownerId;
+  if (client !== undefined && client !== null) headers['X-Forwarded-For'] = addressFor(client);
+  let closed = false;
+  let idle = null;
+  const finish = (failed) => {
+    if (closed) return;
+    closed = true;
+    clearTimeout(idle);
+    onClose?.(failed);
+  };
+  const req = http.request(
+    { agent: this.agentFor(client), protocol: this.url.protocol, hostname: this.url.hostname, port: this.url.port, method: 'GET', path, headers },
+    (res) => {
+      onOpen?.(res.statusCode ?? 0);
+      if (res.statusCode !== 200) {
+        res.resume();
+        res.on('end', () => finish(true));
+        return;
+      }
+      res.setEncoding('utf8');
+      let buffer = '';
+      const touch = () => {
+        clearTimeout(idle);
+        idle = setTimeout(() => req.destroy(new Error('silent')), 45_000); // IDLE_TIMEOUT_MS
+      };
+      touch();
+      res.on('data', (chunk) => {
+        touch();
+        buffer += chunk;
+        let at;
+        while ((at = buffer.indexOf('\n\n')) >= 0) {
+          const message = buffer.slice(0, at);
+          buffer = buffer.slice(at + 2);
+          const event = /^event: ?(.*)$/m.exec(message)?.[1]?.trim();
+          if (event && event !== 'ping') onEvent?.(event);
+        }
+      });
+      res.on('end', () => finish(false));
+      res.on('error', () => finish(true));
+      res.on('aborted', () => finish(true));
+    },
+  );
+  req.on('error', () => {
+    onOpen?.(0);
+    finish(true);
+  });
+  req.end();
+  return { destroy: () => { closed = true; clearTimeout(idle); req.destroy(); } };
+};
 
 function decode(buffer, encoding) {
   switch (encoding) {
