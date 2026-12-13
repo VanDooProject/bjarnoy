@@ -99,6 +99,17 @@ public sealed class WorldClaimsState
     private readonly Dictionary<(string Player, Guid Island, int Q, int R), RealmClaimCoverageEntity> _rows;
     private readonly Dictionary<Guid, RealmSettlement> _settled = [];
     private readonly Dictionary<Guid, string> _ownerOf = [];
+
+    // The realms of the world as the groups of this request saw them, and what each settled realm brought: its latest input and
+    // its coverage rows. A later group replaces only its own realm, so the realm another group settled is never overwritten by a
+    // stale view (docs/tech/realm-claims.md, "Per request").
+    private readonly Dictionary<RealmKey, ClaimRealm> _realms = [];
+    private readonly Dictionary<RealmKey, ClaimRealm> _settledRealms = [];
+    private readonly Dictionary<RealmKey, IReadOnlyList<ClaimCoverage>> _settledRows = [];
+    private IReadOnlyCollection<ClaimCoverage> _baseCoverage;
+    private IGiantIndex? _giants;
+    private DateTimeOffset _settledAt;
+    private bool _mergeDirty;
     private readonly HashSet<Guid> _removed = [];
     private WorldClaimStateEntity? _state;
     private RealmClaims? _before;
@@ -115,7 +126,7 @@ public sealed class WorldClaimsState
         WorldId = worldId;
         _rows = rows;
         _state = state;
-        Coverage = [.. rows.Values.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since, r.Held))];
+        _baseCoverage = Coverage = [.. rows.Values.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since, r.Held))];
     }
 
     public Guid WorldId { get; }
@@ -144,29 +155,60 @@ public sealed class WorldClaimsState
     }
 
     /// <summary>
-    /// Takes over what <paramref name="store"/> settled: its members as they are now (<paramref name="members"/>: id and owner), the
-    /// coverage it ended on and the claims it resolved. The first call also keeps the claims as stored, to tell what changed.
+    /// Takes over what <paramref name="store"/> settled: its members as they are now (<paramref name="members"/>: id and owner), and
+    /// its realm's input and coverage rows. Only the realm of this group is replaced; the realms and rows other groups settled
+    /// stay. The first call also keeps the claims as stored, to tell what changed.
     /// </summary>
     public void Settled(LinkedStore store, IEnumerable<(Guid Id, string OwnerId)> members)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(members);
 
-        foreach (var (id, owner) in members)
+        var list = members.ToList();
+        foreach (var (id, owner) in list)
         {
             _settled[id] = store.Outcome(id).Settlement.AsRealmSettlement();
             _ownerOf[id] = owner;
             _removed.Remove(id);
         }
 
-        if (store.Claims is null)
+        if (store.Claims is null || store.ClaimContext is not { } context)
         {
             return;
         }
 
         _before ??= store.InitialClaims;
-        _after = store.Claims;
-        Coverage = store.Coverage;
+        foreach (var other in context.OtherRealms)
+        {
+            _realms.TryAdd(other.Key, other);
+        }
+
+        _settledRealms[context.Key] = new ClaimRealm(context.Key, [.. list.Select(m => _settled[m.Id])]);
+        _settledRows[context.Key] = [.. store.Coverage.Where(c => c.Realm == context.Key)];
+        _giants = store.Giants;
+        _settledAt = _settledAt > store.Cursor ? _settledAt : store.Cursor;
+        _mergeDirty = true;
+        Coverage = Merged();
+    }
+
+    /// <summary>The stored rows of the realms no group settled, and the rows of the realms the groups settled.</summary>
+    private List<ClaimCoverage> Merged() =>
+        [.. _baseCoverage.Where(c => !_settledRows.ContainsKey(c.Realm)), .. _settledRows.Values.SelectMany(rows => rows)];
+
+    /// <summary>
+    /// One resolve over the merged realms with the merged rows as <c>previous</c>: who holds what and which towers connect after all
+    /// groups of the request settled (the realms are the latest each group settled, so the result does not depend on the order the
+    /// groups wrote back in). The rows keep the instants the groups stepped to; only <c>Held</c> is taken from the result.
+    /// </summary>
+    private void ResolveMerged()
+    {
+        var realms = _realms.Values.Where(r => !_settledRealms.ContainsKey(r.Key)).Concat(_settledRealms.Values).ToList();
+        var rows = Merged();
+        var final = RealmClaims.Resolve(realms, rows, _settledAt, _giants!);
+        _after = final;
+        _baseCoverage = Coverage = [.. rows.Select(r => r with { Held = final.Holds(r.Realm, r.Hex) })];
+        _settledRows.Clear();
+        _mergeDirty = false;
     }
 
     /// <summary>
@@ -179,8 +221,23 @@ public sealed class WorldClaimsState
         var claims = RealmClaims.Resolve(realms, Coverage, now, giants);
         _before ??= claims;
         _after = claims;
-        Coverage = claims.Coverage;
+        Authoritative(realms, claims);
         return claims;
+    }
+
+    /// <summary>The coverage of a whole-world resolve replaces what the groups settled so far.</summary>
+    private void Authoritative(IEnumerable<ClaimRealm> realms, RealmClaims claims)
+    {
+        _realms.Clear();
+        foreach (var realm in realms)
+        {
+            _realms[realm.Key] = realm;
+        }
+
+        _settledRealms.Clear();
+        _settledRows.Clear();
+        _mergeDirty = false;
+        _baseCoverage = Coverage = claims.Coverage;
     }
 
     /// <summary>A settlement of this request is gone (a beach camp that was destroyed): the other groups no longer see it.</summary>
@@ -194,12 +251,12 @@ public sealed class WorldClaimsState
     /// A settlement is founded: the claims before it and with it, resolved at the founding instant <paramref name="at"/>. The new
     /// realm's rows are written at that instant.
     /// </summary>
-    internal void Founded(Guid settlementId, string ownerId, RealmClaims before, RealmClaims after)
+    internal void Founded(Guid settlementId, string ownerId, IReadOnlyList<ClaimRealm> realms, RealmClaims before, RealmClaims after)
     {
         _ownerOf[settlementId] = ownerId;
         _before ??= before;
         _after = after;
-        Coverage = after.Coverage;
+        Authoritative(realms, after);
     }
 
     /// <summary>
@@ -212,6 +269,11 @@ public sealed class WorldClaimsState
     /// <returns>Whether the rows or the version changed (the caller then saves).</returns>
     public bool Write()
     {
+        if (_mergeDirty)
+        {
+            ResolveMerged();
+        }
+
         var wanted = new Dictionary<(string Player, Guid Island, int Q, int R), ClaimCoverage>();
         foreach (var c in Coverage)
         {
@@ -431,7 +493,7 @@ public sealed class WorldClaims
 
         var before = RealmClaims.Resolve(realms, state.Coverage, at, giants);
         var after = RealmClaims.Resolve(withFounded, state.Coverage, at, giants);
-        state.Founded(settlementId, ownerId, before, after);
+        state.Founded(settlementId, ownerId, withFounded, before, after);
         state.Write();
     }
 

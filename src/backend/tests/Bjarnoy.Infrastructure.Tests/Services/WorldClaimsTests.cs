@@ -272,6 +272,39 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task Groups_that_write_back_in_the_reverse_order_of_their_load_keep_each_others_settle_step_rows()
+    {
+        // Trade accept: the groups load acceptor (A), then poster (B, who sees A's settle), and write back poster, then acceptor.
+        // A's store never saw B's tower complete; its write-back must not take B's rows away again.
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var b = new RealmKey(KeyOf("owner-b"), islandId);
+
+        await using var db = NewContext();
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        var settlementA = DomainSettlement(
+            IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1), new PlacedBuilding(new HexCoord(-3, 0), BuildingType.Tower, 0)],
+            [TowerOrder(new HexCoord(-3, 0), 4)]);
+        var settlementB = DomainSettlement(
+            IdB, 5, [new PlacedBuilding(new HexCoord(2, 0), BuildingType.Tower, 0)], [TowerOrder(new HexCoord(2, 0), 6)]);
+        var storeA = await SettleGroupAsync(state, a, settlementA, "owner-a", T0.AddMinutes(10));
+        var storeB = await SettleGroupAsync(state, b, settlementB, "owner-b", T0.AddMinutes(10));
+
+        state.Settled(storeB, [(IdB, "owner-b")]);
+        state.Write();
+        state.Settled(storeA, [(IdA, "owner-a")]);
+        state.Write();
+        await db.SaveChangesAsync(Ct);
+
+        await using var check = NewContext();
+        var rows = await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct);
+        Assert.Contains(rows, r => r.PlayerKey == a.Player && r.Q == 0 && r.R == 0 && r.Since == T0.AddMinutes(4));
+        Assert.Contains(rows, r => r.PlayerKey == b.Player && r.Q == 0 && r.R == 0 && r.Since == T0.AddMinutes(6));
+        Assert.Contains(rows, r => r.PlayerKey == b.Player && r.Q == 1 && r.R == 0 && r.Since == T0.AddMinutes(6));
+    }
+
+    [Fact]
     public async Task A_write_that_changes_a_holder_publishes_the_world_list_and_the_owners_whose_hexes_changed()
     {
         var (worldId, islandId) = await SeedAsync();

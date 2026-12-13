@@ -52,7 +52,11 @@ A resolve that only reads (the initial `Relink` of `LinkedStore.Create`, every r
 
 One request can settle more than one group (trade accept: acceptor and poster; world speed retune: every realm). All of
 them share one claims state per world and request (`WorldClaims` is scoped): the second group sees the first group's
-settled realm, and the coverage is written once, at the end, as one diff against the stored rows.
+settled realm, and the coverage is written once, at the end, as one diff against the stored rows. The state keeps, per realm,
+the latest input a group settled and that realm's coverage rows; a group replaces only its own realm, whatever order the groups
+write back in (trade accept loads acceptor then poster and writes back poster then acceptor). `Write` then resolves once more over
+the merged realms with the merged rows as `previous`; holders, connected towers and the `held` flags come from that resolve,
+the rows keep the instants the groups stepped to.
 
 ## Cache
 
@@ -89,8 +93,8 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
 ## Wiring (settle path)
 
 - `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) is scoped: one `WorldClaimsState` per world and request, loaded on first
-  use (the world's coverage rows and its `world_claim_state` row, tracked). The state keeps the coverage the request has settled to so
-  far and the realms the request settled (`Settled`). It drops itself when the change tracker is cleared (a `ConcurrentWriteExecutor`
+  use (the world's coverage rows and its `world_claim_state` row, tracked). The state keeps, per realm, the latest realm input and the coverage
+  rows a group settled (`Settled` replaces only the realms of that group). It drops itself when the change tracker is cleared (a `ConcurrentWriteExecutor`
   retry, a scheduler's next item), so the next use loads the stored rows again. `WorldClaimsStore` is the read side: the realms of a world
   (grouped by `PlayerRealms.PlayerKey` and island; only the columns the claims need: id, owner, island, centre, building type/level/coord)
   and its coverage rows, untracked.

@@ -101,6 +101,12 @@ public sealed class LinkedStore
     /// </summary>
     public RealmClaims? InitialClaims { get; private set; }
 
+    /// <summary>The realm this store resolves and the other realms it resolved against; <see langword="null"/> without a context.</summary>
+    public RealmClaimContext? ClaimContext => _claimContext;
+
+    /// <summary>The giants the claims were resolved with.</summary>
+    public IGiantIndex Giants => _giants;
+
     /// <summary>All member ids, oldest first (<c>FoundedAt</c>, then <c>Id</c>).</summary>
     public IReadOnlyList<Guid> MemberIds => [.. _slots.Select(s => s.Id)];
 
