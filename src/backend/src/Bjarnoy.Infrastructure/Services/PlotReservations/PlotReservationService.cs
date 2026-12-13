@@ -64,6 +64,18 @@ public sealed class PlotReservationService(
 
     private static readonly ConcurrentDictionary<Guid, SemaphoreSlim> WorldLocks = new();
 
+    /// <summary>What the suggestion needs of a green island: where it is and its foundable start positions.</summary>
+    private sealed record FoundingIsland(Guid Id, int Index, int CentreQ, int CentreR, IReadOnlyList<Entities.HexPoint> Foundable);
+
+    /// <summary>
+    /// Every green island of a world with its foundable start positions, kept per world (<see cref="PerWorldCache{T}"/>, cleared on
+    /// reseed by <see cref="WorldIslandCaches.Invalidate"/>): a world's islands do not change between reseeds, and reading them for
+    /// each suggestion pulled every column of every island (tiles, camps, fog chunks) — seconds per call on a full-size world, the
+    /// biggest single database cost under the load benchmark (docs/tech/performance.md).
+    /// </summary>
+    private static readonly PerWorldCache<IReadOnlyList<FoundingIsland>> FoundingIslands =
+        WorldIslandCaches.Register(new PerWorldCache<IReadOnlyList<FoundingIsland>>());
+
     private readonly WorldDbContext _dbContext = dbContext;
     private readonly IPlotReservationStore _store = store;
     private readonly TimeProvider _timeProvider = timeProvider;
@@ -102,9 +114,9 @@ public sealed class PlotReservationService(
         // about why: they're sea to a founding player, endboss-triggered or
         // not — the reveal only ever changes what renders, never what can be
         // founded on.
-        var islands = await _dbContext.Islands
-            .Where(i => i.WorldId == worldId && !i.IsWasted)
-            .ToListAsync(cancellationToken)
+        var dbOptions = WorldIslandCaches.OptionsOf(_dbContext);
+        var islands = await FoundingIslands.GetAsync(
+            worldId, () => WorldIslandCaches.LoadAsync(dbOptions, db => LoadFoundingIslandsAsync(db, worldId)), cancellationToken)
             .ConfigureAwait(false);
         if (islands.Count == 0)
         {
@@ -122,7 +134,7 @@ public sealed class PlotReservationService(
             && !_store.IsBlockedByOtherOwner(worldId, candidate, ownerId, ReservationSpacing);
 
         bool IsStartPosition(Guid islandId, HexCoord candidate) =>
-            islands.Any(i => i.Id == islandId && i.FoundableStartPositions().Any(p => p.Q == candidate.Q && p.R == candidate.R));
+            islands.Any(i => i.Id == islandId && i.Foundable.Any(p => p.Q == candidate.Q && p.R == candidate.R));
 
         (Guid IslandId, HexCoord Plot)? pin = null;
 
@@ -178,7 +190,7 @@ public sealed class PlotReservationService(
         // across the whole island — highlighted hexes the locked preview
         // never draws. Order by hex distance from `plot` instead, so the
         // `.Take` below keeps the ones actually inside that crop.
-        var alternatives = island.FoundableStartPositions()
+        var alternatives = island.Foundable
             .Select(p => new HexCoord(p.Q, p.R))
             .Where(c => c != plot && IsValid(islandId, c))
             .OrderBy(c => c.DistanceTo(plot))
@@ -228,7 +240,7 @@ public sealed class PlotReservationService(
     private (Guid IslandId, HexCoord Plot)? ComputeFreshPin(
         Guid worldId,
         string ownerId,
-        List<Entities.IslandEntity> islands,
+        IReadOnlyList<FoundingIsland> islands,
         Dictionary<Guid, List<Founding.NeighbourSnapshot>> neighboursByIsland,
         Func<Guid, HexCoord, bool> isValid)
     {
@@ -247,7 +259,7 @@ public sealed class PlotReservationService(
 
         foreach (var entry in ordered)
         {
-            foreach (var position in entry.Island.FoundableStartPositions())
+            foreach (var position in entry.Island.Foundable)
             {
                 var candidate = new HexCoord(position.Q, position.R);
                 if (isValid(entry.Island.Id, candidate))
@@ -258,6 +270,22 @@ public sealed class PlotReservationService(
         }
 
         return null;
+    }
+
+    private static async Task<IReadOnlyList<FoundingIsland>> LoadFoundingIslandsAsync(WorldDbContext db, Guid worldId)
+    {
+        var rows = await db.Islands
+            .AsNoTracking()
+            .Where(i => i.WorldId == worldId && !i.IsWasted)
+            .Select(i => new { i.Id, i.Index, i.CentreQ, i.CentreR, i.StartPositions, i.RiverTiles })
+            .ToListAsync(CancellationToken.None)
+            .ConfigureAwait(false);
+
+        return
+        [
+            .. rows.Select(i => new FoundingIsland(
+                i.Id, i.Index, i.CentreQ, i.CentreR, Entities.IslandEntity.WithoutRiverHexes(i.StartPositions, i.RiverTiles))),
+        ];
     }
 
     private async Task<Dictionary<Guid, List<Founding.NeighbourSnapshot>>> LoadNeighboursByIslandAsync(
