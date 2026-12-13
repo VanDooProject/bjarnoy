@@ -452,7 +452,6 @@ public sealed class WorldClaimsTests : IDisposable
         var store = await SettleGroupAsync(
             state, a, DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]), "owner-a", T0.AddMinutes(20));
 
-        await claims.EndingAsync(worldId, endedAt, Ct);
         state.Removed(IdA);
         state.Settled(store, []);
         state.Write();
@@ -472,7 +471,7 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
-    public async Task An_ended_settlement_with_no_settled_group_pushes_from_the_claims_captured_before_it_went_and_resolves_at_the_instant_it_ended()
+    public async Task An_ended_settlement_pushes_from_the_claims_its_group_loaded_and_the_world_resolves_at_the_instant_it_ended()
     {
         // B's second tower on (-3, 0) lies on ground A holds, so it is not connected and covers nothing yet. A's settlement ends at T0+15;
         // B's tower connects then, and the rows of its disc start at that instant.
@@ -498,10 +497,16 @@ public sealed class WorldClaimsTests : IDisposable
         var endedAt = T0.AddMinutes(15);
         await using var db = NewContext(bus);
         var claims = new WorldClaims(db);
-        await claims.EndingAsync(worldId, endedAt, Ct);
+        var state = await claims.StateAsync(worldId, Ct);
+        var store = await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-a"), islandId), DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]),
+            "owner-a", endedAt);
+        state.Removed(IdA);
+        state.Settled(store, []);
+        state.Write();
         db.Settlements.Remove(await db.Settlements.SingleAsync(s => s.Id == IdA, Ct));
         await db.SaveChangesAsync(Ct);
-        Assert.True(await claims.RecomputeWorldAsync(worldId, endedAt, Ct));
+        await claims.RecomputeWorldAsync(worldId, endedAt, Ct);
         await db.SaveChangesAsync(Ct);
 
         Assert.Contains(PushKind.WorldSettlements, bus.BroadcastsIn(worldId));

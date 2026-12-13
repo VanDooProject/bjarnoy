@@ -277,21 +277,6 @@ public sealed class WorldClaimsState
         _baseCoverage = Coverage = claims.Coverage;
     }
 
-    /// <summary>
-    /// Keeps the claims as stored, settlement included, as what the push compares against: call it before a settlement is taken out of
-    /// the request (<see cref="Removed"/>). Does nothing when a settled group already kept the stored claims.
-    /// </summary>
-    public async Task CaptureBeforeAsync(DateTimeOffset at, IGiantIndex giants, CancellationToken cancellationToken)
-    {
-        if (_before is not null)
-        {
-            return;
-        }
-
-        var realms = await OtherRealmsAsync(null, cancellationToken).ConfigureAwait(false);
-        _before = RealmClaims.Resolve(realms, Coverage, at, giants);
-    }
-
     /// <summary>A settlement of this request is gone (a beach camp that was destroyed): the other groups no longer see it.</summary>
     public void Removed(Guid settlementId)
     {
@@ -504,17 +489,6 @@ public sealed class WorldClaims
         {
             entry.State = EntityState.Detached;
         }
-    }
-
-    /// <summary>
-    /// A settlement is about to end at <paramref name="at"/> (a siege or a fallen camp): keeps the world's claims with it, so the write
-    /// that follows its removal pushes the owners whose held hexes change, the ended settlement's owner included.
-    /// </summary>
-    public async Task EndingAsync(Guid worldId, DateTimeOffset at, CancellationToken cancellationToken = default)
-    {
-        var state = await StateAsync(worldId, cancellationToken).ConfigureAwait(false);
-        var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        await state.CaptureBeforeAsync(at, giants, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>

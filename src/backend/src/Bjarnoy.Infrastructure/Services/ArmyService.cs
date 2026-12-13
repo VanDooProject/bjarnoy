@@ -2471,8 +2471,6 @@ public sealed class ArmyService(
         var endedState = session.Store.Outcome(targetId).Settlement;
         if (settlementEnds)
         {
-            // The claims as stored, with the settlement still in them, are what the push after its removal compares against.
-            await _settlementService.CaptureClaimsBeforeEndAsync(campEntity.WorldId, battleInstant, cancellationToken).ConfigureAwait(false);
             session.Drop(targetId);
         }
 
