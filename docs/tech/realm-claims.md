@@ -105,7 +105,9 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   After the settle the group hands its result to the state, so the next group of the request starts from it.
 - `LinkedGroupSession.WriteBackAsync` hands the store to the state again and calls `WorldClaimsState.Write`: the tracked rows are made equal
   to the latest coverage (removed rows deleted, new rows inserted, changed `since` updated, unchanged rows kept), and
-  `world_claim_state.version` gets a fresh value once, when the rows, a holder or a connected tower changed. Calling it again after another group
+  `world_claim_state.version` gets a fresh value once, when the rows, a holder or a connected tower changed, or when a settled realm no longer has
+  the members, centre levels or tower positions and levels it was loaded with, or a settlement was founded (readers' resolved claims hold the
+  members and disc radii too, and a change inside ground the realm already holds moves no row and no holder). Calling it again after another group
   wrote back changes nothing more. A concurrent writer of the same world from the same stored state fails the `UPDATE ... WHERE version = old`
   (`DbUpdateConcurrencyException`), or the insert of the same new row (primary key violation, listed in
   `ConcurrentWriteExecutor.WorldClaimPrimaryKeys`); `ConcurrentWriteExecutor` re-runs the request.

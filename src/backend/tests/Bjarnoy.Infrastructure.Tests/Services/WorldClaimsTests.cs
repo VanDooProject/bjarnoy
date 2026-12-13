@@ -22,6 +22,7 @@ public sealed class WorldClaimsTests : IDisposable
     // The older settlement (smaller id) is B's; A claims first anyway.
     private static readonly Guid IdB = Guid.Parse("00000000-0000-0000-0000-0000000000b1");
     private static readonly Guid IdA = Guid.Parse("00000000-0000-0000-0000-0000000000a2");
+    private static readonly Guid IdNew = Guid.Parse("00000000-0000-0000-0000-0000000000f9");
     private static readonly HexCoord Contested = new(-1, 0);
 
     private readonly PostgresTestServer _postgres;
@@ -216,11 +217,11 @@ public sealed class WorldClaimsTests : IDisposable
         Resources = ResourcePool.Create(ResourceAmounts.Zero, ResourceAmounts.Zero, ResourceAmounts.Zero, T0),
     };
 
-    private static BuildOrder TowerOrder(HexCoord at, int minutes) => new()
+    private static BuildOrder TowerOrder(HexCoord at, int minutes, int level = 3) => new()
     {
         Id = Guid.CreateVersion7(),
         Type = BuildingType.Tower,
-        TargetLevel = 3,
+        TargetLevel = level,
         Coord = at,
         QueuedAt = T0,
         BaseDuration = TimeSpan.FromMinutes(minutes),
@@ -302,6 +303,78 @@ public sealed class WorldClaimsTests : IDisposable
         Assert.Contains(rows, r => r.PlayerKey == a.Player && r.Q == 0 && r.R == 0 && r.Since == T0.AddMinutes(4));
         Assert.Contains(rows, r => r.PlayerKey == b.Player && r.Q == 0 && r.R == 0 && r.Since == T0.AddMinutes(6));
         Assert.Contains(rows, r => r.PlayerKey == b.Player && r.Q == 1 && r.R == 0 && r.Since == T0.AddMinutes(6));
+    }
+
+    [Fact]
+    public async Task A_settlement_founded_inside_the_realms_own_claim_is_seen_by_readers_at_once()
+    {
+        // The new settlement's disc lies inside ground its realm covers and holds already: no row and no holder changes.
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var cache = new ResolvedClaimsCache();
+        await using (var warm = NewContext())
+        {
+            var first = await PlayerRealms.ResolveWorldAsync(warm, worldId, T0, cache: cache, cancellationToken: Ct);
+            Assert.DoesNotContain(IdNew, first.Realms.Keys);
+        }
+
+        await using (var db = NewContext())
+        {
+            var founded = new RealmSettlement(IdNew, new HexCoord(-4, 0), [new PlacedBuilding(new HexCoord(-4, 0), BuildingType.Longhouse, 1)]);
+            var existing = (await WorldClaimsStore.LoadRealmsAsync(db, worldId, cancellationToken: Ct)).Realms.Single(r => r.Key == a);
+            Assert.DoesNotContain(existing.Settlements, s => s.Id == IdNew);
+            await new WorldClaims(db).FoundAsync(worldId, IdNew, "owner-a", a, founded, T0.AddMinutes(5), Ct);
+            db.Settlements.Add(Settlement(IdNew, worldId, islandId, "owner-a", -4));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using var read = NewContext();
+        var after = await PlayerRealms.ResolveWorldAsync(read, worldId, T0.AddMinutes(6), cache: cache, cancellationToken: Ct);
+        Assert.Contains(IdNew, after.Realms.Keys);
+        Assert.True(after.Realms[IdNew].Holds(new HexCoord(-4, 0)));
+    }
+
+    [Fact]
+    public async Task A_tower_level_change_inside_the_realms_own_coverage_updates_the_resolved_disc_radius()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var tower = new HexCoord(-4, 0);
+        await using (var setup = NewContext())
+        {
+            var settlement = await setup.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdA, Ct);
+            settlement.Buildings.Add(new PlacedBuildingEntity { Q = tower.Q, R = tower.R, Type = BuildingType.Tower, Level = 1 });
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await RecomputeAsync(worldId, T0);
+        var cache = new ResolvedClaimsCache();
+        await using (var warm = NewContext())
+        {
+            var first = await PlayerRealms.ResolveWorldAsync(warm, worldId, T0, cache: cache, cancellationToken: Ct);
+            Assert.Contains(first.Realms[IdA].DiscsOf(IdA), d => d.Centre == tower && d.Radius == 1);
+        }
+
+        // The tower grows to level 2: its disc stays inside the longhouse's, so no coverage row and no holder changes.
+        await using (var db = NewContext())
+        {
+            var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+            var settlement = DomainSettlement(
+                IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1), new PlacedBuilding(tower, BuildingType.Tower, 1)],
+                [TowerOrder(tower, 4, 2)]);
+            var store = await SettleGroupAsync(state, a, settlement, "owner-a", T0.AddMinutes(10));
+            Assert.Equal(2, store.Outcome(IdA).Settlement.Buildings.Single(b => b.Coord == tower).Level);
+            state.Settled(store, [(IdA, "owner-a")]);
+            var entity = await db.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdA, Ct);
+            entity.Buildings.Single(b => b.Q == tower.Q && b.R == tower.R).Level = 2;
+            Assert.True(state.Write());
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using var read = NewContext();
+        var after = await PlayerRealms.ResolveWorldAsync(read, worldId, T0.AddMinutes(11), cache: cache, cancellationToken: Ct);
+        Assert.Contains(after.Realms[IdA].DiscsOf(IdA), d => d.Centre == tower && d.Radius == 2);
     }
 
     [Fact]

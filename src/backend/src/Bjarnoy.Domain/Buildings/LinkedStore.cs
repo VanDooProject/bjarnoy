@@ -104,6 +104,9 @@ public sealed class LinkedStore
     /// <summary>The realm this store resolves and the other realms it resolved against; <see langword="null"/> without a context.</summary>
     public RealmClaimContext? ClaimContext => _claimContext;
 
+    /// <summary>The realm as the store was created with it (before anything was settled); <see langword="null"/> without a context.</summary>
+    public ClaimRealm? InitialRealm { get; private set; }
+
     /// <summary>The giants the claims were resolved with.</summary>
     public IGiantIndex Giants => _giants;
 
@@ -133,6 +136,9 @@ public sealed class LinkedStore
         var store = new LinkedStore(slots, speedFactor, terrainAt, giants, claimContext)
         {
             Cursor = slots.Min(s => s.JoinedAt),
+            InitialRealm = claimContext is null
+                ? null
+                : new ClaimRealm(claimContext.Key, [.. slots.Select(s => s.Settlement.AsRealmSettlement())]),
         };
 
         // The first resolve only reads: rows are written by the settle that makes the claim change, at the instant of the event

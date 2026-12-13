@@ -106,6 +106,8 @@ public sealed class WorldClaimsState
     private readonly Dictionary<RealmKey, ClaimRealm> _realms = [];
     private readonly Dictionary<RealmKey, ClaimRealm> _settledRealms = [];
     private readonly Dictionary<RealmKey, IReadOnlyList<ClaimCoverage>> _settledRows = [];
+    private readonly Dictionary<RealmKey, string> _loadedSignatures = [];
+    private bool _foundedHere;
     private IReadOnlyCollection<ClaimCoverage> _baseCoverage;
     private IGiantIndex? _giants;
     private DateTimeOffset _settledAt;
@@ -178,6 +180,11 @@ public sealed class WorldClaimsState
         }
 
         _before ??= store.InitialClaims;
+        if (store.InitialRealm is { } loaded)
+        {
+            _loadedSignatures.TryAdd(loaded.Key, Signature(loaded));
+        }
+
         foreach (var other in context.OtherRealms)
         {
             _realms.TryAdd(other.Key, other);
@@ -190,6 +197,26 @@ public sealed class WorldClaimsState
         _mergeDirty = true;
         Coverage = Merged();
     }
+
+    /// <summary>
+    /// What the claims and every reader of them (<see cref="ResolvedClaimsCache"/>) take from a realm: its members and, per member,
+    /// the buildings that claim (centre building, towers) with their levels.
+    /// </summary>
+    private static string Signature(ClaimRealm realm) =>
+        string.Join(
+            ";",
+            realm.Settlements.OrderBy(s => s.Id).Select(s =>
+                $"{s.Id}@{s.Centre.Q},{s.Centre.R}:" + string.Join(
+                    ",",
+                    s.Buildings
+                        .Where(b => b.Type is BuildingType.Longhouse or BuildingType.BeachCamp or BuildingType.Tower)
+                        .OrderBy(b => b.Coord.Q).ThenBy(b => b.Coord.R).ThenBy(b => b.Type)
+                        .Select(b => $"{(int)b.Type}={b.Coord.Q}/{b.Coord.R}/{b.Level}"))));
+
+    /// <summary>Whether a realm this request settled no longer has the members or claiming buildings it was loaded with.</summary>
+    private bool RealmsChanged() =>
+        _foundedHere || _settledRealms.Any(
+            r => _loadedSignatures.TryGetValue(r.Key, out var loaded) && loaded != Signature(r.Value));
 
     /// <summary>The stored rows of the realms no group settled, and the rows of the realms the groups settled.</summary>
     private List<ClaimCoverage> Merged() =>
@@ -256,6 +283,7 @@ public sealed class WorldClaimsState
         _ownerOf[settlementId] = ownerId;
         _before ??= before;
         _after = after;
+        _foundedHere = true;
         Authoritative(realms, after);
     }
 
@@ -328,7 +356,11 @@ public sealed class WorldClaimsState
         }
 
         var holdersChanged = _before is not null && _after is not null && Differs(_before, _after);
-        if (!changed && !holdersChanged)
+
+        // A settlement that joined the world, or a tower or longhouse that changed level inside ground the realm already covered,
+        // moves neither rows nor holders, yet readers' resolved claims (members, disc radii) are stale.
+        var realmsChanged = RealmsChanged();
+        if (!changed && !holdersChanged && !realmsChanged)
         {
             return false;
         }
