@@ -79,12 +79,12 @@ describe('GuidancePointer', () => {
 
     runFrame();
     expect(rect).not.toHaveBeenCalled();
-    expect(wrapper.get('.chip').element.style.left).toBe('');
+    expect((wrapper.get('.chip').element as HTMLElement).style.left).toBe('');
 
     introMounted.value = false;
     runFrame();
     expect(rect).toHaveBeenCalled();
-    expect(wrapper.get('.chip').element.style.left).not.toBe('');
+    expect((wrapper.get('.chip').element as HTMLElement).style.left).not.toBe('');
 
     wrapper.unmount();
     width.mockRestore();
