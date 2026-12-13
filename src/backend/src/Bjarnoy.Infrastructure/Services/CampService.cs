@@ -44,11 +44,10 @@ public sealed class CampService(WorldDbContext dbContext)
             .Select(w => w.EndbossTriggeredAt != null)
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
 
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && (islandId == null || i.Id == islandId) && (withWasted || !i.IsWasted))
-            .Select(i => new { i.Id, i.Camps })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var layout = await WorldCamps.AllAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var camps = layout
+            .Where(c => (islandId == null || c.IslandId == islandId) && (withWasted || !c.IsWasted))
+            .ToList();
 
         var statesQuery = trackStates ? _dbContext.CampStates : _dbContext.CampStates.AsNoTracking();
         var states = await statesQuery
@@ -58,12 +57,8 @@ public sealed class CampService(WorldDbContext dbContext)
 
         return
         [
-            .. islands.SelectMany(i => i.Camps.Select(c =>
-            {
-                var camp = new Camp(new HexCoord(c.Q, c.R), c.Family, c.Level, (TileOrientation)c.Orientation);
-                return new WorldCamp(
-                    camp, i.Id, stateByHex.TryGetValue(camp.Coord, out var state) ? state : CampState.Pristine(camp, now));
-            })),
+            .. camps.Select(c => new WorldCamp(
+                c.Camp, c.IslandId, stateByHex.TryGetValue(c.Camp.Coord, out var state) ? state : CampState.Pristine(c.Camp, now))),
         ];
     }
 
@@ -121,20 +116,41 @@ public sealed class CampService(WorldDbContext dbContext)
     }
 
     /// <summary>
-    /// The camps that block building at <paramref name="now"/> (<see cref="CampIndex.Blocking"/>): guarded camps and
-    /// Fenrir's brood. A cleared camp's hex is buildable.
+    /// The camp that blocks building on <paramref name="coord"/> at <paramref name="now"/> (<see cref="CampIndex.Blocking"/>):
+    /// a guarded camp or Fenrir's brood. A cleared camp's hex is buildable. It answers for one hex because the build rule only asks
+    /// about the build hex, so it reads that camp's layout (cached), its state row and the realm, never the whole world's camps.
+    /// A camp on a wasted island is hidden (and so blocks nothing) until the world's endboss has triggered, as in <see cref="LoadCampsAsync"/>.
     /// </summary>
-    public async Task<ICampIndex> LoadBlockingIndexAsync(
-        Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default)
+    public async Task<ICampIndex> LoadBlockingIndexAtAsync(
+        Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default)
     {
-        var camps = await LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false);
-        if (camps.Count == 0)
+        var layout = await WorldCamps.AtAsync(_dbContext, worldId, coord, cancellationToken).ConfigureAwait(false);
+        if (layout is null)
         {
             return CampIndex.Empty;
         }
 
+        if (layout.IsWasted)
+        {
+            var revealed = await _dbContext.Worlds
+                .AsNoTracking()
+                .Where(w => w.Id == worldId)
+                .Select(w => w.EndbossTriggeredAt != null)
+                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+            if (!revealed)
+            {
+                return CampIndex.Empty;
+            }
+        }
+
+        var row = await _dbContext.CampStates
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId && s.Q == coord.Q && s.R == coord.R)
+            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        var state = row?.ToDomain() ?? CampState.Pristine(layout.Camp, now);
+
         var realm = await LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
-        return CampIndex.Blocking(camps.Select(c => (c.Camp, c.State)), now, realm.InsideRealm);
+        return CampIndex.Blocking([(layout.Camp, state)], now, realm.InsideRealm);
     }
 
     /// <summary>

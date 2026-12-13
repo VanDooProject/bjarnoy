@@ -101,6 +101,9 @@ public sealed class CampAggressionEndpointsTests : IAsyncLifetime
         var island = await db.Islands.SingleAsync(i => i.Id == setup.IslandId, Ct);
         island.Camps = [.. island.Camps, new CampRecord(hex.Q, hex.R, family, level, 0)];
         await db.SaveChangesAsync(Ct);
+
+        // Camps are cached per world and only change on reseed, which invalidates; planting one straight in the DB must do the same.
+        WorldIslandCaches.Invalidate(setup.WorldId);
     }
 
     private async Task SetCampStateAsync(Guid worldId, HexCoord hex, CampState state)
