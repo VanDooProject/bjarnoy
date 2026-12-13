@@ -131,14 +131,15 @@ public sealed class ArmyService(
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly SettlementService _settlementService = settlementService;
 
-    /// <summary>Settlements a siege changed during the settle in progress; <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
-    private readonly HashSet<Guid> _realmDirty = [];
+    /// <summary>Settlements a siege changed during the settle in progress (dropped with the tracking, like the next two: a retry starts clean); <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
+    private readonly HashSet<Guid> _realmDirty = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
 
     /// <summary>The worlds a beach camp was destroyed in during this request (<see cref="DestroyCampAsync"/>): their realm cache is flushed once the save commits.</summary>
-    private readonly HashSet<Guid> _destroyedInWorlds = [];
+    private readonly HashSet<Guid> _destroyedInWorlds = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
 
     /// <summary>The settlements that ended in this request, with the instant they ended: the claims are resolved at that instant once the delete is saved.</summary>
-    private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements = [];
+    private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements =
+        dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
     private readonly AuthService _authService = authService;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
