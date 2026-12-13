@@ -26,6 +26,20 @@ public sealed class SettlementWriteGate
     }
 
     private readonly Dictionary<Guid, Entry> _entries = [];
+    private readonly bool _enabled;
+
+    public SettlementWriteGate()
+        : this(enabled: true)
+    {
+    }
+
+    private SettlementWriteGate(bool enabled) => _enabled = enabled;
+
+    /// <summary>
+    /// A gate that lets every request straight through: for tests that stand in for a second API instance (which this
+    /// instance's gate never sees) by running a competing write from inside a request that holds the settlement's turn.
+    /// </summary>
+    public static SettlementWriteGate PassThrough() => new(enabled: false);
 
     /// <summary>How many settlements have a request inside or waiting right now (for tests and diagnostics).</summary>
     public int ActiveSettlements
@@ -42,6 +56,12 @@ public sealed class SettlementWriteGate
     /// <summary>Waits for <paramref name="settlementId"/>'s turn; dispose the result to hand the turn on.</summary>
     public async Task<IDisposable> EnterAsync(Guid settlementId, CancellationToken cancellationToken)
     {
+        if (!_enabled)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return NoTurn.Instance;
+        }
+
         Entry entry;
         lock (_entries)
         {
@@ -81,6 +101,15 @@ public sealed class SettlementWriteGate
                 _entries.Remove(settlementId);
                 entry.Semaphore.Dispose();
             }
+        }
+    }
+
+    private sealed class NoTurn : IDisposable
+    {
+        public static readonly NoTurn Instance = new();
+
+        public void Dispose()
+        {
         }
     }
 

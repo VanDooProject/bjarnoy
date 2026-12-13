@@ -55,6 +55,19 @@ public sealed class SettlementWriteGateTests
     }
 
     [Fact]
+    public async Task A_pass_through_gate_never_makes_anyone_wait()
+    {
+        var gate = SettlementWriteGate.PassThrough();
+        var settlement = Guid.NewGuid();
+        using var first = await gate.EnterAsync(settlement, Ct);
+
+        var second = gate.EnterAsync(settlement, Ct);
+        Assert.True(second.IsCompletedSuccessfully);
+        (await second).Dispose();
+        Assert.Equal(0, gate.ActiveSettlements);
+    }
+
+    [Fact]
     public async Task A_caller_that_gives_up_waiting_leaves_the_gate_clean()
     {
         var gate = new SettlementWriteGate();
