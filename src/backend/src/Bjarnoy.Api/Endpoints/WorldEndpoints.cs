@@ -677,6 +677,9 @@ public static class WorldEndpoints
     /// Terrain for a window of the map. Derived from the world's seed on each
     /// call rather than read from a tile table — see <see cref="WorldService"/>.
     /// </summary>
+    /// <summary>How far past a world's radius a tile window may reach and still use the world's cached sampler.</summary>
+    private const int FarWindowMargin = 256;
+
     private static async Task<Results<Ok<TileChunkResponse>, NotFound<ProblemDetails>, ValidationProblem>> GetTiles(
         Guid worldId,
         int qMin,
@@ -684,6 +687,7 @@ public static class WorldEndpoints
         int rMin,
         int rMax,
         WorldService worlds,
+        WorldDbContext db,
         CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
@@ -722,10 +726,16 @@ public static class WorldEndpoints
             return TypedResults.NotFound(WorldNotFoundProblem());
         }
 
-        var bog = await worlds.GetBogOverlayAsync(worldId, cancellationToken);
+        // The cached sampler keeps what it computes for every grid cell it touches, so only a window on the world may use it:
+        // one that reaches far past the rim (all sea) gets a throwaway sampler, as every request did before, and cannot grow
+        // the cache without bound.
+        var rim = world.Radius + FarWindowMargin;
+        var sampler = Math.Max(Math.Max(Math.Abs(qMin), Math.Abs(qMax)), Math.Max(Math.Abs(rMin), Math.Abs(rMax))) <= rim
+            ? await WorldTerrain.UnrevealedSamplerAsync(db, world, cancellationToken)
+            : new TerrainSampler(world.ToGenerationOptions()).WithBogOverlay(await WorldTerrain.OverlayAsync(db, world.Id, cancellationToken));
         IReadOnlyList<TileResponse> tiles =
         [
-            .. WorldService.GetTiles(world, qMin, qMax, rMin, rMax, bog).Select(TileResponse.From),
+            .. WorldService.GetTiles(sampler, qMin, qMax, rMin, rMax).Select(TileResponse.From),
         ];
 
         return TypedResults.Ok(new TileChunkResponse(worldId, qMin, qMax, rMin, rMax, tiles));

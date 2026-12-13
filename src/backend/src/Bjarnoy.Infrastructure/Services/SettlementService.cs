@@ -1719,21 +1719,15 @@ public sealed class SettlementService(
     private async Task<(RiverTileShape? BuildableShape, bool OnRiverTile)> RiverSiteAsync(
         Guid worldId, HexCoord coord, CancellationToken cancellationToken)
     {
-        var riverTileLists = await _dbContext.Islands
-            .Where(i => i.WorldId == worldId)
-            .Select(i => i.RiverTiles)
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
-
-        foreach (var tile in riverTileLists.SelectMany(tiles => tiles))
+        // The world's cached river index (WorldRivers), not every island's river column: reading and deserialising all of
+        // them on every build order was most of a build's cost under load.
+        var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        if (rivers.TileAt(coord) is not { } tile)
         {
-            if (tile.Q == coord.Q && tile.R == coord.R)
-            {
-                return (tile.Width == (int)RiverWidth.River ? (RiverTileShape)tile.Shape : null, true);
-            }
+            return (null, false);
         }
 
-        return (null, false);
+        return (tile.Width == RiverWidth.River ? tile.Shape : null, true);
     }
 
     /// <summary>
@@ -1800,8 +1794,8 @@ public sealed class SettlementService(
 
     /// <summary>
     /// Every giant across every island of <paramref name="worldId"/> (the
-    /// territory rule), built into one lookup — mirrors
-    /// <see cref="RiverSiteAsync"/>'s own whole-world scan, and
+    /// territory rule), built into one lookup, cached per world like
+    /// <see cref="WorldRivers.IndexAsync"/> — mirrors
     /// <c>ArmyService.LoadGiantIndexAsync</c> for the same reason.
     /// </summary>
     public Task<IGiantIndex> LoadGiantIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>

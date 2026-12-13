@@ -32,6 +32,15 @@ public sealed class ConcurrencyRetryEndpointFilter : IEndpointFilter
         // endpoint-build time via the root service provider, which cannot
         // hand out a Scoped service.
         var executor = context.HttpContext.RequestServices.GetRequiredService<ConcurrentWriteExecutor>();
+
+        // Orders that name a settlement take turns on it (SettlementWriteGate): a burst of orders on one settlement then runs
+        // each order once instead of racing, losing and retrying into 409s. Reads (which may settle on read) stay ungated, so
+        // the several reads a page fires at one settlement are not queued behind each other; they keep the version check.
+        using var turn = !HttpMethods.IsGet(context.HttpContext.Request.Method)
+            && context.HttpContext.GetRouteValue("settlementId")?.ToString() is { } raw && Guid.TryParse(raw, out var settlementId)
+            ? await context.HttpContext.RequestServices.GetRequiredService<SettlementWriteGate>()
+                .EnterAsync(settlementId, context.HttpContext.RequestAborted)
+            : null;
         try
         {
             return await executor.ExecuteAsync(

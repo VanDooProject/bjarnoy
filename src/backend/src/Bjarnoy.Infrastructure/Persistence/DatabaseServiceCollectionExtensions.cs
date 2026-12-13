@@ -79,6 +79,7 @@ public static class DatabaseServiceCollectionExtensions
 
         services.AddScoped<DatabaseMigrator>();
         services.AddScoped<ConcurrentWriteExecutor>();
+        services.AddSingleton<SettlementWriteGate>();
 
         return services;
     }
