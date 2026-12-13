@@ -140,6 +140,38 @@ describe('resolveClaims (port of RealmClaims)', () => {
     expect(holderOf(claims, H(3, 0))).toEqual(aIsOlder ? { realm: KEY_A, settlementId: ID_A } : { realm: KEY_B, settlementId: ID_B });
   });
 
+  it('a realm that held a hex keeps it when an earlier coverer becomes adjacent (golden case, as in RealmClaimsTests)', () => {
+    // H = (-2,0) is the western tip of B's tower disc. t0: A holds H's three neighbours but does not cover H. t1: B arrives and
+    // covers H but cannot reach it. t2: A's tower on (-1,-1) reaches H (since 2, later than B's 1): A holds it. t3: A's other
+    // towers fall, B floods in next to H: B covered it first, but A held it and still covers it.
+    const run = new Run();
+    const h = H(-2, 0);
+    const A = (...towers: { q: number; r: number; level: number }[]) => realm(KEY_A, ID_A, H(0, -4), 2, ...towers);
+    const B = () => realm(KEY_B, ID_B, H(6, 0), 2, tower(3, 0, 5));
+    const pocket = [tower(0, -1, 1), tower(0, 0, 1), tower(-1, 1, 1)];
+
+    let claims = run.step(0, A(...pocket));
+    for (const n of [H(-1, 0), H(-1, -1), H(-2, 1)]) expect(claims.holds(KEY_A, n)).toBe(true);
+    expect(claims.holds(KEY_A, h)).toBe(false);
+
+    claims = run.step(1, A(...pocket), B());
+    expect(claims.coverage.some((c) => c.realm === KEY_B && c.q === h.q && c.r === h.r && c.since === 1)).toBe(true);
+    expect(holderOf(claims, h)).toBeUndefined();
+
+    claims = run.step(2, A(...pocket, tower(-1, -1, 1)), B());
+    expect(claims.holds(KEY_A, h)).toBe(true);
+    expect(claims.coverage.some((c) => c.realm === KEY_A && c.q === h.q && c.r === h.r && c.since === 2 && c.held === true)).toBe(true);
+
+    claims = run.step(3, A(tower(-1, -1, 1)), B());
+    expect(claims.holds(KEY_B, H(-2, 1))).toBe(true);
+    expect(claims.holds(KEY_A, h)).toBe(true);
+    expect(claims.holds(KEY_B, h)).toBe(false);
+
+    // A row that only says "A covered it" (not held) does not keep it: B covered it first.
+    const withoutHeld = resolveClaims([A(tower(-1, -1, 1)), B()], claims.coverage.map((c) => ({ ...c, held: false })), 4);
+    expect(withoutHeld.holds(KEY_B, h)).toBe(true);
+  });
+
   it('a giant only partly covered is not held, a fully covered one is', () => {
     const partly = H(3, 0);
     let claims = new Run(giantsAt(partly)).step(0, realm(KEY_A, ID_A, H(0, 0), 2));

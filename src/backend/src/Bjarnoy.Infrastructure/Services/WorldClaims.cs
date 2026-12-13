@@ -83,7 +83,7 @@ public static class WorldClaimsStore
             .AsNoTracking()
             .Where(r => r.WorldId == worldId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return [.. rows.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since))];
+        return [.. rows.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since, r.Held))];
     }
 }
 
@@ -115,7 +115,7 @@ public sealed class WorldClaimsState
         WorldId = worldId;
         _rows = rows;
         _state = state;
-        Coverage = [.. rows.Values.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since))];
+        Coverage = [.. rows.Values.Select(r => new ClaimCoverage(new RealmKey(r.PlayerKey, r.IslandId), new HexCoord(r.Q, r.R), r.Since, r.Held))];
     }
 
     public Guid WorldId { get; }
@@ -230,9 +230,10 @@ public sealed class WorldClaimsState
                     _rows.Remove(key);
                     changed = true;
                 }
-                else if (row.Since != target.Since)
+                else if (row.Since != target.Since || row.Held != target.Held)
                 {
                     row.Since = target.Since;
+                    row.Held = target.Held;
                     changed = true;
                 }
             }
@@ -252,6 +253,7 @@ public sealed class WorldClaimsState
                     Q = key.Q,
                     R = key.R,
                     Since = target.Since,
+                    Held = target.Held,
                 };
                 _dbContext.RealmClaimCoverage.Add(row);
                 _rows[key] = row;

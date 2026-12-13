@@ -843,6 +843,7 @@ internal static class WorldModel
             row.ToTable("realm_claim_coverage");
             row.HasKey(c => new { c.WorldId, c.IslandId, c.Q, c.R, c.PlayerKey });
             row.Property(c => c.PlayerKey).HasMaxLength(250).IsRequired();
+            row.Property(c => c.Held).HasDefaultValue(false);
 
             // A world's rows are read and rewritten together (the primary key starts with the world).
             row.HasOne(c => c.World)

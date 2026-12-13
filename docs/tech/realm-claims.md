@@ -9,9 +9,14 @@ settlement) and `docs/design/economy.md` (towers connect through hexes the realm
 lives. A realm is one player's settlements on one island (`RealmKey(PlayerKey, IslandId)`). Input: every realm of the world
 (all islands: realms of different islands simply compete like any other realms, also over sea hexes) and the stored coverage rows; output: the holder of each hex, connected towers, active discs, and the new coverage rows.
 
-- A coverage row `(realm, hex, since)` exists for every hex the realm's *connected* discs cover, held or not.
-- Rank of a realm on a hex: own beach camp first, then earliest `since`, then older settlement (smallest settlement id), then
-  the realm key. `since` is the stored row's, else `now`.
+- A coverage row `(realm, hex, since, held)` exists for every hex the realm's *connected* discs cover, held or not. `held` says the
+  realm held the hex when the row was written (the resolve that wrote it).
+- Rank of a realm on a hex: own beach camp first, then previous holder (the realm's stored row has `held`), then earliest `since`,
+  then older settlement (smallest settlement id), then the realm key. `since` is the stored row's, else `now`. Who held a hex is
+  stored because it cannot be derived from `since`: a realm that covers a hex earlier than its holder, but was cut off from it
+  by ground another realm held, must not take it from the holder the moment it gets adjacent.
+- The previous holder only keeps a hex if the flood reaches it (the hex is covered by the realm's active discs and touches ground
+  the realm was assigned), so a realm cut off from a hex loses it.
 
 ### Calculation (one pass, always ends)
 
@@ -68,12 +73,12 @@ changed, through `db.Outbox` (`docs/tech/backend.md`, "How an event gets out"). 
 
 ## Storage
 
-- `realm_claim_coverage (world_id, island_id, player_key, q, r, since)`, primary key `(world_id, island_id, q, r, player_key)`
+- `realm_claim_coverage (world_id, island_id, player_key, q, r, since, held)`, primary key `(world_id, island_id, q, r, player_key)`
   (`island_id` is the island of the realm; a player's realms on two islands can cover the same sea hex).
 - `world_claim_state (world_id, version)`: the concurrency token of one world's coverage. Every write of a world's rows bumps
   it; two requests recomputing the same world conflict and `ConcurrentWriteExecutor` retries the loser.
 - Existing worlds: the tables start empty. The first write of a world fills them with `since` = that instant for every
-  realm, so settlement age decides every overlap once; first claim from then on.
+  realm and `held` = false, so settlement age decides every overlap once; first claim from then on.
 
 ## Reading
 

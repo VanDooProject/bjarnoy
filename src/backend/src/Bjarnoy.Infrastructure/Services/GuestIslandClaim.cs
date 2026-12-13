@@ -113,12 +113,14 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                 {
                     target.Since = row.Since;
                 }
+
+                target.Held |= row.Held;
                 continue;
             }
 
             worldDb.RealmClaimCoverage.Add(new RealmClaimCoverageEntity
             {
-                WorldId = row.WorldId, IslandId = row.IslandId, PlayerKey = toKey, Q = row.Q, R = row.R, Since = row.Since,
+                WorldId = row.WorldId, IslandId = row.IslandId, PlayerKey = toKey, Q = row.Q, R = row.R, Since = row.Since, Held = row.Held,
             });
         }
     }

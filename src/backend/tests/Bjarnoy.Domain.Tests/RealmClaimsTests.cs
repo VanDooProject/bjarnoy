@@ -172,6 +172,46 @@ public class RealmClaimsTests
     }
 
     [Fact]
+    public void A_realm_that_held_a_hex_keeps_it_when_an_earlier_coverer_becomes_adjacent()
+    {
+        // Golden case (shared with realmClaims.test.ts). H = (-2,0) is the western tip of B's tower disc.
+        // t0: A (centre (0,-4), towers at (0,-1), (0,0), (-1,1)) holds H's three neighbours (-1,0), (-1,-1), (-2,1) but does not cover H.
+        // t1: B arrives and covers H from now on; B cannot reach it (every neighbour of H is A's), so H stays free.
+        // t2: A's tower on (-1,-1) completes and reaches H: A holds H, since t2 (later than B's t1).
+        // t3: A's other towers fall; the ground around (0,0) and (-2,1) is free, B floods in and is adjacent to H.
+        //     B covered H first, but A held it and still covers it, so A keeps it.
+        var run = new Run();
+        var h = H(-2, 0);
+        ClaimRealm A(params PlacedBuilding[] towers) => Realm(KeyA, IdA, H(0, -4), 2, towers);
+        ClaimRealm B() => Realm(KeyB, IdB, H(6, 0), 2, Tower(3, 0, 5));
+        PlacedBuilding[] pocket = [Tower(0, -1, 1), Tower(0, 0, 1), Tower(-1, 1, 1)];
+
+        var claims = run.Step(0, A(pocket));
+        Assert.True(claims.Holds(KeyA, H(-1, 0)));
+        Assert.True(claims.Holds(KeyA, H(-1, -1)));
+        Assert.True(claims.Holds(KeyA, H(-2, 1)));
+        Assert.False(claims.Holds(KeyA, h));
+
+        claims = run.Step(1, A(pocket), B());
+        Assert.Contains(claims.Coverage, c => c.Realm == KeyB && c.Hex == h && c.Since == T0.AddMinutes(1));
+        Assert.False(claims.TryGetHolder(h, out _, out _), "B covers H but cannot reach it");
+
+        claims = run.Step(2, A([.. pocket, Tower(-1, -1, 1)]), B());
+        Assert.True(claims.Holds(KeyA, h));
+        Assert.Contains(claims.Coverage, c => c.Realm == KeyA && c.Hex == h && c.Since == T0.AddMinutes(2) && c.Held);
+
+        claims = run.Step(3, A(Tower(-1, -1, 1)), B());
+        Assert.True(claims.Holds(KeyB, H(-2, 1)), "B is adjacent to H now");
+        Assert.True(claims.Holds(KeyA, h), "A held H and still covers it");
+        Assert.False(claims.Holds(KeyB, h));
+
+        // A row that only says "A covered it" (not held) does not keep it: B covered it first.
+        var withoutHeld = RealmClaims.Resolve(
+            [A(Tower(-1, -1, 1)), B()], [.. run.Last.Coverage.Select(c => c with { Held = false })], T0.AddMinutes(4), GiantIndex.Empty);
+        Assert.True(withoutHeld.Holds(KeyB, h));
+    }
+
+    [Fact]
     public void A_giant_only_partly_covered_is_not_held()
     {
         var giant = new Giant(H(3, 0), "g", TileOrientation.E);

@@ -8,8 +8,11 @@ public readonly record struct RealmKey(string Player, Guid IslandId);
 /// <summary>One realm as <see cref="RealmClaims"/> sees it. Its age is its smallest settlement id (<see cref="Guid.CompareTo(Guid)"/>).</summary>
 public sealed record ClaimRealm(RealmKey Key, IReadOnlyList<RealmSettlement> Settlements);
 
-/// <summary>A realm reaches a hex and has done so since <paramref name="Since"/>. The rows to store between two resolves.</summary>
-public readonly record struct ClaimCoverage(RealmKey Realm, HexCoord Hex, DateTimeOffset Since);
+/// <summary>
+/// A realm reaches a hex and has done so since <paramref name="Since"/>; <paramref name="Held"/> says the realm held the hex when the
+/// row was written (it keeps it while its claim still reaches it). The rows to store between two resolves.
+/// </summary>
+public readonly record struct ClaimCoverage(RealmKey Realm, HexCoord Hex, DateTimeOffset Since, bool Held = false);
 
 /// <summary>
 /// The first-claim rule for overlapping realms (<c>docs/design/combat.md</c>, <c>docs/design/economy.md</c>): a hex belongs to the
@@ -106,8 +109,8 @@ public sealed class RealmClaims
         public HashSet<HexCoord> Pending { get; } = [];
     }
 
-    /// <summary>Queue priority of a realm on a hex: own beach camp, covered since, realm (age, key), hex.</summary>
-    private readonly record struct Rank(int Camp, DateTimeOffset Since, int RealmIndex, HexCoord Hex);
+    /// <summary>Queue priority of a realm on a hex: own beach camp, previous holder, covered since, realm (age, key), hex.</summary>
+    private readonly record struct Rank(int Camp, int Previous, DateTimeOffset Since, int RealmIndex, HexCoord Hex);
 
     private sealed class RankComparer : IComparer<Rank>
     {
@@ -116,6 +119,8 @@ public sealed class RealmClaims
         public int Compare(Rank x, Rank y)
         {
             var c = x.Camp.CompareTo(y.Camp);
+            if (c != 0) { return c; }
+            c = x.Previous.CompareTo(y.Previous);
             if (c != 0) { return c; }
             c = x.Since.CompareTo(y.Since);
             if (c != 0) { return c; }
@@ -150,15 +155,25 @@ public sealed class RealmClaims
         }
 
         var prevSince = new Dictionary<(RealmKey, HexCoord), DateTimeOffset>();
+        var prevHeld = new HashSet<(RealmKey, HexCoord)>();
         foreach (var row in previous)
         {
             prevSince[(row.Realm, row.Hex)] = row.Since;
+            if (row.Held)
+            {
+                prevHeld.Add((row.Realm, row.Hex));
+            }
         }
 
         var queue = new PriorityQueue<(RealmState Realm, HexCoord Hex), Rank>(RankComparer.Instance);
 
         Rank RankOf(RealmState st, HexCoord h) =>
-            new(st.BeachCamps.Contains(h) ? 0 : 1, prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now, st.Index, h);
+            new(
+                st.BeachCamps.Contains(h) ? 0 : 1,
+                prevHeld.Contains((st.Realm.Key, h)) ? 0 : 1,
+                prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now,
+                st.Index,
+                h);
 
         void Push(RealmState st, HexCoord h)
         {
@@ -301,7 +316,8 @@ public sealed class RealmClaims
                     continue;
                 }
 
-                coverage.Add(new ClaimCoverage(st.Realm.Key, h, prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now));
+                coverage.Add(new ClaimCoverage(
+                    st.Realm.Key, h, prevSince.TryGetValue((st.Realm.Key, h), out var t) ? t : now, st.Assigned.Contains(h)));
             }
 
             foreach (var s in st.Realm.Settlements)

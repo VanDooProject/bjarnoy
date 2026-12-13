@@ -24,6 +24,9 @@ public class RealmClaimCoverageEntity
 
     /// <summary>Since when the realm's claim has covered the hex (game time, <c>RealmClaims</c>' <c>now</c> of the event that made it cover it).</summary>
     public DateTimeOffset Since { get; set; }
+
+    /// <summary>Whether the realm held the hex when the row was written: a previous holder keeps it while its claim still reaches it.</summary>
+    public bool Held { get; set; }
 }
 
 /// <summary>

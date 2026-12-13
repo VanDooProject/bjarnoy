@@ -30,12 +30,16 @@ export interface ClaimRealmInput {
   settlements: readonly ClaimSettlementInput[];
 }
 
-/** A realm reaches a hex and has done so since `since` (any increasing number: a clock or a step counter). */
+/**
+ * A realm reaches a hex and has done so since `since` (any increasing number: a clock or a step counter); `held` says the realm
+ * held the hex when the row was written (it keeps it while its claim still reaches it).
+ */
 export interface ClaimCoverage {
   realm: string;
   q: number;
   r: number;
   since: number;
+  held?: boolean;
 }
 
 /** The holder of one hex: its realm and the realm's oldest settlement whose active disc covers it. */
@@ -84,9 +88,10 @@ interface RealmState {
   covered: Set<string>;
 }
 
-/** One queue entry: the rank key of (realm, hex) — camp, since, settlement age, realm key, hex — and the realm it is for. */
+/** One queue entry: the rank key of (realm, hex) — camp, previous holder, since, settlement age, realm key, hex — and the realm it is for. */
 interface Candidate {
   camp: number;
+  previous: number;
   since: number;
   age: string;
   realmKey: string;
@@ -102,6 +107,7 @@ const compareStrings = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 function compareCandidates(a: Candidate, b: Candidate): number {
   return (
     a.camp - b.camp ||
+    a.previous - b.previous ||
     a.since - b.since ||
     compareStrings(a.age, b.age) ||
     compareStrings(a.realmKey, b.realmKey) ||
@@ -200,7 +206,12 @@ export function resolveClaims(
     .sort((a, b) => compareStrings(a.age, b.age) || compareStrings(a.realm.key, b.realm.key));
 
   const prevSince = new Map<string, number>();
-  for (const row of previous) prevSince.set(`${row.realm}|${hexKey(row.q, row.r)}`, row.since);
+  const prevHeld = new Set<string>();
+  for (const row of previous) {
+    const id = `${row.realm}|${hexKey(row.q, row.r)}`;
+    prevSince.set(id, row.since);
+    if (row.held) prevHeld.add(id);
+  }
 
   for (const st of states) {
     for (const s of [...st.realm.settlements].sort((a, b) => compareStrings(a.id, b.id))) {
@@ -222,7 +233,12 @@ export function resolveClaims(
   const sinceOf = (st: RealmState, key: string) => prevSince.get(`${st.realm.key}|${key}`) ?? now;
   const candidate = (st: RealmState, q: number, r: number): Candidate => {
     const key = hexKey(q, r);
-    return { camp: st.beachCamps.has(key) ? 0 : 1, since: sinceOf(st, key), age: st.age, realmKey: st.realm.key, q, r, state: st };
+    return {
+      camp: st.beachCamps.has(key) ? 0 : 1,
+      previous: prevHeld.has(`${st.realm.key}|${key}`) ? 0 : 1,
+      since: sinceOf(st, key),
+      age: st.age, realmKey: st.realm.key, q, r, state: st,
+    };
   };
 
   const holderRealm = new Map<string, RealmState>();
@@ -274,7 +290,7 @@ export function resolveClaims(
     // keeps its own start time, so "covered longest" can pick it when the holder lets go.
     for (const key of st.covered) {
       const [q, r] = key.split(',').map(Number);
-      coverage.push({ realm: st.realm.key, q: q!, r: r!, since: sinceOf(st, key) });
+      coverage.push({ realm: st.realm.key, q: q!, r: r!, since: sinceOf(st, key), held: assigned.get(st)!.has(key) });
     }
     for (const s of st.realm.settlements) {
       const list = centreClaimDiscs({ q: s.q, r: s.r }, s.level, s.isBeachCamp === true);
