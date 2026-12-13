@@ -14,6 +14,15 @@ public static class DatabaseServiceCollectionExtensions
     public const string ConnectionName = "gamedb";
 
     /// <summary>
+    /// The connection pool size when the connection string sets none. Npgsql's own default (100) equals PostgreSQL's default
+    /// <c>max_connections</c> (100), so under a burst the pool plus the push channel's connections ran the server out of
+    /// connections (<c>53300: sorry, too many clients already</c>, answered as 5xx). In the load benchmark pools of 30 and 12
+    /// served bursts faster than 100 and without those errors (<c>docs/tech/performance.md</c>, "API under load"). A connection
+    /// string that sets <c>Maximum Pool Size</c> keeps its own value.
+    /// </summary>
+    public const int DefaultMaxPoolSize = 30;
+
+    /// <summary>
     /// Registers <see cref="GameDbContext"/> and <see cref="WorldDbContext"/> against PostgreSQL, along with the migrator and the
     /// <see cref="ConcurrentWriteExecutor"/> that endpoints wrap writes in.
     /// </summary>
@@ -34,8 +43,7 @@ public static class DatabaseServiceCollectionExtensions
 
         var options = configuration.GetSection(DatabaseOptions.SectionName).Get<DatabaseOptions>()
             ?? new DatabaseOptions();
-        var connectionString = ResolveConnectionString(configuration, options);
-        ValidateConnectionString(connectionString);
+        var connectionString = WithDefaultPoolSize(ResolveConnectionString(configuration, options));
 
         // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it. The in-process bus is
         // the node's local fan-out in both modes; with Push:Bus=PgNotify the events reach it through the database (NOTIFY/LISTEN)
@@ -118,11 +126,13 @@ public static class DatabaseServiceCollectionExtensions
     /// reported here, naming the setting, rather than surfacing later as a
     /// driver error from deep inside the migrator.
     /// </summary>
-    private static void ValidateConnectionString(string connectionString)
+    /// <remarks>Also sets <see cref="DefaultMaxPoolSize"/> when the connection string has no pool size of its own.</remarks>
+    internal static string WithDefaultPoolSize(string connectionString)
     {
+        NpgsqlConnectionStringBuilder builder;
         try
         {
-            _ = new NpgsqlConnectionStringBuilder(connectionString);
+            builder = new NpgsqlConnectionStringBuilder(connectionString);
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException)
         {
@@ -134,6 +144,17 @@ public static class DatabaseServiceCollectionExtensions
                 + $"{DatabaseOptions.SectionName}:ConnectionString is in effect.",
                 ex);
         }
+
+        // NpgsqlConnectionStringBuilder answers ContainsKey for every keyword it knows, set or not: look at what the string itself names.
+        var named = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = connectionString }.Keys
+            .Cast<string>()
+            .Select(k => k.Replace(" ", string.Empty, StringComparison.Ordinal));
+        if (!named.Any(k => k.Equals("MaximumPoolSize", StringComparison.OrdinalIgnoreCase) || k.Equals("MaxPoolSize", StringComparison.OrdinalIgnoreCase)))
+        {
+            builder.MaxPoolSize = DefaultMaxPoolSize;
+        }
+
+        return builder.ConnectionString;
     }
 }
 
