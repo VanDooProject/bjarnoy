@@ -12,7 +12,7 @@ records frame times. Output: `results.json` and `summary.md`.
 | --- | --- |
 | Backend latency / throughput | Every request of the load generator, per phase and per normalised route: p50/p90/p95/p99/max, req/s, status counts, errors (network or 30 s timeout), 5xx. |
 | Build bursts | Every settlement fires `--burst` (60) `POST /settlements/{id}/builds` over `--burst-window` (3 s), all at the same instant. Per burst: accepted, 409 rejections by `rejection` reason, 5xx, first-to-last response time. |
-| Server resources | Whole-machine CPU every 2 s (`os.cpus()`, other programs included), API process CPU and working set every 1 s (a PowerShell child polling `Get-Process`), Postgres via `docker stats` every 2 s (or the sum of the `postgres` processes with `-PgBin`). |
+| Server resources | Whole-machine CPU every 2 s (`os.cpus()`, other programs included), API process CPU and working set every 1 s (a PowerShell child polling `Get-Process` on Windows, `/proc/<pid>` on Linux), Postgres via `docker stats` every 2 s (or the sum of the `postgres` processes with `-PgBin`). |
 | Push stream | Streams opened, refused and closed, events received per kind, refetches they caused. |
 | Frontend frames | In-page `requestAnimationFrame` sampler (median, MAD, p95, p99, max, fps, frames over 50 and 100 ms), long tasks, JS heap. |
 | Browser's own requests | Timing of the real frontend's API calls per phase (what the player's polls cost under load). |
@@ -80,7 +80,16 @@ powershell -File scripts\load-bench\stack.ps1 -Stop
 `--base <url>`, `--stack <file>`, `--users 50` (besides the browser player, who is player 0), `--burst 60`,
 `--burst-window 3000` (ms), `--bursts 3`, `--phase-seconds 60`, `--out <dir>` (default
 `scripts/load-bench/results/<ISO timestamp>/`, git-ignored), `--headless` (default is headed so the browser uses the real
-GPU), `--no-browser`, `--no-push`, `--channel <chrome|msedge>`, `--setup-concurrency 8`. Ctrl+C stops cleanly and writes partial results
+GPU), `--no-browser`, `--no-push`, `--channel <chrome|msedge>`, `--setup-concurrency 8`.
+`--new-worlds <n>` (default 0: all players in one existing joinable world) creates n worlds through `POST /admin/worlds`,
+waits until each is `active` and joinable (10 min timeout, a failed generation aborts the run with its `creationError`) and
+spreads the players round-robin over them; every player's polls, push stream and orders use its own world, and all worlds
+are recorded in `meta.worlds`. `--world-radius <r>` sets their radius (default: the API's default), `--world-max-players <m>`
+their capacity (default `ceil(users / n) + 10`). `--order-every <s>` (default 0 = off): during the `players` phase every
+player posts one build order every s seconds (first after a random 0..s jitter), taken round-robin from its burst triggers;
+the summary gets a "Steady build orders" section (sent, accepted, rejections by reason, 5xx, network errors, p50/p95/p99 and
+the share answered within 1 s and 5 s). The burst table shows the same two shares. Founding retries up to 8 rounds with a
+100-600 ms backoff, for many players founding at once. Ctrl+C stops cleanly and writes partial results
 (press it twice to quit at once). A player whose setup fails is logged and skipped; the summary says how many ran.
 
 Keep the headed browser window visible and unoccluded and do not touch it during the run.

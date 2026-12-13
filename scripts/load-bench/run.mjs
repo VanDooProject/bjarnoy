@@ -19,12 +19,13 @@ import {
   loadCatalogue,
   loginAdmin,
   pickWorld,
+  createWorlds,
   regrantAll,
   setupAll,
   tallyBurst,
   templateFromBrowser,
 } from './lib/players.mjs';
-import { buildFrameStats, buildRequestStats, buildServerStats, renderSummary } from './lib/report.mjs';
+import { buildFrameStats, buildRequestStats, buildSteadyStats, buildServerStats, renderSummary } from './lib/report.mjs';
 import { DockerSampler, MachineSampler, NativePgSampler, ProcessSampler, machineInfo } from './lib/server-stats.mjs';
 import { log, randomHex, sleep } from './lib/util.mjs';
 
@@ -47,13 +48,17 @@ const DEFAULTS = {
   'no-push': false,
   channel: null,
   'setup-concurrency': 8,
+  'new-worlds': 0,
+  'world-radius': null,
+  'world-max-players': null,
+  'order-every': 0,
   'admin-user': null,
   'admin-password': null,
   pid: null,
   help: false,
 };
 const BOOLEAN = new Set(['headless', 'no-browser', 'no-push', 'help']);
-const NUMBER = new Set(['users', 'burst', 'burst-window', 'bursts', 'phase-seconds', 'setup-concurrency', 'pid']);
+const NUMBER = new Set(['users', 'burst', 'burst-window', 'bursts', 'phase-seconds', 'setup-concurrency', 'pid', 'new-worlds', 'world-radius', 'world-max-players', 'order-every']);
 
 function parseArgs(argv) {
   const args = { ...DEFAULTS };
@@ -94,6 +99,10 @@ const HELP = `node scripts/load-bench/run.mjs [flags]
   --no-push                players do not hold GET /worlds/{id}/events (for a backend from before the push channel)
   --channel <name>         use an installed browser (chrome, msedge) instead of Playwright's Chromium
   --setup-concurrency <n>  parallel player setups (default 8)
+  --new-worlds <n>         create n worlds (admin API) and spread the players round-robin over them (default 0: one existing joinable world)
+  --world-radius <r>       radius of the created worlds (default: the API's default)
+  --world-max-players <m>  max players of each created world (default ceil(users / n) + 10)
+  --order-every <s>        during the players phase every player posts one build order every s seconds (default 0 = off)
   --admin-user/--admin-password/--pid   when there is no stack file`;
 
 // ------------------------------------------------------------------------------------------------ main
@@ -175,6 +184,7 @@ async function main() {
     git: gitCommit(),
     machine: machineInfo(),
     world: null,
+    worlds: [],
     players: { requested: args.users + 1, ready: 0, failed: [] },
     browser: { enabled: !args['no-browser'], headless: args.headless, version: null, webglRenderer: null },
     pollTemplate: null,
@@ -198,16 +208,29 @@ async function main() {
     if (health.status !== 200) throw new Error(`GET /health answered ${health.status} ${health.error ?? ''}: is the stack up?`);
 
     const adminToken = await loginAdmin(api, stack);
-    const world = await pickWorld(api, adminToken);
-    meta.world = world;
+    let worlds;
+    if (args['new-worlds'] > 0) {
+      const n = args['new-worlds'];
+      worlds = await createWorlds(api, adminToken, {
+        count: n,
+        radius: args['world-radius'],
+        maxPlayers: args['world-max-players'] ?? Math.ceil((args.users + 1) / n) + 10,
+        runId,
+        log,
+      });
+    } else {
+      worlds = [await pickWorld(api, adminToken)];
+    }
+    meta.world = worlds[0];
+    meta.worlds = worlds;
     const catalogue = await loadCatalogue(api);
-    log(`world ${world.name} (${world.id}), ${catalogue.placeable.length} placeable level-1 buildings`);
+    log(`${worlds.length} world(s): ${worlds.map((w) => `${w.name} (${w.id})`).join(', ')}; ${catalogue.placeable.length} placeable level-1 buildings`);
 
     const RESOURCES = 1e6;
     const setupStart = Date.now();
     log(`setting up ${args.users + 1} players (concurrency ${args['setup-concurrency']})`);
     const result = await setupAll(
-      { api, adminToken, world, runId, catalogue, burstSize: args.burst, resources: RESOURCES },
+      { api, adminToken, worlds, runId, catalogue, burstSize: args.burst, resources: RESOURCES },
       args.users + 1,
       args['setup-concurrency'],
       log,
@@ -280,12 +303,16 @@ async function main() {
 
     simPlayers = players
       .filter((p) => p !== browserPlayer)
-      .map((player) => new SimPlayer({ player, api, template, push: !args['no-push'] }));
+      .map((player) => new SimPlayer({ player, api, template, push: !args['no-push'], orderEverySeconds: args['order-every'] }));
 
     if (!signal.aborted) {
       await setPhase('players', `${simPlayers.length} polling players, ${args['phase-seconds']} s`);
-      simPlayers.forEach((s) => s.start());
+      simPlayers.forEach((s) => {
+        s.start();
+        s.startOrders();
+      });
       await sleep(phaseMs, signal);
+      simPlayers.forEach((s) => s.stopOrders());
     }
 
     for (let k = 1; k <= args.bursts && !signal.aborted; k++) {
@@ -344,6 +371,7 @@ async function main() {
       requests: requestStats,
       browserRequests: { byPhase: browserStats.byPhase, byLabel: browserStats.byLabel },
       bursts,
+      steadyOrders: args['order-every'] > 0 ? buildSteadyStats(recorder.samples) : null,
       server: buildServerStats({ processSamples: processSampler?.samples ?? [], dockerSamples: dockerSampler.samples, machineSamples: machineSampler.samples }),
       frames: buildFrameStats(frames, phases),
       eventLoop,

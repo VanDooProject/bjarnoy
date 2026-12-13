@@ -35,14 +35,41 @@ export class ProcessSampler {
     this.scriptDir = scriptDir;
     this.samples = [];
     this.child = null;
+    this.timer = null;
     this.buffer = '';
     this.stderr = '';
   }
 
   start() {
+    if (process.platform !== 'win32') {
+      this.startProc();
+      return;
+    }
     const file = path.join(this.scriptDir, 'server-sampler.ps1');
     fs.writeFileSync(file, PS_SCRIPT(this.pid), 'utf8');
     this.spawnScript(file);
+  }
+
+  /** Linux: sample /proc/<pid>/stat and /status once a second (same sample fields as the PowerShell sampler). */
+  startProc() {
+    const tck = 100; // USER_HZ; 100 on every Linux we run on
+    const cores = os.cpus().length;
+    const read = () => {
+      const f = fs.readFileSync(`/proc/${this.pid}/stat`, 'utf8').split(') ')[1].split(' ');
+      const st = fs.readFileSync(`/proc/${this.pid}/status`, 'utf8');
+      return { cpu: (+f[11] + +f[12]) / tck, rss: +/VmRSS:\s+(\d+)/.exec(st)[1] / 1024, thr: +/Threads:\s+(\d+)/.exec(st)[1], t: performance.now() / 1000 };
+    };
+    let prev = read();
+    this.timer = setInterval(() => {
+      try {
+        const c = read();
+        const busy = (c.cpu - prev.cpu) / (c.t - prev.t);
+        prev = c;
+        this.samples.push({ t: Date.now(), cpuCores: busy, cpuPct: (100 * busy) / cores, wsMB: c.rss, threads: c.thr, phase: this.getPhase() });
+      } catch (e) {
+        this.stderr += String(e);
+      }
+    }, 1000);
   }
 
   spawnScript(file) {
@@ -76,6 +103,8 @@ export class ProcessSampler {
   }
 
   stop() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
     if (this.child && !this.child.killed) this.child.kill();
     this.child = null;
   }

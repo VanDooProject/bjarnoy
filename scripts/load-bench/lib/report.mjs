@@ -51,6 +51,28 @@ export function buildRequestStats(samples, phases) {
   return { byPhase, byLabel };
 }
 
+/** Steady build orders (--order-every): outcome counts and latency of every `builds-steady` request. */
+export function buildSteadyStats(samples) {
+  const list = samples.filter((s) => s.label === 'builds-steady');
+  const done = list.filter((s) => s.status > 0 && !s.error);
+  const d = distribution(done.map((s) => s.ms));
+  const share = (ms) => (list.length > 0 ? done.filter((s) => s.ms <= ms).length / list.length : NaN);
+  return {
+    sent: list.length,
+    accepted: list.filter((s) => s.status >= 200 && s.status < 300).length,
+    rejected: countBy(list.filter((s) => s.status === 409), (s) => s.rejection ?? 'unknown'),
+    otherStatus: countBy(done.filter((s) => s.status >= 300 && s.status !== 409 && s.status < 500), (s) => String(s.status)),
+    serverErrors: list.filter((s) => s.status >= 500).length,
+    networkErrors: list.filter((s) => s.status === 0 || s.error).length,
+    p50: d.p50,
+    p95: d.p95,
+    p99: d.p99,
+    max: d.max,
+    within1s: share(1000),
+    within5s: share(5000),
+  };
+}
+
 export function buildFrameStats(collector, phases) {
   const out = {};
   for (const p of phases) {
@@ -80,6 +102,7 @@ export function buildServerStats({ processSamples, dockerSamples, machineSamples
 
 // ------------------------------------------------------------------------------------------------ markdown
 
+const pct = (v) => (typeof v === 'number' && Number.isFinite(v) ? `${(100 * v).toFixed(1)} %` : '-');
 const fmt = (v, digits = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(digits) : '-');
 export function round(v, digits = 1) {
   const f = 10 ** digits;
@@ -103,7 +126,7 @@ export function renderSummary(r) {
   out.push(`# Load benchmark ${m.runId}`, '');
   out.push(
     `- Started ${m.startedAt}, finished ${m.finishedAt ?? 'n/a'}${m.aborted ? ' (**aborted: partial results**)' : ''}`,
-    `- Commit \`${m.git}\`, world \`${m.world?.name ?? '?'}\` (${m.world?.id ?? '?'})`,
+    `- Commit \`${m.git}\`, ${(m.worlds?.length ?? 0) > 1 ? `${m.worlds.length} worlds: ${m.worlds.map((w) => `\`${w.name}\` (${w.id})`).join(', ')}` : `world \`${m.world?.name ?? '?'}\` (${m.world?.id ?? '?'})`}`,
     `- Players: ${m.players.ready} ready of ${m.players.requested} requested${m.players.failed.length ? `, ${m.players.failed.length} failed setup` : ''}; ` +
       `browser player: ${m.browser.enabled ? `yes (${m.browser.version}, headless=${m.browser.headless})` : 'no'}`,
     `- Machine: ${m.machine.os}, ${m.machine.cpuModel}, ${m.machine.logicalCores} logical cores, ${m.machine.totalRamGB} GB RAM, node ${m.machine.node}`,
@@ -169,7 +192,7 @@ export function renderSummary(r) {
     const reasons = [...new Set(r.bursts.flatMap((b) => Object.keys(b.rejected)))].sort();
     out.push(
       table(
-        ['Burst', 'settlements', 'fired', 'accepted', ...reasons.map((x) => `rej ${x}`), 'other status', '5xx', 'net errors', 'first-to-last response ms', 'first request to last response ms'],
+        ['Burst', 'settlements', 'fired', 'accepted', ...reasons.map((x) => `rej ${x}`), 'other status', '5xx', 'net errors', 'within 1 s', 'within 5 s', 'first-to-last response ms', 'first request to last response ms'],
         r.bursts.map((b) => [
           b.k,
           b.settlements,
@@ -179,9 +202,24 @@ export function renderSummary(r) {
           statusText(b.otherStatus),
           b.serverErrors,
           b.networkErrors,
+          pct(b.within1s),
+          pct(b.within5s),
           fmt(b.firstToLastResponseMs, 0),
           fmt(b.firstRequestToLastResponseMs, 0),
         ]),
+      ),
+      '',
+    );
+  }
+
+  // ---- steady orders
+  if (r.steadyOrders) {
+    const s = r.steadyOrders;
+    out.push('## Steady build orders (players phase, --order-every)', '');
+    out.push(
+      table(
+        ['sent', 'accepted', 'rejections', 'other status', '5xx', 'net errors', 'p50 ms', 'p95 ms', 'p99 ms', 'max ms', 'within 1 s', 'within 5 s'],
+        [[s.sent, s.accepted, statusText(s.rejected), statusText(s.otherStatus), s.serverErrors, s.networkErrors, fmt(s.p50), fmt(s.p95), fmt(s.p99), fmt(s.max), pct(s.within1s), pct(s.within5s)]],
       ),
       '',
     );

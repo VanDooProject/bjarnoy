@@ -6,6 +6,7 @@ import { pool, randomHex, seededRandom, sleep } from './util.mjs';
 
 const API = '/api/v1';
 export const BUILDS_LABEL = 'POST /settlements/{id}/builds';
+export const STEADY_LABEL = 'builds-steady';
 
 // ---------------------------------------------------------------------------------------------- admin / world
 
@@ -32,6 +33,44 @@ export async function pickWorld(api, adminToken) {
     }
   }
   throw new Error('no joinable world found (is the stack up and the default world seeded?)');
+}
+
+/**
+ * Creates `count` worlds through POST /admin/worlds (202, generated in the background) and waits until each is 'active'
+ * and listed as joinable. Throws with the world's creationError, or on timeout.
+ */
+export async function createWorlds(api, adminToken, { count, radius, maxPlayers, runId, timeoutMs = 600_000, log = () => {} }) {
+  const created = [];
+  for (let i = 0; i < count; i++) {
+    const body = { name: `Bench ${runId} ${i + 1}`, maxPlayers };
+    if (radius) body.radius = radius;
+    const res = await api.call({ method: 'POST', path: `${API}/admin/worlds`, token: adminToken, body, wantBody: true });
+    if (res.status !== 202 || !res.json?.id) {
+      throw new Error(`create world ${i + 1} failed: ${res.status} ${res.error ?? res.text.slice(0, 300)}`);
+    }
+    created.push({ id: res.json.id, name: res.json.name });
+  }
+  log(`created ${count} world(s), waiting for map generation`);
+  const deadline = Date.now() + timeoutMs;
+  const ready = new Map();
+  while (ready.size < created.length) {
+    if (Date.now() > deadline) {
+      const waiting = created.filter((w) => !ready.has(w.id)).map((w) => w.name);
+      throw new Error(`worlds not ready after ${Math.round(timeoutMs / 1000)} s: ${waiting.join(', ')}`);
+    }
+    await sleep(2000);
+    const list = await api.call({ path: `${API}/admin/worlds`, token: adminToken, wantBody: true });
+    if (list.status !== 200 || !Array.isArray(list.json)) continue;
+    const joinable = await api.call({ path: `${API}/worlds/joinable`, token: adminToken, wantBody: true });
+    const joinableIds = new Set(Array.isArray(joinable.json) ? joinable.json.filter((w) => w.joinable !== false).map((w) => w.id) : []);
+    for (const w of created) {
+      const info = list.json.find((x) => x.id === w.id);
+      if (!info || ready.has(w.id)) continue;
+      if (info.status === 'failed') throw new Error(`world ${w.name} failed to generate: ${info.creationError ?? 'no error given'}`);
+      if (info.status === 'active' && joinableIds.has(w.id)) ready.set(w.id, { id: w.id, name: w.name, freeSlots: info.maxPlayers - info.playerCount, maxPlayers: info.maxPlayers });
+    }
+  }
+  return created.map((w) => ready.get(w.id));
 }
 
 export async function loadCatalogue(api) {
@@ -122,7 +161,8 @@ export function buildTriggers({ centre, tiles, occupied, catalogue, count, seed 
  * `timings` collects per-step wall times for the setup table.
  */
 export async function setupPlayer(ctx, index) {
-  const { api, adminToken, world, runId, catalogue, burstSize, resources } = ctx;
+  const { api, adminToken, worlds, runId, catalogue, burstSize, resources } = ctx;
+  const world = worlds[index % worlds.length]; // round-robin over the worlds
   const timings = [];
   const step = async (name, fn) => {
     const t0 = performance.now();
@@ -192,7 +232,8 @@ export async function setupPlayer(ctx, index) {
 async function foundSettlement({ api, world, token, ownerId, userName, runId, index }) {
   const retryable = new Set(['PlotTaken', 'TooCloseToNeighbour', 'PlotReserved']);
   let lastRejection = 'none';
-  for (let round = 0; round < 4; round++) {
+  for (let round = 0; round < 8; round++) {
+    if (round > 0) await sleep(100 + Math.random() * 500); // neighbours founding at the same time: back off, ask again
     const sug = await api.call({
       path: `${API}/worlds/${world.id}/plot-suggestion`,
       token,
@@ -357,7 +398,9 @@ const PUSH_COALESCE_MS = 250;
 export const pushStats = { connects: 0, connectFailures: 0, drops: 0, events: {}, refetches: 0 };
 
 export class SimPlayer {
-  constructor({ player, api, template, tickMs = 4000, push = false }) {
+  constructor({ player, api, template, tickMs = 4000, push = false, orderEverySeconds = 0 }) {
+    this.orderEveryMs = orderEverySeconds * 1000;
+    this.orderCursor = 0;
     this.push = push;
     this.pushQueued = new Map(); // url -> 'scheduled' | 'running' | 'rerun'
     this.stream = null;
@@ -388,7 +431,42 @@ export class SimPlayer {
     );
   }
 
+  /** One build order every `orderEveryMs` (first after a random 0..orderEveryMs jitter), round-robin over the player's burst triggers. */
+  startOrders() {
+    if (!(this.orderEveryMs > 0) || this.player.triggers.length === 0) return;
+    this.orderTimers = [
+      setTimeout(() => {
+        if (this.stopped) return;
+        void this.postOrder();
+        this.orderTimers.push(setInterval(() => void this.postOrder(), this.orderEveryMs));
+      }, Math.random() * this.orderEveryMs),
+    ];
+  }
+
+  stopOrders() {
+    for (const t of this.orderTimers ?? []) {
+      clearTimeout(t);
+      clearInterval(t);
+    }
+    this.orderTimers = [];
+  }
+
+  async postOrder() {
+    const p = this.player;
+    const trigger = p.triggers[this.orderCursor++ % p.triggers.length];
+    await this.api.call({
+      method: 'POST',
+      path: `${API}/settlements/${p.settlementId}/builds`,
+      client: p.userId,
+      token: p.token,
+      ownerId: p.ownerId,
+      body: trigger,
+      label: STEADY_LABEL,
+    });
+  }
+
   stop() {
+    this.stopOrders();
     this.stopped = true;
     if (this.stream) this.stream.destroy();
     this.stream = null;
@@ -540,6 +618,9 @@ export function tallyBurst(burst) {
     else tally.otherStatus[o.status] = (tally.otherStatus[o.status] ?? 0) + 1;
     if (o.status >= 500) tally.serverErrors += 1;
   }
+  const within = (ms) => burst.outcomes.filter((o) => !o.error && o.status > 0 && o.end - o.start <= ms).length;
+  tally.within1s = tally.fired > 0 ? within(1000) / tally.fired : NaN;
+  tally.within5s = tally.fired > 0 ? within(5000) / tally.fired : NaN;
   const ends = burst.outcomes.map((o) => o.end);
   const starts = burst.outcomes.map((o) => o.start);
   if (ends.length > 0) {
