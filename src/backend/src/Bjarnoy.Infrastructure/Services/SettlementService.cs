@@ -1195,7 +1195,7 @@ public sealed class SettlementService(
             shrineGodsElsewhereOnIsland: shrineGodsElsewhereOnIsland,
             islandSoil: islandSoil,
             giants: buildGiants,
-            camps: await LoadCampIndexAsync(booking.WorldId, now, cancellationToken).ConfigureAwait(false),
+            camps: await LoadCampIndexAsync(booking.WorldId, coord, now, cancellationToken).ConfigureAwait(false),
             endgameSites: await LoadEndgameSiteIndexAsync(booking.WorldId, cancellationToken).ConfigureAwait(false),
             bogKindAt: await WorldTerrain.BogKindAtAsync(_dbContext, booking.WorldId, coord, cancellationToken).ConfigureAwait(false),
             palisades: type is BuildingType.Palisade or BuildingType.PalisadeGate
@@ -1802,25 +1802,16 @@ public sealed class SettlementService(
         WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
-    /// The world's <em>blocking</em> wildlife camps as of <paramref name="now"/>, built into one lookup for the build rule:
-    /// camps that still have beasts (a cleared camp's hex is buildable) plus Fenrir's brood always — see
-    /// <see cref="CampIndex.Blocking"/>.
+    /// The <em>blocking</em> wildlife camp on <paramref name="coord"/> as of <paramref name="now"/>, as a lookup for the build rule
+    /// (which only asks about the build hex): a camp that still has beasts (a cleared camp's hex is buildable) or Fenrir's brood
+    /// always — see <see cref="CampIndex.Blocking"/>.
     /// </summary>
-    public Task<ICampIndex> LoadCampIndexAsync(Guid worldId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
-        _campService.LoadBlockingIndexAsync(worldId, now, cancellationToken);
+    public Task<ICampIndex> LoadCampIndexAsync(Guid worldId, HexCoord coord, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        _campService.LoadBlockingIndexAtAsync(worldId, coord, now, cancellationToken);
 
     /// <summary>The world's Utgard wall hexes (rubble included) and Jötun watchtowers as one lookup for the build rule.</summary>
-    public async Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default)
-    {
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && i.IsWasted)
-            .Select(i => new { i.UtgardWalls, i.JotunTowers })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return new EndgameSiteIndex(islands.SelectMany(i =>
-            i.UtgardWalls.Select(w => new HexCoord(w.Q, w.R)).Concat(i.JotunTowers.Select(t => new HexCoord(t.Q, t.R)))));
-    }
+    public Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+        WorldEndgameSites.IndexAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Loads the player's settlements on <paramref name="settlementId"/>'s island as one group, tracked and settled together
