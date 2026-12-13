@@ -151,7 +151,7 @@ public sealed class FieldBattleService(WorldDbContext dbContext, ILogger<FieldBa
         }
 
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
-        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, cancellationToken).ConfigureAwait(false);
+        var territory = await WorldTerritory.LoadAsync(_dbContext, worldId, giants, now, cancellationToken).ConfigureAwait(false);
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, army.World!, cancellationToken).ConfigureAwait(false);
         var rivers = await WorldRivers.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
         var walls = await WorldBridges.RouteIndexAsync(

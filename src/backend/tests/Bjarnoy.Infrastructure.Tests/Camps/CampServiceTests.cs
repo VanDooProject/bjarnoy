@@ -185,7 +185,7 @@ public sealed class CampServiceTests : IDisposable
         db.Settlements.AddRange(home, far);
         await db.SaveChangesAsync(Ct);
 
-        var realm = await new CampService(db).LoadRealmAsync(world.Id, Ct);
+        var realm = await new CampService(db).LoadRealmAsync(world.Id, DateTimeOffset.UtcNow, Ct);
 
         Assert.True(realm.InsideRealm(new HexCoord(2, 0)));
         Assert.True(realm.InsideRealm(new HexCoord(101, 0)));

@@ -171,7 +171,7 @@ public sealed class ConversationService(WorldDbContext dbContext, TimeProvider t
             // Both sides opened the chat at once; the unique key decided, so return the winner's. This re-reads on the same
             // connection, so it must never run inside an explicit transaction: PostgreSQL aborts the transaction on the
             // unique violation and the re-read would fail.
-            _db.ChangeTracker.Clear();
+            _db.ClearTracking();
             var winner = await _db.Conversations
                 .FirstOrDefaultAsync(c => c.DirectKey == key, cancellationToken).ConfigureAwait(false);
             if (winner is null)
