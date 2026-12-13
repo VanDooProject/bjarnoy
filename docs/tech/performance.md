@@ -147,6 +147,19 @@ the map rebuilds. Panning to ground with new units loads only their pages.
   (752 MiB) plus the 10 `wasted-buildings-anim` pages the background prefetch
   downloaded before. Ten of the twelve are forest sway (mixed, taiga, birch),
   which nearly every view has.
+- One loader serves every map on the page (the landing page's founding
+  preview and the settlement view are two). A request for a unit whose pages
+  another map already loaded hands out the loaded clips once, and a request
+  for pages another map is still loading waits for them and hands them out
+  too; otherwise the second map would never get its clips.
+- Run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, demo settlement, animations
+  On, 10 s after the settlement is drawn), main → this change: 216 → 171 atlas
+  pages requested (155.5 → 118.3 MB downloaded), of which `buildings-anim`
+  57 → 12 (50.3 → 13.0 MB); a pan added no pages on either; settlement click
+  to drawn 4.2 s on both; Pixi's managed textures (w × h × 4) 461 → 277 MB.
+  The 122 showcase pages (59 MB) load in the background on both. That build
+  still had the bug above (no clip played); the fix changes which caller gets
+  the clips, not which pages load.
 
 Turning animations off (by setting, or auto dropping them) releases the
 anim pages' textures (`unloadAtlasCategory`, `Assets.unload` for the pages
