@@ -27,8 +27,11 @@ Hexes are handed out in rank order and never taken back (a best-first flood, lik
    - the hex is already handed out, or the realm's active discs do not cover it: skip;
    - else the hex goes to the realm. A giant goes whole: only if the realm's active discs cover all 7 hexes and none of them
      is handed out yet; all 7 go to it at once.
-   - If the hex is one of the realm's standing towers (level 1+), the tower is connected: its disc becomes active. Every hex
-     the new disc covers that touches a hex the realm already got goes into the queue.
+   - If the hex is one of the realm's standing towers (level 1+), the tower is connected: its disc becomes active. Into the queue go
+     (a) every newly covered hex that touches a hex the realm already got, and (b) every hex of a giant whose 7-hex footprint this
+     disc makes fully covered, when any hex of the footprint is a hex the realm got or touches one. A giant's hexes count as covered
+     only with the whole footprint, so (a) alone would miss a giant whose near hexes were covered, and rejected, before the disc
+     covered the rest.
    - The hex's neighbours that the realm's active discs cover go into the queue.
 3. When the queue is empty: holders, connected towers, active discs and the coverage rows (every hex each realm's active
    discs cover, with its `since`) are the result.

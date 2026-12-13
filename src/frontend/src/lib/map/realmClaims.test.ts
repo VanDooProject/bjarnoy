@@ -172,6 +172,21 @@ describe('resolveClaims (port of RealmClaims)', () => {
     expect(withoutHeld.holds(KEY_B, h)).toBe(true);
   });
 
+  it('a giant whose footprint a connecting tower completes goes to the realm whole (golden case, as in RealmClaimsTests)', () => {
+    const giant = H(3, 0);
+    const footprint = giantCoverage(giant).map((g) => g.coord);
+
+    const withoutTower = new Run(giantsAt(giant)).step(0, realm(KEY_A, ID_A, H(0, 0), 1));
+    for (const h of footprint) expect(withoutTower.holds(KEY_A, h)).toBe(false);
+
+    const claims = new Run(giantsAt(giant)).step(0, realm(KEY_A, ID_A, H(0, 0), 1, tower(1, 0, 3)));
+    expect(claims.isTowerConnected(ID_A, H(1, 0))).toBe(true);
+    for (const h of footprint) {
+      expect(claims.holds(KEY_A, h), `${h.q},${h.r} is held with the giant`).toBe(true);
+      expect(claims.coverage.some((c) => c.realm === KEY_A && c.q === h.q && c.r === h.r && c.held === true)).toBe(true);
+    }
+  });
+
   it('a giant only partly covered is not held, a fully covered one is', () => {
     const partly = H(3, 0);
     let claims = new Run(giantsAt(partly)).step(0, realm(KEY_A, ID_A, H(0, 0), 2));

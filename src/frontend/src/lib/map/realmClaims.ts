@@ -267,14 +267,28 @@ export function resolveClaims(
       const tower = st.towersByHex.get(gk);
       const towerId = tower ? towerKey(tower.id, tower.q, tower.r) : null;
       if (tower && towerId && !st.activeTowers.has(towerId)) {
-        // The tower is connected: its disc becomes active; the newly covered hexes that touch the realm's ground join the queue.
+        // The tower is connected: its disc becomes active. Into the queue go (a) every newly covered hex that touches the realm's
+        // ground, and (b) every hex of a giant whose 7-hex footprint this disc makes fully covered, when any hex of the footprint is
+        // in the realm's ground or touches it (docs/tech/realm-claims.md, "Calculation"). A giant's hexes count as covered only with
+        // the whole footprint, so a giant that becomes fully covered has all its hexes newly covered.
         st.activeTowers.add(towerId);
         const before = st.covered;
         st.covered = coveredHexes(discsOfState(st), giantAt);
+        const touches = (c: AxialCoord) => neighbors(c).some((n) => mine.has(hexKey(n.q, n.r)));
+        const giantsDone = new Set<string>();
         for (const k of st.covered) {
           if (before.has(k)) continue;
           const c = parseHex(k);
-          if (neighbors(c).some((n) => mine.has(hexKey(n.q, n.r)))) queue.push(candidate(st, c.q, c.r));
+          if (touches(c)) queue.push(candidate(st, c.q, c.r));
+          const anchor = giantAt(c);
+          if (!anchor) continue;
+          const anchorKey = hexKey(anchor.q, anchor.r);
+          if (giantsDone.has(anchorKey)) continue;
+          giantsDone.add(anchorKey);
+          const footprint = giantCoverage(anchor).map((g) => g.coord);
+          if (footprint.some((f) => mine.has(hexKey(f.q, f.r)) || touches(f))) {
+            for (const f of footprint) queue.push(candidate(st, f.q, f.r));
+          }
         }
       }
       for (const n of neighbors(g)) if (st.covered.has(hexKey(n.q, n.r))) queue.push(candidate(st, n.q, n.r));

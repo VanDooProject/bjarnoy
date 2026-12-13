@@ -229,6 +229,25 @@ public class RealmClaimsTests
     }
 
     [Fact]
+    public void A_giant_whose_footprint_a_connecting_tower_completes_goes_to_the_realm_whole()
+    {
+        // Golden case (shared with realmClaims.test.ts). The longhouse (radius 2) covers one hex of the giant at (3,0), (2,0): popped
+        // and rejected, the footprint is only partly covered. The tower on (1,0) connects and its disc (radius 3) covers the other six:
+        // the hexes the disc newly covers and the rest of the footprint go into the queue, and all 7 go to the realm at once.
+        var giant = new Giant(H(3, 0), "g", TileOrientation.E);
+        var giants = new GiantIndex([giant]);
+        var footprint = Giant.Footprint(giant.Anchor);
+
+        var withoutTower = new Run(giants).Step(0, Realm(KeyA, IdA, H(0, 0), 1));
+        Assert.All(footprint, h => Assert.False(withoutTower.Holds(KeyA, h)));
+
+        var claims = new Run(giants).Step(0, Realm(KeyA, IdA, H(0, 0), 1, Tower(1, 0, 3)));
+        Assert.True(claims.IsTowerConnected(IdA, H(1, 0)));
+        Assert.All(footprint, h => Assert.True(claims.Holds(KeyA, h), $"{h} is held with the giant"));
+        Assert.All(footprint, h => Assert.Contains(claims.Coverage, c => c.Realm == KeyA && c.Hex == h && c.Held));
+    }
+
+    [Fact]
     public void A_beach_camp_holds_its_own_hex_even_inside_an_older_realm()
     {
         var run = new Run();

@@ -185,19 +185,66 @@ public sealed class RealmClaims
             queue.Enqueue((st, h), RankOf(st, h));
         }
 
+        // A disc becomes active: its hexes join the realm's covered ground. What goes into the queue (docs/tech/realm-claims.md):
+        // (a) every hex that is covered now and was not before and touches the realm's assigned ground, and (b) every hex of a giant
+        // whose 7-hex footprint this disc makes fully covered, when any hex of the footprint is assigned or touches assigned ground.
         void AddDisc(RealmState st, HexCoord centre, int radius)
         {
+            var added = new HashSet<HexCoord>();
             for (var dq = -radius; dq <= radius; dq++)
             {
                 for (var dr = Math.Max(-radius, -dq - radius); dr <= Math.Min(radius, -dq + radius); dr++)
                 {
                     var h = new HexCoord(centre.Q + dq, centre.R + dr);
-                    st.Raw.Add(h);
-
-                    // Only a hex that touches ground the realm already got is a candidate; the rest waits for its neighbour.
-                    if (st.Assigned.Count > 0 && h.Neighbours().Any(st.Assigned.Contains))
+                    if (st.Raw.Add(h))
                     {
-                        Push(st, h);
+                        added.Add(h);
+                    }
+                }
+            }
+
+            if (st.Assigned.Count == 0)
+            {
+                return;
+            }
+
+            bool Touches(HexCoord h) => h.Neighbours().Any(st.Assigned.Contains);
+
+            // Covered: inside the discs, a giant's hex only with its whole footprint. Before: without what this disc added.
+            bool Covered(HexCoord h, bool before)
+            {
+                bool Inside(HexCoord x) => st.Raw.Contains(x) && !(before && added.Contains(x));
+                return Inside(h) && (!giants.TryGetGiant(h, out var giant) || Giant.Footprint(giant.Anchor).All(Inside));
+            }
+
+            var footprints = new Dictionary<HexCoord, IReadOnlyList<HexCoord>>();
+            var affected = new HashSet<HexCoord>(added);
+            foreach (var h in added)
+            {
+                if (giants.TryGetGiant(h, out var giant) && !footprints.ContainsKey(giant.Anchor))
+                {
+                    var footprint = Giant.Footprint(giant.Anchor);
+                    footprints[giant.Anchor] = footprint;
+                    affected.UnionWith(footprint);
+                }
+            }
+
+            foreach (var h in affected)
+            {
+                if (Covered(h, before: false) && !Covered(h, before: true) && Touches(h))
+                {
+                    Push(st, h);
+                }
+            }
+
+            foreach (var footprint in footprints.Values)
+            {
+                if (footprint.All(f => Covered(f, before: false)) && !footprint.All(f => Covered(f, before: true))
+                    && footprint.Any(f => st.Assigned.Contains(f) || Touches(f)))
+                {
+                    foreach (var f in footprint)
+                    {
+                        Push(st, f);
                     }
                 }
             }
