@@ -503,8 +503,8 @@ public sealed class ArmyService(
             .GetSettlementCountAsync(settlement.UserId, settlement.WorldId, cancellationToken)
             .ConfigureAwait(false);
         // Accrue first, against this world's own game time, rather than
-        // trusting whatever RenownTotal happens to already be sitting in
-        // the row — same "settle before deciding" discipline
+        // trusting whatever total happens to already be sitting in
+        // the player's renown row — same "settle before deciding" discipline
         // QueueBuildAsync/TrainUnitsAsync apply to a settlement's own
         // resource pool before every decision.
         var renownTotal = await _renownService

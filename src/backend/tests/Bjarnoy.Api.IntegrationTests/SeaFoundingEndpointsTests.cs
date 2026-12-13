@@ -135,8 +135,7 @@ public sealed class SeaFoundingEndpointsTests : IAsyncLifetime
         using (var scope = _factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var user = await db.Users.SingleAsync(u => u.Id == player.User.Id, Ct);
-            user.RenownTotal = RenownThresholds.RequiredFor(2);
+            db.PlayerRenown.Add(new PlayerRenownEntity { WorldId = world.Id, UserId = player.User.Id, Total = RenownThresholds.RequiredFor(2), SettledAt = _factory.Time.GetUtcNow() });
             db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Karve, Count = 1 });
             db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Settler, Count = 5 });
             db.UnitStacks.Add(new UnitStackEntity { SettlementId = settlement.Id, SpotQ = settlement.Q, SpotR = settlement.R, UnitType = UnitType.Spearman, Count = 2 });

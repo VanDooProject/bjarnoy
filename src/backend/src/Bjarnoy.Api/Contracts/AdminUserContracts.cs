@@ -15,7 +15,6 @@ public sealed record AdminUserResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset? LastLoginAt,
     bool IsPremium,
-    double Renown,
     bool TwoFactorEnabled,
     int ExtraQueueSlots)
 {
@@ -35,7 +34,6 @@ public sealed record AdminUserResponse(
             user.CreatedAt,
             user.LastLoginAt,
             user.IsPremium,
-            user.RenownTotal,
             user.TotpEnabledAt is not null,
             user.ExtraQueueSlots);
     }
@@ -133,8 +131,12 @@ public sealed record SetUserStatusRequest(string Status, string? Reason = null);
 /// <param name="IsPremium">Grants premium (true) or revokes it (false).</param>
 public sealed record SetUserPremiumRequest(bool IsPremium);
 
-/// <param name="Renown">The account's new renown total; zero or more.</param>
-public sealed record SetUserRenownRequest(double Renown);
+/// <param name="WorldId">The world whose renown row is set; renown is kept per player per world.</param>
+/// <param name="Renown">The player's new renown total in that world; zero or more.</param>
+public sealed record SetUserRenownRequest(Guid WorldId, double Renown);
+
+/// <summary>One player's stored renown total in a world.</summary>
+public sealed record AdminWorldRenownEntry(Guid UserId, double Renown);
 
 /// <param name="ExtraQueueSlots">Extra places in the waiting build queue of each settlement the account owns; zero or more.</param>
 public sealed record SetUserExtraQueueSlotsRequest(int ExtraQueueSlots);
