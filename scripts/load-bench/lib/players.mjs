@@ -520,7 +520,7 @@ export class SimPlayer {
 
   onPush(kind) {
     for (const path of PUSH_REFRESH[kind] ?? []) {
-      const url = path.split('{settlementId}').join(this.player.settlementId).split('{worldId}').join(this.player.worldId);
+      const url = API + path.split('{settlementId}').join(this.player.settlementId).split('{worldId}').join(this.player.worldId);
       const state = this.pushQueued.get(url);
       if (state === 'scheduled' || state === 'rerun') continue;
       if (state === 'running') {
