@@ -344,6 +344,63 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_write_after_a_saved_write_with_nothing_new_changes_nothing_and_pushes_nothing_again()
+    {
+        // A's settlement ends, the holders of B's reconnected tower change: the first write bumps the version and pushes once; after it is saved, writing
+        // the state again (another group's write-back, the next step of the same request) has nothing new to bump or push.
+        var (worldId, islandId) = await SeedAsync();
+        await GiveBATowerAsync(worldId);
+        await using (var setup = NewContext())
+        {
+            var b = await setup.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdB, Ct);
+            b.Buildings.Add(new PlacedBuildingEntity { Q = -1, R = 0, Type = BuildingType.Tower, Level = 3 });
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await RecomputeAsync(worldId, T0);
+        var bus = new RecordingEventBus();
+        await using var db = NewContext(bus);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        var store = await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-a"), islandId), DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]),
+            "owner-a", T0.AddMinutes(15));
+        state.Removed(IdA);
+        state.Settled(store, []);
+
+        Assert.True(state.Write());
+        await db.SaveChangesAsync(Ct);
+        var version = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+        var broadcasts = bus.BroadcastsIn(worldId).Count(k => k == PushKind.WorldSettlements);
+        Assert.Equal(1, broadcasts);
+
+        Assert.False(state.Write());
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Equal(version, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+        Assert.Equal(1, bus.BroadcastsIn(worldId).Count(k => k == PushKind.WorldSettlements));
+    }
+
+    [Fact]
+    public async Task A_write_after_a_saved_founding_does_not_bump_the_version_again()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+
+        await using var db = NewContext();
+        var claims = new WorldClaims(db);
+        var founded = new RealmSettlement(IdNew, new HexCoord(-4, 0), [new PlacedBuilding(new HexCoord(-4, 0), BuildingType.Longhouse, 1)]);
+        await claims.FoundAsync(worldId, IdNew, "owner-a", a, founded, T0.AddMinutes(5), Ct);
+        db.Settlements.Add(Settlement(IdNew, worldId, islandId, "owner-a", -4));
+        await db.SaveChangesAsync(Ct);
+        var version = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+
+        Assert.False((await claims.StateAsync(worldId, Ct)).Write());
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal(version, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+    }
+
+    [Fact]
     public async Task A_settlement_founded_inside_the_realms_own_claim_is_seen_by_readers_at_once()
     {
         // The new settlement's disc lies inside ground its realm covers and holds already: no row and no holder changes.

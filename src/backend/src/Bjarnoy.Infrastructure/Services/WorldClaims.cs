@@ -126,7 +126,6 @@ public sealed class WorldClaimsState
     private WorldClaimStateEntity? _state;
     private RealmClaims? _before;
     private RealmClaims? _after;
-    private RealmClaims? _published;
 
     internal WorldClaimsState(
         WorldDbContext dbContext,
@@ -379,10 +378,21 @@ public sealed class WorldClaimsState
             changed = true;
         }
 
-        if (holdersChanged && !ReferenceEquals(_published, _after))
+        // What was pushed is the new "before", and what was written is the new "loaded": a later write of the same request pushes
+        // and bumps only what changed after this one.
+        if (holdersChanged)
         {
             Publish(_before!, _after!);
-            _published = _after;
+            _before = _after;
+        }
+
+        _foundedHere = false;
+        foreach (var (key, realm) in _settledRealms)
+        {
+            if (_loadedSignatures.ContainsKey(key))
+            {
+                _loadedSignatures[key] = Signature(realm);
+            }
         }
 
         return changed;
