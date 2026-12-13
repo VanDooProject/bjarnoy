@@ -534,7 +534,7 @@ const pageListeners = new Set<(source: TextureSource) => void>();
 
 /**
  * Calls `listener` with each atlas page's texture source as its image arrives (decoded, not yet on the GPU), so a renderer can
- * upload the pages one per frame while the rest load (`HexMapRenderer.uploadArrivedPages`) instead of all at its first draw.
+ * upload each page in its own task while the rest load (`HexMapRenderer.mount`) instead of all in its first draw.
  * Returns the unsubscribe.
  */
 export function onAtlasPageArrived(listener: (source: TextureSource) => void): () => void {
