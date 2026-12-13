@@ -293,7 +293,7 @@ describe('worldLayerOrder', () => {
   });
 
   it('has one top slot above the water in settlement mode, holding the realm wash, borders and buildings', () => {
-    // LayerCache: shaded into one texture while no building clip plays. World mode lists the three directly.
+    // LayerCache: shaded into one texture. World mode lists the three directly.
     const order = worldLayerOrder('settlement');
     expect(order.filter((name) => name === 'top')).toHaveLength(1);
     for (const node of ['realmWash', 'borders', 'terrainTop']) expect(order).not.toContain(node);

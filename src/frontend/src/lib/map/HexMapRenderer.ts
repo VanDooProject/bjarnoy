@@ -2178,8 +2178,8 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
- * The `top` slot holds `realmWash`, `borders` and `terrainTop` (settlement mode): a LayerCache that shades them into one texture while no
- * building clip plays, and draws them directly while one does; world mode lists them directly.
+ * The `top` slot holds `realmWash`, `borders` and `terrainTop` (settlement mode): a LayerCache that shades them into one texture; world
+ * mode lists them directly.
  *
  * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
  * shaded into one cached texture (LayerCache). The river only has anything to draw in settlement mode. The bog lake gust is a third
@@ -2491,8 +2491,9 @@ export class HexMapRenderer {
   // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
   // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
   private groundCache: LayerCache;
-  // The realm wash, the borders and the buildings/toppings above the water, shaded into one texture while no building clip plays (a clip
-  // changes a frame on its own, which would shade the texture on every step). Settlement mode only, like the ground cache.
+  // The realm wash, the borders and the buildings/toppings above the water, shaded into one texture. The clips (6 fps, all on the
+  // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
+  // Settlement mode only, like the ground cache.
   private topCache: LayerCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
@@ -2980,7 +2981,7 @@ export class HexMapRenderer {
     this.topCache = new LayerCache(
       [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
       [],
-      () => this.options.mode === 'settlement' && waterDebugFlags.topCache && this.topAnimState.size === 0,
+      () => this.options.mode === 'settlement' && waterDebugFlags.topCache,
       'linear',
       () => antialiasPreference.enabled,
     );

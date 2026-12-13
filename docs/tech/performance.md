@@ -164,7 +164,7 @@ ground and top caches and keeps its own order):
 |---|---|---|---|---|---|
 | ground | `terrainBase`, bog edge fringe | `ground` | settlement mode | `groundCache`, "Cached ground texture" | linear |
 | water | bog lake gust, sea mesh, river flow mesh | `water` | always | `waterCache`, "Cached water texture" | nearest |
-| top | `realmWash`, `borders`, `terrainTop` | `top` | settlement mode and no building clip plays | `topCache`, "Cached buildings texture" | linear |
+| top | `realmWash`, `borders`, `terrainTop` | `top` | settlement mode | `topCache`, "Cached buildings texture" | linear |
 
 Between the ground and the water sits the hover outline; above the top cache the reach wash, mill reach, pinned highlight and build
 ghost stay live, as do the fog filter, the mist and the markers.
@@ -174,10 +174,11 @@ ghost stay live, as do the fog filter, the mist and the markers.
   resize, a mode switch, a mask redrawn in place), a pan past the margin, and a zoom: while zooming at most 10 times a second (the old
   texture is shown stretched in between), and once more when the zoom settles.
 - Every other frame (a hover change, a fog drift step, a pan inside the margin) draws the textures: one texture copy each.
-- The top cache is off while a building clip plays (`topAnimState` not empty: animations on and something animated in view), because a
-  clip frame changes the nodes on every step and the texture would be shaded as often as it would be drawn. The nodes then sit in the slot
-  and are drawn directly, as before; the switch in either direction happens in the tick, in the same update that decides it, so no frame
-  shows an empty slot. With animations off, or nothing animated in view, it is on.
+- The top cache stays on while building clips play. In the demo settlement at 1440 × 900, 142 clips are in view (141 of them the
+  trees' shared-clock wind sway), all at 6 fps on the shared 12 fps step: every clip changes its frame on the same steps, every second
+  one. So the texture is shaded 6 times a second and drawn as is on the 6 steps between, instead of every top sprite being drawn 12
+  times a second. (Drawing only the animated sprites live over a cache of the rest does not work here: a sprite in front of an animated
+  one has to be drawn after it, and that chain covered 836 of the 1238 top sprites.)
 - With a flag off (or in world mode for ground and top) the nodes sit in the slot, in the world container, and are drawn directly.
 - The caches' textures are multisampled when the canvas is (`antialiasPreference`), so vector strokes (borders, bog edges) keep their
   edges; the water texture has none.
