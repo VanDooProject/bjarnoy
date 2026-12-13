@@ -136,6 +136,9 @@ public sealed class ArmyService(
 
     /// <summary>The worlds a beach camp was destroyed in during this request (<see cref="DestroyCampAsync"/>): their realm cache is flushed once the save commits.</summary>
     private readonly HashSet<Guid> _destroyedInWorlds = [];
+
+    /// <summary>The settlements that ended in this request, with the instant they ended: the claims are resolved at that instant once the delete is saved.</summary>
+    private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements = [];
     private readonly RenownService _renownService = renownService;
     private readonly AuthService _authService = authService;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
@@ -1499,10 +1502,12 @@ public sealed class ArmyService(
 
             _destroyedInWorlds.Clear();
 
-            // The ended settlement's claim leaves the stored rows at the instant it ended.
-            foreach (var worldId in destroyedWorlds)
+            // The ended settlement's claim leaves the stored rows at the instant it ended, not at the request's clock.
+            var ended = _endedSettlements.OrderBy(e => e.At).ToList();
+            _endedSettlements.Clear();
+            foreach (var (worldId, at) in ended)
             {
-                await _settlementService.RecomputeClaimsAsync(worldId, now, cancellationToken).ConfigureAwait(false);
+                await _settlementService.RecomputeClaimsAsync(worldId, at, cancellationToken).ConfigureAwait(false);
             }
 
             foreach (var settlementId in dirty)
@@ -2466,6 +2471,8 @@ public sealed class ArmyService(
         var endedState = session.Store.Outcome(targetId).Settlement;
         if (settlementEnds)
         {
+            // The claims as stored, with the settlement still in them, are what the push after its removal compares against.
+            await _settlementService.CaptureClaimsBeforeEndAsync(campEntity.WorldId, battleInstant, cancellationToken).ConfigureAwait(false);
             session.Drop(targetId);
         }
 
@@ -2647,6 +2654,7 @@ public sealed class ArmyService(
         }
 
         _destroyedInWorlds.Add(settlement.WorldId);
+        _endedSettlements.Add((settlement.WorldId, at));
 
         _logger.LogInformation(
             "Settlement {SettlementId} at {Hex} ended at {At} and is gone; {Armies} army row(s) that pointed at it were rehomed, left without a home or redirected.",

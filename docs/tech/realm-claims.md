@@ -119,9 +119,11 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   read-only resolve, or the world before a founding) with the latest ones. When a holder differs it adds `worldSettlements` (broadcast) and
   `settlement` for the owner of every settlement that held or holds a changed hex to `db.Outbox`; the interceptor publishes them after the
   save.
-- A change to the world's settlements that no settled group carries writes the rows itself: a settlement that ended (`ArmyService`, after the
-  delete is saved) calls `SettlementService.RecomputeClaimsAsync`, which resolves the whole world at that instant and saves rows and
-  version; settlements handed to an account (`GuestIslandClaim`, the realm key changes) only give the world a new version
+- A change to the world's settlements that no settled group carries writes the rows itself: a settlement that ended (`ArmyService`, a razed
+  Longhouse or a fallen camp) keeps the claims as stored before it leaves the request (`WorldClaims.EndingAsync`, before `Drop`), and once the
+  delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
+  request's clock) and saves rows and version; the push goes to the owners whose held hexes changed, the ended settlement's owner included.
+  Settlements handed to an account (`GuestIslandClaim`, the realm key changes) only give the world a new version
   (`WorldClaimsStore.InvalidateAsync`), so cached claims are resolved again.
 - `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
   stored coverage with `now` = the game time of the request.

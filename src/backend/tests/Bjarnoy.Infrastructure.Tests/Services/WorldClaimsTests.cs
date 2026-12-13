@@ -396,6 +396,87 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_settlement_that_ends_pushes_the_owners_whose_held_hexes_change_the_ended_owner_included()
+    {
+        // A holds the contested hex first; B's tower reaches it later. A's settlement ends (its Longhouse is razed at T0+15 while the
+        // request settles to T0+20): the delete is saved, then the claims are resolved at the instant it ended.
+        var (worldId, islandId) = await SeedAsync();
+        await GiveBATowerAsync(worldId);
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var b = new RealmKey(KeyOf("owner-b"), islandId);
+        var bus = new RecordingEventBus();
+        var endedAt = T0.AddMinutes(15);
+
+        await using var db = NewContext(bus);
+        var claims = new WorldClaims(db);
+        var state = await claims.StateAsync(worldId, Ct);
+        var store = await SettleGroupAsync(
+            state, a, DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]), "owner-a", T0.AddMinutes(20));
+
+        await claims.EndingAsync(worldId, endedAt, Ct);
+        state.Removed(IdA);
+        state.Settled(store, []);
+        state.Write();
+        db.Settlements.Remove(await db.Settlements.SingleAsync(s => s.Id == IdA, Ct));
+        await db.SaveChangesAsync(Ct);
+        await claims.RecomputeWorldAsync(worldId, endedAt, Ct);
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, bus.BroadcastsIn(worldId));
+        Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-a"));
+        Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-b"));
+
+        await using var check = NewContext();
+        var after = await WorldClaims.ResolveAsync(check, worldId, T0.AddMinutes(30), GiantIndex.Empty, cancellationToken: Ct);
+        Assert.True(after.Holds(b, Contested), "the ended realm's hex went to the realm that covers it");
+        Assert.DoesNotContain(await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct), r => r.PlayerKey == a.Player);
+    }
+
+    [Fact]
+    public async Task An_ended_settlement_with_no_settled_group_pushes_from_the_claims_captured_before_it_went_and_resolves_at_the_instant_it_ended()
+    {
+        // B's second tower on (-3, 0) lies on ground A holds, so it is not connected and covers nothing yet. A's settlement ends at T0+15;
+        // B's tower connects then, and the rows of its disc start at that instant.
+        var (worldId, islandId) = await SeedAsync();
+        await GiveBATowerAsync(worldId);
+        await using (var setup = NewContext())
+        {
+            var b = await setup.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdB, Ct);
+            b.Buildings.Add(new PlacedBuildingEntity { Q = -3, R = 0, Type = BuildingType.Tower, Level = 2 });
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await RecomputeAsync(worldId, T0);
+        var keyB = new RealmKey(KeyOf("owner-b"), islandId);
+        var farHex = new HexCoord(-5, 0);
+        await using (var before = NewContext())
+        {
+            var rows = await before.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId && r.PlayerKey == keyB.Player).ToListAsync(Ct);
+            Assert.DoesNotContain(rows, r => r.Q == farHex.Q && r.R == farHex.R);
+        }
+
+        var bus = new RecordingEventBus();
+        var endedAt = T0.AddMinutes(15);
+        await using var db = NewContext(bus);
+        var claims = new WorldClaims(db);
+        await claims.EndingAsync(worldId, endedAt, Ct);
+        db.Settlements.Remove(await db.Settlements.SingleAsync(s => s.Id == IdA, Ct));
+        await db.SaveChangesAsync(Ct);
+        Assert.True(await claims.RecomputeWorldAsync(worldId, endedAt, Ct));
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Contains(PushKind.WorldSettlements, bus.BroadcastsIn(worldId));
+        Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-a"));
+        Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-b"));
+
+        await using var check = NewContext();
+        var row = await check.RealmClaimCoverage.AsNoTracking()
+            .SingleAsync(r => r.WorldId == worldId && r.PlayerKey == keyB.Player && r.Q == farHex.Q && r.R == farHex.R, Ct);
+        Assert.Equal(endedAt, row.Since);
+    }
+
+    [Fact]
     public async Task A_write_that_changes_a_holder_publishes_the_world_list_and_the_owners_whose_hexes_changed()
     {
         var (worldId, islandId) = await SeedAsync();

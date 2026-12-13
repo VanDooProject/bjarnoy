@@ -1875,9 +1875,16 @@ public sealed class SettlementService(
     }
 
     /// <summary>
+    /// Keeps the world's claims as stored, a settlement that is about to end still in them, so the claims write after it pushes the
+    /// owners whose held hexes change (the ended settlement's owner too). Call it before the settlement is dropped from the request.
+    /// </summary>
+    public Task CaptureClaimsBeforeEndAsync(Guid worldId, DateTimeOffset at, CancellationToken cancellationToken = default) =>
+        _worldClaims.EndingAsync(worldId, at, cancellationToken);
+
+    /// <summary>
     /// Resolves <paramref name="worldId"/>'s claims at <paramref name="at"/> and saves the coverage rows and version when they changed:
     /// for a change to the world's settlements that no settled group carries (a settlement that ended with its whole realm), so its
-    /// claim leaves the stored rows at that instant.
+    /// claim leaves the stored rows at the instant it ended.
     /// </summary>
     public async Task RecomputeClaimsAsync(Guid worldId, DateTimeOffset at, CancellationToken cancellationToken = default)
     {
