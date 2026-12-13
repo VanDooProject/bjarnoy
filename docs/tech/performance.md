@@ -500,7 +500,20 @@ Headless Chromium (software raster), 5 s of tracing, summed thread time in ms:
 
 The main-frame time that comes back is mostly `Commit` (the canvas bitmaps handed to the compositor), which software
 compositing pays in copies; on a GPU it is a texture handoff. The sending beat keeps its other masks (the horizon and
-shore fog bands), which is the raster left there. Desktop GPU numbers: pending.
+shore fog bands), which is the raster left there.
+
+Run 7 (2026-12-13, Intel UHD, headed Edge, 1440 × 900, DPR 1, 5 s CDP traces, sums in ms):
+
+| Scene, build | fps | RasterTask | Commit | GPU process tasks | style, layout, paint, layerize | rAF scripts |
+|---|---|---|---|---|---|---|
+| landing page, main | 53.7 | 151.1 | 97.0 | 2888 | 953 | 702 |
+| landing page, canvas | 59.0 | 1.4 | 109.1 | 238 | 644 | 618 |
+| sending beat, main | 44.1 | 192.5 | 153.4 | 2850 | 1856 | 1308 |
+| sending beat, canvas | 48.6 | 196.7 | 176.6 | 2325 | 1879 | 1453 |
+
+With GPU raster the masks' cost shows up in the GPU process, which does a tenth of the work on the landing page with the canvas. The
+sending beat's raster is its other layers (thousands of small tasks), unchanged; its GPU process work drops 18%. The intro has no WebGL
+context, so the GPU timer query does not apply.
 
 ## Possible next steps
 
