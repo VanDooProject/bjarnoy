@@ -1816,17 +1816,8 @@ public sealed class SettlementService(
         _campService.LoadBlockingIndexAtAsync(worldId, coord, now, cancellationToken);
 
     /// <summary>The world's Utgard wall hexes (rubble included) and Jötun watchtowers as one lookup for the build rule.</summary>
-    public async Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default)
-    {
-        var islands = await _dbContext.Islands
-            .AsNoTracking()
-            .Where(i => i.WorldId == worldId && i.IsWasted)
-            .Select(i => new { i.UtgardWalls, i.JotunTowers })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        return new EndgameSiteIndex(islands.SelectMany(i =>
-            i.UtgardWalls.Select(w => new HexCoord(w.Q, w.R)).Concat(i.JotunTowers.Select(t => new HexCoord(t.Q, t.R)))));
-    }
+    public Task<IEndgameSiteIndex> LoadEndgameSiteIndexAsync(Guid worldId, CancellationToken cancellationToken = default) =>
+        WorldEndgameSites.IndexAsync(_dbContext, worldId, cancellationToken);
 
     /// <summary>
     /// Loads the player's settlements on <paramref name="settlementId"/>'s island as one group, tracked and settled together
