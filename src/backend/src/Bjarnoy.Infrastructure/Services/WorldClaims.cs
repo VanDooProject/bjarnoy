@@ -232,7 +232,10 @@ public sealed class WorldClaimsState
     /// <summary>
     /// One resolve over the merged realms with the merged rows as <c>previous</c>: who holds what and which towers connect after all
     /// groups of the request settled (the realms are the latest each group settled, so the result does not depend on the order the
-    /// groups wrote back in). The rows keep the instants the groups stepped to; only <c>Held</c> is taken from the result.
+    /// groups wrote back in). The coverage written is the result's: every realm's connected-disc hexes with <c>Held</c> from the
+    /// result, the instants kept from the merged rows where a row for the realm and hex exists (the resolve carries them over), the
+    /// result's instant for a hex without one. Realms no group settled follow the result too, so a tower of one that reconnected
+    /// gets its rows and one that lost a disc loses them.
     /// </summary>
     private void ResolveMerged()
     {
@@ -240,7 +243,7 @@ public sealed class WorldClaimsState
         var rows = Merged();
         var final = RealmClaims.Resolve(realms, rows, _settledAt, _giants!);
         _after = final;
-        _baseCoverage = Coverage = [.. rows.Select(r => r with { Held = final.Holds(r.Realm, r.Hex) })];
+        _baseCoverage = Coverage = final.Coverage;
         _settledRows.Clear();
         _mergeDirty = false;
     }

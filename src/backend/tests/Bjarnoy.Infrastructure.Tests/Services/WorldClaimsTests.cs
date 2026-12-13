@@ -306,6 +306,44 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task A_realm_no_group_settled_follows_the_final_resolve_when_a_settled_realm_loses_a_tower()
+    {
+        // B's second tower on (-1, 0) lies on ground A's tower holds, so it is not connected and covers nothing yet. A's tower is cut
+        // by a siege that does not end the settlement (the group write-back); only A's realm is settled, B's rows must still
+        // follow the final resolve: the reconnected tower's disc gets rows and holds.
+        var (worldId, islandId) = await SeedAsync();
+        await GiveBATowerAsync(worldId);
+        await using (var setup = NewContext())
+        {
+            var b = await setup.Settlements.Include(s => s.Buildings).SingleAsync(s => s.Id == IdB, Ct);
+            b.Buildings.Add(new PlacedBuildingEntity { Q = -1, R = 0, Type = BuildingType.Tower, Level = 3 });
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await RecomputeAsync(worldId, T0);
+        var a = new RealmKey(KeyOf("owner-a"), islandId);
+        var keyB = new RealmKey(KeyOf("owner-b"), islandId);
+        await using var beforeDb = NewContext();
+        var rowsBefore = await beforeDb.RealmClaimCoverage.AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.PlayerKey == keyB.Player).ToListAsync(Ct);
+
+        var cutAt = T0.AddMinutes(15);
+        await using var db = NewContext();
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await SettleGroupAsync(state, a, DomainSettlement(IdA, -5, []), "owner-a", cutAt);
+        Assert.True(state.Write());
+        await db.SaveChangesAsync(Ct);
+
+        await using var check = NewContext();
+        var after = await check.RealmClaimCoverage.AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.PlayerKey == keyB.Player).ToListAsync(Ct);
+        var added = after.Where(r => !rowsBefore.Any(o => o.Q == r.Q && o.R == r.R)).ToList();
+        Assert.NotEmpty(added);
+        Assert.All(added, r => Assert.Equal(cutAt, r.Since));
+        Assert.Contains(added, r => r.Held);
+    }
+
+    [Fact]
     public async Task A_settlement_founded_inside_the_realms_own_claim_is_seen_by_readers_at_once()
     {
         // The new settlement's disc lies inside ground its realm covers and holds already: no row and no holder changes.
