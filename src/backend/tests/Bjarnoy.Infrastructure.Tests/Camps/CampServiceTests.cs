@@ -238,6 +238,8 @@ public sealed class CampServiceTests : IDisposable
 
         await using (var db = CreateContext())
         {
+            // The state is read tracked, as a fight does, before it is written.
+            await new CampService(db).FindCampAsync(world.Id, coord, T0, Ct, trackStates: true);
             await new CampService(db).UpsertStateAsync(world.Id, coord, second, Ct);
             await db.SaveChangesAsync(Ct);
         }

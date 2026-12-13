@@ -55,7 +55,7 @@ public sealed class CampAmbushService(
         var world = armyEntity.World!;
         var worldId = armyEntity.WorldId;
 
-        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken).ConfigureAwait(false);
+        var camps = await _campService.LoadCampsAsync(worldId, now, cancellationToken: cancellationToken, trackStates: true).ConfigureAwait(false);
         // Land armies are only met by land camps, fleets only by water camps (the whale road): a fleet is
         // attacked when its route enters the camp's own hex (guard range 0).
         var near = camps.Where(c => c.Camp.Strong && c.Camp.IsWater == domain.IsFleet && IsNearRoute(c.Camp, movement)).ToList();
@@ -136,7 +136,7 @@ public sealed class CampAmbushService(
     /// Cheap prefilter: a camp can only reach a route hex within its guard range when it lies in the route's
     /// bounding box grown by that range (hex distance is at least |dq| and |dr|).
     /// </summary>
-    private static bool IsNearRoute(Camp camp, Bjarnoy.Domain.Movement.Movement movement)
+    public static bool IsNearRoute(Camp camp, Bjarnoy.Domain.Movement.Movement movement)
     {
         var hexes = movement.Path.Concat(movement.ReturnPath).ToList();
         if (hexes.Count == 0)

@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { clickHudMenuEntry, foundSettlement } from './helpers';
+import { clickHudMenuEntry } from './helpers';
+import { SettlementPage } from './pages';
 import { waitForMapReady, waitForSettlementRoute } from './support/render';
 
 type CameraView = { coord: { q: number; r: number }; zoom: number };
@@ -14,7 +15,7 @@ const cameraView = (page: import('@playwright/test').Page) =>
 // fresh MapView that reads the same hash a reload would.
 test('panning writes the camera into the URL hash and a fresh map view restores it', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
 
   const box = (await page.locator('.map-container canvas').boundingBox())!;
   const cx = box.x + box.width / 2;
@@ -51,7 +52,7 @@ test('panning writes the camera into the URL hash and a fresh map view restores 
 // A camera anchor arriving while the map is already mounted (a followed link, back/forward) moves the camera.
 test('a camera hash that arrives while the map is mounted moves the camera', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   const before = await cameraView(page);
   const target = { q: before.coord.q + 4, r: before.coord.r - 3 };
 
@@ -85,7 +86,7 @@ async function panMap(page: import('@playwright/test').Page, dx: number, dy: num
 // moves the camera.
 test('a window opened over the map keeps the live camera in the URL and leaves the camera in place', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   await panMap(page, -230, -110);
   await expect
     .poll(async () => new URL(page.url()).hash === hashOf(await cameraView(page)))
@@ -113,7 +114,7 @@ test('a window opened over the map keeps the live camera in the URL and leaves t
 // and the write that follows lands on the window's URL.
 test('a window opened right after a pan leaves the camera where the pan ended', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   await panMap(page, -230, -110);
   const camera = await rawCamera(page);
 
@@ -138,7 +139,7 @@ test('a window opened right after a pan leaves the camera where the pan ended', 
 // camera. Opened like the first test does: a history entry for it, then popstate.
 test('a link with a window key and a camera hash shows the window over the map at that camera', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   const before = await cameraView(page);
   const target = { q: before.coord.q + 4, r: before.coord.r - 3 };
   const hash = `#q=${target.q}&r=${target.r}&z=${before.zoom.toFixed(2)}`;
@@ -155,7 +156,7 @@ test('a link with a window key and a camera hash shows the window over the map a
 
 test('an invalid camera hash is ignored', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   const before = await cameraView(page);
   await page.evaluate(() => {
     window.location.hash = 'q=abc&r=1&z=2';
@@ -168,7 +169,7 @@ test('an invalid camera hash is ignored', async ({ page }) => {
 // written (a loaded runner): a glob without the hash never matches that URL.
 test('waiting for the settlement route still resolves once the camera hash is in the URL', async ({ page }) => {
   test.setTimeout(MAP_SPEC_TIMEOUT_MS);
-  await foundSettlement(page);
+  await SettlementPage.found(page);
   await expect.poll(() => new URL(page.url()).hash).toMatch(/^#q=-?\d+&r=-?\d+&z=\d+\.\d{2}$/);
   await waitForSettlementRoute(page);
 });

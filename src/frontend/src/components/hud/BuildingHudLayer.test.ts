@@ -116,7 +116,7 @@ function seedBuildings() {
   world.hud.buildings = [
     { q: 3, r: 0, type: 'barracks', level: 2 },
     { q: 1, r: 0, type: 'longhouse', level: 1 },
-    { q: 2, r: 0, type: 'tower', level: 10 },
+    { q: 2, r: 0, type: 'tower', level: 25 },
     // A wall segment has no level to show.
     { q: 4, r: 0, type: 'palisade', level: 1 },
     // A bridge does get a marker.
@@ -172,7 +172,7 @@ describe('BuildingHudLayer', () => {
     seedBuildings();
     wrapper = mountLayer(fakeRenderer());
     expect(wrapper.get('[data-coord="3,0"] text').text()).toBe('2');
-    // The tower stands at level 10, its maximum: gold full ring.
+    // The tower stands at level 25, its maximum: gold full ring.
     expect(wrapper.get('[data-coord="2,0"] polygon:nth-of-type(2)').attributes('stroke')).toBe('#ffd23f');
   });
 
@@ -761,7 +761,7 @@ describe('BuildingHudLayer', () => {
       expect(barracks.findAll('text')).toHaveLength(1);
       expect(barracks.get('.hud-dial__level text').text()).toBe('2');
       // The tower stands at its maximum: it keeps its level.
-      expect(wrapper.get('[data-coord="2,0"] text').text()).toBe('10');
+      expect(wrapper.get('[data-coord="2,0"] text').text()).toBe('25');
       expect(wrapper.find('[data-coord="2,0"] .hud-dial__glyph').exists()).toBe(false);
 
       useQuickUpgradeStore().setShift(false);

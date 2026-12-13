@@ -232,6 +232,7 @@ internal static class WorldModel
             army.ToTable("armies");
             army.HasKey(a => a.Id);
             army.Property(a => a.Id).ValueGeneratedNever();
+            army.Property(a => a.Version).IsConcurrencyToken();
 
             army.Property(a => a.Path)
                 .HasConversion(new HexListConverter())
@@ -434,6 +435,7 @@ internal static class WorldModel
         {
             state.ToTable("camp_states");
             state.HasKey(c => new { c.WorldId, c.Q, c.R });
+            state.Property(c => c.Version).IsConcurrencyToken();
             state.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)

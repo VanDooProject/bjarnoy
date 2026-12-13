@@ -4,6 +4,7 @@ using Bjarnoy.Api.Hosting;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services;
 using Bjarnoy.TestSupport;
 using Microsoft.AspNetCore.Hosting;
@@ -200,6 +201,21 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
     /// </summary>
     public SettlementRaceInterceptor Race { get; } = new();
 
+    /// <summary>
+    /// Runs the due schedulers' hosted loops (<c>DueSchedulers:Enabled</c>) instead of leaving them to the test. Set before the host
+    /// starts (before the first <c>CreateClient</c> or <c>Services</c>).
+    /// </summary>
+    public bool DueSchedulersEnabled { get; set; }
+
+    /// <summary>
+    /// The bus the application runs: <see cref="PushBusMode.InProcess"/> (synchronous delivery, what nearly every test wants) unless
+    /// a test asks for <see cref="PushBusMode.PgNotify"/>. Set before the host starts.
+    /// </summary>
+    public PushBusMode PushBus { get; set; } = PushBusMode.InProcess;
+
+    /// <summary>The push events the application published, see <see cref="RecordingEventBus"/>.</summary>
+    public RecordingEventBus Events => Services.GetRequiredService<RecordingEventBus>();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -213,6 +229,13 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
         // the hosted scan would only race them on the test clock.
         builder.UseSetting("CampAggression:Enabled", "false");
         builder.UseSetting("RealmSweep:Enabled", "false");
+
+        // The due schedulers are driven by hand (SettlementDueService.ProcessWorldAsync); their hosted loop would only race the
+        // tests. The one test that proves the loop runs turns it on through its own factory (EnableDueSchedulers).
+        builder.UseSetting("DueSchedulers:Enabled", DueSchedulersEnabled ? "true" : "false");
+
+        // The appsettings default is PgNotify; the tests run in-process unless one asks for the real bus.
+        builder.UseSetting($"{PushBusOptions.SectionName}:Bus", PushBus.ToString());
 
         // Same for the leaderboard poll: its real 60 s wall-clock timer can fire mid-test on a loaded machine,
         // refresh a half-seeded world and stamp the watermark, so the test's explicit RefreshCurrentBoardsAsync
@@ -278,8 +301,36 @@ public sealed class BjarnoyApiFactory : WebApplicationFactory<Program>
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(Time);
             services.ConfigureDbContext<WorldDbContext>(options => options.AddInterceptors(Race));
+
+            if (PushBus == PushBusMode.PgNotify)
+            {
+                // The sender's and listener's backoff waits on the TimeProvider, which would never elapse on the fake test clock
+                // (nothing advances it here) and a lost connection would never be retried. They run on real time; the in-process
+                // bus keeps the fake clock for its throttles.
+                services.RemoveAll<PushBusState>();
+                services.AddSingleton(new PushBusState(TimeProvider.System));
+                services.RemoveAll<PgNotifySender>();
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<PgNotifySender>(provider, TimeProvider.System));
+                services.RemoveAll<PgNotifyListener>();
+                services.AddSingleton(provider => ActivatorUtilities.CreateInstance<PgNotifyListener>(provider, TimeProvider.System));
+            }
+
+            // Every push event the app publishes is recorded (and still handed to the registered bus), for the tests that assert on them.
+            var registered = services.Single(d => d.ServiceType == typeof(IEventBus));
+            services.Remove(registered);
+            services.AddSingleton(provider => new RecordingEventBus(CreateRegisteredBus(provider, registered)));
+            services.AddSingleton<IEventBus>(provider => provider.GetRequiredService<RecordingEventBus>());
         });
     }
+
+    /// <summary>Builds the bus the application registered, which <see cref="RecordingEventBus"/> decorates.</summary>
+    private static IEventBus CreateRegisteredBus(IServiceProvider provider, ServiceDescriptor registered) =>
+        registered switch
+        {
+            { ImplementationFactory: { } factory } => (IEventBus)factory(provider),
+            { ImplementationType: { } type } => (IEventBus)ActivatorUtilities.CreateInstance(provider, type),
+            _ => (IEventBus)registered.ImplementationInstance!,
+        };
 
     protected override void Dispose(bool disposing)
     {
