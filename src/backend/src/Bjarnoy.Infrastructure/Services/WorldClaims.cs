@@ -468,11 +468,13 @@ public sealed class WorldClaims
             return existing;
         }
 
+        // The version first, then the rows it vouches for: a write in between makes the state look older than its rows, so a save
+        // from it conflicts instead of overwriting the newer write (the order PlayerRealms.ResolveWorldAsync reads in).
+        var version = await _dbContext.WorldClaimStates
+            .FirstOrDefaultAsync(s => s.WorldId == worldId, cancellationToken).ConfigureAwait(false);
         var rows = await _dbContext.RealmClaimCoverage
             .Where(r => r.WorldId == worldId)
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-        var version = await _dbContext.WorldClaimStates
-            .FirstOrDefaultAsync(s => s.WorldId == worldId, cancellationToken).ConfigureAwait(false);
 
         var state = new WorldClaimsState(
             _dbContext, worldId, rows.ToDictionary(r => (r.PlayerKey, r.IslandId, r.Q, r.R)), version);

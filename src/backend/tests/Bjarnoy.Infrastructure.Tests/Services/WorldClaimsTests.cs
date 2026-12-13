@@ -476,6 +476,50 @@ public sealed class WorldClaimsTests : IDisposable
         Assert.Equal(endedAt, row.Since);
     }
 
+    /// <summary>Runs <paramref name="action"/> once, right after the first query that reads <paramref name="table"/> has returned.</summary>
+    private sealed class AfterReadInterceptor(string table, Func<Task> action) : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+    {
+        private bool _done;
+
+        public override async ValueTask<System.Data.Common.DbDataReader> ReaderExecutedAsync(
+            System.Data.Common.DbCommand command,
+            Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData,
+            System.Data.Common.DbDataReader result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_done && command.CommandText.Contains(table, StringComparison.Ordinal))
+            {
+                _done = true;
+                await action().ConfigureAwait(false);
+            }
+
+            return result;
+        }
+    }
+
+    [Fact]
+    public async Task A_write_between_reading_the_rows_and_the_version_of_a_state_makes_its_save_conflict()
+    {
+        var (worldId, _) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        await GiveBATowerAsync(worldId);
+
+        // Another request writes the world's claims while this one loads its state.
+        var interceptor = new AfterReadInterceptor("realm_claim_coverage", async () =>
+        {
+            await using var other = NewContext();
+            await other.WorldClaimStates.Where(s => s.WorldId == worldId)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Version, _ => Guid.NewGuid()), Ct);
+        });
+        var options = new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).AddInterceptors(interceptor);
+        await using var db = new WorldDbContext(options.Options);
+
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        await state.RecomputeAsync(T0.AddMinutes(10), GiantIndex.Empty, Ct);
+        Assert.True(state.Write());
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync(Ct));
+    }
+
     [Fact]
     public async Task A_write_that_changes_a_holder_publishes_the_world_list_and_the_owners_whose_hexes_changed()
     {

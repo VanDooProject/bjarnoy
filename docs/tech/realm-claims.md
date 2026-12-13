@@ -93,7 +93,7 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
 ## Wiring (settle path)
 
 - `WorldClaims` (`Bjarnoy.Infrastructure/Services/WorldClaims.cs`) is scoped: one `WorldClaimsState` per world and request, loaded on first
-  use (the world's coverage rows and its `world_claim_state` row, tracked). The state keeps, per realm, the latest realm input and the coverage
+  use (its `world_claim_state` row first, then the world's coverage rows, tracked: a write in between makes the save conflict). The state keeps, per realm, the latest realm input and the coverage
   rows a group settled (`Settled` replaces only the realms of that group). It is dropped when the context's tracking is cleared through `BjarnoyDbContext.ClearTracking()` (the one way to clear
   it: a `ConcurrentWriteExecutor` retry, a scheduler's next item, a lost write race), so the next use loads the stored rows again; rows that merely leave the
   tracker (a deleted settlement after its save) do not drop it. `WorldClaimsStore` is the read side: the realms of a world
