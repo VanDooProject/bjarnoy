@@ -935,6 +935,13 @@ public sealed class SettlerEndpointsTests : IAsyncLifetime
             await db.SaveChangesAsync(Ct);
             return 0;
         });
+
+        // A real end goes through the army service, which gives the world's claims a new version in its save.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await WorldClaimsStore.InvalidateAsync(scope.ServiceProvider.GetRequiredService<WorldDbContext>(), [worldId], Ct);
+        }
+
         Assert.DoesNotContain(centre, await OccupiedHexesAsync(worldId));
 
         var accepted = await DispatchFoundingAsync(client, settlement, centre);
