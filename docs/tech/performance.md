@@ -520,7 +520,21 @@ The fog costs about 5 ms GPU per frame even when no hex in view has any fog. Whi
 - When fog comes back into view the field is invalidated and re-renders in full on that frame, because the drift advanced while it was skipped.
 - Debug: the fog debug panel flag "Skip fog when none is in view" (`fogDebugFlags.skipOutOfView`, default on) turns it off for comparison; `HexMapRenderer.fogSkipped` reports the state.
 
-Measured: pending.
+Measured in run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, DPR 1, settlement idle, animations On, 10 s windows):
+
+| Build, scene | drawn/s | GPU median / p95 per frame | GPU ms/s |
+|---|---|---|---|
+| base, home zoomed in (no fog on screen) | 11.8 | 22.5 / 26.0 (a repeat: 15.8 / 26.0) | 224 (200) |
+| this change, same view, skip on | 11.8 | 17.5 / 25.9 | 216 |
+| this change, same view, skip off | 11.7 | 17.8 / 26.1 | 212 |
+| this change, same view, `allFogFreeIn` forced true | 11.7 | 8.9 / 9.1 | 99 |
+| base, default view (fog on screen) | 11.7 | 31.1 / 42.4 (32.7 / 47.6) | 361 (383) |
+| this change, default view, skip on | 11.7 | 29.9 / 43.8 | 355 |
+| this change, default view, skip off | 11.8 | 31.4 / 48.8 | 388 |
+
+The demo world's vision is only a few hexes, so no real camera position there has a fog-free view: even at the zoom-in limit on the
+longhouse `allFogFreeIn` is false. The forced row runs the real skip path on a view without fog on screen and shows what it saves
+there: about half the GPU time. With fog in view nothing changes, as intended.
 
 ## Possible next steps
 
