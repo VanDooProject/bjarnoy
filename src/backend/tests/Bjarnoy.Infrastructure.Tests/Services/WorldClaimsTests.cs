@@ -650,4 +650,50 @@ public sealed class WorldClaimsTests : IDisposable
         Assert.NotEqual(before, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
         Assert.Equal(rows, await db.RealmClaimCoverage.AsNoTracking().CountAsync(r => r.WorldId == worldId, Ct));
     }
+
+    private async Task<Guid> ReadVersionAsync(Guid worldId)
+    {
+        await using var db = NewContext();
+        return (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+    }
+
+    [Fact]
+    public async Task Claiming_a_guest_island_moves_the_rows_and_changes_the_claim_version_in_one_save()
+    {
+        var (worldId, _) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        Guid userId;
+        await using (var setup = NewContext())
+        {
+            var user = new UserEntity { UserName = $"u-{Guid.NewGuid()}", NormalizedUserName = $"u-{Guid.NewGuid()}", PasswordHash = "h" };
+            setup.AddUsers(user);
+            await setup.SaveChangesAsync(Ct);
+            userId = user.Id;
+        }
+
+        // Another request writes the world's claims after the claim loaded the state row: the claim's save has to conflict
+        // and re-run (the version is the concurrency token), it must not overwrite the other writer's version afterwards.
+        var before = await ReadVersionAsync(worldId);
+        var bumped = 0;
+        var interceptor = new AfterReadInterceptor("world_claim_state", async () =>
+        {
+            bumped++;
+            await using var other = NewContext();
+            await other.WorldClaimStates.Where(s => s.WorldId == worldId)
+                .ExecuteUpdateAsync(set => set.SetProperty(s => s.Version, _ => Guid.NewGuid()), Ct);
+        });
+        var options = new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).AddInterceptors(interceptor);
+        await using var db = new WorldDbContext(options.Options);
+
+        var worlds = await new GuestIslandClaim(db).ClaimAsync(userId, "owner-a", Ct);
+
+        Assert.Equal([worldId], worlds);
+        Assert.Equal(1, bumped);
+        await using var check = NewContext();
+        var after = await check.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct);
+        Assert.NotEqual(before, after.Version);
+        var rows = await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct);
+        Assert.DoesNotContain(rows, r => r.PlayerKey == KeyOf("owner-a"));
+        Assert.Contains(rows, r => r.PlayerKey == PlayerRealms.PlayerKey(userId, "owner-a"));
+    }
 }

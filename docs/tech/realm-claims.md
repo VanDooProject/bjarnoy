@@ -128,8 +128,9 @@ detection and camps. `DiscsOf`/`AllDiscs` stay for vision (connected towers only
   Longhouse or a fallen camp) keeps the claims as stored before it leaves the request (`WorldClaims.EndingAsync`, before `Drop`), and once the
   delete is saved `SettlementService.RecomputeClaimsAsync` resolves the whole world at the instant it ended (the battle instant, not the
   request's clock) and saves rows and version; the push goes to the owners whose held hexes changed, the ended settlement's owner included.
-  Settlements handed to an account (`GuestIslandClaim`, the realm key changes) only give the world a new version
-  (`WorldClaimsStore.InvalidateAsync`), so cached claims are resolved again.
+  Settlements handed to an account (`GuestIslandClaim`, the realm key changes) move the realm's coverage rows and give
+  the world a new version in the same save (the tracked `world_claim_state` row, its version being the concurrency token), so
+  cached claims are resolved again and a writer of the same world in between makes the save retry.
 - `PlayerRealms.ForSettlementAsync` / `ForStoredSettlementAsync` / `ForWorldAsync` / `DueForRealmStepAsync` resolve read-only against the
   stored coverage with `now` = the game time of the request.
 - `ConnectedRealm.FromClaims` is the view; `Holds` replaces "inside a disc" in `Settlement.PlanBuild`, `Settlement.PlaceBuilding`,
