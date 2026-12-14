@@ -620,15 +620,10 @@ public sealed class ArmyService(
             return false;
         }
 
-        // A beach camp is not a settlement here, the same as for the renown limit: it neither lifts its owner's protection nor
-        // is it ever the protected first settlement.
-        if (target.Buildings.Any(b => b.Type == BuildingType.BeachCamp && b.Q == target.CentreQ && b.R == target.CentreR))
-        {
-            return false;
-        }
-
-        var targetOwnerSettlementCount = await _settlementService
-            .GetSettlementCountAsync(target.UserId, worldId, cancellationToken).ConfigureAwait(false);
+        // Every settlement row counts, a beach camp too: an account with a camp has more than its first settlement.
+        var targetOwnerSettlementCount = await _dbContext.Settlements
+            .AsNoTracking()
+            .CountAsync(s => s.WorldId == worldId && s.UserId == target.UserId, cancellationToken).ConfigureAwait(false);
         if (targetOwnerSettlementCount != 1)
         {
             return false;
