@@ -371,6 +371,24 @@ public sealed class PushOutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task A_claim_coverage_change_is_announced_once_to_its_island_and_an_unrelated_save_is_not()
+    {
+        var settlement = await SeedSettlementAsync();
+
+        settlement.StockWood += 50;
+        await _db.SaveChangesAsync(Ct);
+        Assert.DoesNotContain(PushKind.Claims, _bus.IslandBroadcastsIn(World, settlement.IslandId));
+
+        _db.RealmClaimCoverage.AddRange(
+            new RealmClaimCoverageEntity { WorldId = World, IslandId = settlement.IslandId, PlayerKey = "owner:mine", Q = 1, R = 1, Since = DateTimeOffset.UnixEpoch, Held = true },
+            new RealmClaimCoverageEntity { WorldId = World, IslandId = settlement.IslandId, PlayerKey = "owner:mine", Q = 2, R = 1, Since = DateTimeOffset.UnixEpoch, Held = true });
+        await _db.SaveChangesAsync(Ct);
+
+        Assert.Equal(1, _bus.IslandBroadcastsIn(World, settlement.IslandId).Count(k => k == PushKind.Claims));
+        Assert.DoesNotContain(PushKind.Claims, _bus.BroadcastsIn(World));
+    }
+
+    [Fact]
     public async Task An_island_broadcast_queued_twice_for_one_island_is_published_once_and_two_islands_stay_apart()
     {
         var one = Guid.CreateVersion7();

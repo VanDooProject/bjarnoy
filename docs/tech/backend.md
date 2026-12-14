@@ -307,14 +307,14 @@ gets a 401 before streaming; the client refreshes the token once and reconnects)
 client address (after forwarded headers); one more is refused with a 429 and the open ones stay. An API key that is
 revoked while its stream is open is not noticed; the stream ends at the key's expiry.
 
-Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `camps`,
+Event names (`PushKind`): `settlement`, `armies`, `foreignArmies`, `reports`, `renown`, `trade`, `worldSettlements`, `claims`, `camps`,
 `fog` (what the owner sees and has explored: the fog window and its overview) and `resync` ("refresh everything", also sent
 when a subscriber's queue of 64 overflowed). `foreignArmies` is published by the army scheduler's sight items and by
 `GuildService` when a treaty is made or broken and when a member of a guild with a treaty joins, leaves or is kicked (to the partner guilds' realms); owner `foreignArmies` events are throttled to one per second per (world,
 owner), the first immediate and later ones folded into one trailing event.
 
 Island subscriptions: a building or settlement change is announced as a `worldSettlements` island broadcast (`PushEvent.IslandId`
-set, no owner), delivered only to the streams subscribed to that island; the owner's own `worldSettlements`, `settlement` and `renown`
+set, no owner), and a change of an island's stored claim coverage (who holds which hex) as a `claims` island broadcast (throttled like `worldSettlements`, nudges no scheduler); both are delivered only to the streams subscribed to that island; the owner's own `worldSettlements`, `settlement` and `renown`
 events stay owner events, and the other broadcasts (`trade`, `camps`, guild changes, `resync`) still reach every stream of the world. A stream
 subscribes to the islands of the caller's own settlements plus those in its optional `islands` query (comma-separated island ids, at most
 256; more, or an id that is not a GUID, is a 400) that the caller has seen (`ExploredAreaService.SeenIslandIdsAsync`); an island not seen is
@@ -328,7 +328,7 @@ the settlement due scheduler, which publishes `trade`), phase 3 the live poll (s
 overview poll: live mode polls nothing. The client refetches the fog overview on `fog`, `armies` and `resync`, and the fog
 window also at the next hex an army of its own or a guildmate's crosses inside it (the server publishes no event per hex; the
 window is refetched at least 1 s apart). The client projects the renown total from `perHour`
-between refetches. `worldSettlements` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
+between refetches. `worldSettlements` and `claims` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
 world (leading edge immediate, later ones folded into one trailing event); a `worldSettlements` island broadcast (below) is throttled the same way per (world, island). The other owner events are never throttled. The reports badge on the `/docs` pages loads on mount
 only and is not refreshed by the stream.
 

@@ -114,6 +114,9 @@ let pushDispatcher: PushDispatcher | null = null;
 // The islands this page session has shown (and the player's own): what the push stream and the world reads subscribe to.
 // Plain module state like the stream itself; `islandViewTimer` debounces `noteCameraView`.
 const islandSet = new IslandSet();
+/** The last successful rival and own building reads: the model replaces the whole set, so each refresh re-applies both. */
+let lastRivalBuildings: Awaited<ReturnType<typeof api.listRivalBuildings>> | null = null;
+let lastOwnBuildings: Awaited<ReturnType<typeof api.listOwnBuildings>> | null = null;
 let islandViewTimer: ReturnType<typeof setTimeout> | undefined;
 // False until the first camera frame of the world is noted; that one is taken at once, later ones are debounced.
 let islandViewSeen = false;
@@ -1622,6 +1625,8 @@ export const useWorldStore = defineStore('world', {
       clearTimeout(islandViewTimer);
       islandViewSeen = false;
       islandSet.reset();
+      lastRivalBuildings = null;
+      lastOwnBuildings = null;
       this.liveReady = false;
       this.selectedSettlementId = null;
       this.linkedMemberIds = [];
@@ -1803,29 +1808,63 @@ export const useWorldStore = defineStore('world', {
       }
       islandViewTimer = setTimeout(note, ISLAND_VIEW_DEBOUNCE_MS);
     },
+    /**
+     * Everything the world list shows: other players' settlements and buildings, the player's own buildings and orders and the
+     * claim holders. The push stream refreshes the three parts separately (`refreshRivalSettlements`, `refreshOwnBuildings`,
+     * `refreshClaimHolders`); this is for the callers that want all of it at once.
+     */
     async refreshWorldSettlements() {
+      await Promise.all([this.refreshRivalSettlements(), this.refreshOwnBuildings(), this.refreshClaimHolders()]);
+    },
+    /**
+     * The settlements of the subscribed islands and the rival buildings on them. Rival buildings ride the same cadence: the
+     * settlement list is data-only, so this is the only way the client learns which buildings of another player stand on explored
+     * ground (to draw them, offer Siege on their walls and route around them). A failed buildings read keeps the last set.
+     */
+    async refreshRivalSettlements() {
       if (DEMO_MODE || !this.worldId) return;
-      // Rival buildings ride the same cadence: the settlement list is data-only, so this is the only way the client learns which
-      // buildings of another player stand on explored ground (to draw them, offer Siege on their walls and route around them).
-      // A failed read keeps the last set.
-      // The player's own settlements other than the open one come from the same cadence: only the open one's buildings are loaded
-      // with its snapshot, so without this the others stay empty until the player switches to them.
       const islands = this.subscribedIslands();
-      const [summaries, rivalBuildings, ownBuildings, ownOrders, claimHolders] = await Promise.all([
+      const [summaries, rivalBuildings] = await Promise.all([
         api.listSettlements(this.worldId, this.ownerId ?? undefined, islands),
         api.listRivalBuildings(this.worldId, this.ownerId ?? undefined, islands).catch(() => null),
+      ]);
+      this.registerSettlementSummaries(summaries);
+      if (rivalBuildings) lastRivalBuildings = rivalBuildings;
+      this.applyBuildingSets();
+    },
+    /**
+     * The player's own settlements other than the open one, with their build orders: only the open one's buildings are loaded with
+     * its snapshot, so without this the others stay empty until the player switches to them. A failed read keeps the last set.
+     */
+    async refreshOwnBuildings() {
+      if (DEMO_MODE || !this.worldId) return;
+      const [ownBuildings, ownOrders] = await Promise.all([
         api.listOwnBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildOrders(this.worldId, this.ownerId ?? undefined).catch(() => null),
-        // Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself.
-        api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null),
       ]);
       if (ownOrders) {
         this.otherBuildOrders = ownOrders;
         this.otherBuildOrdersFetchedAt = Date.now();
       }
-      this.registerSettlementSummaries(summaries);
-      if (claimHolders) this.model.applyClaimHolders(claimHolders.holders);
-      if (rivalBuildings && ownBuildings) this.model.applyRivalBuildings([...rivalBuildings, ...ownBuildings], this.selectedSettlementId);
+      if (ownBuildings) lastOwnBuildings = ownBuildings;
+      this.applyBuildingSets();
+    },
+    /** Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself. */
+    async refreshClaimHolders() {
+      if (DEMO_MODE || !this.worldId) return;
+      const claimHolders = await api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null);
+      if (!claimHolders) return;
+      this.model.applyClaimHolders(claimHolders.holders);
+      this.paintTerritory();
+    },
+    /** Applies the last rival and own building sets together (the model replaces the set), once both have been read. */
+    applyBuildingSets() {
+      if (lastRivalBuildings && lastOwnBuildings) {
+        this.model.applyRivalBuildings([...lastRivalBuildings, ...lastOwnBuildings], this.selectedSettlementId);
+      }
+      this.paintTerritory();
+    },
+    paintTerritory() {
       if (this.worldMapActive) {
         this.model.claimAllTerritory();
       } else {
@@ -2725,11 +2764,14 @@ export const useWorldStore = defineStore('world', {
       const refreshSettlement = refresh('settlement', () => this.refreshLiveSettlement());
       const otherRealms = refresh('otherRealms', () => this.refreshOtherRealms());
       // A settled build, training or decay changes the own realm and what the world map shows of it.
+      const ownBuildings = refresh('ownBuildings', () => this.refreshOwnBuildings());
       const settlement = () => {
         refreshSettlement();
         otherRealms();
+        ownBuildings();
       };
-      const worldSettlements = refresh('worldSettlements', () => this.refreshWorldSettlements());
+      const worldSettlements = refresh('worldSettlements', () => this.refreshRivalSettlements());
+      const claims = refresh('claims', () => this.refreshClaimHolders());
       const trade = refresh('trade', () => this.refreshTradeAsync());
       const camps = refresh('camps', () => this.refreshCampStates());
       const renown = refresh('renown', () => this.refreshRenown());
@@ -2743,16 +2785,21 @@ export const useWorldStore = defineStore('world', {
         fog: () => {
           void this.fetchFogMask(true);
           fogOverview();
+          // Rival buildings and claim holders are filtered to what the player has explored: newly seen ground shows them.
+          worldSettlements();
+          claims();
         },
         reports,
         renown,
         trade,
         worldSettlements,
+        claims,
         camps,
         resync: () => {
           settlement();
           refreshArmies();
           worldSettlements();
+          claims();
           trade();
           camps();
           renown();

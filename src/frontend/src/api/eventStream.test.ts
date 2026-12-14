@@ -54,6 +54,7 @@ describe('SseParser', () => {
 describe('isPushKind', () => {
   it('knows the wire names and rejects others, ping included', () => {
     expect(isPushKind('worldSettlements')).toBe(true);
+    expect(isPushKind('claims')).toBe(true);
     expect(isPushKind('resync')).toBe(true);
     expect(isPushKind('ping')).toBe(false);
   });

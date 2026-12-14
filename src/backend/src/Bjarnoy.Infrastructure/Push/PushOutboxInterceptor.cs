@@ -125,6 +125,10 @@ public sealed class PushOutboxInterceptor(IEventBus bus) : SaveChangesIntercepto
                     // the whole world; the two parties' own lists are added by TradeService, which knows them.
                     outbox.AddBroadcast(offer.WorldId, PushKind.Trade);
                     break;
+                case RealmClaimCoverageEntity coverage when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
+                    // The outbox folds repeats, so a save that touches many hexes of an island announces it once.
+                    outbox.AddIslandBroadcast(coverage.WorldId, coverage.IslandId, PushKind.Claims, nudge: false);
+                    break;
                 case CampStateEntity campState when entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted:
                     outbox.AddBroadcast(campState.WorldId, PushKind.Camps);
                     break;

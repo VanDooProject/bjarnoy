@@ -4913,7 +4913,9 @@ describe('useWorldStore push stream', () => {
       armies: vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined),
       settlement: vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined),
       otherRealms: vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined),
-      worldSettlements: vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined),
+      rivalSettlements: vi.spyOn(store, 'refreshRivalSettlements').mockResolvedValue(undefined),
+      ownBuildings: vi.spyOn(store, 'refreshOwnBuildings').mockResolvedValue(undefined),
+      claimHolders: vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined),
       trade: vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined),
       camps: vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined),
       renown: vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined),
@@ -4951,7 +4953,8 @@ describe('useWorldStore push stream', () => {
     ['foreignArmies', 'armies'],
     ['renown', 'renown'],
     ['trade', 'trade'],
-    ['worldSettlements', 'worldSettlements'],
+    ['worldSettlements', 'rivalSettlements'],
+    ['claims', 'claimHolders'],
     ['camps', 'camps'],
   ] as const)('a %s event refreshes only %s', async (kind, target) => {
     const { options, refreshes, reportsRefresh, warn } = await started();
@@ -4964,20 +4967,44 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('a worldSettlements event refetches the claim holders', async () => {
-    const { store, options, refreshes, warn } = await started();
-    refreshes.worldSettlements.mockRestore();
-    listSettlements.mockReset().mockResolvedValue([]);
-    listRivalBuildings.mockReset().mockResolvedValue([]);
-    getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
-    expect(getClaimHolders).not.toHaveBeenCalled();
+  // The push storm at scale: every island event used to make each client read five endpoints, now each kind reads only its own.
+  describe('reads per event', () => {
+    async function readsAfter(kind: string) {
+      const { options, refreshes, warn } = await started();
+      for (const spy of Object.values(refreshes)) if ('mockRestore' in spy) spy.mockRestore();
+      listSettlements.mockReset().mockResolvedValue([]);
+      listRivalBuildings.mockReset().mockResolvedValue([]);
+      listOwnBuildings.mockReset().mockResolvedValue([]);
+      listOwnBuildOrders.mockReset().mockResolvedValue([]);
+      getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
+      options.onEvent(kind);
+      await vi.advanceTimersByTimeAsync(500);
+      warn.mockRestore();
+      return {
+        settlements: listSettlements.mock.calls.length,
+        rival: listRivalBuildings.mock.calls.length,
+        ownBuildings: listOwnBuildings.mock.calls.length,
+        ownOrders: listOwnBuildOrders.mock.calls.length,
+        claimHolders: getClaimHolders.mock.calls.length,
+      };
+    }
 
-    options.onEvent('worldSettlements');
-    await vi.advanceTimersByTimeAsync(500);
+    it('a worldSettlements event reads the settlements and the rival buildings only', async () => {
+      expect(await readsAfter('worldSettlements')).toEqual({ settlements: 1, rival: 1, ownBuildings: 0, ownOrders: 0, claimHolders: 0 });
+    });
 
-    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'player-1');
-    expect(store.worldId).toBe('world-1');
-    warn.mockRestore();
+    it('a settlement event also reads the own buildings and build orders, not the rivals or claim holders', async () => {
+      const reads = await readsAfter('settlement');
+      expect(reads).toMatchObject({ settlements: 0, rival: 0, ownBuildings: 1, ownOrders: 1, claimHolders: 0 });
+    });
+
+    it('a claims event reads the claim holders only', async () => {
+      expect(await readsAfter('claims')).toEqual({ settlements: 0, rival: 0, ownBuildings: 0, ownOrders: 0, claimHolders: 1 });
+    });
+
+    it('resync reads all of them', async () => {
+      expect(await readsAfter('resync')).toEqual({ settlements: 1, rival: 1, ownBuildings: 1, ownOrders: 1, claimHolders: 1 });
+    });
   });
 
   it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
@@ -4985,7 +5012,7 @@ describe('useWorldStore push stream', () => {
     options.onEvent('settlement');
     await vi.advanceTimersByTimeAsync(500);
     for (const [name, spy] of Object.entries(refreshes)) {
-      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' ? 1 : 0);
+      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' || name === 'ownBuildings' ? 1 : 0);
     }
     expect(reportsRefresh).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -5105,13 +5132,16 @@ describe('useWorldStore push stream', () => {
     warn.mockRestore();
   });
 
-  it('a fog event refetches the fog window and the fog overview, nothing else', async () => {
+  it('a fog event refetches the fog window, the fog overview, the rival settlements and the claim holders, nothing else', async () => {
     const { store, options, refreshes, reportsRefresh, warn } = await started();
     options.onEvent('fog');
     await vi.advanceTimersByTimeAsync(500);
     expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
     expect(store.fetchFogOverview).toHaveBeenCalledTimes(1);
-    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).not.toHaveBeenCalled();
+    // Rival buildings and claim holders are filtered to explored ground, which the fog event says has changed.
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === 'rivalSettlements' || name === 'claimHolders' ? 1 : 0);
+    }
     expect(reportsRefresh).not.toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -5342,7 +5372,9 @@ describe('useWorldStore island subscription', () => {
     vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
     const { useReportsStore } = await import('./reports');
     vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
-    const settlements = vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOwnBuildings').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined);
+    const settlements = vi.spyOn(store, 'refreshRivalSettlements').mockResolvedValue(undefined);
     const closes: string[] = [];
     openEventStream.mockImplementation((o: StreamOptions) => ({ close: () => closes.push(o.islands.join(',')) }));
     store.startEventStream();

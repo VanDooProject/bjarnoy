@@ -22,7 +22,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     /// <summary>Events a subscription queues before it falls back to a resync.</summary>
     public const int SubscriberCapacity = 64;
 
-    /// <summary>At most one <see cref="PushKind.WorldSettlements"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
+    /// <summary>At most one <see cref="PushKind.WorldSettlements"/> or <see cref="PushKind.Claims"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan WorldSettlementsWindow = TimeSpan.FromSeconds(5);
 
     /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world in this window.</summary>
@@ -37,7 +37,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     /// <summary>The throttle window of a world broadcast of <paramref name="kind"/>, or null when it is not throttled.</summary>
     public static TimeSpan? ThrottleFor(PushKind kind) => kind switch
     {
-        PushKind.WorldSettlements => WorldSettlementsWindow,
+        PushKind.WorldSettlements or PushKind.Claims => WorldSettlementsWindow,
         PushKind.Camps => CampsWindow,
         _ => null,
     };
