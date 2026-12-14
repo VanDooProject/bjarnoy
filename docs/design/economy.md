@@ -287,8 +287,6 @@ play.
   that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
   the realm that holds the hex takes it.
 - A tower that belongs to no one claims nothing.
-- A rune slotted in such a building stays in it and goes to the realm that takes the building over. The settlement's other
-  runes are lost.
 - Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
   they arrive.
 - **How a tower claims:** a tower claims every hex within its level of
@@ -314,7 +312,7 @@ play.
   days or more than 30. Longhouses never decay: they make the realm.
   When a building leaves the realm, its queued upgrade, the training orders in its queue
   and a foundation still under construction there are cancelled and
-  refunded; a rune slotted in it stays on the hex; a harbour or shipyard outside the
+  refunded; a harbour or shipyard outside the
   realm is no fleet home or dock. In faster worlds decay runs on world speed:
   the time to gone is max level × 24 h ÷ world speed, clamped between a
   minimum and a maximum that shrink with world speed on a log scale, from
