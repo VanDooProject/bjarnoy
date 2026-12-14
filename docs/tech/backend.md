@@ -588,8 +588,27 @@ Three things feed it, from most to least authoritative:
   and focused but isn't triggering any other API call — the other two
   signals cover everything else.
 
-All three write through the same `IUserActivityTracker` (`UserActivityService`),
-so there is one code path, one throttle, one session-boundary rule.
+All three go through the same `IUserActivityTracker` (`UserActivityService`),
+so there is one code path and one session-boundary rule.
+
+`TrackAsync` does not touch the database. It records the ping in
+`UserActivityBuffer`, a singleton in-memory dictionary that keeps, per user, the
+first and the last instant seen since the last flush. `UserActivityFlusher`
+writes the buffer in one batch: it loads the affected users' `UserActivityEntity`
+rows and their newest session rows with one query each, applies the rules above
+(`LastActiveAtUtc` only moves forward; a session is extended when the batch's
+first ping is within `GapThreshold` of its `LastSeenAtUtc`, otherwise a new
+session opens) and commits once. Nothing is queried when the buffer is empty.
+If the write fails (a database error, or another API node inserting the same
+user's row first), the entries go back into the buffer and the next flush
+retries them.
+
+`UserActivityFlushHostedService` runs the flusher every `FlushInterval` and once
+more on graceful shutdown, so a clean stop loses nothing. The buffer exists once
+per API node and is lost on a crash or kill: at most one `FlushInterval` of
+last-active data. Only the admin statistics read this data, so that loss is
+accepted. `UserActivity:FlushEnabled=false` switches the hosted loop off (the
+integration test host does, and calls `UserActivityFlusher.FlushAsync` by hand).
 
 ### Configuration
 
@@ -599,7 +618,7 @@ convention as `JwtOptions`):
 | Option | Default | Meaning |
 |---|---|---|
 | `GapThreshold` | 30 minutes | How long a gap between pings still counts as the same session. |
-| `ThrottleInterval` | 60 seconds | At most one database write per user per interval — every `TrackAsync` call inside the window is a no-op. |
+| `FlushInterval` | 60 seconds | How often the in-memory pings are written to the database in one batch. A crash loses at most this much last-active data. |
 | `RetentionDays` | 180 days | How long a session row survives before `UserActivityRetentionService` may prune it. |
 
 Override any of them the usual way, e.g. in `appsettings.json` or via
@@ -611,10 +630,10 @@ environment variables:
 
 `UserActivityRetentionHostedService` sweeps hourly and deletes sessions past
 `RetentionDays`; it never touches `UserActivityEntity`, which has no age to
-prune — it is just overwritten by the next ping. Per this repo's CLAUDE.md,
-the throttle and the retention sweep are real production behavior, not a
-branch on whether this is a test run: a test that wants to see a second write
-advances the injected `TimeProvider` past the interval instead.
+prune — it is just overwritten by the next flush. Per this repo's CLAUDE.md,
+the batching and the retention sweep are real production behavior, not a
+branch on whether this is a test run: a test that wants to see the write calls
+`UserActivityFlusher.FlushAsync` and moves time with the injected `TimeProvider`.
 
 ### Admin UI and endpoints
 
