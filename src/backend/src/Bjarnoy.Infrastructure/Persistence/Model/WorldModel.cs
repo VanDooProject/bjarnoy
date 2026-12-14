@@ -165,6 +165,11 @@ internal static class WorldModel
             // constrain it: the island is what it hangs on.
             building.HasIndex(b => new { b.SettlementId, b.Q, b.R }).IsUnique();
 
+            // World-wide reads of one kind of building (walls, bridges, docks) and hex-window reads (walls near a hex) join through the
+            // island: without these they scan every building of the world. (IslandId, Type) also serves as the island foreign key's index.
+            building.HasIndex(b => new { b.IslandId, b.Type });
+            building.HasIndex(b => new { b.IslandId, b.Q, b.R });
+
             building.Ignore(b => b.IsReleasedToNoOne);
 
             building.HasOne(b => b.Island)
@@ -863,6 +868,19 @@ internal static class WorldModel
             state.HasOne(s => s.World)
                 .WithMany()
                 .HasForeignKey(s => s.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PlayerRenownEntity>(renown =>
+        {
+            renown.ToTable("player_renown");
+            renown.HasKey(r => new { r.WorldId, r.UserId });
+            renown.Property(r => r.Version).IsConcurrencyToken();
+
+            // The foreign key to users is mapped in AccountLinks.
+            renown.HasOne(r => r.World)
+                .WithMany()
+                .HasForeignKey(r => r.WorldId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }

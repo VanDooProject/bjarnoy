@@ -40,6 +40,18 @@ public sealed class ConcurrentWriteExecutorRetryTests
     }
 
     [Fact]
+    public void A_unique_violation_on_a_players_renown_row_is_a_lost_race_and_names_the_real_primary_key()
+    {
+        Assert.True(ConcurrentWriteExecutor.IsRetryable(
+            new DbUpdateException("wrapped", UniqueViolation(ConcurrentWriteExecutor.PlayerRenownPrimaryKey))));
+
+        using var db = new GameDbContext(
+            new DbContextOptionsBuilder<GameDbContext>().UseNpgsql("Host=unused").Options);
+        var keys = db.Model.GetEntityTypes().Select(e => e.FindPrimaryKey()?.GetName()).ToHashSet(StringComparer.Ordinal);
+        Assert.Contains(ConcurrentWriteExecutor.PlayerRenownPrimaryKey, keys);
+    }
+
+    [Fact]
     public void Other_unique_violations_stay_domain_outcomes()
     {
         Assert.False(ConcurrentWriteExecutor.IsRetryable(UniqueViolation("IX_guilds_WorldId_Name")));

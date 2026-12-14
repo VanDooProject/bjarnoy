@@ -580,8 +580,8 @@ A new settlement needs:
 
 1. a Cart Workshop (LH 10, Town Square 3), so troops come first (T6);
 2. 5 Settlers, at the same price for every settlement;
-3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all settlements
-   (`Renown.cs`), never spent. Thresholds: **80 000** for the 2nd, then
+3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all your settlements in that world
+   (`Renown.cs`), never spent. Each world keeps its own renown total per player. Thresholds: **80 000** for the 2nd, then
    ×2 per settlement.
 
 Ships and land escorts may travel with the settlers, overland and by sea. With a ship in it the convoy is a fleet: it
@@ -593,7 +593,7 @@ Travian's celebrations.
 
 - A feast needs a standing Town Square; its level TS sets the numbers.
 - It costs `800 · 1.25^(TS−1)` of each of wood, brick and food, paid up front.
-- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the account.
+- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the player in that world.
 - Only one feast can run at a time per settlement. It does not use a
   construction slot.
 
