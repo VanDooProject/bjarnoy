@@ -25,6 +25,14 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     /// <summary>At most one <see cref="PushKind.WorldSettlements"/> or <see cref="PushKind.Claims"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan WorldSettlementsWindow = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// At most one <see cref="PushKind.Trade"/> broadcast per world in this window. Every offer posted, taken or withdrawn and every
+    /// Longhouse that appears or changes level (the trade range) broadcasts it, and each one makes every player in the world read the
+    /// board and both of their own lists: with 100 players the load benchmark saw about 19,000 of them in one run
+    /// (<c>docs/tech/performance.md</c>). The parties' own trade events are addressed to them and not throttled.
+    /// </summary>
+    public static readonly TimeSpan TradeWindow = TimeSpan.FromSeconds(5);
+
     /// <summary>At most one <see cref="PushKind.Camps"/> broadcast per world (or per island, for an island broadcast) in this window.</summary>
     public static readonly TimeSpan CampsWindow = TimeSpan.FromSeconds(30);
 
@@ -39,6 +47,7 @@ public sealed class InProcessEventBus(TimeProvider? timeProvider = null, DueNudg
     {
         PushKind.WorldSettlements or PushKind.Claims => WorldSettlementsWindow,
         PushKind.Camps => CampsWindow,
+        PushKind.Trade => TradeWindow,
         _ => null,
     };
 

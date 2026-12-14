@@ -208,19 +208,19 @@ public sealed class PushEndpointsTests : IAsyncLifetime
         bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
         bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
         bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
-        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Reports));
 
         // The unseen island's event never arrives: the own and the seen island's do (the seen one may be held until the check is
-        // done, so the trade marker can come before it), and nothing else.
+        // done, so the reports marker can come before it), and nothing else.
         var received = new List<string?>();
         for (var i = 0; i < 3; i++)
         {
             received.Add(await WithinAsync(events.NextAsync(cts.Token), "an event"));
         }
 
-        Assert.Equal(["trade", "worldSettlements", "worldSettlements"], received.Order(StringComparer.Ordinal));
-        bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
-        Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the next world broadcast"));
+        Assert.Equal(["reports", "worldSettlements", "worldSettlements"], received.Order(StringComparer.Ordinal));
+        bus.Publish(new PushEvent(worldId, null, PushKind.Reports));
+        Assert.Equal("reports", await WithinAsync(events.NextAsync(cts.Token), "the next world broadcast"));
         await cts.CancelAsync();
     }
 
@@ -259,15 +259,15 @@ public sealed class PushEndpointsTests : IAsyncLifetime
             bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: seen.Id));
             bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: unseen.Id));
             bus.Publish(new PushEvent(worldId, null, PushKind.WorldSettlements, IslandId: own.Id));
-            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Reports));
             Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the own island's event"));
-            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
+            Assert.Equal("reports", await WithinAsync(events.NextAsync(cts.Token), "the world broadcast"));
 
             // Once it is done, the seen island's held event arrives and the unseen island's is dropped.
             _factory.SeenIslandsReads.Release();
             Assert.Equal("worldSettlements", await WithinAsync(events.NextAsync(cts.Token), "the seen island's held event"));
-            bus.Publish(new PushEvent(worldId, null, PushKind.Trade));
-            Assert.Equal("trade", await WithinAsync(events.NextAsync(cts.Token), "the marker after the unseen island's event"));
+            bus.Publish(new PushEvent(worldId, null, PushKind.Reports));
+            Assert.Equal("reports", await WithinAsync(events.NextAsync(cts.Token), "the marker after the unseen island's event"));
             await cts.CancelAsync();
         }
         finally

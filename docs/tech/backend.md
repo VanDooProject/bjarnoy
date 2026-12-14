@@ -328,7 +328,7 @@ the settlement due scheduler, which publishes `trade`), phase 3 the live poll (s
 overview poll: live mode polls nothing. The client refetches the fog overview on `fog`, `armies` and `resync`, and the fog
 window also at the next hex an army of its own or a guildmate's crosses inside it (the server publishes no event per hex; the
 window is refetched at least 1 s apart). The client projects the renown total from `perHour`
-between refetches. `worldSettlements` and `claims` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
+between refetches. `worldSettlements`, `claims` and `trade` broadcasts are throttled to one per 5 s and `camps` broadcasts to one per 30 s per
 world (leading edge immediate, later ones folded into one trailing event); a `worldSettlements`, `claims` or `camps` island broadcast (below) is throttled the same way per (world, island). The other owner events are never throttled. The reports badge on the `/docs` pages loads on mount
 only and is not refreshed by the stream.
 

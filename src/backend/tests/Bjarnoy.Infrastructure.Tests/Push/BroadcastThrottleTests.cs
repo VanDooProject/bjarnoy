@@ -3,7 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace Bjarnoy.Infrastructure.Tests.Push;
 
-/// <summary>The bus folds the broadcasts that clients answer with a large refetch (world settlements, camps) per world.</summary>
+/// <summary>The bus folds the broadcasts that clients answer with a large refetch (world settlements, camps, trade) per world.</summary>
 public sealed class BroadcastThrottleTests
 {
     private static readonly Guid World = Guid.CreateVersion7();
@@ -93,10 +93,33 @@ public sealed class BroadcastThrottleTests
         for (var i = 0; i < 3; i++)
         {
             bus.Publish(new PushEvent(World, "a", PushKind.WorldSettlements));
-            bus.Publish(new PushEvent(World, null, PushKind.Trade));
+            bus.Publish(new PushEvent(World, "a", PushKind.Trade));
+            bus.Publish(new PushEvent(World, null, PushKind.Reports));
         }
 
-        Assert.Equal(6, (await DrainAsync(subscription)).Count);
+        Assert.Equal(9, (await DrainAsync(subscription)).Count);
+    }
+
+    [Fact]
+    public async Task Trade_broadcasts_are_folded_per_world_and_the_parties_own_trade_events_are_not()
+    {
+        var time = new FakeTimeProvider();
+        var bus = new InProcessEventBus(time);
+        using var party = bus.Subscribe(World, "a", new HashSet<Guid>());
+        using var bystander = bus.Subscribe(World, "b", new HashSet<Guid>());
+
+        // A burst of board changes: the first broadcast at once, the rest as one at the end of the window. The party's own
+        // trade event goes out every time.
+        for (var i = 0; i < 10; i++)
+        {
+            bus.Publish(new PushEvent(World, null, PushKind.Trade));
+            bus.Publish(new PushEvent(World, "a", PushKind.Trade));
+            time.Advance(TimeSpan.FromSeconds(0.2));
+        }
+
+        Assert.Single(await DrainAsync(bystander));
+        time.Advance(InProcessEventBus.TradeWindow);
+        Assert.Equal(1 + 10 + 1, (await DrainAsync(party)).Count);
     }
 
     [Fact]
