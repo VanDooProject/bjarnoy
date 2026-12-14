@@ -110,6 +110,84 @@ public sealed class AuthEndpointsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Registering_with_a_guest_island_claims_its_settlements_and_armies_but_not_another_guests()
+    {
+        var guestOwnerId = Unique("guest-");
+        var otherOwnerId = Unique("other-");
+        Guid guestSettlementId, otherSettlementId, armyId;
+        Guid worldId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
+            var world = new WorldEntity { Name = Unique("w-"), MaxPlayers = 100 };
+            var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "Isle", CentreQ = 0, CentreR = 0 };
+            SettlementEntity Guest(string owner, int q) => new()
+            {
+                WorldId = world.Id, IslandId = island.Id, Name = "Home", OwnerName = owner, OwnerId = owner,
+                UserId = SystemUserIds.Abandoned, CentreQ = q, CentreR = 0,
+            };
+            var guest = Guest(guestOwnerId, 0);
+            var other = Guest(otherOwnerId, 9);
+            var army = new ArmyEntity { SettlementId = guest.Id };
+            db.Worlds.Add(world);
+            db.Islands.Add(island);
+            db.Settlements.AddRange(guest, other);
+            await db.SaveChangesAsync(Ct);
+            db.AddArmyRows(army);
+            await db.SaveChangesAsync(Ct);
+            (worldId, guestSettlementId, otherSettlementId, armyId) = (world.Id, guest.Id, other.Id, army.Id);
+        }
+
+        using var client = Client();
+        var registered = await RegisterAsync(client, existingOwnerId: guestOwnerId);
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var worldDb = verify.ServiceProvider.GetRequiredService<WorldDbContext>();
+        Assert.Equal(registered.User.Id, (await worldDb.Settlements.AsNoTracking().SingleAsync(s => s.Id == guestSettlementId, Ct)).UserId);
+        Assert.Equal(registered.User.Id, (await worldDb.Armies.AsNoTracking().SingleAsync(a => a.Id == armyId, Ct)).UserId);
+        Assert.Equal(SystemUserIds.Abandoned, (await worldDb.Settlements.AsNoTracking().SingleAsync(s => s.Id == otherSettlementId, Ct)).UserId);
+        Assert.Equal(1, await worldDb.Settlements.CountAsync(s => s.WorldId == worldId && s.UserId == registered.User.Id, Ct));
+    }
+
+    [Fact]
+    public async Task Registering_with_a_guest_island_keeps_its_realms_claim_times()
+    {
+        var guestOwnerId = Unique("guest-");
+        var since = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        Guid worldId, islandId;
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorldDbContext>();
+            var world = new WorldEntity { Name = Unique("w-"), MaxPlayers = 100 };
+            var island = new IslandEntity { WorldId = world.Id, Index = 0, Name = "Isle", CentreQ = 0, CentreR = 0 };
+            db.Worlds.Add(world);
+            db.Islands.Add(island);
+            db.Settlements.Add(new SettlementEntity
+            {
+                WorldId = world.Id, IslandId = island.Id, Name = "Home", OwnerName = guestOwnerId, OwnerId = guestOwnerId,
+                UserId = SystemUserIds.Abandoned, CentreQ = 0, CentreR = 0,
+            });
+            db.RealmClaimCoverage.AddRange(
+                new RealmClaimCoverageEntity { WorldId = world.Id, IslandId = island.Id, PlayerKey = "owner:" + guestOwnerId, Q = 0, R = 0, Since = since },
+                new RealmClaimCoverageEntity { WorldId = world.Id, IslandId = island.Id, PlayerKey = "owner:" + guestOwnerId, Q = 1, R = 0, Since = since.AddHours(1) });
+            await db.SaveChangesAsync(Ct);
+            (worldId, islandId) = (world.Id, island.Id);
+        }
+
+        using var client = Client();
+        var registered = await RegisterAsync(client, existingOwnerId: guestOwnerId);
+
+        await using var verify = _factory.Services.CreateAsyncScope();
+        var worldDb = verify.ServiceProvider.GetRequiredService<WorldDbContext>();
+        var rows = await worldDb.RealmClaimCoverage.AsNoTracking()
+            .Where(r => r.WorldId == worldId && r.IslandId == islandId)
+            .OrderBy(r => r.Q)
+            .ToListAsync(Ct);
+        Assert.All(rows, r => Assert.Equal("user:" + registered.User.Id, r.PlayerKey));
+        Assert.Equal([since, since.AddHours(1)], rows.Select(r => r.Since));
+    }
+
+    [Fact]
     public async Task Registering_the_same_username_twice_is_refused_with_a_machine_readable_reason()
     {
         using var client = Client();

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   ATLAS_PACKS,
+  animUnitPagesIn,
+  pagesOfAnimUnit,
   categorySearchOrder,
   isPrefetchedCategory,
   findClipIn,
@@ -11,6 +13,7 @@ import {
   loadOptionalAtlasCategory,
   pagesForIndex,
   unloadAtlasCategory,
+  type AtlasClip,
   type AtlasManifest,
   type AtlasPageIndex,
 } from './atlas';
@@ -80,6 +83,12 @@ describe('ATLAS_PACKS / categorySearchOrder', () => {
     ]);
   });
 
+  it('keeps both animation categories out of the background prefetch, they load page by page for the clips the map draws', () => {
+    expect(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'wasted-terrain'].filter(isPrefetchedCategory)).toEqual([
+      'wasted-terrain',
+    ]);
+  });
+
   it('leaves a non-buildings-static category (e.g. buildings-anim) unaffected by the level1 split', () => {
     expect(categorySearchOrder('buildings-anim')).toEqual(['buildings-anim', 'wasted-buildings-anim', 'frozen-buildings-anim', 'peak-buildings-anim']);
   });
@@ -118,6 +127,39 @@ describe('pagesForIndex', () => {
     const index: AtlasPageIndex = { json: { '/atlas/terrain-0.json': manifest() }, webp: {} };
 
     expect(() => pagesForIndex(index, 'terrain')).toThrow(/no matching \.webp page/);
+  });
+});
+
+describe('animUnitPagesIn', () => {
+  function clip(family: string, orientation: string): AtlasClip {
+    return { family, orientation } as AtlasClip;
+  }
+  const index = indexOf({
+    '/atlas/buildings-anim-0.json': manifest({}, { a: clip('mill', 'SE'), b: clip('mill', 'E') }),
+    '/atlas/buildings-anim-1.json': manifest({}, { c: clip('mill', 'SE'), d: clip('tree', '*') }),
+    '/atlas/buildings-anim-2.json': manifest({}, { e: clip('tree', 'E'), f: clip('hut', 'NW') }),
+    '/atlas/wasted-buildings-anim-0.json': manifest({}, { g: clip('mill', 'SE') }),
+  });
+
+  it('maps a family in one orientation to the pages that carry its clips', () => {
+    const units = animUnitPagesIn(index, 'buildings-anim');
+    expect(units.get('mill/SE')).toEqual([0, 1]);
+    expect(units.get('mill/E')).toEqual([0]);
+    expect(units.get('hut/NW')).toEqual([2]);
+    expect(units.has('mill/NW')).toBe(false);
+  });
+
+  it('adds the pages of a family\'s billboard (*) clips to each of its orientations', () => {
+    const units = animUnitPagesIn(index, 'buildings-anim');
+    expect(units.get('tree/*')).toEqual([1]);
+    expect(units.get('tree/E')).toEqual([1, 2]);
+    // A unit with no clip of its own still finds the family's billboard pages.
+    expect(pagesOfAnimUnit(units, 'tree/SW')).toEqual([1]);
+    expect(pagesOfAnimUnit(units, 'unknown/SE')).toEqual([]);
+  });
+
+  it('never mixes in another category\'s pages', () => {
+    expect(animUnitPagesIn(index, 'wasted-buildings-anim').get('mill/SE')).toEqual([0]);
   });
 });
 

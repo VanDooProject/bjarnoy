@@ -21,7 +21,7 @@ async function foundAs(page: Parameters<typeof SettlementPage.found>[0], adminAu
   return settlement;
 }
 
-test.describe('quick upgrade with Shift on desktop', { tag: '@g2' }, () => {
+test.describe('quick upgrade with Shift on desktop', () => {
   test('Shift+click on the longhouse upgrades it at once and opens no ring', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
@@ -68,7 +68,7 @@ test.describe('quick upgrade with Shift on desktop', { tag: '@g2' }, () => {
   });
 });
 
-test.describe('quick upgrade on a building that cannot be upgraded now', { tag: '@g2' }, () => {
+test.describe('quick upgrade on a building that cannot be upgraded now', () => {
   test('Shift+click shows the refusal chip and the marker plays the refusal animation, then stays', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, true);
@@ -93,7 +93,7 @@ test.describe('quick upgrade on a building that cannot be upgraded now', { tag: 
   });
 });
 
-test.describe('quick upgrade for a free account', { tag: '@g2' }, () => {
+test.describe('quick upgrade for a free account', () => {
   test('Shift+click opens the ring like a plain click, and the marker box says it is premium', async ({ page, adminAuth }) => {
     test.setTimeout(MAP_SPEC_TIMEOUT_MS);
     const settlement = await foundAs(page, adminAuth, false);

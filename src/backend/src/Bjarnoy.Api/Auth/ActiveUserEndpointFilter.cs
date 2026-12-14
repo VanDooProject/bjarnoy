@@ -1,7 +1,7 @@
 using System.Security.Claims;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Infrastructure.Entities;
-using Bjarnoy.Infrastructure.Services;
+using Bjarnoy.Infrastructure.Players;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Bjarnoy.Api.Auth;
@@ -39,11 +39,13 @@ public sealed class ActiveUserEndpointFilter : IEndpointFilter
                 // Resolved from RequestServices, not constructor-injected: this
                 // filter is constructed once at endpoint-build time via the
                 // root service provider, which cannot hand out a Scoped
-                // service like AuthService (it can only be resolved per
-                // request).
-                var authService = context.HttpContext.RequestServices.GetRequiredService<AuthService>();
-                var status = await authService.GetStatusAsync(userId, context.HttpContext.RequestAborted);
-                switch (status)
+                // service like the player directory (it can only be resolved
+                // per request). Read through the directory, so the game code
+                // behind this filter (queue cap, premium) reuses this read of
+                // the account row instead of making its own.
+                var players = context.HttpContext.RequestServices.GetRequiredService<IPlayerDirectory>();
+                var player = await players.FindAsync(userId, context.HttpContext.RequestAborted);
+                switch (player?.Status)
                 {
                     case UserStatus.Banned:
                         return Results.Json(

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using Bjarnoy.Api.Contracts;
 using Bjarnoy.Api.IntegrationTests.Infrastructure;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -48,6 +49,7 @@ public sealed class UserActivityEndpointFilterTests : IAsyncLifetime
     private async Task<bool> HasActivityRowsAsync(Guid userId)
     {
         await using var scope = _factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<UserActivityFlusher>().FlushAsync(Ct);
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var hasActivity = await db.UserActivities.AsNoTracking().AnyAsync(a => a.UserId == userId, Ct);
         var hasSession = await db.UserActivitySessions.AsNoTracking().AnyAsync(s => s.UserId == userId, Ct);
@@ -81,6 +83,7 @@ public sealed class UserActivityEndpointFilterTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
         await using var scope = _factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<UserActivityFlusher>().FlushAsync(Ct);
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         Assert.False(await db.UserActivities.AsNoTracking().AnyAsync(Ct));
         Assert.False(await db.UserActivitySessions.AsNoTracking().AnyAsync(Ct));

@@ -6,14 +6,16 @@ namespace Bjarnoy.Api.Contracts;
 /// <summary>
 /// One unit line in an admin army edit. Unlike <see cref="UnitCountRequest"/>
 /// (a player's dispatch, where asking for zero of something is meaningless) a
-/// count of zero is allowed here and simply drops that stack.
+/// count of zero is allowed here: lines of the same unit are summed, and a unit
+/// whose total is zero is left out of the army.
 /// </summary>
 public sealed record AdminUnitCountRequest(
     [property: Required] string Unit,
     [property: Range(0, int.MaxValue)] int Count);
 
 /// <param name="Units">
-/// Full replacement for the army's stacks. Omit to leave them alone; a list
+/// Full replacement for the army's stacks: the army keeps exactly the units
+/// listed with a total above zero, lines of the same unit summed. Omit to leave them alone; a list
 /// that leaves the army with no units at all is refused (delete is not an
 /// edit).
 /// </param>

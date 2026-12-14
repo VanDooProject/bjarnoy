@@ -1,5 +1,12 @@
 import { defineStore } from 'pinia';
 import { markRaw } from 'vue';
+import { openEventStream, type EventStream } from '../api/eventStream';
+import { createRenownProjection } from '../lib/economy/renown';
+import { RerunGate } from '../lib/rerunGate';
+import { createPushDispatcher, type PushDispatcher } from '../lib/push/pushDispatcher';
+import { serverNow } from '../lib/time/serverClock';
+import { nextTrailCrossingMs, type TrailLeg } from '../lib/map/fog/fogTrail';
+import { useReportsStore } from './reports';
 import { api, ApiError, isSettlementNotFound, isTerrainChunkNotFound, isWorldNotFound } from '../api/client';
 import { apiErrorMessage, rejectionCodeOf } from '../i18n/apiErrors';
 import { i18n } from '../i18n';
@@ -84,24 +91,30 @@ import type { CartShipment, ResourceKind, Resources, Settlement, Tile, TileOrien
 import { emptyResources } from '../lib/map/types';
 import { isPendingOrder, makePendingOrder, nextUpgradeLevel } from '../lib/hud/pendingBuild';
 
-// How often live mode re-polls a settlement to pick up build-queue
-// completions and rate changes it didn't cause itself (see
-// `applyServerSnapshot`). Kept well below build/production timescales.
-// Every army the player can see rides this poll too (`refreshArmies`, one read of the whole world's armies): armies keep moving
-// between polls, but the client interpolates their positions from the movement legs (`lib/units/armyProgress.ts`), so no tighter
-// interval is needed.
-const LIVE_POLL_MS = 4000;
+// Demo mode has no backend to push anything: its fog mask is re-baked from the client-side model on this interval. Live mode polls nothing
+// (everything the HUD shows arrives through the push stream; `startEventStream`).
+const DEMO_FOG_POLL_MS = 4000;
+
+// Two refetches of the fog window for an army's trail are at least this far apart (`armFogTrailTimer`).
+const FOG_TRAIL_MIN_GAP_MS = 1000;
+// The trail refetch goes out this long after the crossing, so it reaches the server once the army stands on the new hex even with
+// the rest of the clock offset's error and the request's own travel time (`armFogTrailTimer`).
+const FOG_TRAIL_AFTER_CROSSING_MS = 250;
 
 // Keys of the background polls (`trackPoll`) that are still running.
 const pollsInFlight = new Set<string>();
+// Keys whose push event arrived while their refresh was running: that refresh may have read before the change, so it runs again.
+const pollsStale = new Set<string>();
+
+// The open push stream and the dispatcher that coalesces its events; both null while the HUD sync is stopped.
+let eventStream: EventStream | null = null;
+let pushDispatcher: PushDispatcher | null = null;
+/** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
+const renownProjection = createRenownProjection();
 
 // The `bootstrapLiveWorld` run in flight. A direct load of a modal route has two callers at once (the modal's own view and the
 // map behind it); a second, parallel run would build a second WorldModel over the one the first restored a settlement into.
 let liveBootstrap: Promise<void> | null = null;
-
-// The fog overview only matters past the chunk window and regenerates whenever an army trail moves, so it is polled
-// slower than the live poll (an unchanged overview is a body-less 304).
-const FOG_OVERVIEW_POLL_MS = 30_000;
 
 /**
  * What the send picker needs of one of the player's realms other than the open one: its home garrison (and the spots it stands at),
@@ -141,7 +154,14 @@ const fogChunkCache = new FogChunkCache();
 let fogViewportTimer: ReturnType<typeof setTimeout> | null = null;
 // The overview fetch's own `ETag` and in-flight guard — same module-scope reasoning.
 let fogOverviewEtag: string | null = null;
-let fogOverviewInFlight = false;
+const fogOverviewGate = new RerunGate();
+// The timer that refetches the fog window at the next edge crossing of an army of the player's (or a guildmate's) inside it
+// (`armFogTrailTimer`), when it last ran, whether the HUD sync is running (a store used without one arms nothing), and whether a push
+// event arrived while a fetch was in flight (that fetch may have read before the change: it runs once more).
+let fogTrailTimer: ReturnType<typeof setTimeout> | null = null;
+let fogTrailLastAt = 0;
+let fogTrailActive = false;
+const fogMaskGate = new RerunGate();
 // What `FogCoverage` is rebuilt from whenever either the chunk window or the overview changes (`applyFogCoverage`): the
 // window's bounds + stitched pixels and the decoded overview. Module scope for the same reason as the chunk cache.
 let fogWindowPixels: { bounds: MaskBounds; pixels: Uint8ClampedArray } | null = null;
@@ -309,7 +329,7 @@ export const useWorldStore = defineStore('world', {
       // zip 9: "real-time elements: build queue countdowns" — a snapshot of
       // the backend's queue plus when it was fetched, so BuildQueuePanel can
       // count each order down locally between polls instead of only
-      // updating every LIVE_POLL_MS. Always empty in demo mode: the local
+      // refetching. Always empty in demo mode: the local
       // WorldModel places buildings instantly and has no queue to show.
       queue: [] as BuildOrderResponse[],
       queueFetchedAt: 0,
@@ -369,7 +389,7 @@ export const useWorldStore = defineStore('world', {
     // open realm's share of it. The other realms' armies in the send picker come from here. Always empty in demo mode.
     ownArmies: [] as ArmyResponse[],
     // The player's other realms (live mode, one row per realm besides the open one): the garrison the send picker
-    // offers as a source. Refetched on the live poll; always empty in demo mode (one settlement).
+    // offers as a source. Refetched on the settlement event (units moving in or out of a garrison publish it); always empty in demo mode (one settlement).
     otherRealms: [] as OtherRealmSnapshot[],
     // Issue #40 phase 4: guest (Support) armies currently stationed at this
     // settlement — the host's read-only view, cut from `GET /worlds/{id}/armies`
@@ -472,9 +492,7 @@ export const useWorldStore = defineStore('world', {
     // than a picker when this is set.
     dispatchTargetBuildingsError: false,
     syncHandle: null as ReturnType<typeof setInterval> | null,
-    livePollHandle: null as ReturnType<typeof setInterval> | null,
     demoFogPollHandle: null as ReturnType<typeof setInterval> | null,
-    fogOverviewPollHandle: null as ReturnType<typeof setInterval> | null,
     // Live-mode state: which backend world this session is playing in, and
     // the start positions a settlement may be founded on. Unused in demo
     // mode, where `WorldModel` is the entire source of truth.
@@ -1269,6 +1287,8 @@ export const useWorldStore = defineStore('world', {
       if (DEMO_MODE || !useAuthStore().isAuthenticated || !worldId) return;
       const renown = await api.getRenown(worldId);
       if (this.worldId !== worldId) return;
+      // The server's figure is the base `syncHud` projects from until the next `renown` / `resync` event refetches it.
+      renownProjection.set(renown, performance.now());
       this.hud.renown = renown;
     },
     /**
@@ -1303,12 +1323,14 @@ export const useWorldStore = defineStore('world', {
       this.applySettlementResponse(response);
     },
     /**
-     * Applies a fetched settlement response to the model and the HUD. Shared by the live poll and by a settlement switch, so
+     * Applies a fetched settlement response to the model and the HUD. Shared by the settlement event and by a settlement switch, so
      * both show the same state. Keeps pending optimistic orders (W3) already in `hud.queue`; a switch clears the queue first.
      */
     applySettlementResponse(response: SettlementResponse) {
       // A poll that was in flight when the player switched realms answers for the old one: drop it.
       if (response.id !== this.selectedSettlementId) return;
+      // A paused or maintenance world accrues no renown: the projection stands still until it runs again.
+      renownProjection.setRunning(response.world.running, performance.now());
       this.linkedMemberIds = [...response.linkedMemberIds];
       this.model.applyServerSnapshot(response.id, {
         level: response.longhouseLevel,
@@ -1617,6 +1639,7 @@ export const useWorldStore = defineStore('world', {
       this.hud.nextFeast = null;
       this.hud.quests = [];
       this.demoClaimedQuests = 0;
+      renownProjection.clear();
       this.hud.renown = null;
       this.hud.tradeBoard = [];
       this.hud.myTradeOffers = [];
@@ -1734,17 +1757,20 @@ export const useWorldStore = defineStore('world', {
       // A failed read keeps the last set.
       // The player's own settlements other than the open one come from the same cadence: only the open one's buildings are loaded
       // with its snapshot, so without this the others stay empty until the player switches to them.
-      const [summaries, rivalBuildings, ownBuildings, ownOrders] = await Promise.all([
+      const [summaries, rivalBuildings, ownBuildings, ownOrders, claimHolders] = await Promise.all([
         api.listSettlements(this.worldId, this.ownerId ?? undefined),
         api.listRivalBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildings(this.worldId, this.ownerId ?? undefined).catch(() => null),
         api.listOwnBuildOrders(this.worldId, this.ownerId ?? undefined).catch(() => null),
+        // Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself.
+        api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null),
       ]);
       if (ownOrders) {
         this.otherBuildOrders = ownOrders;
         this.otherBuildOrdersFetchedAt = Date.now();
       }
       this.registerSettlementSummaries(summaries);
+      if (claimHolders) this.model.applyClaimHolders(claimHolders.holders);
       if (rivalBuildings && ownBuildings) this.model.applyRivalBuildings([...rivalBuildings, ...ownBuildings], this.selectedSettlementId);
       if (this.worldMapActive) {
         this.model.claimAllTerritory();
@@ -1815,6 +1841,9 @@ export const useWorldStore = defineStore('world', {
       // explored ground of their own yet to fog-gate against).
       this.registerSettlementSummaries(response.islandSettlements);
       if (!this.worldMapActive) this.model.claimTerritoryOnIsland(response.islandId);
+      // The server counts the pinned island as seen (`alsoSeenIslandId`), so its camps arrive with the next camps read: nothing else
+      // announces that, as no exploring is behind it.
+      if (previous?.islandId !== response.islandId) void this.refreshCampStates();
       return { kind: 'ok', changed: previous?.plot.q !== response.plot.q || previous?.plot.r !== response.plot.r };
     },
     /**
@@ -1846,7 +1875,7 @@ export const useWorldStore = defineStore('world', {
      * model's camps (`WorldModel.setCampStates`) after adding the camps the model does not know yet — the
      * server sends states only for islands the player has seen, so a newly seen island's camps first arrive
      * here (`WorldModel.setCamps` is additive); bumps `campStatesVersion` only on a real change so
-     * the map redraws (a cleared camp swaps its art) without a rebuild per poll. Never throws: a
+     * the map redraws (a cleared camp swaps its art) without a rebuild per refresh. Never throws: a
      * failed fetch leaves the previous state. A no-op in demo mode, where every camp stays guarded.
      */
     async refreshCampStates() {
@@ -1892,10 +1921,11 @@ export const useWorldStore = defineStore('world', {
       if (this.selectedArmyId && !this.armies.some((a) => a.id === this.selectedArmyId)) {
         this.selectedArmyId = null;
       }
+      this.armFogTrailTimer();
     },
     /**
      * Live mode: reads the garrison of each of the player's realms other than the open one (the send picker lists
-     * them as sources), on the live poll. A realm whose read fails keeps its last snapshot; one that is gone drops out.
+     * them as sources), on the settlement event. A realm whose read fails keeps its last snapshot; one that is gone drops out.
      */
     async refreshOtherRealms() {
       if (DEMO_MODE || !useAuthStore().isAuthenticated || !this.worldId || !this.selectedSettlementId) return;
@@ -2546,6 +2576,8 @@ export const useWorldStore = defineStore('world', {
       }
     },
     syncHud() {
+      const renown = renownProjection.project(performance.now());
+      if (renown) this.hud.renown = renown;
       const settlement = this.selectedSettlementId
         ? this.model.getSettlement(this.selectedSettlementId)
         : undefined;
@@ -2584,9 +2616,13 @@ export const useWorldStore = defineStore('world', {
      * escaping as an unhandled rejection, a success clears the key again.
      * Never rejects.
      */
-    async trackPoll(key: string, poll: () => Promise<unknown>) {
+    async trackPoll(key: string, poll: () => Promise<unknown>, rerunIfBusy = false) {
       // A poll slower than its interval must not pile up a second copy of itself: the next tick skips until this one is done.
-      if (pollsInFlight.has(key)) return;
+      // A push event is different: it says the data changed, so a refresh already under way may have missed it and runs again.
+      if (pollsInFlight.has(key)) {
+        if (rerunIfBusy) pollsStale.add(key);
+        return;
+      }
       pollsInFlight.add(key);
       const connection = useConnectionStatusStore();
       try {
@@ -2598,45 +2634,138 @@ export const useWorldStore = defineStore('world', {
       } finally {
         pollsInFlight.delete(key);
       }
+      if (pollsStale.delete(key)) await this.trackPoll(key, poll, true);
+    },
+    /**
+     * Opens the push stream of the current world and refreshes what each event names (see `createPushDispatcher` for the
+     * coalescing). A failed (re)connect is reported under the connection key `stream`; a stream the server ended cleanly is
+     * reconnected without a report. A no-op without a world and
+     * an owner, and in demo mode (nothing to push).
+     */
+    startEventStream() {
+      this.stopEventStream();
+      if (DEMO_MODE || !this.worldId || !this.ownerId) return;
+      const connection = useConnectionStatusStore();
+      const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
+      const refreshArmies = refresh('armies', () => this.refreshArmies());
+      const fogOverview = () => void this.fetchFogOverview();
+      // Own armies moving change the overview's trail as well as the window; the foreign armies in sight ride the same read. The
+      // trail timer fires on the client clock and can come before the server flips an army's last hex, and nothing re-arms it at a leg's
+      // final crossing, so the event refetches the window too (an unchanged one is a 304).
+      const armies = () => {
+        refreshArmies();
+        void this.fetchFogMask(true);
+        fogOverview();
+      };
+      const refreshSettlement = refresh('settlement', () => this.refreshLiveSettlement());
+      const otherRealms = refresh('otherRealms', () => this.refreshOtherRealms());
+      // A settled build, training or decay changes the own realm and what the world map shows of it.
+      const settlement = () => {
+        refreshSettlement();
+        otherRealms();
+      };
+      const worldSettlements = refresh('worldSettlements', () => this.refreshWorldSettlements());
+      const trade = refresh('trade', () => this.refreshTradeAsync());
+      const camps = refresh('camps', () => this.refreshCampStates());
+      const renown = refresh('renown', () => this.refreshRenown());
+      const reports = refresh('reports', () => useReportsStore().refresh());
+      pushDispatcher = createPushDispatcher({
+        settlement,
+        armies,
+        // The foreign armies in sight are read by the same refresh as the own ones.
+        foreignArmies: refreshArmies,
+        // What the player sees or has explored changed: a tower or Longhouse, a guild change (`vision`), an army trail the server announced.
+        fog: () => {
+          void this.fetchFogMask(true);
+          fogOverview();
+        },
+        reports,
+        renown,
+        trade,
+        worldSettlements,
+        camps,
+        resync: () => {
+          settlement();
+          refreshArmies();
+          worldSettlements();
+          trade();
+          camps();
+          renown();
+          reports();
+          void this.fetchFogMask(true);
+          fogOverview();
+        },
+      });
+      const dispatcher = pushDispatcher;
+      eventStream = openEventStream({
+        worldId: this.worldId,
+        ownerId: this.ownerId,
+        onEvent: (kind) => dispatcher.push(kind),
+        onConnected: () => connection.clear('stream'),
+        onConnectFailed: (err) => {
+          console.warn('push stream down', err);
+          connection.report('stream', err);
+        },
+      });
+    },
+    stopEventStream() {
+      eventStream?.close();
+      eventStream = null;
+      pushDispatcher?.dispose();
+      pushDispatcher = null;
+      useConnectionStatusStore().clear('stream');
     },
     startHudSync() {
       this.stopHudSync();
       this.syncHud();
       this.syncHandle = setInterval(() => this.syncHud(), 1000);
       if (!DEMO_MODE) {
-        // fogMask reports for itself (fetchFogMask keeps its own recovery and
-        // in-flight logic and never rejects), the rest go through trackPoll.
-        const pollLive = () => {
-          void this.trackPoll('settlement', () => this.refreshLiveSettlement());
-          void this.trackPoll('worldSettlements', () => this.refreshWorldSettlements());
-          void this.trackPoll('trade', () => this.refreshTradeAsync());
-          // Every army the player can see: one read, settling each of their own as it goes.
-          void this.trackPoll('armies', () => this.refreshArmies());
-          // Slow-changing: the other realms' snapshots and the camps' live state (hunts, ambushes and regrowth).
-          void this.trackPoll('otherRealms', () => this.refreshOtherRealms());
-          void this.trackPoll('camps', () => this.refreshCampStates());
-          // The map's founding bubble locks on renown (foundingLock); without this poll only the Town Square modal loaded it.
-          void this.trackPoll('renown', () => this.refreshRenown());
-          void this.fetchFogMask();
-        };
-        pollLive();
-        void this.fetchFogOverview();
-        this.fogOverviewPollHandle = setInterval(() => void this.fetchFogOverview(), FOG_OVERVIEW_POLL_MS);
-        this.livePollHandle = setInterval(pollLive, LIVE_POLL_MS);
+        // Live mode polls nothing: the stream starts with a `resync` that refetches everything shown, and from then on the army
+        // scheduler, the commands and the sight index publish what changes (`startEventStream`). What the player's own walking armies
+        // explore is the one thing without an event per step: `armFogTrailTimer` refetches the fog window when the next hex is crossed.
+        fogTrailActive = true;
+        this.startEventStream();
       } else {
         void this.refreshDemoFogMask();
-        this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), LIVE_POLL_MS);
+        this.demoFogPollHandle = setInterval(() => void this.refreshDemoFogMask(), DEMO_FOG_POLL_MS);
       }
     },
     stopHudSync() {
+      this.stopEventStream();
       if (this.syncHandle) clearInterval(this.syncHandle);
       this.syncHandle = null;
-      if (this.livePollHandle) clearInterval(this.livePollHandle);
-      this.livePollHandle = null;
       if (this.demoFogPollHandle) clearInterval(this.demoFogPollHandle);
       this.demoFogPollHandle = null;
-      if (this.fogOverviewPollHandle) clearInterval(this.fogOverviewPollHandle);
-      this.fogOverviewPollHandle = null;
+      fogTrailActive = false;
+      if (fogTrailTimer) clearTimeout(fogTrailTimer);
+      fogTrailTimer = null;
+    },
+    /**
+     * Arms the one timer that refetches the fog window at the next edge crossing of an army of the player's own or of a guildmate's
+     * (their live legs: `ownArmies` and the foreign armies that share their vision) into a hex inside the loaded window: the hexes such an
+     * army walks over are explored at once, the mask grows with every step and the server publishes no event per step
+     * (`docs/plans/push-channel-phase3.md`, D2), `FOG_TRAIL_AFTER_CROSSING_MS` after the crossing on the server clock. At least
+     * `FOG_TRAIL_MIN_GAP_MS` after the last refetch. Re-armed after every `refreshArmies`
+     * and every fetch of the window, cleared by `stopHudSync`. Does nothing while the HUD sync is not running.
+     */
+    armFogTrailTimer() {
+      if (fogTrailTimer) clearTimeout(fogTrailTimer);
+      fogTrailTimer = null;
+      if (DEMO_MODE || !fogTrailActive || !this.fogWindow) return;
+      const legs: TrailLeg[] = [
+        ...this.ownArmies.flatMap((a) => (a.movement && !a.atHome && !a.supporting ? [a.movement] : [])),
+        ...this.foreignArmies.flatMap((a) => (a.visionRadius !== null ? [a.movement] : [])),
+      ];
+      // The legs' instants are the server's: with the client clock ahead the refetch would come before the server counted the hex.
+      const now = serverNow();
+      const crossing = nextTrailCrossingMs(legs, windowBounds(this.fogWindow), now);
+      if (crossing === null) return;
+      const delay = Math.max(crossing + FOG_TRAIL_AFTER_CROSSING_MS - now, fogTrailLastAt + FOG_TRAIL_MIN_GAP_MS - Date.now(), 0);
+      fogTrailTimer = setTimeout(() => {
+        fogTrailTimer = null;
+        fogTrailLastAt = Date.now();
+        void this.fetchFogMask(true);
+      }, delay);
     },
     /**
      * Rebuilds `fogCoverage` from the last chunk window and the last overview (either may be missing; without a window
@@ -2690,23 +2819,21 @@ export const useWorldStore = defineStore('world', {
      * stashed on `fogMaskBitmap` + `fogMaskBounds`, with the fetch's own
      * timing/version on `fogPerfStats` (read by FogPerfPanel). A no-op in
      * demo mode (there is no backend to ask) or before a world/owner is
-     * known. Polled alongside the rest of live mode's HUD sync (startHudSync,
-     * LIVE_POLL_MS — an unchanged window is a body-less 304) and re-run by
-     * `requestFogViewport` when the camera leaves the window; the view layer
+     * known. Fetched when a `resync` or `fog` event arrives (an unchanged window is a body-less 304), at the next hex an army of the
+     * player's walks over (`armFogTrailTimer`) and by `requestFogViewport` when the camera leaves the window; the view layer
      * (MapView.vue/LandingView.vue) watches `fogMaskBitmap` and pushes it
      * into the renderer via `HexMapRenderer.setFogMask`.
      */
-    async fetchFogMask() {
+    async fetchFogMask(rerunIfBusy = false) {
       if (DEMO_MODE || !this.worldId || !this.ownerId) return;
-      // Guard re-entrancy: this is polled on a fixed LIVE_POLL_MS interval
-      // (startHudSync) with no relation to how long a fetch actually takes.
-      // Without this guard, a fetch slower than the poll interval (a slow
-      // network, or — see refreshDemoFogMask's own comment — a loaded main
-      // thread) lets the next tick start an overlapping fetch on top of it;
-      // each overlap adds more concurrent work, which makes the *next* one
-      // slower still, compounding without bound instead of settling back
-      // down once the slow patch passes.
-      if (fogPerfStats.maskFetchInFlight) return;
+      // Guard re-entrancy: a fetch must never start on top of one still running
+      // (a slow network, or — see refreshDemoFogMask's own comment — a loaded main
+      // thread): each overlap adds more concurrent work, which makes the *next*
+      // one slower still, compounding without bound instead of settling back
+      // down once the slow patch passes. A caller that knows something changed
+      // (`rerunIfBusy`: a push event, the trail timer) asks for one more run when
+      // the one in flight is done, since that one may have read before the change.
+      if (!fogMaskGate.tryEnter(rerunIfBusy)) return;
 
       fogPerfStats.maskFetchInFlight = true;
       const startedAt = performance.now();
@@ -2777,6 +2904,7 @@ export const useWorldStore = defineStore('world', {
       } finally {
         fogPerfStats.maskFetchMs = performance.now() - startedAt;
         fogPerfStats.maskFetchInFlight = false;
+        fogMaskGate.leave();
       }
 
       // The camera may have left the window while this fetch was in flight
@@ -2789,18 +2917,28 @@ export const useWorldStore = defineStore('world', {
           this.requestFogViewport(this.fogViewport);
         }
       }
+
+      this.armFogTrailTimer();
+      if (fogMaskGate.takeRerun()) await this.fetchFogMask();
     },
     /**
      * Fetches the whole-world coarse fog mask the shader blends in past the chunk window (fog-overview endpoint), stashed
-     * on `fogOverviewBitmap` + `fogOverviewBounds`. Polled on `FOG_OVERVIEW_POLL_MS`; an unchanged overview is a body-less
-     * 304. A no-op in demo mode (its mask is the whole world) or before a world/owner is known. Best-effort: a failed
-     * fetch keeps the previous overview.
+     * on `fogOverviewBitmap` + `fogOverviewBounds`. Fetched on `fog`, `armies` and `resync` events (it may lag behind the trail of an
+     * army that is still walking); an unchanged overview is a body-less 304. A no-op in demo mode (its mask is the whole world) or before a world/owner is known. Best-effort: a failed
+     * fetch keeps the previous overview. An event that lands while a fetch is in flight runs it once more (that fetch may have read
+     * before the change), like `fetchFogMask`.
      */
     async fetchFogOverview() {
       if (DEMO_MODE || !this.worldId || !this.ownerId) return;
-      if (fogOverviewInFlight) return;
-      fogOverviewInFlight = true;
-      const { worldId, ownerId } = this;
+      if (!fogOverviewGate.tryEnter(true)) return;
+      try {
+        await this.loadFogOverview(this.worldId, this.ownerId);
+      } finally {
+        fogOverviewGate.leave();
+      }
+      if (fogOverviewGate.takeRerun()) await this.fetchFogOverview();
+    },
+    async loadFogOverview(worldId: string, ownerId: string) {
       try {
         const result = await api.getFogOverview(worldId, ownerId, fogOverviewEtag);
         if (result.notModified) return;
@@ -2827,16 +2965,13 @@ export const useWorldStore = defineStore('world', {
         fogOverviewEtag = result.etag;
       } catch (err) {
         console.warn('poll "fogOverview" failed', err);
-      } finally {
-        fogOverviewInFlight = false;
       }
     },
     /**
      * Demo mode's counterpart to `fetchFogMask` — there is no backend to
      * fetch a mask from, so this bakes one straight from `WorldModel`'s own
      * explored/visible state instead (see `lib/map/fog/demoFogMask.ts`).
-     * Polled on the same cadence as live mode's mask fetch (startHudSync,
-     * LIVE_POLL_MS) so fog keeps catching up as the player explores.
+     * Polled on `DEMO_FOG_POLL_MS` (startHudSync) so fog keeps catching up as the player explores.
      */
     async refreshDemoFogMask() {
       if (!DEMO_MODE) return;
@@ -2846,7 +2981,7 @@ export const useWorldStore = defineStore('world', {
       // PNG encode/decode round trip through convertToBlob/createImageBitmap)
       // is real synchronous+CPU work, not a network wait — measured at
       // several *seconds* on a loaded machine,
-      // i.e. comparable to or longer than LIVE_POLL_MS itself. With no
+      // i.e. comparable to or longer than the demo fog poll interval itself. With no
       // guard, the interval fires again before the previous bake finishes,
       // so a second bake's cell loop runs concurrently with the first —
       // stealing the main thread from *everything* else (including, e.g., a

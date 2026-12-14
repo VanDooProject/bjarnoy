@@ -20,8 +20,15 @@ describe('buildMinutes', () => {
   it('tech curve: level-1 time, a straight line, top time', () => {
     expect(buildMinutes('barracks', 1, 20)).toBe(15);
     expect(buildMinutes('barracks', 20, 20)).toBeCloseTo(22 * 60, 6);
-    expect(buildMinutes('tower', 3, 5)).toBeCloseTo((10 + 12 * 60) / 2, 6);
     expect(buildMinutes('greatstorehouse', 10, 10)).toBeCloseTo(30 * 60, 6);
+  });
+
+  it('tower: a straight line from 10 min at level 1 to 12 h at level 5, then a straight line to 48 h at level 25', () => {
+    expect(buildMinutes('tower', 1, 25)).toBe(10);
+    expect(buildMinutes('tower', 3, 25)).toBeCloseTo((10 + 12 * 60) / 2, 6);
+    expect(buildMinutes('tower', 5, 25)).toBeCloseTo(12 * 60, 6);
+    expect(buildMinutes('tower', 15, 25)).toBeCloseTo(30 * 60, 6);
+    expect(buildMinutes('tower', 25, 25)).toBeCloseTo(48 * 60, 6);
   });
 
   it('seconds are rounded whole', () => {

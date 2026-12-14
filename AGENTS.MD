@@ -159,8 +159,9 @@
   worth it when you're actually lost
 - a failure that a rerun clears counts as **flaky**, not "unrelated" —
   flaky still means broken and gets fixed like any other bug (same
-  ask-first + dedupe-check + own-PR flow above), it does not stand down
-  just because a rerun happened to pass
+  dedupe-check + own-PR flow above, but without asking me first, see
+  "orchestrating other sessions"), it does not stand down just because a
+  rerun happened to pass
 
 # orchestrating other sessions
 - when I ask you to orchestrate work (fan out, hand off, drive several
@@ -175,7 +176,7 @@
   start a new session for it instead of fixing it here, so the main PR
   stays scoped to its own change. This is the same ask-first + dedupe-check
   flow as "unrelated/pre-existing CI failures" above, just run in its own
-  session
+  session (a flake skips the ask and gets its session right away, see below)
 - when you find new details about a bug another session is already working
   on (repro steps, failing test names, logs, root cause), send them to that
   session as an informational message
@@ -195,6 +196,16 @@
 - a session started for side work runs the same check itself before it
   changes anything, and reports back instead of duplicating the work when
   something already covers it
+- an orchestrator squash-merges the PRs of the work it orchestrates itself, without asking me, once a PR's goal is
+  implemented and done: its part of the agreed plan is built, the review has no open blocking findings, and CI is green
+  on the current head (squash rules above). Don't ask me "merge now?" for such a PR. A PR that isn't done yet, or a
+  merge that changes the agreed plan or scope, still waits for me
+- when an implementing session asks whether its PR should be merged and the work is done (all fixed or implemented, CI green
+  on the current head, no open blocking review findings), the orchestrator/project session squash-merges it without asking
+  me. Exception: a change that could break something because it is big or a database refactor (schema, migrations, data
+  layout) waits for me
+- a flake found anywhere can always be handed to a session for the fix and its PR squash-merged once done, without asking me
+  first (the dedupe check still applies: if a session or PR already covers it, send it what you found instead)
 
 # scheduled check-ins / send_later
 - don't poll on a fixed timer for something only I can unblock. A recurring
@@ -384,6 +395,13 @@
 - don't report that you followed one of these rules (e.g. "renamed the
   branch because of the naming rule") — that's expected. Only tell me when
   you did **not** follow a rule, and why
+
+## what my words mean
+- "finish" means fixed and done: the goal reached (bug fixed, feature built, CI green, PR merged where that is the goal).
+  Not just ended, stopped, reported or handed off. "finish the PR" is not "write a summary of what's left"
+- "all" means all within the current context (this session, chat, thread or topic), never everything in the repo:
+  "merge/close all PRs" means the PRs of this session/chat, not every open PR of the repo. Same for issues, branches,
+  sessions and tasks. If the context is unclear, ask before acting on anything outside it
 
 # sandbox tooling (Claude Code cloud sessions)
 - the cloud sandbox does **not** come with the .NET SDK preinstalled, and

@@ -199,7 +199,7 @@ public class EconomyDesignTests
     [InlineData(BuildingType.Sawmill, 20)]
     [InlineData(BuildingType.CropMill, 20)]
     [InlineData(BuildingType.Hammerschmiede, 20)]
-    [InlineData(BuildingType.Tower, 5)]
+    [InlineData(BuildingType.Tower, 25)]
     [InlineData(BuildingType.GreatStorehouse, 10)]
     [InlineData(BuildingType.ShrineOfThor, 5)]
     [InlineData(BuildingType.ShrineOfFreyja, 5)]
@@ -262,7 +262,7 @@ public class EconomyDesignTests
 
     [Theory]
     [InlineData(BuildingType.Longhouse, 10)]
-    [InlineData(BuildingType.Tower, 8)]
+    [InlineData(BuildingType.Tower, 5)]
     [InlineData(BuildingType.Lumberjack, 8)]
     [InlineData(BuildingType.ReindeerHerder, 8)]
     public void The_start_buildings_cost_no_brick_up_to_their_brick_free_level_and_the_normal_brick_after(BuildingType type, int brickFreeLevels)
@@ -275,7 +275,6 @@ public class EconomyDesignTests
             Assert.True(cost.Wood > 0 || cost.Food > 0, $"{type} level {level} costs nothing at all");
         }
 
-        // The Tower tops out at level 5, so it never pays brick at all.
         if (max > brickFreeLevels)
         {
             Assert.True(BuildingCatalogue.Get(type, brickFreeLevels + 1).Cost.Stone > 0);
@@ -346,10 +345,58 @@ public class EconomyDesignTests
     }
 
     [Fact]
-    public void The_tower_tops_out_at_level_5()
+    public void The_tower_tops_out_at_level_25_and_claims_at_most_5_rings()
     {
-        Assert.Equal(5, BuildingCatalogue.MaxLevelFor(BuildingType.Tower));
-        Assert.Null(BuildingCatalogue.TryGet(BuildingType.Tower, 6));
+        Assert.Equal(25, BuildingCatalogue.MaxLevelFor(BuildingType.Tower));
+        Assert.NotNull(BuildingCatalogue.TryGet(BuildingType.Tower, 25));
+        Assert.Null(BuildingCatalogue.TryGet(BuildingType.Tower, 26));
+        Assert.Equal(5, Settlement.MaxTowerClaimRadius);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(5, 5)]
+    [InlineData(6, 5)]
+    [InlineData(7, 5)]
+    [InlineData(8, 6)]
+    [InlineData(11, 7)]
+    [InlineData(23, 11)]
+    [InlineData(25, 11)]
+    public void The_tower_sees_one_ring_per_level_to_5_then_one_more_every_third_level(int level, int border)
+    {
+        Assert.Equal(border, FogVisionRadii.TowerBorderRadius(level));
+        Assert.Equal(border + 1, FogVisionRadii.TowerVisibleRadius(level));
+        Assert.Equal(border + 3, FogVisionRadii.TowerExploredRadius(level));
+    }
+
+    [Fact]
+    public void The_tower_defence_bonus_is_1_percent_per_level_25_percent_at_level_25()
+    {
+        Assert.Equal(0.0, BuildingCatalogue.TowerDefenseBonusPercent(0));
+        Assert.Equal(1.0, BuildingCatalogue.TowerDefenseBonusPercent(1));
+        Assert.Equal(25.0, BuildingCatalogue.TowerDefenseBonusPercent(25));
+    }
+
+    [Fact]
+    public void The_tower_costs_no_brick_up_to_level_5_and_the_full_brick_from_level_6_without_phasing_in()
+    {
+        Assert.All(Enumerable.Range(1, 5), level => Assert.Equal(0, BuildingCatalogue.Get(BuildingType.Tower, level).Cost.Stone));
+        var six = BuildingCatalogue.Get(BuildingType.Tower, 6).Cost;
+        var seven = BuildingCatalogue.Get(BuildingType.Tower, 7).Cost;
+        Assert.Equal(740, six.Stone);
+        Assert.Equal(520, six.Wood);
+        Assert.True(seven.Stone > six.Stone);
+        // Full share from level 6: the stone grows with the same factor as the wood (no 25 % / 50 % / 75 % steps).
+        Assert.Equal(seven.Wood / (double)six.Wood, seven.Stone / (double)six.Stone, 1);
+    }
+
+    [Fact]
+    public void The_tower_build_time_is_a_straight_line_10_min_to_12_h_at_level_5_then_to_48_h_at_level_25()
+    {
+        Assert.Equal(TimeSpan.FromMinutes(10), BuildingCatalogue.Get(BuildingType.Tower, 1).BuildDuration);
+        Assert.Equal(TimeSpan.FromHours(12), BuildingCatalogue.Get(BuildingType.Tower, 5).BuildDuration);
+        Assert.Equal(TimeSpan.FromHours(30), BuildingCatalogue.Get(BuildingType.Tower, 15).BuildDuration);
+        Assert.Equal(TimeSpan.FromHours(48), BuildingCatalogue.Get(BuildingType.Tower, 25).BuildDuration);
     }
 
     [Fact]
@@ -592,12 +639,14 @@ public class EconomyDesignTests
     [Theory]
     [InlineData(1, 2)]
     [InlineData(2, 3)]
-    [InlineData(3, 3)]
-    [InlineData(30, 3)]
-    public void The_longhouse_claim_radius_is_2_at_level_1_and_stops_at_3(int level, int radius)
+    [InlineData(3, 4)]
+    [InlineData(4, 5)]
+    [InlineData(5, 5)]
+    [InlineData(30, 5)]
+    public void The_longhouse_claim_radius_is_2_3_4_at_levels_1_to_3_and_stops_at_5_from_level_4(int level, int radius)
     {
         Assert.Equal(radius, Settlement.ClaimRadiusForLonghouseLevel(level));
-        Assert.Equal(3, Settlement.MaxClaimRadius);
+        Assert.Equal(5, Settlement.MaxClaimRadius);
     }
 
     [Theory]

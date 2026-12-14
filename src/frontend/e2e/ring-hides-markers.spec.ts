@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
 import { SettlementPage } from './pages';
+import { waitForRenderedFrames } from './support/render';
 
 /**
  * While a ring menu is open, the markers beneath it (the construction dials, which are HTML dial-only markers, and the DOM realm
@@ -86,5 +87,25 @@ test.describe('markers beneath the ring menu', { tag: '@g2' }, () => {
     await expect(hud.dialOnly(near)).toHaveCSS('opacity', '1');
     await expect(hud.dialOnly(near)).toHaveAttribute('data-occluded', '0');
     await expect.poll(badgeAlpha).toBe(1);
+  });
+
+  // The fade under the ring ends: once the markers are hidden, an open ring leaves nothing changing on the stage, so the map
+  // stops drawing (an ease that only ever got closer to 0 redrew the whole canvas every tick for as long as the ring stayed open).
+  test('an open ring stops redrawing the map once its markers have faded', async ({ page }) => {
+    test.setTimeout(MAP_SPEC_TIMEOUT_MS);
+    const settlement = await SettlementPage.found(page);
+    const centre = await settlement.centreHex();
+    const badge = page.locator('[data-map-label^="badge:"]').first();
+
+    await settlement.clickHex(centre);
+    await settlement.ring.waitForOpen();
+    await expect(badge).toBeHidden();
+    // The overlay hides the badge a little before the fade's last step: let that and anything else the open drew land first.
+    await waitForRenderedFrames(page, 3);
+
+    const drawn = () => page.evaluate(() => window.__settlementRenderer().drawnFrames);
+    const before = await drawn();
+    await waitForRenderedFrames(page, 3);
+    expect(await drawn()).toBe(before);
   });
 });

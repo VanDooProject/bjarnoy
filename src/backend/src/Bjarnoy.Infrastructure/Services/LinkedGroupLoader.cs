@@ -6,6 +6,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Players;
+using Bjarnoy.Infrastructure.Push;
 using Microsoft.EntityFrameworkCore;
 
 namespace Bjarnoy.Infrastructure.Services;
@@ -15,19 +16,20 @@ namespace Bjarnoy.Infrastructure.Services;
 /// every resource or queue write works on (<c>docs/design/economy.md</c> section 5, "Linked realms share their stores").
 /// </summary>
 /// <remarks>
-/// All members are tracked in the same <see cref="GameDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
+/// All members are tracked in the same <see cref="WorldDbContext"/>, so one <c>SaveChangesAsync</c> after <see cref="WriteBack"/>
 /// covers every member's concurrency token (<see cref="SettlementEntity.Version"/>) and a retry re-runs the whole body.
 /// </remarks>
 public sealed class LinkedGroupSession
 {
-    private readonly GameDbContext _dbContext;
+    private readonly WorldDbContext _dbContext;
     private readonly Dictionary<Guid, SettlementEntity> _entities;
     private readonly ILookup<Guid, ArmyEntity> _guestArmies;
     private readonly Dictionary<Guid, Dictionary<UnitType, int>> _appliedGuestDeaths = [];
+    private readonly WorldClaimsState? _claims;
     private IGiantIndex? _giants;
 
     internal LinkedGroupSession(
-        GameDbContext dbContext,
+        WorldDbContext dbContext,
         SettlementEntity anchor,
         IReadOnlyList<SettlementEntity> members,
         IReadOnlyList<ArmyEntity> guestArmies,
@@ -37,8 +39,10 @@ public sealed class LinkedGroupSession
         DateTimeOffset now,
         IGiantIndex? giants,
         Guid firstSettlementId,
-        PlayerInfo? owner)
+        PlayerInfo? owner,
+        WorldClaimsState? claims = null)
     {
+        _claims = claims;
         _dbContext = dbContext;
         Owner = owner;
         FirstSettlementId = firstSettlementId;
@@ -107,6 +111,7 @@ public sealed class LinkedGroupSession
     {
         Members = [.. Members.Where(m => m.Id != id)];
         _entities.Remove(id);
+        _claims?.Removed(id);
     }
 
     /// <summary>The guest armies hosted by <paramref name="id"/> that still hold units.</summary>
@@ -132,7 +137,7 @@ public sealed class LinkedGroupSession
     /// (<see cref="Settlement.TakeOrphanedGarrisons"/>) and sends them marching to the owner's nearest fitting spot, and gives the
     /// armies that were homed there a new home (<see cref="GarrisonRelocation"/>).
     /// </remarks>
-    /// <returns>Whether anything changed (the caller then saves).</returns>
+    /// <returns>Whether anything changed, a member or the world's claim coverage (the caller then saves).</returns>
     public async Task<bool> WriteBackAsync(CancellationToken cancellationToken = default)
     {
         await RelocateLostSpotsAsync(cancellationToken).ConfigureAwait(false);
@@ -141,6 +146,16 @@ public sealed class LinkedGroupSession
 
     private bool WriteBackCore()
     {
+        // The world's coverage rows the settle ended on, under the world's version: a concurrent recompute of the same world
+        // from the same stored rows conflicts on save and the executor re-runs the request. The state is shared by every group of
+        // the request, so the rows are one diff against what is stored, however many groups wrote back.
+        var coverageChanged = false;
+        if (_claims is { } claims)
+        {
+            claims.Settled(Store, Members.Select(m => (m.Id, m.OwnerId)));
+            coverageChanged = claims.Write();
+        }
+
         var changed = new List<Guid>();
         foreach (var member in Members)
         {
@@ -152,11 +167,17 @@ public sealed class LinkedGroupSession
 
             member.ApplyDomain(outcome.Settlement);
             changed.Add(member.Id);
+
+            // Every settlement write goes through here, commands and the lazy settle of a read alike. A settle that
+            // finds nothing due is not Changed (see the remarks), so a read that only advances timestamps does not
+            // publish, and the refetch an event triggers finds nothing due again.
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Settlement);
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Renown);
         }
 
         ApplyGuestDeaths();
         ChangedMembers = changed;
-        return changed.Count > 0;
+        return changed.Count > 0 || coverageChanged;
     }
 
     private async Task RelocateLostSpotsAsync(CancellationToken cancellationToken)
@@ -213,6 +234,9 @@ public sealed class LinkedGroupSession
             {
                 await relocation.RehomeAsync(member.Id, coord, candidates, Now, routing, cancellationToken).ConfigureAwait(false);
             }
+
+            // Garrisons marched off to another spot and armies were given a new home: the owner's army list changed.
+            _dbContext.Outbox.Add(member.WorldId, member.OwnerId, PushKind.Armies);
         }
     }
 
@@ -239,15 +263,25 @@ public sealed class LinkedGroupSession
                 }
             }
 
-            GuestArmyAllocation.ApplyLossesAndRemoveEmpty(_dbContext, [.. _guestArmies[member.Id]], pending);
+            var guests = _guestArmies[member.Id].ToList();
+            GuestArmyAllocation.ApplyLossesAndRemoveEmpty(_dbContext, guests, pending);
+            if (pending.Count > 0)
+            {
+                foreach (var guest in guests)
+                {
+                    _dbContext.Outbox.Add(guest.WorldId, guest.OwnerId, PushKind.Armies);
+                }
+            }
         }
     }
 }
 
 /// <summary>Loads a <see cref="LinkedGroupSession"/>.</summary>
-public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players)
+public sealed class LinkedGroupLoader(
+    WorldDbContext dbContext, TimeProvider timeProvider, IPlayerDirectory players, WorldClaims worldClaims)
 {
-    private readonly GameDbContext _dbContext = dbContext;
+    private readonly WorldClaims _worldClaims = worldClaims;
+    private readonly WorldDbContext _dbContext = dbContext;
     private readonly IPlayerDirectory _players = players;
     private readonly TimeProvider _timeProvider = timeProvider;
 
@@ -296,16 +330,26 @@ public sealed class LinkedGroupLoader(GameDbContext dbContext, TimeProvider time
         var now = settleTo ?? clock.ToGameTime(_timeProvider.GetUtcNow());
         var sampler = await WorldTerrain.SamplerAsync(_dbContext, world, ct).ConfigureAwait(false);
 
-        // Giants only matter for linking, which needs two settlements; a lone settlement loads them on first use.
-        var giants = members.Count > 1 ? await WorldGiants.IndexAsync(_dbContext, world.Id, ct).ConfigureAwait(false) : null;
+        // The world's other realms (every island) and stored coverage: the realm is resolved against them at every relink of the
+        // settle (RealmClaims), and the coverage the settle ends on is written back with the members.
+        var claims = await _worldClaims.StateAsync(world.Id, ct).ConfigureAwait(false);
+        var otherRealms = await claims.OtherRealmsAsync(ids, ct).ConfigureAwait(false);
+        var realmKey = new RealmKey(PlayerRealms.PlayerKey(anchor.UserId, anchor.OwnerId), anchor.IslandId);
+
+        // Claims and linking both read the giants' footprints.
+        var giants = await WorldGiants.IndexAsync(_dbContext, world.Id, ct).ConfigureAwait(false);
 
         var store = LinkedStore.Create(
             [.. members.Select(m => new LinkedMember(
                 m.ToDomain(sampler.TerrainAt), m.FoundedAt, LinkedGroupSession.AggregateStacks(guestsByHost[m.Id].SelectMany(a => a.Stacks.Select(s => new UnitStack(s.UnitType, s.Count)))))) ],
-            world.SpeedFactor, sampler.TerrainAt, giants ?? GiantIndex.Empty);
+            world.SpeedFactor, sampler.TerrainAt, giants,
+            new RealmClaimContext(realmKey, otherRealms, claims.Coverage));
         store.SettleTo(now);
 
-        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId, owner);
+        // The next group of this request sees this realm as settled (trade accept: acceptor, then poster).
+        claims.Settled(store, members.Select(m => (m.Id, m.OwnerId)));
+
+        var session = new LinkedGroupSession(_dbContext, anchor, members, guestArmies, store, sampler, clock, now, giants, firstSettlementId, owner, claims);
         session.ApplyGuestDeaths();
 
         if (forceRealm
