@@ -58,8 +58,10 @@ export function resolveRealm(settlements: readonly RealmSettlementInput[]): Conn
 
 /**
  * The realm the server resolved: each member's connected discs, longhouse disc first (none when its Longhouse is destroyed),
- * then one per connected tower. A tower is connected when a disc of its settlement is centred on its hex (a tower never
- * stands on the longhouse's own hex). `holds` answers whether the realm holds a hex (the claims resolve).
+ * then one per connected tower. A tower is connected when a disc of the realm is centred on its hex (a tower never stands on a
+ * longhouse's hex, and one hex holds one tower). Which member the disc belongs to does not matter: the oldest member of a
+ * linked realm reads every member's buildings as its own (`SettlementResponse.buildings`), while the server lists each tower's
+ * disc under the member that built it. `holds` answers whether the realm holds a hex (the claims resolve).
  */
 export function realmFromDiscs(
   members: ReadonlyArray<{ settlementId: string; discs: readonly ClaimDisc[] }>,
@@ -74,7 +76,7 @@ export function realmFromDiscs(
   return buildRealm(
     reached,
     discsBySettlement,
-    (id, at) => (discsBySettlement.get(id) ?? []).some((d) => d.q === at.q && d.r === at.r),
+    (_id, at) => reached.some((d) => d.q === at.q && d.r === at.r),
     holds,
   );
 }

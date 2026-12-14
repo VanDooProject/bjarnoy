@@ -141,10 +141,24 @@ describe('realmFromDiscs (the realm the server resolved)', () => {
     expect(realm.allDiscs).toHaveLength(3);
   });
 
-  it('connects a tower only for a disc of that member centred on it', () => {
+  it('connects a tower when a disc of the realm is centred on it', () => {
     expect(realm.isTowerConnected('a', at(5))).toBe(true);
-    expect(realm.isTowerConnected('b', at(5))).toBe(false); // another member's tower disc
     expect(realm.isTowerConnected('a', at(6))).toBe(false);
+  });
+
+  it('connects a linked member\'s tower read under the oldest member: the server lists its disc under the member that built it', () => {
+    // The oldest member's read carries every member's buildings, so the map asks for 'b's tower as 'a's.
+    const linked = realmFromDiscs(
+      [
+        { settlementId: 'a', discs: [{ q: 0, r: 0, radius: 3 }] },
+        { settlementId: 'b', discs: [{ q: 6, r: 0, radius: 3 }, { q: 10, r: 0, radius: 2 }] },
+      ],
+      () => true,
+    );
+    expect(linked.isTowerConnected('a', at(10))).toBe(true);
+    expect(linked.isTowerConnected('b', at(10))).toBe(true);
+    // A cut-off tower of the member has no disc in the realm, so it stays cut off under the oldest member too.
+    expect(linked.isTowerConnected('a', at(14))).toBe(false);
   });
 
   it('holds and counts the hexes the realm holds, not every hex inside a disc', () => {
