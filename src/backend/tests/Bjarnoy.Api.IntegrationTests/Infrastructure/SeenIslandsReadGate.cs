@@ -4,8 +4,8 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 namespace Bjarnoy.Api.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// Test-only interceptor that holds the "which islands has this realm seen" read (the one that selects the islands' fog chunks)
-/// until the test releases it, so a test can show what the push stream does while that check is still running. Dormant until
+/// Test-only interceptor that holds the "which islands has this realm seen" check (its reads of the realm's explored chunks; the islands'
+/// chunk lists themselves are cached per world) until the test releases it, so a test can show what the push stream does while that check is still running. Dormant until
 /// <see cref="Arm"/>.
 /// </summary>
 public sealed class SeenIslandsReadGate : DbCommandInterceptor
@@ -56,7 +56,7 @@ public sealed class SeenIslandsReadGate : DbCommandInterceptor
             reached = _reached;
         }
 
-        if (release is not null && command.CommandText.Contains("FogChunks", StringComparison.Ordinal))
+        if (release is not null && command.CommandText.Contains("player_explored_chunks", StringComparison.Ordinal))
         {
             reached!.TrySetResult();
             await release.Task.WaitAsync(cancellationToken);
