@@ -92,5 +92,33 @@
   "runStateSince": "{state} seit {date} ({relative})",
   "applyRunState": "Übernehmen",
   "creatingNote": "Die Karte wird gerade erzeugt. Diese Seite aktualisiert sich, sobald sie fertig ist; danach kannst du die Welt einrichten.",
-  "failedNote": "Die Welt konnte nicht erstellt werden: {reason} Erstelle sie noch einmal unter demselben Namen."
+  "failedNote": "Die Welt konnte nicht erstellt werden: {reason} Erstelle sie noch einmal unter demselben Namen.",
+  "runes": {
+    "heading": "Runen",
+    "copies": "Exemplare je Rune",
+    "startAfter": "Bifröst-Beginn (Stunden nach Weltstart)",
+    "wakeInterval": "Ein Kreis erwacht alle (Stunden)",
+    "leadTime": "Vorlauf auf der Karte (Stunden)",
+    "notSet": "Nicht gesetzt",
+    "invalidCopies": "Jede Rune braucht mindestens {min} Exemplare.",
+    "invalidHours": "Gib Stunden größer als 0 ein.",
+    "incomplete": "Lege die Exemplare und alle drei Bifröst-Zeiten fest, bevor du die Welt aktivierst.",
+    "wizard": {
+      "title": "{name} aktivieren",
+      "expectedPlayers": "Erwartete Spieler",
+      "freeIslands": "Freie Inseln: {count}",
+      "byIslands": "Nach Inseln: {count} Exemplare",
+      "byPlayers": "Nach erwarteten Spielern: {count} Exemplare",
+      "recommended": "Empfohlen: {count} Exemplare",
+      "copiesHint": "Mindestens {min}: Eine Binderune braucht ein zusätzliches Exemplar ihrer Partnerrune.",
+      "loadError": "Der Vorschlag konnte nicht geladen werden.",
+      "activateError": "Die Welt konnte nicht aktiviert werden.",
+      "activate": "Aktivieren",
+      "activating": "Aktiviert …"
+    }
+  },
+  "activate": "Aktivieren …",
+  "deactivate": "Deaktivieren",
+  "confirmDeactivate": "Welt „{name}“ deaktivieren?",
+  "statusError": "Der Status konnte nicht geändert werden."
 }

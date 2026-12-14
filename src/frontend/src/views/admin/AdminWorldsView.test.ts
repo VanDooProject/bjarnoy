@@ -8,8 +8,9 @@ import { createTestI18n } from '../../test/i18n';
 import adminWorlds from '../../i18n/locales/en/adminWorlds.json';
 import { generationSettings } from '../../lib/map/testing/generationFixture';
 
-const { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState } = vi.hoisted(
+const { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion } = vi.hoisted(
   () => ({
+    adminGetRuneSettingsSuggestion: vi.fn(),
     adminListWorlds: vi.fn(),
     adminCreateWorld: vi.fn(),
     adminUpdateWorldSettings: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
   return {
     ...actual,
-    api: { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState },
+    api: { adminListWorlds, adminCreateWorld, adminUpdateWorldSettings, adminSetWorldRunState, adminGetRuneSettingsSuggestion },
   };
 });
 
@@ -49,6 +50,10 @@ function world(overrides: Partial<AdminWorldResponse> = {}): AdminWorldResponse 
     seed: 1234,
     generation: generationSettings(),
     creationError: null,
+    runeCopies: null,
+    bifrostStartAfterHours: null,
+    bifrostWakeIntervalHours: null,
+    bifrostLeadTimeHours: null,
     ...overrides,
   };
 }
@@ -465,5 +470,130 @@ describe('AdminWorldsView', () => {
 
     expect(adminCreateWorld).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('at least three characters');
+  });
+
+  describe('rune settings and the activation wizard', () => {
+    const suggestion = {
+      freeIslands: 480,
+      expectedPlayers: 1000,
+      copiesByIslands: 10,
+      copiesByPlayers: 5,
+      recommendedCopies: 5,
+      minCopies: 2,
+      defaultBifrostStartAfterHours: 336,
+      defaultBifrostWakeIntervalHours: 12,
+      defaultBifrostLeadTimeHours: 48,
+    };
+
+    function field(testId: string): HTMLInputElement {
+      return document.body.querySelector<HTMLInputElement>(`[data-testid="${testId}"]`)!;
+    }
+
+    async function setField(testId: string, value: string) {
+      const input = field(testId);
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      input.dispatchEvent(new Event('change'));
+      await flushPromises();
+    }
+
+    async function openWizard() {
+      adminGetRuneSettingsSuggestion.mockResolvedValue(suggestion);
+      const wrapper = await mountView([world({ status: 'inactive' })]);
+      await wrapper.find('button.activate').trigger('click');
+      await flushPromises();
+      return wrapper;
+    }
+
+    it('offers Activate only on an inactive world and Deactivate on an active one', async () => {
+      const inactive = await mountView([world({ status: 'inactive' })]);
+      expect(inactive.find('button.activate').exists()).toBe(true);
+      expect(inactive.find('button.deactivate').exists()).toBe(false);
+
+      const active = await mountView([world()]);
+      expect(active.find('button.activate').exists()).toBe(false);
+      expect(active.find('button.deactivate').exists()).toBe(true);
+    });
+
+    it('prefills the wizard with the recommended copies and the default pacing and activates with them', async () => {
+      const wrapper = await openWizard();
+
+      expect(adminGetRuneSettingsSuggestion).toHaveBeenCalledWith('world-1', 500);
+      expect(document.body.querySelector('[data-testid="wizard-suggestion"]')!.textContent).toContain('Free islands: 480');
+      expect(field('wizard-copies').value).toBe('5');
+      expect(field('wizard-start-after').value).toBe('336');
+      expect(field('wizard-wake-interval').value).toBe('12');
+      expect(field('wizard-lead-time').value).toBe('48');
+
+      adminUpdateWorldSettings.mockResolvedValue(world({ status: 'active', runeCopies: 5 }));
+      document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
+      await flushPromises();
+
+      expect(adminUpdateWorldSettings).toHaveBeenCalledWith('world-1', {
+        status: 'active',
+        runeCopies: 5,
+        bifrostStartAfterHours: 336,
+        bifrostWakeIntervalHours: 12,
+        bifrostLeadTimeHours: 48,
+      });
+      expect(wrapper.findAll('tbody tr td')[1]!.text()).toBe('Active');
+    });
+
+    it('reloads the suggestion for a new expected player count and follows it until the copies are edited', async () => {
+      await openWizard();
+      adminGetRuneSettingsSuggestion.mockResolvedValue({ ...suggestion, expectedPlayers: 2000, copiesByPlayers: 10, recommendedCopies: 10 });
+
+      await setField('wizard-expected-players', '2000');
+      expect(adminGetRuneSettingsSuggestion).toHaveBeenLastCalledWith('world-1', 2000);
+      expect(field('wizard-copies').value).toBe('10');
+
+      await setField('wizard-copies', '7');
+      adminGetRuneSettingsSuggestion.mockResolvedValue({ ...suggestion, recommendedCopies: 3 });
+      await setField('wizard-expected-players', '700');
+      expect(field('wizard-copies').value).toBe('7');
+    });
+
+    it('refuses copies below the minimum without calling the API', async () => {
+      await openWizard();
+
+      await setField('wizard-copies', '1');
+      document.body.querySelector('form')!.dispatchEvent(new Event('submit'));
+      await flushPromises();
+
+      expect(adminUpdateWorldSettings).not.toHaveBeenCalled();
+      expect(document.body.querySelector('[role="alert"]')!.textContent).toContain('at least 2 copies');
+    });
+
+    it('shows the settings of an existing world in its panel and saves a change', async () => {
+      const wrapper = await mountView([
+        world({ runeCopies: 3, bifrostStartAfterHours: 336, bifrostWakeIntervalHours: 12, bifrostLeadTimeHours: 48 }),
+      ]);
+      expect((wrapper.find('#rune-copies-world-1').element as HTMLInputElement).value).toBe('3');
+      expect((wrapper.find('#bifrost-lead-world-1').element as HTMLInputElement).value).toBe('48');
+
+      adminUpdateWorldSettings.mockResolvedValue(world({ runeCopies: 4 }));
+      await wrapper.find('#rune-copies-world-1').setValue('4');
+      await wrapper.find('.actions button').trigger('click');
+      await flushPromises();
+
+      expect(adminUpdateWorldSettings.mock.calls[0]![1]).toMatchObject({
+        runeCopies: 4,
+        bifrostStartAfterHours: 336,
+        bifrostWakeIntervalHours: 12,
+        bifrostLeadTimeHours: 48,
+      });
+    });
+
+    it('sends no rune settings for a world that has none set', async () => {
+      const wrapper = await mountView();
+      adminUpdateWorldSettings.mockResolvedValue(world());
+
+      await wrapper.find('.actions button').trigger('click');
+      await flushPromises();
+
+      const body = adminUpdateWorldSettings.mock.calls[0]![1];
+      expect(body).not.toHaveProperty('runeCopies');
+      expect(body).not.toHaveProperty('bifrostLeadTimeHours');
+    });
   });
 });

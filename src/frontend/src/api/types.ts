@@ -903,6 +903,28 @@ export interface AdminWorldResponse {
   generation: WorldGenerationSettings;
   /** Why generation failed; set only when `status` is `failed`. */
   creationError: string | null;
+  /** Copies of each rune in this world; null while not set. */
+  runeCopies: number | null;
+  /** Bifröst pacing in hours (null while not set): after the world start before the first circle wakes. */
+  bifrostStartAfterHours: number | null;
+  /** Hours between two circles waking. */
+  bifrostWakeIntervalHours: number | null;
+  /** Hours the aurora shows on the map before its circle wakes. */
+  bifrostLeadTimeHours: number | null;
+}
+
+/** What the activation wizard suggests for a world (`GET /admin/worlds/{id}/rune-settings/suggestion`). */
+export interface RuneSettingsSuggestionResponse {
+  /** Islands a player could settle (no wasted islands). */
+  freeIslands: number;
+  expectedPlayers: number;
+  copiesByIslands: number;
+  copiesByPlayers: number;
+  recommendedCopies: number;
+  minCopies: number;
+  defaultBifrostStartAfterHours: number;
+  defaultBifrostWakeIntervalHours: number;
+  defaultBifrostLeadTimeHours: number;
 }
 
 /**
@@ -988,6 +1010,12 @@ export interface UpdateWorldSettingsRequest {
   renownFollowsSpeed?: boolean;
   hidden?: boolean;
   endbossAt?: string | null;
+  /** `active` or `inactive`. Activating an inactive world needs the four rune settings, sent here or already stored. */
+  status?: 'active' | 'inactive';
+  runeCopies?: number;
+  bifrostStartAfterHours?: number;
+  bifrostWakeIntervalHours?: number;
+  bifrostLeadTimeHours?: number;
 }
 
 /** `action`: one of `pause`, `maintenance`, `lock`, `resume`. */
