@@ -597,10 +597,11 @@ public sealed class ArmyService(
             }
         }
 
-        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
-            _dbContext, targetId,
+        // The cached world resolve (kept per claim version) instead of a fresh read of the island's rows: the target exists, so it has a realm.
+        var targetRealm = (await PlayerRealms.ResolveWorldAsync(
+            _dbContext, worldId,
             await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken: cancellationToken).ConfigureAwait(false)).Realms.GetValueOrDefault(targetId);
         return (
             DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm is null ? null : hex => targetRealm.Holds(hex),
             target.ToDomain(terrainAt).GarrisonSpots);
