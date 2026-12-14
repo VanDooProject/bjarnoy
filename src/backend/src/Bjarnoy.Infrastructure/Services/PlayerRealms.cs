@@ -48,8 +48,10 @@ public static class PlayerRealms
 
     /// <summary>
     /// <see cref="ForWorldAsync"/> together with who holds each hex (<see cref="ClaimHolders"/>): the one resolve a request does when
-    /// it asks about hexes of several islands. Kept in memory with the <c>world_claim_state.version</c> it was resolved from
-    /// (<see cref="ResolvedClaimsCache"/>): the version row is read, and the world resolved only when it changed.
+    /// it asks about hexes of several islands. Islands resolve independently, and each is kept in memory with the
+    /// <c>world_claim_state.version</c> of its own row (<see cref="ResolvedClaimsCache"/>; a missing row is <see cref="Guid.Empty"/>):
+    /// the versions are read, and only the islands whose version changed resolve again. The islands' results are merged
+    /// (<see cref="Merge"/>), and the merge is kept for the exact versions it was built from.
     /// </summary>
     public static async Task<ResolvedClaims> ResolveWorldAsync(
         WorldDbContext dbContext, Guid worldId, DateTimeOffset now, IGiantIndex? giants = null,
@@ -57,20 +59,75 @@ public static class PlayerRealms
     {
         cache ??= ResolvedClaimsCache.Shared;
 
-        // The version is read before the rows it vouches for: a write in between makes the entry look older, never newer.
-        var version = await dbContext.WorldClaimStates
+        // The versions are read before the rows they vouch for: a write in between makes an entry look older, never newer.
+        var stored = await dbContext.WorldClaimStates
             .AsNoTracking()
             .Where(s => s.WorldId == worldId)
-            .Select(s => (Guid?)s.Version)
-            .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
-        if (version is { } known && cache.TryGet(worldId, known, out var cached))
+            .Select(s => new { s.IslandId, s.Version })
+            .ToDictionaryAsync(s => s.IslandId, s => s.Version, cancellationToken).ConfigureAwait(false);
+        var islands = await dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => s.WorldId == worldId)
+            .Select(s => s.IslandId)
+            .Distinct()
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        var versions = islands.Order().Select(i => (Island: i, Version: stored.GetValueOrDefault(i))).ToList();
+
+        if (cache.TryGetMerged(worldId, versions, out var merged))
         {
-            return cached;
+            return merged;
         }
 
+        var parts = new List<ResolvedClaims>(versions.Count);
+        foreach (var (islandId, version) in versions)
+        {
+            if (cache.TryGetIsland(worldId, islandId, version, out var island))
+            {
+                parts.Add(island);
+                continue;
+            }
+
+            giants ??= await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            ground ??= await WorldClaimGround.ForWorldAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+            var rows = await LoadRowsAsync(dbContext, worldId, islandId, cancellationToken).ConfigureAwait(false);
+            var resolved = await ResolveIslandAsync(dbContext, worldId, islandId, rows, now, giants, ground, cancellationToken).ConfigureAwait(false);
+            cache.SetIsland(worldId, islandId, version, resolved);
+            parts.Add(resolved);
+        }
+
+        var result = Merge(parts);
+        cache.SetMerged(worldId, versions, result);
+        return result;
+    }
+
+    /// <summary>The results of several islands as one: the union of the realms and the merged holders (<see cref="ClaimHolders.Merge"/>).</summary>
+    public static ResolvedClaims Merge(IReadOnlyList<ResolvedClaims> parts)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+        if (parts.Count == 1)
+        {
+            return parts[0];
+        }
+
+        var realms = new Dictionary<Guid, ConnectedRealm>();
+        foreach (var part in parts)
+        {
+            foreach (var (id, realm) in part.Realms)
+            {
+                realms[id] = realm;
+            }
+        }
+
+        return new ResolvedClaims(realms, ClaimHolders.Merge(parts.Select(p => p.Holders)));
+    }
+
+    /// <summary>Every settlement of one island as the resolve needs it: only the claiming buildings, untracked.</summary>
+    private static async Task<List<Row>> LoadRowsAsync(
+        WorldDbContext dbContext, Guid worldId, Guid islandId, CancellationToken cancellationToken)
+    {
         var rows = await dbContext.Settlements
             .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
+            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
             .Select(s => new
             {
                 s.Id,
@@ -85,24 +142,18 @@ public static class PlayerRealms
                     .Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
             })
             .ToListAsync(cancellationToken).ConfigureAwait(false);
-
-        var resolved = await ResolveStoredAsync(
-            dbContext, worldId,
-            [.. rows.Select(r => new Row(
+        return
+        [
+            .. rows.Select(r => new Row(
                 r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
-                [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))],
-            now, giants, cancellationToken, ground).ConfigureAwait(false);
-        if (version is { } stored)
-        {
-            cache.Set(worldId, stored, resolved);
-        }
-
-        return resolved;
+                [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])),
+        ];
     }
 
     /// <summary>
-    /// Resolves <paramref name="rows"/> (all settlements of the world: realms of every island compete in one resolve) against the
-    /// stored coverage rows (no write): every settlement maps to the claim-based realm of its own player and island.
+    /// Resolves <paramref name="rows"/> (settlements of any islands of the world) against the stored coverage rows (no write): every
+    /// settlement maps to the claim-based realm of its own player and island. Each island resolves on its own
+    /// (<see cref="ResolveIslandAsync"/>), the results are merged.
     /// </summary>
     public static async Task<ResolvedClaims> ResolveStoredAsync(
         WorldDbContext dbContext, Guid worldId, IReadOnlyList<Row> rows, DateTimeOffset now, IGiantIndex? giants,
@@ -110,9 +161,27 @@ public static class PlayerRealms
     {
         giants ??= await WorldGiants.IndexAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
         ground ??= await WorldClaimGround.ForWorldAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+
+        var parts = new List<ResolvedClaims>();
+        foreach (var island in rows.GroupBy(r => r.IslandId).OrderBy(g => g.Key))
+        {
+            parts.Add(await ResolveIslandAsync(dbContext, worldId, island.Key, [.. island], now, giants, ground, cancellationToken).ConfigureAwait(false));
+        }
+
+        return parts.Count == 0 ? new ResolvedClaims(new Dictionary<Guid, ConnectedRealm>(), ClaimHolders.Empty) : Merge(parts);
+    }
+
+    /// <summary>
+    /// The one resolve of one island: <paramref name="rows"/> (its settlements) against the island's stored coverage rows (no write).
+    /// What <see cref="ResolveWorldAsync"/> caches and <see cref="ResolveStoredAsync"/> merges.
+    /// </summary>
+    private static async Task<ResolvedClaims> ResolveIslandAsync(
+        WorldDbContext dbContext, Guid worldId, Guid islandId, IReadOnlyList<Row> rows, DateTimeOffset now, IGiantIndex giants,
+        IClaimGround ground, CancellationToken cancellationToken)
+    {
         var previous = (await dbContext.RealmClaimCoverage
                 .AsNoTracking()
-                .Where(c => c.WorldId == worldId)
+                .Where(c => c.WorldId == worldId && c.IslandId == islandId)
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
             .Select(c => new ClaimCoverage(new RealmKey(c.PlayerKey, c.IslandId), new HexCoord(c.Q, c.R), c.Since))
             .ToList();

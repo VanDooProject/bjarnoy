@@ -2650,11 +2650,14 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<Guid>("WorldId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("IslandId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
 
-                    b.HasKey("WorldId");
+                    b.HasKey("WorldId", "IslandId");
 
                     b.ToTable("world_claim_state", (string)null);
                 });

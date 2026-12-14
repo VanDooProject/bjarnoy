@@ -860,9 +860,9 @@ internal static class WorldModel
         modelBuilder.Entity<WorldClaimStateEntity>(state =>
         {
             state.ToTable("world_claim_state");
-            state.HasKey(s => s.WorldId);
+            state.HasKey(s => new { s.WorldId, s.IslandId });
 
-            // Bumped with every write of the world's coverage rows: two recomputes of one world conflict.
+            // Bumped with every write of the island's coverage rows: two recomputes of one island conflict, two islands do not.
             state.Property(s => s.Version).IsConcurrencyToken();
 
             state.HasOne(s => s.World)
