@@ -991,9 +991,12 @@ peaceful NPC villages.
 
 ### Keeping snowballing in check
 
-- **Size-gap protection with revenge.** A player can't attack a settlement
-  whose Longhouse is more than 5 levels below theirs, unless that settlement
-  attacked them in the last 48 hours. Inactive players (§ above) are exempt.
+- **Size-gap protection with revenge.** An account's first settlement can't
+  be attacked or raided by a player whose highest Longhouse is more than 5
+  levels above its Longhouse, as long as it is the account's only settlement.
+  Every settlement of an account with two or more has no size-gap protection.
+  The protection doesn't apply against a settlement that attacked you in the
+  last 48 hours. Players inactive for 7 days are exempt.
 - **Hideout.** Storage buildings hide a share of the stock from plunder
   (10% by default, growing with the storage house level) — Travian's cranny,
   built into the storage houses rather than a separate building.
