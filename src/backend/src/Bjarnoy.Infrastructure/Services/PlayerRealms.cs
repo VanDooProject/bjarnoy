@@ -208,8 +208,8 @@ public static class PlayerRealms
     /// <summary>
     /// The settlements of <paramref name="worldId"/> that have a realm step due at <paramref name="now"/> (<see cref="RealmDecay.StepFor"/>:
     /// a building that left the realm, one the realm reaches again, one with a level to lose): one pass over the world's buildings,
-    /// so the periodic sweep only loads the settlements it has to change. Realms are the claim-based ones over the stored coverage
-    /// (<see cref="ForWorldAsync"/>).
+    /// so the periodic sweep only loads the settlements it has to change. Realms are the claim-based ones over the stored coverage,
+    /// read through the per-island cache (<see cref="ResolveWorldAsync"/>).
     /// </summary>
     public static async Task<IReadOnlyList<Guid>> DueForRealmStepAsync(
         WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, double speedFactor, CancellationToken cancellationToken)
@@ -232,11 +232,13 @@ public static class PlayerRealms
         var settlements = rows.Select(r => new Row(
             r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
             [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level, b.OutsideRealmSince))])).ToList();
-        var realms = (await ResolveStoredAsync(dbContext, worldId, settlements, now, giants, cancellationToken).ConfigureAwait(false)).Realms;
+        // The cached resolve (ResolvedClaimsCache): only islands whose claims changed since it was last read are resolved again.
+        var realms = (await ResolveWorldAsync(dbContext, worldId, now, giants, cancellationToken).ConfigureAwait(false)).Realms;
 
         return
         [
             .. settlements
+                .Where(s => realms.ContainsKey(s.Id))
                 .Where(s => s.Buildings.Any(b => RealmDecay.StepFor(b, realms[s.Id], giants, now, speedFactor).IsDue))
                 .Select(s => s.Id),
         ];
