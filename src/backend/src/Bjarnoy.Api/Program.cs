@@ -49,6 +49,7 @@ if (builder.Configuration.GetSection("Push").Get<PushBusOptions>()?.Bus == PushB
 
 builder.Services.AddScoped<WorldService>();
 builder.Services.AddScoped<CampService>();
+builder.Services.AddScoped<WorldClaims>();
 builder.Services.AddScoped<LinkedGroupLoader>();
 builder.Services.AddScoped<SettlementService>();
 builder.Services.AddScoped<RealmDirectory>();

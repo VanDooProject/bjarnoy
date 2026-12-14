@@ -124,7 +124,7 @@ public sealed class SettlementDueSource(
         }
         finally
         {
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
@@ -258,7 +258,7 @@ public sealed class SettlementDueSource(
                 }
             }
 
-            dbContext.ChangeTracker.Clear();
+            dbContext.ClearTracking();
         }
     }
 
@@ -352,7 +352,7 @@ public sealed class SettlementDueSource(
         var inside = false;
         if (camp.State.Snapshot.IsEmpty && camp.State.ClearedAt is not null)
         {
-            realm ??= await camps.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+            realm ??= await camps.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
             inside = realm.InsideRealm(camp.Camp.Coord);
         }
 

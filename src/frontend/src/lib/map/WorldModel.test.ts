@@ -7,6 +7,7 @@
 // perfect hexagon every other settlement in the demo produces.
 import { describe, expect, it, vi } from 'vitest';
 import { hexDistance, hexesInRadius, hexRing, neighbors, type AxialCoord } from '../hex/coords';
+import { holderOfHexes, hexesOfDiscs, runsOf } from '../../test/claimHolders';
 import { giantCoverage } from './giantTiles';
 import { guardRange, placeCamps } from './campPlacement';
 import { BOG_REACH } from './bogGenerator';
@@ -631,10 +632,12 @@ describe('WorldModel realm shrinks when a tower falls', () => {
     expect(seen.every((c) => model.isExplored(c.q, c.r))).toBe(true);
   });
 
-  it("never clears hexes another settlement owns", () => {
+  it("never clears a building hex another settlement owns", () => {
     const { model, edge, snap, owned, exclusive } = setup();
     const theirs = exclusive(edge, 2)[0];
-    model.getTile(theirs.q, theirs.r).ownerId = 'neighbour';
+    const tile = model.getTile(theirs.q, theirs.r);
+    tile.ownerId = 'neighbour';
+    tile.buildingType = 'farm';
     snap([{ q: edge.q, r: edge.r, type: 'tower', level: 2 }]);
     expect(owned(theirs)).toBe(false);
 
@@ -3177,7 +3180,7 @@ describe('WorldModel chained towers', () => {
 
     expect(model.claimDiscsOf(settlement.id).some((d) => d.q === along(8).q)).toBe(false);
     expect(model.claimDiscsOf(rival.id)).toHaveLength(1);
-    expect(owner(along(9))).toBeUndefined();
+    expect(owner(along(9))).not.toBe(settlement.id);
   });
 
   it('only connected towers count against the tower limit, and a build is allowed while one is cut off', () => {
@@ -3233,7 +3236,8 @@ describe('WorldModel server-resolved realm', () => {
         rates: target.rates,
         capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
         buildings: towers.map((t) => ({ q: t.q, r: t.r, type: 'tower', level: 2 })),
-        realm,
+        // Nobody contests the ground here: a member holds every hex of its discs.
+        realm: realm?.map((m) => ({ ...m, held: runsOf(hexesOfDiscs(m.discs)) })),
       });
     const owner = (c: { q: number; r: number }) => model.getTile(c.q, c.r).ownerId;
     // A land hex inside the disc of radius `radius` around `centre` but outside every other given disc.
@@ -3259,7 +3263,7 @@ describe('WorldModel server-resolved realm', () => {
     expect(owner(probe)).toBeUndefined();
   });
 
-  it("claims B's server-given connected disc for B, and releases it when B leaves the realm", () => {
+  it("claims B's server-given connected disc for B, keeps it when B leaves the realm, and releases it on the next holders answer", () => {
     const { model, a, b, at, along, snap, owner, landOnlyIn } = setup();
     const aDisc = { ...at, radius: 3 };
     const bHome = { ...along(9), radius: 3 };
@@ -3275,9 +3279,15 @@ describe('WorldModel server-resolved realm', () => {
     expect(owner(probe)).toBe(b.id);
     expect(model.claimDiscsOf(b.id)).toEqual([bHome, bTower]);
 
+    model.applyClaimHolders([holderOfHexes(a.id, hexesOfDiscs([aDisc])), holderOfHexes(b.id, hexesOfDiscs([bHome, bTower]))]);
+
+    // B leaves the realm: its ground stays drawn as B's until the server names the holders again (no empty frame between).
     snap(a, [], [{ settlementId: a.id, discs: [aDisc] }]);
-    expect(owner(probe)).toBeUndefined();
+    expect(owner(probe)).toBe(b.id);
     expect(model.claimDiscsOf(b.id)).toEqual([{ ...bHome }]);
+
+    model.applyClaimHolders([holderOfHexes(a.id, hexesOfDiscs([aDisc])), holderOfHexes(b.id, hexesOfDiscs([bHome]))]);
+    expect(owner(probe)).toBeUndefined();
   });
 });
 
@@ -3291,7 +3301,7 @@ describe('WorldModel linked realm border', () => {
     model.claimTerritory(a.id);
     const along = (k: number) => ({ q: at.q + k, r: at.r });
     // Longhouse level 2 claims radius 3, so B six hexes east touches A along along(3).
-    const b = model.registerSettlement({ ...a, id: 'linked-b', name: 'B', ...along(6), level: 2, foundedAt: a.foundedAt + 1 });
+    const b = model.registerSettlement({ ...a, id: 'zz-linked-b', name: 'B', ...along(6), level: 2, foundedAt: a.foundedAt + 1 });
     model.claimTerritory(b.id);
     return { model, a, b, at, along };
   };
@@ -3592,5 +3602,129 @@ describe('peak placements of a demo island', () => {
     const near = model.findLandfall({ q: 0, r: 0 })!;
     model.placeGiantsForIsland(near, SEED);
     for (const c of hexesInRadius(near, 60)) expect(model.peakCoverageAt(c)).toBeUndefined();
+  });
+});
+
+// docs/design/combat.md section 1: where two realms overlap the hex stays with the realm that claimed it first. The server decides
+// (`claim-holders`, `realm[].held`); the map draws its answer, never "own wins" or "oldest settlement wins".
+describe('WorldModel first claim (holders)', () => {
+  const rivalAt = (model: WorldModel, id: string, q: number, r: number) =>
+    model.registerSettlement({
+      id,
+      ownerId: id,
+      ownerName: 'Rival',
+      name: 'Rivalhold',
+      q,
+      r,
+      level: 2,
+      resources: { wood: 0, stone: 0, food: 0, iron: 0 },
+      rates: { wood: 0, stone: 0, food: 0, iron: 0 },
+      foundedAt: 0,
+    });
+
+  it('draws a hex both realms cover with the holder the server names, an own tower does not take it from the older rival', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    own.level = 2;
+    const rival = rivalAt(model, '01900000-0000-7000-8000-0000000000aa', at.q + 5, at.r);
+    const contested = { q: at.q + 3, r: at.r };
+    // The player holds the ground up to two hexes out; the rival claimed the rest of its disc, the contested ring-3 hex included.
+    const ownDisc = hexesOfDiscs([{ ...at, radius: 2 }]);
+    const rivalDisc = hexesOfDiscs([{ q: at.q + 5, r: at.r, radius: 3 }]).filter((c) => hexDistance(at, c) > 2);
+
+    model.applyServerSnapshot(own.id, {
+      level: own.level,
+      resources: own.resources,
+      rates: own.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [],
+      realm: [{ settlementId: own.id, discs: [{ ...at, radius: 3 }], held: runsOf(ownDisc) }],
+    });
+    model.applyClaimHolders([holderOfHexes(own.id, ownDisc), holderOfHexes(rival.id, rivalDisc)]);
+
+    expect(model.holderOf(contested.q, contested.r)).toBe(rival.id);
+    expect(model.realmBorderOwnerAt(contested.q, contested.r)).toBe(rival.id);
+    expect(model.getTile(contested.q, contested.r).ownerId).toBe(rival.id);
+    expect(model.claimedHexCount(own.id)).toBe(ownDisc.length);
+    // The own ground next to it is still the player's.
+    expect(model.realmBorderOwnerAt(at.q + 2, at.r)).toBe(own.id);
+  });
+
+  it('releases the ground a settlement no longer holds when the next answer drops it', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    const hexes = hexesOfDiscs([{ ...at, radius: 2 }]);
+    model.applyClaimHolders([holderOfHexes(own.id, hexes)]);
+    expect(model.holderOf(at.q + 2, at.r)).toBe(own.id);
+
+    model.applyClaimHolders([holderOfHexes(own.id, hexes.filter((c) => !(c.q === at.q + 2 && c.r === at.r)))]);
+    expect(model.holderOf(at.q + 2, at.r)).toBeUndefined();
+    expect(model.getTile(at.q + 2, at.r).ownerId).toBeUndefined();
+
+    model.applyClaimHolders([]);
+    expect(model.holderOf(at.q, at.r)).toBeUndefined();
+  });
+
+  it('keeps an older rival\'s ground in demo mode too: the local resolution gives a contested hex to the realm that claimed it first', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    own.level = 2;
+    model.claimTerritory(own.id);
+    // A rival founded later with an overlapping disc: the hexes the player already holds stay the player's.
+    const rival = rivalAt(model, 'zz-rival', at.q + 5, at.r);
+    model.claimTerritory(rival.id);
+
+    const contested = { q: at.q + 3, r: at.r };
+    expect(model.holderOf(contested.q, contested.r)).toBe(own.id);
+    expect(model.holderOf(at.q + 4, at.r)).toBe(rival.id);
+  });
+
+  it('moves a hex from one holder to the next: the previous holder no longer counts it and the tile belongs to the new holder', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    own.level = 2;
+    const rival = rivalAt(model, '01900000-0000-7000-8000-0000000000bb', at.q + 5, at.r);
+    const moving = { q: at.q + 3, r: at.r };
+    const ownDisc = hexesOfDiscs([{ ...at, radius: 3 }]);
+
+    // The own ground arrives with the snapshot (not through a holders answer), then an answer names only the rival.
+    model.applyServerSnapshot(own.id, {
+      level: own.level,
+      resources: own.resources,
+      rates: own.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [],
+      realm: [{ settlementId: own.id, discs: [{ ...at, radius: 3 }], held: runsOf(ownDisc) }],
+    });
+    expect(model.holderOf(moving.q, moving.r)).toBe(own.id);
+    expect(model.claimedHexCount(own.id)).toBe(ownDisc.length);
+
+    model.applyClaimHolders([holderOfHexes(rival.id, [moving])]);
+    expect(model.holderOf(moving.q, moving.r)).toBe(rival.id);
+    expect(model.getTile(moving.q, moving.r).ownerId).toBe(rival.id);
+    expect(model.claimedHexCount(own.id)).toBe(ownDisc.length - 1);
+    expect(model.claimedHexCount(rival.id)).toBe(1);
+  });
+
+  it('counts only the tower hexes the realm holds against the tower limit, not every hex inside its discs', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: own, at } = foundLandedSettlement(model);
+    own.level = 2;
+    const rival = rivalAt(model, '01900000-0000-7000-8000-0000000000cc', at.q + 5, at.r);
+    const mine = { q: at.q + 2, r: at.r };
+    const lost = { q: at.q + 3, r: at.r };
+    const ownDisc = hexesOfDiscs([{ ...at, radius: 3 }]);
+    model.applyServerSnapshot(own.id, {
+      level: own.level,
+      resources: own.resources,
+      rates: own.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      buildings: [],
+      realm: [{ settlementId: own.id, discs: [{ ...at, radius: 3 }], held: runsOf(ownDisc) }],
+    });
+    expect(model.connectedTowerCount(own.id, [mine, lost])).toBe(2);
+
+    model.applyClaimHolders([holderOfHexes(rival.id, [lost]), holderOfHexes(own.id, ownDisc.filter((c) => !(c.q === lost.q && c.r === lost.r)))]);
+    expect(model.connectedTowerCount(own.id, [mine, lost])).toBe(1);
   });
 });

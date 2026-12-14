@@ -131,11 +131,15 @@ public sealed class ArmyService(
     private readonly TimeProvider _timeProvider = timeProvider;
     private readonly SettlementService _settlementService = settlementService;
 
-    /// <summary>Settlements a siege changed during the settle in progress; <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
-    private readonly HashSet<Guid> _realmDirty = [];
+    /// <summary>Settlements a siege changed during the settle in progress (dropped with the tracking, like the next two: a retry starts clean); <see cref="SettleAndFoldAsync"/> reconciles their realm once the settle is saved.</summary>
+    private readonly HashSet<Guid> _realmDirty = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
 
     /// <summary>The worlds a beach camp was destroyed in during this request (<see cref="DestroyCampAsync"/>): their realm cache is flushed once the save commits.</summary>
-    private readonly HashSet<Guid> _destroyedInWorlds = [];
+    private readonly HashSet<Guid> _destroyedInWorlds = dbContext.ClearedWithTracking(new HashSet<Guid>(), s => s.Clear());
+
+    /// <summary>The settlements that ended in this request, with the instant they ended: the claims are resolved at that instant once the delete is saved.</summary>
+    private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements =
+        dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
     private readonly AuthService _authService = authService;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
@@ -302,7 +306,7 @@ public sealed class ArmyService(
         var settled = session.View(settlementId);
 
         HexCoord effectiveDestination;
-        IReadOnlyList<(HexCoord Centre, int Radius)> targetClaimDiscs = [];
+        Func<HexCoord, bool>? targetHolds = null;
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
@@ -315,7 +319,7 @@ public sealed class ArmyService(
             }
 
             effectiveDestination = resolved.Centre;
-            targetClaimDiscs = resolved.ClaimDiscs;
+            targetHolds = resolved.Holds;
             targetSpots = resolved.Spots;
         }
         else
@@ -401,7 +405,7 @@ public sealed class ArmyService(
         {
             var decision = Army.PlanDispatch(
                 settled, groups[0].Spot, groups[0].Units, provisions, waypoints, effectiveDestination, now, armyId, sampler.TerrainAt,
-                mission, targetSettlement, targetBuilding, targetClaimDiscs,
+                mission, targetSettlement, targetBuilding, targetHolds,
                 isHexFoundable, renownAndSlotAllowed, session.SpeedFactor, rivers.IsRiver, rivers.IsWide,
                 dispatchGiantIndex, walls: walls, targetCampCoord: targetCampCoord, targetCampIsWater: targetCampIsWater,
                 targetCampIsSand: targetCampIsSand, targetSpots: targetSpots, isCampSiteOccupied: isCampSiteOccupied, isPremium: isPremium, isUnexplored: isUnexplored);
@@ -421,7 +425,7 @@ public sealed class ArmyService(
         {
             var decision = Army.PlanGatheredDispatch(
                 settled, groups, provisions, waypoints, effectiveDestination, now, Guid.CreateVersion7, sampler.TerrainAt,
-                mission, targetSettlement, targetBuilding, targetClaimDiscs,
+                mission, targetSettlement, targetBuilding, targetHolds,
                 isHexFoundable, renownAndSlotAllowed, session.SpeedFactor, rivers.IsRiver, rivers.IsWide,
                 dispatchGiantIndex, walls: walls, targetCampCoord: targetCampCoord, targetCampIsWater: targetCampIsWater,
                 targetCampIsSand: targetCampIsSand, targetSpots: targetSpots, isCampSiteOccupied: isCampSiteOccupied, isPremium: isPremium, isUnexplored: isUnexplored);
@@ -549,22 +553,21 @@ public sealed class ArmyService(
     /// <summary>
     /// Resolves an Attack/Support/Raid target for a dispatch or a field order, the one way both do it: the target
     /// settlement must be named and exist in the army's own world (an army cannot reach another world's map, so a cross-world id
-    /// is indistinguishable from one that does not exist). Its centre is the destination, and its connected claim discs
-    /// (the centre disc plus the discs of the towers chained to a longhouse of the target's player on that island) come
-    /// along so a fleet Attack/Raid can check the target's whole claimed territory. Whether the target is the army's own home
+    /// is indistinguishable from one that does not exist). Its centre is the destination, and what its realm holds (<see cref="ConnectedRealm.Holds"/>: its connected
+    /// claim, minus ground another realm claimed first) comes along so a fleet Attack/Raid can check the target's whole held territory. Whether the target is the army's own home
     /// settlement is <see cref="Army"/>'s rule; an Attack or Raid on any other settlement of a friend (the same owner, a guildmate or a
     /// guild at peace, <see cref="GuildRelations.AreHostile"/>) is refused here (<see cref="DispatchRejection.CannotAttackFriendlySettlement"/>).
     /// </summary>
     /// <param name="mission">The order's mission; only an Attack or a Raid is refused against a friend (a friend can be supported).</param>
     /// <param name="attackerUserId">The account sending the army.</param>
-    private async Task<(DispatchRejection Rejection, HexCoord Centre, IReadOnlyList<(HexCoord Centre, int Radius)> ClaimDiscs, IReadOnlyList<GarrisonSpot> Spots)>
+    private async Task<(DispatchRejection Rejection, HexCoord Centre, Func<HexCoord, bool>? Holds, IReadOnlyList<GarrisonSpot> Spots)>
         ResolveTargetSettlementAsync(
             Guid worldId, Guid? targetSettlementId, Func<HexCoord, Terrain> terrainAt, ArmyMission mission, Guid attackerUserId,
             CancellationToken cancellationToken)
     {
         if (targetSettlementId is not { } targetId)
         {
-            return (DispatchRejection.TargetSettlementRequired, default, [], []);
+            return (DispatchRejection.TargetSettlementRequired, default, null, []);
         }
 
         var target = await _dbContext.Settlements
@@ -574,7 +577,7 @@ public sealed class ArmyService(
             .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false);
         if (target is null)
         {
-            return (DispatchRejection.TargetSettlementNotFound, default, [], []);
+            return (DispatchRejection.TargetSettlementNotFound, default, null, []);
         }
 
         if (mission is ArmyMission.Attack or ArmyMission.Raid)
@@ -582,13 +585,16 @@ public sealed class ArmyService(
             var relationOf = await GuildRelations.LoadAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
             if (!GuildRelations.AreHostile(relationOf, attackerUserId, target.UserId))
             {
-                return (DispatchRejection.CannotAttackFriendlySettlement, default, [], []);
+                return (DispatchRejection.CannotAttackFriendlySettlement, default, null, []);
             }
         }
 
-        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(_dbContext, targetId, cancellationToken).ConfigureAwait(false);
+        var targetRealm = await PlayerRealms.ForStoredSettlementAsync(
+            _dbContext, targetId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         return (
-            DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm?.DiscsOf(targetId) ?? [],
+            DispatchRejection.None, new HexCoord(target.CentreQ, target.CentreR), targetRealm is null ? null : hex => targetRealm.Holds(hex),
             target.ToDomain(terrainAt).GarrisonSpots);
     }
 
@@ -1189,7 +1195,7 @@ public sealed class ArmyService(
         var giants = await LoadGiantIndexAsync(worldId, cancellationToken).ConfigureAwait(false);
 
         HexCoord effectiveDestination;
-        IReadOnlyList<(HexCoord Centre, int Radius)> targetClaimDiscs = [];
+        Func<HexCoord, bool>? targetHolds = null;
         IReadOnlyList<GarrisonSpot> targetSpots = [];
         if (mission is ArmyMission.Attack or ArmyMission.Support or ArmyMission.Raid)
         {
@@ -1206,7 +1212,7 @@ public sealed class ArmyService(
             }
 
             effectiveDestination = resolved.Centre;
-            targetClaimDiscs = resolved.ClaimDiscs;
+            targetHolds = resolved.Holds;
             targetSpots = resolved.Spots;
         }
         else
@@ -1251,7 +1257,7 @@ public sealed class ArmyService(
         var result = Army.PlanFieldOrder(
             domain, waypoints, effectiveDestination, home, now, sampler.TerrainAt, isPremium,
             army.World.SpeedFactor, rivers.IsRiver, rivers.IsWide, walls,
-            mission, targetSettlementId, targetBuildingCoord, targetClaimDiscs, targetCampCoord, targetCampIsWater, targetCampIsSand,
+            mission, targetSettlementId, targetBuildingCoord, targetHolds, targetCampCoord, targetCampIsWater, targetCampIsSand,
             giants, units, Guid.CreateVersion7(), targetSpots, isUnexplored: isUnexplored,
             isHexFoundable: foundingRules?.IsHexFoundable, renownAndSlotAllowed: foundingRules?.RenownAndSlotAllowed ?? true,
             isCampSiteOccupied: isCampSiteOccupied);
@@ -1496,6 +1502,15 @@ public sealed class ArmyService(
             }
 
             _destroyedInWorlds.Clear();
+
+            // The ended settlement's claim leaves the stored rows at the instant it ended, not at the request's clock.
+            var ended = _endedSettlements.OrderBy(e => e.At).ToList();
+            _endedSettlements.Clear();
+            foreach (var (worldId, at) in ended)
+            {
+                await _settlementService.RecomputeClaimsAsync(worldId, at, cancellationToken).ConfigureAwait(false);
+            }
+
             foreach (var settlementId in dirty)
             {
                 await _settlementService.ReconcileRealmAsync(settlementId, cancellationToken).ConfigureAwait(false);
@@ -2395,7 +2410,7 @@ public sealed class ArmyService(
 
         // Who holds the fight hex (the territory rule shared with field battles) decides which stat each side fights with.
         var territory = await WorldTerritory.LoadAsync(
-            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), cancellationToken)
+            _dbContext, armyEntity.WorldId, await LoadGiantIndexAsync(armyEntity.WorldId, cancellationToken).ConfigureAwait(false), now, cancellationToken)
             .ConfigureAwait(false);
         var defenderEntity = session.EntityOf(targetId);
 
@@ -2638,6 +2653,7 @@ public sealed class ArmyService(
         }
 
         _destroyedInWorlds.Add(settlement.WorldId);
+        _endedSettlements.Add((settlement.WorldId, at));
 
         _logger.LogInformation(
             "Settlement {SettlementId} at {Hex} ended at {At} and is gone; {Armies} army row(s) that pointed at it were rehomed, left without a home or redirected.",
@@ -2730,7 +2746,7 @@ public sealed class ArmyService(
         var found = domain.TargetCampCoord is { } coord
             ? await _campService.FindCampAsync(worldId, coord, arrivesAt, cancellationToken, trackStates: true).ConfigureAwait(false)
             : null;
-        var realm = await _campService.LoadRealmAsync(worldId, cancellationToken).ConfigureAwait(false);
+        var realm = await _campService.LoadRealmAsync(worldId, now, cancellationToken).ConfigureAwait(false);
 
         if (found is not { } worldCamp || realm.HasBuilding(worldCamp.Camp.Coord))
         {

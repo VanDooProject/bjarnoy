@@ -260,6 +260,7 @@ public static class SettlementEndpoints
         ExploredAreaService exploredArea,
         RealmDirectory realms,
         WorldDbContext db,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var found = await settlements.GetAsync(settlementId, cancellationToken);
@@ -296,7 +297,11 @@ public static class SettlementEndpoints
         }
         else
         {
-            var sights = await RivalVisibility.ForAsync(exploredArea, area, [entity], _ => false, withLabels: false, cancellationToken);
+            var entityRealm = await PlayerRealms.ForStoredSettlementAsync(
+                db, entity.Id, await PlayerRealms.GameNowAsync(db, entity.WorldId, time.GetUtcNow(), cancellationToken), cancellationToken);
+            var sights = await RivalVisibility.ForAsync(
+                exploredArea, area, [entity], _ => false, withLabels: false,
+                new Dictionary<Guid, ConnectedRealm> { [entity.Id] = entityRealm! }, cancellationToken);
             if (sights.Count == 0)
             {
                 // Never reveal that a settlement with nothing in sight even exists.
@@ -309,7 +314,7 @@ public static class SettlementEndpoints
         IReadOnlyList<PlacedBuildingResponse> buildings =
             [.. visibleBuildings.Select(b => PlacedBuildingResponse.From(b.ToPlacedBuilding()))];
 
-        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, cancellationToken);
+        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, time.GetUtcNow(), cancellationToken);
 
         return TypedResults.Ok(new SettlementViewResponse(
             entity.Id,
@@ -343,6 +348,7 @@ public static class SettlementEndpoints
         ExploredAreaService exploredArea,
         RealmDirectory realms,
         WorldDbContext db,
+        TimeProvider time,
         CancellationToken cancellationToken)
     {
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
@@ -363,11 +369,14 @@ public static class SettlementEndpoints
 
         bool IsMine(SettlementEntity s) => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId);
 
-        var sights = await RivalVisibility.ForAsync(exploredArea, area, entities, IsMine, withLabels: true, cancellationToken);
+        var giants = await WorldGiants.IndexAsync(db, worldId, cancellationToken);
+        var resolved = await PlayerRealms.ResolveWorldAsync(
+            db, worldId, await PlayerRealms.GameNowAsync(db, worldId, time.GetUtcNow(), cancellationToken), giants, cancellationToken: cancellationToken);
+        var sights = await RivalVisibility.ForAsync(exploredArea, area, entities, IsMine, withLabels: true, resolved.Realms, cancellationToken);
         var labelHexOf = sights.ToDictionary(sight => sight.Settlement.Id, sight => sight.LabelHex!.Value);
 
         // Every visible longhouse stays (the map draws them), each under its linked realm's name.
-        var labels = await LinkedRealmNames.ForAsync(db, worldId, entities, cancellationToken);
+        var labels = LinkedRealmNames.For(entities, resolved, giants);
 
         var relationOf = await SettlementRelations.ForCallerAsync(db, worldId, callerUserId, IsMine, cancellationToken);
 
