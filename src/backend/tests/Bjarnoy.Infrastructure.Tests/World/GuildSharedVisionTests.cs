@@ -40,8 +40,8 @@ public class GuildSharedVisionTests : IDisposable
         _postgres = postgres;
         _connectionString = postgres.CreateDatabase();
         _dbContext = new WorldDbContext(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
-        _dbContext.Worlds.Add(new WorldEntity { Id = _worldId, Name = "Test", Radius = Radius });
-        _dbContext.Islands.Add(new IslandEntity { Id = _worldId, WorldId = _worldId, Name = "Isle", FogChunks = [FogChunkLayout.ChunkOf(MateHome)] });
+        _dbContext.Worlds.Add(new WorldEntity { Id = _worldId, Name = "Test", Radius = Radius }.WithTerrain());
+        _dbContext.Islands.Add(new IslandEntity { Id = _worldId, WorldId = _worldId, Name = "Isle", FogChunks = [FogChunkLayout.ChunkOf(MateHome)] }.WithLand());
     }
 
     public void Dispose()

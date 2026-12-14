@@ -40,7 +40,7 @@ public class FogOverviewServiceTests : IDisposable
     private Guid AddWorld(int radius)
     {
         var worldId = Guid.NewGuid();
-        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", Radius = radius });
+        _dbContext.Worlds.Add(new WorldEntity { Id = worldId, Name = "Test", Radius = radius }.WithTerrain());
         return worldId;
     }
 
@@ -103,7 +103,7 @@ public class FogOverviewServiceTests : IDisposable
     public async Task Reflects_the_current_discs_without_writing_any_explored_row()
     {
         var worldId = AddWorld(30);
-        _dbContext.Islands.Add(new IslandEntity { Id = worldId, WorldId = worldId, Name = "Home Isle" });
+        _dbContext.Islands.Add(new IslandEntity { Id = worldId, WorldId = worldId, Name = "Home Isle" }.WithLand());
         _dbContext.Settlements.Add(new SettlementEntity
         {
             Id = Guid.NewGuid(),

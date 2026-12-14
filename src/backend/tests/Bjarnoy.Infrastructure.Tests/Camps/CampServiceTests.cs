@@ -36,9 +36,9 @@ public sealed class CampServiceTests : IDisposable
     private WorldDbContext CreateContext() =>
         new(new DbContextOptionsBuilder<WorldDbContext>().UseNpgsql(_connectionString).Options);
 
-    private static WorldEntity NewWorld() => new() { Name = $"w-{Guid.NewGuid():N}", MaxPlayers = 100 };
+    private static WorldEntity NewWorld() => new WorldEntity { Name = $"w-{Guid.NewGuid():N}", MaxPlayers = 100 }.WithTerrain();
 
-    private static IslandEntity NewIsland(Guid worldId, int index, params CampRecord[] camps) => new()
+    private static IslandEntity NewIsland(Guid worldId, int index, params CampRecord[] camps) => new IslandEntity
     {
         WorldId = worldId,
         Index = index,
@@ -46,7 +46,7 @@ public sealed class CampServiceTests : IDisposable
         CentreQ = 0,
         CentreR = 0,
         Camps = [.. camps],
-    };
+    }.WithLand();
 
     private static (SettlementEntity Settlement, UserEntity User) NewSettlement(
         Guid worldId, Guid islandId, int q, int r, params PlacedBuildingEntity[] extraBuildings)
@@ -175,7 +175,7 @@ public sealed class CampServiceTests : IDisposable
     {
         await using var db = CreateContext();
         var world = NewWorld();
-        var island = NewIsland(world.Id, 0);
+        var island = NewIsland(world.Id, 0).WithLandAround(new HexCoord(100, 0));
         db.Worlds.Add(world);
         db.Islands.Add(island);
         var (home, homeUser) = NewSettlement(world.Id, island.Id, 0, 0,

@@ -343,7 +343,7 @@ public sealed class LinkedGroupLoader(
             [.. members.Select(m => new LinkedMember(
                 m.ToDomain(sampler.TerrainAt), m.FoundedAt, LinkedGroupSession.AggregateStacks(guestsByHost[m.Id].SelectMany(a => a.Stacks.Select(s => new UnitStack(s.UnitType, s.Count)))))) ],
             world.SpeedFactor, sampler.TerrainAt, giants,
-            new RealmClaimContext(realmKey, otherRealms, claims.Coverage));
+            new RealmClaimContext(realmKey, otherRealms, claims.Coverage, ClaimGround.FromTerrain(sampler.TerrainAt)));
         store.SettleTo(now);
 
         // The next group of this request sees this realm as settled (trade accept: acceptor, then poster).

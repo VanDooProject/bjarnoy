@@ -19,10 +19,10 @@ public sealed record LinkedMemberOutcome(
 
 /// <summary>
 /// What a <see cref="LinkedStore"/> needs to resolve its realm against the rest of the world (<see cref="RealmClaims"/>): the key of
-/// its own realm, the world's other realms as stored (every island), and the stored coverage rows of the whole world.
+/// its own realm, the world's other realms as stored (every island), and the stored coverage rows of the whole world, and the ground the discs cover (<see cref="IClaimGround"/>: land and the coastal ring).
 /// </summary>
 public sealed record RealmClaimContext(
-    RealmKey Key, IReadOnlyList<ClaimRealm> OtherRealms, IReadOnlyCollection<ClaimCoverage> Coverage);
+    RealmKey Key, IReadOnlyList<ClaimRealm> OtherRealms, IReadOnlyCollection<ClaimCoverage> Coverage, IClaimGround Ground);
 
 /// <summary>
 /// The settlements of one player on one island, settled together (<c>docs/design/economy.md</c> section 5, "Linked realms share
@@ -397,7 +397,7 @@ public sealed class LinkedStore
             {
                 // t is the completion instant of the event being stepped (or the cursor): a hex this realm starts to cover at t is
                 // covered since t, and the stored rows of the other realms keep theirs.
-                var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants);
+                var claims = RealmClaims.Resolve([new ClaimRealm(context.Key, settlements), .. context.OtherRealms], _coverage, t, _giants, context.Ground);
                 Claims = claims;
                 if (_readOnlyRelink)
                 {

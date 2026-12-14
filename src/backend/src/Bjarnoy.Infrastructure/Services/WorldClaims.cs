@@ -122,6 +122,7 @@ public sealed class WorldClaimsState
     private bool _foundedHere;
     private IReadOnlyCollection<ClaimCoverage> _baseCoverage;
     private IGiantIndex? _giants;
+    private IClaimGround? _ground;
     private DateTimeOffset _settledAt;
     private bool _mergeDirty;
 
@@ -216,6 +217,7 @@ public sealed class WorldClaimsState
         _settledRealms[context.Key] = new ClaimRealm(context.Key, [.. list.Select(m => _settled[m.Id])]);
         _settledRows[context.Key] = [.. store.Coverage.Where(c => c.Realm == context.Key)];
         _giants = store.Giants;
+        _ground = context.Ground;
         _settledAt = _settledAt > store.Cursor ? _settledAt : store.Cursor;
         _mergeDirty = true;
         _pending = true;
@@ -258,7 +260,7 @@ public sealed class WorldClaimsState
     {
         var realms = _realms.Values.Where(r => !_settledRealms.ContainsKey(r.Key)).Concat(_settledRealms.Values).ToList();
         var rows = Merged();
-        var final = RealmClaims.Resolve(realms, rows, _settledAt, _giants!);
+        var final = RealmClaims.Resolve(realms, rows, _settledAt, _giants!, _ground!);
         _after = final;
         _baseCoverage = Coverage = final.Coverage;
         _settledRows.Clear();
@@ -269,10 +271,10 @@ public sealed class WorldClaimsState
     /// Resolves every stored realm of the world at <paramref name="now"/> against the coverage this request has so far and makes the
     /// result the coverage to write: a whole-world recompute for callers that settle no <see cref="LinkedStore"/> (tools, tests).
     /// </summary>
-    public async Task<RealmClaims> RecomputeAsync(DateTimeOffset now, IGiantIndex giants, CancellationToken cancellationToken)
+    public async Task<RealmClaims> RecomputeAsync(DateTimeOffset now, IGiantIndex giants, IClaimGround ground, CancellationToken cancellationToken)
     {
         var realms = await OtherRealmsAsync(null, cancellationToken).ConfigureAwait(false);
-        var claims = RealmClaims.Resolve(realms, Coverage, now, giants);
+        var claims = RealmClaims.Resolve(realms, Coverage, now, giants, ground);
         _before ??= claims;
         _after = claims;
         Authoritative(realms, claims);
@@ -536,7 +538,8 @@ public sealed class WorldClaims
     {
         var state = await StateAsync(worldId, cancellationToken).ConfigureAwait(false);
         var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        await state.RecomputeAsync(now, giants, cancellationToken).ConfigureAwait(false);
+        var ground = await WorldClaimGround.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        await state.RecomputeAsync(now, giants, ground, cancellationToken).ConfigureAwait(false);
         return state.Write();
     }
 
@@ -551,14 +554,15 @@ public sealed class WorldClaims
         var state = await StateAsync(worldId, cancellationToken).ConfigureAwait(false);
         var realms = await state.OtherRealmsAsync(null, cancellationToken).ConfigureAwait(false);
         var giants = await WorldGiants.IndexAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var ground = await WorldClaimGround.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
 
         var existing = realms.FirstOrDefault(r => r.Key == key);
         var withFounded = realms.Where(r => r.Key != key)
             .Append(new ClaimRealm(key, [.. existing?.Settlements ?? [], founded]))
             .ToList();
 
-        var before = RealmClaims.Resolve(realms, state.Coverage, at, giants);
-        var after = RealmClaims.Resolve(withFounded, state.Coverage, at, giants);
+        var before = RealmClaims.Resolve(realms, state.Coverage, at, giants, ground);
+        var after = RealmClaims.Resolve(withFounded, state.Coverage, at, giants, ground);
         state.Founded(settlementId, ownerId, withFounded, before, after);
         state.Write();
     }
@@ -572,11 +576,12 @@ public sealed class WorldClaims
         Guid worldId,
         DateTimeOffset now,
         IGiantIndex giants,
+        IClaimGround ground,
         IReadOnlyDictionary<Guid, RealmSettlement>? replacing = null,
         CancellationToken cancellationToken = default)
     {
         var stored = await WorldClaimsStore.LoadRealmsAsync(dbContext, worldId, replacing, cancellationToken: cancellationToken).ConfigureAwait(false);
         var coverage = await WorldClaimsStore.LoadCoverageAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
-        return RealmClaims.Resolve(stored.Realms, coverage, now, giants);
+        return RealmClaims.Resolve(stored.Realms, coverage, now, giants, ground);
     }
 }

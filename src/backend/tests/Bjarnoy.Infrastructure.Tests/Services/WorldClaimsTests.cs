@@ -72,8 +72,8 @@ public sealed class WorldClaimsTests : IDisposable
         await using var db = NewContext();
         var worldId = Guid.CreateVersion7();
         var islandId = Guid.CreateVersion7();
-        db.Worlds.Add(new WorldEntity { Id = worldId, Name = "Claims", Radius = 12 });
-        db.Islands.Add(new IslandEntity { Id = islandId, WorldId = worldId, Name = "Shared Isle" });
+        db.Worlds.Add(new WorldEntity { Id = worldId, Name = "Claims", Radius = 12 }.WithTerrain());
+        db.Islands.Add(new IslandEntity { Id = islandId, WorldId = worldId, Name = "Shared Isle" }.WithLand());
         db.Settlements.Add(Settlement(IdA, worldId, islandId, "owner-a", -5,
             new PlacedBuildingEntity { Q = -2, R = 0, Type = BuildingType.Tower, Level = 1 }));
         db.Settlements.Add(Settlement(IdB, worldId, islandId, "owner-b", 5));
@@ -93,7 +93,7 @@ public sealed class WorldClaimsTests : IDisposable
     {
         await using var db = NewContext();
         var state = await new WorldClaims(db).StateAsync(worldId, Ct);
-        await state.RecomputeAsync(now, GiantIndex.Empty, Ct);
+        await state.RecomputeAsync(now, GiantIndex.Empty, ClaimGround.Everywhere, Ct);
         state.Write();
         await db.SaveChangesAsync(Ct);
     }
@@ -111,7 +111,7 @@ public sealed class WorldClaimsTests : IDisposable
 
         // A second context stands in for the next request: everything it knows comes from the stored rows.
         await using var db = NewContext();
-        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, cancellationToken: Ct);
+        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, ClaimGround.Everywhere, cancellationToken: Ct);
         Assert.True(claims.Holds(a, Contested), "A claimed the hex first and keeps it although B's settlement is older");
         Assert.False(claims.Holds(b, Contested));
         Assert.True(claims.Holds(b, new HexCoord(0, 0)), "ground only B covers is B's");
@@ -130,8 +130,8 @@ public sealed class WorldClaimsTests : IDisposable
         await using var seed = NewContext();
         var worldId = Guid.CreateVersion7();
         var islandId = Guid.CreateVersion7();
-        seed.Worlds.Add(new WorldEntity { Id = worldId, Name = "Claims", Radius = 12 });
-        seed.Islands.Add(new IslandEntity { Id = islandId, WorldId = worldId, Name = "Shared Isle" });
+        seed.Worlds.Add(new WorldEntity { Id = worldId, Name = "Claims", Radius = 12 }.WithTerrain());
+        seed.Islands.Add(new IslandEntity { Id = islandId, WorldId = worldId, Name = "Shared Isle" }.WithLand());
         seed.Settlements.Add(Settlement(IdA, worldId, islandId, "owner-a", -5,
             new PlacedBuildingEntity { Q = -2, R = 0, Type = BuildingType.Tower, Level = 1 },
             new PlacedBuildingEntity { Q = -4, R = 0, Type = BuildingType.Farm, Level = 3 },
@@ -171,7 +171,7 @@ public sealed class WorldClaimsTests : IDisposable
         await RecomputeAsync(worldId, T0.AddMinutes(10));
 
         await using var db = NewContext();
-        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, cancellationToken: Ct);
+        var claims = await WorldClaims.ResolveAsync(db, worldId, T0.AddMinutes(20), GiantIndex.Empty, ClaimGround.Everywhere, cancellationToken: Ct);
         Assert.True(claims.Holds(a, Contested), "A's realm covered the sea hex first although B's settlement is older and on another island");
         Assert.False(claims.Holds(bKey, Contested));
         Assert.Equal(2, (await db.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId && r.Q == Contested.Q && r.R == Contested.R).ToListAsync(Ct)).Count);
@@ -186,7 +186,7 @@ public sealed class WorldClaimsTests : IDisposable
         await using var db = NewContext();
         var before = (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
         var state = await new WorldClaims(db).StateAsync(worldId, Ct);
-        await state.RecomputeAsync(T0.AddHours(1), GiantIndex.Empty, Ct);
+        await state.RecomputeAsync(T0.AddHours(1), GiantIndex.Empty, ClaimGround.Everywhere, Ct);
         Assert.False(state.Write());
         Assert.Equal(0, await db.SaveChangesAsync(Ct));
 
@@ -206,8 +206,8 @@ public sealed class WorldClaimsTests : IDisposable
         var firstState = await new WorldClaims(first).StateAsync(worldId, Ct);
         var secondState = await new WorldClaims(second).StateAsync(worldId, Ct);
 
-        await firstState.RecomputeAsync(T0.AddMinutes(1), GiantIndex.Empty, Ct);
-        await secondState.RecomputeAsync(T0.AddMinutes(2), GiantIndex.Empty, Ct);
+        await firstState.RecomputeAsync(T0.AddMinutes(1), GiantIndex.Empty, ClaimGround.Everywhere, Ct);
+        await secondState.RecomputeAsync(T0.AddMinutes(2), GiantIndex.Empty, ClaimGround.Everywhere, Ct);
         Assert.True(firstState.Write());
         Assert.True(secondState.Write());
 
@@ -221,7 +221,7 @@ public sealed class WorldClaimsTests : IDisposable
         var (worldId, _) = await SeedAsync();
         await using var db = NewContext();
         var state = await new WorldClaims(db).StateAsync(worldId, Ct);
-        var claims = await state.RecomputeAsync(T0, GiantIndex.Empty, Ct);
+        var claims = await state.RecomputeAsync(T0, GiantIndex.Empty, ClaimGround.Everywhere, Ct);
 
         Assert.True(state.Write());
         Assert.False(state.Write(), "the rows the first write added are already there");
@@ -260,7 +260,7 @@ public sealed class WorldClaimsTests : IDisposable
     {
         var others = await state.OtherRealmsAsync([member.Id], Ct);
         var store = LinkedStore.Create(
-            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(key, others, state.Coverage));
+            [new LinkedMember(member, T0, [])], 1.0, null, GiantIndex.Empty, new RealmClaimContext(key, others, state.Coverage, ClaimGround.Everywhere));
         store.SettleTo(to);
         state.Settled(store, [(member.Id, ownerId)]);
         return store;
@@ -575,7 +575,7 @@ public sealed class WorldClaimsTests : IDisposable
         Assert.Contains(PushKind.Settlement, bus.KindsFor(worldId, "owner-b"));
 
         await using var check = NewContext();
-        var after = await WorldClaims.ResolveAsync(check, worldId, T0.AddMinutes(30), GiantIndex.Empty, cancellationToken: Ct);
+        var after = await WorldClaims.ResolveAsync(check, worldId, T0.AddMinutes(30), GiantIndex.Empty, ClaimGround.Everywhere, cancellationToken: Ct);
         Assert.True(after.Holds(b, Contested), "the ended realm's hex went to the realm that covers it");
         Assert.DoesNotContain(await check.RealmClaimCoverage.AsNoTracking().Where(r => r.WorldId == worldId).ToListAsync(Ct), r => r.PlayerKey == a.Player);
     }
@@ -668,7 +668,7 @@ public sealed class WorldClaimsTests : IDisposable
         await using var db = new WorldDbContext(options.Options);
 
         var state = await new WorldClaims(db).StateAsync(worldId, Ct);
-        await state.RecomputeAsync(T0.AddMinutes(10), GiantIndex.Empty, Ct);
+        await state.RecomputeAsync(T0.AddMinutes(10), GiantIndex.Empty, ClaimGround.Everywhere, Ct);
         Assert.True(state.Write());
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync(Ct));
     }

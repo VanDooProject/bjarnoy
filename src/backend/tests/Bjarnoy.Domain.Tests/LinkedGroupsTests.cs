@@ -35,7 +35,7 @@ public class LinkedGroupsTests
             ? [.. new HexCoord(3, 0).WithinRadius(3).Select(h => new ClaimCoverage(theirs, h, T0.AddHours(-1)))]
             : [];
         var claims = RealmClaims.Resolve(
-            [new ClaimRealm(mine, members), new ClaimRealm(theirs, [foreign])], previous, T0, GiantIndex.Empty);
+            [new ClaimRealm(mine, members), new ClaimRealm(theirs, [foreign])], previous, T0, GiantIndex.Empty, ClaimGround.Everywhere);
 
         return LinkedGroups.Components(ConnectedRealm.FromClaims(claims, mine, members), [A, B], GiantIndex.Empty);
     }
@@ -52,7 +52,7 @@ public class LinkedGroupsTests
         // A (0,0) and B (7,0): their rims share an edge.
         var mine = new RealmKey("mine", Island);
         RealmSettlement[] members = [Settlement(A, 0), Settlement(B, 7)];
-        var claims = RealmClaims.Resolve([new ClaimRealm(mine, members)], [], T0, GiantIndex.Empty);
+        var claims = RealmClaims.Resolve([new ClaimRealm(mine, members)], [], T0, GiantIndex.Empty, ClaimGround.Everywhere);
 
         Assert.Equal([[A, B]], LinkedGroups.Components(ConnectedRealm.FromClaims(claims, mine, members), [A, B], GiantIndex.Empty));
     }

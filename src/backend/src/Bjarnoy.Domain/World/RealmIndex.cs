@@ -17,13 +17,14 @@ public sealed class RealmIndex
     public static RealmIndex Empty { get; } = new();
 
     /// <summary>Adds one settlement on its own (no other realm known): the hexes its connected claim holds and its standing buildings.</summary>
-    public RealmIndex Add(HexCoord centre, IReadOnlyList<PlacedBuilding> buildings)
+    public RealmIndex Add(HexCoord centre, IReadOnlyList<PlacedBuilding> buildings, IClaimGround ground)
     {
         ArgumentNullException.ThrowIfNull(buildings);
+        ArgumentNullException.ThrowIfNull(ground);
 
         var settlement = new RealmSettlement(Guid.NewGuid(), centre, buildings);
         var claims = RealmClaims.Resolve(
-            [new ClaimRealm(new RealmKey("realm-index", Guid.Empty), [settlement])], [], DateTimeOffset.UnixEpoch, GiantIndex.Empty);
+            [new ClaimRealm(new RealmKey("realm-index", Guid.Empty), [settlement])], [], DateTimeOffset.UnixEpoch, GiantIndex.Empty, ground);
         return Add(new ClaimHolders(claims), buildings);
     }
 
