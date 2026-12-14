@@ -125,6 +125,31 @@ public sealed class WorldClaimsTests : IDisposable
     }
 
     [Fact]
+    public async Task Realms_loaded_from_storage_carry_only_the_buildings_the_claims_read()
+    {
+        await using var seed = NewContext();
+        var worldId = Guid.CreateVersion7();
+        var islandId = Guid.CreateVersion7();
+        seed.Worlds.Add(new WorldEntity { Id = worldId, Name = "Claims", Radius = 12 });
+        seed.Islands.Add(new IslandEntity { Id = islandId, WorldId = worldId, Name = "Shared Isle" });
+        seed.Settlements.Add(Settlement(IdA, worldId, islandId, "owner-a", -5,
+            new PlacedBuildingEntity { Q = -2, R = 0, Type = BuildingType.Tower, Level = 1 },
+            new PlacedBuildingEntity { Q = -4, R = 0, Type = BuildingType.Farm, Level = 3 },
+            new PlacedBuildingEntity { Q = -6, R = 0, Type = BuildingType.Sawmill, Level = 2 }));
+        await seed.SaveChangesAsync(Ct);
+
+        await using var db = NewContext();
+        var stored = await WorldClaimsStore.LoadRealmsAsync(db, worldId, cancellationToken: Ct);
+
+        var buildings = Assert.Single(Assert.Single(stored.Realms).Settlements).Buildings;
+        Assert.Equal([BuildingType.Longhouse, BuildingType.Tower], buildings.Select(b => b.Type).Order());
+
+        // The readers' resolve loads the same way, and the tower still connects.
+        var resolved = await PlayerRealms.ResolveWorldAsync(db, worldId, T0, GiantIndex.Empty, Ct, new ResolvedClaimsCache());
+        Assert.True(resolved.Realms[IdA].IsTowerConnected(IdA, new HexCoord(-2, 0)));
+    }
+
+    [Fact]
     public async Task Realms_of_two_islands_overlapping_over_sea_follow_the_first_claim()
     {
         // B (smaller id, on the second island) reaches the shared sea hex with a tower only after A (first island) covers it.
@@ -239,6 +264,34 @@ public sealed class WorldClaimsTests : IDisposable
         store.SettleTo(to);
         state.Settled(store, [(member.Id, ownerId)]);
         return store;
+    }
+
+    [Fact]
+    public async Task A_group_settled_without_a_claim_change_writes_nothing_and_pushes_nothing()
+    {
+        var (worldId, islandId) = await SeedAsync();
+        await RecomputeAsync(worldId, T0);
+        Guid version;
+        await using (var before = NewContext())
+        {
+            version = (await before.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version;
+        }
+
+        // A's stored realm settles an hour on (an order or a read): no longhouse or tower changed, so the stored rows are its claims.
+        var bus = new RecordingEventBus();
+        await using var db = NewContext(bus);
+        var state = await new WorldClaims(db).StateAsync(worldId, Ct);
+        var store = await SettleGroupAsync(
+            state, new RealmKey(KeyOf("owner-a"), islandId), DomainSettlement(IdA, -5, [new PlacedBuilding(new HexCoord(-2, 0), BuildingType.Tower, 1)]),
+            "owner-a", T0.AddHours(1));
+
+        Assert.Same(store.InitialClaims, store.Claims);
+        Assert.False(state.Write());
+        Assert.False(db.ChangeTracker.HasChanges());
+        await db.SaveChangesAsync(Ct);
+
+        Assert.Equal(version, (await db.WorldClaimStates.AsNoTracking().SingleAsync(s => s.WorldId == worldId, Ct)).Version);
+        Assert.Empty(bus.BroadcastsIn(worldId));
     }
 
     [Fact]

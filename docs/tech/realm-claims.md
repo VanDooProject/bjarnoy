@@ -51,6 +51,18 @@ new realm's rows at the founding instant (`FoundAsync`, `FoundFromConvoyAsync`, 
 
 A resolve that only reads (the initial `Relink` of `LinkedStore.Create`, every reader) never writes rows.
 
+## When it resolves
+
+A resolve only has to run when its input changed: a member's centre, or a claiming building (Longhouse, beach camp, Tower:
+`RealmClaims.ClaimingTypes`) that appears, changes level or goes. Everything else an order or a settle step does leaves the claims
+as they are, so:
+
+- `LinkedStore.Relink` keeps the claims of its last resolve while the members' claim input is the same and the coverage it holds is
+  that resolve's result (after a resolve that wrote rows, or after the read-only first resolve when the stored rows already are its
+  result). The linked components are still rebuilt at every step, since a member joins the replay at its own `SettledAt`.
+- `WorldClaimsState.Settled` leaves the state untouched for a store that still holds the claims it was created with and kept all its
+  members, and `Write` returns at once when nothing changed since the last write: no merged resolve, no row diff, no push.
+
 ## Per request
 
 One request can settle more than one group (trade accept: acceptor and poster; world speed retune: every realm). All of
