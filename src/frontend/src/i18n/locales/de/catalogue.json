@@ -118,18 +118,6 @@
     "setupcamp": "Strandlager errichten",
     "hunt": "Jagen"
   },
-  "runes": {
-    "types": {
-      "fehu": "Fehu",
-      "jera": "Jera",
-      "othala": "Othala"
-    },
-    "rarities": {
-      "carved": "Geritzt",
-      "bound": "Gebunden",
-      "blooded": "Blutgeweiht"
-    }
-  },
   "guild": {
     "roles": {
       "leader": "Anführer",

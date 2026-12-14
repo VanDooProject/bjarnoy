@@ -447,7 +447,7 @@ function buildingStatsWithoutMillBoost(
         },
       };
     // Mirrors ShrineCatalogue.Favour.cs: +10% at level 1, +3%/level after,
-    // capped at level 5 (+22%) so slotted runes always have headroom.
+    // capped at level 5 (+22%).
     case 'shrineofthor':
     case 'shrineoffreyja':
     case 'shrineofullr':

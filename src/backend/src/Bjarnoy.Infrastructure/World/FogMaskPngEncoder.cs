@@ -11,25 +11,32 @@ namespace Bjarnoy.Infrastructure.World;
 /// separate from <see cref="FogMaskGenerator"/> so the domain project can
 /// stay free of package references — see <c>Bjarnoy.Domain.csproj</c>.
 /// </summary>
+/// <remarks>
+/// The pixels are written into a plain byte array and handed to Skia once. <c>SKBitmap.SetPixel</c> must not be used here: it
+/// creates and disposes an <c>SKCanvas</c> per pixel, and every canvas registers in SkiaSharp's process-wide handle dictionary
+/// under a write lock, so concurrent encodes of a large overview serialised on that lock (docs/tech/performance.md, "API under
+/// load").
+/// </remarks>
 public static class FogMaskPngEncoder
 {
     public static byte[] Encode(FogMaskBuffer buffer)
     {
-        using var bitmap = new SKBitmap(
-            buffer.Bounds.Width, buffer.Bounds.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
-
-        for (var row = 0; row < buffer.Bounds.Height; row++)
+        var width = buffer.Bounds.Width;
+        var height = buffer.Bounds.Height;
+        var cells = buffer.Cells;
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < cells.Length; i++)
         {
-            var v = buffer.Bounds.MinV + row;
-            for (var col = 0; col < buffer.Bounds.Width; col++)
-            {
-                var u = buffer.Bounds.MinU + col;
-                var cell = buffer[new MaskTexel(u, v)];
-                bitmap.SetPixel(col, row, new SKColor(cell.Unknown, cell.OutOfSight, cell.Lump, byte.MaxValue));
-            }
+            var cell = cells[i];
+            var p = i * 4;
+            pixels[p] = cell.Unknown;
+            pixels[p + 1] = cell.OutOfSight;
+            pixels[p + 2] = cell.Lump;
+            pixels[p + 3] = byte.MaxValue;
         }
 
-        using var image = SKImage.FromBitmap(bitmap);
+        var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+        using var image = SKImage.FromPixelCopy(info, pixels);
         using var data = image.Encode(SKEncodedImageFormat.Png, quality: 100);
         return data.ToArray();
     }

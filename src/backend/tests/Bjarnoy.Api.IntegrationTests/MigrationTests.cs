@@ -368,7 +368,6 @@ public sealed class MigrationTests
                     .Include(s => s.Queue)
                     .Include(s => s.Garrison)
                     .Include(s => s.TrainingQueue)
-                    .Include(s => s.Runes)
                     .AsNoTracking()
                     .ToListAsync(Ct)).Single(s => s.Id == settlementId);
                 var domain = settlement.ToDomain();

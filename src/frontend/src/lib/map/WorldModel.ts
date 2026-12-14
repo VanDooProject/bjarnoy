@@ -1250,9 +1250,13 @@ export class WorldModel {
     return this.isLand(q, r) || this.terrainOf(q, r) === 'lake';
   }
 
-  /** What a realm's claim discs can cover (`claimGround.ts`, the backend's `IClaimGround`): land and the water hexes next to it. */
+  /** What a realm's claim discs can cover (`claimGround.ts`, the backend's `IClaimGround`): land, lakes and the sea hexes next to land. */
   private isClaimable(c: AxialCoord): boolean {
-    return isClaimableGround(c, (q, r) => this.isLand(q, r));
+    return isClaimableGround(
+      c,
+      (q, r) => this.isLand(q, r),
+      (q, r) => this.isSea(q, r),
+    );
   }
 
   /** Land: everything that is neither the sea, a bog lake nor an inland lake (a lake is water, but not the sea). */

@@ -3610,6 +3610,39 @@ describe('peak placements of a demo island', () => {
   });
 });
 
+// docs/design/economy.md section 5: a linked realm is run from its oldest member, whose read carries every member's buildings.
+// The server lists a newer member's tower disc under that member, so the tower still counts as connected on the oldest's map.
+describe('WorldModel linked realm towers', () => {
+  it('reads a newer member\'s tower as connected, with its sight, in the oldest member\'s snapshot', () => {
+    const model = new WorldModel(20260825);
+    const { settlement: oldest, at } = foundLandedSettlement(model);
+    oldest.level = 2;
+    const member = 'linked-member';
+    const memberCentre = { q: at.q + 6, r: at.r };
+    const tower = { q: at.q + 9, r: at.r };
+    model.applyServerSnapshot(oldest.id, {
+      level: oldest.level,
+      resources: oldest.resources,
+      rates: oldest.rates,
+      capacity: { wood: 0, stone: 0, food: 0, iron: 0 },
+      // The member's tower comes in the oldest member's list of buildings, without saying whose it is.
+      buildings: [{ ...tower, type: 'tower', level: 3 }],
+      realm: [
+        { settlementId: oldest.id, discs: [{ ...at, radius: 3 }], held: runsOf(hexesOfDiscs([{ ...at, radius: 3 }])) },
+        {
+          settlementId: member,
+          discs: [{ ...memberCentre, radius: 3 }, { ...tower, radius: 3 }],
+          held: runsOf(hexesOfDiscs([{ ...memberCentre, radius: 3 }, { ...tower, radius: 3 }])),
+        },
+      ],
+    });
+
+    expect(model.getTile(tower.q, tower.r).ownerId).toBe(oldest.id);
+    expect(model.isTowerConnected(oldest.id, tower)).toBe(true);
+    expect(model.visionDiscsFor(oldest)).toContainEqual({ ...tower, radius: 3 });
+  });
+});
+
 // docs/design/combat.md section 1: where two realms overlap the hex stays with the realm that claimed it first. The server decides
 // (`claim-holders`, `realm[].held`); the map draws its answer, never "own wins" or "oldest settlement wins".
 describe('WorldModel first claim (holders)', () => {

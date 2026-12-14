@@ -12,7 +12,7 @@ vi.mock('pixi.js', () => {
       for (const name of Object.keys(this.manifest.frames)) this.textures[name] = { frameName: name };
     }
   }
-  return { Assets: { load: vi.fn(async (url: string) => ({ url })), unload: vi.fn(async () => {}) }, Spritesheet, Texture: { EMPTY: {} } };
+  return { Assets: { load: vi.fn(async (url: string) => ({ url, source: {} })), unload: vi.fn(async () => {}) }, Spritesheet, Texture: { EMPTY: {} } };
 });
 
 import { Assets } from 'pixi.js';

@@ -1775,7 +1775,7 @@
   },
   "realm": {
     "title": "Extending the realm",
-    "intro": "The ground you hold is your realm, drawn on the map with a blue border. Other realms show their own colour: green for members of your guild, purple for guilds at peace with yours, red for everyone else. Where two realms meet, you see both borders side by side. Where their claims overlap, a hex stays with the realm that claimed it first. The longhouse claims the first rings round itself; beyond them your realm only grows through towers at its border. Your realm stays on your island: it reaches the water along its coast, never across the sea. On that water its colour fades out toward the open sea.",
+    "intro": "The ground you hold is your realm, drawn on the map with a blue border. Other realms show their own colour: green for members of your guild, purple for guilds at peace with yours, red for everyone else. Where two realms meet, you see both borders side by side. Where their claims overlap, a hex stays with the realm that claimed it first. The longhouse claims the first rings round itself; beyond them your realm only grows through towers at its border. Your realm stays on your island: it covers its lakes and reaches the water along its coast, never across the sea. On that water its colour fades out toward the open sea.",
     "claim": {
       "heading": "Your longhouse's claim",
       "body": "The {longhouse} claims every hex up to {level1} hexes away from it at level 1, {level2} at level 2, {level3} at level 3 and {level4} from level 4 on. That is as far as it reaches: higher longhouse levels do not move the border any further.",
@@ -2066,25 +2066,6 @@
       "odinRings": "+{rings} vision rings",
       "costs": "Costs and build times of every level are in the {link}.",
       "costsLink": "tech tree"
-    },
-    "runes": {
-      "wip": "Work in progress",
-      "heading": "Runes",
-      "body": "A shrine's level opens rune slots. Each slotted rune adds its own bonus on top of the god's favour.",
-      "slots": {
-        "level": "Shrine level",
-        "count": "Rune slots"
-      },
-      "table": {
-        "rune": "Rune",
-        "gives": "Gives"
-      },
-      "effects": {
-        "production": "All resource production",
-        "food": "Food production",
-        "storage": "Storage capacity"
-      },
-      "cap": "Shrines and runes add up, but any one kind of bonus stops at +{percent}%."
     }
   },
   "mapZoom": {

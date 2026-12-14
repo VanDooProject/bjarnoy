@@ -31,33 +31,50 @@ public sealed class WorldTerritory
     }
 
     /// <summary>
-    /// Loads every settlement of <paramref name="worldId"/> (stored state), the holders of its hexes (the stored claims, read-only,
-    /// <paramref name="now"/> = game time of the request) and the guild relations.
+    /// The territory at <paramref name="hexes"/> (the only hexes <see cref="HolderAt"/>/<see cref="GroundAt"/> may be asked about): who
+    /// holds them (the world's resolved claims, <see cref="PlayerRealms.ResolveWorldAsync"/>: read-only, kept in memory per claim
+    /// version, <paramref name="now"/> = game time of the request) and only those holders' settlements, plus the guild relations
+    /// (<paramref name="relationOf"/> when the caller already read them).
     /// </summary>
     public static async Task<WorldTerritory> LoadAsync(
-        WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, CancellationToken cancellationToken)
+        WorldDbContext dbContext, Guid worldId, IGiantIndex giants, DateTimeOffset now, IEnumerable<HexCoord> hexes,
+        CancellationToken cancellationToken, Func<Guid, Guid, GuildRelation>? relationOf = null)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
-        var rows = await dbContext.Settlements
-            .AsNoTracking()
-            .Where(s => s.WorldId == worldId)
-            .Select(s => new
+        ArgumentNullException.ThrowIfNull(hexes);
+        var resolved = await PlayerRealms.ResolveWorldAsync(dbContext, worldId, now, giants, cancellationToken).ConfigureAwait(false);
+
+        var holderIds = new HashSet<Guid>();
+        foreach (var hex in hexes)
+        {
+            if (resolved.Holders.TryGetHolder(hex, out _, out var holderId))
             {
-                s.Id,
-                s.UserId,
-                s.OwnerId,
-                s.IslandId,
-                s.CentreQ,
-                s.CentreR,
-                Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
-            })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+                holderIds.Add(holderId);
+            }
+        }
+
+        var ids = holderIds.ToList();
+        var rows = ids.Count == 0
+            ? []
+            : await dbContext.Settlements
+                .AsNoTracking()
+                .Where(s => s.WorldId == worldId && ids.Contains(s.Id))
+                .Select(s => new
+                {
+                    s.Id,
+                    s.UserId,
+                    s.OwnerId,
+                    s.IslandId,
+                    s.CentreQ,
+                    s.CentreR,
+                    Buildings = s.Buildings.Select(b => new { b.Q, b.R, b.Type, b.Level }).ToList(),
+                })
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         var settlements = rows.Select(r => new PlayerRealms.Row(
             r.Id, r.UserId, r.OwnerId, r.IslandId, new HexCoord(r.CentreQ, r.CentreR),
             [.. r.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))])).ToList();
-        var resolved = await PlayerRealms.ResolveStoredAsync(dbContext, worldId, settlements, now, giants, cancellationToken).ConfigureAwait(false);
-        var relationOf = await GuildRelations.LoadAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        relationOf ??= await GuildRelations.LoadAsync(dbContext, worldId, cancellationToken).ConfigureAwait(false);
         return new WorldTerritory(
             resolved.Holders,
             settlements.ToDictionary(s => s.Id, s => new TerritoryClaimant(s.Id, s.Centre, s.Buildings, resolved.Realms[s.Id])),

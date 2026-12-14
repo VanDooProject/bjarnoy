@@ -41,6 +41,7 @@ const renderer = {
   beginDragFrom: vi.fn(),
   setAreaOverlay: vi.fn(),
   setMillSources: vi.fn(),
+  cameraFrame: { camera: { x: 0, y: 0, zoom: 1 }, viewport: { width: 0, height: 0 } },
 };
 const stubRenderer = new Proxy(renderer, { get: (t, key) => (key in t ? (t as never)[key] : () => undefined) });
 

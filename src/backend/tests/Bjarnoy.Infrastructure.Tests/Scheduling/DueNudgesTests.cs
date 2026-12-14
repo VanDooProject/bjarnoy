@@ -192,4 +192,17 @@ public sealed class DueNudgesTests
         Assert.Empty(settlements.Drain());
         Assert.True(Assert.Single(army.Drain()).FullWorld);
     }
+
+    [Fact]
+    public void An_island_broadcast_nudges_the_schedulers_exactly_like_the_world_broadcast_it_replaces()
+    {
+        var nudges = new DueNudges();
+        using var settlements = nudges.Subscribe(SettlementDueSource.Nudges);
+        using var army = nudges.Subscribe(ArmyDueSource.Nudges, ArmyDueSource.NudgesWholeWorld);
+
+        nudges.Notify(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: Guid.CreateVersion7()));
+
+        Assert.Empty(settlements.Drain());
+        Assert.True(Assert.Single(army.Drain()).FullWorld);
+    }
 }

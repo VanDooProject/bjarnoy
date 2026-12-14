@@ -271,7 +271,7 @@ play.
   art keeps that ground round it, so each ground has its own version of the
   tower.
 - **The Druid Hut and the Shrine of Ullr stand in the forest** (not on grass); the other land shrines stand on grass.
-- **A claim stays on its island.** A longhouse or tower disc claims only the island's own land and the water hexes bordering it; the part of a disc that reaches past that, over open sea or onto another island, claims nothing.
+- **A claim stays on its island.** A longhouse or tower disc claims only the island's own land and its lakes and the sea hexes bordering it; the part of a disc that reaches past that, over open sea or onto another island, claims nothing.
 - **Towers have to be chained to a longhouse.** A tower claims its ground only
   while it is connected: a path of hexes your realm holds leads from one of
   your longhouses to the tower. A claim spreads only through such a path, from
@@ -288,8 +288,6 @@ play.
   that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
   the realm that holds the hex takes it.
 - A tower that belongs to no one claims nothing.
-- A rune slotted in such a building stays in it and goes to the realm that takes the building over. The settlement's other
-  runes are lost.
 - Trade carts on their way to a settlement that no longer exists still travel the whole way; their goods are lost when
   they arrive.
 - **How a tower claims:** a tower claims every hex within its level of
@@ -315,7 +313,7 @@ play.
   days or more than 30. Longhouses never decay: they make the realm.
   When a building leaves the realm, its queued upgrade, the training orders in its queue
   and a foundation still under construction there are cancelled and
-  refunded; a rune slotted in it stays on the hex; a harbour or shipyard outside the
+  refunded; a harbour or shipyard outside the
   realm is no fleet home or dock. In faster worlds decay runs on world speed:
   the time to gone is max level × 24 h ÷ world speed, clamped between a
   minimum and a maximum that shrink with world speed on a log scale, from
@@ -992,9 +990,12 @@ peaceful NPC villages.
 
 ### Keeping snowballing in check
 
-- **Size-gap protection with revenge.** A player can't attack a settlement
-  whose Longhouse is more than 5 levels below theirs, unless that settlement
-  attacked them in the last 48 hours. Inactive players (§ above) are exempt.
+- **Size-gap protection with revenge.** An account's first settlement can't
+  be attacked or raided by a player whose highest Longhouse is more than 5
+  levels above its Longhouse, as long as it is the account's only settlement.
+  Every settlement of an account with two or more has no size-gap protection.
+  The protection doesn't apply against a settlement that attacked you in the
+  last 48 hours. Players inactive for 7 days are exempt.
 - **Hideout.** Storage buildings hide a share of the stock from plunder
   (10% by default, growing with the storage house level) — Travian's cranny,
   built into the storage houses rather than a separate building.

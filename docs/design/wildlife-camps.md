@@ -359,7 +359,7 @@ Amounts: see [Loot](#loot) under Gameplay (`CampRules.LootPool`); the docs page 
   camp hex is not buildable; `findLandfall` avoids strong camps.
 - Build rule, also enforced server-side: `Settlement.PlanBuild` refuses a hex that holds a camp with
   `BuildRejection.HexOccupiedByCamp` (HTTP 409, `rejection: "HexOccupiedByCamp"`), checked right after the
-  giant rule via `CampIndex` (`SettlementService.LoadCampIndexAsync`). Only a camp that is not empty
+  giant rule via `CampIndex` (`SettlementService.LoadCampIndexAsync`, asked for the build hex only). Only a camp that is not empty
   blocks (and Fenrir's brood always does); a cleared camp is buildable, see Gameplay. The admin god-mode
   building edit is not gated.
 - Render: the ground's own base plus the camp's guarded (`level001`) animated top, or its empty

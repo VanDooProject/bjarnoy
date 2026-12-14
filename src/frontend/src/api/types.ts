@@ -467,15 +467,6 @@ export interface WorldClockResponse {
   gameTime: string;
 }
 
-/** A rune a settlement holds — slotted into the shrine on (slottedAtQ, slottedAtR), or unslotted in storage when both are null (issue #53). */
-export interface RuneInstanceResponse {
-  id: string;
-  type: string;
-  rarity: string;
-  slottedAtQ: number | null;
-  slottedAtR: number | null;
-}
-
 /** A Town Square feast in progress (economy.md section 6). */
 export interface FeastResponse {
   startedAtGameTime: string;
@@ -568,7 +559,6 @@ export interface SettlementResponse {
   /** The garrison split by the spot it stands at (longhouse first); `garrison` is the total over all of them. */
   garrisonSpots: GarrisonSpotResponse[];
   trainingQueue: TrainingOrderResponse[];
-  runes: RuneInstanceResponse[];
   /** The running feast, if any. */
   feast: FeastResponse | null;
   /** Cost and gain of the next feast; null without a Town Square. */
@@ -624,7 +614,7 @@ export interface RivalBuilding {
 /**
  * Mirrors `SettlementViewResponse` — the fog-gated read of any settlement
  * whose ground the caller has explored (`GET /settlements/{id}/view`):
- * identity, position and buildings only, no stock/rates/queue/garrison/runes.
+ * identity, position and buildings only, no stock/rates/queue/garrison.
  * `buildings` is already filtered server-side to hexes the caller has
  * actually explored.
  */
@@ -767,18 +757,6 @@ export interface QueueBuildRequest {
   building: string;
   q: number;
   r: number;
-}
-
-/** The shrine hex to slot a rune into. */
-export interface SlotRuneRequest {
-  q: number;
-  r: number;
-}
-
-/** Admin/dev god-mode grant (issue #53) — stands in for a real acquisition source that doesn't exist yet. */
-export interface GrantRuneRequest {
-  type: string;
-  rarity: string;
 }
 
 export interface TrainUnitsRequest {

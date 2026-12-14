@@ -142,14 +142,14 @@ public sealed class CampServiceTests : IDisposable
         // Before the reveal the default load, the single-camp lookup and the building-block index all ignore the hidden island.
         Assert.Equal(CampFamilies.Wolfden, (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Single().Camp.Family);
         Assert.Null(await service.FindCampAsync(world.Id, new HexCoord(50, 0), T0, Ct));
-        Assert.False((await service.LoadBlockingIndexAsync(world.Id, T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
+        Assert.False((await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(50, 0), T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
 
         world.EndbossTriggeredAt = T0;
         await db.SaveChangesAsync(Ct);
 
         Assert.Equal(2, (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Count);
         Assert.Equal(CampFamilies.Naglfar, (await service.FindCampAsync(world.Id, new HexCoord(50, 0), T0, Ct))!.Camp.Family);
-        Assert.True((await service.LoadBlockingIndexAsync(world.Id, T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
+        Assert.True((await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(50, 0), T0, Ct)).TryGetCamp(new HexCoord(50, 0), out _));
     }
 
     [Fact]
@@ -209,10 +209,55 @@ public sealed class CampServiceTests : IDisposable
             world.Id, new HexCoord(1, 0), new CampState(CampGarrison.Empty, T0, T0, T0.AddHours(24), 1)));
         await db.SaveChangesAsync(Ct);
 
-        var index = await new CampService(db).LoadBlockingIndexAsync(world.Id, T0.AddDays(10), Ct);
+        var service = new CampService(db);
+        var cleared = await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(1, 0), T0.AddDays(10), Ct);
+        var guarded = await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(2, 0), T0.AddDays(10), Ct);
+        var none = await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(3, 0), T0.AddDays(10), Ct);
 
-        Assert.False(index.TryGetCamp(new HexCoord(1, 0), out _));
-        Assert.True(index.TryGetCamp(new HexCoord(2, 0), out _));
+        Assert.False(cleared.TryGetCamp(new HexCoord(1, 0), out _));
+        Assert.True(guarded.TryGetCamp(new HexCoord(2, 0), out _));
+        Assert.False(none.TryGetCamp(new HexCoord(3, 0), out _));
+    }
+
+    [Fact]
+    public async Task A_second_context_sees_the_same_camps_from_the_cached_layout()
+    {
+        var world = NewWorld();
+        await using (var setup = CreateContext())
+        {
+            setup.Worlds.Add(world);
+            setup.Islands.Add(NewIsland(world.Id, 0, Record(10, 0)));
+            await setup.SaveChangesAsync(Ct);
+        }
+
+        await using var first = CreateContext();
+        Assert.Single(await new CampService(first).LoadCampsAsync(world.Id, T0, cancellationToken: Ct));
+
+        await using var second = CreateContext();
+        var service = new CampService(second);
+        Assert.Equal(new HexCoord(10, 0), (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Single().Camp.Coord);
+        Assert.True((await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(10, 0), T0, Ct)).TryGetCamp(new HexCoord(10, 0), out _));
+    }
+
+    [Fact]
+    public async Task Invalidating_the_world_caches_picks_up_replaced_island_camps()
+    {
+        var world = NewWorld();
+        var island = NewIsland(world.Id, 0, Record(10, 0));
+        await using var db = CreateContext();
+        db.Worlds.Add(world);
+        db.Islands.Add(island);
+        await db.SaveChangesAsync(Ct);
+        var service = new CampService(db);
+        Assert.Equal(new HexCoord(10, 0), (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Single().Camp.Coord);
+
+        island.Camps = [Record(20, 0)];
+        await db.SaveChangesAsync(Ct);
+        WorldIslandCaches.Invalidate(world.Id);
+
+        Assert.Equal(new HexCoord(20, 0), (await service.LoadCampsAsync(world.Id, T0, cancellationToken: Ct)).Single().Camp.Coord);
+        Assert.False((await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(10, 0), T0, Ct)).TryGetCamp(new HexCoord(10, 0), out _));
+        Assert.True((await service.LoadBlockingIndexAtAsync(world.Id, new HexCoord(20, 0), T0, Ct)).TryGetCamp(new HexCoord(20, 0), out _));
     }
 
     [Fact]

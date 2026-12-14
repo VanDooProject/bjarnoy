@@ -103,6 +103,9 @@ internal static class WorldModel
             // child-row-only changes.
             settlement.Property(s => s.Version).IsConcurrencyToken();
 
+            // Read and written through the property: an unset value is the settlement's own id.
+            settlement.Property(s => s.RealmId).UsePropertyAccessMode(PropertyAccessMode.Property);
+
             // One settlement per hex per world: two players cannot found on the
             // same plot, and the database is what makes that a race-proof rule
             // rather than a check-then-act.
@@ -146,11 +149,6 @@ internal static class WorldModel
             settlement.HasMany(s => s.TrainingQueue)
                 .WithOne(o => o.Settlement!)
                 .HasForeignKey(o => o.SettlementId)
-                .OnDelete(DeleteBehavior.Cascade);
-
-            settlement.HasMany(s => s.Runes)
-                .WithOne(r => r.Settlement!)
-                .HasForeignKey(r => r.SettlementId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -213,23 +211,6 @@ internal static class WorldModel
             order.HasKey(o => o.Id);
             order.Property(o => o.Id).ValueGeneratedNever();
             order.Property(o => o.UnitType).HasConversion<int>();
-        });
-
-        modelBuilder.Entity<RuneInstanceEntity>(rune =>
-        {
-            rune.ToTable("runes");
-            rune.HasKey(r => r.Id);
-            rune.Property(r => r.Id).ValueGeneratedNever();
-            rune.Property(r => r.Type).HasConversion<int>();
-            rune.Property(r => r.Rarity).HasConversion<int>();
-
-            rune.HasIndex(r => r.SettlementId);
-
-            // An ownerless rune stays slotted in the building that belongs to no one; it goes with the building.
-            rune.HasOne(r => r.Building)
-                .WithMany()
-                .HasForeignKey(r => r.BuildingId)
-                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ArmyEntity>(army =>
@@ -441,6 +422,7 @@ internal static class WorldModel
             state.ToTable("camp_states");
             state.HasKey(c => new { c.WorldId, c.Q, c.R });
             state.Property(c => c.Version).IsConcurrencyToken();
+            state.Ignore(c => c.IslandId);
             state.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)
@@ -860,9 +842,9 @@ internal static class WorldModel
         modelBuilder.Entity<WorldClaimStateEntity>(state =>
         {
             state.ToTable("world_claim_state");
-            state.HasKey(s => s.WorldId);
+            state.HasKey(s => new { s.WorldId, s.IslandId });
 
-            // Bumped with every write of the world's coverage rows: two recomputes of one world conflict.
+            // Bumped with every write of the island's coverage rows: two recomputes of one island conflict, two islands do not.
             state.Property(s => s.Version).IsConcurrencyToken();
 
             state.HasOne(s => s.World)

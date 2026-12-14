@@ -148,7 +148,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
   flex-direction: column;
   padding-bottom: env(safe-area-inset-bottom, 0px);
   box-sizing: border-box;
-  background: var(--panel-bg);
+  /* Solid: at --panel-bg's 92% the map's labels (the realm badge) read through the sheet's own rows. */
+  background: var(--panel-bg-solid);
   border-top: 1px solid var(--panel-border);
   transition: transform 180ms ease;
 }

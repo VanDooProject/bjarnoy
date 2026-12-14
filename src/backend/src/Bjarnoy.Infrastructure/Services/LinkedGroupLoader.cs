@@ -156,6 +156,20 @@ public sealed class LinkedGroupSession
             coverageChanged = claims.Write();
         }
 
+        // The stored linked groups (SettlementEntity.RealmId): the oldest member of each component that is still a member (a dropped
+        // beach camp is gone). Only a change of the claims moves them; then the save carries them.
+        var memberIds = Members.Select(m => m.Id).ToHashSet();
+        var regrouped = false;
+        foreach (var member in Members)
+        {
+            var realmId = Store.ComponentOf(member.Id).First(memberIds.Contains);
+            if (member.RealmId != realmId)
+            {
+                member.RealmId = realmId;
+                regrouped = true;
+            }
+        }
+
         var changed = new List<Guid>();
         foreach (var member in Members)
         {
@@ -177,7 +191,7 @@ public sealed class LinkedGroupSession
 
         ApplyGuestDeaths();
         ChangedMembers = changed;
-        return changed.Count > 0 || coverageChanged;
+        return changed.Count > 0 || coverageChanged || regrouped;
     }
 
     private async Task RelocateLostSpotsAsync(CancellationToken cancellationToken)
@@ -298,7 +312,9 @@ public sealed class LinkedGroupLoader(
         bool forceRealm = false,
         CancellationToken ct = default)
     {
-        var anchor = await Full(_dbContext.Settlements)
+        // The anchor's own row and world only: it is one of the members, and loading the members below fills in its
+        // collections on this same tracked instance, so loading them here too would read them twice.
+        var anchor = await _dbContext.Settlements
             .Include(s => s.World)
             .FirstOrDefaultAsync(s => s.Id == settlementId, ct).ConfigureAwait(false);
         if (anchor?.World is null)
@@ -318,12 +334,11 @@ public sealed class LinkedGroupLoader(
             .ToListAsync(ct).ConfigureAwait(false);
         var guestsByHost = guestArmies.ToLookup(a => a.TargetSettlementId!.Value);
 
-        // Ordered on the client: a leftover from SQLite support (can move into SQL); one player has few settlements per world.
-        var owned = await _dbContext.Settlements
-            .Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId)
-            .Select(s => new { s.Id, s.FoundedAt })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var firstSettlementId = owned.OrderBy(s => s.FoundedAt).ThenBy(s => s.Id).First().Id;
+        // The account's first settlement of the world (all anonymous play shares one account): the earliest founding instant in SQL, then the
+        // ids founded at it, tie-broken by id on the client (Guid order, which the database's uuid order is not).
+        var owned = _dbContext.Settlements.AsNoTracking().Where(s => s.UserId == anchor.UserId && s.WorldId == anchor.WorldId);
+        var firstFoundedAt = await owned.MinAsync(s => s.FoundedAt, ct).ConfigureAwait(false);
+        var firstSettlementId = (await owned.Where(s => s.FoundedAt == firstFoundedAt).Select(s => s.Id).ToListAsync(ct).ConfigureAwait(false)).Min();
 
         var world = anchor.World;
         var clock = world.ToClock();
@@ -376,7 +391,6 @@ public sealed class LinkedGroupLoader(
         .Include(s => s.Queue)
         .Include(s => s.Garrison)
         .Include(s => s.TrainingQueue)
-        .Include(s => s.Runes)
         // Five sibling collections in one JOIN multiply into a cartesian product (buildings x queue x garrison x ...).
         .AsSplitQuery();
 }

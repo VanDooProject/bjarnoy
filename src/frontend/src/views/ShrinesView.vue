@@ -2,26 +2,19 @@
 import DocsTableScroll from '../components/docs/DocsTableScroll.vue';
 import { computed, onMounted } from 'vue';
 import DocsPageLayout from '../components/docs/DocsPageLayout.vue';
-import DocsAdminNote from '../components/docs/DocsAdminNote.vue';
 import BuildingLink from '../components/docs/BuildingLink.vue';
 import DocsNeeds from '../components/docs/DocsNeeds.vue';
 import { useBuildingCatalogueStore } from '../stores/buildingCatalogue';
-import { runeRarityName, runeTypeName } from '../i18n/catalogueNames';
 import { maxLevelFor, type BuildingKind } from '../lib/map/buildingEconomy';
 import { prerequisitesOf } from '../lib/techtree/nodes';
 import {
   FAVOUR_LEVELS,
-  MAX_EFFECT_BONUS_PERCENT,
-  RUNES,
-  RUNE_RARITIES,
   SHRINE_GODS,
   favourAt,
-  runeSlots,
 } from '../lib/docs/shrineDocs';
 import { standsOnLabel } from '../lib/docs/standsOn';
 
-// The shrines page: the one-shrine rule, what each god gives, and (admin note,
-// unfinished) the runes. Every number comes from the building catalogue or the
+// The shrines page: the one-shrine rule, what each god gives. Every number comes from the building catalogue or the
 // mirrors of the backend formulas (shrineDocs.ts), not from the text.
 
 const catalogue = useBuildingCatalogueStore();
@@ -44,11 +37,6 @@ const rows = computed(() =>
   }),
 );
 
-const slotRows = [
-  { levels: '1–2', slots: runeSlots(1) },
-  { levels: '3–4', slots: runeSlots(3) },
-  { levels: '5', slots: runeSlots(5) },
-];
 </script>
 
 <template>
@@ -109,42 +97,6 @@ const slotRows = [
       </i18n-t>
     </section>
 
-    <DocsAdminNote id="runes" as="section" class="block">
-      <p class="wip">{{ $t('docs.shrines.runes.wip') }}</p>
-      <h2>{{ $t('docs.shrines.runes.heading') }}</h2>
-      <p>{{ $t('docs.shrines.runes.body') }}</p>
-      <table class="small">
-        <thead>
-          <tr>
-            <th>{{ $t('docs.shrines.runes.slots.level') }}</th>
-            <th>{{ $t('docs.shrines.runes.slots.count') }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="row in slotRows" :key="row.levels">
-            <td>{{ row.levels }}</td>
-            <td>{{ row.slots }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <table class="small">
-        <thead>
-          <tr>
-            <th>{{ $t('docs.shrines.runes.table.rune') }}</th>
-            <th>{{ $t('docs.shrines.runes.table.gives') }}</th>
-            <th v-for="rarity in RUNE_RARITIES" :key="rarity">{{ runeRarityName(rarity) }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="rune in RUNES" :key="rune.type">
-            <td>{{ runeTypeName(rune.type) }}</td>
-            <td>{{ $t(`docs.shrines.runes.effects.${rune.effect}`) }}</td>
-            <td v-for="(percent, i) in rune.percent" :key="i">{{ $t('docs.shrines.gods.percent', { percent }) }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p>{{ $t('docs.shrines.runes.cap', { percent: MAX_EFFECT_BONUS_PERCENT }) }}</p>
-    </DocsAdminNote>
   </DocsPageLayout>
 </template>
 
@@ -205,19 +157,5 @@ thead th {
 }
 .line {
   display: block;
-}
-.wip {
-  display: inline-block;
-  margin: 0 0 8px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--gold) 20%, transparent);
-  color: var(--gold);
-  font-size: 12px;
-  font-weight: 700;
-}
-.small {
-  width: auto;
-  margin: 8px 0 12px;
 }
 </style>

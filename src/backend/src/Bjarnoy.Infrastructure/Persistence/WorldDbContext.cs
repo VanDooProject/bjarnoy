@@ -29,7 +29,6 @@ public class WorldDbContext(DbContextOptions<WorldDbContext> options) : BjarnoyD
 
     public DbSet<TrainingOrderEntity> TrainingOrders => Set<TrainingOrderEntity>();
 
-    public DbSet<RuneInstanceEntity> Runes => Set<RuneInstanceEntity>();
 
     public DbSet<ArmyEntity> Armies => Set<ArmyEntity>();
 

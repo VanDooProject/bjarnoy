@@ -4,8 +4,8 @@ using Bjarnoy.Domain.World;
 namespace Bjarnoy.Domain.Buildings;
 
 /// <summary>
-/// The ground a realm's claim discs can cover (<see cref="RealmClaims"/>, <c>docs/design/combat.md</c>): an island's land and its
-/// coastal ring (water with a land neighbour). Open sea is never covered, so it is never held, never stored and never drawn.
+/// The ground a realm's claim discs can cover (<see cref="RealmClaims"/>, <c>docs/design/combat.md</c>): an island's land and lakes,
+/// and its coastal ring (sea with a land neighbour). Open sea is never covered, so it is never held, never stored and never drawn.
 /// </summary>
 public interface IClaimGround
 {
@@ -20,7 +20,8 @@ public static class ClaimGround
     public static IClaimGround Everywhere { get; } = new AllGround();
 
     /// <summary>
-    /// Land (<see cref="TerrainExtensions.IsLand"/>, the notion building placement uses) and water with at least one land neighbour.
+    /// Land (<see cref="TerrainExtensions.IsLand"/>, the notion building placement uses), the island's lakes, and sea with at least one
+    /// land neighbour.
     /// Islands are generated at least <c>IslandMinGap</c> hexes apart and claim radii stay well below it, so a land hex inside a disc
     /// always belongs to the realm's own island. Remembers what it has answered and is safe to share between threads, so one instance
     /// can serve every resolve of a world while its terrain stays the same.
@@ -34,31 +35,35 @@ public static class ClaimGround
 
     private sealed class TerrainGround(Func<HexCoord, Terrain> terrainAt) : IClaimGround
     {
-        private readonly ConcurrentDictionary<HexCoord, bool> _land = new();
+        private readonly ConcurrentDictionary<HexCoord, Terrain> _terrain = new();
         private readonly ConcurrentDictionary<HexCoord, bool> _claimable = new();
         private readonly Lock _sample = new();
 
         public bool Claimable(HexCoord hex) =>
-            _claimable.TryGetValue(hex, out var known) ? known : _claimable[hex] = IsLand(hex) || hex.Neighbours().Any(IsLand);
+            _claimable.TryGetValue(hex, out var known) ? known : _claimable[hex] = !IsSea(hex) || hex.Neighbours().Any(IsLand);
 
-        private bool IsLand(HexCoord hex)
+        private bool IsLand(HexCoord hex) => TerrainOf(hex).IsLand();
+
+        private bool IsSea(HexCoord hex) => TerrainOf(hex).IsSea();
+
+        private Terrain TerrainOf(HexCoord hex)
         {
-            if (_land.TryGetValue(hex, out var land))
+            if (_terrain.TryGetValue(hex, out var terrain))
             {
-                return land;
+                return terrain;
             }
 
             // The sampler is not made for concurrent use; a miss is rare once a world's claimed ground has been asked once.
             lock (_sample)
             {
-                if (!_land.TryGetValue(hex, out land))
+                if (!_terrain.TryGetValue(hex, out terrain))
                 {
-                    land = terrainAt(hex).IsLand();
-                    _land[hex] = land;
+                    terrain = terrainAt(hex);
+                    _terrain[hex] = terrain;
                 }
             }
 
-            return land;
+            return terrain;
         }
     }
 }

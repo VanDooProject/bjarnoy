@@ -316,6 +316,13 @@ public sealed class ForeignSightSchedulerTests : ArmyScenarioBase
             SettlementId = defender.Id, Q = DefenderCentre.Q + 1, R = DefenderCentre.R, Type = BuildingType.Tower, Level = 1,
         }));
 
+        // A real build writes the island's claims (and so its version) in the same save; the planted tower does it afterwards.
+        await WithDbAsync(async db =>
+        {
+            await new WorldClaims(db).RecomputeWorldAsync(plant.WorldId, Factory.Time.GetUtcNow(), Ct);
+            return await db.SaveChangesAsync(Ct);
+        });
+
         // A building publishes to its owner and the world's camps; the scheduler rescans the world at most every few seconds.
         Factory.Events.Clear();
         Factory.Time.Advance(TimeSpan.FromMinutes(1));

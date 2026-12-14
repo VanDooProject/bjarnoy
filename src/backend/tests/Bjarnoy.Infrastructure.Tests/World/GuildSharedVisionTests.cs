@@ -154,12 +154,30 @@ public class GuildSharedVisionTests : IDisposable
         Assert.Contains(MateHome, await service.ExploredAmongAsync(inGuild, [MateHome], Ct));
         Assert.Contains(MateHome, await service.VisibleAmongAsync(inGuild, [MateHome], Ct));
         Assert.Contains(_worldId, await service.SeenIslandIdsAsync(inGuild, cancellationToken: Ct));
+        Assert.Contains(_worldId, await service.SeenIslandIdsAsync(inGuild, among: [_worldId], cancellationToken: Ct));
+        Assert.Empty(await service.SeenIslandIdsAsync(inGuild, among: [Guid.NewGuid()], cancellationToken: Ct));
 
         await LeaveGuildAsync(Viewer);
         var after = (await service.GetAsync(_worldId, Viewer, persist: false, Ct))!;
         Assert.DoesNotContain(MateHome, await service.ExploredAmongAsync(after, [MateHome], Ct));
         Assert.DoesNotContain(MateHome, await service.VisibleAmongAsync(after, [MateHome], Ct));
         Assert.Empty(await service.SeenIslandIdsAsync(after, cancellationToken: Ct));
+    }
+
+    [Fact]
+    public async Task The_sight_resolves_the_claims_of_the_islands_of_the_viewers_and_their_guildmates_settlements_only()
+    {
+        var otherIsland = Guid.NewGuid();
+        _dbContext.Islands.Add(new IslandEntity { Id = otherIsland, WorldId = _worldId, Index = 1, Name = "Elsewhere" }.WithLand());
+        AddSettlement(Viewer, HexCoord.Origin);
+        AddSettlement(Stranger, MateHome).IslandId = otherIsland;
+        await _dbContext.SaveChangesAsync(Ct);
+
+        await NewArea().GetAsync(_worldId, Viewer, persist: false, Ct);
+
+        var cache = ResolvedClaimsCache.Shared;
+        Assert.True(cache.TryGetIsland(_worldId, _worldId, Guid.Empty, out _));
+        Assert.False(cache.TryGetIsland(_worldId, otherIsland, Guid.Empty, out _));
     }
 
     [Fact]

@@ -9,7 +9,7 @@ import { DemoTradeError } from '../lib/map/WorldModel';
  * wired with a `rejection` extension), `ApiError.problem.error`
  * (AuthErrorResponse's snake_case codes), or `DemoTradeError.rejection`
  * (demo mode's local equivalent of a TradeRejection/DispatchRejection 409).
- * `undefined` when the error carries no such code (a few rune/offer 409s
+ * `undefined` when the error carries no such code (a few offer 409s
  * still don't) or isn't one of these error types at all.
  */
 export function rejectionCodeOf(err: unknown): string | undefined {

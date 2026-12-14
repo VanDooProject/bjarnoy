@@ -27,6 +27,9 @@ public enum PushKind
     /// <summary>The settlements of a world (founded, abandoned, destroyed, taken, renamed).</summary>
     WorldSettlements,
 
+    /// <summary>Who holds which hex on an island changed (stored claim coverage).</summary>
+    Claims,
+
     /// <summary>The wildlife camps of a world.</summary>
     Camps,
 
@@ -49,6 +52,7 @@ public static class PushKindNames
         PushKind.Renown => "renown",
         PushKind.Trade => "trade",
         PushKind.WorldSettlements => "worldSettlements",
+        PushKind.Claims => "claims",
         PushKind.Camps => "camps",
         PushKind.Fog => "fog",
         PushKind.Resync => "resync",

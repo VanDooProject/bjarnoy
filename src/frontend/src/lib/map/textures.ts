@@ -79,6 +79,7 @@ import {
   tributaryOrientationOf,
   widenStraightOrientationOf,
 } from './types';
+import { TILE_ART_TOPFACE_H_FRAC } from './tileSize';
 
 export const TILE_ART_NATIVE_W = 200;
 export const TILE_ART_NATIVE_H = 300;
@@ -96,7 +97,7 @@ export const TILE_ART_NATIVE_H = 300;
 /** Fraction of the tile width down to where the flat top face begins (140 / 200). */
 export const TILE_ART_TOPFACE_Y_FRAC = 140 / 200;
 /** Top-face height as a fraction of the tile width (92 / 200). */
-export const TILE_ART_TOPFACE_H_FRAC = 92 / 200;
+export { TILE_ART_TOPFACE_H_FRAC };
 /**
  * How far lower, as a fraction of the tile width, the sea art's top face starts than land's (12 / 200): measured on the art, the
  * watertile, coastalwatertile and taintedwater top faces start at native y 152, the river and bog art at 140 like land. Realm borders

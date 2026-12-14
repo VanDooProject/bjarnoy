@@ -94,7 +94,7 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
             await Until(() => State.DownSince is null, "the listener to connect");
         }
 
-        public Received Subscribe(Guid world, string owner) => new(Local.Subscribe(world, owner));
+        public Received Subscribe(Guid world, string owner, params Guid[] islands) => new(Local.Subscribe(world, owner, islands.ToHashSet()));
 
         public async ValueTask DisposeAsync()
         {
@@ -380,6 +380,40 @@ public sealed class PgNotifyEventBusTests : IAsyncLifetime
         var decoded = payloads.SelectMany(p => PushNotifyPayload.TryDecode(p, out _)!.Events).ToList();
         Assert.Equal(events, decoded);
         Assert.Equal("node0001", PushNotifyPayload.TryDecode(payloads[0], out _)!.Node);
+    }
+
+    [Fact]
+    public void The_island_of_an_island_broadcast_survives_the_payload_round_trip_and_events_without_one_decode_without_one()
+    {
+        var island = Guid.CreateVersion7();
+        var events = new List<PushEvent>
+        {
+            new(World, null, PushKind.WorldSettlements, true, island),
+            new(World, null, PushKind.WorldSettlements),
+            new(World, "ulf", PushKind.Settlement, false),
+        };
+
+        var payload = Assert.Single(PushNotifyPayload.Encode(events, "node0001", 1234));
+
+        Assert.Equal(events, PushNotifyPayload.TryDecode(payload, out _)!.Events);
+    }
+
+    [Fact]
+    public async Task An_island_broadcast_crosses_nodes_to_the_subscriptions_holding_the_island_only()
+    {
+        var a = await StartNodeAsync();
+        var b = await StartNodeAsync();
+        var island = Guid.CreateVersion7();
+        using var holder = b.Subscribe(World, "ulf", island);
+        using var other = b.Subscribe(World, "sigrid");
+
+        a.Bus.Publish(new PushEvent(World, null, PushKind.WorldSettlements, IslandId: island));
+        a.Bus.Publish(new PushEvent(World, null, PushKind.Trade));
+
+        await Until(() => holder.Events.Count >= 2 && other.Events.Count >= 1, "the events to arrive");
+        await Task.Delay(300, Ct);
+        Assert.Equal([PushKind.WorldSettlements, PushKind.Trade], holder.Kinds);
+        Assert.Equal([PushKind.Trade], other.Kinds);
     }
 
     [Fact]

@@ -103,4 +103,35 @@ public class DatabaseConfigurationTests
         Assert.DoesNotContain("hunter2", ex.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", ex.ToString(), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void A_connection_string_without_a_pool_size_gets_one_well_below_postgres_max_connections()
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Database:ConnectionString"] = PostgresConnectionString,
+        });
+
+        var (_, connectionString) = ResolvedBy(provider);
+
+        Assert.Equal(
+            DatabaseServiceCollectionExtensions.DefaultMaxPoolSize,
+            new Npgsql.NpgsqlConnectionStringBuilder(connectionString).MaxPoolSize);
+    }
+
+    [Theory]
+    [InlineData("Maximum Pool Size=80")]
+    [InlineData("maximum pool size=80")]
+    [InlineData("MaxPoolSize=80")]
+    public void A_pool_size_set_in_the_connection_string_is_kept(string poolSetting)
+    {
+        using var provider = Build(new Dictionary<string, string?>
+        {
+            ["Database:ConnectionString"] = $"{PostgresConnectionString};{poolSetting}",
+        });
+
+        var (_, connectionString) = ResolvedBy(provider);
+
+        Assert.Equal(80, new Npgsql.NpgsqlConnectionStringBuilder(connectionString).MaxPoolSize);
+    }
 }

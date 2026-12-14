@@ -9,6 +9,7 @@ import {
   LAKE_REFERENCE_FRAME_RE,
   bestReference,
   cellSourceRect,
+  unbledBaseTrim,
   cropHalf,
   dryMaskHalf,
   isLakeWaterPixel,
@@ -188,6 +189,15 @@ describe('cell rect', () => {
   it('rounds a trim rect out to even source pixels, so a half-resolution cell maps onto it exactly', () => {
     expect(cellSourceRect({ x: 3, y: 139, w: 195, h: 161 })).toEqual({ sx: 2, sy: 138, sw: 196, sh: 162 });
     expect(cellSourceRect({ x: 0, y: 150, w: 200, h: 150 })).toEqual({ sx: 0, sy: 150, sw: 200, sh: 150 });
+  });
+
+  it('clips a cell grown past the canvas (edge bleed) to the canvas', () => {
+    expect(cellSourceRect({ x: -4, y: 135, w: 208, h: 169 })).toEqual({ sx: 0, sy: 134, sw: 200, sh: 166 });
+  });
+
+  it('takes the atlas edge bleed off a base frame trim, so the mask cell is the tile\'s own', () => {
+    expect(unbledBaseTrim({ x: -4, y: 135, w: 208, h: 169 })).toEqual({ x: 0, y: 139, w: 200, h: 161 });
+    expect(cellSourceRect(unbledBaseTrim({ x: -1, y: 135, w: 203, h: 169 }))).toEqual(cellSourceRect({ x: 3, y: 139, w: 195, h: 161 }));
   });
 
   it('crops the half mask to the cell', () => {

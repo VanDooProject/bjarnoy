@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace Bjarnoy.Infrastructure.Push;
 
 /// <summary>
-/// The text of one NOTIFY: <c>{"v":1,"n":"&lt;node&gt;","t":&lt;unixMs&gt;,"e":[["&lt;world&gt;","&lt;owner|null&gt;","&lt;kind&gt;",1|0],...]}</c>.
+/// The text of one NOTIFY: <c>{"v":1,"n":"&lt;node&gt;","t":&lt;unixMs&gt;,"e":[["&lt;world&gt;","&lt;owner|null&gt;","&lt;kind&gt;",1|0[,"&lt;island&gt;"]],...]}</c>.
 /// <c>n</c> and <c>t</c> serve the metrics only. PostgreSQL refuses a payload of 8000 bytes or more, so a batch is split below
 /// <see cref="MaxBytes"/>.
 /// </summary>
@@ -81,6 +81,10 @@ public static class PushNotifyPayload
 
             writer.WriteStringValue(PushKindNames.ToWire(pushEvent.Kind));
             writer.WriteNumberValue(pushEvent.Nudge ? 1 : 0);
+            if (pushEvent.IslandId is { } island)
+            {
+                writer.WriteStringValue(island);
+            }
             writer.WriteEndArray();
         }
 
@@ -114,14 +118,16 @@ public static class PushNotifyPayload
             var events = new List<PushEvent>();
             foreach (var element in root.GetProperty("e").EnumerateArray())
             {
-                if (element.GetArrayLength() != 4
+                var length = element.GetArrayLength();
+                if (length is not (4 or 5)
                     || !PushKindNames.TryFromWire(element[2].GetString(), out var kind))
                 {
                     return null;
                 }
 
                 var owner = element[1].ValueKind == JsonValueKind.Null ? null : element[1].GetString();
-                events.Add(new PushEvent(element[0].GetGuid(), owner, kind, element[3].GetInt32() != 0));
+                Guid? island = length == 5 ? element[4].GetGuid() : null;
+                events.Add(new PushEvent(element[0].GetGuid(), owner, kind, element[3].GetInt32() != 0, island));
             }
 
             return new Decoded(node, unixMs, events);

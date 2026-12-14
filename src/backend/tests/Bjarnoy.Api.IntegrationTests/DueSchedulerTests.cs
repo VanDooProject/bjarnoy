@@ -163,7 +163,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
             return 0;
         });
         AssertPublished(scene.WorldId, OwnerId, PushKind.Settlement, PushKind.Renown, PushKind.WorldSettlements);
-        Assert.Contains(PushKind.WorldSettlements, Factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, Factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
         await AssertSettledForGoodAsync(scene.WorldId);
     }
 
@@ -486,7 +486,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
 
         Assert.Equal(2, await StoredLevelAsync(scene, lumberjack));
         AssertPublished(scene.WorldId, OwnerId, PushKind.Settlement);
-        Assert.Contains(PushKind.WorldSettlements, Factory.Events.BroadcastsIn(scene.WorldId));
+        Assert.Contains(PushKind.WorldSettlements, Factory.Events.IslandBroadcastsIn(scene.WorldId, scene.Settlement.IslandId));
         await AssertSettledForGoodAsync(scene.WorldId);
     }
 
@@ -658,22 +658,24 @@ public sealed class DueSchedulerTests : IAsyncLifetime
 
     // ------------------------------------------------------------- camps
 
-    private async Task<(Camp Camp, WorldEntity World)> SeedCampStateAsync(Guid worldId, Func<Camp, DateTimeOffset, CampStateEntity> state)
+    private async Task<(Camp Camp, WorldEntity World, Guid IslandId)> SeedCampStateAsync(Guid worldId, Func<Camp, DateTimeOffset, CampStateEntity> state)
     {
         return await WithDbAsync(async db =>
         {
             var world = await db.Worlds.AsNoTracking().SingleAsync(w => w.Id == worldId, Ct);
-            var camp = (await db.Islands.AsNoTracking().Where(i => i.WorldId == worldId && !i.IsWasted).Select(i => i.Camps).ToListAsync(Ct))
-                .SelectMany(c => c)
-                .Select(c => new Camp(new HexCoord(c.Q, c.R), c.Family, c.Level, (TileOrientation)c.Orientation))
-                .First(c => !c.IsEndgame && !c.IsWater);
+            var islands = await db.Islands.AsNoTracking().Where(i => i.WorldId == worldId && !i.IsWasted)
+                .Select(i => new { i.Id, i.Camps }).ToListAsync(Ct);
+            var (islandId, camp) = islands
+                .SelectMany(i => i.Camps.Select(c => (IslandId: i.Id, Camp: new Camp(new HexCoord(c.Q, c.R), c.Family, c.Level, (TileOrientation)c.Orientation))))
+                .First(c => !c.Camp.IsEndgame && !c.Camp.IsWater);
             var row = state(camp, GameNow(world));
+            row.IslandId = islandId;
             row.WorldId = worldId;
             row.Q = camp.Coord.Q;
             row.R = camp.Coord.R;
             db.CampStates.Add(row);
             await db.SaveChangesAsync(Ct);
-            return (camp, world);
+            return (camp, world, islandId);
         });
     }
 
@@ -683,7 +685,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
     public async Task A_camp_that_regrows_a_beast_or_ends_its_calm_is_announced_to_the_world_and_the_bus_folds_the_bursts()
     {
         var world = await Factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        var (camp, _) = await SeedCampStateAsync(world.Id, (camp, now) => new CampStateEntity
+        var (camp, _, islandId) = await SeedCampStateAsync(world.Id, (camp, now) => new CampStateEntity
         {
             Young = 0,
             Adult = 1,
@@ -693,7 +695,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         });
         var seeded = await WithDbAsync(db => db.CampStates.AsNoTracking().SingleAsync(s => s.WorldId == world.Id, Ct));
         var bus = Factory.Services.GetRequiredService<IEventBus>();
-        using var watcher = bus.Subscribe(world.Id, "watcher");
+        using var watcher = bus.Subscribe(world.Id, "watcher", new HashSet<Guid> { islandId });
 
         // The scheduler indexes the camp (nothing is due yet) and sleeps until its next beast.
         var indexed = await Engine.IterateAsync(Ct);
@@ -707,15 +709,16 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         Factory.Events.Clear();
         var woke = await Engine.IterateAsync(Ct);
         Assert.Equal(1, woke.Processed);
-        Assert.Equal([PushKind.Camps], Factory.Events.BroadcastsIn(world.Id));
+        Assert.Equal([PushKind.Camps], Factory.Events.IslandBroadcastsIn(world.Id, islandId));
+        Assert.Empty(Factory.Events.BroadcastsIn(world.Id));
 
         // What the scheduler publishes goes through the bus' throttle: the first camps event reached the watcher at once, the ones
         // that follow inside the 30 s window come as one, when the window is over.
         await using var events = watcher.ReadAllAsync(Ct).GetAsyncEnumerator(Ct);
         Assert.True(await events.MoveNextAsync());
         Assert.Equal(PushKind.Camps, events.Current.Kind);
-        bus.Publish(new PushEvent(world.Id, null, PushKind.Camps));
-        bus.Publish(new PushEvent(world.Id, null, PushKind.Camps));
+        bus.Publish(new PushEvent(world.Id, null, PushKind.Camps, IslandId: islandId));
+        bus.Publish(new PushEvent(world.Id, null, PushKind.Camps, IslandId: islandId));
         var held = events.MoveNextAsync().AsTask();
         await Task.Delay(200, Ct);
         Assert.False(held.IsCompleted);
@@ -729,7 +732,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
     public async Task A_camp_that_is_fully_grown_announces_the_end_of_its_calm()
     {
         var world = await Factory.CreateWorldAsync(Unique("w"), 21, 60, cancellationToken: Ct);
-        await SeedCampStateAsync(world.Id, (camp, now) =>
+        var (_, _, grownIsland) = await SeedCampStateAsync(world.Id, (camp, now) =>
         {
             var full = CampGarrison.Full(camp, camp.Level);
             return new CampStateEntity
@@ -747,7 +750,7 @@ public sealed class DueSchedulerTests : IAsyncLifetime
         Factory.Events.Clear();
 
         Assert.Equal(1, (await Engine.IterateAsync(Ct)).Processed);
-        Assert.Contains(PushKind.Camps, Factory.Events.BroadcastsIn(world.Id));
+        Assert.Contains(PushKind.Camps, Factory.Events.IslandBroadcastsIn(world.Id, grownIsland));
 
         // The scheduler's own announcement does not wake the schedulers: it already holds the camp's replacement.
         Assert.All(Factory.Events.Published.Where(e => e.WorldId == world.Id && e.Kind == PushKind.Camps), e => Assert.False(e.Nudge));

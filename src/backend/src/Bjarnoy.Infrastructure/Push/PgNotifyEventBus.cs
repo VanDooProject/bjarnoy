@@ -15,5 +15,6 @@ public sealed class PgNotifyEventBus(InProcessEventBus local, PgNotifySender sen
         sender.Enqueue(pushEvent);
     }
 
-    public IEventSubscription Subscribe(Guid worldId, string ownerId) => local.Subscribe(worldId, ownerId);
+    public IEventSubscription Subscribe(Guid worldId, string ownerId, IReadOnlySet<Guid> islands, IReadOnlySet<Guid>? pendingIslands = null) =>
+        local.Subscribe(worldId, ownerId, islands, pendingIslands);
 }
