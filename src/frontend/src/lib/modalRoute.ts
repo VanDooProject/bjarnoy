@@ -1,3 +1,4 @@
+import { sharedReportKey } from './messages/reportCards';
 import { stringifyQuery, type LocationQuery, type LocationQueryRaw, type RouteLocationRaw, type Router } from 'vue-router';
 
 /**
@@ -8,13 +9,15 @@ import { stringifyQuery, type LocationQuery, type LocationQueryRaw, type RouteLo
  */
 
 /** The window keys, in the order the first present one wins when a URL carries several. */
-export const WINDOW_KEYS = ['report', 'reports', 'messages', 'profile', 'leaderboards', 'guild', 'settings'] as const;
+export const WINDOW_KEYS = ['report', 'sharedReport', 'reports', 'messages', 'profile', 'leaderboards', 'guild', 'settings'] as const;
 
 export type OpenWindow =
   | { kind: 'report'; id: string }
+  /** A report shared in a chat: `key` is `<conversationId>~<attachmentId>` (lib/messages/reportCards.ts). */
+  | { kind: 'sharedReport'; key: string }
   | { kind: 'reports' }
-  /** `userId` null: the conversation list with nothing selected. */
-  | { kind: 'messages'; userId: string | null }
+  /** `conversationId` null: the conversation list with nothing selected; `NEW_GROUP_ID`: the new-group screen. */
+  | { kind: 'messages'; conversationId: string | null }
   /** `userName` null: the own profile. */
   | { kind: 'profile'; userName: string | null }
   | { kind: 'leaderboards' }
@@ -35,10 +38,13 @@ export function openWindow(query: LocationQuery): OpenWindow | null {
         // `?report=` names no report: not a window.
         if (value) return { kind: 'report', id: value };
         break;
+      case 'sharedReport':
+        if (value) return { kind: 'sharedReport', key: value };
+        break;
       case 'profile':
         return { kind: 'profile', userName: value || null };
       case 'messages':
-        return { kind: 'messages', userId: value || null };
+        return { kind: 'messages', conversationId: value || null };
       default:
         return { kind: key };
     }
@@ -49,17 +55,19 @@ export function openWindow(query: LocationQuery): OpenWindow | null {
 /** Whether the window needs a signed-in user: Messages, and the own profile (someone else's is public). */
 export function windowRequiresAuth(query: LocationQuery): boolean {
   const window = openWindow(query);
-  return window?.kind === 'messages' || (window?.kind === 'profile' && window.userName === null);
+  return window?.kind === 'messages' || window?.kind === 'sharedReport' || (window?.kind === 'profile' && window.userName === null);
 }
 
 function windowQuery(window: OpenWindow): LocationQueryRaw {
   switch (window.kind) {
     case 'report':
       return { report: window.id };
+    case 'sharedReport':
+      return { sharedReport: window.key };
     case 'profile':
       return { profile: window.userName };
     case 'messages':
-      return { messages: window.userId };
+      return { messages: window.conversationId };
     default:
       return { [window.kind]: null };
   }
@@ -90,9 +98,22 @@ export function reportsLocation(router: Router, reportId?: string): RouteLocatio
   return windowLocation(router, reportId ? { kind: 'report', id: reportId } : { kind: 'reports' });
 }
 
-/** The Messages window (the conversation list, or with `userId` that conversation open) over the current page. */
-export function messagesLocation(router: Router, userId?: string): RouteLocationRaw {
-  return windowLocation(router, { kind: 'messages', userId: userId || null });
+/** The `?messages=` value of the new-group screen (a conversation id is a GUID, so it never collides). */
+export const NEW_GROUP_ID = 'new';
+
+/** The Messages window (the conversation list, or with `conversationId` that conversation open) over the current page. */
+export function messagesLocation(router: Router, conversationId?: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'messages', conversationId: conversationId || null });
+}
+
+/** The Messages window on the new-group screen. */
+export function newGroupLocation(router: Router): RouteLocationRaw {
+  return messagesLocation(router, NEW_GROUP_ID);
+}
+
+/** A report shared in a chat, in the Reports window's detail, over the current page. */
+export function sharedReportLocation(router: Router, conversationId: string, attachmentId: string): RouteLocationRaw {
+  return windowLocation(router, { kind: 'sharedReport', key: sharedReportKey(conversationId, attachmentId) });
 }
 
 /** A profile (someone's by user name, the own one without) over the current page. */
@@ -120,12 +141,21 @@ export function settingsLocation(router: Router): RouteLocationRaw {
  * backdrop and mobile chevron, and anything that closes the window on purpose, e.g. a report's "show on map" link).
  */
 export function closeWindow(router: Router): void {
-  const target = windowLocation(router, null) as { path: string; hash: string; query: LocationQuery };
+  leaveWindowTo(router, windowLocation(router, null) as { path: string; hash: string; query: LocationQuery });
+}
+
+/**
+ * Goes to `target` the way closing does: back in history when the entry before is that very location (no second copy of it in
+ * the history), otherwise a replace. Used by closeWindow and by a window that returns to the one it was opened from (a shared
+ * report back to its chat).
+ */
+export function leaveWindowTo(router: Router, target: { path: string; hash: string; query: LocationQuery } | RouteLocationRaw): void {
+  const resolved = router.resolve(target);
   // Via the router's own history object, not the global `window.history`, so it works against a memory history in tests too.
   const state = router.options.history.state as { back?: unknown };
   if (typeof state.back === 'string') {
     const back = router.resolve(state.back);
-    if (back.path === target.path && stringifyQuery(back.query) === stringifyQuery(target.query)) {
+    if (back.path === resolved.path && stringifyQuery(back.query) === stringifyQuery(resolved.query)) {
       router.back();
       return;
     }

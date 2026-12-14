@@ -2,6 +2,7 @@
 // opaque (docs/design/map-fog-v2.md section 1h), not only on explored ground; the player's own stays on explored ground.
 import { describe, expect, it } from 'vitest';
 import { hexesInRadius, type AxialCoord } from '../hex/coords';
+import { holderOfDiscs } from '../../test/claimHolders';
 import { FogCoverage } from './fog/fogCoverage';
 import { maskBounds, toTexel, type MaskBounds } from './fog/fogMaskLayout';
 import { outerEdgesOf, ownedAcrossEdges, shownBorderOwner } from './realmBorders';
@@ -35,6 +36,8 @@ function rivalModel(coverage: FogCoverage | null): WorldModel {
   model.registerSettlement(settlement(RIVAL, RIVAL, { q: 0, r: 0 }));
   model.applyRivalBuildings([{ q: 6, r: 0, type: 'tower', level: 2, settlementId: RIVAL, ownerUserId: 'u' }]);
   model.claimAllTerritory();
+  // The server holds the Longhouse disc and the tower's disc for the rival.
+  model.applyClaimHolders([holderOfDiscs(RIVAL, [{ q: 0, r: 0, radius: 2 }, { q: 6, r: 0, radius: 2 }])]);
   if (coverage) model.setFogCoverage(coverage);
   return model;
 }

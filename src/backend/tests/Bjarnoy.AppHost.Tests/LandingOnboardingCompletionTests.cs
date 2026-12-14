@@ -53,6 +53,7 @@ public class LandingOnboardingCompletionTests(AppHostFixture fixture)
         // sees its "Later" button stable enough to click while it moves.
         var page = await browser.NewPageAsync(new BrowserNewPageOptions { ReducedMotion = ReducedMotion.Reduce });
         var consoleErrors = page.CollectConsoleErrors();
+        var apiRequests = PageApiRequests.Record(page);
 
         await LiveFrontendTestHelpers.FoundStartingSettlementAsync(page, frontendUrl);
 
@@ -154,7 +155,7 @@ public class LandingOnboardingCompletionTests(AppHostFixture fixture)
         // are done.
         var statusCard = page.Locator(".status-card");
         await Assertions.Expect(statusCard).ToBeVisibleAsync(new() { Timeout = 20_000 });
-        await Assertions.Expect(statusCard).ToBeHiddenAsync(new() { Timeout = 60_000 }); // rest of the 40 s orders + the poll that sees them finished
+        await LiveFrontendTestHelpers.ExpectStatusCardHiddenAsync(page, apiRequests, 60_000); // rest of the 40 s orders + the poll that sees them finished
 
         var settlementAfterCompletion = await apiClient.GetFromJsonAsync<SettlementResponse>(
             $"/api/v1/settlements/{settlement.Id}", cancellationToken);

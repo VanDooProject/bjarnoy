@@ -20,6 +20,43 @@ public class LinkedGroupsTests
         LinkedGroups.Components(
             ConnectedRealm.Resolve(settlements), settlements.Select(s => s.Id).ToList(), giants ?? GiantIndex.Empty);
 
+    private static readonly Guid Island = Guid.Parse("00000000-0000-0000-0000-0000000000f1");
+    private static readonly Guid Foreign = Guid.Parse("00000000-0000-0000-0000-000000000001");
+    private static readonly DateTimeOffset T0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+
+    /// <summary>The components of A (0,0) and B (7,0), one player's realm, resolved with a foreign realm centred on (3,0) that has covered its disc since before T0.</summary>
+    private static IReadOnlyList<IReadOnlyList<Guid>> ComponentsWithForeignRealm(bool foreignCoveredFirst)
+    {
+        var mine = new RealmKey("mine", Island);
+        var theirs = new RealmKey("theirs", Island);
+        RealmSettlement[] members = [Settlement(A, 0), Settlement(B, 7)];
+        RealmSettlement foreign = Settlement(Foreign, 3);
+        IReadOnlyCollection<ClaimCoverage> previous = foreignCoveredFirst
+            ? [.. new HexCoord(3, 0).WithinRadius(3).Select(h => new ClaimCoverage(theirs, h, T0.AddHours(-1)))]
+            : [];
+        var claims = RealmClaims.Resolve(
+            [new ClaimRealm(mine, members), new ClaimRealm(theirs, [foreign])], previous, T0, GiantIndex.Empty);
+
+        return LinkedGroups.Components(ConnectedRealm.FromClaims(claims, mine, members), [A, B], GiantIndex.Empty);
+    }
+
+    [Fact]
+    public void Ground_another_realm_claimed_first_does_not_link_two_members()
+    {
+        Assert.Equal([[A], [B]], ComponentsWithForeignRealm(foreignCoveredFirst: true));
+    }
+
+    [Fact]
+    public void The_same_members_link_when_no_other_realm_is_there()
+    {
+        // A (0,0) and B (7,0): their rims share an edge.
+        var mine = new RealmKey("mine", Island);
+        RealmSettlement[] members = [Settlement(A, 0), Settlement(B, 7)];
+        var claims = RealmClaims.Resolve([new ClaimRealm(mine, members)], [], T0, GiantIndex.Empty);
+
+        Assert.Equal([[A, B]], LinkedGroups.Components(ConnectedRealm.FromClaims(claims, mine, members), [A, B], GiantIndex.Empty));
+    }
+
     [Fact]
     public void Overlapping_realms_link()
     {
@@ -82,6 +119,10 @@ public class LinkedGroupsTests
         Assert.Equal(2, Components(giants, settlements).Count);
     }
 
+    private static IReadOnlyDictionary<Guid, ConnectedRealm> RealmsOf(
+        IEnumerable<(string Key, RealmSettlement Settlement, DateTimeOffset FoundedAt)> rows) =>
+        ConnectedRealm.ResolveGroups(rows.Select(r => (r.Key, r.Settlement)));
+
     [Fact]
     public void RealmIds_picks_the_oldest_member_of_each_component()
     {
@@ -93,7 +134,7 @@ public class LinkedGroupsTests
             ("p", Settlement(C, 30), t0.AddDays(3)),
         };
 
-        var ids = LinkedGroups.RealmIds(rows, GiantIndex.Empty);
+        var ids = LinkedGroups.RealmIds(rows, GiantIndex.Empty, RealmsOf(rows));
 
         Assert.Equal(B, ids[A]);
         Assert.Equal(B, ids[B]);
@@ -110,7 +151,7 @@ public class LinkedGroupsTests
             ("p2", Settlement(B, 2), t0.AddDays(1)),
         };
 
-        var ids = LinkedGroups.RealmIds(rows, GiantIndex.Empty);
+        var ids = LinkedGroups.RealmIds(rows, GiantIndex.Empty, RealmsOf(rows));
 
         Assert.Equal(A, ids[A]);
         Assert.Equal(B, ids[B]);

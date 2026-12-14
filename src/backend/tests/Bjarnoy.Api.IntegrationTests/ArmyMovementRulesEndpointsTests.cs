@@ -229,7 +229,7 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         {
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
             var worldEntity = await db.Worlds.SingleAsync(w => w.Id == world.Id, Ct);
-            var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
+            var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
             isLand = hex => sampler.TerrainAt(hex).IsLand();
 
             var coastalWater = start.WithinRadius(40)
@@ -291,8 +291,8 @@ public sealed class ArmyMovementRulesEndpointsTests : IAsyncLifetime
         await using var scope = _factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var worldEntity = await db.Worlds.SingleAsync(w => w.Id == worldId, Ct);
-        var sampler = await WorldTerrain.SamplerAsync(db, worldEntity, Ct);
-        var rivers = await WorldRivers.IndexAsync(db, worldId, Ct);
+        var sampler = await WorldTerrain.SamplerAsync(db.AsWorld(), worldEntity, Ct);
+        var rivers = await WorldRivers.IndexAsync(db.AsWorld(), worldId, Ct);
 
         bool Plain(HexCoord c) => terrain.TryGetValue(c, out var t) && t is "grass" or "sand" or "forest" && !rivers.IsRiver(c);
 

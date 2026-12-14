@@ -19,21 +19,21 @@ public static class WorldRivers
     /// army order or field battle that asks. <c>RiverTiles</c> is an EF-converted column
     /// (<see cref="RiverTileListConverter"/>), so it can only be flattened client-side once each island's row is materialized.
     /// </summary>
-    public static async Task<RiverIndex> IndexAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
+    public static async Task<RiverIndex> IndexAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).Index;
 
     /// <summary>Whether the river tile on <paramref name="coord"/> (if any) lies on a wasted island.</summary>
-    public static async Task<bool> IsOnWastedIslandAsync(GameDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default) =>
+    public static async Task<bool> IsOnWastedIslandAsync(WorldDbContext db, Guid worldId, HexCoord coord, CancellationToken cancellationToken = default) =>
         (await DataAsync(db, worldId, cancellationToken).ConfigureAwait(false)).WastedTiles.Contains(coord);
 
-    private static Task<RiverData> DataAsync(GameDbContext db, Guid worldId, CancellationToken cancellationToken)
+    private static Task<RiverData> DataAsync(WorldDbContext db, Guid worldId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
         var options = WorldIslandCaches.OptionsOf(db);
         return Cache.GetAsync(worldId, () => WorldIslandCaches.LoadAsync(options, loadDb => LoadAsync(loadDb, worldId)), cancellationToken);
     }
 
-    private static async Task<RiverData> LoadAsync(GameDbContext db, Guid worldId)
+    private static async Task<RiverData> LoadAsync(WorldDbContext db, Guid worldId)
     {
         var islands = await db.Islands
             .AsNoTracking()

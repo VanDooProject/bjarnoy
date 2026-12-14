@@ -44,14 +44,27 @@ export interface BuildingLevelStats {
   receivedBoost?: Extract<BuildingModifier, { kind: 'millBoost' }>;
 }
 
-/** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its level + 1 rings (line of sight). */
-export function towerVisibleRadius(level: number): number {
-  return Math.max(0, level) + 1;
+/** The tower levels up to which sight grows one ring per level (`FogVisionRadii.TowerLinearSightLevels`). */
+const TOWER_LINEAR_SIGHT_LEVELS = 5;
+
+/**
+ * Mirrors `FogVisionRadii.TowerBorderRadius`: a tower's own border radius, the base of its sight. One ring per level up to level 5,
+ * then one more ring every third level (6 at level 8, 7 at level 11, 11 at levels 23 to 25).
+ */
+export function towerBorderRadius(level: number): number {
+  return level <= TOWER_LINEAR_SIGHT_LEVELS
+    ? Math.max(0, level)
+    : TOWER_LINEAR_SIGHT_LEVELS + Math.floor((level - TOWER_LINEAR_SIGHT_LEVELS) / 3);
 }
 
-/** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its level + 3 rings (`ScoutRingHexes`). */
+/** Mirrors `FogVisionRadii.TowerVisibleRadius`: a tower sees its border radius + 1 rings (line of sight). */
+export function towerVisibleRadius(level: number): number {
+  return towerBorderRadius(level) + 1;
+}
+
+/** Mirrors `FogVisionRadii.TowerExploredRadius`: a tower scouts (explores) its border radius + 3 rings (`ScoutRingHexes`). */
 export function towerExploredRadius(level: number): number {
-  return Math.max(0, level) + 3;
+  return towerBorderRadius(level) + 3;
 }
 
 /**
@@ -103,18 +116,26 @@ export function takesPartInRadiusBoost(tile: Pick<Tile, 'buildingLevel' | 'build
   return (tile.buildingLevel ?? 0) >= 1 && !tile.buildingOutsideRealm && tile.ownerId === owner;
 }
 
+/** A mill that raises a building, and its own share of the boost. */
+export interface BoostingMill {
+  coord: AxialCoord;
+  type: 'sawmill' | 'cropmill' | 'hammerschmiede';
+  level: number;
+  percent: number;
+}
+
 /**
- * Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of every functioning booster of the
- * same settlement (same `ownerId`) within its level's range of `tile` whose targets contain `type`.
+ * Every functioning booster of the same settlement (same `ownerId`) within its level's range of `tile` whose targets contain
+ * `type`, strongest first, then nearest. The one rule the map overlay, the tooltip and `incomingRadiusBoostPercent` share.
  */
-export function incomingRadiusBoostPercent(
+export function boostingMillsFor(
   type: BuildingKind,
   tile: AxialCoord & { ownerId?: string },
   getTile: (q: number, r: number) => Tile,
-): number {
-  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return 0;
+): BoostingMill[] {
+  if (!Object.values(RADIUS_BOOST_TARGETS).some((targets) => targets?.includes(type))) return [];
   const owner = tile.ownerId ?? getTile(tile.q, tile.r).ownerId;
-  let percent = 0;
+  const found: (BoostingMill & { distance: number })[] = [];
   for (let dq = -RADIUS_BOOST_MAX_RANGE; dq <= RADIUS_BOOST_MAX_RANGE; dq++) {
     for (let dr = -RADIUS_BOOST_MAX_RANGE; dr <= RADIUS_BOOST_MAX_RANGE; dr++) {
       const c = { q: tile.q + dq, r: tile.r + dr };
@@ -124,10 +145,21 @@ export function incomingRadiusBoostPercent(
       if (!other.buildingType || !RADIUS_BOOST_TARGETS[other.buildingType]?.includes(type)) continue;
       if (!takesPartInRadiusBoost(other, owner)) continue;
       const level = other.buildingLevel ?? 0;
-      if (distance <= radiusBoostRange(level)) percent += radiusBoostPercent(level);
+      if (distance > radiusBoostRange(level)) continue;
+      found.push({ coord: c, type: other.buildingType as BoostingMill['type'], level, percent: radiusBoostPercent(level), distance });
     }
   }
-  return percent;
+  found.sort((a, b) => b.percent - a.percent || a.distance - b.distance);
+  return found.map(({ distance: _distance, ...mill }) => mill);
+}
+
+/** Mirrors the radius-boost part of `BuildingCatalogue.Totals`: the summed percent of `boostingMillsFor`. */
+export function incomingRadiusBoostPercent(
+  type: BuildingKind,
+  tile: AxialCoord & { ownerId?: string },
+  getTile: (q: number, r: number) => Tile,
+): number {
+  return boostingMillsFor(type, tile, getTile).reduce((sum, mill) => sum + mill.percent, 0);
 }
 
 /** The mill that boosts `type`, for the received-boost line. */
@@ -138,7 +170,7 @@ function boostSourceFor(type: BuildingKind): 'sawmill' | 'cropmill' | 'hammersch
 /**
  * Mirrors `BuildingCatalogue.MaxLevelFor` (docs/design/economy.md §4):
  * Longhouse 30; resource producers and Storage House 25; military/civic
- * buildings and the mills 20; Great Storehouse 10; Tower 5; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
+ * buildings and the mills 20; Great Storehouse 10; Tower 25; shrines 5; Palisade and Palisade Gate 3; Bridge 4.
  * `hut` is demo-only (no backend entry) and gets the small-building ceiling.
  */
 export function maxLevelFor(type: BuildingKind): number {
@@ -172,7 +204,7 @@ export function maxLevelFor(type: BuildingKind): number {
     case 'hut':
       return 10;
     case 'tower':
-      return 5;
+      return 25;
     case 'shrineofthor':
     case 'shrineoffreyja':
     case 'shrineofullr':
@@ -600,13 +632,14 @@ export function niceRound(value: number): number {
 }
 
 /**
- * Mirrors `BuildingCatalogue`'s brick-free levels: no stone at levels 1-10 of the Longhouse and 1-8 of the other start
- * buildings, then 25%, 50% and 75% of the stone on the next three levels and the full stone from the fourth on. The Clay
- * Brickworks pays no stone at level 1 and the full stone from level 2.
+ * Mirrors `BuildingCatalogue`'s brick-free levels: no stone at levels 1-10 of the Longhouse and 1-8 of the Lumberjack and
+ * Reindeer Herder, then 25%, 50% and 75% of the stone on the next three levels and the full stone from the fourth on. The
+ * Tower pays no stone at levels 1-5 and the full stone from level 6, no phasing in. The Clay Brickworks pays no stone at
+ * level 1 and the full stone from level 2.
  */
 const BRICK_FREE_LEVELS: Partial<Record<BuildingKind, { levels: number; phaseIn: boolean }>> = {
   longhouse: { levels: 10, phaseIn: true },
-  tower: { levels: 8, phaseIn: true },
+  tower: { levels: 5, phaseIn: false },
   lumberjack: { levels: 8, phaseIn: true },
   reindeerherder: { levels: 8, phaseIn: true },
   claybrickworks: { levels: 1, phaseIn: false },
