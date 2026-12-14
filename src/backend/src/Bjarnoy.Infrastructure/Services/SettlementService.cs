@@ -1036,6 +1036,19 @@ public sealed class SettlementService(
             .Distinct()
             .ToListAsync(cancellationToken).ConfigureAwait(false)];
 
+    /// <summary>The settlements <paramref name="ids"/> as plain rows (no buildings), for callers that only read their scalar fields (name, realm).</summary>
+    public Task<List<SettlementEntity>> GetLightByIdsAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var wanted = ids.ToArray();
+        return _dbContext.Settlements
+            .AsNoTracking()
+            .Where(s => wanted.Contains(s.Id))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     /// <summary>
     /// The settlements standing on <paramref name="islandIds"/> with their buildings: what a client that shows those islands reads
     /// of the rivals, instead of the whole world (<c>docs/tech/backend.md</c>, "Island subscriptions").

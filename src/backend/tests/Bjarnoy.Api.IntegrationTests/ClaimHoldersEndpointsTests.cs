@@ -89,8 +89,9 @@ public sealed class ClaimHoldersEndpointsTests : IAsyncLifetime
         await db.SaveChangesAsync(Ct);
     }
 
-    private static async Task<ClaimHoldersResponse> HoldersAsync(HttpClient client, Guid worldId) =>
-        (await client.GetFromJsonAsync<ClaimHoldersResponse>($"/api/v1/worlds/{worldId}/claim-holders", ApiFixture.StrictJson, Ct))!;
+    private static async Task<ClaimHoldersResponse> HoldersAsync(HttpClient client, Guid worldId, string? islands = null) =>
+        (await client.GetFromJsonAsync<ClaimHoldersResponse>(
+            $"/api/v1/worlds/{worldId}/claim-holders{(islands is null ? "" : "?islands=" + islands)}", ApiFixture.StrictJson, Ct))!;
 
     private static HashSet<HexCoord> HexesOf(HexHolderResponse holder) =>
         [.. holder.Runs.SelectMany(run => Enumerable.Range(run.Q, run.Length).Select(q => new HexCoord(q, run.R)))];
@@ -143,6 +144,40 @@ public sealed class ClaimHoldersEndpointsTests : IAsyncLifetime
 
         Assert.Contains(new HexCoord(own.Q + 9, own.R), HexesOf(byHolder[olderId]));
         Assert.DoesNotContain(new HexCoord(own.Q + 9, own.R), HexesOf(byHolder[newerId]));
+    }
+
+    [Fact]
+    public async Task The_islands_query_limits_the_read_to_those_islands_and_the_callers_own_and_resolves_no_other_island()
+    {
+        var (worldId, own, client) = await SetUpAsync();
+        using var _ = client;
+        var neighbour = new HexCoord(own.Q + 6, own.R);
+        var (neighbourId, _) = await PlantAsync(worldId, own.IslandId, neighbour, 2);
+        var otherIsland = (await client.GetFullIslandsAsync(worldId, Ct))!.First(i => i.Id != own.IslandId && i.StartPositions.Count > 0);
+        await PlantAsync(worldId, otherIsland.Id, new HexCoord(otherIsland.StartPositions[0].Q, otherIsland.StartPositions[0].R), 2);
+
+        // An island the caller has not seen adds nothing; the own island is always read, whatever the query names.
+        var resolvesBefore = ResolvedClaimsCache.Shared.IslandResolves;
+        var response = await HoldersAsync(client, worldId, Guid.NewGuid().ToString());
+
+        Assert.Contains(response.Holders, h => h.SettlementId == own.Id);
+        Assert.Contains(response.Holders, h => h.SettlementId == neighbourId);
+        Assert.Equal(1, ResolvedClaimsCache.Shared.IslandResolves - resolvesBefore);
+
+        // An empty query names no extra island: the caller's own island alone.
+        var none = await HoldersAsync(client, worldId, "");
+        Assert.Contains(none.Holders, h => h.SettlementId == own.Id);
+    }
+
+    [Fact]
+    public async Task A_malformed_islands_query_is_a_400()
+    {
+        var (worldId, _, client) = await SetUpAsync();
+        using var _ = client;
+
+        var response = await client.GetAsync($"/api/v1/worlds/{worldId}/claim-holders?islands=nope", Ct);
+
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, response.StatusCode);
     }
 
     [Fact]

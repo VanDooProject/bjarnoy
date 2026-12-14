@@ -396,7 +396,12 @@ const PUSH_REFRESH = {
 };
 PUSH_REFRESH.resync = [...new Set(Object.values(PUSH_REFRESH).flat())];
 /** The world reads that take an `islands` query. */
-const ISLAND_READS = new Set(['/worlds/{worldId}/rival-buildings', '/worlds/{worldId}/settlements', '/worlds/{worldId}/camps']);
+const ISLAND_READS = new Set([
+  '/worlds/{worldId}/rival-buildings',
+  '/worlds/{worldId}/settlements',
+  '/worlds/{worldId}/camps',
+  '/worlds/{worldId}/claim-holders',
+]);
 /** PUSH_COALESCE_MS in src/frontend/src/lib/push/pushDispatcher.ts. */
 const PUSH_COALESCE_MS = 250;
 

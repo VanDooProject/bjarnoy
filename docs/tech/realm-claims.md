@@ -80,7 +80,7 @@ Readers do not resolve the world on every request. The resolved claims of each i
 `world_claim_state.version` of that island's row they were resolved from; a reader loads the island versions (one small query) and
 resolves only the islands whose version changed. A write on one island leaves the cached claims of every other island valid.
 
-`PlayerRealms.ResolveWorldAsync` (and so every reader that goes through it, the `claim-holders` endpoint among them) reads the
+`PlayerRealms.ResolveWorldAsync` (and so every reader that goes through it) reads the
 `(island_id, version)` rows of the world, plus the islands that have settlements, before the rows they vouch for. An island without a
 state row has version `Guid.Empty` and is cached under it; its first write creates the row with a fresh version, which invalidates the
 entry. `ResolvedClaimsCache` (singleton in the process) holds per world one entry per island (version and that island's `ResolvedClaims`)
@@ -89,6 +89,10 @@ dropped. All pairs equal: the merged `ResolvedClaims` are returned and nothing e
 resolved on its own (`PlayerRealms.ResolveIslandAsync`: its settlements with the claiming buildings, its coverage rows) and stored under the
 version read before the rows; the world result is the union of the islands' `Realms` and `ClaimHolders.Merge` of their holders. Readers that
 hand in their own settlement rows (`ResolveStoredAsync`) do not use the cache; they resolve per island too, through the same function.
+
+A reader that needs only some islands calls `PlayerRealms.ResolveIslandsAsync(worldId, islandIds, ...)`: it reads the versions of just those
+islands, resolves the stale ones through the same per-island cache entries (one shared loop with `ResolveWorldAsync`) and merges them. It
+does not read or resolve any other island and does not use the merged world entry.
 
 ## Push
 
@@ -184,7 +188,10 @@ same first-claim rule as any overlap; there is no tie rule across islands.
 ## For the map
 
 - `GET /worlds/{worldId}/claim-holders` (caller must resolve to a realm): the holder of every held hex in the caller's visible area (the
-  `RivalVisibility` rule: `ExploredAreaService.VisibleAmongAsync`), the caller's own ground included. Shape:
+  `RivalVisibility` rule: `ExploredAreaService.VisibleAmongAsync`), the caller's own ground included. The optional `islands` query
+  (`IslandScope`, narrowed to the islands the caller has seen) limits the read: only those islands and the islands of the caller's own
+  settlements are resolved (`ResolveIslandsAsync`), and only the holder settlements that show are loaded for the realm labels. The client
+  sends its subscribed islands. Shape:
 
   ```json
   { "holders": [ { "settlementId": "...", "realmId": "...", "runs": [ { "q": -3, "r": 0, "length": 7 } ] } ] }

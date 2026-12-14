@@ -1258,7 +1258,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     store.ownerId = 'me';
 
     await store.refreshWorldSettlements();
-    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me');
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me', store.subscribedIslands());
     expect(store.model.holderOf(3, 1)).toBe('rival-near');
     expect(store.model.holderOf(4, 1)).toBe('rival-near');
     expect(store.model.holderOf(5, 1)).toBeUndefined();
@@ -5362,7 +5362,7 @@ describe('useWorldStore island subscription', () => {
     expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
   });
 
-  it('opens the stream for a grown island set before closing the old one and answers its resync with the world settlements only', async () => {
+  it('opens the stream for a grown island set before closing the old one and answers its resync with the world settlements, camps and claim holders only', async () => {
     vi.useFakeTimers();
     const store = await liveStore();
     const full = vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined);
@@ -5378,6 +5378,7 @@ describe('useWorldStore island subscription', () => {
     vi.spyOn(store, 'refreshOwnBuildings').mockResolvedValue(undefined);
     vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined);
     const settlements = vi.spyOn(store, 'refreshRivalSettlements').mockResolvedValue(undefined);
+    const claimHolders = vi.spyOn(store, 'refreshClaimHolders').mockResolvedValue(undefined);
     const closes: string[] = [];
     openEventStream.mockImplementation((o: StreamOptions) => ({ close: () => closes.push(o.islands.join(',')) }));
     store.startEventStream();
@@ -5385,6 +5386,7 @@ describe('useWorldStore island subscription', () => {
     first.onEvent('resync');
     await vi.advanceTimersByTimeAsync(300);
     settlements.mockClear();
+    claimHolders.mockClear();
     full.mockClear();
 
     store.noteCameraView(frameOn(84, 22));
@@ -5396,6 +5398,7 @@ describe('useWorldStore island subscription', () => {
     expect(closes).toEqual(['own-island']);
     await vi.advanceTimersByTimeAsync(300);
     expect(settlements).toHaveBeenCalledTimes(1);
+    expect(claimHolders).toHaveBeenCalledTimes(1);
     expect(full).not.toHaveBeenCalled();
 
     // A later resync of that stream (after a drop and reconnect) refetches everything.

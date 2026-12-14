@@ -635,10 +635,13 @@ public static class WorldEndpoints
     /// The holder of every held hex that lies in the caller's visible area (<see cref="RivalVisibility"/>'s rule: explored ground plus where
     /// the fog is not yet fully opaque), from the stored claims (<c>docs/tech/realm-claims.md</c>, <see cref="RealmClaims"/>): one entry per
     /// holder settlement with its hexes as horizontal runs, and the settlement's linked realm id (<see cref="LinkedRealmNames"/>), the key
-    /// the client draws a rival border by. The caller's own held hexes are included. No resolvable realm or world answers an empty list.
+    /// the client draws a rival border by. The caller's own held hexes are included. Only the islands of the <c>islands</c> query (narrowed to
+    /// what the caller has seen, <see cref="IslandScope"/>) and of the caller's own settlements are resolved and labelled, never the whole
+    /// world. No resolvable realm or world answers an empty list.
     /// </summary>
-    private static async Task<Ok<ClaimHoldersResponse>> GetClaimHolders(
+    private static async Task<Results<Ok<ClaimHoldersResponse>, ValidationProblem>> GetClaimHolders(
         Guid worldId,
+        string? islands,
         HttpContext httpContext,
         SettlementService settlements,
         ExploredAreaService exploredArea,
@@ -647,6 +650,11 @@ public static class WorldEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (IslandScope.TryParse(islands, out var requested) is { } invalid)
+        {
+            return invalid;
+        }
+
         var realm = await CallerRealmResolver.ResolveAsync(httpContext, worldId, realms, cancellationToken);
         if (realm.Outcome != CallerRealmOutcome.Resolved)
         {
@@ -659,20 +667,25 @@ public static class WorldEndpoints
             return TypedResults.Ok(new ClaimHoldersResponse([]));
         }
 
-        var entities = await settlements.GetForWorldAsync(worldId, cancellationToken);
+        var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
+        var onIslands = new HashSet<Guid>(await IslandScope.VisibleAsync(requested, area, exploredArea, cancellationToken));
+        onIslands.UnionWith(await settlements.GetOwnIslandIdsAsync(worldId, realm.OwnerId, callerUserId, cancellationToken));
         var giants = await WorldGiants.IndexAsync(db, worldId, cancellationToken);
-        var resolved = await PlayerRealms.ResolveWorldAsync(
-            db, worldId, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), giants,
+        var resolved = await PlayerRealms.ResolveIslandsAsync(
+            db, worldId, onIslands, await PlayerRealms.GameNowAsync(db, worldId, timeProvider.GetUtcNow(), cancellationToken), giants,
             cancellationToken: cancellationToken);
-        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         var held = resolved.Holders.Holders().ToList();
         var visible = await exploredArea.VisibleAmongAsync(area, held.Select(h => h.Hex), cancellationToken);
+        var visibleHolders = held.Where(h => visible.Contains(h.Hex)).ToList();
+        // Only the holders that show: their settlements are on the resolved islands, so their linked realm's oldest member is too.
+        var labels = await LinkedRealmNames.ForAsync(
+            db, await settlements.GetLightByIdsAsync(visibleHolders.Select(h => h.SettlementId).Distinct().ToList(), cancellationToken),
+            cancellationToken);
 
         IReadOnlyList<HexHolderResponse> holders =
         [
-            .. held
-                .Where(h => visible.Contains(h.Hex))
+            .. visibleHolders
                 .GroupBy(h => h.SettlementId)
                 .OrderBy(g => g.Key)
                 .Select(g => new HexHolderResponse(

@@ -319,7 +319,7 @@ events stay owner events, and the other broadcasts (`trade`, guild changes, `res
 subscribes to the islands of the caller's own settlements plus those in its optional `islands` query (comma-separated island ids, at most
 256; more, or an id that is not a GUID, is a 400) that the caller has seen (`ExploredAreaService.SeenIslandIdsAsync`); an island not seen is
 dropped silently. The stream opens and sends its first `resync` without waiting for that check: it runs beside the stream, and until it is done the subscription holds the island broadcasts of the requested islands (`IEventBus.Subscribe` `pendingIslands`, settled by `IEventSubscription.ResolvePending`), then delivers the held ones of the seen islands in order and drops the rest (all of them when the check fails). The set is fixed once that is done, so the client reopens the stream when the islands it shows change. The reads
-`GET /worlds/{id}/settlements`, `/rival-buildings`, `/walls` and `/camps` take the same `islands` query and return rivals only on the requested seen islands
+`GET /worlds/{id}/settlements`, `/rival-buildings`, `/walls`, `/camps` and `/claim-holders` take the same `islands` query and return rivals only on the requested seen islands
 (every seen island when it is absent; an empty value asks for none); `/settlements` always lists the caller's own settlements too. `/camps` reads the layout, the state rows and the buildings (`CampService.LoadRealmAsync`) of the returned islands only; `islandId` still narrows it to one island, and the pinned plot suggestion's island counts as seen.
 Over pg_notify the island is a fifth element of an event (`["<world>","<owner|null>","<kind>",1|0,"<island>"]`), left out when there is none.
 

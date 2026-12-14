@@ -428,8 +428,9 @@ export const api = {
     request<SettlementSummary[]>(withIslands(`/worlds/${worldId}/settlements`, islands), { headers: ownerHeader(ownerId) }),
   listRivalBuildings: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
     request<RivalBuilding[]>(withIslands(`/worlds/${worldId}/rival-buildings`, islands), { headers: ownerHeader(ownerId) }),
-  getClaimHolders: (worldId: string, ownerId?: string) =>
-    request<ClaimHoldersResponse>(`/worlds/${worldId}/claim-holders`, { headers: ownerHeader(ownerId) }),
+  // `islands` narrows the read to those islands (and the caller's own, which the server always adds); absent reads every island the caller has seen.
+  getClaimHolders: (worldId: string, ownerId?: string, islands?: readonly string[]) =>
+    request<ClaimHoldersResponse>(withIslands(`/worlds/${worldId}/claim-holders`, islands), { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>
     request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildings: (worldId: string, ownerId?: string) =>

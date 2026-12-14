@@ -423,6 +423,7 @@ describe('island-narrowed world reads', () => {
   it.each([
     ['listSettlements', 'settlements'],
     ['listRivalBuildings', 'rival-buildings'],
+    ['getClaimHolders', 'claim-holders'],
   ] as const)('%s carries the islands query, and none when not narrowed', async (method, segment) => {
     vi.mocked(fetch).mockResolvedValue(jsonResponse([]));
     await api[method]('w1', 'o1', ['a', 'b']);

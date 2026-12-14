@@ -1825,7 +1825,7 @@ export const useWorldStore = defineStore('world', {
     /** Who holds each hex the player sees, own ground included: the map draws these, it does not resolve overlaps itself. */
     async refreshClaimHolders() {
       if (DEMO_MODE || !this.worldId) return;
-      const claimHolders = await api.getClaimHolders(this.worldId, this.ownerId ?? undefined).catch(() => null);
+      const claimHolders = await api.getClaimHolders(this.worldId, this.ownerId ?? undefined, this.subscribedIslands()).catch(() => null);
       if (!claimHolders) return;
       this.model.applyClaimHolders(claimHolders.holders);
       this.paintTerritory();
@@ -2794,9 +2794,10 @@ export const useWorldStore = defineStore('world', {
               retiringStream?.close();
               retiringStream = null;
               if (kind === 'resync') {
-                // The new islands' settlements and camps: both reads are scoped to the subscribed set.
+                // The new islands' settlements, camps and claim holders: all three reads are scoped to the subscribed set.
                 dispatcher.push('worldSettlements');
                 dispatcher.push('camps');
+                dispatcher.push('claims');
                 return;
               }
             }
