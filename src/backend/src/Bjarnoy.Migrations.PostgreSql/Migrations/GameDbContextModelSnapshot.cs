@@ -2023,6 +2023,9 @@ namespace Bjarnoy.Migrations.PostgreSql.Migrations
                     b.Property<double>("RateWood")
                         .HasColumnType("double precision");
 
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset>("SettledAt")
                         .HasColumnType("timestamp with time zone");
 

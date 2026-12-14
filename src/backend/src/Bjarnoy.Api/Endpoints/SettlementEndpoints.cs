@@ -314,7 +314,7 @@ public static class SettlementEndpoints
         IReadOnlyList<PlacedBuildingResponse> buildings =
             [.. visibleBuildings.Select(b => PlacedBuildingResponse.From(b.ToPlacedBuilding()))];
 
-        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, time.GetUtcNow(), cancellationToken);
+        var realmLabel = await LinkedRealmNames.ForSettlementAsync(db, entity, cancellationToken);
 
         return TypedResults.Ok(new SettlementViewResponse(
             entity.Id,
@@ -376,7 +376,7 @@ public static class SettlementEndpoints
         var labelHexOf = sights.ToDictionary(sight => sight.Settlement.Id, sight => sight.LabelHex!.Value);
 
         // Every visible longhouse stays (the map draws them), each under its linked realm's name.
-        var labels = LinkedRealmNames.For(entities, resolved, giants);
+        var labels = await LinkedRealmNames.ForAsync(db, entities, cancellationToken);
 
         var relationOf = await SettlementRelations.ForCallerAsync(db, worldId, callerUserId, IsMine, cancellationToken);
 

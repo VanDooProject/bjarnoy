@@ -28,6 +28,19 @@ public class SettlementEntity
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
+    private Guid? _realmId;
+
+    /// <summary>
+    /// The linked realm this settlement belongs to: the id of the oldest member of its linked group (<c>docs/design/economy.md</c>
+    /// section 5), its own <see cref="Id"/> while it stands alone. Written with the group whenever it settles
+    /// (<c>LinkedGroupSession</c>), so lists and labels read it instead of resolving the world's claims.
+    /// </summary>
+    public Guid RealmId
+    {
+        get => _realmId ?? Id;
+        set => _realmId = value;
+    }
+
     public Guid WorldId { get; set; }
 
     public WorldEntity? World { get; set; }

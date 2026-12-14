@@ -133,6 +133,12 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
             rivalId = rival.Id;
         }
 
+        // The rows above were written straight to the database; the group's first settle stores the realm they link into.
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<SettlementService>().GetAsync(oldest.Id, Ct);
+        }
+
         // A real account claims everything still carrying the owner id; the rival stays anonymous.
         var registered = await anonymous.PostJsonAsync(
             "/api/v1/auth/register", new RegisterRequest($"p-{Guid.CreateVersion7():N}"[..20], "correct-horse-battery", OwnerId), Ct);
@@ -458,6 +464,17 @@ public sealed class LinkedRealmApiTests : IAsyncLifetime
         Assert.Equal(2, sameIsland.Count);
         Assert.All(sameIsland, s => Assert.Equal("Bjornstad", s.Name));
         Assert.All(sameIsland, s => Assert.Equal(scene.Oldest, s.RealmId));
+    }
+
+    [Fact]
+    public async Task Settling_the_group_stores_the_oldest_members_id_as_every_members_realm()
+    {
+        var scene = await SetUpAsync();
+
+        Assert.Equal(scene.Oldest, (await StoredAsync(scene.Oldest)).RealmId);
+        Assert.Equal(scene.Oldest, (await StoredAsync(scene.Newest)).RealmId);
+        Assert.Equal(scene.Unlinked, (await StoredAsync(scene.Unlinked)).RealmId);
+        Assert.Equal(scene.Rival, (await StoredAsync(scene.Rival)).RealmId);
     }
 
     [Fact]
