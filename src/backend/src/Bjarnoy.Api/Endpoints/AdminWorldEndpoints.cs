@@ -45,6 +45,10 @@ public static class AdminWorldEndpoints
                 "Stores a new world as 'creating' and answers 202 at once; the map is generated in the background and the world " +
                 "becomes 'active' (or 'failed', with creationError) when that is done. A failed world of the same name is replaced.");
 
+        worlds.MapGet("/{worldId:guid}/renown", ListWorldRenown)
+            .WithName("AdminListWorldRenown")
+            .WithSummary("The stored renown total of every player with a renown row in this world (no accrual).");
+
         worlds.MapPatch("/{worldId:guid}/settings", UpdateSettings)
             .WithName("AdminUpdateWorldSettings")
             .WithSummary("Updates a world's speed factor, start date, stop-join toggle, and endboss instant.")
@@ -67,6 +71,21 @@ public static class AdminWorldEndpoints
             .WithSummary("Regenerates a world's map from a new seed, destroying every settlement in it.");
 
         return app;
+    }
+
+    private static async Task<Results<Ok<IReadOnlyList<AdminWorldRenownEntry>>, NotFound>> ListWorldRenown(
+        Guid worldId,
+        UserService userService,
+        CancellationToken cancellationToken)
+    {
+        var rows = await userService.GetWorldRenownAsync(worldId, cancellationToken);
+        if (rows is null)
+        {
+            return TypedResults.NotFound();
+        }
+
+        IReadOnlyList<AdminWorldRenownEntry> response = [.. rows.Select(r => new AdminWorldRenownEntry(r.UserId, r.Renown))];
+        return TypedResults.Ok(response);
     }
 
     private static async Task<Ok<IReadOnlyList<AdminWorldResponse>>> ListWorlds(

@@ -1184,15 +1184,13 @@ public sealed record Settlement
         ResourceAmounts capacity,
         DateTimeOffset now)
     {
-        if (resources.RatePerHour.Food >= 0)
+        // When, at the current (pre-starvation) rate, the food stock as of
+        // resources.SettledAt hits zero.
+        if (resources.FoodRunsOutAt is not { } crossingTime)
         {
             return ([], []);
         }
 
-        // How long, at the current (pre-starvation) rate, until the food
-        // stock as of resources.SettledAt would hit zero.
-        var hoursToZero = Math.Max(0, -resources.Stock.Food / resources.RatePerHour.Food);
-        var crossingTime = resources.SettledAt.AddHours(hoursToZero);
         if (crossingTime > now)
         {
             // Still short by `now`, but not yet actually starving.
@@ -1440,7 +1438,7 @@ public sealed record Settlement
     /// </param>
     /// <param name="realm">
     /// This settlement together with the same player's other settlements on its island, resolved by the chain rule
-    /// (<see cref="ConnectedRealm"/>): the hex has to lie inside the realm's connected discs, and only connected towers count
+    /// (<see cref="ConnectedRealm"/>): the realm has to hold the hex (<see cref="ConnectedRealm.Holds"/>), and only connected towers count
     /// against the tower limit. <see langword="null"/> resolves this settlement alone. When given, it must contain this
     /// settlement in its current state.
     /// </param>
@@ -1531,7 +1529,7 @@ public sealed record Settlement
             return BuildDecision.Rejected(BuildRejection.HexOccupiedByEndgameSite);
         }
 
-        if (!Territory.Claims(connected.AllDiscs, coord, giantIndex))
+        if (!connected.Holds(coord, giantIndex))
         {
             return BuildDecision.Rejected(BuildRejection.HexNotInSettlement);
         }
@@ -2197,7 +2195,7 @@ public sealed record Settlement
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.HexOccupiedByGiant);
         }
 
-        if (!Territory.Claims((realm ?? ConnectedRealm.Resolve([AsRealmSettlement()])).AllDiscs, coord, giantIndex))
+        if (!(realm ?? ConnectedRealm.Resolve([AsRealmSettlement()])).Holds(coord, giantIndex))
         {
             return AdminBuildingEditResult.Rejected(AdminBuildingEditRejection.HexNotInSettlement);
         }

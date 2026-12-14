@@ -879,6 +879,36 @@ public sealed class AdminWorldEndpointsTests(ApiFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task Reseeding_deletes_the_worlds_claim_rows_and_gives_its_claim_state_a_new_version()
+    {
+        using var client = _fixture.CreateClient();
+        var world = await CreateWorldAsync(client);
+        await FoundSettlementAsync(client, world);
+
+        async Task<(int Rows, Guid? Version)> ReadClaimsAsync()
+        {
+            await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            return (
+                await db.RealmClaimCoverage.CountAsync(r => r.WorldId == world.Id, Ct),
+                await db.WorldClaimStates.AsNoTracking().Where(s => s.WorldId == world.Id).Select(s => (Guid?)s.Version).SingleOrDefaultAsync(Ct));
+        }
+
+        var before = await ReadClaimsAsync();
+        Assert.True(before.Rows > 0, "founding wrote the settlement's claim");
+        Assert.NotNull(before.Version);
+
+        Authorize(client, await CreateAdminTokenAsync(client));
+        var response = await client.PostJsonAsync(
+            $"/api/v1/admin/worlds/{world.Id}/reseed", new ReseedWorldRequest(world.Name, Seed: 9001), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        var after = await ReadClaimsAsync();
+        Assert.Equal(0, after.Rows);
+        Assert.NotEqual(before.Version, after.Version);
+    }
+
+    [Fact]
     public async Task Reseeding_replaces_the_cached_terrain_chunks_and_start_positions()
     {
         using var client = _fixture.CreateClient();

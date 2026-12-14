@@ -59,6 +59,7 @@ public class OnboardingHappyPathTests(AppHostFixture fixture)
         var page = await browser.NewPageAsync(new BrowserNewPageOptions { ReducedMotion = ReducedMotion.Reduce });
         await LiveFrontendTestHelpers.TurnSmoothEdgesOffAsync(page);
         var consoleErrors = page.CollectConsoleErrors();
+        var apiRequests = PageApiRequests.Record(page);
 
         await LiveFrontendTestHelpers.FoundStartingSettlementAsync(page, frontendUrl);
 
@@ -138,7 +139,6 @@ public class OnboardingHappyPathTests(AppHostFixture fixture)
         // it to hide proves nothing about the Lumberjack: the test used to read the settlement before that order
         // was in. Hold the Lumberjack's request until exactly that has happened, so the worst case runs every
         // time, not only on a slow runner.
-        var statusCard = page.Locator(".status-card");
         var buildsRoute = $"**{buildsPath}";
         // Playwright swallows an exception thrown in a route handler and leaves the request hanging, so a failed
         // wait in here aborts the request and is rethrown below instead of surfacing as a response timeout.
@@ -148,7 +148,7 @@ public class OnboardingHappyPathTests(AppHostFixture fixture)
             try
             {
                 await WaitForStandingBuildingAsync(apiClient, settlement.Id, "reindeerherder", cancellationToken);
-                await Assertions.Expect(statusCard).ToBeHiddenAsync(new() { Timeout = 30_000 });
+                await LiveFrontendTestHelpers.ExpectStatusCardHiddenAsync(page, apiRequests, 30_000);
             }
             catch (Exception ex)
             {
@@ -170,7 +170,7 @@ public class OnboardingHappyPathTests(AppHostFixture fixture)
         // construction card with no reload or click. (That the card shows up at all is LandingBuildQueueTests'
         // job: on a loaded runner it can take longer than these sped-up builds last.)
         await WaitForStandingBuildingAsync(apiClient, settlement.Id, "lumberjack", cancellationToken);
-        await Assertions.Expect(statusCard).ToBeHiddenAsync(new() { Timeout = 45_000 });
+        await LiveFrontendTestHelpers.ExpectStatusCardHiddenAsync(page, apiRequests, 45_000);
 
         var settlementAfterCompletion = await apiClient.GetFromJsonAsync<SettlementResponse>(
             $"/api/v1/settlements/{settlement.Id}", cancellationToken);

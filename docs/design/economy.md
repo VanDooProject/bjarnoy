@@ -272,8 +272,10 @@ play.
   tower.
 - **The Druid Hut and the Shrine of Ullr stand in the forest** (not on grass); the other land shrines stand on grass.
 - **Towers have to be chained to a longhouse.** A tower claims its ground only
-  while it is connected: it stands on ground claimed by one of your
-  longhouses, or by a tower that is itself connected. All of your longhouses
+  while it is connected: a path of hexes your realm holds leads from one of
+  your longhouses to the tower. A claim spreads only through such a path, from
+  the longhouse outwards; ground a claim disc covers beyond a hex another realm
+  holds stays unclaimed unless another path of your hexes reaches it. All of your longhouses
   on an island count, so a chain that a longhouse reaches from either end stays
   connected when a tower in the middle falls. A cut-off tower claims nothing and
   sees nothing until the link is rebuilt; it still counts for prerequisites. It
@@ -283,7 +285,7 @@ play.
 - A destroyed Longhouse ends its settlement. Its spot is free again, like any hex without a building.
 - The settlement's other buildings, towers included, belong to no one and decay like any building outside a realm. A realm
   that reaches such a building, yours or any other player's, takes it over and its decay stops. Where two realms overlap,
-  the older settlement takes it.
+  the realm that holds the hex takes it.
 - A tower that belongs to no one claims nothing.
 - A rune slotted in such a building stays in it and goes to the realm that takes the building over. The settlement's other
   runes are lost.
@@ -577,8 +579,8 @@ A new settlement needs:
 
 1. a Cart Workshop (LH 10, Town Square 3), so troops come first (T6);
 2. 5 Settlers, at the same price for every settlement;
-3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all settlements
-   (`Renown.cs`), never spent. Thresholds: **80 000** for the 2nd, then
+3. **renown**: +1 per building level per hour (× world speed only where `RenownFollowsSpeed` is on), across all your settlements in that world
+   (`Renown.cs`), never spent. Each world keeps its own renown total per player. Thresholds: **80 000** for the 2nd, then
    ×2 per settlement.
 
 Ships and land escorts may travel with the settlers, overland and by sea. With a ship in it the convoy is a fleet: it
@@ -590,7 +592,7 @@ Travian's celebrations.
 
 - A feast needs a standing Town Square; its level TS sets the numbers.
 - It costs `800 · 1.25^(TS−1)` of each of wood, brick and food, paid up front.
-- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the account.
+- It runs for 12 h and then grants `3 500 · 1.15^(TS−1)` renown to the player in that world.
 - Only one feast can run at a time per settlement. It does not use a
   construction slot.
 

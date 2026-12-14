@@ -15,6 +15,7 @@ const listSettlements = vi.fn();
 const listRivalBuildings = vi.fn();
 const listOwnBuildings = vi.fn();
 const listOwnBuildOrders = vi.fn();
+const getClaimHolders = vi.fn();
 const foundSettlement = vi.fn();
 const getTradeBoard = vi.fn();
 const getMyTradeOffers = vi.fn();
@@ -41,7 +42,13 @@ const fieldOrderArmy = vi.fn();
 const getWorldCamps = vi.fn();
 const queueBuild = vi.fn();
 const razeBuilding = vi.fn();
+/** The clock block every settlement response carries. */
+const RUNNING_WORLD = { state: 'running', running: true, acceptsCommands: true, gameTime: '2026-01-01T00:00:00Z' };
 const getRenown = vi.fn();
+// The push stream needs `document` and `fetch`, which the node test environment lacks: stubbed at the module boundary.
+// `openEventStream` records its options so a test can play server events into the store; eventStream.test.ts covers the real one.
+const openEventStream = vi.fn();
+const closeEventStream = vi.fn();
 
 // The test environment is `node` (see vitest.config.ts), not `jsdom` — world.ts
 // reads `localStorage.getItem('bjarnoy.worldId')` at module-level state-init
@@ -93,6 +100,8 @@ async function loadStoreModule(demoMode: boolean) {
       listRivalBuildings: async (...args: unknown[]) => (await listRivalBuildings(...args)) ?? [],
       listOwnBuildings: async (...args: unknown[]) => (await listOwnBuildings(...args)) ?? [],
       listOwnBuildOrders: async (...args: unknown[]) => (await listOwnBuildOrders(...args)) ?? [],
+      // Unconfigured, nobody holds ground in the world.
+      getClaimHolders: async (...args: unknown[]) => (await getClaimHolders(...args)) ?? { holders: [] },
       foundSettlement: (...args: unknown[]) => foundSettlement(...args),
       getTradeBoard: (...args: unknown[]) => getTradeBoard(...args),
       getMyTradeOffers: (...args: unknown[]) => getMyTradeOffers(...args),
@@ -153,6 +162,11 @@ async function loadStoreModule(demoMode: boolean) {
     decodeChunkPng: (...args: unknown[]) => decodeChunkPng(...args),
     decodeMaskPng: (...args: unknown[]) => decodeMaskPng(...args),
     pixelsToBitmap: (...args: unknown[]) => pixelsToBitmap(...args),
+  }));
+  openEventStream.mockReset().mockImplementation(() => ({ close: closeEventStream }));
+  closeEventStream.mockReset();
+  vi.doMock('../api/eventStream', () => ({
+    openEventStream: (...args: unknown[]) => openEventStream(...args),
   }));
   const { useWorldStore } = await import('./world');
   setActivePinia(createPinia());
@@ -294,7 +308,7 @@ describe('useWorldStore refreshArmies', () => {
     expect(getSettlement).not.toHaveBeenCalled();
   });
 
-  describe('on the live poll', () => {
+  describe('without a live poll', () => {
     afterEach(() => {
       vi.useRealTimers();
     });
@@ -311,39 +325,13 @@ describe('useWorldStore refreshArmies', () => {
       return { store, warn };
     }
 
-    it('startHudSync reads the armies every 4 s, with the live poll, and not every 2 s', async () => {
+    it('startHudSync reads the armies only through the stream, never on an interval', async () => {
       getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
       const { store, warn } = await startedStore();
 
       store.startHudSync();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(4000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(3);
-
-      store.stopHudSync();
-      await vi.advanceTimersByTimeAsync(20_000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(3);
-      warn.mockRestore();
-    });
-
-    it('a read still in flight is not started a second time by the next poll', async () => {
-      let resolveRead!: (v: unknown) => void;
-      getVisibleArmies.mockReset().mockImplementation(() => new Promise((resolve) => { resolveRead = resolve; }));
-      const { store, warn } = await startedStore();
-
-      store.startHudSync();
-      await vi.advanceTimersByTimeAsync(12_000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(1);
-
-      resolveRead(NO_ARMIES);
-      await vi.advanceTimersByTimeAsync(4000);
-      expect(getVisibleArmies).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(getVisibleArmies).not.toHaveBeenCalled();
 
       store.stopHudSync();
       warn.mockRestore();
@@ -935,6 +923,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: FAR_ISLAND.at.q,
@@ -972,6 +961,7 @@ describe('useWorldStore founding a settlement (live mode)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: NEAR_ISLAND.at.q,
@@ -1042,6 +1032,7 @@ describe('useWorldStore founding a settlement (L6b: persist before reconciling)'
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: ISLAND.at.q,
@@ -1212,8 +1203,8 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
 
     await store.refreshWorldSettlements();
 
-    expect(store.model.countBuildings('rival-near')).toBe(1);
-    expect(store.model.countBuildings('rival-far')).toBe(0);
+    expect(store.model.getTile(0, 0)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-near' });
+    expect(store.model.getTile(40, 40).buildingType).toBeUndefined();
   });
 
   it('paints every rival once the world map is active', async () => {
@@ -1228,8 +1219,8 @@ describe('useWorldStore refreshWorldSettlements (island-scoped painting)', () =>
 
     await store.refreshWorldSettlements();
 
-    expect(store.model.countBuildings('rival-near')).toBe(1);
-    expect(store.model.countBuildings('rival-far')).toBe(1);
+    expect(store.model.getTile(0, 0)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-near' });
+    expect(store.model.getTile(40, 40)).toMatchObject({ buildingType: 'longhouse', ownerId: 'rival-far' });
   });
 });
 
@@ -1253,6 +1244,27 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
     await store.refreshWorldSettlements();
     expect(store.model.getTile(3, 1).buildingType).toBeUndefined();
     expect(store.model.getTile(4, 1).buildingType).toBe('palisade');
+  });
+
+  it('hands the fetched claim holders to the model on every refresh and drops a settlement the next answer no longer names', async () => {
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    getClaimHolders.mockReset()
+      .mockResolvedValueOnce({ holders: [{ settlementId: 'rival-near', realmId: 'rival-near', runs: [{ q: 3, r: 1, length: 2 }] }] })
+      .mockResolvedValueOnce({ holders: [] });
+
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'me';
+
+    await store.refreshWorldSettlements();
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'me');
+    expect(store.model.holderOf(3, 1)).toBe('rival-near');
+    expect(store.model.holderOf(4, 1)).toBe('rival-near');
+    expect(store.model.holderOf(5, 1)).toBeUndefined();
+
+    await store.refreshWorldSettlements();
+    expect(store.model.holderOf(3, 1)).toBeUndefined();
   });
 
   // Regression: another own settlement drew no buildings until the player had opened it.
@@ -1346,6 +1358,7 @@ describe('useWorldStore refreshWorldSettlements (rival buildings)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 15,
       resources: {
         stock: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -1441,12 +1454,42 @@ describe('useWorldStore refreshPlotSuggestion (islandSettlements)', () => {
   });
 });
 
+describe('useWorldStore refreshPlotSuggestion (camps)', () => {
+  const suggestion = (islandId: string) => ({
+    islandId,
+    plot: { q: 0, r: 0 },
+    alternatives: [],
+    reserved: true,
+    reservedUntil: null,
+    islandSettlements: [],
+  });
+
+  it('reads the camps again when the suggested island changes, and not when it stays', async () => {
+    listSettlements.mockReset().mockResolvedValue([]);
+    getWorldCamps.mockReset().mockResolvedValue([]);
+    getPlotSuggestion.mockReset().mockResolvedValue(suggestion('island-a'));
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+
+    await store.refreshPlotSuggestion('player-1');
+    expect(getWorldCamps).toHaveBeenCalledTimes(1);
+
+    await store.refreshPlotSuggestion('player-1');
+    expect(getWorldCamps).toHaveBeenCalledTimes(1);
+
+    getPlotSuggestion.mockResolvedValue(suggestion('island-b'));
+    await store.refreshPlotSuggestion('player-1');
+    expect(getWorldCamps).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('useWorldStore refreshLiveSettlement (storage capacity)', () => {
   it('uses the backend capacity for hud.storageCap, not the synthetic longhouse-level guess', async () => {
     getSettlement.mockReset().mockResolvedValue({
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: 750, stone: 0, food: 0, iron: 0 },
@@ -2272,6 +2315,31 @@ describe('useWorldStore fetchFogOverview', () => {
     expect(store.fogOverviewBounds).toEqual({ minU: -64, minV: -128, maxU: -32, maxV: -80, width: 32, height: 48 });
   });
 
+  it('fetches once more when an event lands while a fetch is in flight', async () => {
+    resetOverviewMocks();
+    let resolveFirst!: (v: unknown) => void;
+    getFogOverview
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce({ notModified: true });
+    const store = await loadStoreModule(false);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+
+    const first = store.fetchFogOverview();
+    const during = store.fetchFogOverview(); // the event: the first fetch may have read before it
+    expect(getFogOverview).toHaveBeenCalledTimes(1);
+
+    resolveFirst({ notModified: false, etag: '"o1"', data: OVERVIEW });
+    await Promise.all([first, during]);
+
+    expect(getFogOverview).toHaveBeenCalledTimes(2);
+    expect(getFogOverview).toHaveBeenLastCalledWith('world-1', 'player-1', '"o1"');
+    // Not a latch: a single call afterwards is a single fetch.
+    getFogOverview.mockResolvedValueOnce({ notModified: true });
+    await store.fetchFogOverview();
+    expect(getFogOverview).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps the held overview on a 304 and sends the ETag it got', async () => {
     resetOverviewMocks();
     getFogOverview
@@ -2386,12 +2454,12 @@ describe('useWorldStore fetchFogOverview', () => {
     expect(getFogOverview).toHaveBeenLastCalledWith('world-2', 'player-1', null);
   });
 
-  describe('polling', () => {
+  describe('refetching', () => {
     afterEach(() => {
       vi.useRealTimers();
     });
 
-    it('is fetched once at start and then on its own 30 s interval, not on every live poll', async () => {
+    it('is not polled: a running HUD sync asks for the overview only through push events', async () => {
       vi.useFakeTimers();
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       resetOverviewMocks();
@@ -2402,20 +2470,10 @@ describe('useWorldStore fetchFogOverview', () => {
       store.ownerId = 'player-1';
 
       store.startHudSync();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(getFogOverview).toHaveBeenCalledTimes(1);
-
-      // Several live polls (4 s) pass without another overview request.
-      await vi.advanceTimersByTimeAsync(28_000);
-      expect(getFogChunks.mock.calls.length).toBeGreaterThan(3);
-      expect(getFogOverview).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(getFogOverview).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(getFogOverview).not.toHaveBeenCalled();
 
       store.stopHudSync();
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(getFogOverview).toHaveBeenCalledTimes(2);
       warn.mockRestore();
     });
   });
@@ -2570,7 +2628,7 @@ describe('useWorldStore fetchFogMask', () => {
     warn.mockRestore();
   });
 
-  // Regression: startHudSync polls this on a fixed LIVE_POLL_MS timer with no
+  // Regression: the demo fog poll runs on a fixed timer with no
   // regard for how long the previous fetch actually took — a fetch slower
   // than the poll interval (a slow network, or demo mode's own
   // refreshDemoFogMask CPU-bound bake — see that describe block below) used
@@ -2917,6 +2975,7 @@ describe('useWorldStore joinWorld', () => {
       id: 'settlement-42',
       realmId: 'settlement-42',
       linkedMemberIds: ['settlement-42'],
+      world: RUNNING_WORLD,
       ownerName: 'Astrid',
       name: "Astrid's realm",
       q: 3,
@@ -3082,37 +3141,103 @@ describe('useWorldStore poll failure reporting', () => {
     warn.mockRestore();
   });
 
-  it('startHudSync records a failing settlement poll under the "settlement" key', async () => {
+  it('a settlement refresh a push event started records its failure under the "settlement" key', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { store, connection } = await loadWithConnection();
     const failure = new Error('boom');
     getSettlement.mockReset().mockRejectedValue(failure);
     store.selectedSettlementId = 'settlement-1';
     store.ownerId = 'player-1';
+    store.worldId = 'world-1';
 
-    store.startHudSync();
-    await vi.waitFor(() => expect(connection.issues.settlement?.error).toBe(failure));
-    store.stopHudSync();
+    store.startEventStream();
+    const options = openEventStream.mock.calls.at(-1)![0] as { onEvent: (kind: string) => void };
+    options.onEvent('settlement');
+    await vi.waitFor(() => expect(connection.issues.settlement?.error).toBe(failure), { timeout: 2000 });
+    store.stopEventStream();
     warn.mockRestore();
   });
 
-  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
-  // "Checking your renown…" for anyone who had not opened it.
-  it('startHudSync loads the renown so the founding lock does not stay unknown', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('syncHud grows the shown renown by the reported rate and unlocks the founding once the threshold is reached', async () => {
+    vi.useFakeTimers();
     const { store } = await loadWithConnection();
-    const renown = { total: 400, requiredForNextSettlement: 300, canFoundAnother: true };
     const { useAuthStore } = await import('./auth');
     useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
-    getRenown.mockReset().mockResolvedValue(renown);
+    getRenown.mockReset().mockResolvedValue({
+      total: 100,
+      settlementCount: 1,
+      requiredForNextSettlement: 130,
+      canFoundAnother: false,
+      perHour: 20,
+      pendingFeastRenown: 0,
+    });
     store.worldId = 'world-1';
-    store.ownerId = 'player-1';
+    await store.refreshRenown();
+    expect(store.hud.renown?.total).toBe(100);
 
-    store.startHudSync();
-    await vi.waitFor(() => expect(store.hud.renown).toEqual(renown));
-    expect(getRenown).toHaveBeenCalledWith('world-1');
-    store.stopHudSync();
-    warn.mockRestore();
+    vi.setSystemTime(Date.now());
+    const base = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(base + 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(120);
+    expect(store.hud.renown?.canFoundAnother).toBe(false);
+
+    vi.spyOn(performance, 'now').mockReturnValue(base + 2 * 3_600_000);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(140);
+    expect(store.hud.renown?.canFoundAnother).toBe(true);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('syncHud freezes the shown renown while the world is paused and goes on from there when it runs again', async () => {
+    vi.useFakeTimers();
+    const { store } = await loadWithConnection();
+    const { useAuthStore } = await import('./auth');
+    useAuthStore().user = { id: 'u1', userName: 'astrid', role: 'player', status: 'active', displayName: null, isPremium: false, preferredLocale: null };
+    getRenown.mockReset().mockResolvedValue({
+      total: 100,
+      settlementCount: 1,
+      requiredForNextSettlement: 1000,
+      canFoundAnother: false,
+      perHour: 20,
+      pendingFeastRenown: 0,
+    });
+    store.worldId = 'world-1';
+    store.selectedSettlementId = 'settlement-1';
+    await store.refreshRenown();
+
+    const base = performance.now();
+    const hour = 3_600_000;
+    const now = vi.spyOn(performance, 'now');
+    const settlement = {
+      id: 'settlement-1', realmId: 'settlement-1', linkedMemberIds: ['settlement-1'], longhouseLevel: 1, buildings: [], queue: [],
+      garrison: [], garrisonSpots: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
+      resources: { stock: {}, ratePerHour: {}, capacity: {}, reserved: {} },
+      construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
+    };
+    const apply = (running: boolean) =>
+      store.applySettlementResponse({
+        ...settlement,
+        world: { ...RUNNING_WORLD, state: running ? 'running' : 'paused', running },
+      } as never);
+
+    // Half an hour runs, then the world is paused for ten hours: the shown figure stays where the pause caught it.
+    now.mockReturnValue(base + hour / 2);
+    apply(false);
+    now.mockReturnValue(base + 10 * hour);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(110);
+
+    // It runs again: only the time that really ran counts.
+    apply(true);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(110);
+    now.mockReturnValue(base + 11 * hour);
+    store.syncHud();
+    expect(store.hud.renown?.total).toBeCloseTo(130);
+    vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('drops a renown answer that lands after the player switched worlds', async () => {
@@ -3175,6 +3300,7 @@ describe('useWorldStore claimQuest (onboarding quests)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 2,
       resources: {
         stock: { wood, stone: 0, food: 0, iron: 0 },
@@ -3404,6 +3530,7 @@ describe('useWorldStore queueBuildOptimistic (W3)', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: overrides.wood ?? 500, stone: 300, food: 200, iron: 0 },
@@ -3733,6 +3860,7 @@ describe('useWorldStore live realm membership', () => {
       id: 'settlement-1',
       realmId: 'settlement-1',
       linkedMemberIds: ['settlement-1'],
+      world: RUNNING_WORLD,
       longhouseLevel: 1,
       resources: {
         stock: { wood: 0, stone: 0, food: 0, iron: 0 },
@@ -3763,7 +3891,7 @@ describe('useWorldStore linked realms', () => {
   const emptyRes = { wood: 0, stone: 0, food: 0, iron: 0 };
   function response(id: string, realmId: string, linkedMemberIds: string[]) {
     return {
-      id, realmId, linkedMemberIds, name: 'Realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1',
+      id, realmId, linkedMemberIds, world: RUNNING_WORLD, name: 'Realm', ownerName: 'Astrid', q: 0, r: 0, longhouseLevel: 1, islandId: 'island-1',
       resources: { stock: { ...emptyRes }, ratePerHour: { ...emptyRes }, capacity: { ...emptyRes }, reserved: { ...emptyRes } },
       construction: { slots: 2, slotsUsed: 0, maxWaitingOrders: 0, waitingOrders: 0, maxOrdersPerHex: 1, towerLimit: 0, towersHeld: 0 },
       buildings: [], queue: [], garrison: [], trainingQueue: [], runes: [], feast: null, nextFeast: null, quests: [],
@@ -4772,5 +4900,342 @@ describe('useWorldStore setFieldOrderMission', () => {
     store.setFieldOrderMission('found');
 
     expect(store.fieldOrderDraft!.mission).toBe('move');
+  });
+});
+
+describe('useWorldStore push stream', () => {
+  async function started() {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.useFakeTimers();
+    const store = await loadStoreModule(false);
+    const { useConnectionStatusStore } = await import('./connectionStatus');
+    const refreshes = {
+      armies: vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined),
+      settlement: vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined),
+      otherRealms: vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined),
+      worldSettlements: vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined),
+      trade: vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined),
+      camps: vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined),
+      renown: vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined),
+    };
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    const reportsRefresh = vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.startEventStream();
+    const options = openEventStream.mock.calls[0][0] as {
+      worldId: string;
+      ownerId: string;
+      onEvent: (kind: string) => void;
+      onConnected: () => void;
+      onConnectFailed: (err: unknown) => void;
+    };
+    return { store, options, refreshes, reportsRefresh, connection: useConnectionStatusStore(), warn };
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('opens the stream for the current world and owner', async () => {
+    const { options, warn } = await started();
+    expect(options.worldId).toBe('world-1');
+    expect(options.ownerId).toBe('player-1');
+    warn.mockRestore();
+  });
+
+  it.each([
+    ['armies', 'armies'],
+    ['foreignArmies', 'armies'],
+    ['renown', 'renown'],
+    ['trade', 'trade'],
+    ['worldSettlements', 'worldSettlements'],
+    ['camps', 'camps'],
+  ] as const)('a %s event refreshes only %s', async (kind, target) => {
+    const { options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent(kind);
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === target ? 1 : 0);
+    }
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a worldSettlements event refetches the claim holders', async () => {
+    const { store, options, refreshes, warn } = await started();
+    refreshes.worldSettlements.mockRestore();
+    listSettlements.mockReset().mockResolvedValue([]);
+    listRivalBuildings.mockReset().mockResolvedValue([]);
+    getClaimHolders.mockReset().mockResolvedValue({ holders: [] });
+    expect(getClaimHolders).not.toHaveBeenCalled();
+
+    options.onEvent('worldSettlements');
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(getClaimHolders).toHaveBeenCalledWith('world-1', 'player-1');
+    expect(store.worldId).toBe('world-1');
+    warn.mockRestore();
+  });
+
+  it('a settlement event refreshes the own realm and the other realms, nothing else', async () => {
+    const { options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('settlement');
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) {
+      expect(spy, name).toHaveBeenCalledTimes(name === 'settlement' || name === 'otherRealms' ? 1 : 0);
+    }
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  // Regression: hud.renown was only loaded by the Town Square modal, so the map's founding bubble stayed on
+  // "Checking your renown…" for anyone who had not opened it. The stream's resync on connect loads it now (no poll).
+  it('the stream loads the renown so the founding lock does not stay unknown', async () => {
+    const { options, refreshes, warn } = await started();
+    options.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.renown).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a reports event reloads the reports', async () => {
+    const { options, reportsRefresh, warn } = await started();
+    options.onEvent('reports');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reportsRefresh).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('a burst of the same event is one refresh', async () => {
+    const { options, refreshes, warn } = await started();
+    for (let i = 0; i < 5; i++) options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('resync refreshes everything', async () => {
+    const { store, options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(500);
+    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).toHaveBeenCalledTimes(1);
+    expect(reportsRefresh).toHaveBeenCalledTimes(1);
+    expect(store.fetchFogMask).toHaveBeenCalled();
+    expect(store.fetchFogOverview).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('an event that arrives while its refresh runs triggers one more refresh', async () => {
+    const { store, options, refreshes, warn } = await started();
+    let finish!: () => void;
+    refreshes.trade.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).toHaveBeenCalledTimes(1);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(refreshes.trade).toHaveBeenCalledTimes(2);
+    store.stopEventStream();
+    warn.mockRestore();
+  });
+
+  it('reports the stream health under the key stream', async () => {
+    const { options, connection, warn } = await started();
+    const failure = new Error('down');
+    options.onConnectFailed(failure);
+    expect(connection.issues.stream?.error).toBe(failure);
+    options.onConnected();
+    expect(connection.issues.stream).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('stopEventStream closes the stream and clears its health', async () => {
+    const { store, options, connection, refreshes, warn } = await started();
+    options.onConnectFailed(new Error('down'));
+    store.stopEventStream();
+    expect(closeEventStream).toHaveBeenCalledTimes(1);
+    expect(connection.issues.stream).toBeUndefined();
+    options.onEvent('trade');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(refreshes.trade).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('startHudSync opens the stream and stopHudSync closes it; nothing is read on a timer', async () => {
+    const { store, refreshes, warn } = await started();
+    store.stopEventStream();
+    openEventStream.mockClear();
+    store.startHudSync();
+    expect(openEventStream).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(120_000);
+    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).not.toHaveBeenCalled();
+    expect(store.fetchFogMask).not.toHaveBeenCalled();
+    expect(store.fetchFogOverview).not.toHaveBeenCalled();
+    store.stopHudSync();
+    expect(closeEventStream).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('a fog event refetches the fog window and the fog overview, nothing else', async () => {
+    const { store, options, refreshes, reportsRefresh, warn } = await started();
+    options.onEvent('fog');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+    expect(store.fetchFogOverview).toHaveBeenCalledTimes(1);
+    for (const [name, spy] of Object.entries(refreshes)) expect(spy, name).not.toHaveBeenCalled();
+    expect(reportsRefresh).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('an armies event also refetches the fog overview and window, a foreignArmies event neither', async () => {
+    const { store, options, warn } = await started();
+    options.onEvent('foreignArmies');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.fetchFogOverview).not.toHaveBeenCalled();
+    expect(store.fetchFogMask).not.toHaveBeenCalled();
+    options.onEvent('armies');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.fetchFogOverview).toHaveBeenCalledTimes(1);
+    // The trail timer may have fired before the server flipped the leg's last hex: the event asks again (and reruns when busy).
+    expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+    expect(store.fetchFogMask).toHaveBeenCalledWith(true);
+    warn.mockRestore();
+  });
+
+  describe('the fog trail timer', () => {
+    const T0 = Date.parse('2026-01-01T00:00:00Z');
+
+    // A 4-hex walk of one hour: with no schedule the edges are crossed at the midpoints, +10, +30 and +50 minutes.
+    function walker(extra: Record<string, unknown> = {}) {
+      return {
+        id: 'a1',
+        atHome: false,
+        supporting: false,
+        movement: {
+          path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }],
+          departedAt: new Date(T0).toISOString(),
+          arrivesAt: new Date(T0 + 3_600_000).toISOString(),
+        },
+        ...extra,
+      };
+    }
+
+    async function armed() {
+      const ctx = await started();
+      vi.setSystemTime(T0);
+      ctx.store.startHudSync();
+      ctx.store.fogWindow = ORIGIN_WINDOW as never;
+      ctx.store.ownArmies = [walker()] as never;
+      (ctx.store.fetchFogMask as ReturnType<typeof vi.fn>).mockClear();
+      return ctx;
+    }
+
+    it('refetches the fog window at the next edge crossing of an own army, then at the one after', async () => {
+      const { store, warn } = await armed();
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(9 * 60_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(20 * 60_000);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(2);
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
+    it('refetches a moment after the crossing, not at it', async () => {
+      const { store, warn } = await armed();
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
+    it('fires at the crossing on server time when the client clock runs ahead', async () => {
+      const { store, warn } = await armed();
+      // The client clock is 5 minutes ahead of the server: the first crossing (server +10 min) is 15 minutes away, not 10.
+      const { noteServerTime, resetServerClock } = await import('../lib/time/serverClock');
+      noteServerTime(T0 - 5 * 60_000, T0);
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(14 * 60_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      resetServerClock();
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
+    it('keeps at least one second between two refetches', async () => {
+      const { store, warn } = await armed();
+      // Two crossings 500 ms apart (+250 ms and +750 ms).
+      store.ownArmies = [walker({
+        movement: {
+          path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
+          departedAt: new Date(T0).toISOString(),
+          arrivesAt: new Date(T0 + 1000).toISOString(),
+        },
+      })] as never;
+      store.armFogTrailTimer();
+      // The first crossing (+250 ms) is fetched 250 ms after it, at +500 ms.
+      await vi.advanceTimersByTimeAsync(600);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      store.armFogTrailTimer();
+      // The second (+750 ms, fetched at +1000 ms) waits for the one-second gap: +1500 ms.
+      await vi.advanceTimersByTimeAsync(600);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(store.fetchFogMask).toHaveBeenCalledTimes(2);
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
+    it('is re-armed by refreshArmies', async () => {
+      const { store, refreshes, warn } = await armed();
+      refreshes.armies.mockRestore();
+      store.selectedSettlementId = 'open';
+      const armSpy = vi.spyOn(store, 'armFogTrailTimer');
+      getVisibleArmies.mockReset().mockResolvedValue(NO_ARMIES);
+      await store.refreshArmies();
+      expect(armSpy).toHaveBeenCalled();
+      store.stopHudSync();
+      warn.mockRestore();
+    });
+
+    it('arms nothing for an army that stays at home, a leg outside the window or after stopHudSync', async () => {
+      const { store, warn } = await armed();
+      store.ownArmies = [walker({ atHome: true })] as never;
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+
+      store.ownArmies = [walker()] as never;
+      store.armFogTrailTimer();
+      store.stopHudSync();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      store.armFogTrailTimer();
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(store.fetchFogMask).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+  });
+
+  it('opens no stream in demo mode', async () => {
+    const store = await loadStoreModule(true);
+    store.worldId = 'world-1';
+    store.ownerId = 'player-1';
+    store.startEventStream();
+    expect(openEventStream).not.toHaveBeenCalled();
   });
 });

@@ -49,13 +49,28 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                     army.UserId = userId;
                 }
 
+                await MoveClaimCoverageAsync(
+                    PlayerRealms.PlayerKey(SystemUserIds.Abandoned, existingOwnerId),
+                    PlayerRealms.PlayerKey(userId, existingOwnerId),
+                    cancellationToken).ConfigureAwait(false);
+
+                // The settlements' realm (PlayerKey) changed with their owner: the resolved claims readers hold are stale. The worlds'
+                // claim versions change in the same save as the moved rows (the version is a concurrency token, so a writer of the
+                // same world in between makes the save conflict and the claim re-runs below).
+                var worldIds = toClaim.Select(s => s.WorldId).Distinct().ToList();
+                foreach (var state in await worldDb.WorldClaimStates
+                    .Where(s => worldIds.Contains(s.WorldId))
+                    .ToListAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    state.Version = Guid.NewGuid();
+                }
+
                 await worldDb.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
                 // RealmDirectory's per-settlement and per-(world,owner) cache entries for every settlement just
                 // claimed are stale once this commits (UserId changed from Abandoned to this account): flush each
                 // affected world so the next lookup re-reads the claimed row. Deferred to after the commit: inside a
                 // unit of work a concurrent read in between would re-cache the stale Abandoned ownership.
-                var worldIds = toClaim.Select(s => s.WorldId).Distinct().ToList();
                 foreach (var worldId in worldIds)
                 {
                     worldDb.OnCommitted(() => RealmDirectory.InvalidateWorld(worldId));
@@ -68,8 +83,52 @@ public sealed class GuestIslandClaim(WorldDbContext worldDb)
                 // Inside a unit of work the failed save ran in the world context's lazy transaction, which Postgres
                 // has aborted: roll it back so the next attempt opens a fresh one.
                 await worldDb.RollbackUnitOfWorkAsync().ConfigureAwait(false);
-                worldDb.ChangeTracker.Clear();
+                worldDb.ClearTracking();
             }
+        }
+    }
+
+    /// <summary>
+    /// The realm keeps its claim times when its key changes from the guest owner to the account
+    /// (<c>docs/tech/realm-claims.md</c>, "Storage"): every coverage row of <paramref name="fromKey"/> moves to
+    /// <paramref name="toKey"/>. Where the account already has a row on the same hex, the earlier time stays.
+    /// </summary>
+    private async Task MoveClaimCoverageAsync(string fromKey, string toKey, CancellationToken cancellationToken)
+    {
+        var rows = await worldDb.RealmClaimCoverage
+            .Where(r => r.PlayerKey == fromKey)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        var worldIds = rows.Select(r => r.WorldId).Distinct().ToList();
+        var existing = (await worldDb.RealmClaimCoverage
+                .Where(r => r.PlayerKey == toKey && worldIds.Contains(r.WorldId))
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false))
+            .ToDictionary(r => (r.WorldId, r.IslandId, r.Q, r.R));
+
+        foreach (var row in rows)
+        {
+            worldDb.RealmClaimCoverage.Remove(row);
+            if (existing.TryGetValue((row.WorldId, row.IslandId, row.Q, row.R), out var target))
+            {
+                if (row.Since < target.Since)
+                {
+                    target.Since = row.Since;
+                }
+
+                target.Held |= row.Held;
+                continue;
+            }
+
+            worldDb.RealmClaimCoverage.Add(new RealmClaimCoverageEntity
+            {
+                WorldId = row.WorldId, IslandId = row.IslandId, PlayerKey = toKey, Q = row.Q, R = row.R, Since = row.Since, Held = row.Held,
+            });
         }
     }
 }

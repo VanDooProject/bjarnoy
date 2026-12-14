@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// The left pane of the Messages window: every conversation of the player, newest first (stores/messages.ts), with the open one
-// highlighted and a "Load more" for older pages. A row opens that conversation; the caller decides how.
+// The left pane of the Messages window: every conversation of the player (guild chat, groups, direct chats in one list), newest
+// message first (stores/messages.ts), with the open one highlighted and a "Load more" for older pages. A row opens that conversation; the caller decides how.
 import { onMounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { MessageSchema } from '../../i18n/schema';
@@ -8,7 +8,7 @@ import { useMessagesStore } from '../../stores/messages';
 import ConversationRow from './ConversationRow.vue';
 
 defineProps<{ selectedId: string | null }>();
-defineEmits<{ open: [userId: string] }>();
+defineEmits<{ open: [conversationId: string] }>();
 
 const { t } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
 const messages = useMessagesStore();
@@ -25,10 +25,10 @@ onMounted(() => void messages.load());
     <template v-else>
       <ConversationRow
         v-for="conversation in messages.items"
-        :key="conversation.otherUserId"
+        :key="conversation.id"
         :conversation="conversation"
-        :selected="conversation.otherUserId === selectedId"
-        @open="$emit('open', conversation.otherUserId)"
+        :selected="conversation.id === selectedId"
+        @open="$emit('open', conversation.id)"
       />
       <p v-if="messages.failed" class="note error">{{ t('messages.loadError') }}</p>
       <button v-if="messages.hasMore" type="button" class="more" :disabled="messages.loadingMore" data-testid="conversation-load-more" @click="messages.loadMore()">

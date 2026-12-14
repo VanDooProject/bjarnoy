@@ -7,6 +7,7 @@ using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Players;
+using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.Services.PlotReservations;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -209,6 +210,7 @@ public sealed class SettlementService(
     CampService campService,
     ConcurrentWriteExecutor concurrentWriteExecutor,
     LinkedGroupLoader groups,
+    WorldClaims worldClaims,
     IPlayerDirectory players,
     ILogger<SettlementService> logger)
 {
@@ -260,6 +262,7 @@ public sealed class SettlementService(
     private readonly CampService _campService = campService;
     private readonly ConcurrentWriteExecutor _concurrentWriteExecutor = concurrentWriteExecutor;
     private readonly LinkedGroupLoader _groups = groups;
+    private readonly WorldClaims _worldClaims = worldClaims;
     private readonly IPlayerDirectory _players = players;
     private readonly ILogger<SettlementService> _logger = logger;
 
@@ -375,7 +378,7 @@ public sealed class SettlementService(
         // Only a candidate clearing both phases against every neighbour is
         // accepted.
         var neighbours = await _dbContext.Settlements
-            .Where(s => s.WorldId == worldId && s.IslandId == islandId)
+            .Where(s => s.WorldId == worldId)
             .Select(s => new
             {
                 s.Id,
@@ -389,14 +392,18 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken).ConfigureAwait(false);
 
         // A neighbour's towers can be connected through another settlement of the same player (the chain rule), so its
-        // claim discs come from the whole realm, not from the one settlement alone.
+        // claim discs come from the whole realm, not from the one settlement alone: the active discs of the stored claims.
         var neighbourRows = neighbours
             .Select(n => new PlayerRealms.Row(
                 n.Id, n.UserId, n.OwnerId, n.IslandId, new HexCoord(n.CentreQ, n.CentreR),
                 [.. n.Buildings.Select(b => new PlacedBuilding(new HexCoord(b.Q, b.R), b.Type, b.Level))]))
             .ToList();
-        var neighbourRealms = PlayerRealms.Resolve(neighbourRows);
-        var snapshots = neighbourRows.Select(n => new Founding.NeighbourSnapshot(
+        // The claims resolve over the whole world (realms of other islands compete too); only this island's settlements are neighbours.
+        var neighbourRealms = (await PlayerRealms.ResolveStoredAsync(
+            _dbContext, worldId, neighbourRows,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            giants: null, cancellationToken).ConfigureAwait(false)).Realms;
+        var snapshots = neighbourRows.Where(n => n.IslandId == islandId).Select(n => new Founding.NeighbourSnapshot(
             n.Centre, n.Buildings, neighbourRealms[n.Id].DiscsOf(n.Id)));
 
         switch (Founding.CheckSpacing(coord, snapshots, MinimumSpacing, FoundingSafetyMargin))
@@ -437,7 +444,7 @@ public sealed class SettlementService(
             FoundedAt = now,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -445,9 +452,16 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.Longhouse, 1)],
             Resources = ResourcePool.Create(
                 BuildingCatalogue.FoundingStock, production, capacity, now),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+
+        // The new realm's coverage rows, at the founding instant, saved together with the settlement.
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId,
+            new RealmKey(PlayerRealms.PlayerKey(settlement.UserId, ownerId), islandId), founded.AsRealmSettlement(), now,
+            cancellationToken).ConfigureAwait(false);
 
         try
         {
@@ -459,6 +473,7 @@ public sealed class SettlementService(
             // twice). The unique indexes are what actually decided it, so
             // re-read to see which one before reporting it as such.
             _dbContext.Entry(settlement).State = EntityState.Detached;
+            _worldClaims.Discard();
 
             if (await PlotTakenAsync(worldId, coord, cancellationToken).ConfigureAwait(false))
             {
@@ -529,7 +544,7 @@ public sealed class SettlementService(
             FoundedAt = now,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -539,9 +554,13 @@ public sealed class SettlementService(
             SpotStacks = [.. startingGarrison.Select(g => new SpotStack(coord, g.Type, g.Count))],
             // What the convoy carried in its loot is added to the founding stock, as far as the new storage holds it.
             Resources = ResourcePool.Create(BuildingCatalogue.FoundingStock + convoyLoot, production, capacity, now),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId, new RealmKey(PlayerRealms.PlayerKey(userId, ownerId), islandId), founded.AsRealmSettlement(), now,
+            cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The new longhouse may reach buildings of the player's other settlements on the island that stood outside the realm,
@@ -609,7 +628,7 @@ public sealed class SettlementService(
             FoundedAt = completedAt,
         };
 
-        settlement.ApplyDomain(new Settlement
+        var founded = new Settlement
         {
             Id = settlement.Id,
             Name = name,
@@ -617,9 +636,13 @@ public sealed class SettlementService(
             Buildings = [new PlacedBuilding(coord, BuildingType.BeachCamp, 1)],
             SpotStacks = [.. garrison.Select(s => new SpotStack(coord, s.Type, s.Count))],
             Resources = ResourcePool.Create(materials + new ResourceAmounts(0, 0, Math.Max(0, food), 0), production, capacity, completedAt),
-        });
+        };
+        settlement.ApplyDomain(founded);
 
         _dbContext.Settlements.Add(settlement);
+        await _worldClaims.FoundAsync(
+            worldId, settlement.Id, ownerId, new RealmKey(PlayerRealms.PlayerKey(userId, ownerId), islandId), founded.AsRealmSettlement(), completedAt,
+            cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         // The camp may touch one of the player's realms: it then joins their shared stock.
@@ -653,7 +676,10 @@ public sealed class SettlementService(
     public async Task<IReadOnlyList<(HexCoord Centre, int Radius)>> GetForeignClaimDiscsAsync(
         Guid worldId, Guid foundingUserId, string foundingOwnerId, CancellationToken cancellationToken = default)
     {
-        var realms = await PlayerRealms.ForWorldAsync(_dbContext, worldId, cancellationToken).ConfigureAwait(false);
+        var realms = await PlayerRealms.ForWorldAsync(
+            _dbContext, worldId,
+            await PlayerRealms.GameNowAsync(_dbContext, worldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
         // Anonymous players all share one system user, so "own" is the player key the realm grouping uses, not the user id.
         var founder = PlayerRealms.PlayerKey(foundingUserId, foundingOwnerId);
         var owners = await _dbContext.Settlements
@@ -1129,9 +1155,12 @@ public sealed class SettlementService(
     /// The chain-rule realm (<see cref="ConnectedRealm"/>) of <paramref name="settled"/> and the same player's other
     /// settlements on its island: which towers are connected and which ground the player's realm covers.
     /// </summary>
-    public Task<ConnectedRealm> LoadRealmAsync(
+    public async Task<ConnectedRealm> LoadRealmAsync(
         SettlementEntity entity, Settlement settled, CancellationToken cancellationToken = default) =>
-        PlayerRealms.ForSettlementAsync(_dbContext, entity, settled, cancellationToken);
+        await PlayerRealms.ForSettlementAsync(
+            _dbContext, entity, settled,
+            await PlayerRealms.GameNowAsync(_dbContext, entity.WorldId, _timeProvider.GetUtcNow(), cancellationToken).ConfigureAwait(false),
+            cancellationToken).ConfigureAwait(false);
 
     /// <summary>Queues a build, charging for it up front.</summary>
     public async Task<BuildResult> QueueBuildAsync(
@@ -1566,6 +1595,7 @@ public sealed class SettlementService(
         }
 
         settlement.Name = name;
+        _dbContext.Outbox.Add(settlement.WorldId, settlement.OwnerId, PushKind.Settlement);
         await session.WriteBackAsync(cancellationToken).ConfigureAwait(false);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
@@ -1664,6 +1694,8 @@ public sealed class SettlementService(
         var after = before.TransitionTo(state, _timeProvider.GetUtcNow(), grace);
         world.ApplyClock(after);
 
+        // Pausing or resuming moves every countdown of the world.
+        _dbContext.Outbox.AddBroadcast(worldId, PushKind.Resync);
         await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogInformation(
@@ -1843,6 +1875,19 @@ public sealed class SettlementService(
     }
 
     /// <summary>
+    /// Resolves <paramref name="worldId"/>'s claims at <paramref name="at"/> and saves the coverage rows and version when they changed:
+    /// for a change to the world's settlements that no settled group carries (a settlement that ended with its whole realm), so its
+    /// claim leaves the stored rows at the instant it ended.
+    /// </summary>
+    public async Task RecomputeClaimsAsync(Guid worldId, DateTimeOffset at, CancellationToken cancellationToken = default)
+    {
+        if (await _worldClaims.RecomputeWorldAsync(worldId, at, cancellationToken).ConfigureAwait(false))
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
     /// Brings the realm state (<see cref="Settlement.ApplyRealmState"/>) of every settlement of the player that owns
     /// <paramref name="settlementId"/> on its island up to the game clock now, and saves: the hook for a change that moved the
     /// realm (a tower burnt or sieged, a building placed or razed, a level set, a founding), so buildings that just fell outside
@@ -1940,7 +1985,7 @@ public sealed class SettlementService(
             {
                 var giants = await LoadGiantIndexAsync(world.Id, cancellationToken).ConfigureAwait(false);
 
-                // Buildings that belong to no one first: the ones a realm reaches go to the oldest settlement covering them (its realm step
+                // Buildings that belong to no one first: the ones a realm reaches go to the holder settlement of the realm that holds their hex (its realm step
                 // is due below, so it is applied in this same pass), the others lose a level per interval.
                 if (await OwnerlessBuildingSweep.AnyAsync(_dbContext, world.Id, cancellationToken).ConfigureAwait(false))
                 {
@@ -1948,7 +1993,7 @@ public sealed class SettlementService(
                         async ct => (await OwnerlessBuildingSweep.RunAsync(
                             _dbContext, world.Id, giants, clock.ToGameTime(wall), world.SpeedFactor, decay: true, ct).ConfigureAwait(false)).Count,
                         cancellationToken).ConfigureAwait(false);
-                    _dbContext.ChangeTracker.Clear();
+                    _dbContext.ClearTracking();
                 }
 
                 var due = await PlayerRealms.DueForRealmStepAsync(
@@ -1982,18 +2027,18 @@ public sealed class SettlementService(
                     }
                     finally
                     {
-                        _dbContext.ChangeTracker.Clear();
+                        _dbContext.ClearTracking();
                     }
                 }
             }
             catch (DbUpdateConcurrencyException ex)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogInformation(ex, "Realm sweep in world {WorldId} lost a write race; will retry next sweep.", world.Id);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                _dbContext.ChangeTracker.Clear();
+                _dbContext.ClearTracking();
                 _logger.LogError(ex, "Realm sweep in world {WorldId} failed; will retry next sweep.", world.Id);
             }
         }
