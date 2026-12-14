@@ -236,6 +236,14 @@ if (initialCameraView) {
     },
   );
 }
+// The renderer frames the settlement while it mounts, before `canvasRef.renderer` is set, so `onCameraChange` misses that
+// frame: note the view as soon as the renderer is there, so the subscribed islands are complete when the page's first reads settle.
+watch(
+  () => canvasRef.value?.renderer,
+  (renderer) => {
+    if (renderer) world.noteCameraView(renderer.cameraFrame);
+  },
+);
 function onFogDebugChange() {
   canvasRef.value?.renderer?.forceRebuild();
 }
