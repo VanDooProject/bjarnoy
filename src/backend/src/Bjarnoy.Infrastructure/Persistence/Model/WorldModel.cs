@@ -103,6 +103,9 @@ internal static class WorldModel
             // child-row-only changes.
             settlement.Property(s => s.Version).IsConcurrencyToken();
 
+            // Read and written through the property: an unset value is the settlement's own id.
+            settlement.Property(s => s.RealmId).UsePropertyAccessMode(PropertyAccessMode.Property);
+
             // One settlement per hex per world: two players cannot found on the
             // same plot, and the database is what makes that a race-proof rule
             // rather than a check-then-act.
