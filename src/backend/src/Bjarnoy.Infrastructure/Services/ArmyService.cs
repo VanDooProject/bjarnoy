@@ -8,6 +8,7 @@ using Bjarnoy.Domain.Units;
 using Bjarnoy.Domain.World;
 using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
+using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.Infrastructure.Push;
 using Bjarnoy.Infrastructure.World;
 using Microsoft.EntityFrameworkCore;
@@ -119,7 +120,7 @@ public sealed class ArmyService(
     TimeProvider timeProvider,
     SettlementService settlementService,
     RenownService renownService,
-    AuthService authService,
+    IPlayerDirectory players,
     FieldBattleService fieldBattleService,
     CampService campService,
     CampAmbushService campAmbushService,
@@ -141,7 +142,7 @@ public sealed class ArmyService(
     private readonly List<(Guid WorldId, DateTimeOffset At)> _endedSettlements =
         dbContext.ClearedWithTracking(new List<(Guid WorldId, DateTimeOffset At)>(), l => l.Clear());
     private readonly RenownService _renownService = renownService;
-    private readonly AuthService _authService = authService;
+    private readonly IPlayerDirectory _players = players;
     private readonly FieldBattleService _fieldBattleService = fieldBattleService;
     private readonly CampService _campService = campService;
     private readonly CampAmbushService _campAmbushService = campAmbushService;
@@ -1069,12 +1070,12 @@ public sealed class ArmyService(
     }
 
     /// <summary>
-    /// Whether the caller has a premium account, live via <see cref="AuthService.GetIsPremiumAsync"/> like
-    /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
+    /// Whether the caller has a premium account, read live from the account (once per request, see <see cref="IPlayerDirectory"/>)
+    /// like <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>; an anonymous caller is never premium.
     /// </summary>
     private async Task<bool> IsPremiumAsync(Guid? callerUserId, CancellationToken cancellationToken) =>
         callerUserId is { } userId
-        && await _authService.GetIsPremiumAsync(userId, cancellationToken).ConfigureAwait(false) == true;
+        && (await _players.FindAsync(userId, cancellationToken).ConfigureAwait(false))?.IsPremiumAt(_timeProvider.GetUtcNow()) == true;
 
     /// <summary>
     /// Whether the player never explored a hex, for the waypoints (and a plain Move's destination) a route names that are off-terrain for
@@ -1129,7 +1130,7 @@ public sealed class ArmyService(
     /// </param>
     /// <param name="callerUserId">
     /// The authenticated caller's id, if any — resolved to a live premium
-    /// flag via <see cref="AuthService.GetIsPremiumAsync"/>, same as
+    /// flag via <see cref="IsPremiumAsync"/>, same as
     /// <see cref="Bjarnoy.Api.Auth.PremiumUserEndpointFilter"/>. An anonymous
     /// caller (<see langword="null"/>) is never premium — ordinary game
     /// actions (a free "move on" with no waypoints) still work for them, only

@@ -2,7 +2,9 @@ using Bjarnoy.Infrastructure.Entities;
 using Bjarnoy.Infrastructure.Persistence;
 using Bjarnoy.Infrastructure.Players;
 using Bjarnoy.TestSupport;
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace Bjarnoy.Infrastructure.Tests.Players;
 
@@ -33,7 +35,8 @@ public sealed class UserPlayerDirectoryTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private async Task<UserEntity> SeedAsync(string name, string? displayName = null, bool premium = false, DateTimeOffset? premiumUntil = null)
+    private async Task<UserEntity> SeedAsync(
+        string name, string? displayName = null, bool premium = false, DateTimeOffset? premiumUntil = null, UserStatus status = UserStatus.Active)
     {
         var user = new UserEntity
         {
@@ -45,6 +48,7 @@ public sealed class UserPlayerDirectoryTests : IDisposable
             RenownSettledAt = DateTimeOffset.UnixEpoch,
             IsPremium = premium,
             PremiumUntil = premiumUntil,
+            Status = status,
         };
         _db.Users.Add(user);
         await _db.SaveChangesAsync(Ct);
@@ -166,5 +170,94 @@ public sealed class UserPlayerDirectoryTests : IDisposable
         await _directory.AddPremiumDaysAsync(Guid.CreateVersion7(), 14, Now, Ct);
 
         Assert.False(_db.ChangeTracker.HasChanges());
+    }
+
+    [Fact]
+    public async Task Carries_the_account_status()
+    {
+        var banned = await SeedAsync("ole", status: UserStatus.Banned);
+        var active = await SeedAsync("pia");
+
+        var found = await _directory.GetAsync([banned.Id, active.Id], Ct);
+
+        Assert.Equal(UserStatus.Banned, found[banned.Id].Status);
+        Assert.Equal(UserStatus.Active, found[active.Id].Status);
+    }
+
+    [Fact]
+    public async Task Reads_each_account_once_per_request_misses_included()
+    {
+        var a = await SeedAsync("quin");
+        var b = await SeedAsync("rua");
+        var missing = Guid.NewGuid();
+        var (db, reads) = CountingContext();
+        await using var _ = db;
+        var directory = new UserPlayerDirectory(db);
+
+        await directory.FindAsync(a.Id, Ct);
+        await directory.FindAsync(a.Id, Ct);
+        await directory.FindAsync(missing, Ct);
+        Assert.Null(await directory.FindAsync(missing, Ct));
+        Assert.Equal(2, reads.Count);
+
+        // Only the id not read yet goes to the database.
+        var found = await directory.GetAsync([a.Id, b.Id, missing], Ct);
+        Assert.Equal(3, reads.Count);
+        Assert.Equal([a.Id, b.Id], found.Keys.Order());
+        Assert.True(await directory.AllExistAsync([a.Id, b.Id], Ct));
+        Assert.False(await directory.AllExistAsync([a.Id, missing], Ct));
+        Assert.Equal(3, reads.Count);
+    }
+
+    [Fact]
+    public async Task Reads_again_after_a_rerun_clears_the_tracking()
+    {
+        var user = await SeedAsync("sif");
+        Assert.False((await _directory.FindAsync(user.Id, Ct))!.IsPremiumAt(Now));
+
+        await using (var other = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>().UseNpgsql(_connectionString).Options))
+        {
+            await other.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.IsPremium, true), Ct);
+        }
+
+        _db.ClearTracking();
+
+        Assert.True((await _directory.FindAsync(user.Id, Ct))!.IsPremiumAt(Now));
+    }
+
+    [Fact]
+    public async Task AddPremiumDaysAsync_shows_in_the_next_read_of_the_same_request()
+    {
+        var user = await SeedAsync("tor");
+        Assert.False((await _directory.FindAsync(user.Id, Ct))!.IsPremiumAt(Now));
+
+        await _directory.AddPremiumDaysAsync(user.Id, 14, Now, Ct);
+
+        Assert.Equal(Now.AddDays(14), (await _directory.FindAsync(user.Id, Ct))!.PremiumUntil);
+    }
+
+    private (GameDbContext Db, List<string> UserReads) CountingContext()
+    {
+        var reads = new List<string>();
+        var db = new GameDbContext(new DbContextOptionsBuilder<GameDbContext>()
+            .UseNpgsql(_connectionString)
+            .AddInterceptors(new UserReadCounter(reads))
+            .Options);
+        return (db, reads);
+    }
+
+    /// <summary>Records every query that reads the <c>users</c> table.</summary>
+    private sealed class UserReadCounter(List<string> reads) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("FROM users", StringComparison.Ordinal))
+            {
+                reads.Add(command.CommandText);
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 }
