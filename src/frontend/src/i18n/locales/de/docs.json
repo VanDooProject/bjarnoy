@@ -1775,7 +1775,7 @@
   },
   "realm": {
     "title": "Das Reich erweitern",
-    "intro": "Alles Land, das du beanspruchst, ist dein Reich. Auf der Karte umgibt es eine blaue Grenze. Andere Reiche erkennst du an ihrer Farbe: Grün gehört Mitgliedern deiner Gilde, Lila Gilden mit Friedensvertrag und Rot allen anderen. Wo zwei Reiche aneinanderstoßen, siehst du beide Grenzen nebeneinander. Überschneiden sich ihre Ansprüche, bleibt ein Feld bei dem Reich, das es zuerst beansprucht hat. Das Langhaus beansprucht die ersten Ringe um sich herum. Darüber hinaus wächst dein Reich nur durch Wachtürme an seiner Grenze. Dein Reich bleibt auf deiner Insel. Es umfasst ihre Seen und reicht bis ins Wasser direkt vor der Küste, aber nie übers Meer.",
+    "intro": "Alles Land, das du beanspruchst, ist dein Reich. Auf der Karte umgibt es eine blaue Grenze. Andere Reiche erkennst du an ihrer Farbe: Grün gehört Mitgliedern deiner Gilde, Lila Gilden mit Friedensvertrag und Rot allen anderen. Wo zwei Reiche aneinanderstoßen, siehst du beide Grenzen nebeneinander. Überschneiden sich ihre Ansprüche, bleibt ein Feld bei dem Reich, das es zuerst beansprucht hat. Das Langhaus beansprucht die ersten Ringe um sich herum. Darüber hinaus wächst dein Reich nur durch Wachtürme an seiner Grenze. Dein Reich bleibt auf deiner Insel. Es umfasst ihre Seen und reicht bis ins Wasser direkt vor der Küste, aber nie übers Meer. Dort verblasst seine Farbe zur offenen See hin.",
     "claim": {
       "heading": "Der Anspruch deines Langhauses",
       "body": "Dein {longhouse} beansprucht auf Stufe 1 alle Felder im Umkreis von {level1}, auf Stufe 2 von {level2}, auf Stufe 3 von {level3} und ab Stufe 4 von {level4}. Weiter reicht es nie: Höhere Langhaus-Stufen schieben die Grenze nicht weiter hinaus.",
