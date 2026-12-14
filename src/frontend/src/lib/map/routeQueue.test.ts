@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearRouteCache, routeCacheVersion, routeKey, routeOrQueue, type RouteJob } from './routeQueue';
+import { clearRouteCache, QUICK_MS, routeCacheVersion, routeKey, routeOrQueue, type RouteJob } from './routeQueue';
 
 const RESULT = { path: [{ q: 0, r: 0 }, { q: 1, r: 0 }], cost: 1 };
 
@@ -80,6 +80,26 @@ describe('routeQueue', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => (now += 5));
     await vi.runAllTimersAsync();
     expect(order).toEqual(['out-0', 'home', 'out-1', 'out-2', 'out-3']);
+  });
+
+  it('lets a search that has worked less than QUICK_MS go before one that has worked more, even if it needs several steps', async () => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const order: string[] = [];
+    // Every step of a job costs `stepMs` on the mocked clock.
+    const timed = (name: string, steps: number, stepMs: number): (() => RouteJob) =>
+      function* () {
+        for (let i = 0; i < steps; i++) {
+          now += stepMs;
+          yield;
+        }
+        order.push(name);
+        return RESULT;
+      };
+    routeOrQueue('long', timed('long', 40, QUICK_MS / 4));
+    routeOrQueue('short', timed('short', 6, QUICK_MS / 20));
+    await vi.runAllTimersAsync();
+    expect(order).toEqual(['short', 'long']);
   });
 
   it('does not work the whole queue in one timer callback', async () => {
