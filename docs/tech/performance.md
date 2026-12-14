@@ -14,17 +14,19 @@ Measured from the vendored `bg_assets_hextile` atlas (pinned at `c70ef8f`):
 | --- | ---: | ---: | ---: | ---: | --- |
 | `terrain` | 3 | 4.0 MB | 0.20 MB | 48 MiB | always, first (landing page, map) |
 | `buildings-static` | 11 | 10.6 MB | 0.68 MB | 176 MiB | settlement view |
-| `buildings-anim` | 19 | 15.6 MB | 5.34 MB | **304 MiB** | only while animations are on |
+| `buildings-anim` | 47 | 46.5 MB | 6.12 MB | **752 MiB** | only while animations are on, and only the pages of the clips the map draws (see "Animations load on demand") |
 | `wasted-terrain` | 2 | 2.9 MB | 0.11 MB | 32 MiB | once the world's endboss has triggered |
 | `wasted-buildings-static` | 3 | 1.9 MB | 0.10 MB | 32 MiB | same |
-| `wasted-buildings-anim` | 9 | 3.8 MB | 0.96 MB | 144 MiB | same, and only while animations are on |
+| `wasted-buildings-anim` | 10 | 3.8 MB | 0.85 MB | 160 MiB | same, and only once the wasted pack is revealed |
 | `frozen-terrain` | 2 | 2.1 MB | 0.09 MB | 32 MiB | worlds with `FrozenIslesEnabled` |
 | `showcase` | 68 | 31.9 MB | 0.88 MB | 1088 MiB | docs pages only, never the game |
 
 A player on a normal world, with animations off, holds terrain plus static
-buildings: about **224 MiB**. Animations add 304 MiB on top (448 MiB more
-once the wasted pack is in). That is why they are the setting this doc is
-mostly about.
+buildings: about **224 MiB**. Loading every animation page would add 752 MiB
+on top (912 MiB with the wasted pack), which is why animations load on
+demand (below) and why they are the setting this doc is mostly about.
+The animation rows are re-measured on the current pin (`3176303`); the other
+rows are from `c70ef8f`.
 
 Every animated clip also has a static frame in the static/terrain atlases,
 so turning animations off never leaves a building without art: the map just
@@ -44,6 +46,9 @@ draws the static frame.
   the world actually has them (see "Packs" below).
 - **Animations on auto** (see below): the anim categories are not loaded at
   all until the device has shown it can afford them.
+- **Animations load on demand** (see "Animations load on demand"): once they
+  are on, only the pages of the clips the map draws are loaded, and the anim
+  webp pages are never prefetched in the background.
 
 ## Packs
 
@@ -109,12 +114,60 @@ Why these rules:
   in auto. The Settings dialog shows which one is
   why.
 
+### Animations load on demand
+
+Turning animations on does not load the anim categories. The clips of
+`buildings-anim`/`wasted-buildings-anim` are spread over many pages (47 and 10
+today, 752 MiB and 160 MiB decoded), but one family in one orientation sits on
+a handful of them. After each rebuild the settlement view collects the
+*units* it just drew (`family/orientation`, e.g. `forest_taiga/SE`:
+`animUnitFor`, and for giants the family and orientation of the drawn giant
+art) and asks `requestAnimUnits` for the units it has not asked for yet.
+`atlas.ts` maps each unit to the pages whose manifest `clips` block carries
+it (`animUnitPages`; a billboard clip with orientation `*` adds its pages to
+every orientation of its family) and loads just those (`loadAtlasPages`),
+page by page: each page that lands is merged into the map's textures and
+the map rebuilds. Panning to ground with new units loads only their pages.
+
+- A clip's frames and its rest image are always on one page, so a page is
+  complete in itself. A loaded page also carries the clips of other units
+  that share it; they play too.
+- Pages stay loaded until animations are turned off; nothing is evicted while
+  they may still be on screen. Pages are cached per page, so a page is loaded
+  once whether it was requested alone or as part of its category.
+- The anim webp pages are not prefetched in the background any more
+  (`isPrefetchedCategory` is false for `buildings-anim` and
+  `*-buildings-anim`); the manifests still are, they are small.
+- Once the wasted pack is revealed, every unit requested so far (and each
+  later one) is also asked of `wasted-buildings-anim`.
+- The intro's "animations" progress row counts the pages requested so far, so
+  its total grows as the map asks for more.
+- Measured 2026-12-12 (demo world, fresh settlement, animations On, three
+  pans): 12 `buildings-anim` pages requested (192 MiB decoded), against all 47
+  (752 MiB) plus the 10 `wasted-buildings-anim` pages the background prefetch
+  downloaded before. Ten of the twelve are forest sway (mixed, taiga, birch),
+  which nearly every view has.
+- One loader serves every map on the page (the landing page's founding
+  preview and the settlement view are two). A request for a unit whose pages
+  another map already loaded hands out the loaded clips once, and a request
+  for pages another map is still loading waits for them and hands them out
+  too; otherwise the second map would never get its clips.
+- Run 7 (2026-12-13, Intel UHD, Edge, 1440 × 900, demo settlement, animations
+  On, 10 s after the settlement is drawn), main → this change: 216 → 171 atlas
+  pages requested (155.5 → 118.3 MB downloaded), of which `buildings-anim`
+  57 → 12 (50.3 → 13.0 MB); a pan added no pages on either; settlement click
+  to drawn 4.2 s on both; Pixi's managed textures (w × h × 4) 461 → 277 MB.
+  The 122 showcase pages (59 MB) load in the background on both. That build
+  still had the bug above (no clip played); the fix changes which caller gets
+  the clips, not which pages load.
+
 Turning animations off (by setting, or auto dropping them) releases the
-anim pages' textures (`unloadAtlasCategory`, `Assets.unload`), so the memory
-really comes back rather than just stopping playback. The code is in
+anim pages' textures (`unloadAtlasCategory`, `Assets.unload` for the pages
+that were loaded), so the memory really comes back rather than just stopping
+playback. The code is in
 `src/frontend/src/lib/perf/animationPreference.ts` (setting, governor,
-resolution), `HexMapRenderer.setAnimationsEnabled`/`syncAnimationAtlases`
-(load and unload) and `components/settings/AnimationPreferences.vue` (shown
+resolution), `HexMapRenderer.setAnimationsEnabled`/`requestDrawnAnimUnits`/
+`syncAnimationAtlases` (load and unload) and `components/settings/AnimationPreferences.vue` (shown
 in the Settings dialog, `components/settings/SettingsModal.vue` →
 `components/settings/DeviceSettings.vue`).
 

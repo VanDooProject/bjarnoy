@@ -56,6 +56,7 @@ import {
 import type { Camera } from './camera';
 import { DIAL_FINISH_MS, DIAL_REJECT_MS, REJECT_SHAKE_MS, rejectShakeOffset, retainFinishingDials, rejectDialAt, flashBlockedAt, type BlockedMarker, type ConstructionDial } from './constructionDial';
 import { screenToWorld, visibleWorldRect, worldToScreen } from './camera';
+import { animUnit } from './atlas';
 import { atlasPageCount } from './atlasManifests';
 import { attachFramePacing } from './framePacing';
 import { easeAlpha } from './alphaEase';
@@ -109,17 +110,18 @@ import {
   giantTopTextureFor,
   peakBaseTextureFor,
   peakTopTextureFor,
-  loadAnimAtlases,
   loadBuildingAtlases,
   loadLevel1Atlases,
-  loadPackAnimAtlases,
   loadPackAtlases,
   loadTerrainAtlas,
   mergeTileTextures,
+  requestAnimUnits,
+  requestPackAnimUnits,
   riverBuildingArtFor,
   palisadeArtFor,
   riverTexturesFor,
   textureKeyFor,
+  animUnitFor,
   topAnimFor,
   topAnimTextures,
   topTextureFor,
@@ -2816,9 +2818,12 @@ export class HexMapRenderer {
    * via `setAnimationsEnabled` (see `useHexMapRenderer`'s wiring to
    * `animationPreference.effective`), synced onto `this.textures`/
    * `topAnimState` by `syncAnimationAtlases` (called from every `rebuildAll`,
-   * same pattern as `maybeLoadWastedPack`). `animCoreReady`/`wastedAnimReady`
-   * track which anim atlases are actually merged in right now, so
-   * `syncAnimationAtlases` only loads/unloads each one once per toggle.
+   * same pattern as `maybeLoadWastedPack`). The animation pages are loaded
+   * on demand, for the clips the settlement view draws (see
+   * `requestDrawnAnimUnits`): `drawnAnimUnits` is what the last
+   * `rebuildTerrain` drew, `animUnitsRequested` what has been asked of the
+   * atlases since animations turned on, `wastedAnimActive` whether the
+   * wasted pack's animation atlas is being fed too.
    */
   private animationsEnabled = false;
   // Water / fog motion (the player's per-device "Water motion" / "Fog drift"
@@ -2827,8 +2832,9 @@ export class HexMapRenderer {
   // as it always has.
   private waterMotion = true;
   private fogMotion = true;
-  private animCoreReady = false;
-  private wastedAnimReady = false;
+  private drawnAnimUnits = new Set<string>();
+  private animUnitsRequested = new Set<string>();
+  private wastedAnimActive = false;
   /**
    * Bumped on every disable. A load kicked off under an older generation
    * merges nothing when it resolves: off -> on while the first load is still
@@ -5216,11 +5222,12 @@ export class HexMapRenderer {
   }
 
   /**
-   * Loads or releases `buildings-anim`/`wasted-buildings-anim` (see
-   * `textures.ts`'s `loadAnimAtlases`/`loadPackAnimAtlases` and their
-   * `unload*` counterparts) to match `this.animationsEnabled`. World mode
-   * never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a no-op
-   * there — same guard `maybeLoadWastedPack` uses.
+   * Releases `buildings-anim`/`wasted-buildings-anim` (see `textures.ts`'s
+   * `unloadAnimAtlases`/`unloadPackAnimAtlases`) once `this.animationsEnabled`
+   * is off. Loading is not done here: it follows what the map draws
+   * (`requestDrawnAnimUnits`, run right after each `rebuildTerrain`). World
+   * mode never draws tile art at all (`WORLD_TERRAIN_FILL`), so this is a
+   * no-op there — same guard `maybeLoadWastedPack` uses.
    *
    * Disabling merely drops `animTop` from `this.textures` and rebuilds:
    * `topAnimFor` then resolves undefined for every tile, and the ordinary
@@ -5233,54 +5240,11 @@ export class HexMapRenderer {
    */
   private syncAnimationAtlases() {
     if (this.options.mode !== 'settlement' || !this.textures) return;
+    if (this.animationsEnabled) return;
 
-    if (this.animationsEnabled) {
-      const generation = this.animGeneration;
-      if (!this.animCoreReady) {
-        this.animCoreReady = true;
-        loadAnimAtlases(
-          (partial) => {
-            // Clips arrive page by page; merge each batch as it lands (same
-            // guards as the final result below).
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, partial);
-            this.rebuildAll();
-          },
-          (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }),
-        )
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.animCoreReady = false;
-            console.warn('Animation atlas failed to load; buildings stay on static art', err);
-          });
-      }
-      if (!this.wastedAnimReady && this.options.worldModel.isWastedRevealed()) {
-        this.wastedAnimReady = true;
-        loadPackAnimAtlases('wasted', (partial) => {
-          if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-          this.textures = mergeTileTextures(this.textures, partial);
-          this.rebuildAll();
-        })
-          .then((anim) => {
-            if (this.destroyed || !this.textures || !this.animationsEnabled || generation !== this.animGeneration) return;
-            this.textures = mergeTileTextures(this.textures, anim);
-            this.rebuildAll();
-          })
-          .catch((err) => {
-            this.wastedAnimReady = false;
-            console.warn('Wasted animation atlas failed to load; wasted buildings stay on static art', err);
-          });
-      }
-      return;
-    }
-
-    if (this.animCoreReady || this.wastedAnimReady) {
-      this.animCoreReady = false;
-      this.wastedAnimReady = false;
+    if (this.animUnitsRequested.size > 0 || this.wastedAnimActive) {
+      this.animUnitsRequested.clear();
+      this.wastedAnimActive = false;
       this.animGeneration++;
       this.textures = { ...this.textures, animTop: {} };
       // The rebuild below only re-syncs the top sprites it actually redraws
@@ -5302,6 +5266,53 @@ export class HexMapRenderer {
         unloadPackAnimAtlases('wasted');
       });
     }
+  }
+
+  /**
+   * Asks the animation atlases for the clips of the units `rebuildTerrain` just drew (`drawnAnimUnits`: a family in one orientation),
+   * only those no earlier call asked for, so panning to new ground loads just what that ground shows. Run right after each
+   * `rebuildTerrain`; each batch of pages merges into `this.textures` and rebuilds, which finds nothing new to ask for. Nothing loads
+   * while animations are off. Once the wasted pack is revealed its animation atlas is asked for every unit requested so far (and
+   * for each later one), since the unit of a wasted tile is not known apart from a green one.
+   */
+  private requestDrawnAnimUnits() {
+    if (this.options.mode !== 'settlement' || !this.textures || !this.animationsEnabled) return;
+    const fresh = [...this.drawnAnimUnits].filter((u) => !this.animUnitsRequested.has(u));
+    const wastedNow = !this.wastedAnimActive && this.options.worldModel.isWastedRevealed();
+    for (const u of fresh) this.animUnitsRequested.add(u);
+    if (fresh.length > 0) this.loadAnim(requestAnimUnits, fresh, true);
+    if (wastedNow) {
+      this.wastedAnimActive = true;
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), [...this.animUnitsRequested], false);
+    } else if (this.wastedAnimActive && fresh.length > 0) {
+      this.loadAnim((units, onTextures) => requestPackAnimUnits('wasted', units, onTextures), fresh, false);
+    }
+  }
+
+  /** Runs one anim request, merging each batch of clips into `this.textures` (unless animations went off or the renderer went away meanwhile) and rebuilding. */
+  private loadAnim(
+    request: (
+      units: string[],
+      onTextures: (textures: TileTextures) => void,
+      onPage?: (loaded: number, total: number) => void,
+    ) => Promise<void>,
+    units: string[],
+    progress: boolean,
+  ) {
+    const generation = this.animGeneration;
+    const live = () => !this.destroyed && !!this.textures && this.animationsEnabled && generation === this.animGeneration;
+    request(
+      units,
+      (partial) => {
+        if (!live()) return;
+        this.textures = mergeTileTextures(this.textures!, partial);
+        this.rebuildAll();
+      },
+      progress ? (loaded, total) => this.options.onAnimationLoad?.({ loaded, total }) : undefined,
+    ).catch((err) => {
+      if (generation === this.animGeneration) for (const u of units) this.animUnitsRequested.delete(u);
+      console.warn('Animation atlas failed to load; buildings stay on static art', err);
+    });
   }
 
   /**
@@ -5387,6 +5398,7 @@ export class HexMapRenderer {
       fogPerfStats.terrainCulledCount = 0;
     } else {
       this.rebuildTerrain(groundCoords, fogActive);
+      this.requestDrawnAnimUnits();
     }
     fogPerfStats.terrainMs = performance.now() - phaseStart;
 
@@ -5821,6 +5833,7 @@ export class HexMapRenderer {
 
     const { worldModel } = this.options;
     const textures = this.textures!;
+    this.drawnAnimUnits.clear();
     type Entry = {
       texture: Texture;
       coord: AxialCoord;
@@ -5891,6 +5904,11 @@ export class HexMapRenderer {
             ? giantTopTextureFor(textures, plainFamily, giantOrientation, tile.giant!.part)
             : undefined) ??
           giantAnim?.textures[0];
+        // The clip's own family is the one whose static art is drawn (the wasted variant when it has art, else the plain family).
+        const drawnGiantFamily = giantTopTextureFor(textures, giantFamily, giantOrientation, tile.giant!.part)
+          ? giantArtFamilyFor(tile.giant!.family, tile.wasted ?? false)
+          : tile.giant!.family;
+        this.drawnAnimUnits.add(animUnit(drawnGiantFamily, giantOrientation));
         if (giantTexture) {
           // Degrades gracefully when the real art hasn't landed in the
           // vendored atlas yet (giantTopTextureFor returns undefined) — the
@@ -5904,6 +5922,10 @@ export class HexMapRenderer {
       } else if (plan.kind === 'art') {
         const top = topTextureFor(textures, plan.tile, plan.art);
         if (top) topEntries.set(key, { texture: top, coord: c, anim: plan.animated ? topAnimFor(textures, plan.tile, plan.art) : undefined });
+        if (top && plan.animated) {
+          const unit = animUnitFor(textures, plan.tile, plan.art);
+          if (unit) this.drawnAnimUnits.add(unit);
+        }
       }
       // A river hex has never counted as drawn here (its own top is the river's).
       if (plan.kind !== 'river') fogPerfStats.terrainDrawnCount++;
