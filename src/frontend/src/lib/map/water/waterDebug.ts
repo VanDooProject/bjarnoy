@@ -105,10 +105,14 @@ export interface WaterDebugFlags {
   /** Bog lakes: small crescent ripples that pop up at random spots on the lake and fade again. Independent of the wind. */
   bogLakeBlops: boolean;
   /**
-   * Shade the sea and river meshes into a cached texture (waterCache.ts) and draw that on frames where their output cannot have changed.
+   * Shade the sea and river meshes into a cached texture (layerCache.ts) and draw that on frames where their output cannot have changed.
    * Off puts the meshes in the world container directly, so every drawn frame runs both shaders, to compare the two paths.
    */
   waterCache: boolean;
+  /** Shade the ground art and the bog edge fringe into a cached texture (layerCache.ts), settlement view. Off draws them directly. */
+  groundCache: boolean;
+  /** Shade the realm wash, borders and buildings into a cached texture (layerCache.ts), settlement view, while no building clip plays. Off draws them directly. */
+  topCache: boolean;
 }
 
 /** The on/off switches among the flags (the panel draws a checkbox for each). */
@@ -134,6 +138,8 @@ export const waterDebugFlags: WaterDebugFlags = {
   bogLakeCatsPaws: false,
   bogLakeBlops: true,
   waterCache: true,
+  groundCache: true,
+  topCache: true,
 };
 
 /**

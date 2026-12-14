@@ -1083,9 +1083,12 @@ art, into a render texture over the bounding rect of the lake hexes' base art. I
 lake entries are collected next to the sea's `waterDryEntries`, by frame name (the shore, half, inlet and mouth hexes are `bog` terrain, only
 the open water is `lake`).
 
-**Layering.** `BogLakeLayer.mesh` is a world-space quad over that rect (UVs matching the render texture), its own `WorldLayerName`
-`bogLake`, directly above `terrainBase` and under `bogEdges` in settlement mode (the bog edge fringe paints moss over a lake tile's rim, which the lake mask can't know, so the fringe has to cover the gust; everything in `terrainTop` does too): the lily pads, boats and the fish
-weir, which sit in the top layer, draw over it. World mode never shows it. Output is a premultiplied overlay, same blending as `WaterLayer`.
+**Layering.** `BogLakeLayer.mesh` is a world-space quad over that rect (UVs matching the render texture). It has no layer slot of its own: it is the first
+mesh in the `water` slot's cached texture (`LayerCache`, docs/tech/performance.md "Cached layers"), below the sea and the river flow, so it draws above the
+ground art and under the tall art in `terrainTop` (the lily pads, boats and the fish weir draw over it). The bog edge fringe paints moss over a lake tile's rim, which
+the lake mask (baked from the tile art alone) can't know, so after the lake masks are drawn the fringe (both halves, peat rims and moss) is erased from the same render
+texture (`MaskRenderTarget.cut`, `blendMode: 'erase'`, the same world -> texture transform), and the gust never shades what the fringe covers. World mode never shows it
+(the mesh is empty there). Output is a premultiplied overlay, same blending as `WaterLayer`.
 
 **Switches.** Hidden with `waterDebugFlags.water` (this is what the e2e `mapLayers: { water: false }` opt-out flips), follows
 `setSuppressed` (landing preview, `deepFogOnly`) and is **hidden** while the player's own "Lake motion" setting is off (`motionPreferences.lakes`, `setLakeMotion`; storage key `bjarnoy.motion.lakes`; under 'auto' it follows the device's reduced-motion setting). The setting covers all lake motion: the gusts and the blops. Water motion does not affect it. Unlike the sea it is not frozen: a still gust band reads as a fault, not as calm water. The

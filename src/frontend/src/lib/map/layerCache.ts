@@ -1,17 +1,16 @@
-// The cached water texture — docs/tech/performance.md "Water texture cache".
+// Cached static layers — docs/tech/performance.md "Cached layers".
 //
-// The sea mesh and the river flow mesh are the most expensive per-pixel work on the map. Pixi draws the whole stage on every frame that
-// something changed (a pan, a hover change, a fog drift step), and each of those frames used to run both shaders again. Here both meshes
-// are shaded into one RenderTexture that covers the viewport plus a margin, and every other frame just draws that texture as a sprite
-// in the water's layer slot. The shaders run again only when their output can have changed (see `WaterCache.update`).
+// The settlement view is fill-bound: Pixi draws the whole stage on every frame that something changed (a pan, a hover change, a fog drift
+// step), and most of what it draws did not change. A `LayerCache` shades a group of nodes (the water meshes, the ground art, the buildings)
+// into one RenderTexture that covers the viewport plus a margin, and every other frame just draws that texture as one sprite in the
+// group's layer slot. The nodes are shaded again only when their output can have changed (see `LayerCache.update`).
 import { Container, RenderTexture, Sprite, type Mesh, type MeshGeometry, type Renderer, type Shader } from 'pixi.js';
-import { ShaderStateWatch, sceneHasPendingChanges, shownOnStage } from '../renderOnChange';
-import { waterDebugFlags } from './waterDebug';
+import { ShaderStateWatch, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 
 /** The margin around the viewport that the texture also covers, as a share of the viewport's longer side. */
-export const WATER_CACHE_MARGIN_SHARE = 0.1;
+export const LAYER_CACHE_MARGIN_SHARE = 0.1;
 /** While the zoom keeps changing, the texture is re-shaded at most this often (ms); it is shaded once more when the zoom settles. */
-export const WATER_CACHE_ZOOM_RESHADE_MS = 100;
+export const LAYER_CACHE_ZOOM_RESHADE_MS = 100;
 
 export interface WorldRect {
   minX: number;
@@ -29,7 +28,7 @@ export interface WorldTransform {
 
 /** The margin on each side, in CSS px. */
 export function cacheMargin(viewportWidth: number, viewportHeight: number): number {
-  return Math.round(WATER_CACHE_MARGIN_SHARE * Math.max(viewportWidth, viewportHeight));
+  return Math.round(LAYER_CACHE_MARGIN_SHARE * Math.max(viewportWidth, viewportHeight));
 }
 
 /** The texture's size in CSS px (the viewport plus the margin on each side). */
@@ -80,14 +79,14 @@ export function worldToTexturePixel(t: WorldTransform, viewportWidth: number, vi
 
 /**
  * Whether a zoom change calls for a new shade. While the zoom is moving (it changed this tick) the stretched texture stays on screen and
- * is re-shaded at most every `WATER_CACHE_ZOOM_RESHADE_MS`; on the first tick it stands still it is shaded once more.
+ * is re-shaded at most every `LAYER_CACHE_ZOOM_RESHADE_MS`; on the first tick it stands still it is shaded once more.
  */
 export function zoomNeedsShade(shadedScale: number, scale: number, zoomChangedThisTick: boolean, msSinceShade: number): boolean {
   if (scale === shadedScale) return false;
-  return !zoomChangedThisTick || msSinceShade >= WATER_CACHE_ZOOM_RESHADE_MS;
+  return !zoomChangedThisTick || msSinceShade >= LAYER_CACHE_ZOOM_RESHADE_MS;
 }
 
-export interface WaterCacheFrame {
+export interface LayerCacheFrame {
   renderer: Renderer;
   /** The camera-transformed container the slot sits in. */
   world: Container;
@@ -98,11 +97,12 @@ export interface WaterCacheFrame {
 }
 
 /**
- * Shades the sea and river meshes into a cached texture and shows it in `slot`, the water's place in the world container. With the
- * `waterCache` debug flag off the slot holds the two meshes instead, as before the cache existed.
+ * Shades `nodes` into a cached texture and shows it in `slot`, the group's place in the world container. While `isCacheOn()` is false the
+ * slot holds the nodes themselves instead, as before the cache existed. The nodes keep their own transforms; the cache moves them into a
+ * detached root that carries the camera.
  */
-export class WaterCache {
-  /** The water layer's slot in the world container: the sprite, or (flag off) the meshes themselves. */
+export class LayerCache {
+  /** The layer's slot in the world container: the sprite, or (cache off) the nodes themselves. */
   readonly slot = new Container();
   /** Number of shades so far (read by tests and perf checks). */
   shadeCount = 0;
@@ -124,36 +124,47 @@ export class WaterCache {
   private lastShadeMs = 0;
   private shadedPlacement = { x: 0, y: 0, scale: 1 };
 
-  private readonly water: Mesh<MeshGeometry, Shader>;
-  private readonly river: Mesh<MeshGeometry, Shader>;
+  private readonly nodes: readonly Container[];
+  private readonly isCacheOn: () => boolean;
+  private readonly scaleMode: 'nearest' | 'linear';
+  private readonly antialias: () => boolean;
 
-  constructor(water: Mesh<MeshGeometry, Shader>, river: Mesh<MeshGeometry, Shader>) {
-    this.water = water;
-    this.river = river;
+  /**
+   * `nodes`: what the cache owns, bottom to top. `shaderMeshes`: the nodes' custom shaders (the cache re-shades when their uniforms or
+   * textures change); may be empty. `isCacheOn`: read every update. `scaleMode`: how the texture is sampled while it is stretched during a zoom. `antialias`: whether the texture is multisampled, read when it is created (vector strokes in the nodes need what the canvas has; sprites and shaders don't).
+   */
+  constructor(nodes: readonly Container[], shaderMeshes: readonly Mesh<MeshGeometry, Shader>[], isCacheOn: () => boolean, scaleMode: 'nearest' | 'linear', antialias: () => boolean = () => false) {
+    this.nodes = nodes;
+    this.antialias = antialias;
+    this.isCacheOn = isCacheOn;
+    this.scaleMode = scaleMode;
     this.sprite.eventMode = 'none';
     this.sprite.visible = false;
     this.slot.eventMode = 'none';
-    this.root.addChild(water, river);
-    this.slot.addChild(this.sprite);
-    for (const mesh of [water, river]) this.watch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
+    this.cacheOn = isCacheOn();
+    this.placeNodes();
+    for (const mesh of shaderMeshes) this.watch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
   }
 
-  /** Something the shaders read changed without Pixi or the shader watch seeing it (a mask texture redrawn in place, a resize, a mode switch). */
+  /** Something the nodes read changed without Pixi or the shader watch seeing it (a mask texture redrawn in place, a resize, a mode switch). */
   invalidate(): void {
     this.invalidated = true;
   }
 
   /**
-   * Once a tick, after the water layer's own tick. Re-shades the texture when its output can have changed and moves the sprite with
-   * the camera. Returns whether the renderer has to draw this tick because of the water (a new shade, or, with the cache off, a changed shader).
+   * Once a tick, after the layer's own tick. Re-shades the texture when its output can have changed and moves the sprite with the
+   * camera. Returns whether the renderer has to draw this tick because of the layer (a new shade, a path switch, or, with the cache off,
+   * a changed shader).
    */
-  update(frame: WaterCacheFrame): boolean {
+  update(frame: LayerCacheFrame): boolean {
     const shaderChanged = this.watch.changed();
-    const wantCache = waterDebugFlags.waterCache;
+    const wantCache = this.isCacheOn();
     if (wantCache !== this.cacheOn) {
       this.setPath(wantCache);
       this.invalidated = true;
-      return true;
+      // Switching the cache off leaves the nodes in the slot, ready to draw. Switching it on shades below, in this same tick,
+      // so the frame that follows never shows an empty slot.
+      if (!wantCache) return true;
     }
     if (!this.cacheOn) return shaderChanged;
 
@@ -162,7 +173,7 @@ export class WaterCache {
     const zoomChanged = t.scale !== this.lastSeenScale;
     this.lastSeenScale = t.scale;
 
-    const visible = this.water.visible || this.river.visible;
+    const visible = this.nodes.some((node) => node.visible);
     if (!visible) {
       this.sprite.visible = false;
       this.wasVisible = false;
@@ -192,10 +203,10 @@ export class WaterCache {
     return true;
   }
 
-  private shade(frame: WaterCacheFrame, t: WorldTransform, size: { width: number; height: number }, resolution: number): void {
+  private shade(frame: LayerCacheFrame, t: WorldTransform, size: { width: number; height: number }, resolution: number): void {
     const { renderer, viewport } = frame;
     if (!this.texture) {
-      this.texture = RenderTexture.create({ width: size.width, height: size.height, resolution, antialias: false, scaleMode: 'nearest' });
+      this.texture = RenderTexture.create({ width: size.width, height: size.height, resolution, antialias: this.antialias(), scaleMode: this.scaleMode });
       this.sprite.texture = this.texture;
     } else if (size.width !== this.textureWidth || size.height !== this.textureHeight || resolution !== this.textureResolution) {
       this.texture.resize(size.width, size.height, resolution);
@@ -218,7 +229,7 @@ export class WaterCache {
     this.placeSprite();
   }
 
-  /** The sprite's place is fixed in world space between shades; `world` moves it. Its visibility follows the meshes. */
+  /** The sprite's place is fixed in world space between shades; `world` moves it. */
   private placeSprite(): void {
     const p = this.shadedPlacement;
     this.sprite.position.set(p.x, p.y);
@@ -226,20 +237,24 @@ export class WaterCache {
     this.sprite.visible = true;
   }
 
-  /** Switches between the sprite (cache on) and the meshes directly in the slot (cache off). */
+  /** Switches between the sprite (cache on) and the nodes directly in the slot (cache off). */
   private setPath(cacheOn: boolean): void {
     this.cacheOn = cacheOn;
     this.wasVisible = false;
-    if (cacheOn) {
-      this.root.addChild(this.water, this.river);
+    this.placeNodes();
+  }
+
+  private placeNodes(): void {
+    if (this.cacheOn) {
+      this.root.addChild(...this.nodes);
       this.slot.addChild(this.sprite);
     } else {
-      this.slot.addChild(this.water, this.river);
+      this.slot.addChild(...this.nodes);
       this.sprite.removeFromParent();
     }
   }
 
-  /** Frees the texture and the sprite; the meshes belong to the water layer, which destroys them. */
+  /** Frees the texture and the sprite; the nodes belong to their own layers, which destroy them. */
   destroy(): void {
     this.watch.destroy();
     this.sprite.destroy();

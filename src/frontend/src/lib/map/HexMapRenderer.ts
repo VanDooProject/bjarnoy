@@ -38,7 +38,7 @@ import {
   badgeOccluded,
   type OcclusionCircle,
 } from './markerOcclusion';
-import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY } from 'pixi.js';
+import { Application, Container, Graphics, GraphicsContext, Rectangle, Sprite, Text, Texture, UPDATE_PRIORITY, type Renderer } from 'pixi.js';
 import type { AxialCoord } from '../hex/coords';
 import { axialToOddQ, coordKey, hexesInRadius, neighbors, parseKey } from '../hex/coords';
 import { hexUnionOutline, isoDepthKey, isoGridPosition, isoPixelToAxial, isoTopPoints } from '../hex/geometry';
@@ -82,7 +82,7 @@ import { SeaBackdrop } from './seaBackdrop';
 import { installScreenSizedTexturePool, setScreenTarget } from './screenSizedTexturePool';
 import { CLIP_MOTION_STEP_MS, MotionClock, wholeSteps, ShaderStateWatch, SLOW_MOTION_STEP_MS, clearIfDrawn, sceneHasPendingChanges, shownOnStage } from './renderOnChange';
 import { WaterLayer } from './water/WaterLayer';
-import { WaterCache } from './water/waterCache';
+import { LayerCache } from './layerCache';
 import { WaterDryLayer, entriesWorldBounds, maskEntries, type DryEntry } from './water/waterDryMask';
 import { BogLakeLayer } from './water/BogLakeLayer';
 import { LAKE_FRAME_RE } from './water/dryMaskCore';
@@ -2174,9 +2174,10 @@ export function realmWashAlpha(mode: 'world' | 'settlement', zoom: number): numb
 /** One child of the camera-transformed `world` container — see `worldLayerOrder`. */
 export type WorldLayerName =
   | 'water'
-  | 'bogLake'
   | 'terrainBase'
   | 'bogEdges'
+  | 'ground'
+  | 'top'
   | 'waves'
   | 'terrainFlat'
   | 'rivers'
@@ -2204,7 +2205,8 @@ export type WorldLayerName =
  * cover, and the opaque island polygons in `terrainFlat` cover it wherever there
  * is land.
  *
- * **Settlement mode**: between `terrainBase` and `borderLayer` — above all the
+ * **Settlement mode**: `terrainBase` and `bogEdges` are not entries of their own: they are the two nodes of the `ground` slot (a LayerCache,
+ * shaded into one texture while nothing on them changes; world mode lists them directly). The water sits between the ground and `borderLayer` — above all the
  * ground art (the painted water tiles included; the shader composites over
  * them rather than replacing them), below the tall art in `terrainTop`, which
  * therefore draws over the water. No container split, so the coastline's
@@ -2212,8 +2214,12 @@ export type WorldLayerName =
  * mesh (foam and crest lines cover it); the realm borders, pinned highlight and
  * reach wash stay above it.
  *
+ * The `top` slot holds `realmWash`, `borders` and `terrainTop` (settlement mode): a LayerCache that shades them into one texture; world
+ * mode lists them directly.
+ *
  * The `water` slot holds both the sea mesh and the river flow mesh (water-shader.md §4.4e, the river drawn over the sea's beach foam),
- * shaded into one cached texture (WaterCache). The river only has anything to draw in settlement mode.
+ * shaded into one cached texture (LayerCache). The river only has anything to draw in settlement mode. The bog lake gust is a third
+ * mesh in the same slot, below the sea (settlement mode only, empty in world mode); the bog edge fringe is cut out of its mask.
  *
  * Note what is deliberately *not* here: `terrainBase` is not split into sea and
  * land halves with the mesh between them. Every tile in the pack, water
@@ -2228,17 +2234,18 @@ export function worldLayerOrder(mode: 'world' | 'settlement'): WorldLayerName[] 
   const rest: WorldLayerName[] = ['realmWash', 'borders', 'hover', 'terrainTop', 'range', 'areaOverlay', 'highlight', 'buildGhost'];
   // In the settlement view the hover outline sits on the ground art, under the water mesh: foam covers it at the shore and the
   // crest lines run over it, like anything else lying in the water. The pinned highlight and the reach wash stay on top.
-  const settlementRest = rest.filter((name) => name !== 'hover');
+  const settlementRest = rest.filter((name) => name !== 'hover' && name !== 'realmWash' && name !== 'borders' && name !== 'terrainTop');
   // Rivers only get their own vector-line layer in world mode — settlement
   // mode already draws them as sprite tile art baked into terrainBase/
   // terrainTop (see riverTexturesFor), so riverLayer is simply never added
   // to the scene graph there (rebuildRivers is never called for that mode
   // either, so it always stays empty).
-  // The bog lake gust sits right on the ground art it shades, under `bogEdges`: the bog edge fringe paints moss over the rim of a lake
-  // tile, and the lake mask (baked from the tile art alone) can't know that, so anything drawn later has to cover the gust, not take it.
+  // The bog lake gust has no slot of its own: it shades with the water (a mesh in the `water` slot's cache). The bog edge fringe paints
+  // moss over the rim of a lake tile, which the lake mask (baked from the tile art alone) can't know, so the fringe is cut out of the mask
+  // itself (cutBogEdgesFromLakeMask) instead of the gust being drawn under it.
   return mode === 'world'
-    ? ['water', 'terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
-    : ['terrainBase', 'bogLake', 'bogEdges', 'waves', 'terrainFlat', 'hover', 'water', ...settlementRest];
+    ? ['water', 'terrainBase', 'bogEdges', 'waves', 'terrainFlat', 'rivers', ...rest]
+    : ['ground', 'waves', 'terrainFlat', 'hover', 'water', 'top', ...settlementRest];
 }
 
 /**
@@ -2505,6 +2512,8 @@ export class HexMapRenderer {
   private bogEdgeOverPool: Graphics[] = [];
   private bogEdgeCache = new Map<string, { under: GraphicsContext | null; over: GraphicsContext | null }>();
   private bogEdgeCacheKey = '';
+  // The contexts the layer shows right now (what the lake mask has cut out of it).
+  private bogEdgeShown: { under: GraphicsContext[]; over: GraphicsContext[] } = { under: [], over: [] };
   // World-mode wave squiggles: pooled Sprites sharing one baked squiggle texture (see bakeWaveTexture); a frame only
   // moves them (drawWaves), `rebuildWaves` syncs the pool to the visible wave points.
   private waveLayer = new Container();
@@ -2514,7 +2523,14 @@ export class HexMapRenderer {
   // here because which view this is decides whether it draws a sea body at all
   // (§4.1), and `options` isn't in scope for a field initialiser.
   private waterLayer: WaterLayer;
-  private waterCache: WaterCache;
+  private waterCache: LayerCache;
+  // The ground art and the bog edge fringe, shaded into one texture while nothing on them changes. Settlement mode only: world mode
+  // draws terrainBase's and bogEdges' nodes directly (the cache is off there), in worldLayerOrder's own order.
+  private groundCache: LayerCache;
+  // The realm wash, the borders and the buildings/toppings above the water, shaded into one texture. The clips (6 fps, all on the
+  // shared 12 fps step) change their frames on every second step, so the texture is shaded then and drawn as is on the steps between.
+  // Settlement mode only, like the ground cache.
+  private topCache: LayerCache;
   // The art dry mask (docs/design/water-shader.md §4.4b): where the sea-hex art is not plain water. Settlement mode only.
   private waterDry = new WaterDryLayer();
   private waterDryEntries: DryEntry[] = [];
@@ -2999,8 +3015,20 @@ export class HexMapRenderer {
     this.options = options;
     this.bogEdgeLayer.addChild(this.bogEdgeUnder, this.bogEdgeOver);
     this.waterLayer = new WaterLayer(options.mode, TILE_W, TILE_H);
-    this.waterCache = new WaterCache(this.waterLayer.mesh, this.waterLayer.river.mesh);
     this.bogLakeLayer = new BogLakeLayer(TILE_W);
+    // The bog lake gust shades with the water: its mask has the bog edge fringe cut out (see cutBogEdgesFromLakeMask), so it needs no
+    // place of its own under the fringe. It is empty in world mode.
+    const waterMeshes = [this.bogLakeLayer.mesh, this.waterLayer.mesh, this.waterLayer.river.mesh];
+    this.waterCache = new LayerCache(waterMeshes, waterMeshes, () => waterDebugFlags.waterCache, 'nearest');
+    // 'linear': while the stretched texture stands during a zoom, ground detail still reads.
+    this.groundCache = new LayerCache([this.terrainBase.container, this.bogEdgeLayer], [], () => this.options.mode === 'settlement' && waterDebugFlags.groundCache, 'linear', () => antialiasPreference.enabled);
+    this.topCache = new LayerCache(
+      [this.realmWashLayer, this.borderLayer, this.terrainTop.container],
+      [],
+      () => this.options.mode === 'settlement' && waterDebugFlags.topCache,
+      'linear',
+      () => antialiasPreference.enabled,
+    );
     this.idleDrift = options.mode === 'world' && !options.confineCamera;
     this.lockCamera = !!options.lockCamera;
     this.camera =
@@ -3188,9 +3216,10 @@ export class HexMapRenderer {
   private layersByName(): Record<WorldLayerName, Container> {
     return {
       water: this.waterCache.slot,
-      bogLake: this.bogLakeLayer.mesh,
       terrainBase: this.terrainBase.container,
       bogEdges: this.bogEdgeLayer,
+      ground: this.groundCache.slot,
+      top: this.topCache.slot,
       waves: this.waveLayer,
       terrainFlat: this.terrainFlat,
       rivers: this.riverLayer,
@@ -3397,6 +3426,8 @@ export class HexMapRenderer {
     // Resizing clears the canvas.
     this.renderRequested = true;
     this.waterCache.invalidate();
+    this.groundCache.invalidate();
+    this.topCache.invalidate();
     // The filter's area is the screen rectangle (see FogDesaturateFilter): pinned so Pixi never measures the world.
     this.underFogLayer.filterArea = fogFilterArea(width, height);
     // The fog filter's target follows the canvas; the old size's targets are freed.
@@ -3441,9 +3472,20 @@ export class HexMapRenderer {
     this.options.onCameraChange?.();
   }
 
+  /** Once a tick, after the layers' own ticks, and on a mode switch: re-shades the cached layers that need it. True when a draw is due. */
+  private updateLayerCaches(): boolean {
+    if (!this.app) return false;
+    const frame = { renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() };
+    // Every cache updates, whatever the others return.
+    const water = this.waterCache.update(frame);
+    const ground = this.groundCache.update(frame);
+    const top = this.topCache.update(frame);
+    return water || ground || top;
+  }
+
   /** Registers every custom shader on the stage with the watch; a shader's resources object outlives its mesh's uniform and source swaps. */
   private watchShaders() {
-    const meshes = [this.bogLakeLayer.mesh, this.whiteMistLayer.mesh];
+    const meshes = [this.whiteMistLayer.mesh];
     for (const mesh of meshes) this.shaderWatch.watch(mesh.shader!.resources, () => shownOnStage(mesh));
     this.shaderWatch.watch(this.fogDesaturateFilter.resources, () => this.darkTierFiltered && shownOnStage(this.underFogLayer));
   }
@@ -3536,8 +3578,8 @@ export class HexMapRenderer {
     // the gesture that owes it ends.
     if (this.waterMaskDirty && !this.dragging && !this.wheeling && !this.keyPanning) this.maybeBakeWaterMask();
     this.waterLayer.tick(this.mapAnimMs);
-    if (this.waterCache.update({ renderer: this.app!.renderer, world: this.world, viewport: this.viewport, nowMs: performance.now() })) this.renderRequested = true;
     this.bogLakeLayer.tick(this.lakeClockMs);
+    if (this.updateLayerCaches()) this.renderRequested = true;
     // isFogActive() mirrors rebuildTerrain's/rebuildBorders' own bypass: no
     // settlement yet (settlement-mode preview) or the local player hasn't
     // founded one (world mode) means there's nothing to fog — without this,
@@ -4553,6 +4595,16 @@ export class HexMapRenderer {
     return this.waterCache.shadeCount;
   }
 
+  /** How many times the realm wash, borders and buildings were shaded into the cached top texture. Read-only, for perf checks. */
+  get topShadeCount(): number {
+    return this.topCache.shadeCount;
+  }
+
+  /** How many times the ground art and bog edges were shaded into the cached ground texture. Read-only, for perf checks. */
+  get groundShadeCount(): number {
+    return this.groundCache.shadeCount;
+  }
+
   /**
    * Screen-space centre of a hex's top face — e.g. for a test/debug script
    * (see main.ts's __demoWorld-style hooks) to click a specific known hex
@@ -5438,6 +5490,8 @@ export class HexMapRenderer {
 
     phaseStart = performance.now();
     this.rebuildBogEdges(groundCoords);
+    // After the bog edges: the lake mask has the fringe cut out of it, so it is drawn from the terrain's lake entries and the edges' shapes.
+    this.refreshBogLake();
     fogPerfStats.bogEdgesMs = performance.now() - phaseStart;
 
     phaseStart = performance.now();
@@ -5637,9 +5691,31 @@ export class HexMapRenderer {
       }
       return;
     }
-    this.bogLakeLayer.setLake(this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W), bounds);
-    // The lake mask is a render texture redrawn in place.
+    const mask = this.bogLakeMask.draw(renderer, bounds, this.bogLakeEntries, TILE_W);
+    this.cutBogEdgesFromLakeMask(renderer, bounds);
+    this.bogLakeLayer.setLake(mask, bounds);
+    // The lake mask is a render texture redrawn in place; the lake gust sits in the water cache, which samples it.
     this.renderRequested = true;
+    this.waterCache.invalidate();
+  }
+
+  /**
+   * Erases the bog edge fringe (the peat rims and the moss, both halves) from the lake wet mask, so the gust never shades what the fringe
+   * paints over a lake tile's rim. The mask is baked from the tile art alone and can't know about the fringe, which is why the gust used to
+   * sit under the bog edges; cutting it out lets the gust draw with the water. The Graphics here only share the layer's cached contexts.
+   */
+  private cutBogEdgesFromLakeMask(renderer: Renderer, bounds: { minX: number; minY: number; maxX: number; maxY: number }) {
+    const { under, over } = this.bogEdgeShown;
+    if (under.length === 0 && over.length === 0) return;
+    const cut = new Container();
+    for (const ctx of [...under, ...over]) {
+      const g = new Graphics(ctx);
+      g.blendMode = 'erase';
+      cut.addChild(g);
+    }
+    this.bogLakeMask.cut(renderer, bounds, cut);
+    // Graphics given a context don't own it: only the shells go.
+    cut.destroy({ children: true });
   }
 
   /**
@@ -6046,7 +6122,6 @@ export class HexMapRenderer {
       if (entry) this.riverFlowEntries.push(entry);
     }
     this.refreshWaterDry();
-    this.refreshBogLake();
   }
 
   // zip 7: world-map islands are flat coloured hexes, not tile art — see
@@ -6737,6 +6812,7 @@ export class HexMapRenderer {
       }
       for (let i = contexts.length; i < pool.length; i++) pool[i].visible = false;
     };
+    this.bogEdgeShown = { under: underCtx, over: overCtx };
     sync(this.bogEdgeUnder, this.bogEdgeUnderPool, underCtx);
     sync(this.bogEdgeOver, this.bogEdgeOverPool, overCtx);
   }
@@ -8269,6 +8345,11 @@ export class HexMapRenderer {
     this.idleDrift = mode === 'world';
     this.waterLayer.setMode(mode);
     this.waterCache.invalidate();
+    this.groundCache.invalidate();
+    this.topCache.invalidate();
+    // Hands the nodes the new mode's cache setting asks for to the right parent (a cache's nodes sit in its slot or in its detached
+    // root, never in `world` directly) before the order below is applied: in world mode `world` takes them itself.
+    this.updateLayerCaches();
     this.syncSeaBackdrop();
     // World mode draws no sea tiles, so nothing is dry there.
     this.waterDryEntries = [];
@@ -8344,6 +8425,8 @@ export class HexMapRenderer {
     this.whiteMistLayer.destroy();
     this.fogField.destroy();
     this.waterCache.destroy();
+    this.groundCache.destroy();
+    this.topCache.destroy();
     this.waterLayer.destroy();
     this.waterDry.destroy();
     this.riverFlow.destroy();
