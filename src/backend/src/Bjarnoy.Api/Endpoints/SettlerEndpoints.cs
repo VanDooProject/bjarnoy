@@ -75,7 +75,7 @@ public static class SettlerEndpoints
     {
         var userId = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
-        var entities = await settlements.GetForWorldAsync(worldId, cancellationToken);
+        var entities = await settlements.GetOwnForWorldAsync(worldId, realmOwnerId: null, userId, cancellationToken);
         var labels = await LinkedRealmNames.ForAsync(db, worldId, entities, time.GetUtcNow(), cancellationToken);
 
         IReadOnlyList<SettlementSummary> response =

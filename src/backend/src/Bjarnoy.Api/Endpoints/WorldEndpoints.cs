@@ -668,8 +668,7 @@ public static class WorldEndpoints
         var callerUserId = RivalVisibility.CallerUserId(httpContext.User);
         IReadOnlyList<RivalBuildingResponse> response =
         [
-            .. (await settlements.GetForWorldAsync(worldId, cancellationToken))
-                .Where(s => RivalVisibility.IsMine(s, realm.OwnerId!, callerUserId))
+            .. (await settlements.GetOwnForWorldAsync(worldId, realm.OwnerId!, callerUserId, cancellationToken))
                 .SelectMany(own => own.Buildings
                     .OrderBy(b => b.Q).ThenBy(b => b.R)
                     .Select(b => new RivalBuildingResponse(

@@ -1124,6 +1124,21 @@ public sealed class SettlementService(
             .ToListAsync(cancellationToken);
 
     /// <summary>
+    /// The settlements of one player in the world with their buildings: those of <paramref name="realmOwnerId"/>, plus, when
+    /// <paramref name="userId"/> is given, every one that account owns (the rule of <c>RivalVisibility.IsMine</c>). Filtered in
+    /// the database, so a caller that only shows its own settlements does not read the whole world.
+    /// </summary>
+    public Task<List<SettlementEntity>> GetOwnForWorldAsync(
+        Guid worldId, string? realmOwnerId, Guid? userId, CancellationToken cancellationToken = default) =>
+        _dbContext.Settlements
+            .AsNoTracking()
+            .Include(s => s.Buildings)
+            .Where(s => s.WorldId == worldId
+                && ((realmOwnerId != null && s.OwnerId == realmOwnerId) || (userId != null && s.UserId == userId)))
+            .OrderBy(s => s.Id)
+            .ToListAsync(cancellationToken);
+
+    /// <summary>
     /// Every settlement of the world as plain rows, without buildings or any other navigation: for callers that only read its scalar
     /// fields (owner, user, id) to pick out some of them before loading the ones they need in full.
     /// </summary>

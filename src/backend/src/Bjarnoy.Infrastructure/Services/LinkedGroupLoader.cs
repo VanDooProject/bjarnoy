@@ -298,7 +298,9 @@ public sealed class LinkedGroupLoader(
         bool forceRealm = false,
         CancellationToken ct = default)
     {
-        var anchor = await Full(_dbContext.Settlements)
+        // The anchor's own row and world only: it is one of the members, and loading the members below fills in its
+        // collections on this same tracked instance, so loading them here too would read them twice.
+        var anchor = await _dbContext.Settlements
             .Include(s => s.World)
             .FirstOrDefaultAsync(s => s.Id == settlementId, ct).ConfigureAwait(false);
         if (anchor?.World is null)
