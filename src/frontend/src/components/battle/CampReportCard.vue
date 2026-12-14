@@ -9,15 +9,22 @@ import type { CampReportResponse } from '../../api/types';
 import type { MessageSchema } from '../../i18n/schema';
 import { beastName, campName, resourceName, unitName } from '../../i18n/catalogueNames';
 import { isCampReportVictory, totalCampLoot } from '../../lib/units/campReports';
+import { useReportSharer } from '../../lib/reports/reportSharer';
 import ReportLocationLink from './ReportLocationLink.vue';
 
 const props = defineProps<{ report: CampReportResponse }>();
 
 const { t, d } = useI18n<{ message: MessageSchema }>({ useScope: 'global' });
+// Read by someone else than the sharer: their name instead of "your".
+const sharer = useReportSharer();
 
 const victory = computed(() => isCampReportVictory(props.report));
 const camp = computed(() => campName(props.report.camp.family));
-const title = computed(() => t(`hud.campReport.title.${props.report.kind}`, { camp: camp.value }));
+const title = computed(() =>
+  sharer && props.report.kind === 'tower'
+    ? t('hud.campReport.sharerTower', { camp: camp.value, name: sharer })
+    : t(`hud.campReport.title.${props.report.kind}`, { camp: camp.value }),
+);
 const hasLoot = computed(() => totalCampLoot(props.report.loot) > 0);
 // A fight without ranged units has no volley: the beast table keeps the single "Lost" column.
 const hasVolley = computed(() => props.report.armyVolleyPower > 0);
@@ -47,7 +54,7 @@ const hasVolley = computed(() => props.report.armyVolleyPower > 0);
 
     <div class="sides">
       <section class="side" data-testid="camp-report-units">
-        <h3>{{ t('hud.campReport.yourUnits') }}</h3>
+        <h3>{{ sharer ? t('hud.campReport.sharerUnits', { name: sharer }) : t('hud.campReport.yourUnits') }}</h3>
         <div class="lines-scroll">
           <table class="lines">
             <thead>

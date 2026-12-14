@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Bjarnoy.Infrastructure.Push;
+using Bjarnoy.Infrastructure.Scheduling;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace Bjarnoy.Infrastructure.Persistence;
@@ -34,13 +37,45 @@ public static class DatabaseServiceCollectionExtensions
         var connectionString = ResolveConnectionString(configuration, options);
         ValidateConnectionString(connectionString);
 
-        services.AddDbContext<GameDbContext>(builder =>
-            builder.UseNpgsql(connectionString, npgsql =>
-                npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql)));
+        // The push channel's bus (docs/tech/backend.md, "Push stream"); a host that registered its own keeps it. The in-process bus is
+        // the node's local fan-out in both modes; with Push:Bus=PgNotify the events reach it through the database (NOTIFY/LISTEN)
+        // and it leaves counting events_published to the publishing side.
+        var push = configuration.GetSection(PushBusOptions.SectionName).Get<PushBusOptions>() ?? new PushBusOptions();
+        services.AddOptions<PushBusOptions>().Bind(configuration.GetSection(PushBusOptions.SectionName));
+        services.TryAddSingleton<DueNudges>();
+        services.TryAddSingleton(provider => new InProcessEventBus(
+            provider.GetService<TimeProvider>() ?? TimeProvider.System,
+            provider.GetRequiredService<DueNudges>(),
+            countPublished: push.Bus == PushBusMode.InProcess));
+        if (push.Bus == PushBusMode.PgNotify)
+        {
+            services.TryAddSingleton<IPushDatabases>(new SinglePushDatabase(connectionString));
+            services.TryAddSingleton(provider => new PushBusState(provider.GetService<TimeProvider>() ?? TimeProvider.System));
+            services.TryAddSingleton<PgNotifySender>();
+            services.TryAddSingleton<IEventBus, PgNotifyEventBus>();
+            services.AddHostedService(provider => provider.GetRequiredService<PgNotifySender>());
+            services.AddSingleton<PgNotifyListener>();
+            services.AddHostedService(provider => provider.GetRequiredService<PgNotifyListener>());
+        }
+        else
+        {
+            services.TryAddSingleton<IEventBus>(provider => provider.GetRequiredService<InProcessEventBus>());
+        }
+
+        services.TryAddSingleton<PushOutboxInterceptor>();
+
+        services.AddDbContext<GameDbContext>((provider, builder) =>
+            builder
+                .AddInterceptors(provider.GetRequiredService<PushOutboxInterceptor>())
+                .UseNpgsql(connectionString, npgsql =>
+                    npgsql.MigrationsAssembly(MigrationAssemblies.PostgreSql)));
 
         // Same database as GameDbContext for now: the world tables are read and written through this context,
         // the schema (migrations) stays with GameDbContext.
-        services.AddDbContext<WorldDbContext>(builder => builder.UseNpgsql(connectionString));
+        services.AddDbContext<WorldDbContext>((provider, builder) =>
+            builder
+                .AddInterceptors(provider.GetRequiredService<PushOutboxInterceptor>())
+                .UseNpgsql(connectionString));
 
         services.AddScoped<DatabaseMigrator>();
         services.AddScoped<ConcurrentWriteExecutor>();

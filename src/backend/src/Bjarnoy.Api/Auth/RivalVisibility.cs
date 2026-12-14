@@ -25,7 +25,7 @@ internal sealed record RivalSettlementSight(
 
 /// <summary>
 /// The one fog rule for other players' settlements: a rival is visible when its centre hex, a standing building's hex, or any hex of the
-/// claim disc of its Longhouse or one of its towers is in the caller's visible area. A building is delivered when its own hex is in that
+/// claim disc of its Longhouse or one of its connected towers (the active discs of the stored claims) is in the caller's visible area. A building is delivered when its own hex is in that
 /// area; a tower or the Longhouse as soon as any hex of its claim disc is, wherever it stands itself.
 /// </summary>
 internal static class RivalVisibility
@@ -48,6 +48,7 @@ internal static class RivalVisibility
     /// <summary>
     /// The visible rivals among <paramref name="settlements"/> (the caller's own dropped by <paramref name="isMine"/>), each with its
     /// delivered buildings and, when <paramref name="withLabels"/>, the label hex (null otherwise: only the settlement list reads it). One stored-chunk read covers every rival hex and claim disc at once.
+    /// <paramref name="realms"/> maps each settlement to its claim-based realm (<see cref="PlayerRealms.ForWorldAsync"/>): its active discs are the claim discs.
     /// </summary>
     public static async Task<IReadOnlyList<RivalSettlementSight>> ForAsync(
         ExploredAreaService exploredArea,
@@ -55,8 +56,10 @@ internal static class RivalVisibility
         IEnumerable<SettlementEntity> settlements,
         Func<SettlementEntity, bool> isMine,
         bool withLabels,
+        IReadOnlyDictionary<Guid, ConnectedRealm> realms,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(realms);
         ArgumentNullException.ThrowIfNull(exploredArea);
         ArgumentNullException.ThrowIfNull(area);
         ArgumentNullException.ThrowIfNull(settlements);
@@ -76,7 +79,7 @@ internal static class RivalVisibility
         for (var i = 0; i < rivals.Count; i++)
         {
             var centre = new HexCoord(rivals[i].CentreQ, rivals[i].CentreR);
-            var claims = ClaimDiscs(rivals[i]);
+            var claims = RivalClaims.ClaimDiscs(rivals[i], realms[rivals[i].Id]);
             foreach (var (building, disc) in claims)
             {
                 discGroups.Add((i, building, groups.Count));
@@ -151,31 +154,6 @@ internal static class RivalVisibility
 
         var visible = await exploredArea.VisibleAmongAsync(area, ownerless.Select(b => new HexCoord(b.Q, b.R)), cancellationToken).ConfigureAwait(false);
         return [.. ownerless.Where(b => visible.Contains(new HexCoord(b.Q, b.R))).OrderBy(b => b.Q).ThenBy(b => b.R)];
-    }
-
-    /// <summary>
-    /// The claim discs of a rival, read from the catalogue through <see cref="Settlement"/>: the Longhouse's disc around the centre and
-    /// one per standing tower, each with the building it belongs to. No chain rule: a cut-off tower still claims what it shows.
-    /// </summary>
-    private static List<(PlacedBuildingEntity Building, (HexCoord Centre, int Radius) Disc)> ClaimDiscs(SettlementEntity settlement)
-    {
-        var discs = new List<(PlacedBuildingEntity, (HexCoord, int))>();
-        foreach (var building in settlement.Buildings.Where(b => b.Level >= 1))
-        {
-            if (building.Type is BuildingType.Longhouse or BuildingType.BeachCamp
-                && Settlement.CentreDisc(
-                    new HexCoord(settlement.CentreQ, settlement.CentreR), building.Type == BuildingType.Longhouse ? building.Level : 0,
-                    building.Type == BuildingType.BeachCamp) is { } centreDisc)
-            {
-                discs.Add((building, centreDisc));
-            }
-            else if (building.Type == BuildingType.Tower)
-            {
-                discs.Add((building, (new HexCoord(building.Q, building.R), Settlement.TowerClaimRadius(building.Level))));
-            }
-        }
-
-        return discs;
     }
 
     private static List<HexCoord> Ordered(IEnumerable<HexCoord> hexes, HexCoord from) =>

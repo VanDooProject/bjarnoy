@@ -25,7 +25,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { MAP_SPEC_TIMEOUT_MS } from './budgets';
-import { openHudDrawer } from './helpers';
+import { openHudDrawer } from './support/hud';
 import { loginTestUser } from './support/session';
 import { SettlementPage } from './pages';
 
@@ -544,8 +544,8 @@ test.describe('mobile HUD bar', () => {
   });
 });
 
-// [BUG] `SettlementPage.found`'s landfall click (helpers.ts's
-// `claimLandfall`, which asks the renderer for the preview plot's own screen
+// [BUG] `SettlementPage.found`'s landfall click
+// (`OnboardingComponent.claimLandfall`, which asks the renderer for the preview plot's own screen
 // coordinate rather than guessing one) times out waiting for
 // `__demoWorld().selectedSettlementId` at a 320px-wide viewport — it
 // reproduces identically on `main`/this branch's own pre-existing code, with
@@ -844,8 +844,8 @@ test('bottom docking never covers the onboarding completion banner', async ({ pa
   await page.addInitScript(() => window.localStorage.setItem('bjarnoy.hudBarPosition', 'bottom'));
   await loginTestUser(page);
   const settlement = await SettlementPage.openLanding(page);
-  await settlement.claimLandfall();
-  await settlement.placeGuidedBuildings();
+  await settlement.onboarding.claimLandfall();
+  await settlement.onboarding.placeGuidedBuildings();
 
   const cta = page.getByTestId('onboarding-continue');
   await expect(cta).toBeVisible();

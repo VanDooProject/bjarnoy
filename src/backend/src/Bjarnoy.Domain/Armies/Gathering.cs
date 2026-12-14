@@ -413,7 +413,7 @@ public sealed partial record Army
         ArmyMission mission = ArmyMission.Move,
         Guid? targetSettlementId = null,
         HexCoord? targetBuildingCoord = null,
-        IReadOnlyList<(HexCoord Centre, int Radius)>? targetClaimDiscs = null,
+        Func<HexCoord, bool>? targetHolds = null,
         Func<HexCoord, bool>? isHexFoundable = null,
         bool renownAndSlotAllowed = true,
         double speedFactor = 1.0,
@@ -445,7 +445,7 @@ public sealed partial record Army
         var isFleet = Army.HoldsShips(union);
 
         var check = ValidateDispatchRequest(
-            mission, union, settlement.Id, targetSettlementId, targetBuildingCoord, targetClaimDiscs, destination,
+            mission, union, settlement.Id, targetSettlementId, targetBuildingCoord, targetHolds, destination,
             targetCampCoord, targetCampIsWater, targetCampIsSand, terrainAt, giants, targetSpots, isHexFoundable,
             renownAndSlotAllowed, isCampSiteOccupied, isRiver);
         if (check.Rejection != DispatchRejection.None)

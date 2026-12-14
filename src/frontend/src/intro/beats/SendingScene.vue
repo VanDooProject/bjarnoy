@@ -52,6 +52,7 @@ export function sendingShipAt(shipMs: number): { x: number; y: number; scale: nu
 <script setup lang="ts">
 import { useId } from 'vue';
 import IntroLongship from './IntroLongship.vue';
+import IntroSmoke from './IntroSmoke.vue';
 import SendingFire from './SendingFire.vue';
 import { sineLoop } from './sineLoop';
 
@@ -81,9 +82,6 @@ const SMOKE_BOX = {
   width: Math.max(...SMOKE_XS) - Math.min(...SMOKE_XS) + 680,
   height: Math.max(...SMOKE_COLS.map(([, y]) => y)) + 600,
 };
-// the puffs' mask region: the box's width, down to just below the lowest puff (they sway sideways only).
-// A mask region is rastered whole, so it stays this tight.
-const PUFF_REGION = { x: SMOKE_BOX.x, y: 0, width: SMOKE_BOX.width, height: Math.max(...SMOKE_COLS.map(([, y]) => y)) + 60 };
 const FIRES: [number, number, number][] = [[330, 612, 1.25], [520, 602, 1.1], [472, 692, 0.75]];
 
 const fix = (n: number) => Math.round(n * 100) / 100;
@@ -96,10 +94,15 @@ const PUFFS = SMOKE_COLS.map(([bx, by], c) =>
       cy: fix(by - 40 - t * (by - 40)),
       rx: fix(58 + t * 200),
       ry: fix(90 + t * 100),
-      style: { ...sineLoop(0.9 - i * 0.07, i * 0.55 + c), '--a': `${4 + i * 11}px` },
+      style: { ...sineLoop(0.9 - i * 0.07, i * 0.55 + c), '--a': `${4 + i * 11}px`, '--ease': 'cubic-bezier(0.37, 0, 0.63, 1)' },
     };
   }),
 );
+// both columns, each at its strength, under two layers of the rising texture (the second faster, its tiles shifted)
+const SMOKE_PUFFS = SMOKE_COLS.map(([, , o], c) => ({ opacity: o, puffs: PUFFS[c] }));
+const PUFF_STOPS: [number, number][] = [[0, 0.95], [0.55, 0.5], [1, 0]];
+const SMOKE_A = { color: '#5c6068', opacity: 0.72, offset: [0, 0] as [number, number], rise: { '--p': '9000ms' } };
+const SMOKE_B = { color: '#74767c', opacity: 0.3, offset: [170, 90] as [number, number], rise: { '--p': '6500ms' } };
 
 const GLINTS: [number, number, number, number, number][] = [
   [930, 806, 360, 3, 0.5], [990, 820, 250, 2, 0.42], [1060, 834, 300, 2, 0.36],
@@ -135,9 +138,6 @@ const SIDES = [
       <linearGradient :id="id('sky')" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#1c232d"/><stop offset=".42" stop-color="#3a414c"/><stop offset=".5" stop-color="#6e6668"/>
       </linearGradient>
-      <radialGradient :id="id('puff')">
-        <stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-      </radialGradient>
       <radialGradient :id="id('fireglow')">
         <stop offset="0" stop-color="#ff8a3d" stop-opacity=".7"/><stop offset=".4" stop-color="#c8562a" stop-opacity=".3"/><stop offset="1" stop-color="#7a3a2a" stop-opacity="0"/>
       </radialGradient>
@@ -155,20 +155,8 @@ const SIDES = [
       </linearGradient>
       <!-- the host's 256-unit fog texture (white with alpha) at 2x, 4x and 3x: tiles of 512, 1024 and 768 units.
            Every smoke and fog layer is a flat colour masked by it. -->
-      <pattern :id="id('smk')" href="#intro-fog" patternTransform="scale(2)" />
-      <pattern :id="id('wsp')" href="#intro-fog" patternTransform="translate(170 90) scale(2)" />
       <pattern :id="id('fog')" href="#intro-fog" patternTransform="scale(4)" />
       <pattern :id="id('fog2')" href="#intro-fog" patternTransform="rotate(180) scale(3)" />
-      <!-- both smoke columns' puffs, each column at its strength -->
-      <mask :id="id('cols')" maskUnits="userSpaceOnUse" v-bind="PUFF_REGION">
-        <g v-for="([, , o], c) in SMOKE_COLS" :key="c" :opacity="o">
-          <g v-for="(p, i) in PUFFS[c]" :key="i" class="sd-sway" :style="p.style">
-            <ellipse :cx="p.cx" :cy="p.cy" :rx="p.rx" :ry="p.ry" :fill="url('puff')"/>
-          </g>
-        </g>
-      </mask>
-      <mask :id="id('smkA')"><rect v-bind="SMOKE_BOX" :fill="url('smk')"/></mask>
-      <mask :id="id('smkB')"><rect v-bind="SMOKE_BOX" :fill="url('wsp')"/></mask>
       <mask :id="id('hz')" maskUnits="userSpaceOnUse" x="-40" y="660" width="1680" height="260">
         <rect x="-40" y="660" width="1680" height="260" :fill="url('band')"/>
       </mask>
@@ -196,10 +184,8 @@ const SIDES = [
       <g class="sd-a sd-pan-far">
       <ellipse v-for="([bx, by], c) in SMOKE_COLS" :key="c" class="sd-ember" :style="{ '--i': c }" :cx="bx" :cy="by - 70" rx="140" ry="120" :fill="url('ember')"/>
       <!-- one rising texture pair for both columns: the columns overlap, and two pairs cost twice the layers -->
-      <g :mask="url('cols')">
-        <g class="sd-rise sd-rise-a"><rect v-bind="SMOKE_BOX" fill="#5c6068" opacity=".72" :mask="url('smkA')"/></g>
-        <g class="sd-rise sd-rise-b"><rect v-bind="SMOKE_BOX" fill="#74767c" opacity=".3" :mask="url('smkB')"/></g>
-      </g>
+      <IntroSmoke :box="SMOKE_BOX" :columns="SMOKE_PUFFS" :texture="SMOKE_A" :stops="PUFF_STOPS"/>
+      <IntroSmoke :box="SMOKE_BOX" :columns="SMOKE_PUFFS" :texture="SMOKE_B" :stops="PUFF_STOPS"/>
       <SendingFire v-for="([x, y, sc], c) in FIRES.slice(0, 2)" :key="c" :x="x" :y="y" :scale="sc" :index="c" :glow="url('fireglow')" />
       <path d="M0 790 L0 600 L90 560 L170 610 L250 540 L330 600 L430 520 L520 590 L610 560 L700 640 L800 650 L880 720 L940 790 Z" fill="#2d343e"/>
       <path d="M0 790 L0 680 L120 650 L230 690 L360 640 L470 690 L590 670 L700 720 L820 760 L880 790 Z" fill="#252b34"/>
@@ -359,8 +345,6 @@ const SIDES = [
 
 /* ---- ambient loops ---- */
 /* sines as alternating ease-in-outs (see sineLoop.ts) */
-.b3 .sd-sway { animation: sd-sway var(--p) cubic-bezier(0.37, 0, 0.63, 1) var(--o) infinite alternate; }
-@keyframes sd-sway { from { transform: translateX(calc(var(--a) * -1)); } to { transform: translateX(var(--a)); } }
 .b3 .sd-glint { animation: sd-glint var(--p) cubic-bezier(0.37, 0, 0.63, 1) var(--o) infinite alternate; }
 @keyframes sd-glint { from { transform: translateX(-26px); } to { transform: translateX(26px); } }
 /* the longship in the sending's dusk: a dark silhouette with a fire-lit sail */
@@ -380,10 +364,6 @@ const SIDES = [
 @keyframes sd-pitch { from { transform: rotate(-0.9deg); } to { transform: rotate(0.9deg); } }
 .b3 .sd-ember { animation: sd-ember 700ms ease-in-out calc(var(--i) * -230ms) infinite alternate; }
 @keyframes sd-ember { from { opacity: 0.5; } to { opacity: 0.9; } }
-/* smoke: the texture scrolls exactly one 512 tile up per loop, the second layer faster */
-.b3 .sd-rise-a { animation: sd-rise 9000ms linear infinite; }
-.b3 .sd-rise-b { animation: sd-rise 6500ms linear infinite; }
-@keyframes sd-rise { from { transform: translateY(0); } to { transform: translateY(-512px); } }
 /* fog bands drift one whole texture tile per loop: 14 units/s (horizon), 22 (shore, 768 tile).
    Each band is the view plus one tile wide, no more: every unit of it is rastered, on screen or not. */
 .b3 .sd-fog-hz { animation: sd-fog-left 73143ms linear infinite; }

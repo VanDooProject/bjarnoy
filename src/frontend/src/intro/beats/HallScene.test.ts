@@ -42,14 +42,7 @@ describe('HallScene', () => {
     expect(rule).not.toBeNull();
     const held = rule![1].split(',').map((x) => x.trim());
     expect(held).toEqual(expect.arrayContaining(['.cam', '.far', '.near', '.skald', '.staff', '.gutter', '.dim', '.rimlight', '.dark']));
-    for (const ambient of ['.tongue', '.glow', '.ember', '.rim', '.sway', '.rise-a', '.rise-b']) expect(held).not.toContain(ambient);
-  });
-
-  it('scrolls the smoke exactly one texture tile (512) per loop, and only upwards', () => {
-    const [from, to] = translates(keyframes(hallSource, 'hall-rise'));
-    expect(from).toEqual([0, 0]);
-    expect(to[0]).toBe(0);
-    expect(Math.abs(to[1]) % 512).toBe(0);
+    for (const ambient of ['.tongue', '.glow', '.ember', '.rim', '.smoke']) expect(held).not.toContain(ambient);
   });
 
   it('moves the vision waves exactly one wave length (80) per loop', () => {

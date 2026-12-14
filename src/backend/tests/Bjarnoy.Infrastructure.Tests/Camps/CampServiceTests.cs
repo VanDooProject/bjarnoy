@@ -185,7 +185,7 @@ public sealed class CampServiceTests : IDisposable
         db.Settlements.AddRange(home, far);
         await db.SaveChangesAsync(Ct);
 
-        var realm = await new CampService(db).LoadRealmAsync(world.Id, Ct);
+        var realm = await new CampService(db).LoadRealmAsync(world.Id, DateTimeOffset.UtcNow, Ct);
 
         Assert.True(realm.InsideRealm(new HexCoord(2, 0)));
         Assert.True(realm.InsideRealm(new HexCoord(101, 0)));
@@ -238,6 +238,8 @@ public sealed class CampServiceTests : IDisposable
 
         await using (var db = CreateContext())
         {
+            // The state is read tracked, as a fight does, before it is written.
+            await new CampService(db).FindCampAsync(world.Id, coord, T0, Ct, trackStates: true);
             await new CampService(db).UpsertStateAsync(world.Id, coord, second, Ct);
             await db.SaveChangesAsync(Ct);
         }

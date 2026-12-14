@@ -63,7 +63,17 @@ import type {
   LeaderboardScope,
   WeeklyStatsPageResponse,
   MarkReadResponse,
-  MessageResponse,
+  ConversationItemResponse,
+  ConversationMessageResponse,
+  CreateGroupRequest,
+  GroupCandidateResponse,
+  PagedConversationItemsResponse,
+  PagedConversationMessagesResponse,
+  ReportAttachmentSummary,
+  SendConversationMessageRequest,
+  ShareReportRequest,
+  SharedReportResponse,
+  UnreadCountResponse,
   PagedAdminSettlementsResponse,
   PagedAdminUsersResponse,
   PreviewWorldSeedRequest,
@@ -72,8 +82,6 @@ import type {
   WorldSeedPreviewResponse,
   ReviewWorldSeedsRequest,
   WorldSeedReviewResponse,
-  PagedConversationsResponse,
-  PagedMessagesResponse,
   PagedReportsResponse,
   PlaceBuildingRequest,
   AdminPlaceBuildingResponse,
@@ -90,11 +98,11 @@ import type {
   ReportResponse,
   ResolveReportRequest,
   RetargetFoundingRequest,
-  SendMessageRequest,
   SetBuildingLevelRequest,
   SetGuildMemberRoleRequest,
   SetUserPremiumRequest,
   SetUserRenownRequest,
+  AdminWorldRenownEntry,
   SetUserExtraQueueSlotsRequest,
   SetUserStatusRequest,
   SetWorldRunStateRequest,
@@ -105,6 +113,7 @@ import type {
   SlotRuneRequest,
   SettlementSummary,
   RivalBuilding,
+  ClaimHoldersResponse,
   OwnBuildOrders,
   ShipmentResponse,
   SimulatorRequest,
@@ -220,35 +229,65 @@ function ownerHeader(ownerId?: string): HeadersInit | undefined {
   return ownerId ? { 'X-Owner-Id': ownerId } : undefined;
 }
 
-async function request<T>(path: string, init?: RequestInit, allowRefresh = true): Promise<T> {
+/**
+ * One call with the credentials of an authenticated request: `init` builds the request from the access token in use. A 401
+ * on a call that carried a token means it has expired (they are short-lived by design): the refresh token is tried once
+ * and, if that works, the same call is sent exactly once more — never a loop. Returns the final response, whatever its status.
+ */
+async function fetchAuthenticated(
+  method: string,
+  path: string,
+  init: (accessToken: string | null) => RequestInit,
+): Promise<Response> {
   const accessToken = authHooks.getAccessToken();
+  const res = await fetchOrThrow(method, path, init(accessToken));
+  if (res.status === 401 && accessToken && (await authHooks.refreshAccessToken())) {
+    return fetchOrThrow(method, path, init(authHooks.getAccessToken()));
+  }
+  return res;
+}
+
+/** Turns a non-2xx response into the {@link ApiError} every caller gets; a locked account is reported on the way. */
+async function throwApiError(res: Response, method: string, path: string): Promise<never> {
+  const problem = await res.json().catch(() => undefined);
+  if (res.status === 403 && (problem as ProblemDetails | undefined)?.error === 'user_locked') {
+    authHooks.onAccountLocked();
+  }
+  throw new ApiError(res.status, problem, method, path);
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const method = init?.method ?? 'GET';
-  const res = await fetchOrThrow(method, path, {
+  const res = await fetchAuthenticated(method, path, (accessToken) => ({
     ...init,
     headers: {
       'Content-Type': 'application/json',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...init?.headers,
     },
-  });
+  }));
 
-  // A 401 on an authenticated call means the access token has expired (they
-  // are short-lived by design). Try the refresh token once and, if that
-  // works, retry this same call exactly once more — never a loop.
-  if (res.status === 401 && allowRefresh && accessToken) {
-    const refreshed = await authHooks.refreshAccessToken();
-    if (refreshed) return request<T>(path, init, false);
-  }
-
-  if (!res.ok) {
-    const problem = await res.json().catch(() => undefined);
-    if (res.status === 403 && (problem as ProblemDetails | undefined)?.error === 'user_locked') {
-      authHooks.onAccountLocked();
-    }
-    throw new ApiError(res.status, problem, method, path);
-  }
+  if (!res.ok) await throwApiError(res, method, path);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+/**
+ * Opens a long-lived GET (the push event stream) with the same credentials and error handling as every other call: the
+ * bearer token when there is one, `X-Owner-Id`, the one-shot 401 -> refresh -> retry and the locked-account report.
+ * Resolves with the response once its headers arrived; the caller reads `body` itself. A non-2xx answer throws {@link ApiError}.
+ */
+export async function openStream(path: string, ownerId: string | undefined, signal: AbortSignal): Promise<Response> {
+  const res = await fetchAuthenticated('GET', path, (accessToken) => ({
+    signal,
+    headers: {
+      Accept: 'text/event-stream',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...ownerHeader(ownerId),
+    },
+  }));
+  if (!res.ok) await throwApiError(res, 'GET', path);
+  return res;
 }
 
 /** The inclusive chunk rectangle `GET /worlds/{id}/fog-chunks` takes. */
@@ -387,6 +426,8 @@ export const api = {
     request<SettlementSummary[]>(`/worlds/${worldId}/settlements`, { headers: ownerHeader(ownerId) }),
   listRivalBuildings: (worldId: string, ownerId?: string) =>
     request<RivalBuilding[]>(`/worlds/${worldId}/rival-buildings`, { headers: ownerHeader(ownerId) }),
+  getClaimHolders: (worldId: string, ownerId?: string) =>
+    request<ClaimHoldersResponse>(`/worlds/${worldId}/claim-holders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildOrders: (worldId: string, ownerId?: string) =>
     request<OwnBuildOrders[]>(`/worlds/${worldId}/own-build-orders`, { headers: ownerHeader(ownerId) }),
   listOwnBuildings: (worldId: string, ownerId?: string) =>
@@ -515,24 +556,44 @@ export const api = {
       body: JSON.stringify({}),
       headers: ownerHeader(ownerId),
     }),
-  sendMessage: (body: SendMessageRequest) =>
-    request<MessageResponse>('/messages', { method: 'POST', body: JSON.stringify(body) }),
   listConversations: (params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedConversationsResponse>(`/messages/conversations${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationItemsResponse>(`/conversations${qs ? `?${qs}` : ''}`);
   },
-  getConversation: (otherUserId: string, params?: { page?: number; pageSize?: number }) => {
+  getConversationsUnreadCount: () => request<UnreadCountResponse>('/conversations/unread-count'),
+  openDirectConversation: (userId: string) =>
+    request<ConversationItemResponse>('/conversations/direct', { method: 'POST', body: JSON.stringify({ userId }) }),
+  /** A new group, or the existing one when the same members already have a group (the server answers 200 then): either way it is the one to open. */
+  createGroupConversation: (body: CreateGroupRequest) =>
+    request<ConversationItemResponse>('/conversations/groups', { method: 'POST', body: JSON.stringify(body) }),
+  /** The players a group may be started with (own guild and allied guilds); 403 when the player is in no guild. */
+  getGroupCandidates: () => request<GroupCandidateResponse[]>('/conversations/group-candidates'),
+  getConversation: (conversationId: string) => request<ConversationItemResponse>(`/conversations/${conversationId}`),
+  leaveConversation: (conversationId: string) =>
+    request<void>(`/conversations/${conversationId}/members/me`, { method: 'DELETE' }),
+  getConversationMessages: (conversationId: string, params?: { page?: number; pageSize?: number }) => {
     const query = new URLSearchParams();
     if (params?.page) query.set('page', String(params.page));
     if (params?.pageSize) query.set('pageSize', String(params.pageSize));
     const qs = query.toString();
-    return request<PagedMessagesResponse>(`/messages/conversations/${otherUserId}${qs ? `?${qs}` : ''}`);
+    return request<PagedConversationMessagesResponse>(`/conversations/${conversationId}/messages${qs ? `?${qs}` : ''}`);
   },
-  markConversationRead: (otherUserId: string) =>
-    request<MarkReadResponse>(`/messages/conversations/${otherUserId}/read`, { method: 'POST' }),
+  sendConversationMessage: (conversationId: string, body: SendConversationMessageRequest) =>
+    request<ConversationMessageResponse>(`/conversations/${conversationId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  /** A shared report in full, rendered from the sharer's side (it may be another player's, from another world). */
+  getConversationAttachment: (conversationId: string, attachmentId: string) =>
+    request<SharedReportResponse>(`/conversations/${conversationId}/attachments/${attachmentId}`),
+  /** The cards a message with these reports would show (built by the same server code as the sent message's); nothing is sent. */
+  previewSharedReports: (reports: ShareReportRequest[]) =>
+    request<ReportAttachmentSummary[]>('/conversations/report-previews', { method: 'POST', body: JSON.stringify({ reports }) }),
+  markConversationRead: (conversationId: string) =>
+    request<MarkReadResponse>(`/conversations/${conversationId}/read`, { method: 'POST' }),
   reportMessage: (messageId: string, body: ReportMessageRequest) =>
     request<ReportResponse>(`/messages/${messageId}/report`, {
       method: 'POST',
@@ -634,6 +695,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  adminListWorldRenown: (worldId: string) =>
+    request<AdminWorldRenownEntry[]>(`/admin/worlds/${worldId}/renown`),
   adminSetUserRenown: (userId: string, body: SetUserRenownRequest) =>
     request<AdminUserResponse>(`/admin/users/${userId}/renown`, {
       method: 'POST',

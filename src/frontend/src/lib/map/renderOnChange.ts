@@ -201,15 +201,48 @@ function compareUniform(snapshot: Map<string, Snapshot>, name: string, value: un
  */
 export const MOTION_STEP_MS = 1000 / 30 - 3;
 
-/** Accumulates the ticker's delta and says on which ticks the map's motion (water, fog drift, building clips) takes a step. */
+/**
+ * The shortest time between two steps of the map's shared motion (building clips, sea, river, world-map wave squiggles, lake gusts,
+ * fog drift) while building clips play: 12 fps, same tolerance. One step for all of it, so every redraw carries all of it; 12 is a
+ * multiple of the clips' common 6, 4 and 12 fps.
+ */
+export const CLIP_MOTION_STEP_MS = 1000 / 12 - 3;
+
+/** The nominal length of one step while clips play (12 fps, without the tolerance): what one step advances the clips by. */
+export const CLIP_STEP_NOMINAL_MS = 1000 / 12;
+
+/**
+ * `deltaMs` rounded to whole nominal steps (at least one). Fed to the clips instead of the measured time, so a 6 fps clip changes frame
+ * on exactly every second step: with the measured time (83 ms one step, 100 ms the next when a vsync slips), a clip whose frame boundary
+ * sits close to a step's end flips after one step now and then, and after three the next time.
+ */
+export function wholeSteps(deltaMs: number, stepMs: number = CLIP_STEP_NOMINAL_MS): number {
+  return Math.max(1, Math.round(deltaMs / stepMs)) * stepMs;
+}
+
+/** The same step while no building clip plays (animations off, the world map, no animated building in view): 10 fps. */
+export const SLOW_MOTION_STEP_MS = 1000 / 10 - 3;
+
+/** Accumulates the ticker's delta and says on which ticks a kind of map motion (the slow motion; building clips) takes a step. */
 export class MotionClock {
   private accumulatedMs = 0;
   private started = false;
 
+  private stepMs: number;
+
+  constructor(stepMs: number = MOTION_STEP_MS) {
+    this.stepMs = stepMs;
+  }
+
+  /** Changes the step length from the next tick on; the time already accumulated counts towards the new step. */
+  setStepMs(stepMs: number) {
+    this.stepMs = stepMs;
+  }
+
   /** The ms since the previous step when this tick is a step (the very first tick is one), else null. */
   step(deltaMs: number): number | null {
     this.accumulatedMs += deltaMs;
-    if (this.started && this.accumulatedMs < MOTION_STEP_MS) return null;
+    if (this.started && this.accumulatedMs < this.stepMs) return null;
     this.started = true;
     const elapsed = this.accumulatedMs;
     this.accumulatedMs = 0;

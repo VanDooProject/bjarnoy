@@ -54,7 +54,6 @@ public sealed class RealmDirectoryTests : IDisposable
             NormalizedUserName = $"user-{Guid.CreateVersion7():N}",
             PasswordHash = string.Empty,
             CreatedAt = DateTimeOffset.UnixEpoch,
-            RenownSettledAt = DateTimeOffset.UnixEpoch,
         };
         _dbContext.AddUsers(user);
         await _dbContext.SaveChangesAsync(Ct);

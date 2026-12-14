@@ -232,6 +232,7 @@ internal static class WorldModel
             army.ToTable("armies");
             army.HasKey(a => a.Id);
             army.Property(a => a.Id).ValueGeneratedNever();
+            army.Property(a => a.Version).IsConcurrencyToken();
 
             army.Property(a => a.Path)
                 .HasConversion(new HexListConverter())
@@ -434,6 +435,7 @@ internal static class WorldModel
         {
             state.ToTable("camp_states");
             state.HasKey(c => new { c.WorldId, c.Q, c.R });
+            state.Property(c => c.Version).IsConcurrencyToken();
             state.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)
@@ -833,6 +835,47 @@ internal static class WorldModel
             chunk.HasOne(c => c.World)
                 .WithMany()
                 .HasForeignKey(c => c.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<RealmClaimCoverageEntity>(row =>
+        {
+            row.ToTable("realm_claim_coverage");
+            row.HasKey(c => new { c.WorldId, c.IslandId, c.Q, c.R, c.PlayerKey });
+            row.Property(c => c.PlayerKey).HasMaxLength(250).IsRequired();
+            row.Property(c => c.Held).HasDefaultValue(false);
+
+            // A world's rows are read and rewritten together (the primary key starts with the world).
+            row.HasOne(c => c.World)
+                .WithMany()
+                .HasForeignKey(c => c.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<WorldClaimStateEntity>(state =>
+        {
+            state.ToTable("world_claim_state");
+            state.HasKey(s => s.WorldId);
+
+            // Bumped with every write of the world's coverage rows: two recomputes of one world conflict.
+            state.Property(s => s.Version).IsConcurrencyToken();
+
+            state.HasOne(s => s.World)
+                .WithMany()
+                .HasForeignKey(s => s.WorldId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PlayerRenownEntity>(renown =>
+        {
+            renown.ToTable("player_renown");
+            renown.HasKey(r => new { r.WorldId, r.UserId });
+            renown.Property(r => r.Version).IsConcurrencyToken();
+
+            // The foreign key to users is mapped in AccountLinks.
+            renown.HasOne(r => r.World)
+                .WithMany()
+                .HasForeignKey(r => r.WorldId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
     }
