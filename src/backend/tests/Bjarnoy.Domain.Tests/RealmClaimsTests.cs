@@ -433,6 +433,24 @@ public class RealmClaimsTests
     }
 
     [Fact]
+    public void A_shared_claim_ground_samples_each_hex_once_across_resolves_and_threads()
+    {
+        var samples = new System.Collections.Concurrent.ConcurrentDictionary<HexCoord, int>();
+        var ground = ClaimGround.FromTerrain(h =>
+        {
+            samples.AddOrUpdate(h, 1, (_, n) => n + 1);
+            return h.DistanceTo(H(0, 0)) <= 1 ? Terrain.Grass : Terrain.Sea;
+        });
+
+        var first = RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground);
+        Parallel.For(0, 8, _ => RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground));
+        var again = RealmClaims.Resolve([Realm(KeyA, IdA, H(0, 0), 3)], [], T0, GiantIndex.Empty, ground);
+
+        Assert.Equal(first.Coverage.Count, again.Coverage.Count);
+        Assert.All(samples.Values, n => Assert.Equal(1, n));
+    }
+
+    [Fact]
     public void Open_sea_does_not_connect_a_tower()
     {
         // The tower stands on open sea inside the disc: the realm never holds the hex, so the tower stays disconnected.

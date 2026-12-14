@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Bjarnoy.Domain.World;
 
 namespace Bjarnoy.Domain.Buildings;
@@ -21,7 +22,8 @@ public static class ClaimGround
     /// <summary>
     /// Land (<see cref="TerrainExtensions.IsLand"/>, the notion building placement uses) and water with at least one land neighbour.
     /// Islands are generated at least <c>IslandMinGap</c> hexes apart and claim radii stay well below it, so a land hex inside a disc
-    /// always belongs to the realm's own island. Remembers what it has answered: made per resolve, not shared between threads.
+    /// always belongs to the realm's own island. Remembers what it has answered and is safe to share between threads, so one instance
+    /// can serve every resolve of a world while its terrain stays the same.
     /// </summary>
     public static IClaimGround FromTerrain(Func<HexCoord, Terrain> terrainAt) => new TerrainGround(terrainAt);
 
@@ -32,26 +34,28 @@ public static class ClaimGround
 
     private sealed class TerrainGround(Func<HexCoord, Terrain> terrainAt) : IClaimGround
     {
-        private readonly Dictionary<HexCoord, bool> _land = [];
-        private readonly Dictionary<HexCoord, bool> _claimable = [];
+        private readonly ConcurrentDictionary<HexCoord, bool> _land = new();
+        private readonly ConcurrentDictionary<HexCoord, bool> _claimable = new();
+        private readonly Lock _sample = new();
 
-        public bool Claimable(HexCoord hex)
-        {
-            if (_claimable.TryGetValue(hex, out var known))
-            {
-                return known;
-            }
-
-            var result = IsLand(hex) || hex.Neighbours().Any(IsLand);
-            _claimable[hex] = result;
-            return result;
-        }
+        public bool Claimable(HexCoord hex) =>
+            _claimable.TryGetValue(hex, out var known) ? known : _claimable[hex] = IsLand(hex) || hex.Neighbours().Any(IsLand);
 
         private bool IsLand(HexCoord hex)
         {
-            if (!_land.TryGetValue(hex, out var land))
+            if (_land.TryGetValue(hex, out var land))
             {
-                _land[hex] = land = terrainAt(hex).IsLand();
+                return land;
+            }
+
+            // The sampler is not made for concurrent use; a miss is rare once a world's claimed ground has been asked once.
+            lock (_sample)
+            {
+                if (!_land.TryGetValue(hex, out land))
+                {
+                    land = terrainAt(hex).IsLand();
+                    _land[hex] = land;
+                }
             }
 
             return land;

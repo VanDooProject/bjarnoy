@@ -10,13 +10,12 @@ public static class WorldClaimGround
     /// <summary>
     /// The claim ground of <paramref name="worldId"/>, built from the world's terrain sampler (<see cref="WorldTerrain.SamplerAsync"/>:
     /// seed terrain, persisted bog and lakes, wasted islands once the endboss has triggered), the same terrain building placement reads.
-    /// Made per resolve: it remembers what it has answered, so it is not shared between requests.
+    /// Shared by every resolve of the world (<see cref="WorldTerrain.ClaimGroundAsync"/>), so each hex's terrain is sampled once.
     /// </summary>
     public static async Task<IClaimGround> ForWorldAsync(WorldDbContext dbContext, Guid worldId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(dbContext);
         var world = await dbContext.Worlds.AsNoTracking().FirstAsync(w => w.Id == worldId, cancellationToken).ConfigureAwait(false);
-        var sampler = await WorldTerrain.SamplerAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
-        return ClaimGround.FromTerrain(sampler.TerrainAt);
+        return await WorldTerrain.ClaimGroundAsync(dbContext, world, cancellationToken).ConfigureAwait(false);
     }
 }
