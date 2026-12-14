@@ -115,6 +115,10 @@ let pushDispatcher: PushDispatcher | null = null;
 // Plain module state like the stream itself; `islandViewTimer` debounces `noteCameraView`.
 const islandSet = new IslandSet();
 let islandViewTimer: ReturnType<typeof setTimeout> | undefined;
+// False until the first camera frame of the world is noted; that one is taken at once, later ones are debounced.
+let islandViewSeen = false;
+// The stream a grown island set replaced, still open until the new one delivers its first event (`startEventStream`).
+let retiringStream: EventStream | null = null;
 /** The last renown the server reported; `syncHud` projects the shown total from it, frozen while the world's clock is. */
 const renownProjection = createRenownProjection();
 
@@ -1614,6 +1618,7 @@ export const useWorldStore = defineStore('world', {
      */
     resetPerWorldCaches() {
       clearTimeout(islandViewTimer);
+      islandViewSeen = false;
       islandSet.reset();
       this.liveReady = false;
       this.selectedSettlementId = null;
@@ -1771,14 +1776,14 @@ export const useWorldStore = defineStore('world', {
       return islandSet.ids();
     },
     /**
-     * The map's camera moved: after it rests for a second, notes the islands in view. A set that grew reopens the push stream
-     * (its islands are fixed at open; the new stream starts with `resync`, which refetches everything shown, so nothing in
-     * between is missed). `frame` is `HexMapRenderer.cameraFrame`.
+     * The map's camera moved: notes the islands in view, the first frame of a world at once and later ones after the camera
+     * rests for a second. A set that grew reopens the push stream (its islands are fixed at open) without a full refetch
+     * (`startEventStream`). `frame` is `HexMapRenderer.cameraFrame`.
      */
     noteCameraView(frame: { camera: Camera; viewport: { width: number; height: number } }) {
       if (DEMO_MODE) return;
       clearTimeout(islandViewTimer);
-      islandViewTimer = setTimeout(() => {
+      const note = () => {
         if (!this.worldId) return;
         const visible = islandsInView(
           this.model.listIslands(),
@@ -1787,8 +1792,14 @@ export const useWorldStore = defineStore('world', {
           this.model.generation.islandMaxReach,
         );
         this.subscribedIslands();
-        if (islandSet.noteShown(visible) && eventStream) this.startEventStream();
-      }, ISLAND_VIEW_DEBOUNCE_MS);
+        if (islandSet.noteShown(visible) && eventStream) this.startEventStream({ islandsGrew: true });
+      };
+      if (!islandViewSeen && frame.viewport.width > 0 && frame.viewport.height > 0) {
+        islandViewSeen = true;
+        note();
+        return;
+      }
+      islandViewTimer = setTimeout(note, ISLAND_VIEW_DEBOUNCE_MS);
     },
     async refreshWorldSettlements() {
       if (DEMO_MODE || !this.worldId) return;
@@ -2682,9 +2693,20 @@ export const useWorldStore = defineStore('world', {
      * coalescing). A failed (re)connect is reported under the connection key `stream`; a stream the server ended cleanly is
      * reconnected without a report. A no-op without a world and
      * an owner, and in demo mode (nothing to push).
+     *
+     * `islandsGrew`: a planned reopen because the subscribed island set grew. The new stream is opened first and the old one
+     * closed once the new one delivers its first event (the server sends `resync` first), so no event falls into a gap; that
+     * initial `resync` only refreshes the world settlements (the islands are what changed), not everything shown.
      */
-    startEventStream() {
-      this.stopEventStream();
+    startEventStream(options: { islandsGrew?: boolean } = {}) {
+      const handover = !!options.islandsGrew && eventStream !== null && pushDispatcher !== null;
+      if (handover) {
+        // A handover still waiting for its first event is dropped; the stream it was to replace stays the one to retire.
+        if (retiringStream) eventStream?.close();
+        else retiringStream = eventStream;
+      } else {
+        this.stopEventStream();
+      }
       if (DEMO_MODE || !this.worldId || !this.ownerId) return;
       const connection = useConnectionStatusStore();
       const refresh = (key: string, run: () => Promise<unknown>) => () => void this.trackPoll(key, run, true);
@@ -2710,7 +2732,7 @@ export const useWorldStore = defineStore('world', {
       const camps = refresh('camps', () => this.refreshCampStates());
       const renown = refresh('renown', () => this.refreshRenown());
       const reports = refresh('reports', () => useReportsStore().refresh());
-      pushDispatcher = createPushDispatcher({
+      const dispatcher = handover && pushDispatcher ? pushDispatcher : createPushDispatcher({
         settlement,
         armies,
         // The foreign armies in sight are read by the same refresh as the own ones.
@@ -2737,12 +2759,26 @@ export const useWorldStore = defineStore('world', {
           fogOverview();
         },
       });
-      const dispatcher = pushDispatcher;
+      pushDispatcher = dispatcher;
+      let firstEvent = true;
       eventStream = openEventStream({
         worldId: this.worldId,
         ownerId: this.ownerId,
         islands: this.subscribedIslands(),
-        onEvent: (kind) => dispatcher.push(kind),
+        onEvent: (kind) => {
+          if (firstEvent) {
+            firstEvent = false;
+            if (handover) {
+              retiringStream?.close();
+              retiringStream = null;
+              if (kind === 'resync') {
+                dispatcher.push('worldSettlements');
+                return;
+              }
+            }
+          }
+          dispatcher.push(kind);
+        },
         onConnected: () => connection.clear('stream'),
         onConnectFailed: (err) => {
           console.warn('push stream down', err);
@@ -2753,6 +2789,8 @@ export const useWorldStore = defineStore('world', {
     stopEventStream() {
       eventStream?.close();
       eventStream = null;
+      retiringStream?.close();
+      retiringStream = null;
       pushDispatcher?.dispose();
       pushDispatcher = null;
       useConnectionStatusStore().clear('stream');

@@ -5265,24 +5265,23 @@ describe('useWorldStore island subscription', () => {
 
   const frameOn = (x: number, y: number) => ({ camera: { x, y, zoom: 1 }, viewport: { width: 800, height: 600 } });
 
-  it('opens the stream and reads with the own islands, then reopens when a new island comes into view', async () => {
+  type StreamOptions = { islands: string[]; onEvent: (kind: string) => void };
+  const lastOptions = () => openEventStream.mock.calls.at(-1)![0] as StreamOptions;
+
+  it('opens the stream and reads with the own islands, then opens a new stream when a new island comes into view', async () => {
     vi.useFakeTimers();
     const store = await liveStore();
     store.startEventStream();
-    expect(openEventStream.mock.calls.at(-1)![0].islands).toEqual(['own-island']);
+    expect(lastOptions().islands).toEqual(['own-island']);
 
     await store.refreshWorldSettlements();
     expect(listSettlements).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
     expect(listRivalBuildings).toHaveBeenLastCalledWith('world-1', 'player-1', ['own-island']);
 
-    // Camera rests on the island at the origin (its grid centre is near (84, 22)): one reopen, after the debounce.
+    // The first frame of the world is noted at once (the stream is replaced without waiting for the debounce).
     store.noteCameraView(frameOn(84, 22));
-    store.noteCameraView(frameOn(84, 22));
-    expect(openEventStream).toHaveBeenCalledTimes(1);
-    vi.advanceTimersByTime(1000);
     expect(openEventStream).toHaveBeenCalledTimes(2);
-    expect(closeEventStream).toHaveBeenCalledTimes(1);
-    expect(openEventStream.mock.calls.at(-1)![0].islands).toEqual(['near', 'own-island']);
+    expect(lastOptions().islands).toEqual(['near', 'own-island']);
 
     // The same island again changes nothing.
     store.noteCameraView(frameOn(84, 22));
@@ -5294,11 +5293,88 @@ describe('useWorldStore island subscription', () => {
     store.stopEventStream();
   });
 
+  it('takes the first camera frame at once and debounces the later ones', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    store.noteCameraView(frameOn(84, 22));
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+
+    store.noteCameraView(frameOn(100000 * 64, 22));
+    store.noteCameraView(frameOn(84, 22));
+    store.noteCameraView(frameOn(84, 22));
+    vi.advanceTimersByTime(999);
+    expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
+  });
+
+  it('opens the stream for a grown island set before closing the old one and answers its resync with the world settlements only', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    const full = vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    const settlements = vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined);
+    const closes: string[] = [];
+    openEventStream.mockImplementation((o: StreamOptions) => ({ close: () => closes.push(o.islands.join(',')) }));
+    store.startEventStream();
+    const first = lastOptions();
+    first.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    settlements.mockClear();
+    full.mockClear();
+
+    store.noteCameraView(frameOn(84, 22));
+    const second = lastOptions();
+    expect(second.islands).toEqual(['near', 'own-island']);
+    // The old stream stays open until the new one has delivered its first event.
+    expect(closes).toEqual([]);
+    second.onEvent('resync');
+    expect(closes).toEqual(['own-island']);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(settlements).toHaveBeenCalledTimes(1);
+    expect(full).not.toHaveBeenCalled();
+
+    // A later resync of that stream (after a drop and reconnect) refetches everything.
+    second.onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalled();
+    store.stopEventStream();
+  });
+
+  it('keeps the full refresh for the first stream of a page and for a reconnect', async () => {
+    vi.useFakeTimers();
+    const store = await liveStore();
+    const full = vi.spyOn(store, 'refreshArmies').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshLiveSettlement').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshOtherRealms').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshTradeAsync').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshCampStates').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshRenown').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogMask').mockResolvedValue(undefined);
+    vi.spyOn(store, 'fetchFogOverview').mockResolvedValue(undefined);
+    const { useReportsStore } = await import('./reports');
+    vi.spyOn(useReportsStore(), 'refresh').mockResolvedValue(undefined);
+    vi.spyOn(store, 'refreshWorldSettlements').mockResolvedValue(undefined);
+    store.startEventStream();
+    lastOptions().onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalledTimes(1);
+    lastOptions().onEvent('resync');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(full).toHaveBeenCalledTimes(2);
+    store.stopEventStream();
+  });
+
   it('forgets the shown islands when the world changes', async () => {
     vi.useFakeTimers();
     const store = await liveStore();
     store.noteCameraView(frameOn(84, 22));
-    vi.advanceTimersByTime(1000);
     expect(store.subscribedIslands()).toEqual(['near', 'own-island']);
     store.resetPerWorldCaches();
     store.myRealms = [];
