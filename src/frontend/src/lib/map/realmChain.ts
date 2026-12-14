@@ -48,8 +48,11 @@ export interface ConnectedRealm {
  * longhouse to it. Pass only settlements of ONE player on ONE island. Demo mode and the docs example maps resolve all realms
  * together through `resolveClaims` and read each realm's view (`realmFromDiscs`) from that.
  */
-export function resolveRealm(settlements: readonly RealmSettlementInput[]): ConnectedRealm {
-  const resolution = resolveClaims([{ key: 'realm', settlements }], [], 0);
+export function resolveRealm(
+  settlements: readonly RealmSettlementInput[],
+  isClaimable: (c: AxialCoord) => boolean,
+): ConnectedRealm {
+  const resolution = resolveClaims([{ key: 'realm', settlements }], [], 0, () => null, isClaimable);
   return realmFromDiscs(
     settlements.map((s) => ({ settlementId: s.id, discs: resolution.discsOf(s.id) })),
     (at) => resolution.holds('realm', at),

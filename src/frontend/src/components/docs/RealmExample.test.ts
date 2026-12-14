@@ -34,7 +34,8 @@ describe('RealmExample', () => {
     const captions = [0, 1, 2].map(() => '');
     const first = claimed();
     captions[0] = wrapper.get('[data-testid="realm-example-caption"]').text();
-    expect(first).toBe(37);
+    // The radius-3 longhouse disc has 37 hexes; 7 of them are open sea, which a claim never reaches.
+    expect(first).toBe(30);
 
     await slider.setValue(1);
     captions[1] = wrapper.get('[data-testid="realm-example-caption"]').text();

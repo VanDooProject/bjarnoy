@@ -173,7 +173,7 @@ export function applyRealmExampleBuildings(world: StaticWorldModel, buildings: r
   });
 }
 
-/** Every hex of the example (water included: a claim does not care about terrain) the model currently marks as the realm's. */
+/** Every hex of the example (land and coastal water; a claim never reaches open sea) the model currently marks as the realm's. */
 export function realmExampleClaimed(world: StaticWorldModel): AxialCoord[] {
   return buildRealmExampleGround()
     .filter((t) => world.getTile(t.q, t.r).ownerId === REALM_EXAMPLE_SETTLEMENT)
